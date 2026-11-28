@@ -145,9 +145,12 @@ pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
     match hub.live_state(agent) {
         // Its turn counts as working, but nothing of it runs yet.
         LiveState::Waiting => view(WAITING_STATE, Some(WAITING_WHY.to_string())),
-        LiveState::Reconnecting => view(
+        LiveState::Reconnecting(step) => view(
             "working",
-            Some("Aura reconnects to the turn running on its machine".to_string()),
+            Some(format!(
+                "Aura reconnects to the turn running on its machine{}",
+                at_step(step.as_ref())
+            )),
         ),
         LiveState::Working => view("working", None),
         LiveState::SignIn(why) => view(
@@ -155,12 +158,7 @@ pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
             Some(format!("{why}; it carries on once a sign-in works again")),
         ),
         LiveState::Starting(step) => {
-            let at = step.map_or_else(String::new, |step| {
-                format!(
-                    " (at {}, step {} of {})",
-                    step.label, step.index, step.total
-                )
-            });
+            let at = at_step(step.as_ref());
             view(
                 "starting in the cloud",
                 Some(format!("its work waits until its machine is up{at}")),
@@ -175,6 +173,17 @@ pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
         ),
         LiveState::Idle => view("idle", None),
     }
+}
+
+/// ` (at Uploading build, step 3 of 9)`: where a start or a reconnect
+/// is, for its peers; nothing when not known.
+fn at_step(step: Option<&aura_ui::events::StartStep>) -> String {
+    step.map_or_else(String::new, |step| {
+        format!(
+            " (at {}, step {} of {})",
+            step.label, step.index, step.total
+        )
+    })
 }
 
 #[cfg(test)]

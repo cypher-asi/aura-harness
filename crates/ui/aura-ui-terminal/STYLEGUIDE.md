@@ -103,9 +103,13 @@ themes keep working:
 - **Starting**: a channel member whose cloud machine is starting reads
   `Starting in the cloud…` in `muted` on its MEMBERS row, so a member
   still starting can't be mistaken for an idle one. Once its start
-  panel is at a step, the row reads `Starting 5/9 · 1m 26s · Preparing
-  project snapshot`: the step's place and time first, so a narrow row
-  keeps them, the whole line under the row when pointed at.
+  panel is at a step, the row reads `Starting 5/9 · Preparing project
+  snapshot · 1m 26s`, the whole line under the row when pointed at.
+  A reconnect to a cloud turn, and a wake or node update before one,
+  read the same way while their console runs: `Reconnecting 3/9 ·
+  Uploading build 40% · 18s` (the percent in steps of five), the spinner
+  in place of the `@` so its time counts up. Once the console ends the
+  row reads as before.
 - **Cloud**: an agent that runs in the cloud has `☁` after its name in
   `muted` on every row it is on (PROJECTS, a channel's MEMBERS, its
   subagents), dimmer with the owner's name for another user's, whatever
@@ -505,8 +509,27 @@ under a fold arrow, then the timeline, newest first.
   `Ctrl+O` for every group, opens it: the numbered steps, and while it
   runs a short tail of each finished thought and command; the same
   folds it again. A click is remembered per group while the chat is
-  open. A cloud machine's boot console (`Waking cloud machine`) is a
-  block of its own and keeps its own fold.
+  open. A cloud machine's boot console (`Waking cloud machine`,
+  `Reconnecting…`, `Updating its cloud node`) is a block of its own and
+  keeps its own fold.
+- **Boot console steps**: each stage is a line: `·` `faint` to come, the
+  spinner and its time while it runs, `✓` and how long it took once
+  done, `–` with `skipped: <why>` when not needed, `✗` and the reason in
+  `failure_color` when it failed. A reconnect lists `Claiming aura node`
+  and `Reattaching to its turn`; a node update `Checking its aura
+  version`, `Uploading build`, `Checking the build starts`, `Installing
+  build`, `Restarting node` and `Claiming node again`. A wait under a
+  running step reads `↳ retrying in 5s (attempt 2 of 5) · 1.2s of 5.0s`
+  for a reconnect's next try. An upload's line reads `Uploading build
+  42% · 12.3 MiB of 29.0 MiB · 4.1 MiB/s`. A step past its usual time
+  says `, longer than usual` after its time, in `warning`.
+- **Boot progress bar**: solid `█` for work done, in the color of the
+  step it falls in, and `░` `faint` for the rest, with a band of `text`
+  light passing over the running step's `░`. Solid cells and the percent
+  are one number (finished steps, and the running one's bytes or count),
+  so `0%` never shows a solid cell. A console quiet for 15s says `no news
+  for 15.0s from <the running step>` in its header, `warning` past a
+  minute or once the step takes longer than usual.
 - **Live tail**: while a turn runs, the working line flush with the
   reply: `⬢` in `success`, the label bold `foreground`, the elapsed time
   `muted`. The to-do list is never part of the conversation.

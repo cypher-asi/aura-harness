@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use super::node_client::NodeClient;
 use super::turn::RemoteEvent;
 use super::CloudHub;
-use crate::boot::BootReporter;
+use crate::boot::{BootReporter, BootStage};
 use crate::error::{CloudError, CloudResult};
 
 /// What a picked-up turn's chat and its agent's row say while the hub
@@ -58,13 +58,21 @@ impl CloudHub {
         tx: &mpsc::Sender<RemoteEvent>,
     ) -> CloudResult<NodeClient> {
         let _ = tx.send(RemoteEvent::Status(RECONNECTING.into())).await;
+        let (boot, forward) = shown_on(tx);
+        boot.plan(&[BootStage::Claim, BootStage::Reattach]);
         let reached = {
             // Closed only as the hub stops, which ends this turn anyway.
             let Ok(_slot) = Arc::clone(&self.reconnects).acquire_owned().await else {
                 return Err(stopping(hex));
             };
-            self.reconnect_retrying(hex, tx).await
+            self.reconnect_retrying(hex, &boot).await
         };
+        if matches!(reached, Ok(Some(_))) {
+            // Ended by the turn's stream once it attaches ([`super::follow`]).
+            boot.begin(BootStage::Reattach);
+        }
+        drop(boot);
+        let _ = forward.await;
         match reached {
             Ok(Some(node)) => {
                 self.ensure_link(hex);
@@ -79,26 +87,39 @@ impl CloudHub {
         }
     }
 
-    /// [`Self::reconnect_once`], tried again after each of the delays;
+    /// [`Self::reconnect_once`], tried again after each of the delays,
+    /// each wait shown on `boot` as the attempt it leads to;
     /// `Ok(None)` when the machine sleeps.
     async fn reconnect_retrying(
         &self,
         hex: &str,
-        tx: &mpsc::Sender<RemoteEvent>,
+        boot: &BootReporter,
     ) -> CloudResult<Option<NodeClient>> {
         let delays = self.reconnect_delays.lock().clone();
+        let tries = delays.len() + 1;
         let mut last = None;
-        for wait in std::iter::once(Duration::ZERO).chain(delays) {
+        for (attempt, wait) in (1..).zip(std::iter::once(Duration::ZERO).chain(delays)) {
             if !wait.is_zero() {
-                tokio::select! {
-                    () = self.stop.cancelled() => break,
-                    () = tokio::time::sleep(wait) => {}
+                let what = retry_note(wait, attempt, tries);
+                let waited = boot.wait(BootStage::Claim, what, Some(wait), async {
+                    tokio::select! {
+                        () = self.stop.cancelled() => false,
+                        () = tokio::time::sleep(wait) => true,
+                    }
+                });
+                if !waited.await {
+                    break;
                 }
             }
-            match self.reconnect_once(hex, tx).await {
+            match self.reconnect_once(hex, boot).await {
                 Ok(reached) => return Ok(reached),
                 Err(err) => {
                     tracing::info!(agent = %hex, error = %err, retry_in = ?wait, "could not reconnect to a cloud machine yet");
+                    boot.log(
+                        BootStage::Claim,
+                        true,
+                        format!("attempt {attempt} of {tries} failed: {err}"),
+                    );
                     last = Some(err);
                 }
             }
@@ -110,21 +131,9 @@ impl CloudHub {
     async fn reconnect_once(
         &self,
         hex: &str,
-        tx: &mpsc::Sender<RemoteEvent>,
+        boot: &BootReporter,
     ) -> CloudResult<Option<NodeClient>> {
-        let (boot, mut events) = BootReporter::channel();
-        let shown = tx.clone();
-        let forward = tokio::spawn(async move {
-            while let Some(event) = events.recv().await {
-                if shown.send(RemoteEvent::Boot(event)).await.is_err() {
-                    break;
-                }
-            }
-        });
-        let reached = self.fleet.reconnect_reported(hex, &boot).await;
-        drop(boot);
-        let _ = forward.await;
-        if reached?.is_none() {
+        if self.fleet.reconnect_reported(hex, boot).await?.is_none() {
             return Ok(None);
         }
         self.fleet.check_node_protocol(hex)?;
@@ -137,6 +146,33 @@ impl CloudHub {
     pub fn set_reconnect_delays(&self, delays: Vec<Duration>) {
         *self.reconnect_delays.lock() = delays;
     }
+}
+
+/// `retrying in 5s (attempt 2 of 5)`: what a reconnect waits on before
+/// try `attempt` of `tries`, `wait` from now.
+#[must_use]
+pub fn retry_note(wait: Duration, attempt: usize, tries: usize) -> String {
+    format!(
+        "retrying in {}s (attempt {attempt} of {tries})",
+        wait.as_secs().max(1)
+    )
+}
+
+/// A reporter whose events go to `tx` as [`RemoteEvent::Boot`], and the
+/// task sending them, which ends once the reporter is dropped.
+pub(super) fn shown_on(
+    tx: &mpsc::Sender<RemoteEvent>,
+) -> (BootReporter, tokio::task::JoinHandle<()>) {
+    let (boot, mut events) = BootReporter::channel();
+    let shown = tx.clone();
+    let forward = tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            if shown.send(RemoteEvent::Boot(event)).await.is_err() {
+                break;
+            }
+        }
+    });
+    (boot, forward)
 }
 
 /// Why a reconnect of `hex`'s node ended without a try: the hub stops.

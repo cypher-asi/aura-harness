@@ -215,7 +215,7 @@ fn member_rows<'a>(
 /// show; else the `@` of a member, or nothing for a subagent, whose
 /// guides run on through it.
 fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme) -> StatusIcon {
-    let starting = member.starting && member.error.is_none();
+    let starting = (member.starting || member.start_step.is_some()) && member.error.is_none();
     if app.agent_thinking(member) || app.channel_member_hides_working(index) || starting {
         working_icon(app, theme)
     } else if member.error.is_some() {
@@ -264,8 +264,12 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
     if member.waiting {
         return (WAITING.to_string(), theme.colors.muted);
     }
-    if member.reconnecting {
+    if member.reconnecting && member.start_step.is_none() {
         return (RECONNECTING.to_string(), theme.colors.muted);
+    }
+    // A reconnect, or a turn's wake or node update, at a step.
+    if let Some(step) = &member.start_step {
+        return (super::member_tooltip::step_status(step), theme.colors.muted);
     }
     let said = member
         .title

@@ -70,7 +70,7 @@ fn answer(stdin: Option<&[u8]>, tools: &[&str]) -> crate::ExecOutput {
 /// A hub with a cloud build to give, and an agent on a machine whose node
 /// is from before the merge queue until that build is installed; with
 /// whether it was.
-async fn old_node_and_a_build() -> (
+pub(super) async fn old_node_and_a_build() -> (
     Arc<CloudHub>,
     FakeProvider,
     tempfile::TempDir,

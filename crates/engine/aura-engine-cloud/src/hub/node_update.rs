@@ -20,7 +20,17 @@
 use std::sync::Arc;
 
 use super::{CloudHub, TurnAsk};
-use crate::boot::BootReporter;
+use crate::boot::{BootReporter, BootStage};
+
+/// The stages an update of an outdated node runs, in order.
+pub(super) const UPDATE_STAGES: [BootStage; 6] = [
+    BootStage::CheckVersion,
+    BootStage::UploadBuild,
+    BootStage::CheckBuild,
+    BootStage::InstallBuild,
+    BootStage::RestartNode,
+    BootStage::Reclaim,
+];
 use crate::fleet::NodeUpdate;
 
 /// Why a node runs something, or can't be told not to.
@@ -47,22 +57,38 @@ impl CloudHub {
         if !self.fleet.needs_update(agent, hub_build.as_deref()) {
             return false;
         }
-        if self.turn_marked(agent) {
-            tracing::info!(%agent, "not updating an old cloud node: a turn is marked under way there");
+        // Only an update that may happen shows: every turn of a current
+        // node would otherwise list stages it never runs.
+        boot.plan(&UPDATE_STAGES);
+        // Holding off is a finding of the check, not its failure.
+        let held = boot
+            .run(BootStage::CheckVersion, async {
+                Ok::<_, std::convert::Infallible>(self.why_not_update(agent).await)
+            })
+            .await;
+        if let Ok(Some(why)) = held {
+            for stage in &UPDATE_STAGES[1..] {
+                boot.skip(*stage, why.clone());
+            }
             return false;
         }
-        match self.node_activity(agent).await {
-            NodeActivity::Idle => {}
-            NodeActivity::Running => {
-                tracing::info!(%agent, "not updating an old cloud node: it runs a turn of its own");
-                return false;
-            }
-            NodeActivity::Unknown(why) => {
-                tracing::info!(%agent, %why, "not updating an old cloud node: can't tell whether it runs a turn");
-                return false;
-            }
-        }
         self.install_build(agent, boot).await
+    }
+
+    /// Why `agent`'s outdated node can't be updated now, if it can't:
+    /// a turn runs, or may run, there.
+    async fn why_not_update(&self, agent: &str) -> Option<String> {
+        let why = if self.turn_marked(agent) {
+            "a turn is marked under way there".to_string()
+        } else {
+            match self.node_activity(agent).await {
+                NodeActivity::Idle => return None,
+                NodeActivity::Running => "it runs a turn of its own".to_string(),
+                NodeActivity::Unknown(why) => format!("can't tell whether it runs a turn ({why})"),
+            }
+        };
+        tracing::info!(%agent, %why, "not updating an old cloud node now");
+        Some(format!("not updated now: {why}"))
     }
 
     /// What `agent`'s node runs: by its own answer, else, for a node too
@@ -93,20 +119,28 @@ impl CloudHub {
     /// Put the hub's cloud build on `agent`'s machine and restart its
     /// node, as [`crate::fleet::VmFleet::update_node`] does.
     async fn install_build(&self, agent: &str, boot: &BootReporter) -> bool {
+        let skip_rest = |why: String| {
+            for stage in &UPDATE_STAGES[1..] {
+                boot.skip(*stage, why.clone());
+            }
+            false
+        };
         let binary = match self.snapshots.local_binary().await {
             Ok(Some(binary)) => binary,
-            Ok(None) => return false,
+            Ok(None) => return skip_rest("the hub has no cloud build to give it".into()),
             Err(err) => {
                 tracing::warn!(%agent, error = %err, "no aura build to update an old cloud node with");
-                return false;
+                return skip_rest(format!("the hub's cloud build can't be read: {err}"));
             }
         };
         if let Err(err) = binary.ensure_loads_on_machines(&self.home) {
             tracing::warn!(%agent, error = %err, "the hub's aura build can't run on the machines");
-            return false;
+            return skip_rest(format!("the hub's cloud build can't run there: {err}"));
         }
         match self.fleet.update_node(agent, binary.bytes, boot).await {
-            Ok(update) => update == NodeUpdate::Updated,
+            Ok(NodeUpdate::Updated) => true,
+            Ok(NodeUpdate::Current) => skip_rest("it runs the hub's build already".into()),
+            Ok(NodeUpdate::Busy) => skip_rest("its machine works right now".into()),
             Err(err) => {
                 tracing::warn!(%agent, error = %err, "could not update an old cloud node");
                 boot.fact("node", format!("update failed, kept the old node: {err}"));

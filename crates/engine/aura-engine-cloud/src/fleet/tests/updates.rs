@@ -160,3 +160,80 @@ async fn a_node_with_git_ship_on_another_build_is_brought_to_the_hubs() {
     assert_eq!(update, NodeUpdate::Updated);
     assert_eq!(installs(), before + 1);
 }
+
+/// Each stage's states, and the upload's byte progress, as `events` show
+/// them, in the order they came.
+/// Each stage and whether it was done, and each upload progress.
+type Seen = (Vec<(BootStage, bool)>, Vec<(u64, u64)>);
+
+fn stages_seen(events: Vec<crate::BootEvent>) -> Seen {
+    let mut stages = Vec::new();
+    let mut sent = Vec::new();
+    for event in events {
+        match event {
+            crate::BootEvent::Stage { stage, state } => match state {
+                crate::StageState::Started => stages.push((stage, false)),
+                crate::StageState::Done { .. } => stages.push((stage, true)),
+                other => panic!("{stage:?} {other:?}"),
+            },
+            crate::BootEvent::Progress {
+                stage: BootStage::UploadBuild,
+                done,
+                total,
+            } => sent.push((done, total)),
+            _ => {}
+        }
+    }
+    (stages, sent)
+}
+
+#[tokio::test]
+async fn an_update_reports_each_stage_in_order_and_the_bytes_it_sent() {
+    let (fleet, _fake, _commands) = old_node(false).await;
+    let (boot, mut rx) = BootReporter::channel();
+    fleet
+        .update_node("aa", b"new aura".to_vec(), &boot)
+        .await
+        .expect("update");
+    drop(boot);
+    let mut events = Vec::new();
+    while let Some(event) = rx.recv().await {
+        events.push(event);
+    }
+    let (stages, sent) = stages_seen(events);
+    let order = [
+        BootStage::UploadBuild,
+        BootStage::CheckBuild,
+        BootStage::InstallBuild,
+        BootStage::RestartNode,
+        BootStage::Reclaim,
+    ];
+    let expected: Vec<(BootStage, bool)> = order
+        .iter()
+        .flat_map(|stage| [(*stage, false), (*stage, true)])
+        .collect();
+    assert_eq!(stages, expected, "each begun, then done, in order");
+    assert_eq!(sent.first(), Some(&(0, 8)), "from none sent");
+    assert_eq!(sent.last(), Some(&(8, 8)), "to all of it");
+}
+
+#[tokio::test]
+async fn a_failed_update_stage_says_why() {
+    let (fleet, _fake, _commands) = old_node(true).await;
+    let (boot, mut rx) = BootReporter::channel();
+    let _ = fleet.update_node("aa", b"broken".to_vec(), &boot).await;
+    drop(boot);
+    let mut failed = None;
+    while let Some(event) = rx.recv().await {
+        if let crate::BootEvent::Stage {
+            stage,
+            state: crate::StageState::Failed(why),
+        } = event
+        {
+            failed = Some((stage, why));
+        }
+    }
+    let (stage, why) = failed.expect("a failed stage");
+    assert_eq!(stage, BootStage::InstallBuild);
+    assert!(why.contains("cannot execute binary file"), "{why}");
+}

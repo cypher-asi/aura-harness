@@ -114,11 +114,25 @@ impl VmFleet {
         accept: Accept,
         boot: &BootReporter,
     ) -> CloudResult<NodeClaimed> {
+        self.claim_reported_as(BootStage::Claim, (agent, machine), seal, accept, boot)
+            .await
+    }
+
+    /// [`Self::claim_reported`] shown as `stage`: [`BootStage::Reclaim`]
+    /// once an update restarted the node.
+    pub(super) async fn claim_reported_as(
+        &self,
+        stage: BootStage,
+        (agent, machine): (&str, &str),
+        seal: &[String],
+        accept: Accept,
+        boot: &BootReporter,
+    ) -> CloudResult<NodeClaimed> {
         let claimed = boot
-            .run(BootStage::Claim, async {
+            .run(stage, async {
                 let claimed = boot
                     .wait(
-                        BootStage::Claim,
+                        stage,
                         claim_waits_on(machine),
                         Some(CLAIM_TIMEOUT),
                         self.claim(agent, seal),

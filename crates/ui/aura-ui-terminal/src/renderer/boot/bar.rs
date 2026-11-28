@@ -1,4 +1,12 @@
 //! The progress bar of a running boot console.
+//!
+//! # Invariant
+//!
+//! The bar's solid cells and its percent come from the one fraction
+//! ([`BootConsole::fraction`]): steps finished count whole, a running
+//! step by its progress (an upload's bytes). So a bar reading `0%` has no
+//! solid cell, and every solid cell is work done. The band of light that
+//! passes over a running step is drawn in the empty glyph, never as fill.
 
 use super::{clip, BODY};
 use crate::components::BootConsole;
@@ -19,20 +27,26 @@ const SWEEP_MS: u128 = 80;
 /// Cells' worth of time the band waits off a step before passing again.
 const BAND_GAP: u128 = 6;
 
-/// A cell of the bar: its glyph and color, and the running step it shades.
+/// The glyph of a cell of work done.
+pub(super) const SOLID: char = '█';
+
+/// The glyph of a cell still to do, the band included.
+pub(super) const EMPTY: char = '░';
+
+/// A cell of the bar: its glyph and color, and the running step whose
+/// span it is in, for the band.
 type BarCell = (char, Color, Option<usize>);
 
-/// `██████▓▒▒░░░░░░░  36%`: as a benchmark's bar, a run of cells per
-/// step, those finished solid in the color of how they ended, the running
-/// ones filled as far as they've got and shaded beyond with a band of
-/// light passing, those to come faint.
+/// `██████░░░░░░░░░░  36%`: work done solid, in the color of the step it
+/// is in, and what is left empty, with a band of light passing over the
+/// running step's part. The percent and the solid cells are one number.
 pub(super) fn bar_line(console: &BootConsole, width: usize, theme: &Theme) -> Line<'static> {
-    let percent = (console.fraction() * 100.0).floor().min(99.0);
+    let percent = percent_of(console.fraction());
     let label = format!("  {percent:>3}%");
     let cells = width
         .saturating_sub(BODY.len() + display_width(&label))
         .clamp(4, MAX_BAR_CELLS);
-    let mut look = bar_cells(console, cells, theme);
+    let mut look = bar_cells(console, (cells, solid_cells(percent, cells)), theme);
     let tick = console.started.elapsed().as_millis() / SWEEP_MS;
     sweep_bands(&mut look, tick, theme);
     let mut spans = bar_spans(&look);
@@ -40,37 +54,51 @@ pub(super) fn bar_line(console: &BootConsole, width: usize, theme: &Theme) -> Li
     clip(Line::from(spans), width)
 }
 
-/// The bar's `cells` cells, before the band of light passes over them.
-fn bar_cells(console: &BootConsole, cells: usize, theme: &Theme) -> Vec<BarCell> {
+/// The percent a running console reads for `fraction`: rounded down,
+/// and below 100 until it ends.
+pub(super) fn percent_of(fraction: f64) -> u8 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let percent = (fraction * 100.0).floor().clamp(0.0, 99.0) as u8;
+    percent
+}
+
+/// How many of `cells` are solid at `percent`: none at 0%.
+pub(super) fn solid_cells(percent: u8, cells: usize) -> usize {
+    cells * usize::from(percent) / 100
+}
+
+/// The bar's `cells` cells, the first `solid` of them done, before the
+/// band of light passes over them.
+fn bar_cells(console: &BootConsole, (cells, solid): (usize, usize), theme: &Theme) -> Vec<BarCell> {
     let steps = console.steps.len();
+    let running = console
+        .steps
+        .iter()
+        .position(|step| step.state == BootStageState::Running);
     (0..cells)
         .map(|i| {
-            if steps == 0 {
-                return ('▒', theme.colors.pending, Some(0));
+            // The step whose span of the bar the cell is in.
+            let index = (steps > 0).then(|| (i * steps / cells).min(steps - 1));
+            if i < solid {
+                let color = match index.map(|index| &console.steps[index].state) {
+                    Some(BootStageState::Skipped(_)) => theme.colors.muted,
+                    Some(BootStageState::Failed(_)) => crate::renderer::failure_color(theme),
+                    _ => theme.colors.success,
+                };
+                return (SOLID, color, None);
             }
-            #[allow(clippy::cast_precision_loss)]
-            let at = (i as f64 + 0.5) / cells as f64 * steps as f64;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let index = (at as usize).min(steps - 1);
-            let step = &console.steps[index];
-            #[allow(clippy::cast_precision_loss)]
-            let within = at - index as f64;
-            match &step.state {
-                BootStageState::Pending => ('░', theme.colors.faint, None),
-                BootStageState::Running if within < step.fraction() => {
-                    ('█', theme.colors.success, None)
-                }
-                BootStageState::Running => ('▒', theme.colors.pending, Some(index)),
-                BootStageState::Done { .. } => ('█', theme.colors.success, None),
-                BootStageState::Skipped(_) => ('█', theme.colors.muted, None),
-                BootStageState::Failed(_) => ('█', theme.colors.error, None),
-            }
+            let band = if steps == 0 {
+                Some(0)
+            } else {
+                index.filter(|index| Some(*index) == running)
+            };
+            (EMPTY, theme.colors.faint, band)
         })
         .collect()
 }
 
 /// Light the cell the band has reached, `tick` cells in, on each running
-/// step's shaded run.
+/// step's empty run.
 fn sweep_bands(look: &mut [BarCell], tick: u128, theme: &Theme) {
     let mut i = 0;
     while i < look.len() {
@@ -82,7 +110,6 @@ fn sweep_bands(look: &mut [BarCell], tick: u128, theme: &Theme) {
         #[allow(clippy::cast_possible_truncation)]
         let band = (tick % (len as u128 + BAND_GAP)) as usize;
         if band < len {
-            look[i + band].0 = '▓';
             look[i + band].1 = theme.colors.text;
         }
         i += len;
