@@ -68,6 +68,7 @@ pub(in crate::event_loop) mod forward;
 mod machine;
 mod member_start;
 mod moving;
+mod new_session;
 mod offline;
 mod owners;
 mod placement;
@@ -95,6 +96,7 @@ pub(super) use machine::{list_sandbox, read_sandbox_file, refresh_machine_plans,
 pub(super) use member_start::{retry_start, start_in_cloud};
 use member_start::{Start, START_TIMEOUT};
 use moving::MoveMark;
+pub(super) use new_session::new_session;
 pub(super) use owners::archive_refusal;
 use owners::foreign_owner;
 #[cfg(test)]
@@ -106,7 +108,7 @@ use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 #[cfg(test)]
 pub(super) use submit::refused;
-pub(super) use submit::{new_session, start_queued, submit};
+pub(super) use submit::{start_queued, submit};
 use view::{build_view, placement_state};
 
 /// What a cloud task tells the loop it is done with.

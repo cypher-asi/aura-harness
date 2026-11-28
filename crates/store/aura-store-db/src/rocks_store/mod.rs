@@ -60,8 +60,8 @@ mod open;
 mod read_store;
 
 pub use fault::FaultAt;
-pub use memory::NativeMemory;
 pub(crate) use fault::{write_batch_with_fault, FaultWriteError};
+pub use memory::NativeMemory;
 
 /// How many locks record appends are spread over. An agent always takes
 /// the same one, so different agents mostly commit at once.
