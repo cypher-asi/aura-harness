@@ -158,3 +158,14 @@
   under the pointer and opens the PR on GitHub when clicked, as the
   branch line does. It used to be its full address in plain text,
   wrapped over several lines.
+
+### A chat step shows only its header until it is opened
+
+##### Changed
+
+- In an open group of steps, each closed step is its header line alone.
+  Finished thoughts and commands no longer show their last lines under
+  it, a running command no longer shows what it is printing, and a
+  running thought no longer streams its text. All of that shows once
+  the step itself is opened (a click on it, or `Ctrl+O`). The header
+  still shows the spinner, the time and "no output" for a quiet command.

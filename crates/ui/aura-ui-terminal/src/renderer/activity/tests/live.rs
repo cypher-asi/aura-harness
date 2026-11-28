@@ -1,10 +1,9 @@
 use super::*;
 
 #[test]
-fn running_thinking_shows_its_tail_and_finished_collapses() {
-    let total = LIVE_THINKING_LINES + 2;
+fn a_closed_thought_is_its_header_alone_running_or_finished() {
     let mut step = ThinkingStep {
-        text: (1..=total)
+        text: (1..=14)
             .map(|n| format!("line {n}"))
             .collect::<Vec<_>>()
             .join("\n"),
@@ -12,30 +11,24 @@ fn running_thinking_shows_its_tail_and_finished_collapses() {
         duration_ms: None,
         running: true,
     };
-    let live = activity_lines(
-        &Activity::Thinking(step.clone()),
-        false,
-        None,
-        "⠹",
-        80,
-        &Theme::default(),
-    );
-    let expected: Vec<String> = std::iter::once("  ⠹ Thinking…".to_string())
-        .chain((3..=total).map(|n| format!("    │ line {n}")))
-        .collect();
-    assert_eq!(texts(&live), expected);
+    let draw = |step: &ThinkingStep, open| {
+        texts(&activity_lines(
+            &Activity::Thinking(step.clone()),
+            open,
+            None,
+            "⠹",
+            80,
+            &Theme::default(),
+        ))
+    };
+    assert_eq!(draw(&step, false), ["  ⠹ Thinking…"]);
+    let open = draw(&step, true);
+    assert_eq!(open.len(), 15, "opened, all of it: {open:?}");
+    assert!(open[1].ends_with("line 1"), "{open:?}");
 
     step.running = false;
     step.duration_ms = Some(4200);
-    let done = activity_lines(
-        &Activity::Thinking(step),
-        false,
-        None,
-        "⠹",
-        80,
-        &Theme::default(),
-    );
-    assert_eq!(texts(&done), ["  ▸ Thought 4s"]);
+    assert_eq!(draw(&step, false), ["  ▸ Thought 4s"]);
 }
 
 #[test]
@@ -72,7 +65,7 @@ fn running_command(output: &str) -> Activity {
 }
 
 #[test]
-fn a_running_command_shows_its_last_lines_collapsed_and_more_open() {
+fn a_closed_running_command_is_its_header_alone_and_opened_shows_its_last_lines() {
     let output: String = (1..=30).map(|n| format!("line {n}\n")).collect();
     let activity = running_command(&output);
 
@@ -84,12 +77,8 @@ fn a_running_command_shows_its_last_lines_collapsed_and_more_open() {
         80,
         &Theme::default(),
     ));
-    assert_eq!(collapsed.len(), 4, "{collapsed:?}");
+    assert_eq!(collapsed.len(), 1, "{collapsed:?}");
     assert!(collapsed[0].contains("Ran cargo test"), "{collapsed:?}");
-    assert_eq!(
-        collapsed[1..],
-        ["    │ line 28", "    │ line 29", "    │ line 30"]
-    );
 
     let open = texts(&activity_lines(
         &activity,
@@ -123,7 +112,7 @@ fn a_finished_command_shows_no_live_output() {
 }
 
 #[test]
-fn a_live_group_keeps_a_tail_of_a_finished_thought_and_command() {
+fn a_finished_thought_and_command_closed_are_their_headers_alone() {
     let thought = Activity::Thinking(ThinkingStep {
         text: (1..=6)
             .map(|n| format!("thought {n}"))
@@ -143,41 +132,23 @@ fn a_live_group_keeps_a_tail_of_a_finished_thought_and_command() {
         ToolStatus::Success,
         Some(&output),
     );
-    let read = tool_step(
-        "read_file",
-        r#"{"path":"src/main.rs"}"#,
-        ToolStatus::Success,
-        Some("fn main() {}"),
-    );
-    assert_eq!(
-        preview_lines(&thought),
-        [
-            "  ▸ Thought 11s",
-            "    │ thought 4",
-            "    │ thought 5",
-            "    │ thought 6",
-        ]
-    );
-    let command_lines = preview_lines(&command);
+    let closed = |activity: &Activity| {
+        texts(&activity_lines(
+            activity,
+            false,
+            None,
+            "⠋",
+            80,
+            &Theme::default(),
+        ))
+    };
+    assert_eq!(closed(&thought), ["  ▸ Thought 11s"]);
+    let command_lines = closed(&command);
+    assert_eq!(command_lines.len(), 1, "{command_lines:?}");
     assert!(
         command_lines[0].contains("Ran rg claim"),
         "{command_lines:?}"
     );
-    assert_eq!(
-        command_lines[1..],
-        ["    │ line 4", "    │ line 5", "    │ line 6"]
-    );
-    let read_lines = preview_lines(&read);
-    assert_eq!(read_lines.len(), 1, "a read stays a title: {read_lines:?}");
-}
-
-/// The rows `activity` shows in a live group's preview.
-fn preview_lines(activity: &Activity) -> Vec<String> {
-    let preview = Shown {
-        preview: true,
-        ..Shown::default()
-    };
-    texts(&super::super::activity_lines(activity, preview, None, "⠋", 80, &Theme::default()).0)
 }
 
 #[test]
