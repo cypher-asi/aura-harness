@@ -29,6 +29,10 @@ fn settings(idle: Duration) -> FleetSettings {
     }
 }
 
+/// The bytes of the hub's cloud build in these tests: a current node
+/// reports their digest as its build.
+pub(super) const HUB_BUILD_BYTES: &[u8] = b"new aura";
+
 /// What a node speaking `protocol` answers `claim` with.
 fn claimed(claim: &NodeClaim, protocol: u32) -> crate::ExecOutput {
     let answer = NodeClaimed {
@@ -37,6 +41,7 @@ fn claimed(claim: &NodeClaim, protocol: u32) -> crate::ExecOutput {
         sealed: claim.seal.len(),
         protocol,
         tools: vec!["git_ship".to_string()],
+        build: Some(crate::fleet::update::build_digest(HUB_BUILD_BYTES)),
     };
     crate::ExecOutput {
         exit_code: 0,

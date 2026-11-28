@@ -41,10 +41,17 @@ sudo install -m 0755 /tmp/aura.update /usr/local/bin/aura; rm -f /tmp/aura.updat
 /// Limit on installing and restarting the node.
 const UPDATE_STEP_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// The digest of a build's bytes, as `snapshots::binary_digest` gives it
+/// for its file and a node reports for its own executable.
+#[must_use]
+pub fn build_digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().chars().take(16).collect()
+}
+
 /// What [`VmFleet::update_node`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeUpdate {
-    /// The node offers `git_ship` already.
+    /// The node runs the hub's build already.
     Current,
     /// The machine works right now; the next turn tries again.
     Busy,
@@ -62,12 +69,38 @@ impl VmFleet {
             .is_some_and(|entry| entry.node_tools.iter().any(|offered| offered == tool))
     }
 
-    /// Whether `agent`'s node was claimed and lacks `git_ship`.
-    fn needs_update(&self, agent: &str) -> bool {
+    /// Whether `agent`'s node was claimed and is older than the hub's
+    /// cloud build: it lacks `git_ship`, or its build isn't `hub_build`
+    /// (the digest of that build). Without a `hub_build` only the first
+    /// counts.
+    #[must_use]
+    pub fn node_outdated(&self, agent: &str, hub_build: Option<&str>) -> bool {
         let machines = self.machines.lock();
         machines.get(agent).is_some_and(|entry| {
-            entry.node_token.is_some() && !entry.node_tools.iter().any(|tool| tool == SHIP_TOOL)
+            let lacks_ship = !entry.node_tools.iter().any(|tool| tool == SHIP_TOOL);
+            let other_build =
+                hub_build.is_some_and(|build| entry.node_build.as_deref() != Some(build));
+            entry.node_token.is_some() && (lacks_ship || other_build)
         })
+    }
+
+    /// Whether `agent`'s node should get `hub_build`: it is outdated and
+    /// that build wasn't installed on it already.
+    #[must_use]
+    pub fn needs_update(&self, agent: &str, hub_build: Option<&str>) -> bool {
+        let installed = self.machines.lock().get(agent).is_some_and(|entry| {
+            hub_build.is_some() && entry.installed_build.as_deref() == hub_build
+        });
+        !installed && self.node_outdated(agent, hub_build)
+    }
+
+    /// The build `agent`'s node reported at its last claim.
+    #[must_use]
+    pub fn node_build(&self, agent: &str) -> Option<String> {
+        self.machines
+            .lock()
+            .get(agent)
+            .and_then(|entry| entry.node_build.clone())
     }
 
     /// Count the update as work on `agent`'s machine, unless other work
@@ -87,8 +120,8 @@ impl VmFleet {
     }
 
     /// Put `binary`, the hub's cloud build, on `agent`'s machine and
-    /// restart its node on it, when its node lacks `git_ship` and the
-    /// machine is idle.
+    /// restart its node on it, when its node is older than that build
+    /// ([`Self::node_outdated`]) and the machine is idle.
     ///
     /// # Errors
     ///
@@ -100,7 +133,8 @@ impl VmFleet {
         binary: Vec<u8>,
         boot: &BootReporter,
     ) -> CloudResult<NodeUpdate> {
-        if !self.needs_update(agent) {
+        let hub_build = build_digest(&binary);
+        if !self.needs_update(agent, Some(&hub_build)) {
             return Ok(NodeUpdate::Current);
         }
         // Held until the update is done: nothing this hub starts there
@@ -134,6 +168,9 @@ impl VmFleet {
                     stderr: out.stderr_tail(400),
                 });
             }
+        }
+        if let Some(entry) = self.machines.lock().get_mut(agent) {
+            entry.installed_build = Some(hub_build.clone());
         }
         self.claim_reported(agent, &machine, &[], Accept::Any, boot)
             .await?;

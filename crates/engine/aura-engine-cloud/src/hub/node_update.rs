@@ -19,9 +19,7 @@
 
 use std::sync::Arc;
 
-use aura_core_protocol::cloud::SHIP_TOOL;
-
-use super::CloudHub;
+use super::{CloudHub, TurnAsk};
 use crate::boot::BootReporter;
 use crate::fleet::NodeUpdate;
 
@@ -37,14 +35,16 @@ pub(super) enum NodeActivity {
 }
 
 impl CloudHub {
-    /// Update `agent`'s node when it lacks `git_ship`, nothing runs on
+    /// Update `agent`'s node when it is older than the hub's cloud build
+    /// (it lacks `git_ship`, or runs another build), nothing runs on
     /// it, and the hub has a cloud build to give it. Returns whether the
     /// node was restarted. A failure is logged and shown, and the old
     /// node keeps working.
     pub(super) async fn update_outdated_node(&self, agent: &str, boot: &BootReporter) -> bool {
         let lock = Arc::clone(self.updates.lock().entry(agent.to_string()).or_default());
         let _one_at_a_time = lock.lock().await;
-        if self.fleet.node_offers(agent, SHIP_TOOL) {
+        let hub_build = self.hub_build().await;
+        if !self.fleet.needs_update(agent, hub_build.as_deref()) {
             return false;
         }
         if self.turn_marked(agent) {
@@ -113,5 +113,124 @@ impl CloudHub {
                 false
             }
         }
+    }
+}
+
+/// The tools an outdated node's agents can't use: an older aura may lack
+/// the guards on what a commit takes (the hub's seeded files) and pushes
+/// without the merge queue's marker.
+pub const COMMIT_TOOLS: &[&str] = &[
+    "git_commit",
+    "git_commit_push",
+    "git_ship",
+    "git_start_task",
+];
+
+/// The digest of the hub's cloud build, and the file's size and time it
+/// was read at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct BuildSeen {
+    len: u64,
+    modified: std::time::SystemTime,
+    digest: String,
+}
+
+impl CloudHub {
+    /// The digest of the cloud build the hub gives machines; `None` when
+    /// it uploads none or can't read it. Read again only when the file's
+    /// size or time changed.
+    pub(super) async fn hub_build(&self) -> Option<String> {
+        let path = self.snapshots.binary_path()?;
+        let meta = tokio::fs::metadata(&path).await.ok()?;
+        let (len, modified) = (meta.len(), meta.modified().ok()?);
+        if let Some(seen) = self.hub_build.lock().clone() {
+            if seen.len == len && seen.modified == modified {
+                return Some(seen.digest);
+            }
+        }
+        warn_if_older_than_hub(&path, modified);
+        let reading = path.clone();
+        let digest = tokio::task::spawn_blocking(move || crate::snapshots::binary_digest(&reading))
+            .await
+            .ok()?
+            .map_err(|err| tracing::warn!(path = %path.display(), error = %err, "could not read the cloud build"))
+            .ok()?;
+        *self.hub_build.lock() = Some(BuildSeen {
+            len,
+            modified,
+            digest: digest.clone(),
+        });
+        Some(digest)
+    }
+
+    /// Whether `agent`'s node can commit and ship this turn: it offers
+    /// `git_ship` and isn't outdated against the hub's cloud build as last
+    /// read ([`Self::hub_build`]; none read yet counts as nothing to
+    /// compare). No file is read here.
+    #[must_use]
+    pub fn node_ships(&self, agent: &str) -> bool {
+        let hub_build = self
+            .hub_build
+            .lock()
+            .as_ref()
+            .map(|seen| seen.digest.clone());
+        !self.fleet.node_outdated(agent, hub_build.as_deref())
+    }
+
+    /// When `agent`'s node is still older than the hub's cloud build (the
+    /// update couldn't run), turn its commit and ship tools off for
+    /// `ask` and say why in its prompt.
+    pub(super) async fn hold_back_commit_tools(&self, agent: &str, ask: &mut TurnAsk) {
+        let hub_build = self.hub_build().await;
+        if !self.fleet.node_outdated(agent, hub_build.as_deref()) {
+            return;
+        }
+        for tool in COMMIT_TOOLS {
+            if !ask.tools_off.iter().any(|off| off == tool) {
+                ask.tools_off.push((*tool).to_string());
+            }
+        }
+        let note = outdated_note(
+            self.fleet.node_build(agent).as_deref(),
+            hub_build.as_deref(),
+        );
+        tracing::warn!(%agent, "an outdated cloud node runs a turn without its commit tools");
+        ask.system_prompt = Some(match ask.system_prompt.take() {
+            Some(prompt) => format!("{prompt}\n\n{note}"),
+            None => note,
+        });
+    }
+}
+
+/// What the agent of an outdated node is told.
+#[must_use]
+pub fn outdated_note(node: Option<&str>, hub: Option<&str>) -> String {
+    let builds = match (node, hub) {
+        (Some(node), Some(hub)) => format!(" (build {node}; the hub's is {hub})"),
+        (None, Some(hub)) => format!(" (the hub's build is {hub})"),
+        _ => String::new(),
+    };
+    format!(
+        "<outdated_machine>\nThis machine runs an older aura than the hub{builds}, so its commit \
+         and ship tools (git_commit, git_commit_push, git_ship, git_start_task) are off for \
+         this turn: an old aura can commit files it must leave out. Keep working and leave your \
+         changes uncommitted; don't commit or push by other means. The hub updates this machine \
+         before a turn once nothing runs on it. If it has no newer cloud build, the user \
+         rebuilds it with scripts/build-cloud-binary.sh. Say so in your report.\n</outdated_machine>"
+    )
+}
+
+/// Warn when the cloud build at `path` is older than the hub itself: it
+/// may lack what the hub's machines need. A heads-up only, since a build
+/// made from older code can't be told from its file.
+fn warn_if_older_than_hub(path: &std::path::Path, modified: std::time::SystemTime) {
+    let hub = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .and_then(|meta| meta.modified());
+    if hub.is_ok_and(|hub| hub > modified) {
+        tracing::warn!(
+            path = %path.display(),
+            "the cloud build is older than this hub; rebuild it with scripts/build-cloud-binary.sh"
+        );
     }
 }

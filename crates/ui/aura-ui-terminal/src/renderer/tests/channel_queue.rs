@@ -444,5 +444,5 @@ fn test_queue_tab_shows_a_failures_tests_and_diff_first_and_a_broken_target_on_t
         "{rows:#?}"
     );
     assert!(rows[failing].contains("Failing"), "{}", rows[failing]);
-    assert!(find("pull/12") > agent);
+    assert!(find("PR") > agent && rows[find("PR")].contains("#12"));
 }

@@ -256,6 +256,12 @@ pub struct NodeClaimed {
     /// put no queue marker in their pushes: the hub updates those.
     #[serde(default)]
     pub tools: Vec<String>,
+    /// The build of aura it runs: the blake3 digest of its executable,
+    /// hex, first 16 characters, as the hub computes it for its cloud
+    /// build. `None` from nodes before it, and when the node can't read
+    /// its executable: the hub then counts it as outdated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
 }
 
 /// The tool a node must offer to ship through the merge queue.

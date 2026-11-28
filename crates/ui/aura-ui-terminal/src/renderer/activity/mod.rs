@@ -61,14 +61,8 @@ fn digits(n: usize) -> usize {
     n.checked_ilog10().map_or(1, |log| log as usize + 1)
 }
 
-/// Thinking lines shown under a collapsed block while it streams.
-const LIVE_THINKING_LINES: usize = 12;
-
 /// Output lines shown in an expanded tool block.
 const MAX_RESULT_LINES: usize = 200;
-
-/// Lines of a running command's output shown under its collapsed block.
-const LIVE_PREVIEW_LINES: usize = 3;
 
 /// Lines of a running command's output shown in its open block.
 const LIVE_OUTPUT_LINES: usize = 20;
@@ -93,15 +87,14 @@ pub(super) enum GroupView {
 }
 
 /// How much of a step is drawn: whether it is open, and how many lines
-/// of what it returned and of its diff past where they are cut.
+/// of what it returned and of its diff past where they are cut. A closed
+/// step is its header line alone, running or not: its thought, output and
+/// result show only once it is opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Shown {
     pub expanded: bool,
     pub result: usize,
     pub diff: usize,
-    /// Show a short tail of a finished thought or command. A group that
-    /// is still running sets this so the turn shows what its steps did.
-    pub preview: bool,
 }
 
 impl Shown {
@@ -111,7 +104,6 @@ impl Shown {
             expanded: message.is_expanded(),
             result: message.more_lines(MoreSection::Result),
             diff: message.more_lines(MoreSection::Diff),
-            preview: false,
         }
     }
 }
@@ -297,9 +289,12 @@ fn thinking_lines(
         thought_label(step.duration_ms)
     };
     let mut lines = vec![Line::from(vec![marker, Span::styled(label, muted)])];
+    if !shown.expanded {
+        return lines;
+    }
 
     let text_style = muted;
-    let mut text: Vec<String> = step
+    let text: Vec<String> = step
         .text
         .trim()
         .lines()
@@ -311,16 +306,7 @@ fn thinking_lines(
             }
         })
         .collect();
-    if !shown.expanded {
-        let keep = if step.running {
-            LIVE_THINKING_LINES
-        } else if shown.preview {
-            LIVE_PREVIEW_LINES
-        } else {
-            return lines;
-        };
-        text = text.split_off(text.len().saturating_sub(keep));
-    } else if text.is_empty() && !step.running {
+    if text.is_empty() && !step.running {
         lines.push(body.line(
             "the model shared no reasoning text".to_string(),
             text_style,

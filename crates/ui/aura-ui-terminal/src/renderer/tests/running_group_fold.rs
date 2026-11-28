@@ -1,14 +1,15 @@
 //! A running group of steps shows only its summary line until the user
 //! opens it, for a local turn, a cloud turn and a turn the chat
-//! reattached to; a click or `Ctrl+O` opens it with the steps and what
-//! they printed, and the same folds it again.
+//! reattached to; a click opens it as one header row per step, `Ctrl+O`
+//! with every step and what it printed, and the same folds it again. A
+//! step's own thought or output shows only once that step is opened.
 
 use super::*;
 use crate::events::{ActivityData, MessageData, MessageRole, ToolData, UiCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// What a finished thought said and a finished command printed: the
-/// previews an open running group shows.
+/// What a finished thought said and a finished command printed: shown
+/// only under a step that is itself open.
 const THOUGHT: &str = "claim lives in the fleet";
 const PRINTED: &str = "fleet/claim.rs";
 
@@ -70,13 +71,28 @@ fn assert_folded(app: &mut crate::App) {
     }
 }
 
-/// The running group with its numbered steps and their previews.
+/// The running group with its numbered steps, each its header row alone.
 fn assert_open(app: &mut crate::App) {
-    let (text, _) = shown(app);
+    let (text, rows) = shown(app);
     assert!(text.contains("1 ▸ Thought"), "{text}");
     assert!(text.contains("Ran rg claim"), "{text}");
-    assert!(text.contains(THOUGHT), "{text}");
-    assert!(text.contains(PRINTED), "{text}");
+    for hidden in [THOUGHT, PRINTED] {
+        assert!(
+            !text.contains(hidden),
+            "{hidden:?} shows under a closed step:\n{text}"
+        );
+    }
+    let summary = rows
+        .iter()
+        .position(|r| r.contains(" · step 3"))
+        .unwrap_or_default();
+    for (below, step) in ["1 ▸ ", "2 ▸ ", "3 ▸ "].iter().enumerate() {
+        let row = rows.get(summary + 1 + below).map_or("", String::as_str);
+        assert!(
+            row.contains(step),
+            "one row per step, {step:?} next:\n{text}"
+        );
+    }
 }
 
 /// Click the running group's summary line.
@@ -85,6 +101,25 @@ fn click_summary(app: &mut crate::App) {
     let buffer = render_buffer(app, 120);
     let row = row_of(&buffer, " · step 3");
     let (column, _) = find_cell(&buffer, row, "step 3").unwrap();
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        app.handle_mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::empty(),
+        });
+    }
+}
+
+/// Click the header row of step `label` (`"3 ▸ Ran rg claim"`).
+fn click_step(app: &mut crate::App, label: &str) {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let buffer = render_buffer(app, 120);
+    let row = row_of(&buffer, label);
+    let (column, _) = find_cell(&buffer, row, label).unwrap();
     for kind in [
         MouseEventKind::Down(MouseButton::Left),
         MouseEventKind::Up(MouseButton::Left),
@@ -189,4 +224,22 @@ fn test_a_reattached_cloud_turn_starts_folded() {
     assert_folded(&mut app);
     click_summary(&mut app);
     assert_open(&mut app);
+}
+
+#[test]
+fn test_opening_one_step_of_a_running_group_shows_only_its_lines() {
+    let mut app = crate::App::new();
+    submit_message(&mut app, "where is claim");
+    stream_steps(&mut app, None);
+    click_summary(&mut app);
+    assert_open(&mut app);
+    click_step(&mut app, "3 ▸ Ran rg claim");
+    let (text, _) = shown(&mut app);
+    assert!(text.contains("3 ▾ Ran rg claim"), "{text}");
+    assert_eq!(
+        text.matches(PRINTED).count(),
+        1,
+        "only step 3's output:\n{text}"
+    );
+    assert!(!text.contains(THOUGHT), "step 1 stays closed:\n{text}");
 }

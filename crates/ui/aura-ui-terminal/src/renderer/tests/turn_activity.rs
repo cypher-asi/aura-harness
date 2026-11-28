@@ -10,7 +10,7 @@ fn test_turn_activity_renders_inline_between_prompt_and_reply() {
     app.process_command(UiCommand::AppendThinking("Look at main first.".to_string()));
     let live = render_rows(&mut app, 120).join("\n");
     assert!(live.contains("Thinking…"), "{live}");
-    assert!(live.contains("│ Look at main first."), "{live}");
+    assert!(!live.contains("Look at main first."), "closed: {live}");
     assert!(!live.contains("Thinker"), "{live}");
 
     app.process_command(UiCommand::FinishThinking);
@@ -177,7 +177,7 @@ fn test_turn_output_starts_right_under_the_prompt_while_steps_arrive() {
 }
 
 #[test]
-fn test_a_live_turn_shows_what_finished_steps_did() {
+fn test_a_live_turn_shows_its_steps_as_headers_until_one_is_opened() {
     use crate::events::{ToolData, UiCommand};
 
     let mut app = crate::App::new();
@@ -205,18 +205,23 @@ fn test_a_live_turn_shows_what_finished_steps_did() {
     );
     click_text(&mut app, "step 2");
     let live = render_rows(&mut app, 120).join("\n");
-    assert!(live.contains("claim lives in the fleet"), "{live}");
-    assert!(live.contains("fleet/claim.rs"), "{live}");
     assert!(live.contains("Ran rg claim"), "{live}");
+    assert!(
+        !live.contains("claim lives in the fleet") && !live.contains("fleet/claim.rs"),
+        "a closed step is its header alone: {live}"
+    );
+    click_text(&mut app, "Ran rg claim");
+    let live = render_rows(&mut app, 120).join("\n");
+    assert!(
+        live.contains("fleet/claim.rs"),
+        "opened, it shows its output: {live}"
+    );
+    assert!(!live.contains("claim lives in the fleet"), "{live}");
 
     app.process_command(UiCommand::Complete);
     let done = render_rows(&mut app, 120).join("\n");
     assert!(done.contains("Ran 1 command"), "{done}");
     assert!(!done.contains("claim lives in the fleet"), "{done}");
-    assert!(
-        !done.contains("fleet/claim.rs"),
-        "open, it shows no previews once done: {done}"
-    );
 }
 
 #[test]

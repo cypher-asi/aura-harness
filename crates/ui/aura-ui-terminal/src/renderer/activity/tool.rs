@@ -3,7 +3,7 @@
 use super::args::{command_lines, push_args};
 use super::{body_indent, display_width, live_elapsed, truncate, Body, Shown, StepNumber};
 use super::{format_elapsed, MoreRows, MoreSection, Theme, ToolStatus, ToolStep};
-use super::{LIVE_OUTPUT_LINES, LIVE_PREVIEW_LINES, MAX_RESULT_LINES, STREAMING_SIZE_MIN_BYTES};
+use super::{LIVE_OUTPUT_LINES, MAX_RESULT_LINES, STREAMING_SIZE_MIN_BYTES};
 use crate::app::format::{format_tool_label_of, ToolArgs};
 use crate::components::{CodeBlock, DiffView};
 use crate::renderer::diff::diff_stat_spans;
@@ -70,13 +70,12 @@ impl ToolParts {
             && step.args.len() >= STREAMING_SIZE_MIN_BYTES
             && !args.complete)
             .then_some(step.args.len() / 1024);
+        // A closed step is its header alone; what it prints shows once
+        // it is opened.
         let (body, more) = if expanded {
             tool_body(step, diff.as_ref(), body, shown, theme)
         } else {
-            (
-                live_preview(step, body, shown.preview, theme),
-                MoreRows::new(),
-            )
+            (Vec::new(), MoreRows::new())
         };
         Self {
             expanded,
@@ -257,38 +256,6 @@ fn push_result(
             theme,
         ));
     }
-}
-
-/// The last lines a command printed, under its collapsed block, each cut
-/// to one row. While it runs those are what it has printed so far. Once
-/// it has finished, a live group keeps the tail of its result.
-fn live_preview(step: &ToolStep, body: &Body, preview: bool, theme: &Theme) -> Vec<Line<'static>> {
-    let lines: Vec<String> = if step.status == ToolStatus::Running {
-        step.live.tail(LIVE_PREVIEW_LINES)
-    } else if preview && step.name == "run_command" {
-        result_tail(step.result.as_deref().unwrap_or(""), LIVE_PREVIEW_LINES)
-    } else {
-        return Vec::new();
-    };
-    let muted = Style::default().fg(theme.colors.muted);
-    lines
-        .into_iter()
-        .map(|line| body.line(truncate(&line, body.width), muted, theme))
-        .collect()
-}
-
-/// The last `n` lines of a finished command's result.
-fn result_tail(result: &str, n: usize) -> Vec<String> {
-    let lines: Vec<&str> = result.lines().collect();
-    lines
-        .into_iter()
-        .rev()
-        .take(n)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .map(str::to_string)
-        .collect()
 }
 
 /// `▸ Read main.rs L1-80`, `▸ ✗ Ran cargo test · exit 101`, cut to fit on

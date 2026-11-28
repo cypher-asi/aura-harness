@@ -140,7 +140,14 @@ When a task is done, the agent ships it with the `git_ship` tool
 timeout. The steps are:
 
 1. **Commit** every change (`add -A`, `commit`). If nothing changed, this
-   step does nothing.
+   step does nothing. Two kinds of files never go in, whatever git tool
+   commits (`git_commit`, `git_commit_push`, `git_ship`):
+   - **Plans** (`.aura/plans/`): the plan tool's working notes, rewritten
+     as an agent's todos change. They stay in the worktree, out of every
+     commit, so one agent's plans never ride along in another task's PR.
+     Plans already tracked on `main` stay there; a plan meant for the
+     repo is committed by hand, outside the agent tools.
+   - **The hub's seeded files** on an old cloud machine (`git_tool/seed.rs`).
 2. **Pull its own branch:** `fetch origin refs/heads/<branch>` and merge
    it, so a merge the queue put on the PR's branch comes in first and the
    push stays a fast-forward. A branch origin doesn't have yet is skipped.
@@ -548,6 +555,31 @@ reconnects to it rather than waking it (`hub/reconnect.rs`):
   finished that turn, so it is woken to copy the reply, and its chat says
   "Waking cloud machine". One with no mark is left asleep: catch-up no
   longer wakes it. What it made is copied when it next wakes for work.
+
+### A machine runs the hub's build before it can commit
+
+A node reports, at claim, the build it runs (`NodeClaimed::build`, the
+blake3 digest of its own executable, first 16 hex). The hub compares it
+with the digest of the cloud build it gives machines (`AURA_CLOUD_BINARY`
+or `<cloud home>/bin/aura`, read again only when that file changes):
+
+- A node that lacks `git_ship` or runs another build is **outdated**,
+  and is updated before a turn as below. A build installed once isn't
+  installed again, even when the node, too old to report its build,
+  still looks outdated after it.
+- While a node stays outdated (busy, no cloud build, a failed update, or
+  a cloud build older than the hub's code), its turns run with
+  `git_commit`, `git_commit_push`, `git_ship` and `git_start_task` off
+  (`hub::COMMIT_TOOLS`), and the agent's prompt says why: an old aura
+  can commit files it must leave out (before #76, the hub's seeded files).
+  Its work waits, uncommitted, for the update, and the ship prompt says
+  so instead of asking for `git_commit_push`.
+- A cloud build older than the hub's own executable is logged as a
+  warning to rebuild it (`scripts/build-cloud-binary.sh`). Only the file
+  times are compared: a build made from older code can't be told from
+  the file, so rebuilding it after pulling is still the user's step.
+- Without a cloud build to compare (the machines run an installed aura),
+  only the `git_ship` rule applies.
 
 ### Machines from before the merge queue
 
