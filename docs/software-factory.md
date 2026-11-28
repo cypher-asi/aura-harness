@@ -93,6 +93,20 @@ them).
   - Ask only when a wrong guess is harmful. Otherwise pick the safe
     default and say which one.
 
+### When a planning turn writes no plan
+
+A planning turn usually ends having written a plan with `create_plan`,
+and the build follows. When it writes none, what it did decides
+(`flow::advance`):
+
+- **It asked something** (its last reply ends in a question): the reply
+  comes back to a turn that is still planning.
+- **It pushed**: the task is done.
+- **Neither**: the task needed no plan, so the flow ends and the member
+  leaves plan mode. Before this, such a member stayed "planning" with
+  nothing to wait for, and went back into plan mode on every turn and
+  every reopen.
+
 ### Across restarts
 
 Each member's stage is saved with the reports members owe, in one atomic
@@ -114,7 +128,9 @@ The report its build held back is still owed, and goes out when the flow
 ends. A cloud member whose turn was under way gets nothing re-queued,
 since its turn goes on on its machine and is reattached. Members that
 settled or failed (`Flows::leave`) are not saved, and archived ones are
-dropped. `Flows::resumes_after_restart` tells a turn resumed on reopen
+dropped. A saved stage whose member owes no report, has nothing queued
+and no turn under way is dropped as stale too (`saved::is_settled`): its
+task is over even though the stage was saved before the flow saw it end. `Flows::resumes_after_restart` tells a turn resumed on reopen
 that the factory has queued that member's work already.
 
 ## 2. Ship: commit, pull main, push

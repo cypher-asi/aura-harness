@@ -236,6 +236,7 @@ pub(crate) async fn after_local_turn(
     };
     let prompt = state.hub.factory_flows.prompt_of(agent);
     let wrote = turn::wrote_plan(&session.messages, prompt.as_deref());
+    let asked = turn::asked(&session.messages, prompt.as_deref());
     let shipped = !turn::pushes(&session.messages, prompt.as_deref()).is_empty();
     let kernel = Arc::clone(&session.kernel);
     let folder = kernel.agent_workspace();
@@ -243,6 +244,7 @@ pub(crate) async fn after_local_turn(
         ok,
         wrote_plan: wrote.as_deref(),
         shipped,
+        asked,
     };
     let next = state.hub.factory_flows.turn_ended(agent, end);
     let work = match &next {
@@ -295,10 +297,12 @@ pub(crate) async fn after_cloud_turn(
         return false;
     }
     let wrote = turn::wrote_plan(messages, prompt.as_deref());
+    let asked = turn::asked(messages, prompt.as_deref());
     let end = TurnEnd {
         ok,
         wrote_plan: wrote.as_deref(),
         shipped,
+        asked,
     };
     let next = state.hub.factory_flows.turn_ended(agent, end);
     let work = match &next {
