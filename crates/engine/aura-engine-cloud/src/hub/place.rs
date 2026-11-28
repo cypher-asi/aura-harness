@@ -91,12 +91,13 @@ impl CloudHub {
         let branch = workspace::agent_branch(&request.name, request.code.as_deref(), hex);
         boot.fact("branch", branch.clone());
         let github = self.share_repo(request, boot).await?;
-        let git = Self::git_claim(
+        let mut git = Self::git_claim(
             Some(&branch),
             github.repo.as_ref(),
             github.secret.clone(),
             github.identity.as_ref(),
         );
+        self.add_commit_credit(&mut git, request.code.as_deref(), github.identity.as_ref());
         let start = self.machine_start(parent.as_deref(), request, boot).await?;
         let provision = ProvisionRequest {
             agent: hex.to_string(),
@@ -352,6 +353,7 @@ impl CloudHub {
             placeholder: None,
             author_name: identity.map(BotIdentity::login),
             author_email: identity.map(BotIdentity::email),
+            credit: None,
         })
     }
 }
@@ -433,6 +435,7 @@ fn placed_agent(
     PlacedAgent {
         zns: request.agent_zns.clone(),
         name: request.name.clone(),
+        code: request.code.clone(),
         project: request.project_id.clone(),
         project_dir: request.project_dir.clone(),
         machine: view.machine.name.clone(),

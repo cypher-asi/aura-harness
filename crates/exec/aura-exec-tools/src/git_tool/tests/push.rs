@@ -164,6 +164,7 @@ async fn commit_push_reports_the_commit_when_the_push_is_refused() {
         },
         Duration::from_secs(10),
         PushPolicy::single(Duration::from_secs(20)),
+        None,
     )
     .await
     .expect("commit");

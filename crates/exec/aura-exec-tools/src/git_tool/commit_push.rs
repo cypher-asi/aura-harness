@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tracing::instrument;
 
-use super::commit::git_commit_impl;
+use super::commit::git_commit_credited;
 use super::push::git_push_impl;
 use super::{CommitPushOutcome, GitToolError, PushPolicy, PushTarget};
 
@@ -28,8 +28,9 @@ pub async fn git_commit_push_impl(
     target: PushTarget<'_>,
     commit_timeout: Duration,
     push_policy: PushPolicy,
+    credit: Option<&aura_core_types::commit_credit::CommitCredit>,
 ) -> Result<CommitPushOutcome, GitToolError> {
-    let commit_sha = git_commit_impl(workspace, message, commit_timeout).await?;
+    let commit_sha = git_commit_credited(workspace, message, credit, commit_timeout).await?;
     let push_result = git_push_impl(workspace, target, push_policy).await;
     Ok(CommitPushOutcome {
         commit_sha,

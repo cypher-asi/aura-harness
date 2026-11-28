@@ -134,6 +134,9 @@ impl WsContext {
         if let Some(branch) = state.cloud.git_branch() {
             tool_config.push_branch = Some(branch);
         }
+        // Its commits credit whom the hub said: the machine can't look
+        // up the user itself.
+        tool_config.commit_credit = state.cloud.git_credit();
         Self {
             workspace_base: state.config.workspaces_path(),
             provider: state.provider.clone(),

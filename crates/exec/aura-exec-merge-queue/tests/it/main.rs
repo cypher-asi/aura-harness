@@ -4,6 +4,7 @@
 
 mod broken_target;
 mod conflicts;
+mod credit;
 mod fetch_refs;
 mod git_integration;
 mod overlap;
