@@ -391,6 +391,14 @@ impl<'s> Swarm<'s> {
     }
 }
 
+/// The guides of a tree row's second row, from `guides`, its first
+/// row's: each level's line runs on down while more rows follow at it,
+/// so an elbow onto the row runs on as a line, or ends. A channel's
+/// MEMBERS and BENCH draw their detail rows under them.
+pub(in crate::renderer) fn status_guides(guides: &str) -> String {
+    guides.replace('├', "│").replace('└', " ")
+}
+
 /// `   │   ├`: the tree lines before the agent at `index` in `agents`.
 /// Each level's line drops from the first column of its parent's name.
 /// Each level the agent is under has a line down while the agent at that

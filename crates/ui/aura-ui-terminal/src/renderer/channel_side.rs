@@ -59,7 +59,7 @@
 //!   No project — agents work in the channel's folder
 //! ```
 
-use super::agents::projects::spawn_guides;
+use super::agents::projects::{spawn_guides, status_guides};
 use super::agents::{agent_badge, working_icon, FAILED_ICON};
 use super::chrome::{Body, ScrollView};
 use super::modals::placement_name;
@@ -285,13 +285,6 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
             str::to_string,
         );
     (said, theme.colors.muted)
-}
-
-/// The guides of a member's second row, from `guides`, its first row's:
-/// each level's line runs on down while more agents follow at it, so an
-/// elbow onto the member runs on as a line, or ends.
-fn status_guides(guides: &str) -> String {
-    guides.replace('├', "│").replace('└', " ")
 }
 
 /// The member's own code (`RE36`), or, for an agent without one, the
