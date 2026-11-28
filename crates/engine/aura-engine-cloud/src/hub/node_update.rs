@@ -163,6 +163,20 @@ impl CloudHub {
         Some(digest)
     }
 
+    /// Whether `agent`'s node can commit and ship this turn: it offers
+    /// `git_ship` and isn't outdated against the hub's cloud build as last
+    /// read ([`Self::hub_build`]; none read yet counts as nothing to
+    /// compare). No file is read here.
+    #[must_use]
+    pub fn node_ships(&self, agent: &str) -> bool {
+        let hub_build = self
+            .hub_build
+            .lock()
+            .as_ref()
+            .map(|seen| seen.digest.clone());
+        !self.fleet.node_outdated(agent, hub_build.as_deref())
+    }
+
     /// When `agent`'s node is still older than the hub's cloud build (the
     /// update couldn't run), turn its commit and ship tools off for
     /// `ask` and say why in its prompt.

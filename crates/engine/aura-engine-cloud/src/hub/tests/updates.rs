@@ -333,6 +333,10 @@ async fn a_node_that_stays_old_runs_its_turn_without_commit_tools() {
             ask.tools_off
         );
     }
+    assert!(
+        !hub.node_ships(&hex),
+        "so the factory doesn't ask it to ship"
+    );
     let prompt = ask.system_prompt.unwrap_or_default();
     assert!(prompt.starts_with("Be brief."), "{prompt}");
     assert!(prompt.contains("older aura than the hub"), "{prompt}");
@@ -346,6 +350,7 @@ async fn a_node_that_stays_old_runs_its_turn_without_commit_tools() {
     hub.hold_back_commit_tools(&hex, &mut ask).await;
     assert!(ask.tools_off.is_empty(), "{:?}", ask.tools_off);
     assert!(ask.system_prompt.is_none());
+    assert!(hub.node_ships(&hex));
     let _ = fake;
 }
 
