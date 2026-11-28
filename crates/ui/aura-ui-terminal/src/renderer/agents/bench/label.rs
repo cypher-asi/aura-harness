@@ -1,7 +1,7 @@
-//! What a benchmark's row in the BENCH list says: its number and its work,
-//! `#51 swe-pro ×20`, then its arms, `gate vs opus-5-5`. Only the list
-//! shortens it so; everywhere else the benchmark goes by its agent's name,
-//! `Compare #51`.
+//! What a benchmark's item in the BENCH list says: its work as its name,
+//! `swe-pro ×20`, its number at the right, `#51`, and its arms under it,
+//! `gate vs opus-5-5`. Only the list shortens it so; everywhere else the
+//! benchmark goes by its agent's name, `Compare #51`.
 
 use crate::components::truncate_record_info;
 use crate::events::BenchView;
@@ -13,18 +13,6 @@ const WORK_WIDTH: usize = 20;
 
 /// Suites that go by a shorter name than their directory's.
 const SUITE_NAMES: &[(&str, &str)] = &[("swe_bench_pro_hard", "swe-pro")];
-
-/// `#51 swe-pro ×20`: the benchmark's name without its `Compare `, then
-/// what it ran.
-pub(super) fn name(view: &BenchView) -> String {
-    let number = view.name.strip_prefix("Compare ").unwrap_or(&view.name);
-    let work = work(view);
-    if work.is_empty() {
-        number.to_string()
-    } else {
-        format!("{number} {work}")
-    }
-}
 
 /// `gate vs opus-5-5`: what each arm runs on, or `None` when either arm
 /// has no label, as in benchmarks recorded before arms had one.
@@ -40,10 +28,15 @@ pub(super) fn arms(view: &BenchView) -> Option<String> {
     ))
 }
 
+/// The benchmark's number, `#51` of `Compare #51`.
+pub(super) fn number(view: &BenchView) -> &str {
+    view.name.strip_prefix("Compare ").unwrap_or(&view.name)
+}
+
 /// What a benchmark ran: `swe-pro ×20` for example tasks of one suite,
 /// `mixed ×20` for tasks of several, `↻ <title>` for a replayed session,
 /// `plan <file name>` for a plan's build, else its prompt's first line.
-fn work(view: &BenchView) -> String {
+pub(super) fn work(view: &BenchView) -> String {
     if !view.tasks.is_empty() {
         let suite = task_prefix(view);
         let suite = suite.as_deref().map_or("mixed", suite_name);
