@@ -94,6 +94,24 @@ pub(crate) fn wrote_plan(messages: &[Message], prompt: Option<&str>) -> Option<S
         .find_map(|(_, text)| plan_path_from_output(&text).map(str::to_string))
 }
 
+/// Whether the last turn in `messages`, started with `prompt`, ended
+/// asking something: its last reply's text ends in a question. A planning
+/// turn that asks waits for the answer; one that just ends is done.
+pub(crate) fn asked(messages: &[Message], prompt: Option<&str>) -> bool {
+    let start = turn_start(messages, prompt);
+    messages
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::Assistant && texts(message).next().is_some())
+        .is_some_and(|reply| {
+            let text: String = texts(reply).collect::<Vec<_>>().join("\n");
+            let last = text.trim_end().trim_end_matches(['*', '_', '`', ')']);
+            last.ends_with('?')
+        })
+}
+
 /// The pushes the last turn in `messages`, started with `prompt`, made
 /// with the push tools.
 pub(crate) fn pushes(messages: &[Message], prompt: Option<&str>) -> Vec<QueuedPush> {
