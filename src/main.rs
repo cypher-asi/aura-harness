@@ -8,10 +8,13 @@
 use clap::Parser;
 use std::process::ExitCode;
 
+mod allocator;
+
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> anyhow::Result<ExitCode> {
+    allocator::tune();
     let _ = aura_config::env_file::load();
     let cli = aura_cli::cli::Cli::parse();
 

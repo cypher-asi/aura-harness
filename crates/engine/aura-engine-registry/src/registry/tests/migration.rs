@@ -52,7 +52,7 @@ fn a_version_0_registry_becomes_one_project_per_folder() {
 /// bringing it up to date.
 fn write_store(dir: &Path, file: &RegistryFile) {
     let rocks = shared_store(&dir.join(DB_DIR)).unwrap();
-    let (diff, _) = persist::Persisted::default().diff(persist::to_rows(file));
+    let diff = persist::Persisted::default().diff(file);
     AgentStore::for_store(&rocks).apply(&diff).unwrap();
 }
 

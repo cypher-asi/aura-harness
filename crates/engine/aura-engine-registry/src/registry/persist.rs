@@ -117,24 +117,7 @@ pub(super) fn to_rows(file: &RegistryFile) -> Rows {
         .enumerate()
         .map(|(index, agent)| agent_row(agent, index, &by_zns))
         .collect();
-    let projects = file
-        .projects
-        .iter()
-        .enumerate()
-        .map(|(index, project)| ProjectRecord {
-            id: project.id.clone(),
-            folder: project.folder.clone(),
-            created_at: project.created_at,
-            position: position(index),
-            removed: project.removed,
-        })
-        .collect();
-    let meta = RegistryMeta {
-        version: file.version,
-        active: file.active.as_deref().map(|a| link_id(a, &by_zns)),
-        prefixes: file.prefixes.to_map(),
-        last_numbers: file.last_numbers.to_map(),
-    };
+    let (projects, meta) = project_and_meta_rows(file, &by_zns);
     Rows {
         agents,
         projects,
@@ -196,11 +179,17 @@ pub(super) fn from_snapshot(snapshot: RegistrySnapshot) -> RegistryFile {
     }
 }
 
-/// The encoded rows last written to (or read from) the store, so a save
-/// writes only what changed.
+/// The rows last written to (or read from) the store, so a save writes
+/// only what changed.
+///
+/// A save compares each agent with its stored row in place
+/// ([`row_matches`]) and builds rows only for the agents that changed,
+/// so a change to one agent of many costs one row, not an encoding of
+/// every agent. Projects and the meta row are few and small, and are
+/// still compared by their encoding.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Persisted {
-    agents: HashMap<AgentId, Vec<u8>>,
+    agents: HashMap<AgentId, AgentRecord>,
     projects: HashMap<String, Vec<u8>>,
     meta: Option<Vec<u8>>,
 }
@@ -211,6 +200,76 @@ fn encoded<T: serde::Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
 }
 
+/// Whether `stored` is the row `agent`, at `index` in a registry whose
+/// agents are `by_zns`, has: [`agent_row`] without building it. Every
+/// field is named, so a field added to [`AgentRecord`] fails to compile
+/// here until it is compared too.
+fn row_matches(
+    stored: &AgentRecord,
+    agent: &RegisteredAgent,
+    index: usize,
+    by_zns: &HashMap<&str, AgentId>,
+) -> bool {
+    let AgentRecord {
+        agent_id,
+        zns_id,
+        name,
+        created_at,
+        position: at,
+        definition,
+        parent,
+        project_id,
+        folder,
+        archived,
+        removed,
+        title,
+        code,
+        subtitle,
+        archived_at,
+    } = stored;
+    *agent_id == agent.agent_id()
+        && *zns_id == agent.zns_id
+        && *name == agent.name
+        && *created_at == agent.created_at
+        && *at == position(index)
+        && *definition == agent.definition
+        && *parent == agent.parent.as_deref().map(|p| link_id(p, by_zns))
+        && *project_id == agent.project_id
+        && *folder == agent.folder
+        && *archived == agent.archived
+        && *removed == agent.removed
+        && *title == agent.title
+        && *code == agent.code
+        && *subtitle == agent.subtitle
+        && *archived_at == agent.archived_at
+}
+
+/// `file`'s projects and meta as rows.
+fn project_and_meta_rows(
+    file: &RegistryFile,
+    by_zns: &HashMap<&str, AgentId>,
+) -> (Vec<ProjectRecord>, RegistryMeta) {
+    let projects = file
+        .projects
+        .iter()
+        .enumerate()
+        .map(|(index, project)| ProjectRecord {
+            id: project.id.clone(),
+            folder: project.folder.clone(),
+            created_at: project.created_at,
+            position: position(index),
+            removed: project.removed,
+        })
+        .collect();
+    let meta = RegistryMeta {
+        version: file.version,
+        active: file.active.as_deref().map(|a| link_id(a, by_zns)),
+        prefixes: file.prefixes.to_map(),
+        last_numbers: file.last_numbers.to_map(),
+    };
+    (projects, meta)
+}
+
 impl Persisted {
     /// What is stored once `rows` are.
     pub(super) fn of(rows: &Rows) -> Self {
@@ -218,7 +277,7 @@ impl Persisted {
             agents: rows
                 .agents
                 .iter()
-                .map(|agent| (agent.agent_id, encoded(agent)))
+                .map(|agent| (agent.agent_id, agent.clone()))
                 .collect(),
             projects: rows
                 .projects
@@ -234,47 +293,72 @@ impl Persisted {
     /// write them again.
     pub(super) fn mark_agents(&mut self, rows: &[AgentRecord]) {
         for row in rows {
-            self.agents.insert(row.agent_id, encoded(row));
+            self.agents.insert(row.agent_id, row.clone());
         }
     }
 
-    /// The diff from what is stored to `rows`, and what is stored once it
-    /// is applied. The caller replaces `self` with the latter only after
-    /// the diff was applied, so a failed write is retried next time.
-    pub(super) fn diff(&self, rows: Rows) -> (RegistryDiff, Self) {
-        let next = Self::of(&rows);
-        let agents_put = rows
+    /// The diff from what is stored to `file`. Apply it, then
+    /// [`Self::applied`] it: a failed write leaves `self` as it was, so
+    /// the next diff writes it again.
+    pub(super) fn diff(&self, file: &RegistryFile) -> RegistryDiff {
+        let by_zns = ids_by_zns(file);
+        let agents_put = file
             .agents
-            .into_iter()
-            .filter(|agent| self.agents.get(&agent.agent_id) != next.agents.get(&agent.agent_id))
+            .iter()
+            .enumerate()
+            .filter(|(index, agent)| {
+                self.agents
+                    .get(&agent.agent_id())
+                    .is_none_or(|stored| !row_matches(stored, agent, *index, &by_zns))
+            })
+            .map(|(index, agent)| agent_row(agent, index, &by_zns))
             .collect();
-        let live_agents: HashSet<&AgentId> = next.agents.keys().collect();
+        let live: HashSet<AgentId> = by_zns.values().copied().collect();
         let agents_del = self
             .agents
             .keys()
-            .filter(|id| !live_agents.contains(id))
+            .filter(|id| !live.contains(id))
             .copied()
             .collect();
-        let projects_put = rows
-            .projects
-            .into_iter()
-            .filter(|project| self.projects.get(&project.id) != next.projects.get(&project.id))
-            .collect();
+        let (projects, meta) = project_and_meta_rows(file, &by_zns);
+        let live_projects: HashSet<&str> = projects.iter().map(|p| p.id.as_str()).collect();
         let projects_del = self
             .projects
             .keys()
-            .filter(|id| !next.projects.contains_key(*id))
+            .filter(|id| !live_projects.contains(id.as_str()))
             .cloned()
             .collect();
-        let meta = (self.meta != next.meta).then_some(rows.meta);
-        let diff = RegistryDiff {
+        let projects_put = projects
+            .into_iter()
+            .filter(|project| self.projects.get(&project.id) != Some(&encoded(project)))
+            .collect();
+        let meta = (self.meta.as_ref() != Some(&encoded(&meta))).then_some(meta);
+        RegistryDiff {
             agents_put,
             agents_del,
             projects_put,
             projects_del,
             meta,
-        };
-        (diff, next)
+        }
+    }
+
+    /// Remember `diff` as written.
+    pub(super) fn applied(&mut self, diff: RegistryDiff) {
+        for id in &diff.agents_del {
+            self.agents.remove(id);
+        }
+        for row in diff.agents_put {
+            self.agents.insert(row.agent_id, row);
+        }
+        for id in &diff.projects_del {
+            self.projects.remove(id);
+        }
+        for project in &diff.projects_put {
+            self.projects.insert(project.id.clone(), encoded(project));
+        }
+        if let Some(meta) = &diff.meta {
+            self.meta = Some(encoded(meta));
+        }
     }
 }
 
@@ -294,7 +378,7 @@ impl AgentRegistry {
     }
 
     fn persist_with(&mut self, durable: bool) -> Result<(), AgentRegistryError> {
-        let (diff, next) = self.persisted.diff(to_rows(&self.file));
+        let diff = self.persisted.diff(&self.file);
         if diff.is_empty() {
             return Ok(());
         }
@@ -309,85 +393,11 @@ impl AgentRegistry {
             projects: diff.projects_put.len() + diff.projects_del.len(),
             source,
         })?;
-        self.persisted = next;
+        self.persisted.applied(diff);
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn agent(zns_id: &str, parent: Option<&str>) -> RegisteredAgent {
-        RegisteredAgent {
-            zns_id: zns_id.to_string(),
-            parent: parent.map(str::to_string),
-            ..super::super::AgentRegistry::new_agent("A".to_string())
-        }
-    }
-
-    fn file(agents: Vec<RegisteredAgent>, active: Option<&str>) -> RegistryFile {
-        RegistryFile {
-            version: 3,
-            active: active.map(str::to_string),
-            agents,
-            ..RegistryFile::default()
-        }
-    }
-
-    fn snapshot(rows: &Rows) -> RegistrySnapshot {
-        RegistrySnapshot {
-            agents: rows.agents.clone(),
-            projects: rows.projects.clone(),
-            meta: Some(rows.meta.clone()),
-        }
-    }
-
-    #[test]
-    fn parents_are_stored_as_ids_and_read_back_as_zns_ids() {
-        let file = file(
-            vec![agent("0://a", None), agent("0://b", Some("0://a"))],
-            Some("0://b"),
-        );
-        let rows = to_rows(&file);
-        assert_eq!(rows.agents[1].parent, Some(derive_agent_id("0://a")));
-        assert_eq!(rows.meta.active, Some(derive_agent_id("0://b")));
-        assert_eq!(rows.agents[1].position, POSITION_STEP);
-        let appended = agent("0://c", Some("0://b"));
-        let row = appended_row(&file, &appended);
-        assert_eq!(row.position, 2 * POSITION_STEP);
-        assert_eq!(row.parent, Some(derive_agent_id("0://b")));
-        let back = from_snapshot(snapshot(&rows));
-        assert_eq!(back.agents[1].parent.as_deref(), Some("0://a"));
-        assert_eq!(back.active.as_deref(), Some("0://b"));
-    }
-
-    #[test]
-    fn a_dangling_parent_stays_set_and_round_trips() {
-        let file = file(vec![agent("0://b", Some("0://gone"))], Some("0://gone"));
-        let rows = to_rows(&file);
-        let gone = derive_agent_id("0://gone");
-        assert_eq!(rows.agents[0].parent, Some(gone));
-        let back = from_snapshot(snapshot(&rows));
-        let placeholder = format!("{PLACEHOLDER_PREFIX}{}", gone.to_hex());
-        assert_eq!(back.agents[0].parent.as_deref(), Some(placeholder.as_str()));
-        assert_eq!(back.active, None);
-        assert_eq!(to_rows(&back).agents, rows.agents);
-    }
-
-    #[test]
-    fn diff_writes_only_changed_rows_and_deletes_dropped_ones() {
-        let mut file = file(vec![agent("0://a", None), agent("0://b", None)], None);
-        let stored = Persisted::of(&to_rows(&file));
-        let (diff, _) = stored.diff(to_rows(&file));
-        assert!(diff.is_empty());
-
-        file.agents[0].title = Some("t".to_string());
-        file.agents.remove(1);
-        let (diff, next) = stored.diff(to_rows(&file));
-        assert_eq!(diff.agents_put.len(), 1);
-        assert_eq!(diff.agents_del, vec![derive_agent_id("0://b")]);
-        assert!(diff.meta.is_none());
-        assert!(next.diff(to_rows(&file)).0.is_empty());
-    }
-}
+#[path = "persist_tests.rs"]
+mod tests;

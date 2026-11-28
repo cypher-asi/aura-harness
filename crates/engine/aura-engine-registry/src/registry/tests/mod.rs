@@ -232,6 +232,7 @@ mod codes;
 mod compare_runs;
 mod identity;
 mod migration;
+mod partial_saves;
 mod persistence;
 mod prefixes;
 mod projects;
