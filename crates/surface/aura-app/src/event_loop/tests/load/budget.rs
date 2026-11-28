@@ -164,3 +164,39 @@ async fn opening_200_agents_holds_at_most_the_idle_session_cap() {
     );
     assert!(state.idle.contains_key(&state.active));
 }
+
+/// Bytes a registry change (a title, an archive, a new agent) may
+/// allocate with 200 agents registered: 318 KiB when each encoded every
+/// agent, 37 KiB since it builds the changed row alone.
+#[cfg(feature = "dhat-heap")]
+const REGISTRY_CHANGE_BYTES: u64 = 64 * 1024;
+
+/// Run with `--features dhat-heap --lib -- registry_changes --test-threads 1`;
+/// dhat counts the bytes, and is only the allocator with that feature.
+#[cfg(feature = "dhat-heap")]
+#[tokio::test]
+async fn registry_changes_allocate_little_with_200_agents() {
+    let (fixture, _commands) = fixture();
+    let mut registry = subagents::lock(&fixture.hub.registry);
+    let agents: Vec<AgentId> = (0..200)
+        .map(|at| {
+            registry
+                .create(Some(format!("Seeded {at}")))
+                .unwrap()
+                .agent_id()
+        })
+        .collect();
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let before = dhat::HeapStats::get().total_bytes;
+    let changes = 30;
+    for at in 0..changes / 3 {
+        registry.set_title(agents[at], "Parser escapes").unwrap();
+        registry.archive(agents[100 + at]).unwrap();
+        registry.create(Some(format!("Later {at}"))).unwrap();
+    }
+    let per_change = (dhat::HeapStats::get().total_bytes - before) / changes as u64;
+    assert!(
+        per_change < REGISTRY_CHANGE_BYTES,
+        "a registry change allocated {per_change} bytes"
+    );
+}
