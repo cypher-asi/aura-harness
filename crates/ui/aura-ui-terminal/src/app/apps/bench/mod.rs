@@ -33,6 +33,7 @@ use form::BenchForm;
 pub use form::{
     FormField, WorkChoice, AUTO_CLASSIFIER, BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
+pub(crate) use list::BENCH_ROWS;
 pub use list::{BenchAgent, BenchRow};
 
 use crate::app::{AgentsTab, App, NotificationType, PanelFocus};
