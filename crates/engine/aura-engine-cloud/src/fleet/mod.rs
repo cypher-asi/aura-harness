@@ -33,7 +33,7 @@ mod update;
 mod usage;
 mod wake;
 
-pub use self::update::{NodeUpdate, INSTALL_BINARY};
+pub use self::update::{build_digest, NodeUpdate, INSTALL_BINARY};
 pub use self::wake::{IdleMachine, WorkGuard};
 
 use std::collections::HashMap;
@@ -232,6 +232,13 @@ struct Entry {
     /// The git tools its node offered at its last claim; empty until
     /// claimed, and from nodes before the merge queue.
     node_tools: Vec<String>,
+    /// The build its node reported at its last claim (the digest of its
+    /// executable); `None` until claimed, and from nodes before it.
+    node_build: Option<String>,
+    /// The hub build this fleet last installed on the machine. A node
+    /// that reports another build after it (a cloud build too old to say)
+    /// isn't updated again with the same one.
+    installed_build: Option<String>,
     usage: Option<UsageReading>,
     seen_ms: u64,
     /// Whether boxd has the idle settings the machine keeps working by

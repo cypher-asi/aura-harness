@@ -141,6 +141,7 @@ impl CloudHub {
                 }
             };
             hub.deliver_skills(&node, agent, &mut ask).await;
+            hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
             let turn = TurnPrompt {
                 agent,

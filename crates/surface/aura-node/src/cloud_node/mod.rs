@@ -46,6 +46,7 @@ use zeroize::Zeroizing;
 
 use crate::config::NodeConfig;
 
+pub(crate) mod build;
 mod git_files;
 mod plans;
 #[cfg(test)]
@@ -122,6 +123,9 @@ impl CloudNode {
         let workspace = config.workspace.clone();
         let disk_path = workspace.clone().unwrap_or_else(|| config.data_dir.clone());
         let manifest = config.cloud_node.then(|| PathBuf::from(SNAPSHOT_MANIFEST));
+        if config.cloud_node {
+            build::warm();
+        }
         Arc::new(Self {
             enabled: config.cloud_node,
             plans: RwLock::new(None),
@@ -308,6 +312,7 @@ impl CloudNode {
                 .iter()
                 .map(|name| (*name).to_string())
                 .collect(),
+            build: build::own(),
         }
     }
 

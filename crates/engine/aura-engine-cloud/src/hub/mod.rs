@@ -92,6 +92,7 @@ mod turn;
 
 pub use self::busy::WAITING;
 pub use self::marks::TurnMark;
+pub use self::node_update::{outdated_note, COMMIT_TOOLS};
 pub use self::outcomes::{CommitsOutcome, PatchOutcome, PullOutcome};
 pub use self::persist::SyncStatus;
 pub use self::reach::{MailDesk, Reach};
@@ -352,6 +353,9 @@ pub struct CloudHub {
     reconnect_delays: Mutex<Vec<std::time::Duration>>,
     /// One update of a node at a time, by agent hex.
     updates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The digest of the hub's cloud build, with the size and time of the
+    /// file it was read from ([`Self::hub_build`])
+    hub_build: Mutex<Option<node_update::BuildSeen>>,
     /// Runs whose turn the hub stopped watching without knowing it ended:
     /// their marks stay ([`Self::end_turn_mark`]).
     unsettled: Mutex<HashSet<String>>,

@@ -200,6 +200,7 @@ impl VmFleet {
                 sealed: claim.seal.len(),
                 protocol: 0,
                 tools: Vec::new(),
+                build: None,
             }),
         )
     }
@@ -253,6 +254,7 @@ impl VmFleet {
             entry.node_token = Some(node_token);
             entry.node_protocol = claimed.protocol;
             entry.node_tools.clone_from(&claimed.tools);
+            entry.node_build.clone_from(&claimed.build);
             entry.state = VmState::Ready;
             entry.machine.status = MachineStatus::Running;
             entry.idle_since = Instant::now();
@@ -305,6 +307,8 @@ impl VmFleet {
                 node_token: None,
                 node_protocol: 0,
                 node_tools: Vec::new(),
+                node_build: None,
+                installed_build: None,
                 usage: None,
                 seen_ms: now_ms(),
                 idle_set: false,
