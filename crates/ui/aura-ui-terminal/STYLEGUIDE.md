@@ -505,9 +505,10 @@ under a fold arrow, then the timeline, newest first.
   19s`): no numbered steps and no previews of what they thought or
   printed, for a local agent, a cloud one, a spawned one and a turn the
   chat reattached to after a restart. A click on the summary, or
-  `Ctrl+O` for every group, opens it: the numbered steps, and while it
-  runs a short tail of each finished thought and command; the same
-  folds it again. A click is remembered per group while the chat is
+  `Ctrl+O` for every group, opens it as its numbered steps, one header
+  row each; the same folds it again. A step's thought or output (a
+  running command's live lines included) shows only once that step is
+  opened, by a click on it or `Ctrl+O`, which opens every step. A click is remembered per group while the chat is
   open. A cloud machine's boot console (`Waking cloud machine`) is a
   block of its own and keeps its own fold.
 - **Live tail**: while a turn runs, the working line flush with the
