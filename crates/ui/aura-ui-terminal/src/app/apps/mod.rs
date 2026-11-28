@@ -49,6 +49,7 @@ mod roster;
 
 pub use agents_tab::AgentsTab;
 pub use archive::ArchiveRow;
+pub(crate) use bench::BENCH_ROWS;
 pub use bench::{
     BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice, AUTO_CLASSIFIER,
     BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
