@@ -127,3 +127,36 @@ async fn a_failed_install_keeps_the_old_node_running() {
     );
     assert!(!fleet.node_offers("aa", "git_ship"));
 }
+
+#[tokio::test]
+async fn a_node_with_git_ship_on_another_build_is_brought_to_the_hubs() {
+    let (fleet, _fake, commands) = old_node(false).await;
+    fleet
+        .update_node("aa", HUB_BUILD_BYTES.to_vec(), &BootReporter::none())
+        .await
+        .expect("first update");
+    let current = crate::fleet::update::build_digest(HUB_BUILD_BYTES);
+    assert!(!fleet.node_outdated("aa", Some(&current)));
+    // The hub's cloud build changes: the node, git_ship and all, is old.
+    let newer = b"newer aura";
+    assert!(fleet.node_offers("aa", "git_ship"));
+    assert!(fleet.node_outdated("aa", Some(&crate::fleet::update::build_digest(newer))));
+    assert!(
+        !fleet.node_outdated("aa", None),
+        "no cloud build: only git_ship counts"
+    );
+    let installs = || {
+        commands
+            .lock()
+            .iter()
+            .filter(|c| *c == INSTALL_BINARY)
+            .count()
+    };
+    let before = installs();
+    let update = fleet
+        .update_node("aa", newer.to_vec(), &BootReporter::none())
+        .await
+        .expect("second update");
+    assert_eq!(update, NodeUpdate::Updated);
+    assert_eq!(installs(), before + 1);
+}

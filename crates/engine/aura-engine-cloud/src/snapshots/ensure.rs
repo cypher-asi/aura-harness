@@ -107,6 +107,14 @@ impl SnapshotBuilder {
 
     /// The binary to upload, read and inspected off the async runtime;
     /// `None` when the base packages install it.
+    /// The file of the aura build machines get, when the hub uploads one.
+    pub(crate) fn binary_path(&self) -> Option<std::path::PathBuf> {
+        match &self.binary {
+            AuraBinary::Upload(path) => Some(path.clone()),
+            AuraBinary::Installed => None,
+        }
+    }
+
     pub(crate) async fn local_binary(&self) -> CloudResult<Option<LocalBinary>> {
         match &self.binary {
             AuraBinary::Upload(path) => {

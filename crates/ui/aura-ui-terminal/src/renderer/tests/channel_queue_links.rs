@@ -155,3 +155,87 @@ fn test_the_tab_is_drawn_again_only_once_a_time_is_due() {
         "once only, until the next draw records the next"
     );
 }
+
+/// `#zode`'s failed merge with a PR at `pr`, in a repo on GitHub.
+fn queue_with_pr(app: &mut crate::App, pr: &str) {
+    let mut queue = zode_queue();
+    queue.web = Some("https://github.com/o/r".to_string());
+    queue.entries[1].pr = Some(pr.to_string());
+    app.process_command(crate::events::UiCommand::SetMergeQueue {
+        channel_id: "c1".to_string(),
+        queue,
+    });
+}
+
+#[test]
+fn test_a_click_on_a_pr_opens_it_and_the_branch_still_opens_the_branch() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut app = queue_app();
+    queue_with_pr(&mut app, "https://github.com/o/r/pull/12");
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let pr_row = line_with(&rows, "#12");
+    assert!(rows[pr_row].contains("PR"), "{}", rows[pr_row]);
+    assert!(
+        !rows.iter().any(|row| row.contains("pull/12")),
+        "the number, not the address"
+    );
+    let pr_x = u16::try_from(char_column(&rows[pr_row], "#12")).unwrap();
+    let branch_row = line_with(&rows, "fix/escapes");
+    let branch_x = u16::try_from(char_column(&rows[branch_row], "fix/escapes")).unwrap();
+    let pr_at = (pr_x, u16::try_from(pr_row).unwrap());
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), pr_at);
+    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    let branch_at = (branch_x, u16::try_from(branch_row).unwrap());
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), branch_at);
+    assert_eq!(
+        app.opened_links(),
+        [
+            "https://github.com/o/r/pull/12",
+            "https://github.com/o/r/tree/fix/escapes"
+        ]
+    );
+}
+
+#[test]
+fn test_the_pointer_on_a_pr_underlines_it_and_not_the_branch() {
+    use crossterm::event::MouseEventKind;
+    use ratatui::style::Modifier;
+    let mut app = queue_app();
+    queue_with_pr(&mut app, "https://github.com/o/r/pull/12");
+    let theme = test_theme();
+    let buffer = queue_buffer(&mut app, &theme);
+    let pr_row = row_of(&buffer, "#12");
+    let (pr_x, pr) = find_cell(&buffer, pr_row, "#12").unwrap();
+    assert!(
+        !pr.add_modifier.contains(Modifier::UNDERLINED),
+        "plain at rest"
+    );
+    mouse_at(&mut app, MouseEventKind::Moved, (pr_x, pr_row));
+    let buffer = queue_buffer(&mut app, &theme);
+    let (_, pr) = find_cell(&buffer, pr_row, "#12").unwrap();
+    assert!(
+        pr.add_modifier.contains(Modifier::UNDERLINED),
+        "underlined on hover"
+    );
+    let branch_row = row_of(&buffer, "fix/escapes");
+    let (_, branch) = find_cell(&buffer, branch_row, "fix/escapes").unwrap();
+    assert!(!branch.add_modifier.contains(Modifier::UNDERLINED));
+}
+
+#[test]
+fn test_a_pr_address_without_a_number_fits_one_line_and_still_opens() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut app = queue_app();
+    let url = "https://git.example.com/o/r/merge_requests/new?source=fix-escapes";
+    queue_with_pr(&mut app, url);
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let pr_row = rows
+        .iter()
+        .position(|row| row.contains("PR") && row.contains("https://git"))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(!rows[pr_row + 1].contains("merge_requests"), "not wrapped");
+    let x = u16::try_from(char_column(&rows[pr_row], "https://git")).unwrap();
+    let at = (x, u16::try_from(pr_row).unwrap());
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    assert_eq!(app.opened_links(), [url]);
+}

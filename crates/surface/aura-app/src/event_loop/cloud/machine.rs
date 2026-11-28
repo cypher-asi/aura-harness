@@ -216,12 +216,13 @@ pub(super) fn machine_rows(agent: &str, rows: &[MeshProcess]) -> Vec<ProcessSumm
         .collect()
 }
 
-/// Whether cloud agent `agent`'s node offered `git_ship` at its last
-/// claim. `false` without a hub or a claim: the fallback prompt works on
-/// every node.
+/// Whether cloud agent `agent`'s node can ship this turn: it offered
+/// `git_ship` at its last claim and runs the hub's build, so its commit
+/// and ship tools are on. `false` without a hub or a claim, and for an
+/// outdated node: the fallback prompt tells its agent the work waits.
 pub(in crate::event_loop) fn node_offers_ship(state: &LoopState<'_>, agent: AgentId) -> bool {
-    state
-        .cloud
-        .hub()
-        .is_some_and(|hub| hub.node_offers(&agent.to_hex(), aura_core_protocol::cloud::SHIP_TOOL))
+    state.cloud.hub().is_some_and(|hub| {
+        let hex = agent.to_hex();
+        hub.node_offers(&hex, aura_core_protocol::cloud::SHIP_TOOL) && hub.node_ships(&hex)
+    })
 }

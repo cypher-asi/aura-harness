@@ -126,3 +126,35 @@
     like tests.
   - A wrong match: the `changes.rs` check read flags such as `--binary`
     as git subcommands.
+
+### A plugin hook test no longer fails at random
+
+##### Fixed
+
+- `hook_event_smoke::engine_fires_event_with_env_injection` failed a
+  merge queue run under the full test load: it ran a script it had just
+  written, which fails with "text file busy" while another test's fork
+  briefly holds the file. The test now runs the script through `sh`.
+
+### Cloud machines run the hub's build before they commit, and plans stay out of ships
+
+##### Fixed
+
+- A cloud machine on an older aura (one before the seeded-file guard)
+  could still commit and ship. The hub only checked that it had
+  `git_ship`. Each node now reports which build it runs, and the hub
+  updates any machine whose build differs from its cloud build. Until
+  that happens, the agent's commit and ship tools are off for its turns,
+  and it is told why.
+- `git_commit`, `git_commit_push` and `git_ship` no longer commit
+  `.aura/plans/`, so an agent's working plans don't land in unrelated
+  PRs. They stay in the workspace.
+
+### The QUEUE tab's PR link opens the PR
+
+##### Changed
+
+- A merge's PR on the QUEUE tab reads `PR  #12` on one line, underlines
+  under the pointer and opens the PR on GitHub when clicked, as the
+  branch line does. It used to be its full address in plain text,
+  wrapped over several lines.

@@ -220,3 +220,42 @@ fn push_schemas_take_no_credentials() {
     assert_eq!(required, serde_json::json!(["message"]));
     assert!(GitPushTool.definition().input_schema["required"].is_null());
 }
+
+#[tokio::test]
+async fn plans_stay_out_of_every_commit_and_other_files_still_commit() {
+    if !git_available() {
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    init_repo(dir.path()).await;
+    let plans = dir.path().join(".aura/plans");
+    std::fs::create_dir_all(&plans).unwrap();
+    std::fs::write(plans.join("tracked.plan.md"), "v1").unwrap();
+    git(dir.path(), &["add", "-A"]).await;
+    git(dir.path(), &["commit", "-qm", "a plan on main"]).await;
+
+    // A new plan, a change to a tracked one, one staged by hand, and code.
+    std::fs::write(plans.join("new.plan.md"), "mine").unwrap();
+    std::fs::write(plans.join("tracked.plan.md"), "v2").unwrap();
+    std::fs::write(plans.join("staged.plan.md"), "staged").unwrap();
+    git(dir.path(), &["add", ".aura/plans/staged.plan.md"]).await;
+    std::fs::write(dir.path().join("code.rs"), "fn main() {}").unwrap();
+    let sha = git_commit_impl(dir.path(), "code", Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert!(sha.is_some());
+    let files = git(dir.path(), &["show", "--name-only", "--format=", "HEAD"]).await;
+    assert_eq!(files.trim(), "code.rs", "only the code: {files}");
+    assert_eq!(
+        std::fs::read_to_string(plans.join("new.plan.md")).unwrap(),
+        "mine",
+        "kept"
+    );
+
+    // Only plans changed: nothing to commit.
+    std::fs::write(plans.join("tracked.plan.md"), "v3").unwrap();
+    let none = git_commit_impl(dir.path(), "plans", Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(none, None);
+}

@@ -191,6 +191,26 @@ impl<'t> Info<'t> {
         self.lines.len() - 1
     }
 
+    /// `  label     value`, like [`Self::fact`], with the value a link: in
+    /// `foreground`, underlined while `hovered`, on one line however the
+    /// document wraps values (cut to fit). Returns its index among the
+    /// document's lines, as [`Self::link`] does.
+    pub fn link_fact(&mut self, label: &str, value: &str, hovered: bool) -> usize {
+        let room = self.width.saturating_sub(INDENT.len() + self.label_width);
+        let style = if hovered {
+            self.plain().add_modifier(Modifier::UNDERLINED)
+        } else {
+            self.plain()
+        };
+        let label = self.label(label);
+        self.lines.push(Line::from(vec![
+            Span::raw(INDENT),
+            label,
+            Span::styled(truncate_line(value, room), style),
+        ]));
+        self.lines.len() - 1
+    }
+
     /// How many lines the document has so far: the index the next one
     /// gets.
     pub fn line_count(&self) -> usize {
