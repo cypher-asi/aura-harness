@@ -132,6 +132,11 @@ pub struct PanelAreas {
     pub tasks_scroll: usize,
     /// Rows of the REPO tab inside the panel, below its filters
     pub repo_rows: Option<Rect>,
+    /// Rows of the side panel's document tab (HOST, INFO, QUEUE) and its
+    /// first line on screen, as drawn last
+    pub side_document: Option<(Rect, usize)>,
+    /// Rows of the Record panel's POLICIES document and its first line
+    pub records_document: Option<(Rect, usize)>,
     /// REPO row shown at the top of `repo_rows`
     pub repo_scroll: usize,
     /// Scrollbar on the chat panel's right border, when its list

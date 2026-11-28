@@ -625,6 +625,16 @@ under a fold arrow, then the timeline, newest first.
   past its highlight stays put until the highlight moves or a key is
   pressed, then shows the highlight again. The lists in dialogs (the
   model selector, the folder browser) scroll the same way.
+  The hover stays on what it was on while the wheel scrolls rows under
+  a still pointer, and so do the hover's underline and tooltip; the
+  pointer's next move updates it.
+- **Selecting past an edge**: a selection dragged to or past the top or
+  bottom of a panel's scrolling rows (the chat, the terminal, a list or
+  a document of the Record or side panel) scrolls them that way and
+  keeps extending, a row a step per row the pointer is past the edge, up
+  to 8, every 40 ms. It stops when the pointer comes back inside, the
+  button is let go, or the rows can't scroll further; rows that fit
+  never scroll.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of

@@ -19,10 +19,17 @@ pub(crate) struct SelectionState {
     /// The cells of the chat panel's scrollbar track as it was drawn this
     /// frame, to tell what was drawn over it after
     pub(crate) scrollbar_cells: Vec<Cell>,
-    /// Whether `selection` is in the chat panel's body, whose rows scroll
-    pub(crate) selection_scrolls: bool,
-    /// When the chat last scrolled for a selection dragged past its edge
+    /// The panel whose scroll view `selection` is in, whose rows scroll
+    /// under it (see `drag_scroll`)
+    pub(crate) scroll_panel: Option<super::PanelFocus>,
+    /// When the view last scrolled for a selection dragged past its edge
     pub(crate) selection_scrolled: Option<Instant>,
+    /// The last step the view scrolled the selection, up or down, and the
+    /// row it showed first before; the next frame tells whether it moved
+    pub(crate) scroll_step: Option<(bool, usize)>,
+    /// The way the view could not scroll on the last step: it is at its
+    /// end that way, or its rows fit
+    pub(crate) scroll_stuck: Option<bool>,
     /// Whether the selection should be copied after the next frame.
     /// Dropping the selection drops this, not `copy_pending_text`.
     pub(crate) copy_requested: bool,
@@ -39,6 +46,9 @@ impl SelectionState {
         self.selection = None;
         self.selecting = None;
         self.selection_scrolled = None;
+        self.scroll_step = None;
+        self.scroll_stuck = None;
+        self.scroll_panel = None;
         self.copy_requested = false;
     }
 }
