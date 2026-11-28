@@ -149,3 +149,12 @@
 - `git_commit`, `git_commit_push` and `git_ship` no longer commit
   `.aura/plans/`, so an agent's working plans don't land in unrelated
   PRs. They stay in the workspace.
+
+### The QUEUE tab's PR link opens the PR
+
+##### Changed
+
+- A merge's PR on the QUEUE tab reads `PR  #12` on one line, underlines
+  under the pointer and opens the PR on GitHub when clicked, as the
+  branch line does. It used to be its full address in plain text,
+  wrapped over several lines.
