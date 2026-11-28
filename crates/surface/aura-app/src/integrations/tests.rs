@@ -39,7 +39,7 @@ impl Integration for Echo {
     }
 }
 
-fn service(secrets: Arc<MemorySecrets>) -> Integrations {
+pub(super) fn service(secrets: Arc<MemorySecrets>) -> Integrations {
     let mut registry = Registry::new(secrets);
     registry.add(Arc::new(Echo::new())).unwrap();
     Integrations::with_registry(registry, BuiltinOptions::default())
@@ -152,8 +152,10 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     assert_eq!(boxd.takes_key.as_deref(), Some("API key"));
     let github = panel.iter().find(|view| view.id == "github").unwrap();
     assert_eq!(github.login.as_deref(), Some("gh auth login"));
-    assert!(
-        github.config.is_empty(),
+    let keys: Vec<&str> = github.config.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["commit_credit"],
         "the unset API URL override is hidden"
     );
     assert_eq!(
@@ -168,7 +170,7 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     assert!(service.run("github", set).await.unwrap().0);
     let panel = service.panel().await;
     let github = panel.iter().find(|view| view.id == "github").unwrap();
-    assert_eq!(github.config.len(), 1, "shown once set");
+    assert_eq!(github.config.len(), 2, "shown once set");
     let runpod = panel.iter().find(|view| view.id == "runpod").unwrap();
     assert_eq!(runpod.takes_key.as_deref(), Some("API key"));
     assert_eq!(runpod.tools.len(), 10);

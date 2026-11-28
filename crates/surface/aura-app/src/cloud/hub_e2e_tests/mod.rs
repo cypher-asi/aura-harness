@@ -72,6 +72,7 @@ fn placement(project_dir: PathBuf) -> PlacedAgent {
     PlacedAgent {
         zns: ZNS.into(),
         name: "re36".into(),
+        code: None,
         project: "p1".into(),
         project_dir,
         machine: MACHINE.into(),

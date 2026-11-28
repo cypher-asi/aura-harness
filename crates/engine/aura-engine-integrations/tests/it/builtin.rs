@@ -165,3 +165,38 @@ async fn boxd_refuses_a_key_the_console_rejects() {
     assert!(!err.to_string().contains("bxd_wrong"), "{err}");
     assert!(!registry.views().await[1].stored);
 }
+#[tokio::test]
+async fn github_reads_the_users_account_for_commit_credit() {
+    use aura_engine_integrations::IntegrationId;
+    use std::time::Duration;
+    let api = serve(200, r#"{"login":"real-n3o","id":4242,"name":"n3o"}"#).await;
+    let github = GitHub::with_gh("/nonexistent/gh", false);
+    let ctx = aura_engine_integrations::IntegrationContext::new(
+        IntegrationId::new("github").unwrap(),
+        reqwest::Client::new(),
+        Duration::from_secs(5),
+    )
+    .with_secret(
+        Secret::new("ghp_x"),
+        aura_engine_integrations::SecretSource::Stored,
+    )
+    .with_config([("api_url".to_string(), api)].into_iter().collect());
+    let account = github.account(&ctx).await.expect("account");
+    assert_eq!(
+        account.noreply_email(),
+        "4242+real-n3o@users.noreply.github.com"
+    );
+    let without = aura_engine_integrations::IntegrationContext::new(
+        IntegrationId::new("github").unwrap(),
+        reqwest::Client::new(),
+        Duration::from_secs(5),
+    );
+    assert_eq!(
+        github.account(&without).await,
+        None,
+        "no token and no gh: unknown"
+    );
+    let manifest = github.manifest();
+    let field = manifest.field("commit_credit").expect("the setting");
+    assert_eq!(field.default.as_deref(), Some("agent-author"));
+}
