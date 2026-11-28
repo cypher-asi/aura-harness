@@ -67,9 +67,22 @@ pub struct IntegrationView {
     /// Who may use it
     #[serde(default)]
     pub access: String,
-    /// What its last action said (`signed in as octocat`)
+    /// What its last action said
     #[serde(default)]
-    pub note: Option<String>,
+    pub note: Option<IntegrationNote>,
+}
+
+/// What an integration's last action said.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntegrationNote {
+    /// What it said (`signed in as octocat`)
+    pub text: String,
+    /// Whether the action worked
+    pub ok: bool,
+    /// Which action it was: each one finished in the session counts one
+    /// up, so a front end tells a new note from one it has shown, even
+    /// when it says the same
+    pub seq: u64,
 }
 
 /// What the user asked of an integration.

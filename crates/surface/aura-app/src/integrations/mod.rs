@@ -47,7 +47,7 @@ pub struct Integrations {
     /// GitHub's stored token, for the REPO tab
     github_token: RwLock<Option<Secret>>,
     /// What each integration's last action said, for the panel
-    notes: RwLock<std::collections::HashMap<String, (bool, String)>>,
+    notes: RwLock<std::collections::HashMap<String, aura_ui::events::IntegrationNote>>,
     /// Whether boxd had a stored key at the last refresh, for the cloud
     /// views ([`cloud::cloud_configured`])
     boxd_stored: std::sync::atomic::AtomicBool,

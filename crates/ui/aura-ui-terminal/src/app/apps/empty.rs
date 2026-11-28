@@ -92,9 +92,9 @@ impl App {
                 "Pick an archived agent on the left to open its chat.".to_string()
             }
             AgentsTab::Projects => String::new(),
-            AgentsTab::Integrations => "Pick an integration on the left: c connects it, e changes \
-                                        a setting, t tests it, d disconnects it."
-                .to_string(),
+            AgentsTab::Integrations => {
+                "Pick an integration on the left to connect, set up or test it.".to_string()
+            }
         }
     }
 
