@@ -38,3 +38,18 @@
   200 agents the event loop is busy 19% of the time instead of 26%.
 - The load harness reports what RocksDB holds natively next to resident
   memory, and can run on mimalloc (`--features load-mimalloc`).
+
+### The app hands freed memory back to the system sooner
+
+##### Changed
+
+- The `aura` binary runs mimalloc with no purge delay and with arenas
+  committed as used, so memory the app frees goes back to the system at
+  once instead of after a second. With 200 agents at work it holds about
+  160 MiB instead of 380 MiB, for about two points more event-loop time.
+  It sets them by starting itself again in place with
+  `MIMALLOC_PURGE_DELAY=0` and `MIMALLOC_ARENA_EAGER_COMMIT=0` when they
+  are not set; a value you set yourself is kept.
+- Saving the agent registry builds the row of the agent that changed
+  only, not of every agent: a change with 200 agents allocates 37 KiB
+  instead of 318 KiB.

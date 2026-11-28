@@ -63,7 +63,8 @@ Ranked by size, before the fix:
    ahead (8), mail (2,000) and the flow graph.
 
 The load harness's resident memory (`/proc/self/statm`), each N in its
-own process, before and after the idle-session cap:
+own process, before and after the idle-session cap, on the system
+allocator (the harness's default):
 
 | Members | Before    | After     |
 |--------:|----------:|----------:|
@@ -126,9 +127,25 @@ live. Run with `MIMALLOC_PURGE_DELAY=0 MIMALLOC_ARENA_EAGER_COMMIT=0`,
 the same harness ends at 63, 78 and 161 MiB for 10, 50 and 200 members,
 against 116-129, 175-181 and 378-386 MiB with the defaults. The system
 allocator does the same (309 MiB at 200, 161 with `MALLOC_ARENA_MAX=2`).
-Setting the option in the binary takes one `unsafe` call to
-`mi_option_set`, which the workspace forbids without approval, so it is
-not set yet.
+
+The `aura` binary now sets both (`src/allocator.rs`). mimalloc reads its
+options from the environment as the process starts, and v3's purge
+delay has no build-time default, so instead of an `unsafe` call to
+`mi_option_set` the binary execs itself in place with the two variables
+added when they are missing; a user's own value of either is kept.
+Measured on mimalloc (`--features load-mimalloc`), two runs each,
+defaults against both options at 0:
+
+| Members | Resident, defaults | Resident, purge at 0 | Loop busy | Probe wait p99 | Longest UI stall |
+|--------:|-------------------:|---------------------:|----------:|---------------:|-----------------:|
+| 10      | 120-124 MiB        | 62 MiB               | 1% / 1%   | 0.07-0.38 / 0.07-0.19 ms | 4.1-4.4 / 2.7-4.5 ms |
+| 50      | 175-203 MiB        | 80-81 MiB            | 5% / 5%   | 0.40-2.24 / 0.19-1.32 ms | 2.0-4.5 / 2.1-5.2 ms |
+| 200     | 381-383 MiB        | 162 MiB              | 25-27% / 27-29% | 2.47-4.75 / 2.69-3.89 ms | 7.6-7.7 / 6.3-20.7 ms |
+
+Handing pages back costs the loop about two points of busy time at 200
+members, and `the_app_stays_responsive_with_200_agents` passes either
+way. mimalloc v2 (`features = ["v2"]`, whose purge delay is 10 ms) was
+tried and is worse on both counts: 306-344 MiB and 29-30% busy at 200.
 
 The biggest sources of that churn, by bytes allocated over the span:
 
@@ -142,7 +159,16 @@ The biggest sources of that churn, by bytes allocated over the span:
 The definitions are now parsed again only when a file changed (its size
 or time). That takes the event loop from 26% to 19% busy at 200 members;
 resident memory stays within noise (378-382 MiB), as it is the purge
-delay that holds it. The registry's re-encoding is left to its owner.
+delay that holds it.
+
+A registry save now compares each agent with its stored row in place
+and builds rows only for the agents that changed, instead of encoding
+every agent to find them. With 200 agents a change (a title, an
+archive, a new agent) allocates 37 KiB instead of 318 KiB;
+`registry_changes_allocate_little_with_200_agents` in `load/budget.rs`
+holds it under 64 KiB (`--features dhat-heap --lib -- registry_changes
+--test-threads 1`). What is written was already only the changed rows,
+in one batch.
 
 ## Responsiveness
 
