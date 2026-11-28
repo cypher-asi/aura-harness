@@ -61,6 +61,7 @@
 
 mod busy;
 mod catch_up;
+mod credit;
 mod follow;
 mod lifecycle;
 mod links;
@@ -223,6 +224,10 @@ pub struct PlacedAgent {
     pub zns: String,
     /// Display name.
     pub name: String,
+    /// The agent's code (`RUS207`), naming it as its commits' author.
+    /// `None` in files from before codes were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// Project id.
     pub project: String,
     /// Project folder on this machine.
@@ -325,6 +330,9 @@ pub struct CloudHub {
     copied: AtomicBool,
     /// The main trace store, where cloud agents' runs are copied.
     trace_store: Mutex<Option<Arc<aura_store_db::TraceStore>>>,
+    /// The user's GitHub account and their credit choice, for the commit
+    /// credit each machine is told ([`credit`])
+    commit_user: Mutex<credit::CommitUser>,
     /// What each copied run held when stored, by run id.
     run_marks: Mutex<HashMap<String, persist::RunMark>>,
     /// The agents whose trace runs were copied since the app last looked

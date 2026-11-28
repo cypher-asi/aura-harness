@@ -302,20 +302,23 @@ fn a_click_folds_on_the_arrow_and_shows_elsewhere() {
     app.set_new_bench_area(Rect::new(1, 14, 40, 1));
     let arrow = 1 + u16::try_from(crate::components::ROW_INSET).unwrap();
     let blank = arrow + u16::try_from(crate::animation::AURA_WIDTH).unwrap();
-    // c1 is on screen row 3: its arrow unfolds it, and shows nothing.
-    app.click_bench_row(arrow, 3);
+    // Two rows an item: c2 on screen rows 2 and 3, c1 on 4 and 5. c1's
+    // icon column unfolds it, and shows nothing.
+    app.click_bench_row(arrow, 4);
     assert!(app.bench_unfolded(1));
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c2".to_string())));
-    assert_eq!(app.bench_row_at(10, 4), None, "arm-a takes no click");
+    assert_eq!(app.bench_row_at(10, 6), None, "arm-a takes no click");
+    assert_eq!(app.bench_row_at(10, 7), None, "on either of its rows");
 
-    app.click_bench_row(10, 3);
+    // Its detail row, under the name, is the item too.
+    app.click_bench_row(10, 5);
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c1".to_string())));
     assert_eq!(
         app.focus(),
         PanelFocus::Swarm,
         "a benchmark leaves the keys"
     );
-    app.click_bench_row(10, 5);
+    app.click_bench_row(10, 9);
     assert_eq!(app.bench.mode, Some(agent_mode("a-1")));
     assert_eq!(app.focus(), PanelFocus::Chat, "an agent takes them");
 
@@ -323,7 +326,7 @@ fn a_click_folds_on_the_arrow_and_shows_elsewhere() {
     app.click_bench_row(arrow, 2);
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c2".to_string())));
     // The blank after c1's icon column folds it, as its arrow does.
-    app.click_bench_row(blank, 3);
+    app.click_bench_row(blank, 4);
     assert!(!app.bench_unfolded(1));
 }
 
@@ -386,24 +389,35 @@ fn an_unfolded_benchmark_hangs_its_agents_from_its_name() {
             .unwrap_or_else(|| panic!("no {text}:\n{}", rows.join("\n")))
     };
     let before = |row: usize, text: &str| &rows[row][..rows[row].find(text).unwrap()];
-    let bench = at("c1 work c1");
-    assert!(before(bench, "c1 work c1").contains('▾'), "{}", rows[bench]);
+    // Every item on two rows: its name, then its detail.
+    let bench = at("●  work c1 ▾");
+    assert!(
+        before(bench, "work c1").contains('●'),
+        "its dot: {}",
+        rows[bench]
+    );
     // The list's c2, above it: no arrow without agents.
-    let lead = before(bench - 1, "c2 work c2");
-    assert!(!lead.contains('▸') && !lead.contains('▾'), "{lead}");
+    let c2 = at("●  work c2");
+    assert_eq!(c2 + 2, bench, "c2's two rows, then c1");
+    assert!(
+        !rows[c2].contains('▸') && !rows[c2].contains('▾'),
+        "{}",
+        rows[c2]
+    );
     for (row, guides) in [
-        (bench + 1, "├── arm-a"),
-        (bench + 2, "│   ├── a-1"),
-        (bench + 3, "│   │   └── scout"),
-        (bench + 4, "│   └── a-2"),
-        (bench + 5, "└── arm-b"),
-        (bench + 6, "    └── b-1"),
+        (bench + 2, "├── arm-a"),
+        (bench + 3, "│"),
+        (bench + 4, "│   ├── a-1"),
+        (bench + 6, "│   │   └── scout"),
+        (bench + 8, "│   └── a-2"),
+        (bench + 10, "└── arm-b"),
+        (bench + 12, "    └── b-1"),
     ] {
         assert!(rows[row].contains(guides), "{guides}:\n{}", rows.join("\n"));
     }
     assert_eq!(
-        before(bench + 1, "├── arm-a").chars().count(),
-        before(bench, "c1 work c1").chars().count(),
+        before(bench + 2, "├── arm-a").chars().count(),
+        before(bench, "work c1").chars().count(),
         "the lines drop from the benchmark's name"
     );
 }

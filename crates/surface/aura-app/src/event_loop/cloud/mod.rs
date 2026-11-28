@@ -359,6 +359,10 @@ async fn ensure_hub(
         .ok_or_else(|| "cloud agents need the main store".to_string())?;
     let hub = CloudHub::from_config(config, store, cloud_home()).map_err(|err| err.to_string())?;
     attach_app(state, &hub);
+    // Machines' commits credit the user, once their account is known.
+    if let Some(integrations) = crate::integrations::get() {
+        integrations.attach_cloud_hub(&hub);
+    }
     let keep: HashSet<String> = lock(&state.hub.registry)
         .agents()
         .iter()

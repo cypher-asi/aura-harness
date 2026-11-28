@@ -714,6 +714,66 @@ Generated files are matched by name at any depth:
   shared files).
 - Nothing is blocked. Overlap is a reason to talk, not to wait.
 
+## 9. Commit credit: the agent and the user
+
+Every commit aura makes credits two people: the agent that wrote it and
+the user it works for. By default the agent is the **author**, as
+`<CODE> (aura)` (`RUS207 (aura)`) with the GitHub App bot's noreply email
+(`<bot-user-id>+<slug>[bot]@users.noreply.github.com`), so GitHub shows
+the bot. The user is a **co-author**, through a `Co-authored-by:` trailer
+with their GitHub noreply email (`<id>+<login>@users.noreply.github.com`).
+GitHub always treats that address as verified for the account.
+
+| Commit | Author | Co-author | Committer |
+|---|---|---|---|
+| `git_commit`, `git_commit_push`, `git_ship` on a cloud machine | `<CODE> (aura)`, the bot's email | the user | the bot (the machine's git config) |
+| The same tools, run by a local agent | `<CODE> (aura)`, the bot's email, once the cloud hub knows the bot; otherwise git's own (the user) | the user | git's own config |
+| The merge queue's merge commits | `<CODE> (aura)` of the entry's agent | the user | `aura merge queue` |
+
+- **Where it comes from:** `aura-core-types::commit_credit` turns the
+  agent's code, the bot's email, the user's GitHub account and their
+  choice into a `CommitCredit` (an author and co-authors).
+  `git_commit_credited` applies it with `--author` (the committer stays
+  git's own) and appends the trailers. A trailer the message already
+  has, in any case or spacing, isn't added again, and the author is
+  never also a co-author.
+- **The user's account** is read on the hub at each integrations
+  refresh: `GET /user` with the GitHub token stored in the Integrations
+  panel, else `gh api user`.
+- **Cloud machines** never look it up, since their GitHub token is the
+  App's and can't read the user. The hub puts the credit in each
+  machine's claim (`GitClaim::credit`), and the node passes it to its
+  git tools.
+- **The setting:** GitHub's **Commit credit** in the Integrations
+  panel. `agent-author` is the default; `user-author` makes the user
+  the author and the agent the co-author; `no-trailer` keeps the agent
+  as author with no co-author.
+- **When something is missing,** nothing is made up. Without the
+  user's account, commits go on as before, and the hub logs a WARN naming
+  what to set: a GitHub token in the Integrations panel, or
+  `gh auth login`. Without the App's bot, a local agent's commits keep
+  git's own author, which is the user.
+- **Not covered:** the hub's internal snapshot commits
+  (`aura: hub working tree`, `aura <aura@localhost>`). They are machine
+  bases and are never pushed. The queue's mechanically resolved merges
+  keep the queue as author, though they carry the trailer.
+
+### What GitHub counts
+
+Per GitHub's contribution rules ("Why are my contributions not showing
+up on my profile?"):
+- A commit counts toward a user's graph when its author or a
+  `Co-authored-by:` email belongs to the user. It must be in a standalone
+  repository (not a fork) and on the default branch or `gh-pages`.
+- A commit on a feature branch counts once that branch is merged into
+  the default branch, under the commit's original date.
+- A merge commit counts like any other commit on the default branch.
+
+So with this change the user's graph counts aura's work: each agent
+commit that reaches `main`, and each queue merge commit. Opening or
+merging a pull request is not a commit; opening one counts as a
+pull-request contribution for the account that opened it, here the App.
+
 ## Defaults chosen
 
 | Question | Default |

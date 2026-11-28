@@ -4,7 +4,9 @@
 
 use super::{read, write, Integrations};
 use aura_engine_integrations::{AuthKind, IntegrationView as Model, Secret, Status};
-use aura_ui::events::{IntegrationAction, IntegrationFieldView, IntegrationState, IntegrationView};
+use aura_ui::events::{
+    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
+};
 use aura_ui::UiCommand;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -17,8 +19,8 @@ pub(crate) fn act(commands: mpsc::Sender<UiCommand>, id: String, action: Integra
         return;
     };
     tokio::spawn(async move {
-        if let Some(note) = service.run(&id, action).await {
-            write(&service.notes).insert(id, note);
+        if let Some(said) = service.run(&id, action).await {
+            service.note(id, said);
         }
         service.refresh().await;
         // A closed UI takes no more views; nothing to do then.
@@ -59,6 +61,14 @@ impl Integrations {
         })
     }
 
+    /// Keep what an action on `id` said, and whether it worked, as its
+    /// last note, numbered after every note kept so far.
+    pub(crate) fn note(&self, id: String, (ok, text): (bool, String)) {
+        let mut notes = write(&self.notes);
+        let seq = notes.values().map(|note| note.seq).max().unwrap_or(0) + 1;
+        notes.insert(id, IntegrationNote { text, ok, seq });
+    }
+
     /// Every integration as the panel shows it.
     pub(crate) async fn panel(&self) -> Vec<IntegrationView> {
         let notes = read(&self.notes).clone();
@@ -76,14 +86,14 @@ impl Integrations {
 
 /// `model` as the panel shows it, its last action's `note` on it; a
 /// failed last action shows the row failed.
-fn view(model: &Model, note: Option<(bool, String)>) -> IntegrationView {
+fn view(model: &Model, note: Option<IntegrationNote>) -> IntegrationView {
     let manifest = &model.manifest;
     let (mut state, status) = match &model.status {
         Status::Connected { via } => (IntegrationState::Connected, via.clone()),
         Status::NotConnected { hint } => (IntegrationState::NotConnected, hint.clone()),
         Status::Misconfigured { why } => (IntegrationState::Failed, why.clone()),
     };
-    if note.as_ref().is_some_and(|(ok, _)| !ok) {
+    if note.as_ref().is_some_and(|note| !note.ok) {
         state = IntegrationState::Failed;
     }
     let login = match &manifest.auth {
@@ -119,6 +129,6 @@ fn view(model: &Model, note: Option<(bool, String)>) -> IntegrationView {
             .map(|tool| aura_engine_integrations::tool_name(&manifest.id, &tool.name))
             .collect(),
         access: model.access.describe(),
-        note: note.map(|(_, text)| text),
+        note,
     }
 }
