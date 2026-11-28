@@ -292,32 +292,29 @@ started (`components::relative_time`), cut with `…`.
 
 ### Integrations
 
-INTEGRATIONS lists every integration (`docs/integrations.md`). Each is
-a dot, its icon and name, and its description under it, muted; a blank
-row goes between them. The dot is the shared `components::StatusDot`
+INTEGRATIONS lists every integration (`docs/integrations.md`), one row
+each, as the other lists draw theirs (`list_row`): a dot, then its icon
+and name. Nothing else goes on the row, no description, status or
+action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
-`error` failed, `●` in `warning` while a Connect or Test runs. The selected one, its name bold,
-also shows its status (in `success` connected, `error` failed, else
-`muted`), its last action's result, what it provides, and its actions
-in the primary colour, flowing onto more rows in a narrow column:
+`error` failed, `●` in `warning` while a Connect or Test runs. On the
+highlighted row the dot takes the selection's colours, as every list's
+icon does.
 
 ```text
- ● ⑂ GitHub
-     Repositories, pull requests and pushes
-     gh login; GitHub App set for cloud pushes
-     signed in as octocat
-     Provides  pull requests on the REPO tab
-     Connect  Configure  Test
-     Disconnect
-
- ● ☁ boxd
-     Cloud machines for cloud agents
+ ●  ⑂ GitHub
+ ○  ☁ boxd
+ ●  ▣ Runpod
 ```
 
-A click on an action runs it, and so do `c` `e` `t` `d`. Connect asks
-for the key in the input, masked like a password; a CLI login says what
-to run instead.
+What can be done with one is in its menu, as for a project: a click or
+a right click opens it at the pointer, Enter under the highlighted
+row's icon. It holds `Connect…`, `Settings` with a `›` and a submenu of
+the settings, each with its current value, `Test` and `Disconnect`,
+only those that apply. No letter key runs an action. Connect asks for
+the key in the input, masked like a password; a CLI login says what to
+run instead. What an action said shows once as a notice.
 
 ### Panel Bodies
 

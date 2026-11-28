@@ -61,7 +61,9 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
             AgentsTab::Roster => roster::render_roster(frame, area, body, app, theme),
             AgentsTab::Bench => bench::render_bench(frame, area, body, app, theme),
             AgentsTab::Archive => archive::render_archive(frame, area, body, app, theme),
-            AgentsTab::Integrations => integrations::render_integrations(frame, body, app, theme),
+            AgentsTab::Integrations => {
+                integrations::render_integrations(frame, area, body, app, theme);
+            }
         }
     }
     header::render_icon_tooltip(frame, bar, &header, theme);

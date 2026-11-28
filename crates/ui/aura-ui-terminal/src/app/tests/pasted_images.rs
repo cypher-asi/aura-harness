@@ -136,6 +136,22 @@ fn test_pasted_text_keeps_its_newlines_instead_of_sending() {
 }
 
 #[test]
+fn test_a_prompt_pastes_with_ctrl_v_and_takes_only_text() {
+    let mut app = App::new();
+    app.chat_state = AppState::LinkCode;
+    app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert!(app.take_paste_request());
+    assert!(app.input().is_empty(), "Ctrl+V types nothing");
+    paste_image(&mut app);
+    assert!(app.input().is_empty());
+    assert_eq!(app.attached_images(), 0);
+    let (problem, _) = app.notification().unwrap();
+    assert!(problem.contains("only text"), "{problem}");
+    app.paste_clipboard(Ok(crate::clipboard::Clipboard::Text("code-1".into())));
+    assert_eq!(app.input(), "code-1");
+}
+
+#[test]
 fn test_clipboard_errors_are_reported() {
     let mut app = App::new();
     app.paste_clipboard(Err(std::io::Error::other("no tool")));

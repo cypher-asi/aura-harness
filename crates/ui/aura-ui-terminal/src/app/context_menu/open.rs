@@ -2,6 +2,7 @@
 
 use super::{ContextMenu, MenuItem, MenuTarget, Submenu};
 use crate::app::{App, PanelFocus, ProjectListRow, SidePanelTab};
+use crate::events::IntegrationState;
 use ratatui::layout::{Position, Rect};
 
 impl App {
@@ -32,7 +33,9 @@ impl App {
                 let folded = match &menu.target {
                     MenuTarget::Project(id) => self.project_list.collapsed_projects.contains(id),
                     MenuTarget::Agent(id) => self.project_list.collapsed_agents.contains(id),
-                    MenuTarget::Archived(_) | MenuTarget::Channel(_) => false,
+                    MenuTarget::Archived(_)
+                    | MenuTarget::Channel(_)
+                    | MenuTarget::Integration(_) => false,
                 };
                 if folded {
                     "Expand"
@@ -47,6 +50,10 @@ impl App {
             MenuItem::Restore => "Unarchive",
             MenuItem::EditChannel => "Edit channel…",
             MenuItem::ArchiveChannel => "Archive channel…",
+            MenuItem::Connect => "Connect…",
+            MenuItem::Settings => "Settings",
+            MenuItem::Test => "Test",
+            MenuItem::Disconnect => "Disconnect",
         }
     }
     /// A right click on the PROJECTS list: highlight the project or agent
@@ -139,6 +146,35 @@ impl App {
         };
         self.context_menu = None;
         self.open_menu_of_channel(id, column, row)
+    }
+
+    /// Highlight integration `index` and open its menu at `anchor`: what
+    /// can be done with it. Connect needs a key or a sign-in to offer,
+    /// Settings a setting, and Disconnect something connected or stored.
+    /// Returns whether a menu opened.
+    pub(in crate::app) fn open_integration_menu(&mut self, index: usize, anchor: Position) -> bool {
+        let Some(view) = self.integrations().get(index) else {
+            return false;
+        };
+        let connected = view.stored || view.state != IntegrationState::NotConnected;
+        let offered = [
+            (
+                MenuItem::Connect,
+                view.takes_key.is_some() || view.login.is_some(),
+            ),
+            (MenuItem::Settings, !view.config.is_empty()),
+            (MenuItem::Test, true),
+            (MenuItem::Disconnect, connected),
+        ];
+        let items = offered
+            .into_iter()
+            .filter_map(|(item, offer)| offer.then_some(item))
+            .collect();
+        let target = MenuTarget::Integration(view.id.clone());
+        self.focus = PanelFocus::Swarm;
+        self.select_integration(index);
+        self.context_menu = Some(ContextMenu::new(target, items, anchor));
+        true
     }
 
     /// Open channel `id`'s menu at `column`, `row`.

@@ -150,7 +150,9 @@ impl App {
             AgentsTab::Roster => self.click_definition_row(column, row),
             AgentsTab::Bench => self.click_bench_row(column, row),
             AgentsTab::Archive => self.click_archived_row(column, row),
-            AgentsTab::Integrations => self.click_integration_row(column, row),
+            AgentsTab::Integrations => {
+                self.open_integration_menu_at(column, row);
+            }
         }
     }
 
@@ -220,7 +222,9 @@ impl App {
             AgentsTab::Archive => self
                 .archived_row_at(column, row)
                 .map(HoverTarget::ArchivedRow),
-            AgentsTab::Integrations => None,
+            AgentsTab::Integrations => self
+                .integration_row_at(column, row)
+                .map(HoverTarget::IntegrationRow),
         }
     }
 
@@ -233,7 +237,8 @@ impl App {
             AgentsTab::Projects => self.open_project_menu(column, row),
             AgentsTab::Archive => self.open_archive_menu(column, row),
             AgentsTab::Channels => self.open_channel_menu(column, row),
-            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Integrations => false,
+            AgentsTab::Integrations => self.open_integration_menu_at(column, row),
+            AgentsTab::Roster | AgentsTab::Bench => false,
         }
     }
 

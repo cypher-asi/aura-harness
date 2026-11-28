@@ -115,7 +115,6 @@ use crate::{
 use account::Account;
 use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
-pub(crate) use apps::integrations::IntegrationButton;
 pub(crate) use apps::HistoryKind;
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,

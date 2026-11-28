@@ -4,7 +4,7 @@
 use super::*;
 use crate::app::{AgentsTab, HoverTarget};
 use crate::events::{IntegrationFieldView, IntegrationState, IntegrationView, UiCommand};
-use crossterm::event::{MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
 
 fn views() -> Vec<IntegrationView> {
     vec![
@@ -87,47 +87,61 @@ fn clicking_the_plug_opens_integrations_and_lights_it() {
 }
 
 #[test]
-fn connected_and_not_connected_integrations_are_listed_with_their_dots() {
+fn each_integration_is_one_row_of_its_dot_icon_and_name() {
     let mut app = integrations_app();
     let rows = render_rows(&mut app, 140);
     let github = line_with(&rows, "⑂ GitHub");
-    let boxd = line_with(&rows, "☁ boxd");
-    assert!(github < boxd);
-    assert!(rows[github].contains('●'), "{}", rows[github]);
-    assert!(rows[boxd].contains('○'), "{}", rows[boxd]);
-    let actions = line_with(&rows, "Connect  Configure");
-    assert!(actions > github && actions < boxd, "under the selected row");
-    let disconnect = line_with(&rows, "Disconnect");
-    assert!(disconnect >= actions && disconnect < boxd);
-    assert!(line_with(&rows, "Test") < boxd);
-    assert!(line_with(&rows, "gh login") < actions);
+    assert_eq!(line_with(&rows, "☁ boxd"), github + 1, "nothing between");
+    let screen = rows.join("\n");
+    for helper in [
+        "Repositories",
+        "Cloud machines",
+        "gh login",
+        "add an api key",
+        "Provides",
+        "Connect",
+        "Configure",
+        "Disconnect",
+    ] {
+        assert!(!screen.contains(helper), "{helper:?} is drawn:\n{screen}");
+    }
 
-    let buffer = render_buffer(&mut app, 140);
-    let dot_row = row_of(&buffer, "⑂ GitHub");
-    let (column, _) = find_cell(&buffer, dot_row, "●").unwrap();
+    // GitHub is highlighted; boxd's dot, hollow, is muted.
     let theme = test_theme();
-    assert_eq!(buffer[(column, dot_row)].fg, theme.colors.success);
-    // Not connected is the shared dot's Off: hollow, muted.
-    let boxd_row = row_of(&buffer, "☁ boxd");
-    let (column, _) = find_cell(&buffer, boxd_row, "○").unwrap();
-    assert_eq!(buffer[(column, boxd_row)].fg, theme.colors.muted);
+    let buffer = render_buffer(&mut app, 140);
+    let boxd = row_of(&buffer, "☁ boxd");
+    let (column, _) = find_cell(&buffer, boxd, "○").unwrap();
+    assert_eq!(buffer[(column, boxd)].fg, theme.colors.muted);
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    let buffer = render_buffer(&mut app, 140);
+    let (name, _) = find_cell(&buffer, boxd, "boxd").unwrap();
+    assert_eq!(
+        buffer[(name, boxd)].bg,
+        theme.colors.selection,
+        "highlighted"
+    );
+    let github = row_of(&buffer, "⑂ GitHub");
+    let (column, _) = find_cell(&buffer, github, "●").unwrap();
+    assert_eq!(buffer[(column, github)].fg, theme.colors.success);
 }
 
 #[test]
-fn connect_asks_for_the_key_masked() {
+fn connect_from_the_menu_asks_for_the_key_masked() {
     let mut app = integrations_app();
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Down,
-    ));
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Char('c'),
-    ));
+    render_rows(&mut app, 140);
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    let rows = render_rows(&mut app, 140);
+    let boxd = line_with(&rows, "☁ boxd");
+    assert!(
+        rows[boxd + 2].contains("Connect…"),
+        "the menu hangs below it"
+    );
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.integration_prompt(), "boxd API key: ");
     assert!(app.integration_input_is_secret());
     for c in "bxd_secret".chars() {
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::Char(c),
-        ));
+        app.handle_key(KeyEvent::from(KeyCode::Char(c)));
     }
     let rows = render_rows(&mut app, 140);
     assert!(rows.iter().all(|row| !row.contains("bxd_secret")), "masked");
@@ -169,9 +183,7 @@ fn the_wheel_scrolls_the_rows_and_a_key_brings_the_highlight_back() {
     );
     assert_eq!(app.selected_integration(), 0, "the highlight stays");
 
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Down,
-    ));
+    app.handle_key(KeyEvent::from(KeyCode::Down));
     let rows = render_rows(&mut app, 140);
     assert_eq!(app.selected_integration(), 1);
     assert!(
