@@ -68,6 +68,18 @@ async fn crash_mid_turn(
     owed::restore_saved(state).await
 }
 
+/// The next process starts: nothing in memory, `member` in its default
+/// mode, and the saved inbox and stages put back. Returns what the
+/// restore gave work.
+pub(super) async fn settle_restore(state: &mut LoopState<'_>, member: AgentId) -> owed::Resume {
+    state.hub.inbox.forget_all();
+    state.hub.factory_flows.forget_all();
+    state.queued.clear();
+    let fresh = Permissions::new(PermissionMode::Agent, ApprovalLevel::Yolo);
+    state.hub.set_permissions(member, fresh);
+    owed::restore_saved(state).await
+}
+
 /// Handle every turn of `member` until it has nothing left to do.
 async fn run_out(state: &mut LoopState<'_>, done: &mut mpsc::Receiver<WorkDone>, member: AgentId) {
     while state.hub.is_running(member) {

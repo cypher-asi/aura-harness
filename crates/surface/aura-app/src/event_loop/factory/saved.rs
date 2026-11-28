@@ -116,7 +116,15 @@ pub(in crate::event_loop) fn put_back(
         })
         .collect();
     let mut started = Vec::new();
+    let mut dropped = 0;
     for (record, running) in &flows {
+        if is_settled(state, record, *running) {
+            // Its task ended, but the stage was saved before the flow
+            // saw it end: leave it out rather than send the agent back to
+            // planning a task that is done.
+            dropped += 1;
+            continue;
+        }
         if record.stage == Stage::Planning {
             plan_mode(state, record.agent);
         }
@@ -139,10 +147,25 @@ pub(in crate::event_loop) fn put_back(
         info!(
             members = flows.len(),
             resumed = started.len(),
+            dropped,
             "Restored the software factory's stages"
         );
     }
     started
+}
+
+/// Whether `record`'s task is over though its stage was saved: the agent
+/// owes no report for it, has nothing queued and no turn was under way.
+/// A stage holds back the report of the task it is on, so a stage with no
+/// report owed has nothing left to finish for anyone. A task that is
+/// still waiting to start (assigned, its message queued or undelivered)
+/// is not over.
+fn is_settled(state: &LoopState<'_>, record: &FlowRecord, running: bool) -> bool {
+    let agent = record.agent;
+    !running
+        && record.stage != Stage::Assigned
+        && state.hub.inbox.owed_by(agent) == 0
+        && state.queued.len(agent) == 0
 }
 
 /// Put planning member `agent` back in plan mode, which its next turn's

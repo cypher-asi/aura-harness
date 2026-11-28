@@ -46,6 +46,9 @@ pub(crate) struct TurnEnd<'a> {
     pub wrote_plan: Option<&'a str>,
     /// The turn pushed its work (a push tool succeeded in it)
     pub shipped: bool,
+    /// The turn's reply asks the user something: a planning turn that
+    /// writes no plan waits for the answer only then
+    pub asked: bool,
 }
 
 /// A turn that plans its agent's task ([`Flows::begin`]).
@@ -90,9 +93,15 @@ pub(crate) fn advance(stage: Option<Stage>, end: TurnEnd<'_>) -> (Option<Stage>,
         (Some(_), false) => (None, Next::Normal),
         (Some(Stage::Planning), true) => match end.wrote_plan {
             Some(plan) => (Some(Stage::Building), Next::Build(plan.to_string())),
+            // It pushed: the task is done, plan or not.
+            None if end.shipped => (None, Next::LeftPlanning),
             // It asked instead of planning: its answer is the question,
             // and the reply comes back to a turn still planning.
-            None => (Some(Stage::Planning), Next::Normal),
+            None if end.asked => (Some(Stage::Planning), Next::Normal),
+            // It finished without a plan and without a question: the
+            // task needed none. The flow ends and plan mode with it, so
+            // the agent isn't left planning a task that is done.
+            None => (None, Next::LeftPlanning),
         },
         (Some(Stage::Building), true) if end.shipped => (None, Next::Normal),
         (Some(Stage::Building), true) => (Some(Stage::Shipping), Next::AskToShip),
