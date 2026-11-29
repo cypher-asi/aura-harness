@@ -167,6 +167,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     command("login", "Login for cloud models"),
     command("logout", "Clear credentials"),
     command("whoami", "Show auth status"),
+    command("where", "Show where the app writes its own log"),
     command("quit", "Exit"),
 ];
 

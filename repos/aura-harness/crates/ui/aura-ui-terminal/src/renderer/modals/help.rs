@@ -11,8 +11,9 @@ use ratatui::{text::Line, Frame};
 const KEYS_WIDTH: usize = 24;
 
 /// The commands.
-const COMMANDS: [(&str, &str); 31] = [
+const COMMANDS: [(&str, &str); 32] = [
     ("/help", "Show this help"),
+    ("/where", "Where the app writes its own log"),
     ("/new", "New session (reset context)"),
     ("/resume [n]", "List or resume earlier sessions"),
     ("/rewind [n] [code|chat]", "Undo to before turn n"),

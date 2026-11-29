@@ -193,3 +193,23 @@ fn test_recalled_slash_command_keeps_history_navigation() {
     assert_eq!(app.input(), "/clear");
     assert!(app.slash_matches().is_empty());
 }
+
+#[test]
+fn test_where_asks_for_the_app_log_and_is_listed() {
+    let (tx, mut rx) = mpsc::channel(10);
+    let mut app = App::new().with_event_sender(tx);
+    type_chars(&mut app, "/where");
+    assert!(
+        slash_names(&app).contains(&"where"),
+        "{:?}",
+        slash_names(&app)
+    );
+    app.handle_key(key(KeyCode::Enter));
+    let events: Vec<UiEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, UiEvent::ShowLogPath)),
+        "{events:?}"
+    );
+}

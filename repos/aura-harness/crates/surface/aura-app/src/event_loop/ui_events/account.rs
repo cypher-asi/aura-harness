@@ -16,6 +16,7 @@ pub(super) async fn handle(
         }
         UiEvent::Logout => auth::handle_logout(state).await,
         UiEvent::Whoami => auth::handle_whoami(state).await,
+        UiEvent::ShowLogPath => show_log_path(state).await,
         UiEvent::LinkSubscription { provider, paste } => {
             auth::handle_link(state, &provider, paste, link_outcomes).await;
         }
@@ -24,4 +25,20 @@ pub(super) async fn handle(
         // `domain_of` routes no other event here.
         _ => {}
     }
+}
+
+/// Where the app's log goes, in the chat (`/log`).
+async fn show_log_path(state: &LoopState<'_>) {
+    let said = match aura_config::AuraHome::resolve() {
+        Ok(home) => format!(
+            "This app logs to {} (rotated at 10 MiB, the last three kept as .1 to .3).",
+            aura_config::app_log_path(&home.path).display()
+        ),
+        Err(err) => format!("No log: AURA_HOME can't be found ({err})."),
+    };
+    // The UI gone means nobody is left to tell.
+    let _ = state
+        .commands
+        .send(aura_ui::UiCommand::ShowSuccess(said))
+        .await;
 }
