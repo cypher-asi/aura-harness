@@ -94,11 +94,11 @@ fn opened() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(64);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Workflows);
-    app.process_command(UiCommand::SetWorkflows(views()));
+    app.show_workflow_rows(views());
     app.open_workflow("wf-1");
     let asked = requests(&mut rx);
     assert!(
-        matches!(&asked[..], [WorkflowRequest::Open(open), WorkflowRequest::History { .. }] if open.as_str() == "wf-1"),
+        matches!(&asked[..], [WorkflowRequest::List, WorkflowRequest::Open(open), WorkflowRequest::History { .. }] if open.as_str() == "wf-1"),
         "{asked:?}"
     );
     app.process_command(detail(4));
