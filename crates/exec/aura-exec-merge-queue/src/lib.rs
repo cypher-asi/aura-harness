@@ -31,6 +31,7 @@
 //! - [`report`]: an entry's PR, why it failed, and why the queue holds.
 //! - [`resolve`]: settling a merge that conflicted only in generated files.
 //! - [`changelog`]: changelog fragments, assembled at release time.
+//! - [`scan`]: queueing open PRs the queue never heard of.
 //! - [`overlap`]: the files the work in flight changes, and where it overlaps.
 //! - [`processor`]: the queue at work.
 //! - [`batch`]: several entries tested as one merge, and narrowing down
@@ -53,6 +54,7 @@ mod processor;
 mod repo;
 mod report;
 mod resolve;
+pub mod scan;
 mod state;
 mod store;
 mod target;

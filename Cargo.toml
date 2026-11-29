@@ -38,6 +38,7 @@ members = [
     "crates/core/aura-core-types",
     "crates/core/aura-core-auth",
     "crates/core/aura-core-protocol",
+    "crates/core/aura-core-workflows",
     "crates/config/aura-config",
     "crates/store/aura-store-snapshot",
     "crates/store/aura-store-record",
@@ -333,6 +334,7 @@ aura-exec-tools = { path = "crates/exec/aura-exec-tools" }
 aura-exec-merge-queue = { path = "crates/exec/aura-exec-merge-queue" }
 aura-core-protocol = { path = "crates/core/aura-core-protocol" }
 aura-core-modes = { path = "crates/core/aura-core-modes" }
+aura-core-workflows = { path = "crates/core/aura-core-workflows" }
 aura-store-record = { path = "crates/store/aura-store-record" }
 aura-core-types = { path = "crates/core/aura-core-types" }
 aura-core-permissions = { path = "crates/core/aura-core-permissions" }

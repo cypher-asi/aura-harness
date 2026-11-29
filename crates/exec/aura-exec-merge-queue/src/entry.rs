@@ -144,6 +144,10 @@ pub struct Origin {
     /// Channel the agent works in
     #[serde(default)]
     pub channel: Option<String>,
+    /// Queued by the scan of the forge's open PRs ([`crate::scan`]), not
+    /// by the agent's own push: the Queue tab marks it "found on GitHub"
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found_on_github: bool,
 }
 
 /// A request to merge a push.
