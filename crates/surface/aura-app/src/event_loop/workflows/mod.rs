@@ -60,7 +60,7 @@ pub(super) struct Session {
     pub(super) definitions: Vec<String>,
     pub(super) hub: Arc<AgentHub>,
     /// Stops a cloud node's turn
-    pub(super) cloud: super::cloud::CloudCanceller,
+    pub(super) cloud: super::cloud::canceller::CloudCanceller,
 }
 
 impl Session {

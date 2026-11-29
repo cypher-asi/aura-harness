@@ -219,7 +219,7 @@ impl NodeReply {
 /// Runs each node as a new agent of the hub.
 struct HubRunner {
     hub: Arc<AgentHub>,
-    cloud: crate::event_loop::cloud::CloudCanceller,
+    cloud: crate::event_loop::cloud::canceller::CloudCanceller,
 }
 
 impl HubRunner {

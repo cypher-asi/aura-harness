@@ -43,6 +43,7 @@ pub(super) fn start_publisher(state: &mut LoopState<'_>) {
         auth: Arc::clone(&state.auth),
         sampler: None,
         spawns_seen: false,
+        disks: super::disk_watch::DiskWatch::default(),
     };
     state.cloud.publisher = Some(tokio::spawn(async move {
         let mut interval = tokio::time::interval(PUBLISH_EVERY);
@@ -66,6 +67,8 @@ struct Publisher {
     /// Whether the agents spawned on the machines were registered since
     /// this publisher started, which a hub coming up starts.
     spawns_seen: bool,
+    /// Which machines were warned their disk is filling
+    disks: super::disk_watch::DiskWatch,
 }
 
 impl Publisher {
@@ -75,6 +78,7 @@ impl Publisher {
         let cloud = self.shared.hub.lock().clone();
         if let Some(cloud) = &cloud {
             self.take_in(cloud).await;
+            self.warn_of_full_disks(cloud).await;
         }
         let on_screen = self.hub.record_panel.get();
         self.forget_copied_traces(cloud.as_ref(), on_screen).await;
@@ -109,6 +113,28 @@ impl Publisher {
         }
         if let Some(view) = view {
             let _ = self.commands.send(UiCommand::SetHost(Box::new(view))).await;
+        }
+    }
+
+    /// Tell each placed agent's chat, once, that its machine's disk is
+    /// filling up ([`super::disk_watch`]).
+    async fn warn_of_full_disks(&mut self, cloud: &CloudHub) {
+        for (hex, _) in cloud.placed() {
+            let Ok(agent) = AgentId::from_hex(&hex) else {
+                continue;
+            };
+            let Some(stats) = cloud.host_stats(agent) else {
+                continue;
+            };
+            if let Some(said) = self.disks.see(agent, &stats) {
+                warn!(agent = %hex, "A cloud machine's disk is filling up");
+                AgentUi::new(self.commands.clone(), agent)
+                    .send(UiCommand::ShowMessage(MessageData::new(
+                        MessageRole::System,
+                        said,
+                    )))
+                    .await;
+            }
         }
     }
 
