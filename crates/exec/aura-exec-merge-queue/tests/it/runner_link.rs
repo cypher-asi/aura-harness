@@ -191,7 +191,7 @@ async fn the_queue_tab_reads_the_runners_state_through_the_hubs_queue() {
 
 /// The runner's machine goes away with `aura/a` landed: a push still
 /// reaches the hub, which waits out the runner's lease and lands it.
-async fn fall_back(world: &World, hub: &Hub, remote: &Remote, runner: &QueueRunner) {
+pub(crate) async fn fall_back(world: &World, hub: &Hub, remote: &Remote, runner: &QueueRunner) {
     // The runner's machine goes away; a push still reaches the hub.
     runner.stop().await;
     remote.down.store(true, Ordering::SeqCst);
@@ -314,7 +314,7 @@ async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_
     });
     let hub = hub(&world, Arc::clone(&remote)).await;
     let hub_id = queue_b_behind_an_entry_only_the_runner_has(&world, &runner, &hub).await;
-    let cancel = aura_exec_merge_queue::QueueAction::Cancel { id: hub_id };
+    let cancel = aura_exec_merge_queue::QueueAction::Cancel { id: hub_id.clone() };
     hub.link.act(cancel.clone(), "user").await.unwrap().unwrap();
     let on_runner = runner.queue().entries().await;
     assert_eq!(
@@ -329,14 +329,13 @@ async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_
     );
 
     remote.down.store(true, Ordering::SeqCst);
-    let lost = hub
-        .link
-        .act(aura_exec_merge_queue::QueueAction::Resume, "user")
-        .await
-        .unwrap();
+    let requeue = aura_exec_merge_queue::QueueAction::Requeue { id: hub_id };
+    let lost = hub.link.act(requeue, "user").await.unwrap();
     assert!(lost.is_err(), "refused, not made on the hub alone");
-    assert!(
-        hub.queue.page(0).await.paused.is_some(),
+    let on_hub = hub.queue.entries().await;
+    assert_eq!(
+        status_in(&on_hub, "aura/b").await,
+        Some(MergeStatus::Failed),
         "the hub's copy unchanged"
     );
 }

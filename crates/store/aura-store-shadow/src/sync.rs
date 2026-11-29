@@ -128,7 +128,7 @@ impl ShadowSync {
                     ),
                     Ok(_) => {}
                     Err(err) => {
-                        tracing::warn!(error = %err, "shadow sync failed; retrying next pass")
+                        tracing::warn!(error = %err, "shadow sync failed; retrying next pass");
                     }
                 }
             }

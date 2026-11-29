@@ -141,13 +141,30 @@ pub(crate) fn queue_status(
         "target": target,
         "repo": repo,
         "broken": broken_json(page),
-        "held": page.hold.as_ref().filter(|hold| hold.kind != HoldKind::TargetBroken).map(|hold| hold.reason.clone()),
+        "held": held_line(page),
+        "paused": page.paused.as_ref().map(|paused| json!({
+            "by": paused.by,
+            "reason": paused.reason,
+            "since": paused.since.to_rfc3339(),
+        })),
         "testing": testing_json(page, now),
         "entries": matching.iter().take(limit).map(|entry| entry_json(entry, now)).collect::<Vec<_>>(),
         "more": matching.len().saturating_sub(limit),
         "older_archived": page.older,
         "recent_landings": recent,
     })
+}
+
+/// Why no run starts, broken target aside: the hold made by hand
+/// (`queue_hold`), which only a resume ends, else the queue's own hold.
+fn held_line(page: &QueuePage) -> Option<String> {
+    if let Some(paused) = &page.paused {
+        return Some(format!("held by {}: {}", paused.by, paused.reason));
+    }
+    page.hold
+        .as_ref()
+        .filter(|hold| hold.kind != HoldKind::TargetBroken)
+        .map(|hold| hold.reason.clone())
 }
 
 /// The entries under test in `page`, whether they are a batch, and since
