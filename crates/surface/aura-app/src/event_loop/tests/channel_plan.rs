@@ -109,8 +109,8 @@ async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
         fixture.sent_by(coordinator).is_empty(),
         "no coordinator turn"
     );
-    // The request is a task like any member's: the model answered without
-    // a plan, as when it asks a question, so it is still being planned.
+    // The request is a task like any member's: the model asked a question
+    // instead of planning, so it is still being planned.
     assert_eq!(
         state.hub.factory_flows.stage(planner),
         Some(Stage::Planning)

@@ -8,6 +8,7 @@
 //! workspace.
 
 use crate::error::QueueError;
+use aura_core_types::commit_credit::GitPerson;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -54,7 +55,8 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
 /// lock, and the loser fails ("cannot lock ref").
 pub const FETCH_ARGS: [&str; 3] = ["fetch", "--no-tags", "--refmap="];
 
-/// Author and committer of the queue's merge commits.
+/// Committer of the queue's merge commits, and their author unless the
+/// entry's credit names one ([`run_as`]).
 const COMMITTER_NAME: &str = "aura merge queue";
 const COMMITTER_EMAIL: &str = "merge-queue@aura.local";
 
@@ -75,6 +77,20 @@ pub struct GitOutput {
 /// The subcommand isn't allowed, git can't start, or it ran past
 /// `timeout` (it is killed).
 pub async fn run(dir: &Path, args: &[&str], timeout: Duration) -> Result<GitOutput, QueueError> {
+    run_as(dir, args, timeout, None).await
+}
+
+/// [`run`] with `author` as the author of any commit it makes, instead
+/// of the queue; the queue stays the committer.
+///
+/// # Errors
+/// As [`run`].
+pub async fn run_as(
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    author: Option<&GitPerson>,
+) -> Result<GitOutput, QueueError> {
     let subcommand = args.first().copied().unwrap_or_default();
     if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
         return Err(QueueError::Git {
@@ -89,8 +105,14 @@ pub async fn run(dir: &Path, args: &[&str], timeout: Duration) -> Result<GitOutp
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_COMMITTER_NAME", COMMITTER_NAME)
         .env("GIT_COMMITTER_EMAIL", COMMITTER_EMAIL)
-        .env("GIT_AUTHOR_NAME", COMMITTER_NAME)
-        .env("GIT_AUTHOR_EMAIL", COMMITTER_EMAIL)
+        .env(
+            "GIT_AUTHOR_NAME",
+            author.map_or(COMMITTER_NAME, |author| author.name.as_str()),
+        )
+        .env(
+            "GIT_AUTHOR_EMAIL",
+            author.map_or(COMMITTER_EMAIL, |author| author.email.as_str()),
+        )
         .stdin(Stdio::null())
         .kill_on_drop(true);
     let output = tokio::time::timeout(timeout, command.output())

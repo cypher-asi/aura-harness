@@ -10,14 +10,19 @@ mod font;
 #[cfg(test)]
 mod tests;
 
-use super::text::wrap_words;
-use crate::{app::ChannelWelcome, Theme};
+use super::chat_panel::{pack_prose, prose_columns};
+use super::markdown::wrap_spans;
+use super::text::Measure;
+use crate::{
+    app::{ChannelWelcome, ProseRow},
+    Theme,
+};
 use font::Size;
 use ratatui::{
+    buffer::Buffer,
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -32,15 +37,6 @@ enum Banner {
     Art(Vec<String>),
     /// The plain `#slug`, in bold, cut to fit
     Plain(String),
-}
-
-impl Banner {
-    fn rows(&self) -> usize {
-        match self {
-            Self::Art(rows) => rows.len(),
-            Self::Plain(_) => 1,
-        }
-    }
 }
 
 /// The banner of `slug` that fits `width` cells across and `height`
@@ -104,61 +100,105 @@ fn plain(slug: &str, width: usize) -> String {
     }
 }
 
-/// The welcome's lines at `width`: its paragraphs a blank row apart, then
-/// the hint, with whether each is the hint.
-fn welcome_lines(welcome: &ChannelWelcome, width: usize) -> Vec<(String, bool)> {
+/// The welcome's lines at `width`, wrapped as `measure` sets prose: its
+/// paragraphs in `text` a blank row apart, then the hint in `muted`.
+fn welcome_lines(
+    welcome: &ChannelWelcome,
+    width: usize,
+    measure: Measure,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let wrap = |words: &str, style: Style| {
+        let spans = [Span::styled(words.to_string(), style)];
+        wrap_spans(&spans, width, (&[], &[]), measure)
+    };
+    let text = Style::default().fg(theme.colors.text);
     let mut lines = Vec::new();
     for paragraph in &welcome.paragraphs {
         if !lines.is_empty() {
-            lines.push((String::new(), false));
+            lines.push(Line::default());
         }
-        lines.extend(wrap_words(paragraph, width).into_iter().map(|l| (l, false)));
+        lines.extend(wrap(paragraph, text));
     }
-    lines.push((String::new(), false));
-    lines.extend(
-        wrap_words(&welcome.hint, width)
-            .into_iter()
-            .map(|l| (l, true)),
-    );
+    lines.push(Line::default());
+    lines.extend(wrap(&welcome.hint, Style::default().fg(theme.colors.muted)));
     lines
 }
 
-/// Draw `welcome` in `area`, the chat's text area: the banner in
-/// `primary`, then a blank row, the welcome in `text` and its hint in
-/// `muted`. What doesn't fit below is clipped.
-pub(super) fn render_channel_welcome(
-    frame: &mut Frame,
-    area: Rect,
-    welcome: &ChannelWelcome,
-    theme: &Theme,
-) {
-    let width = usize::from(area.width);
-    let words = welcome_lines(welcome, width);
-    let room = usize::from(area.height).saturating_sub(words.len() + 1);
-    let banner = fit_banner(&welcome.slug, width, room);
-    let mut lines: Vec<Line> = Vec::with_capacity(banner.rows() + 1 + words.len());
+/// The banner's rows: its pixel art in `primary`, or the plain `#slug` in
+/// bold.
+fn banner_lines(banner: Banner, theme: &Theme) -> Vec<Line<'static>> {
     match banner {
         Banner::Art(rows) => {
             let art = Style::default().fg(theme.colors.primary);
-            lines.extend(
-                rows.into_iter()
-                    .map(|row| Line::from(Span::styled(row, art))),
-            );
+            rows.into_iter()
+                .map(|row| Line::from(Span::styled(row, art)))
+                .collect()
         }
         Banner::Plain(text) => {
             let bold = Style::default()
                 .fg(theme.colors.foreground)
                 .add_modifier(Modifier::BOLD);
-            lines.push(Line::from(Span::styled(text, bold)));
+            vec![Line::from(Span::styled(text, bold))]
         }
     }
+}
+
+/// Draw `welcome` in `area`, the chat's text area: the banner, then a
+/// blank row and the welcome, clipped below. The welcome's words are
+/// prose, as posts are, so a front end with a proportional face sets them
+/// in it; the banner stays on the grid. Returns the prose rows.
+pub(super) fn render_channel_welcome(
+    frame: &mut Frame,
+    area: Rect,
+    (welcome, measure): (&ChannelWelcome, Measure),
+    theme: &Theme,
+) -> Vec<ProseRow> {
+    if area.is_empty() {
+        return Vec::new();
+    }
+    let width = usize::from(area.width);
+    let words = welcome_lines(welcome, width, measure, theme);
+    let room = usize::from(area.height).saturating_sub(words.len() + 1);
+    let mut lines = banner_lines(fit_banner(&welcome.slug, width, room), theme);
     lines.push(Line::default());
-    let text = Style::default().fg(theme.colors.text);
-    let hint = Style::default().fg(theme.colors.muted);
-    lines.extend(
-        words.into_iter().map(|(line, is_hint)| {
-            Line::from(Span::styled(line, if is_hint { hint } else { text }))
-        }),
-    );
-    frame.render_widget(Paragraph::new(lines), area);
+    let words_start = lines.len();
+    lines.extend(words);
+    draw_lines(
+        frame.buffer_mut(),
+        area,
+        (&lines, words_start),
+        (measure, theme),
+    )
+}
+
+/// Draw `lines` down from the top of `area`, as many as fit, and return
+/// the prose rows: those from `words_start` on that hold text, packed into
+/// the cells they cover in `measure`'s face.
+fn draw_lines(
+    buffer: &mut Buffer,
+    area: Rect,
+    (lines, words_start): (&[Line<'static>], usize),
+    (measure, theme): (Measure, &Theme),
+) -> Vec<ProseRow> {
+    let mut prose = Vec::new();
+    for (index, (y, line)) in (area.y..area.bottom()).zip(lines).enumerate() {
+        let row = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        if index < words_start || line.width() == 0 {
+            buffer.set_line(row.x, y, line, row.width);
+            continue;
+        }
+        let (width, code) = if measure.is_grid() {
+            buffer.set_line(row.x, y, line, row.width);
+            prose_columns(line, row, theme)
+        } else {
+            pack_prose(buffer, line, (row, 0), measure, theme)
+        };
+        prose.push(ProseRow::new(buffer, (row.x, y), (width, 0), code));
+    }
+    prose
 }

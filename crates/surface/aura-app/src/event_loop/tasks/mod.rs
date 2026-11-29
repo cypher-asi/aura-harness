@@ -163,6 +163,17 @@ impl PlanTasks {
     }
 }
 
+/// The state of a task an earlier run left running, its turn gone: what
+/// its turn would have ended it as, `Completed` when nothing on its list is
+/// left, else `Open`. A task whose list was never filled is open: there
+/// is no telling what it did.
+pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
+    if items.is_empty() {
+        return TaskState::Open;
+    }
+    request_state(false, false, items)
+}
+
 /// How a request ended, given whether it was cancelled or failed and
 /// what is left on its list.
 pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -> TaskState {

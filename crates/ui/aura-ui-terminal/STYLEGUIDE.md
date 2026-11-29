@@ -110,9 +110,12 @@ themes keep working:
   `muted` on every row it is on (PROJECTS, a channel's MEMBERS, its
   subagents), dimmer with the owner's name for another user's, whatever
   it is doing. Plan mode's `(P)` comes first and the cloud after it.
-- **Benchmarks** never use `warning`: a stopped or cancelled benchmark,
-  a run that errored and the detail's notes read in the accent, and a
-  failed check is an accent `▓` in the progress bar.
+- **Benchmarks** never use `warning` in their detail and progress: a
+  stopped or cancelled benchmark, a run that errored and the detail's
+  notes read in the accent, and a failed check is an accent `▓` in the
+  progress bar. The BENCH list's dot is the one exception: it is the
+  shared `StatusDot`, so a running benchmark is `Busy`, as anything
+  under way is.
 - **To-dos**: `☐` pending in `muted`, `◐` in progress in bold
   `foreground`, `✓` done in `faint`, `⊘` cancelled in `faint` and struck
   through. Each state has its own shape, never only a fill, so an item in
@@ -250,34 +253,67 @@ right-aligned under the icon and shaded like a hovered button.
 │ CHN │ PRJ │AGT │ARC │ 🔌 │ 🔧 │
 ```
 
-### Integrations
+### BENCH
 
-INTEGRATIONS lists every integration (`docs/integrations.md`). Each is
-a dot, its icon and name, and its description under it, muted; a blank
-row goes between them. The dot is the shared `components::StatusDot`
-(`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
-`success` connected, hollow `○` in `muted` not connected, `●` in
-`error` failed, `●` in `warning` while a Connect or Test runs. The selected one, its name bold,
-also shows its status (in `success` connected, `error` failed, else
-`muted`), its last action's result, what it provides, and its actions
-in the primary colour, flowing onto more rows in a narrow column:
+BENCH lists every benchmark, newest first, with "+ New bench" pinned to
+the bottom. Each item takes two rows, laid out like a channel's MEMBERS:
+the status dot in the icon column, the name (what the benchmark ran), a
+`muted` fold arrow (`▸`/`▾`) after it when it has agents to unfold, and
+its number at the right (`#3`); then, in `muted` under the name
+(`components::detail_row`), what it compares, its result and when it
+started (`components::relative_time`), cut with `…`.
 
 ```text
- ● ⑂ GitHub
-     Repositories, pull requests and pushes
-     gh login; GitHub App set for cloud pushes
-     signed in as octocat
-     Provides  pull requests on the REPO tab
-     Connect  Configure  Test
-     Disconnect
-
- ● ☁ boxd
-     Cloud machines for cloud agents
+●  fix the parser ▾                     #3
+   gate vs opus-5-5 · A 3–1 B · 2 h ago
+   ├── A · gate                          A
+   │   1/2 runs · checks 1/1
+   │   └── a-1 · fix the parser        a-1
+   │       ✓ check · $0.41 · 3 h ago
 ```
 
-A click on an action runs it, and so do `c` `e` `t` `d`. Connect asks
-for the key in the input, masked like a password; a CLI login says what
-to run instead.
+- **The dot** is the shared `StatusDot`: `Waiting` until a run starts,
+  `Busy` while runs go, `Ok` done with every run clean, `Failed` when a
+  run errored or failed its check, `Off` (hollow) once stopped or put
+  away. A stopped benchmark's name is `muted`.
+- **The result** is the judge's `A 3–1 B`, else the checks
+  (`checks 7/10`), else the runs ended (`4/10 runs`).
+- **Agents** of an unfolded benchmark hang from its name on two rows
+  too, the guides running on through the second: an arm's (its letter at
+  the right, its runs and checks under it), a run (its name at the
+  right, the spinner while it works, its check, cost and time under it)
+  and the agents a run spawned, `muted`, with their title.
+- The whole item is one row of the list: the keys, the wheel, a click or
+  the pointer on either of its rows move by item, and the wheel never
+  moves the highlight. A click on the icon column folds or unfolds.
+- In the desktop an item is 2.5 grid rows tall, its two lines 1.25
+  each, as MEMBERS' are (see the list spacing at the end).
+
+### Integrations
+
+INTEGRATIONS lists every integration (`docs/integrations.md`), one row
+each, as the other lists draw theirs (`list_row`): a dot, then its icon
+and name. Nothing else goes on the row, no description, status or
+action. The dot is the shared `components::StatusDot`
+(`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
+`success` connected, hollow `○` in `muted` not connected, `●` in
+`error` failed, `●` in `warning` while a Connect or Test runs. On the
+highlighted row the dot takes the selection's colours, as every list's
+icon does.
+
+```text
+ ●  ⑂ GitHub
+ ○  ☁ boxd
+ ●  ▣ Runpod
+```
+
+What can be done with one is in its menu, as for a project: a click or
+a right click opens it at the pointer, Enter under the highlighted
+row's icon. It holds `Connect…`, `Settings` with a `›` and a submenu of
+the settings, each with its current value, `Test` and `Disconnect`,
+only those that apply. No letter key runs an action. Connect asks for
+the key in the input, masked like a password; a CLI login says what to
+run instead. What an action said shows once as a notice.
 
 ### Panel Bodies
 
@@ -487,8 +523,10 @@ under a fold arrow, then the timeline, newest first.
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
-  `muted`. It is drawn, not posted: the first message replaces it, and
-  a member's own chat never shows it.
+  `muted`. Its words are prose, as posts are, so the desktop sets them
+  in its proportional face; the banner stays on the grid. It is drawn,
+  not posted: the first message replaces it, and a member's own chat
+  never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
 - **Replies**: `text`, list markers `muted`, inline code `secondary` on
   `surface`; each line of text is a paragraph, a blank row above it
@@ -692,20 +730,28 @@ open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
 just left of it with an upright plug (two prongs, a body and a cord). Hovering either shows its name in a box
 under it, over the grid.
 
-Single-line lists (CHANNELS, PROJECTS, AGENTS, ARCHIVE, BENCH and the
-lists of the side and Kernel panels) are drawn 1.3 rows tall each, on
-whole pixels (`theme::list_row_height`). The terminal UI lays every such
-list out through `App::list_rows` (via `Body::list` or `split_pinned`):
-the desktop sets a `ListPitch` of its cell and list-row heights, the
-list draws in the rows that fit at it, and the window paints those rows
-stretched, the panel's borders with them, mapping the pointer back
-through them. What is drawn over a list later, a menu or a notice, is
-painted where the grid has it, unstretched. Two-row items (a channel's
-MEMBERS and HISTORY, the to-do drawer) and documents keep the grid's
-rows.
+Lists get room between their items on the desktop: every item, one row
+or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
+0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
+single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
+the lists of the side and Kernel panels) is 1.5 rows tall, and a
+two-line item (a channel's MEMBERS and HISTORY, BENCH) 2.5, each of its
+lines 1.25, so the gap between any two items is the same. Text stays
+centred in its row. The terminal UI lays every list out through
+`App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
+or `App::list_items` (several, via `Body::items` or
+`split_pinned_items`): the desktop sets a `ListPitch` of its cell height
+and that gap, the list draws in the whole items that fit at it, and the
+window paints those rows stretched, the panel's borders with them,
+mapping the pointer back through them. What is drawn over a list later,
+a menu or a notice, is painted where the grid has it, unstretched.
+QUEUE, the to-do drawer and the documents keep the grid's rows: their
+entries are already sections a blank row apart, or sit under the chat.
 
-A terminal's rows are whole cells, so there 1.3 rounds to 1 and lists
-keep one cell per row: a blank row under each (+100%) would halve what a
-list of 200 agents shows, and a blank row every third (+33%) makes the
-rhythm uneven and the highlight jump. Only the desktop draws the extra
-height, exactly.
+A terminal's rows are whole cells, so lists there keep one cell per row
+and no spacer: a blank row under each two-line item would show a third
+fewer members, messages or benchmarks, a blank row under each
+single-line row would halve the lists (a channel of 200 agents shows
+half as many), and either would move every row a click, a page key or a
+drag lands on, in panels already tight at 80×24. Only the desktop
+draws the extra room, exactly.

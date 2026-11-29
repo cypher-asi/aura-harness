@@ -17,23 +17,32 @@ const ROWS: u16 = 4;
 const RED: TermColor = TermColor::Rgb(200, 0, 0);
 const BLUE: TermColor = TermColor::Rgb(0, 0, 200);
 
-/// A 14 px grid: rows 18 px, list rows 23.
+/// A 14 px grid: rows 18 px, a single-line list's rows 27.
 fn metrics() -> Metrics {
     Metrics::new(14.0)
 }
 
-/// A band over the whole grid; the list fits in 3 of its 4 rows.
+/// A single-line list over the whole grid, as the pitch fits it: 2 of
+/// its 4 rows, 27 px each.
 fn band() -> ListBand {
-    ListBand::new(0..COLS, 0..ROWS, 3)
+    let pitch = metrics().list_pitch();
+    ListBand::new(0..COLS, 0..ROWS, (pitch.fit(ROWS, 1), pitch.tall(1)))
 }
 
 #[test]
-fn the_pitch_is_whole_pixels_a_third_taller() {
+fn every_item_gets_half_a_row_more() {
     let metrics = metrics();
     assert!((metrics.cell.height - 18.0).abs() < f32::EPSILON);
     let pitch = metrics.list_pitch();
-    assert_eq!((pitch.cell, pitch.tall), (18, 23));
-    assert_eq!(pitch.fit(ROWS), 3);
+    assert_eq!((pitch.cell, pitch.gap), (18, 9));
+    assert_eq!(pitch.tall(1), 27, "a single-line row: 1.5 rows");
+    assert_eq!(
+        pitch.tall(2),
+        23,
+        "a two-line item's lines: 2.5 rows an item"
+    );
+    assert_eq!(pitch.fit(ROWS, 1), 2);
+    assert_eq!(pitch.fit(ROWS, 2), 2, "one whole two-line item");
 }
 
 #[test]
@@ -44,11 +53,21 @@ fn the_pointer_finds_the_row_drawn_under_it() {
         cell_in_bands(&bands, metrics(), plain, y).y
     };
     assert_eq!(at(5.0), 0);
-    assert_eq!(at(23.0 + 5.0), 1, "the second stretched row");
-    assert_eq!(at(2.0 * 23.0 + 22.0), 2);
-    assert_eq!(at(3.0 * 23.0 + 1.0), 3, "under the stretched rows");
+    assert_eq!(at(26.0), 0, "the bottom of the first row");
+    assert_eq!(at(27.0 + 5.0), 1, "the second stretched row");
+    assert_eq!(at(2.0 * 27.0 + 1.0), 2, "under the stretched rows");
     let outside = Position::new(3, 1);
     assert_eq!(cell_in_bands(&[], metrics(), outside, 30.0), outside);
+
+    // A two-line list: an item's lines 23 px each, the item 46.
+    let items = [ListBand::new(0..COLS, 0..ROWS, (2, 23))];
+    let at = |y: f32| {
+        let plain = Position::new(3, (y / 18.0) as u16);
+        cell_in_bands(&items, metrics(), plain, y).y
+    };
+    assert_eq!(at(10.0), 0, "the item's name");
+    assert_eq!(at(23.0 + 10.0), 1, "its detail");
+    assert_eq!(at(46.0 + 1.0), 2, "under the item");
 }
 
 #[test]
@@ -114,8 +133,8 @@ fn a_bands_rows_are_painted_a_list_row_tall() {
     let (tall, top) = paint(&buffer, &[band]);
     assert_eq!(
         fills(&tall, (200, 0, 0)),
-        [(top + 23, 23)],
-        "row 1 at 1 \u{d7} 23"
+        [(top + 27, 27)],
+        "row 1 at 1 \u{d7} 27"
     );
 }
 
@@ -137,7 +156,7 @@ fn what_is_drawn_over_a_band_stays_where_the_grid_has_it() {
     assert!(
         fills(&quads, (200, 0, 0))
             .iter()
-            .all(|&(y, h)| (y, h) == (top + 23, 23)),
+            .all(|&(y, h)| (y, h) == (top + 27, 27)),
         "the row under it, stretched from the copy"
     );
 }

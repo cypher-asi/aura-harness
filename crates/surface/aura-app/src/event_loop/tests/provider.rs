@@ -1,5 +1,6 @@
 //! The model provider the event loop tests' kernels send through.
 
+use super::provider_factory::factory_call;
 use super::*;
 
 /// Model whose route refuses the sign-in, for Gate's re-routing.
@@ -383,32 +384,6 @@ fn planning(last: &str) -> Option<(&'static str, serde_json::Value)> {
             "todos": [{ "id": "form", "content": "Add the login form" }],
         });
         return Some((aura_exec_tools::plan_tools::CREATE_PLAN_TOOL_NAME, input));
-    }
-    None
-}
-
-/// The software factory's calls: "factory: plan the footer fix" writes a
-/// plan with `create_plan`, and the ship prompt calls `git_ship`.
-fn factory_call(last: &str) -> Option<MockResponse> {
-    let call = |name: &str, input: serde_json::Value| {
-        Some(MockResponse::tool_use(format!("toolu_{name}"), name, input))
-    };
-    if last.contains("factory: plan the footer fix") {
-        return call(
-            "create_plan",
-            serde_json::json!({
-                "name": "Footer fix",
-                "overview": "Make the footer links work.",
-                "plan": "## Fix\n\nPoint the footer links at their pages.",
-                "todos": [{ "id": "links", "content": "Fix the footer links" }],
-            }),
-        );
-    }
-    if last.contains("Ship it now: call git_ship") {
-        return call(
-            "git_ship",
-            serde_json::json!({ "message": "Fix the footer links" }),
-        );
     }
     None
 }

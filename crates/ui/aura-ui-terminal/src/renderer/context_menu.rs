@@ -5,13 +5,13 @@
 //! whole row.
 //!
 //! An item with a submenu ends in `›`. Its submenu, the workspaces to move
-//! a project to, is a second box with its first entry on the item's row,
-//! right of the menu, or left of it when there is no room on the right,
-//! and moved up to stay on screen.
+//! a project to or an integration's settings, is a second box with its
+//! first entry on the item's row, right of the menu, or left of it when
+//! there is no room on the right, and moved up to stay on screen.
 
 use super::hud::truncate;
 use super::text::display_width;
-use crate::app::{AppState, SubmenuEntry, WorkspaceTarget};
+use crate::app::{AppState, MenuTarget, SubmenuEntry, WorkspaceTarget};
 use crate::components::{cell_style, popup_block, CellState};
 use crate::{App, Theme};
 use ratatui::{
@@ -28,7 +28,8 @@ const GUTTER: &str = " ";
 const SUBMENU_MARK: &str = "›";
 /// Least space between a label and [`SUBMENU_MARK`].
 const MARK_GAP: usize = 2;
-/// Widest a workspace's title gets in the submenu, in cells.
+/// Widest a workspace's title or a setting's value gets in the submenu,
+/// in cells.
 const MAX_TITLE: usize = 28;
 
 /// Render the context menu, if one is open, and record where it went.
@@ -86,13 +87,16 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
 /// Draw the open submenu beside `menu`, its first entry on `row`, and
 /// record where it went.
 fn render_submenu(frame: &mut Frame, app: &mut App, theme: &Theme, menu: Rect, row: u16) {
-    let Some(submenu) = app.context_menu().and_then(|menu| menu.submenu.as_ref()) else {
+    let Some((target, submenu)) = app
+        .context_menu()
+        .and_then(|menu| Some((&menu.target, menu.submenu.as_ref()?)))
+    else {
         return;
     };
     let labels: Vec<String> = submenu
         .entries
         .iter()
-        .map(|entry| entry_label(app.workspace_labels(), entry))
+        .map(|entry| entry_label(app, target, entry))
         .collect();
     let selected = submenu.selected;
 
@@ -183,10 +187,17 @@ fn submenu_lines(
         .collect()
 }
 
-/// What a submenu entry reads: `Workspace 2  NOTES / CC` or `New
-/// workspace`. Workspaces are numbered from 1, as the tab bar shows them.
-fn entry_label(titles: &[String], entry: &SubmenuEntry) -> String {
-    let SubmenuEntry::Workspace(target) = *entry;
+/// What a submenu entry of the menu opened on `target` reads.
+fn entry_label(app: &App, target: &MenuTarget, entry: &SubmenuEntry) -> String {
+    match entry {
+        SubmenuEntry::Workspace(to) => workspace_label(app.workspace_labels(), *to),
+        SubmenuEntry::Setting(key) => setting_label(app, target, key),
+    }
+}
+
+/// `Workspace 2  NOTES / CC`, or `New workspace`. Workspaces are numbered
+/// from 1, as the tab bar shows them.
+fn workspace_label(titles: &[String], target: WorkspaceTarget) -> String {
     match target {
         WorkspaceTarget::New => "New workspace".to_string(),
         WorkspaceTarget::Existing(index) => {
@@ -199,6 +210,26 @@ fn entry_label(titles: &[String], entry: &SubmenuEntry) -> String {
                 _ => format!("Workspace {number}"),
             }
         }
+    }
+}
+
+/// What setting `key` of the integration the menu is on reads: its
+/// label, then its value when it has one (`Console URL  https://app.boxd.sh`).
+fn setting_label(app: &App, target: &MenuTarget, key: &str) -> String {
+    let MenuTarget::Integration(id) = target else {
+        return key.to_string();
+    };
+    let Some(field) = app.integration_settings(id).iter().find(|f| f.key == key) else {
+        return key.to_string();
+    };
+    match field
+        .value
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(value) => format!("{}  {}", field.label, truncate(value, MAX_TITLE)),
+        None => field.label.clone(),
     }
 }
 

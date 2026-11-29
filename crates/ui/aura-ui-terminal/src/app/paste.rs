@@ -1,8 +1,10 @@
 //! Text pasted into the input: inserted whole, however big, up to
 //! [`MAX_INPUT_BYTES`]; past that refused whole, and said so. A paste is
-//! never cut short.
+//! never cut short. A prompt's answer pastes too, on one line.
 
-use super::{App, NotificationType};
+use super::agent_views::input_is_prompt_answer;
+use super::{contains, App, NotificationType};
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 /// Most bytes the input holds. Far past any model's context window, so
 /// it only stops a paste no one meant (a log file, a binary as text)
@@ -48,6 +50,18 @@ impl App {
             ));
         }
         true
+    }
+
+    /// The pointer while a prompt waits. The panels wait with it, but a
+    /// right click in the input box pastes the answer, as it pastes into
+    /// the chat's draft.
+    pub(super) fn paste_on_prompt_right_click(&mut self, mouse: MouseEvent) {
+        if mouse.kind == MouseEventKind::Down(MouseButton::Right)
+            && input_is_prompt_answer(self.chat_state)
+            && contains(self.areas.input, mouse.column, mouse.row)
+        {
+            self.request_paste();
+        }
     }
 }
 

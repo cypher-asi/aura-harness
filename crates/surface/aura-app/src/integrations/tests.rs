@@ -39,7 +39,7 @@ impl Integration for Echo {
     }
 }
 
-fn service(secrets: Arc<MemorySecrets>) -> Integrations {
+pub(super) fn service(secrets: Arc<MemorySecrets>) -> Integrations {
     let mut registry = Registry::new(secrets);
     registry.add(Arc::new(Echo::new())).unwrap();
     Integrations::with_registry(registry, BuiltinOptions::default())
@@ -131,19 +131,20 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     };
     let note = service.run("echo-svc", connect).await.unwrap();
     assert!(note.0, "{note:?}");
-    write(&service.notes).insert("echo-svc".to_string(), note);
+    service.note("echo-svc".to_string(), note);
     let configure = IntegrationAction::Configure {
         key: "console_url".to_string(),
         value: "not a url".to_string(),
     };
     let failed = service.run("boxd", configure).await.unwrap();
     assert!(!failed.0);
-    write(&service.notes).insert("boxd".to_string(), failed);
+    service.note("boxd".to_string(), failed);
 
     let panel = service.panel().await;
     let echo = panel.iter().find(|view| view.id == "echo-svc").unwrap();
     assert_eq!(echo.state, IntegrationState::Connected);
-    assert_eq!(echo.note.as_deref(), Some("connected: ok"));
+    let said = echo.note.as_ref().map(|note| (note.text.as_str(), note.ok));
+    assert_eq!(said, Some(("connected: ok", true)));
     assert_eq!(echo.tools, ["echo_svc_say"]);
     assert!(echo.stored);
     let boxd = panel.iter().find(|view| view.id == "boxd").unwrap();
@@ -151,8 +152,10 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     assert_eq!(boxd.takes_key.as_deref(), Some("API key"));
     let github = panel.iter().find(|view| view.id == "github").unwrap();
     assert_eq!(github.login.as_deref(), Some("gh auth login"));
-    assert!(
-        github.config.is_empty(),
+    let keys: Vec<&str> = github.config.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["commit_credit"],
         "the unset API URL override is hidden"
     );
     assert_eq!(
@@ -167,11 +170,27 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     assert!(service.run("github", set).await.unwrap().0);
     let panel = service.panel().await;
     let github = panel.iter().find(|view| view.id == "github").unwrap();
-    assert_eq!(github.config.len(), 1, "shown once set");
+    assert_eq!(github.config.len(), 2, "shown once set");
     let runpod = panel.iter().find(|view| view.id == "runpod").unwrap();
     assert_eq!(runpod.takes_key.as_deref(), Some("API key"));
     assert_eq!(runpod.tools.len(), 10);
     assert!(runpod.tools.iter().any(|tool| tool == "runpod_create_pod"));
+}
+
+#[tokio::test]
+async fn each_note_is_numbered_after_the_last_even_when_it_says_the_same() {
+    let service = service(Arc::default());
+    service.note("echo-svc".to_string(), (true, "ok".to_string()));
+    service.note("boxd".to_string(), (false, "boxd answered 401".to_string()));
+    service.note("echo-svc".to_string(), (true, "ok".to_string()));
+    let panel = service.panel().await;
+    let note = |id: &str| {
+        let view = panel.iter().find(|view| view.id == id).unwrap();
+        view.note.as_ref().map(|note| (note.ok, note.seq))
+    };
+    assert_eq!(note("boxd"), Some((false, 2)));
+    assert_eq!(note("echo-svc"), Some((true, 3)));
+    assert_eq!(note("github"), None, "no action yet");
 }
 
 #[test]

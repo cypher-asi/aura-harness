@@ -65,7 +65,7 @@ fn names_line_up_from_one_app_to_the_next() {
     let mut app = lists_app();
     let column = |panel: &[String], name: &str| char_column(row_naming(panel, name), name);
     let bench = agents_panel(&render_rows(&mut app, 200));
-    let name = column(&bench, "#51 swe-pro ×2");
+    let name = column(&bench, "swe-pro ×2");
     assert_eq!(column(&bench, "New bench"), name, "{bench:#?}");
     show_app(&mut app, '2');
     let projects = agents_panel(&render_rows(&mut app, 200));
@@ -76,14 +76,18 @@ fn names_line_up_from_one_app_to_the_next() {
 }
 
 #[test]
-fn a_running_benchmark_spins_in_its_icon_column_and_none_marks_its_status() {
+fn a_benchmarks_icon_column_is_its_status_dot() {
     let mut app = lists_app();
     let panel = agents_panel(&render_rows(&mut app, 200));
-    let running = row_naming(&panel, "#52 polyglot ×1");
-    let name = char_column(running, "#52");
-    let icon: String = running.chars().skip(name - 3).take(3).collect();
-    assert!(is_aura_ring(&icon), "{running:?}");
-    for label in ["#52 polyglot", "#51 swe-pro", "#50 coding"] {
+    let icon = |label: &str| {
+        let row = row_naming(&panel, label);
+        let name = char_column(row, label);
+        row.chars().skip(name - 3).take(3).collect::<String>()
+    };
+    assert!(icon("polyglot ×1").contains('●'), "running");
+    assert!(!is_aura_ring(&icon("polyglot ×1")), "no spinner");
+    assert!(icon("swe-pro").contains('○'), "stopped");
+    for label in ["polyglot", "swe-pro", "coding"] {
         let row = row_naming(&panel, label);
         assert!(!row.contains('✓') && !row.contains('■'), "{row:?}");
     }
@@ -95,8 +99,8 @@ fn a_stopped_benchmark_is_muted() {
     let buffer = render_buffer(&mut app, 200);
     let color = |label: &str| find_cell(&buffer, row_of(&buffer, label), label).map(|(_, s)| s.fg);
     let colors = test_theme().colors;
-    assert_eq!(color("#51 swe-pro"), Some(Some(colors.muted)), "stopped");
-    assert_eq!(color("#50 coding"), Some(Some(colors.foreground)), "done");
+    assert_eq!(color("swe-pro"), Some(Some(colors.muted)), "stopped");
+    assert_eq!(color("coding"), Some(Some(colors.foreground)), "done");
 }
 
 #[test]

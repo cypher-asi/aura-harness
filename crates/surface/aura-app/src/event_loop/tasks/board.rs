@@ -285,8 +285,10 @@ impl TaskBoard {
     }
 
     /// Every task in `workspace`, for the TASKS tab of `agent`, which
-    /// works there. Tasks an earlier run left running are open now. Reads
-    /// every task file, so it is called off the event loop.
+    /// works there. A task an earlier run left running is settled as a
+    /// turn's end would ([`left_running`]): done when nothing on its list
+    /// is left, open otherwise. Reads every task file, so it is called off
+    /// the event loop.
     pub(crate) fn all_in(&self, agent: AgentId, workspace: &Path) -> Vec<TaskView> {
         let mut board = lock(&self.board);
         board.workspaces.insert(agent, workspace.to_path_buf());
@@ -302,7 +304,7 @@ impl TaskBoard {
                 if record.view.state == TaskState::Running
                     && !live.contains(record.view.id.as_str())
                 {
-                    record.view.state = TaskState::Open;
+                    record.view.state = super::left_running(&record.view.items);
                     keep(&dir, record);
                 }
             }

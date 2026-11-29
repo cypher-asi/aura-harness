@@ -49,6 +49,7 @@ mod roster;
 
 pub use agents_tab::AgentsTab;
 pub use archive::ArchiveRow;
+pub(crate) use bench::BENCH_ROWS;
 pub use bench::{
     BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice, AUTO_CLASSIFIER,
     BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
@@ -149,7 +150,9 @@ impl App {
             AgentsTab::Roster => self.click_definition_row(column, row),
             AgentsTab::Bench => self.click_bench_row(column, row),
             AgentsTab::Archive => self.click_archived_row(column, row),
-            AgentsTab::Integrations => self.click_integration_row(column, row),
+            AgentsTab::Integrations => {
+                self.open_integration_menu_at(column, row);
+            }
         }
     }
 
@@ -219,7 +222,9 @@ impl App {
             AgentsTab::Archive => self
                 .archived_row_at(column, row)
                 .map(HoverTarget::ArchivedRow),
-            AgentsTab::Integrations => None,
+            AgentsTab::Integrations => self
+                .integration_row_at(column, row)
+                .map(HoverTarget::IntegrationRow),
         }
     }
 
@@ -232,7 +237,8 @@ impl App {
             AgentsTab::Projects => self.open_project_menu(column, row),
             AgentsTab::Archive => self.open_archive_menu(column, row),
             AgentsTab::Channels => self.open_channel_menu(column, row),
-            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Integrations => false,
+            AgentsTab::Integrations => self.open_integration_menu_at(column, row),
+            AgentsTab::Roster | AgentsTab::Bench => false,
         }
     }
 

@@ -111,6 +111,7 @@ fn to_branch(branch: &str) -> PushTarget<'_> {
 
 mod branches;
 mod commit;
+mod credit;
 mod fragments;
 mod push;
 mod push_policy;

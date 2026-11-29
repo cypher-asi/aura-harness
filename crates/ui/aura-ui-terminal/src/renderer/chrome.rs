@@ -131,6 +131,19 @@ impl Body {
         Self::new(panel, app.list_rows(panel, rows), focused)
     }
 
+    /// The body of a list whose items take `item_rows` rows each, such as
+    /// a channel's MEMBERS, its `rows` cut to the whole items that fit at
+    /// the list pitch (see [`App::list_items`]): a terminal keeps them all.
+    pub(super) fn items(
+        app: &mut App,
+        (panel, rows): (Rect, Rect),
+        item_rows: usize,
+        focused: bool,
+    ) -> Self {
+        let item_rows = u16::try_from(item_rows).unwrap_or(1);
+        Self::new(panel, app.list_items(panel, rows, item_rows), focused)
+    }
+
     /// Where the rows are drawn.
     pub(super) const fn rows(&self) -> Rect {
         self.rows

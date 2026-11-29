@@ -175,11 +175,14 @@ fn a_click_shows_a_benchmark_and_keeps_the_keys_on_the_list() {
     app.focus = PanelFocus::Swarm;
     app.set_bench_rows_area(Rect::new(1, 2, 30, 5));
     app.set_new_bench_area(Rect::new(1, 7, 30, 1));
-    assert_eq!(app.bench_row_at(5, 3), Some(1));
-    assert_eq!(app.bench_row_at(5, 4), None, "below the rows");
+    // Two rows an item: the first on rows 2 and 3, the second on 4 and 5.
+    assert_eq!(app.bench_row_at(5, 3), Some(0));
+    assert_eq!(app.bench_row_at(5, 4), Some(1));
+    assert_eq!(app.bench_row_at(5, 5), Some(1), "either of its rows");
+    assert_eq!(app.bench_row_at(5, 6), None, "below the rows");
     assert_eq!(app.bench_row_at(5, 7), Some(2), "+ New bench");
 
-    app.click_bench_row(5, 3);
+    app.click_bench_row(5, 5);
     assert_eq!(app.bench.mode, Some(detail("1")));
     assert_eq!(app.focus(), PanelFocus::Swarm);
     app.click_bench_row(5, 7);
@@ -335,3 +338,5 @@ fn a_diff_goes_to_projects_and_a_run_s_log_shows_here() {
         })
     );
 }
+
+mod two_rows;

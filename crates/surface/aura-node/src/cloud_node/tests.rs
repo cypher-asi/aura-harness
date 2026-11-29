@@ -141,6 +141,7 @@ fn git_claim(placeholder: Option<&str>) -> GitClaim {
         placeholder: placeholder.map(str::to_string),
         author_name: Some("aura-agents[bot]".into()),
         author_email: Some("4242+aura-agents[bot]@users.noreply.github.com".into()),
+        credit: None,
     }
 }
 
@@ -290,4 +291,27 @@ async fn the_plan_resolver_answers_from_the_claim_only() {
         .inference_credential(ProviderKind::Chatgpt)
         .await
         .is_err());
+}
+
+#[test]
+fn the_hubs_commit_credit_is_kept_from_the_claim() {
+    use aura_core_types::commit_credit::{CommitCredit, GitPerson};
+    let node = node();
+    assert_eq!(node.git_credit(), None);
+    let credit = CommitCredit {
+        author: Some(GitPerson {
+            name: "RE36 (aura)".into(),
+            email: "4242+aura-agents[bot]@users.noreply.github.com".into(),
+        }),
+        co_authors: vec![GitPerson {
+            name: "n3o".into(),
+            email: "7+real-n3o@users.noreply.github.com".into(),
+        }],
+    };
+    let mut claimed = claim(Vec::new());
+    let mut git = git_claim(Some("bxds_gh123"));
+    git.credit = Some(credit.clone());
+    claimed.git = Some(git);
+    node.apply_claim(claimed, 8080);
+    assert_eq!(node.git_credit(), Some(credit));
 }

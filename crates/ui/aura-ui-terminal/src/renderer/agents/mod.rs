@@ -61,7 +61,9 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
             AgentsTab::Roster => roster::render_roster(frame, area, body, app, theme),
             AgentsTab::Bench => bench::render_bench(frame, area, body, app, theme),
             AgentsTab::Archive => archive::render_archive(frame, area, body, app, theme),
-            AgentsTab::Integrations => integrations::render_integrations(frame, body, app, theme),
+            AgentsTab::Integrations => {
+                integrations::render_integrations(frame, area, body, app, theme);
+            }
         }
     }
     header::render_icon_tooltip(frame, bar, &header, theme);
@@ -120,6 +122,13 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
 /// The rows are cut to those that fit at the list pitch (see
 /// [`App::list_rows`]); the pinned row keeps the bottom.
 fn split_pinned(app: &mut App, area: Rect, body: Rect) -> (Rect, Rect) {
+    split_pinned_items(app, area, body, 1)
+}
+
+/// [`split_pinned`] for a list whose items take `item_rows` rows each,
+/// as BENCH's do: the rows are cut to the whole items that fit (see
+/// [`App::list_items`]).
+fn split_pinned_items(app: &mut App, area: Rect, body: Rect, item_rows: usize) -> (Rect, Rect) {
     let rows = Rect {
         height: body.height.saturating_sub(1),
         ..body
@@ -129,7 +138,8 @@ fn split_pinned(app: &mut App, area: Rect, body: Rect) -> (Rect, Rect) {
         height: body.height.min(1),
         ..body
     };
-    (app.list_rows(area, rows), pinned)
+    let item_rows = u16::try_from(item_rows).unwrap_or(1);
+    (app.list_items(area, rows, item_rows), pinned)
 }
 
 /// Draw a list's visible `lines` into `rows`, the pinned line on its row,
