@@ -27,6 +27,7 @@
 
 mod config;
 mod error;
+mod mode;
 mod pool;
 mod queries;
 mod record;
@@ -36,6 +37,7 @@ mod url;
 
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
+pub use mode::{DbMode, DB_MODE_ENV};
 pub use pool::{check, connect, migrate, ServerInfo};
 pub use record::{
     acquire_writer, append, head, release_writer, scan, AgentKey, Head, Lease, RecordRow,

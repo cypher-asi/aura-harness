@@ -44,6 +44,7 @@ members = [
     "crates/store/aura-store-record",
     "crates/store/aura-store-db",
     "crates/store/aura-db",
+    "crates/store/aura-store-shadow",
     "crates/model/aura-model",
     "crates/context/aura-context-prompts",
     "crates/context/aura-context-compaction",
