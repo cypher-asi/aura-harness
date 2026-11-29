@@ -29,6 +29,9 @@ desktop = ["dep:aura-desktop"]
 
 [workspace]
 resolver = "2"
+# The gateway in `gateway/` is a Cargo workspace of its own
+# (docs/monorepo.md).
+exclude = ["gateway"]
 members = [
     "crates/core/aura-core-modes",
     "crates/core/aura-core-permissions",

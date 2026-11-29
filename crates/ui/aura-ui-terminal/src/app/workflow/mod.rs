@@ -18,7 +18,7 @@ use ratatui::layout::Rect;
 
 /// A workflow as the app is given it to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkflowView {
+pub struct WorkflowGraph {
     pub id: String,
     pub name: String,
     pub graph: Graph,
@@ -59,7 +59,7 @@ pub struct OpenWorkflow {
 impl App {
     /// Open `workflow`: its canvas in the chat column, its runs in the
     /// right column.
-    pub fn open_workflow(&mut self, workflow: WorkflowView) {
+    pub fn open_workflow_graph(&mut self, workflow: WorkflowGraph) {
         let mut editor = Editor::new(workflow.graph);
         editor.view = View::default();
         self.workflow = Some(OpenWorkflow {
@@ -77,14 +77,14 @@ impl App {
     }
 
     /// Close the open workflow; the chat and side panels come back.
-    pub fn close_workflow(&mut self) {
+    pub fn close_workflow_graph(&mut self) {
         self.workflow = None;
         self.ticks.redraw = true;
     }
 
     /// The open workflow's id.
     #[must_use]
-    pub fn open_workflow_id(&self) -> Option<&str> {
+    pub fn open_workflow_graph_id(&self) -> Option<&str> {
         self.workflow.as_ref().map(|w| w.id.as_str())
     }
 

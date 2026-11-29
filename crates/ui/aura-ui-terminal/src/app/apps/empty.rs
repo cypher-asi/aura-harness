@@ -19,6 +19,7 @@ impl App {
             AgentsTab::Bench => !self.bench.showing(),
             AgentsTab::Archive => !self.is_archived_agent(&self.active_agent_id),
             AgentsTab::Integrations => true,
+            AgentsTab::Workflows => !self.workflow_draws_center(),
         }
     }
 
@@ -27,7 +28,7 @@ impl App {
     /// column, queue, stop button, todos and benchmark progress stay away.
     #[must_use]
     pub(crate) fn no_agent_on_screen(&self) -> bool {
-        self.bench_draws_center() || self.app_empty()
+        self.bench_draws_center() || self.workflow_draws_center() || self.app_empty()
     }
 
     /// Whether the app in front shows only CHAT of the chat panel's tabs:
@@ -41,7 +42,7 @@ impl App {
     /// off screen: CHANNELS has its own, and BENCH shows no agent but for
     /// one of a benchmark's.
     pub(in crate::app) fn agent_panels_hidden(&self) -> bool {
-        self.channel_app() || self.bench_draws_center()
+        self.channel_app() || self.bench_draws_center() || self.workflow_draws_center()
     }
 
     /// Say why the agent panels are not shown ([`Self::agent_panels_hidden`]).
@@ -65,6 +66,7 @@ impl App {
         match self.agents_tab {
             AgentsTab::Channels => self.channel_chat_title(),
             AgentsTab::Bench => self.bench_chat_title(),
+            AgentsTab::Workflows => self.workflow_chat_title(),
             _ => None,
         }
     }
@@ -92,8 +94,14 @@ impl App {
                 "Pick an archived agent on the left to open its chat.".to_string()
             }
             AgentsTab::Projects => String::new(),
-            AgentsTab::Integrations => "Pick an integration on the left: c connects it, e changes \
-                                        a setting, t tests it, d disconnects it."
+            AgentsTab::Integrations => {
+                "Pick an integration on the left to connect, set up or test it.".to_string()
+            }
+            AgentsTab::Workflows if self.workflows().is_empty() => {
+                "No workflows yet. Make one with + New workflow on the left.".to_string()
+            }
+            AgentsTab::Workflows => "Pick a workflow on the left to open it: n new, r rename, \
+                                     c duplicate, x delete, e on/off, g run now."
                 .to_string(),
         }
     }
@@ -107,6 +115,7 @@ impl App {
             AgentsTab::Archive => "an archived agent",
             AgentsTab::Projects => "an agent",
             AgentsTab::Integrations => "an integration",
+            AgentsTab::Workflows => "a workflow",
         }
     }
 
@@ -121,6 +130,11 @@ impl App {
         if self.bench_draws_center() {
             return Some(self.bench_placeholder());
         }
+        if self.workflow_draws_center() {
+            return Some(
+                "n new · r rename · c duplicate · x delete · e on/off · g run".to_string(),
+            );
+        }
         self.app_empty()
             .then(|| format!("Pick {}", self.app_pick()))
     }
@@ -131,6 +145,9 @@ impl App {
         if self.bench_draws_center() {
             return "BENCH has no chat here; pick one of a benchmark's agents to message it"
                 .to_string();
+        }
+        if self.workflow_draws_center() {
+            return "A workflow has no chat; its keys are in the input's placeholder".to_string();
         }
         format!("Pick {} to send a message", self.app_pick())
     }

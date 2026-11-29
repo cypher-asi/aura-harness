@@ -26,6 +26,7 @@ fn pinned_ship(message: &str) -> ShipRequest<'_> {
         timeout: Duration::from_secs(20),
         push_policy: PushPolicy::single(Duration::from_secs(20)),
         task: None,
+        credit: None,
     }
 }
 
@@ -241,4 +242,18 @@ async fn a_follow_up_name_the_pin_refuses_is_never_checked_out() {
     assert_eq!(current, PIN, "still on its branch");
     let branches = git(&repo, &["branch", "--list", "aura/polish*"]).await;
     assert!(branches.is_empty(), "no branch made: {branches}");
+}
+
+#[tokio::test]
+async fn a_plan_in_the_worktree_never_blocks_a_new_task() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = on_main().await;
+    std::fs::create_dir_all(repo.join(".aura/plans")).unwrap();
+    std::fs::write(repo.join(".aura/plans/old.plan.md"), "notes").unwrap();
+    let started =
+        start_task_branch(&repo, "aura/next-rus207", "main", Duration::from_secs(20)).await;
+    assert!(started.is_ok(), "{started:?}");
+    assert!(repo.join(".aura/plans/old.plan.md").exists(), "kept");
 }

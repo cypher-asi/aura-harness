@@ -83,9 +83,7 @@ impl App {
             self.sandbox.refresh();
             self.ticks.redraw = true;
         }
-        if self.take_channel_queue_time_due() {
-            self.ticks.redraw = true;
-        }
+        self.timed_steps();
         self.ask_sandbox_listings();
         self.refresh_live_log();
         self.refresh_repo_tab();
@@ -114,6 +112,16 @@ impl App {
         };
         if turns {
             self.ticks.animation_frame = self.ticks.animation_frame.wrapping_add(1);
+            self.ticks.redraw = true;
+        }
+    }
+
+    /// What time moves on its own between frames: a drag held past a
+    /// list's edge scrolls it, and a QUEUE time that reads differently by
+    /// now draws the screen again.
+    fn timed_steps(&mut self) {
+        self.reorder_tick();
+        if self.take_channel_queue_time_due() {
             self.ticks.redraw = true;
         }
     }

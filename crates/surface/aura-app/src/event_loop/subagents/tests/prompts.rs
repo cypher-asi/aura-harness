@@ -10,15 +10,20 @@ fn task_tool_lists_permanent_agents() {
     assert_eq!(
         tool.input_schema["properties"]["subagent_type"]["enum"],
         serde_json::json!([
+            "3d-artist",
             "engineer",
             "explorer",
             "frontend-engineer",
             "implement",
             "product-manager",
+            "render",
             "reviewer",
+            "rigger",
             "rust-engineer",
+            "tech-artist",
             "tests",
             "ui-designer",
+            "unreal-dev",
             "web-designer"
         ])
     );

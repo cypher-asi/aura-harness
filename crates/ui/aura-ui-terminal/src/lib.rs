@@ -61,7 +61,7 @@ pub use app::flow::{
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, InboxRow, LastSelection, ListBand,
     ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, ProjectPick,
-    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, WorkflowPanel, WorkflowView,
+    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, WorkflowGraph, WorkflowPanel,
     WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 pub use events::{UiCommand, UiEvent};

@@ -41,6 +41,11 @@ pub(crate) enum HoverTarget {
     ChannelQueueTime(usize),
     /// A row in the Archive.
     ArchivedRow(usize),
+    /// A row of the INTEGRATIONS list.
+    IntegrationRow(usize),
+    /// A workflow's two rows in WORKFLOWS, or "+ New workflow" at the
+    /// list's length
+    WorkflowRow(usize),
     /// A row in the sandbox tree.
     SandboxRow(usize),
     /// A row in the Record panel.

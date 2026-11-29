@@ -108,7 +108,7 @@ impl App {
                 workflow.panel = WorkflowPanel::History;
                 workflow.panel_scroll = 0;
             }
-            (KeyCode::Esc, _) => self.close_workflow(),
+            (KeyCode::Esc, _) => self.close_workflow_graph(),
             (KeyCode::Up | KeyCode::Down, PanelFocus::Sandbox) => {
                 let last = workflow.runs.len().saturating_sub(1);
                 let at = workflow.selected_run;

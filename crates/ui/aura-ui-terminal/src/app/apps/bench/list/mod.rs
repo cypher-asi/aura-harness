@@ -38,6 +38,11 @@ pub enum BenchRow {
     New,
 }
 
+/// Rows each item of the list takes on screen: its name, then its
+/// detail. The keys, the wheel, the pointer and the highlight all move by
+/// item; "+ New bench", pinned, is the one item on a single row.
+pub(crate) const BENCH_ROWS: usize = 2;
+
 /// An agent that works for a benchmark, where the list finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BenchAgent {
@@ -254,8 +259,9 @@ impl App {
         self.bench.list_scroll
     }
 
-    /// Keep the list's highlight inside rows `visible_rows` tall.
-    /// "+ New bench" is pinned below them, so it never scrolls.
+    /// Keep the list's highlight inside the `visible_rows` items that fit
+    /// (each [`BENCH_ROWS`] rows tall). "+ New bench" is pinned below
+    /// them, so it never scrolls.
     pub(crate) fn sync_bench_list_scroll(&mut self, visible_rows: usize) {
         let rows = self.bench_rows();
         let selected = self.highlighted_bench_row(&rows);
@@ -276,8 +282,9 @@ impl App {
         self.bench.new_bench_area = Some(area);
     }
 
-    /// Row of the list drawn at a screen cell, an index into
-    /// [`Self::bench_rows`]; `None` on an arm, which takes no clicks.
+    /// Item of the list drawn at a screen cell, on either of its rows, an
+    /// index into [`Self::bench_rows`]; `None` on an arm, which takes no
+    /// clicks.
     pub(in crate::app) fn bench_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let rows = self.bench_rows();
         let new_bench = rows.len() - 1;
@@ -288,13 +295,14 @@ impl App {
             .bench
             .rows_area
             .filter(|&area| contains(Some(area), column, row))?;
-        let index = self.bench.list_scroll + usize::from(row - area.y);
+        let index = self.bench.list_scroll + usize::from(row - area.y) / BENCH_ROWS;
         (index < new_bench && takes_highlight(rows[index])).then_some(index)
     }
 
-    /// Whether `column` is on a benchmark's arrow, or its spinner while it
-    /// runs: its icon column, after the row's inset, and the blank after
-    /// it, as [`App::fold_marker_at`] reads a projects-list row.
+    /// Whether `column` is on a benchmark's icon column, its status dot,
+    /// after the row's inset, and the blank after it, as
+    /// [`App::fold_marker_at`] reads a projects-list row: a click there
+    /// folds or unfolds it.
     fn on_bench_fold(&self, column: u16) -> bool {
         use crate::{animation::AURA_WIDTH, components::ROW_INSET};
         self.bench.rows_area.is_some_and(|area| {

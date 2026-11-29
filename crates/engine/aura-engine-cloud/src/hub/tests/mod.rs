@@ -175,6 +175,7 @@ async fn adopt_machine_at(
     let placed = PlacedAgent {
         zns: "0://scout".into(),
         name: "scout".into(),
+        code: None,
         project: "p1".into(),
         project_dir: project.to_path_buf(),
         machine: name.into(),

@@ -22,6 +22,11 @@
 //! anywhere in the open channel's INFO side tab, and offers "Edit
 //! channel…", which opens the channel form on it (title, description and
 //! project), and "Archive channel…", which asks for `y` first.
+//!
+//! On INTEGRATIONS a click or a right click on a row, or Enter, opens
+//! the integration's menu: "Connect…", "Settings", whose submenu lists
+//! its settings, "Test" and "Disconnect", each only where it applies
+//! (see `apps/integrations.rs`).
 
 mod input;
 mod open;
@@ -82,10 +87,12 @@ impl Workspaces {
 pub(crate) enum SubmenuEntry {
     /// Where "Move to workspace" sends the project
     Workspace(WorkspaceTarget),
+    /// A setting of the integration, by its key
+    Setting(String),
 }
 
 /// The list an item with a submenu opens beside the menu: workspaces for
-/// "Move to workspace".
+/// "Move to workspace", an integration's settings for "Settings".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Submenu {
     pub entries: Vec<SubmenuEntry>,
@@ -159,6 +166,8 @@ pub(crate) enum MenuTarget {
     Archived(String),
     /// A channel, by id
     Channel(String),
+    /// An integration, by id
+    Integration(String),
 }
 
 /// An entry of the menu.
@@ -176,12 +185,20 @@ pub(crate) enum MenuItem {
     /// Opens the channel form on the channel
     EditChannel,
     ArchiveChannel,
+    /// Asks for the integration's key, or says how to sign in
+    Connect,
+    /// Opens the submenu of the integration's settings
+    Settings,
+    /// Runs the integration's health check
+    Test,
+    /// Removes the integration's stored key
+    Disconnect,
 }
 
 impl MenuItem {
     /// Whether the item opens a submenu rather than running.
     pub(crate) fn has_submenu(self) -> bool {
-        matches!(self, Self::MoveToWorkspace)
+        matches!(self, Self::MoveToWorkspace | Self::Settings)
     }
 }
 
@@ -196,7 +213,7 @@ pub(crate) struct ContextMenu {
     pub selected: usize,
     /// Where the menu was drawn in the last frame
     pub area: Option<Rect>,
-    /// The workspaces "Move to workspace" opened, while open
+    /// The submenu of the highlighted item, while open
     pub submenu: Option<Submenu>,
 }
 

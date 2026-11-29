@@ -21,7 +21,7 @@ fn step(node: &str, code: &str, at: u64) -> RunStep {
 
 /// A workflow: a schedule ignition, then `review` (rust-engineer, in the
 /// cloud), then `write` (researcher, local); two runs, the newest first.
-pub(crate) fn workflow() -> WorkflowView {
+pub(crate) fn workflow() -> WorkflowGraph {
     let mut graph = Graph::new(Trigger::Schedule {
         cron: "0 9 * * *".to_string(),
     });
@@ -59,7 +59,7 @@ pub(crate) fn workflow() -> WorkflowView {
             step("write", "RES3", 70_000),
         ],
     };
-    WorkflowView {
+    WorkflowGraph {
         id: "wf1".to_string(),
         name: "PR review".to_string(),
         graph,
@@ -83,7 +83,7 @@ pub(crate) fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 pub(crate) fn opened() -> (App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
-    app.open_workflow(workflow());
+    app.open_workflow_graph(workflow());
     draw(&mut app);
     (app, rx)
 }
