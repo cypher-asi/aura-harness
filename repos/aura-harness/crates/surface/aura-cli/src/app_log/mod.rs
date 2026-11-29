@@ -9,6 +9,7 @@
 //! there, it moves to `aura.log.1` (the older ones shifted up, the oldest
 //! past [`KEEP`] dropped) and a new `aura.log` begins. Nothing here
 //! panics or fails the app: a log that can't be written is skipped.
+//! Secrets never reach it: every line is masked first ([`mask`]).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -17,19 +18,18 @@ use std::sync::{Arc, Mutex};
 
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
+mod mask;
+
 /// Largest a log file grows before it rotates.
 pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Rotated files kept beside the current one: `aura.log.1` to `.KEEP`.
 pub(crate) const KEEP: usize = 3;
 
-/// The log's file name in its folder.
-const FILE_NAME: &str = "aura.log";
-
 /// Where the terminal app's log goes in `home`, the resolved `AURA_HOME`.
 #[must_use]
 pub(crate) fn log_path(home: &Path) -> PathBuf {
-    home.join("logs").join(FILE_NAME)
+    aura_config::app_log_path(home)
 }
 
 /// A file that rotates when it would grow past its limit.
@@ -115,9 +115,13 @@ impl Write for Rotating {
 struct LogFile(Arc<Mutex<Rotating>>);
 
 impl Write for LogFile {
+    /// One formatted event, its secrets masked; it counts as written whole
+    /// even when masking changed its length.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let text = String::from_utf8_lossy(buf);
+        let masked = mask::mask(&text);
         match self.0.lock() {
-            Ok(mut file) => file.write(buf),
+            Ok(mut file) => file.write_all(masked.as_bytes()).map(|()| buf.len()),
             // A writer that panicked holds nothing: drop the event.
             Err(_) => Ok(buf.len()),
         }
@@ -256,5 +260,42 @@ mod tests {
         );
         assert!(!said.contains("not at info"));
         assert!(!said.contains('\u{1b}'), "no colour codes in a file");
+    }
+
+    #[test]
+    fn a_secret_in_an_event_never_reaches_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aura.log");
+        let file = LogFile(Arc::new(Mutex::new(
+            Rotating::open(path.clone(), MAX_BYTES, KEEP).unwrap(),
+        )));
+        let subscriber = tracing_subscriber::registry().with(
+            fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || file.clone()),
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(
+                url = "postgres://aura:hunter2secret@db:5432/aura",
+                "could not connect with DATABASE_URL=postgres://aura:hunter2secret@db:5432/aura"
+            );
+            tracing::error!(
+                error = "401 for key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV",
+                "model call failed"
+            );
+            tracing::info!(
+                header = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+                "sent"
+            );
+        });
+        let written = std::fs::read_to_string(&path).unwrap();
+        for secret in ["hunter2secret", "sk-ant-api03", "eyJhbGciOiJIUzI1NiJ9"] {
+            assert!(!written.contains(secret), "{secret} in:\n{written}");
+        }
+        assert!(written.contains("[redacted]"), "{written}");
+        assert!(
+            written.contains("could not connect"),
+            "the rest is kept: {written}"
+        );
     }
 }

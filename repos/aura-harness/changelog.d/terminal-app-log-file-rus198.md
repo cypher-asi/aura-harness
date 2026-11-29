@@ -8,3 +8,12 @@
   afterwards. Nothing goes to the screen or stderr. The log rotates at
   10 MiB, keeping `aura.log.1` to `aura.log.3`, so it never grows past
   about 40 MiB.
+- `/where` (also `/logfile`) shows in the chat where that log is. It's
+  listed in `/help`. `/log` still opens the agent's run log.
+- Secrets never reach the log. Before a line is written, these become
+  `[redacted]`:
+  - API keys, and bearer or other tokens;
+  - passwords, and values named `*_TOKEN`, `*_KEY`, `*_SECRET` or
+    `DATABASE_URL`;
+  - the password in a connection URL;
+  - private keys and JSON web tokens.

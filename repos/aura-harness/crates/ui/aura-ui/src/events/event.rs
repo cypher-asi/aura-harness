@@ -238,6 +238,9 @@ pub enum UiEvent {
     /// User requested auth status
     Whoami,
 
+    /// User asked where the app's log file is (`/log`)
+    ShowLogPath,
+
     /// User selected a model by id
     SelectModel(String),
 

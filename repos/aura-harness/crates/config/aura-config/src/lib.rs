@@ -175,6 +175,13 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 pub use agent::AgentConfig;
 pub use aura_home::{AuraHome, AuraHomeError, AuraHomeSource};
+
+/// Where the terminal app writes its log in `home`, the resolved
+/// `AURA_HOME`: `logs/aura.log`, rotated beside it as `aura.log.1` and on.
+#[must_use]
+pub fn app_log_path(home: &std::path::Path) -> std::path::PathBuf {
+    home.join("logs").join("aura.log")
+}
 pub use automaton::AutomatonConfig;
 pub use cloud::{
     BoxdApiKey, BoxdCredential, BoxdToken, CloudConfig, GithubAppConfig, MachineSize,
