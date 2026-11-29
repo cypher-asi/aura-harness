@@ -1,0 +1,47 @@
+[package]
+name = "aura-cli"
+description = "The aura command line: argument parsing, subcommands and the terminal UI launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-modes = { path = "../../core/aura-core-modes" }
+aura-config = { path = "../../config/aura-config" }
+aura-app = { path = "../aura-app" }
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+aura-model = { path = "../../model/aura-model" }
+aura-exec-tools = { path = "../../exec/aura-exec-tools" }
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
+aura-db = { path = "../../../../aura-db/crates/aura-db" }
+aura-agent = { path = "../../agent/aura-agent" }
+aura-gate = { path = "../../gate/aura-gate" }
+aura-agent-trace = { path = "../../agent/aura-agent-trace" }
+aura-auth = { path = "../../auth/aura-auth" }
+aura-node = { path = "../aura-node" }
+aura-plugin = { path = "../../plugin/aura-plugin" }
+clap = { version = "4.5", features = ["derive"] }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+toml = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing = { workspace = true }
+colored = { workspace = true }
+rpassword = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+aura-core-protocol = { path = "../../core/aura-core-protocol" }
+tokio = { workspace = true }
+dirs = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

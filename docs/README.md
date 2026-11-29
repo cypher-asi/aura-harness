@@ -1,0 +1,17 @@
+# Docs
+
+What is about every project in this repo is here; each project's own docs
+are in its folder.
+
+- [monorepo.md](monorepo.md): the repo's layout, how the projects came
+  together, and what is still to do.
+- [software-factory.md](software-factory.md): how agents plan, build and
+  ship, through the merge queue.
+
+Each project's docs:
+
+- [`repos/aura-harness/docs/`](../repos/aura-harness/docs/): architecture,
+  invariants, the CLI and API, configuration, running and development, the
+  merge queue runner, and the rest of the harness's.
+- [`repos/aura-gateway/docs/`](../repos/aura-gateway/docs/): the gateway's.
+- [`repos/aura-db/README.md`](../repos/aura-db/README.md): aura-db's.
