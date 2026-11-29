@@ -410,3 +410,25 @@ async fn an_old_node_that_cant_say_counts_as_idle_after_a_run_ends_or_the_timeou
     hub.saw_run_end(&other);
     assert!(hub.quiet_enough(&other, now), "its run was seen ending");
 }
+
+#[tokio::test]
+async fn after_a_turn_ends_an_old_node_that_cant_say_is_updated() {
+    let (hub, _fake, _dir, agent, installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Too old to answer, and its socket never said what runs there.
+    *said.lock() = None;
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    assert!(!hub.update_after_turn(&hex).await, "no run seen ending yet");
+    assert!(!installed.load(Ordering::SeqCst));
+
+    // What finish_turn records once the turn's end was seen.
+    hub.saw_run_end(&hex);
+    assert!(
+        hub.update_after_turn(&hex).await,
+        "updated right after the turn"
+    );
+    assert!(installed.load(Ordering::SeqCst));
+    assert!(hub.node_ships(&hex), "the next turn has its commit tools");
+}

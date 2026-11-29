@@ -72,6 +72,15 @@ impl CloudHub {
         self.install_build(agent, boot).await
     }
 
+    /// The update tried right after a turn of `agent` ended
+    /// ([`CloudHub::run_turn`]). Its end was seen ([`Self::saw_run_end`])
+    /// and its mark ended, so an old node that can't say what it runs
+    /// counts as idle here. Returns whether the node was restarted.
+    pub(super) async fn update_after_turn(&self, agent: &str) -> bool {
+        self.update_outdated_node(agent, &BootReporter::none())
+            .await
+    }
+
     /// What `agent`'s node runs: by its own answer, else, for a node too
     /// old to give one, by what its hub socket last reported.
     pub(super) async fn node_activity(&self, agent: &str) -> NodeActivity {
