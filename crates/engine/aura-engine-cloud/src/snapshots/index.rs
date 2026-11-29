@@ -23,6 +23,11 @@ pub struct SnapshotRecord {
     pub version: u64,
     /// When it was built, Unix milliseconds.
     pub built_ms: u64,
+    /// The aura build its machines start with ([`crate::fleet::build_digest`]),
+    /// when the hub uploaded one: a machine made from it gets the hub's
+    /// build before its first claim when they differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura_build: Option<String>,
 }
 
 /// The snapshots built, by key

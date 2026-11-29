@@ -9,6 +9,7 @@ use crate::names::{
     self, LABEL_AGENT, LABEL_INSTALL, LABEL_OWNER, LABEL_PROJECT, LABEL_ROLE, ROLE_AGENT,
 };
 use crate::provider::{MachineInfo, MachineOrigin, NewMachine};
+use crate::snapshots::{START_NODE, STOP_NODE};
 use aura_core_types::time::now_ms;
 use aura_core_types::{VmEvent, VmPayload, VmSource};
 use std::collections::BTreeMap;
@@ -128,6 +129,20 @@ impl VmFleet {
         self.created_row(&request.origin, &machine, &ledger);
         self.keep_claiming(&request, &machine, &ledger);
         self.configure(&request.agent, &machine, boot).await?;
+        let installed = match &request.update_to {
+            Some(binary) => self.install_before_claim(&machine.name, binary, boot).await,
+            None => Ok(()),
+        };
+        if let Err(err) = installed {
+            let _ = self.provider.destroy(&machine.name).await;
+            self.machines.lock().remove(&request.agent);
+            return Err(err);
+        }
+        if let Some(binary) = &request.update_to {
+            if let Some(entry) = self.machines.lock().get_mut(&request.agent) {
+                entry.installed_build = Some(super::build_digest(binary));
+            }
+        }
         if let Err(err) = self
             .claim_reported(
                 &request.agent,
@@ -153,6 +168,52 @@ impl VmFleet {
             what: "machine",
             name: machine.name,
         })
+    }
+
+    /// Put the hub's aura `binary` on `machine` and restart its node on it,
+    /// before the node is first claimed: the snapshot it was made from has
+    /// an older build. Shown under [`BootStage::Configure`].
+    async fn install_before_claim(
+        &self,
+        machine: &str,
+        binary: &[u8],
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        let digest = super::build_digest(binary);
+        boot.run(BootStage::Configure, async {
+            boot.log(
+                BootStage::Configure,
+                false,
+                format!("installing the hub's aura build {digest} before its first claim"),
+            );
+            let provider = &self.provider;
+            boot.wait(
+                BootStage::Configure,
+                format!("uploading aura {digest} to {machine}"),
+                Some(super::update::UPDATE_STEP_TIMEOUT),
+                provider.upload(machine, super::update::STAGED_BINARY, binary.to_vec()),
+            )
+            .await?;
+            let restart = format!("{}; {STOP_NODE}; {START_NODE}", super::INSTALL_BINARY);
+            let out = boot
+                .wait(
+                    BootStage::Configure,
+                    format!("installing aura {digest} and restarting the node"),
+                    Some(super::update::UPDATE_STEP_TIMEOUT),
+                    provider.exec(machine, &restart, None, super::update::UPDATE_STEP_TIMEOUT),
+                )
+                .await?;
+            if out.success() {
+                return Ok(());
+            }
+            Err(CloudError::ExecFailed {
+                machine: machine.to_string(),
+                command: "install the hub's aura build".into(),
+                exit_code: out.exit_code,
+                stderr: out.stderr_summary(400),
+            })
+        })
+        .await
     }
 
     /// Make sure the org has room for one more machine, as the

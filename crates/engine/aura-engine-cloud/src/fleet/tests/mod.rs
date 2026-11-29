@@ -99,6 +99,7 @@ fn request(agent: &str, origin: MachineOrigin) -> ProvisionRequest {
         plans: Vec::new(),
         repo_secret: None,
         git: None,
+        update_to: None,
     }
 }
 
@@ -140,6 +141,7 @@ fn fact<'a>(events: &'a [BootEvent], wanted: &str) -> Option<&'a str> {
 }
 
 mod claims;
+mod install_first;
 mod machines;
 mod provisioning;
 mod updates;

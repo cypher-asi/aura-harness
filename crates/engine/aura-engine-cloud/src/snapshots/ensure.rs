@@ -32,6 +32,8 @@ struct ProjectSource {
     history: HistoryBundle,
     /// The build run on it.
     command: String,
+    /// The aura build the base has.
+    base_build: Option<String>,
 }
 
 impl SnapshotBuilder {
@@ -77,13 +79,14 @@ impl SnapshotBuilder {
         let gate = self.gate(BASE_SNAPSHOT);
         let _building = wait_for(&gate, BASE_SNAPSHOT, boot).await;
         let local = self.local_binary().await?;
-        // The binary itself is part of the base: a new build of the same
-        // version must still reach new machines.
-        let version = local.as_ref().map_or_else(
-            || self.aura_version.clone(),
-            |local| format!("{}+{}", self.aura_version, local.digest),
-        );
+        // Not the build itself: a new build reaches new machines before
+        // their first claim (`ProvisionRequest::update_to`), so a base
+        // isn't rebuilt (and every project snapshot after it) for each
+        // aura change. A new node protocol does rebuild it: an older node
+        // can't be claimed to be updated.
+        let version = base_key(&self.aura_version, aura_core_protocol::cloud::NODE_PROTOCOL);
         let fingerprint = base_fingerprint(self.size, &version);
+        let built_with = local.as_ref().map(|local| local.digest.clone());
         let current = self.record(BASE_SNAPSHOT).await;
         if self.usable(current.as_ref(), &fingerprint, boot).await? {
             if let Some(record) = current {
@@ -102,7 +105,8 @@ impl SnapshotBuilder {
             ),
         );
         let steps = base_steps(local, &self.home)?;
-        self.build_base(fingerprint, steps, boot).await
+        self.build_base((fingerprint, built_with), steps, boot)
+            .await
     }
 
     /// The binary to upload, read and inspected off the async runtime;
@@ -134,7 +138,7 @@ impl SnapshotBuilder {
     /// its packages, then `steps`. Remembers and returns it.
     async fn build_base(
         &self,
-        fingerprint: String,
+        (fingerprint, aura_build): (String, Option<String>),
         steps: Vec<Step>,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
@@ -161,6 +165,7 @@ impl SnapshotBuilder {
             commit: None,
             version,
             built_ms: origin.built_ms,
+            aura_build,
         };
         self.store(BASE_SNAPSHOT, record.clone()).await?;
         Ok(record)
@@ -239,6 +244,7 @@ impl SnapshotBuilder {
             fingerprint: fingerprint.clone(),
             history,
             command,
+            base_build: base.aura_build,
         };
         let outcome = self.build_project_retried(project_id, source, boot).await;
         self.remember_build(project_id, (&fingerprint, &from.commit), &outcome);
@@ -282,6 +288,7 @@ impl SnapshotBuilder {
             fingerprint,
             history,
             command,
+            base_build,
         } = source;
         let clone = crate::workspace::clone_snapshot(&history.commit, history.upstream.as_deref())?;
         let commit = history.commit;
@@ -311,6 +318,8 @@ impl SnapshotBuilder {
             commit: Some(commit),
             version,
             built_ms: origin.built_ms,
+            // A project snapshot is built on its base: its aura.
+            aura_build: base_build,
         };
         self.store(project_id, record.clone()).await?;
         Ok(record)
@@ -382,6 +391,12 @@ fn project_steps(bundle: Vec<u8>, clone: String, command: &str) -> Vec<Step> {
             timeout: STEP_TIMEOUT,
         },
     ]
+}
+
+/// What of aura the base snapshot's fingerprint holds: its version and
+/// the node protocol it speaks, not which build it is.
+pub(super) fn base_key(aura_version: &str, protocol: u32) -> String {
+    format!("{aura_version}+protocol{protocol}")
 }
 
 /// Hold `gate`, the one of `snapshot`, saying on `boot` when another

@@ -214,6 +214,10 @@ pub struct ProvisionRequest {
     /// The agent's branch and how its git reaches GitHub (sent in its
     /// claim).
     pub git: Option<GitClaim>,
+    /// The hub's aura build to install before the node's first claim, when
+    /// the snapshot it starts from has another: its first turn then runs
+    /// the hub's build without waiting for an update.
+    pub update_to: Option<Vec<u8>>,
 }
 
 struct Entry {

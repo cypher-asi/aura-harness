@@ -42,7 +42,7 @@ pub const INSTALL_BINARY: &str = "set -e; chmod 0755 /tmp/aura.update; \
 /tmp/aura.update --help >/dev/null; \
 sudo install -m 0755 /tmp/aura.update /usr/local/bin/aura; rm -f /tmp/aura.update";
 /// Limit on installing and restarting the node.
-const UPDATE_STEP_TIMEOUT: Duration = Duration::from_secs(180);
+pub(super) const UPDATE_STEP_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// The digest of a build's bytes, as `snapshots::binary_digest` gives it
 /// for its file and a node reports for its own executable.

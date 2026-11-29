@@ -62,7 +62,7 @@ pub(super) fn builder(fake: &FakeProvider, home: &Path) -> (SnapshotBuilder, Arc
     builder_with(fake, home, AuraBinary::Installed)
 }
 
-fn builder_with(
+pub(super) fn builder_with(
     fake: &FakeProvider,
     home: &Path,
     binary: AuraBinary,
@@ -84,7 +84,7 @@ fn builder_with(
 }
 
 /// A stand-in binary whose string table needs glibc `2.<minor>`.
-fn fake_binary(dir: &Path, minor: u32) -> PathBuf {
+pub(super) fn fake_binary(dir: &Path, minor: u32) -> PathBuf {
     let path = dir.join("aura");
     let strtab = format!("\x7fELF\0libc.so.6\0GLIBC_2.2.5\0GLIBC_2.{minor}\0");
     std::fs::write(&path, strtab).expect("write binary");
@@ -93,7 +93,7 @@ fn fake_binary(dir: &Path, minor: u32) -> PathBuf {
 
 /// A fake whose builders answer [`CHECK_PROTOCOL`] with `protocol`, the
 /// rest with success.
-fn speaking(protocol: crate::ExecOutput) -> FakeProvider {
+pub(super) fn speaking(protocol: crate::ExecOutput) -> FakeProvider {
     let fake = FakeProvider::new();
     fake.on_exec(Arc::new(move |_, command, _| {
         if command == CHECK_PROTOCOL {
@@ -106,7 +106,7 @@ fn speaking(protocol: crate::ExecOutput) -> FakeProvider {
 }
 
 /// What `aura node protocol` prints for `protocol`.
-fn printed(protocol: u32) -> crate::ExecOutput {
+pub(super) fn printed(protocol: u32) -> crate::ExecOutput {
     crate::ExecOutput {
         exit_code: 0,
         stdout: format!("{protocol}\n").into_bytes(),
