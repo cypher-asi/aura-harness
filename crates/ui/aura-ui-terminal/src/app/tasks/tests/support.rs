@@ -63,6 +63,7 @@ pub(super) fn plan(name: &str, states: &[TodoState]) -> PlanView {
             .map(|(i, &state)| item(&format!("{name} {i}"), state, None))
             .collect(),
         changed_ms: None,
+        stage: None,
     }
 }
 

@@ -48,6 +48,7 @@ fn plan(path: &str, todo_task: Option<&str>) -> PlanView {
             task: todo_task.map(str::to_string),
         }],
         changed_ms: None,
+        stage: None,
     }
 }
 

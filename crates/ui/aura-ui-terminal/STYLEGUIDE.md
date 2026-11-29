@@ -782,6 +782,11 @@ under a fold arrow, then the timeline, newest first.
   (a todo's task's agent, else its assignee), never the request's. It gives up rows before the queue, the benchmark panel and
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
+  While the agent works to a plan, the plan heads the drawer's items on
+  two rows as they are: a `faint` `▤`, its name in `list_primary` and its
+  progress (`3/5`) in `muted` at the right; then `plan`, with where the
+  software factory stands when it builds it (`plan · building`), in
+  `muted`. A click on it opens the plan over the chat.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
   `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
   `Add a follow-up`) set one column past the cursor so the cursor never
