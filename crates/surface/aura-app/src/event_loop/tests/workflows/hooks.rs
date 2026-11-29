@@ -3,7 +3,12 @@
 use super::*;
 
 /// POST `body` to webhook `hook` of `router` with `secret`; the status.
-async fn post_hook(router: &axum::Router, hook: &str, secret: Option<&str>, body: Vec<u8>) -> u16 {
+pub(super) async fn post_hook(
+    router: &axum::Router,
+    hook: &str,
+    secret: Option<&str>,
+    body: Vec<u8>,
+) -> u16 {
     use tower::ServiceExt;
     let mut request = axum::http::Request::post(format!("/hooks/{hook}"));
     if let Some(secret) = secret {
@@ -106,7 +111,7 @@ async fn a_webhook_takes_a_limited_number_of_calls_a_minute() {
 
 /// A workflow started by webhook `h1`, with its secret made; its id, the
 /// URL and the secret.
-async fn hooked(
+pub(super) async fn hooked(
     state: &mut LoopState<'_>,
     links: &mpsc::Sender<auth::LinkOutcome>,
     commands: &mut mpsc::Receiver<UiCommand>,
