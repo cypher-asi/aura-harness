@@ -34,12 +34,11 @@ either = { version = "1", features = ["serde", "use_std"] }
 form_urlencoded = { version = "1" }
 futures-channel = { version = "0.3", features = ["sink"] }
 futures-core = { version = "0.3" }
-futures-io = { version = "0.3" }
 futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std", "wasm_js"] }
 getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
-hashbrown-986da7b5efc2b80e = { package = "hashbrown", version = "0.16" }
+hashbrown = { version = "0.16" }
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "server", "service"] }
 itertools = { version = "0.14" }
@@ -81,7 +80,6 @@ tower = { version = "0.5", default-features = false, features = ["balance", "buf
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
 tungstenite = { version = "0.29", default-features = false, features = ["__rustls-tls", "handshake"] }
-unicode-bidi = { version = "0.3" }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 zstd-sys = { version = "2", default-features = false, features = ["legacy", "std", "zdict_builder"] }
 
@@ -96,11 +94,10 @@ either = { version = "1", features = ["serde", "use_std"] }
 form_urlencoded = { version = "1" }
 futures-channel = { version = "0.3", features = ["sink"] }
 futures-core = { version = "0.3" }
-futures-io = { version = "0.3" }
 futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
-hashbrown-986da7b5efc2b80e = { package = "hashbrown", version = "0.16" }
+hashbrown = { version = "0.16" }
 itertools = { version = "0.14" }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
@@ -130,13 +127,11 @@ tokio = { version = "1", features = ["full", "test-util"] }
 tokio-stream = { version = "0.1", features = ["fs"] }
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
-unicode-bidi = { version = "0.3" }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
-hashbrown-3575ec1268b04181 = { package = "hashbrown", version = "0.15" }
 hyper-util = { version = "0.1", default-features = false, features = ["client-proxy", "client-proxy-system"] }
 linux-raw-sys = { version = "0.11", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }
 mio = { version = "1", features = ["net", "os-ext"] }
@@ -152,7 +147,6 @@ zeroize = { version = "1", features = ["derive"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std", "wasm_js"] }
-hashbrown-3575ec1268b04181 = { package = "hashbrown", version = "0.15" }
 linux-raw-sys = { version = "0.11", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }
 mio = { version = "1", features = ["net", "os-ext"] }
 num-traits = { version = "0.2", default-features = false, features = ["libm"] }
@@ -186,7 +180,6 @@ zerocopy = { version = "0.8", default-features = false, features = ["derive", "s
 [target.x86_64-pc-windows-msvc.dependencies]
 byteorder = { version = "1" }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
-hashbrown-3575ec1268b04181 = { package = "hashbrown", version = "0.15" }
 hyper-util = { version = "0.1", default-features = false, features = ["client-proxy", "client-proxy-system"] }
 num-traits = { version = "0.2", default-features = false, features = ["libm"] }
 smallvec = { version = "1", default-features = false, features = ["union"] }
@@ -203,7 +196,6 @@ zerocopy = { version = "0.8", default-features = false, features = ["derive", "s
 byteorder = { version = "1" }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std", "wasm_js"] }
-hashbrown-3575ec1268b04181 = { package = "hashbrown", version = "0.15" }
 num-traits = { version = "0.2", default-features = false, features = ["libm"] }
 smallvec = { version = "1", default-features = false, features = ["union"] }
 windows-sys-4db8c43aad08e7ae = { package = "windows-sys", version = "0.60", features = ["Win32_Networking_WinSock", "Win32_Security_Credentials", "Win32_System_IO", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }

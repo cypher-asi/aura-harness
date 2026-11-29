@@ -25,6 +25,7 @@ pub mod api_server;
 pub mod bench_pack;
 pub mod chat_notes;
 pub mod cloud;
+mod db_shadow;
 pub mod event_loop;
 pub mod file_checkpoints;
 mod harness;
