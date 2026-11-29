@@ -5,17 +5,42 @@ use super::App;
 use crate::events::UiCommand;
 use std::time::{Duration, Instant};
 
+/// Longest the agents' commands are applied for at once. However many are
+/// queued, a key or a frame waits at most about this long for them.
+const COMMAND_BUDGET: Duration = Duration::from_millis(4);
+
 impl App {
-    /// Apply every command waiting in the command channel. Between frames
-    /// this keeps the channel from filling, which would hold up the agents
-    /// and the event loop sending to it.
+    /// Apply the commands waiting in the command channel, for up to
+    /// [`COMMAND_BUDGET`]. Between frames this keeps the channel from
+    /// filling, which would hold up the agents and the event loop sending
+    /// to it.
     pub fn receive_commands(&mut self) {
-        if let Some(mut rx) = self.link.command_rx.take() {
-            while let Ok(cmd) = rx.try_recv() {
-                self.apply_command(cmd);
+        self.receive_commands_for(COMMAND_BUDGET);
+    }
+
+    /// Whether commands were left in the channel when they were last
+    /// taken, for want of time: more should be taken without waiting.
+    #[must_use]
+    pub const fn commands_behind(&self) -> bool {
+        self.link.behind
+    }
+
+    /// Apply the commands waiting, in order, until `budget` has passed.
+    /// One is applied however short it is.
+    pub(super) fn receive_commands_for(&mut self, budget: Duration) {
+        let Some(mut rx) = self.link.command_rx.take() else {
+            return;
+        };
+        let started = Instant::now();
+        self.link.behind = false;
+        while let Ok(cmd) = rx.try_recv() {
+            self.apply_command(cmd);
+            if started.elapsed() >= budget {
+                self.link.behind = !rx.is_empty();
+                break;
             }
-            self.link.command_rx = Some(rx);
         }
+        self.link.command_rx = Some(rx);
     }
 
     /// How many of the agents' commands wait to be applied.

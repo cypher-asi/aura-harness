@@ -123,7 +123,14 @@ fn wait_for_input(screen: &mut impl Screen, app: &mut App) -> io::Result<bool> {
         if left.is_zero() {
             return Ok(false);
         }
-        if screen.poll(left.min(COMMAND_POLL))? {
+        // Behind on the agents' commands, take more as soon as input has
+        // been looked for.
+        let wait = if app.commands_behind() {
+            Duration::ZERO
+        } else {
+            left.min(COMMAND_POLL)
+        };
+        if screen.poll(wait)? {
             return Ok(true);
         }
         app.receive_commands();

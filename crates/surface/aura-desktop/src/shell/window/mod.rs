@@ -13,7 +13,11 @@
 //!
 //! Commands come from the session's threads, which run below the window
 //! in priority. A thread of the window's own takes them into an inbox,
-//! and the loop is woken once for however many are waiting.
+//! and the loop is woken once for however many are waiting. It applies
+//! them a few milliseconds' worth at a time, so a flood of them holds
+//! neither input nor frames up.
+
+mod inbox;
 
 use super::keys::Press;
 use super::screen::{Screen, Showing};
@@ -24,12 +28,10 @@ use crate::geom::{Point, Size};
 use crate::scene::Scene;
 use crate::text;
 use anyhow::Context;
-use aura_ui::events::UiCommand;
+use inbox::{pump, Inbox, Intake};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Notify};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
@@ -37,12 +39,6 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::SmolStr;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, UserAttentionType, Window, WindowId};
-
-/// Most commands taken from the session at once.
-const MAX_BATCH: usize = 1024;
-/// Commands the inbox holds before the session is made to wait for the
-/// window to take them.
-const INBOX_ROOM: usize = 4 * MAX_BATCH;
 
 /// The tallest the glyph atlas is let grow.
 const ATLAS_LIMIT: u32 = 4096;
@@ -68,65 +64,9 @@ pub enum Wake {
     },
 }
 
-/// Commands from the session that the window has not taken yet.
-#[derive(Default)]
-struct Inbox {
-    queue: Mutex<Vec<UiCommand>>,
-    /// Whether the loop was woken for the queue and has not taken it
-    waking: AtomicBool,
-    /// Told when the queue is taken
-    room: Notify,
-}
-
-impl Inbox {
-    /// Everything waiting.
-    fn take(&self) -> Vec<UiCommand> {
-        // Before the queue is emptied: a command put in after that wakes
-        // the loop again.
-        self.waking.store(false, Ordering::Release);
-        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        let batch = std::mem::take(&mut *queue);
-        drop(queue);
-        self.room.notify_one();
-        batch
-    }
-}
-
-/// Move the session's commands into `inbox` as they come, waking the
-/// loop with `wake` when it isn't already awake for them. Ends when the
-/// session does, or when `wake` says the loop is gone.
-async fn pump(
-    mut commands: mpsc::Receiver<UiCommand>,
-    inbox: Arc<Inbox>,
-    wake: impl Fn(Wake) -> bool,
-) {
-    let mut batch = Vec::new();
-    loop {
-        if commands.recv_many(&mut batch, MAX_BATCH).await == 0 {
-            wake(Wake::SessionEnded);
-            return;
-        }
-        loop {
-            {
-                let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                if queue.len() < INBOX_ROOM {
-                    queue.append(&mut batch);
-                    break;
-                }
-            }
-            // The window is behind. Leave the rest in the channel, which
-            // holds the session up when it fills, until this is taken.
-            inbox.room.notified().await;
-        }
-        if !inbox.waking.swap(true, Ordering::AcqRel) && !wake(Wake::Commands) {
-            return;
-        }
-    }
-}
-
 struct Handler {
     shell: Shell,
-    inbox: Arc<Inbox>,
+    intake: Intake,
     proxy: EventLoopProxy<Wake>,
     window: Option<Arc<Window>>,
     screen: Option<Screen>,
@@ -177,7 +117,7 @@ pub fn run(handles: Handles, options: &Options, launched: Instant) -> anyhow::Re
     aura_ui_terminal::components::syntax::highlight_later(true);
     let mut handler = Handler {
         shell: Shell::new(handles.events, options, launched),
-        inbox,
+        intake: Intake::new(inbox),
         proxy,
         window: None,
         screen: None,
@@ -398,10 +338,8 @@ impl ApplicationHandler<Wake> for Handler {
                     other => self.showing(other, event_loop),
                 }
             }
-            Wake::Commands => {
-                let batch = self.inbox.take();
-                self.shell.commands(batch);
-            }
+            // Applied once the loop has handled whatever else came.
+            Wake::Commands => {}
             Wake::SessionEnded => self.shell.session_ended(),
             Wake::Quit => event_loop.exit(),
             Wake::EditorClosed { tab, path, result } => {
@@ -460,10 +398,17 @@ impl ApplicationHandler<Wake> for Handler {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The session's commands go after the input that came with them,
+        // a few milliseconds' worth each time round.
+        self.intake.apply(&mut self.shell);
         let now = Instant::now();
         self.shell.advance(now);
         self.act(event_loop);
         let mut wake_at = self.shell.deadline(now);
+        if self.intake.behind() {
+            // Go on with them once input that came meanwhile is handled.
+            wake_at = now;
+        }
         if let Some(window) = &self.window {
             let icon = self.shell.cursor_icon();
             if icon != self.icon {

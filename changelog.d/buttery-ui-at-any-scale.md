@@ -37,6 +37,12 @@
   mail took 30 ms of the UI's time over 10 s instead of 2.8 s. With
   16 busy processes on 8 cores, a key now shows within 18 ms at p99
   instead of 542 ms.
+- A burst of updates from the agents no longer holds up keys or
+  frames. The terminal and the desktop app applied every update
+  waiting before they looked at input or drew again, up to about 4,000
+  of them in the terminal and 5,000 in the desktop app. Now they apply
+  4 ms of updates at a time and keep the rest for after the next key
+  or frame.
 - The input keeps its cursor while an agent works. It disappeared from
   the moment a message was sent until the reply ended, though the input
   takes what you type all along. The terminal also draws each frame as

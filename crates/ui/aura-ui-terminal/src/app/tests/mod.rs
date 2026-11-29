@@ -32,6 +32,7 @@ mod channel_task_agents;
 mod channel_tasks;
 mod chat_scrollbar;
 mod chat_switching_and_channels_tab;
+mod command_intake;
 mod commands_and_shell;
 mod ctrl_g_editor;
 mod drag_and_click;
