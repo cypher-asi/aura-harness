@@ -113,24 +113,42 @@ fn no_banner_is_ever_wider_or_taller_than_its_room() {
     }
 }
 
-#[test]
-fn the_welcome_wraps_to_the_width_with_its_hint_last() {
-    let welcome = ChannelWelcome {
+fn welcome() -> ChannelWelcome {
+    ChannelWelcome {
         slug: "aura".to_string(),
         paragraphs: vec![
             "Welcome to #aura.".to_string(),
             "Tell me what you need.".into(),
         ],
         hint: "Mention a member with @CODE.".to_string(),
-    };
-    let lines = welcome_lines(&welcome, 12);
+    }
+}
+
+#[test]
+fn the_welcome_wraps_to_the_width_with_its_hint_last() {
+    let theme = Theme::cyber();
+    let lines = welcome_lines(&welcome(), 12, Measure::GRID, &theme);
+    let texts: Vec<String> = lines.iter().map(ToString::to_string).collect();
     assert!(
-        lines.iter().all(|(line, _)| line.chars().count() <= 12),
-        "{lines:?}"
+        texts.iter().all(|line| line.chars().count() <= 12),
+        "{texts:?}"
     );
-    assert_eq!(lines[0], ("Welcome to".to_string(), false));
-    let (last, is_hint) = lines.last().unwrap();
-    assert!(is_hint, "{last}");
-    let blanks = lines.iter().filter(|(line, _)| line.is_empty()).count();
-    assert_eq!(blanks, 2, "a blank row after each paragraph: {lines:?}");
+    assert_eq!(texts[0], "Welcome to");
+    let hint = Style::default().fg(theme.colors.muted);
+    assert_eq!(lines.last().unwrap().spans[0].style, hint, "{texts:?}");
+    let blanks = texts.iter().filter(|line| line.is_empty()).count();
+    assert_eq!(blanks, 2, "a blank row after each paragraph: {texts:?}");
+}
+
+#[test]
+fn the_welcome_wraps_as_its_face_sets_prose() {
+    #[allow(clippy::cast_precision_loss)]
+    fn half(text: &str, _: Modifier) -> f32 {
+        text.chars().count() as f32 / 2.0
+    }
+
+    let theme = Theme::cyber();
+    let measure = Measure::prose(Some(half), &theme);
+    let lines = welcome_lines(&welcome(), 12, measure, &theme);
+    assert_eq!(lines[0].to_string(), "Welcome to #aura.", "{lines:?}");
 }

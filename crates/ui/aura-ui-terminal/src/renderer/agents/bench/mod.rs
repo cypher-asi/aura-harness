@@ -37,7 +37,7 @@ mod label;
 mod tests;
 
 use super::projects::{spawn_guides_below, status_guides};
-use super::{draw_list, split_pinned, working_icon};
+use super::{draw_list, split_pinned_items, working_icon};
 use crate::app::{AgentRowEnd, BenchAgent, BenchRow, HoverTarget, PanelFocus, BENCH_ROWS};
 use crate::components::{
     cell_style, detail_row, list_row, tree_row, CellState, RowBadge, StatusIcon,
@@ -61,7 +61,7 @@ pub(super) fn render_bench(
     theme: &Theme,
 ) {
     let is_focused = app.focus() == PanelFocus::Swarm;
-    let (rows_area, bottom_row) = split_pinned(app, area, body);
+    let (rows_area, bottom_row) = split_pinned_items(app, area, body, BENCH_ROWS);
     let visible = usize::from(rows_area.height);
     app.set_bench_rows_area(rows_area);
     app.set_new_bench_area(bottom_row);

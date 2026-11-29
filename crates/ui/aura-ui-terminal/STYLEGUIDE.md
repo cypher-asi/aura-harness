@@ -287,9 +287,8 @@ started (`components::relative_time`), cut with `…`.
 - The whole item is one row of the list: the keys, the wheel, a click or
   the pointer on either of its rows move by item, and the wheel never
   moves the highlight. A click on the icon column folds or unfolds.
-- In the desktop each of an item's two rows is a list row, 1.3 grid
-  rows tall, so BENCH reads looser than MEMBERS, whose rows are the
-  grid's.
+- In the desktop an item is 2.5 grid rows tall, its two lines 1.25
+  each, as MEMBERS' are (see the list spacing at the end).
 
 ### Integrations
 
@@ -530,8 +529,10 @@ under a fold arrow, then the timeline, newest first.
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
-  `muted`. It is drawn, not posted: the first message replaces it, and
-  a member's own chat never shows it.
+  `muted`. Its words are prose, as posts are, so the desktop sets them
+  in its proportional face; the banner stays on the grid. It is drawn,
+  not posted: the first message replaces it, and a member's own chat
+  never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
 - **Replies**: `text`, list markers `muted`, inline code `secondary` on
   `surface`; each line of text is a paragraph, a blank row above it
@@ -742,20 +743,28 @@ open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
 just left of it with an upright plug (two prongs, a body and a cord). Hovering either shows its name in a box
 under it, over the grid.
 
-Single-line lists (CHANNELS, PROJECTS, AGENTS, ARCHIVE, BENCH and the
-lists of the side and Kernel panels) are drawn 1.3 rows tall each, on
-whole pixels (`theme::list_row_height`). The terminal UI lays every such
-list out through `App::list_rows` (via `Body::list` or `split_pinned`):
-the desktop sets a `ListPitch` of its cell and list-row heights, the
-list draws in the rows that fit at it, and the window paints those rows
-stretched, the panel's borders with them, mapping the pointer back
-through them. What is drawn over a list later, a menu or a notice, is
-painted where the grid has it, unstretched. Two-row items (a channel's
-MEMBERS and HISTORY, the to-do drawer) and documents keep the grid's
-rows; BENCH's two-row items are the exception, each row a list row.
+Lists get room between their items on the desktop: every item, one row
+or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
+0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
+single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
+the lists of the side and Kernel panels) is 1.5 rows tall, and a
+two-line item (a channel's MEMBERS and HISTORY, BENCH) 2.5, each of its
+lines 1.25, so the gap between any two items is the same. Text stays
+centred in its row. The terminal UI lays every list out through
+`App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
+or `App::list_items` (several, via `Body::items` or
+`split_pinned_items`): the desktop sets a `ListPitch` of its cell height
+and that gap, the list draws in the whole items that fit at it, and the
+window paints those rows stretched, the panel's borders with them,
+mapping the pointer back through them. What is drawn over a list later,
+a menu or a notice, is painted where the grid has it, unstretched.
+QUEUE, the to-do drawer and the documents keep the grid's rows: their
+entries are already sections a blank row apart, or sit under the chat.
 
-A terminal's rows are whole cells, so there 1.3 rounds to 1 and lists
-keep one cell per row: a blank row under each (+100%) would halve what a
-list of 200 agents shows, and a blank row every third (+33%) makes the
-rhythm uneven and the highlight jump. Only the desktop draws the extra
-height, exactly.
+A terminal's rows are whole cells, so lists there keep one cell per row
+and no spacer: a blank row under each two-line item would show a third
+fewer members, messages or benchmarks, a blank row under each
+single-line row would halve the lists (a channel of 200 agents shows
+half as many), and either would move every row a click, a page key or a
+drag lands on, in panels already tight at 80×24. Only the desktop
+draws the extra room, exactly.
