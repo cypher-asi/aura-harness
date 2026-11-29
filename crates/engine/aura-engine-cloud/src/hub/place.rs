@@ -112,6 +112,7 @@ impl CloudHub {
             plans,
             repo_secret: github.secret.clone(),
             git,
+            update_to: self.build_to_install(start.aura_build.as_deref()).await,
         };
         Ok(Prepared {
             provision,
@@ -185,6 +186,7 @@ impl CloudHub {
                 origin: MachineOrigin::Fork(parent_view.machine.name.clone()),
                 base_commit: None,
                 seal: vec![parent_view.agent.clone()],
+                aura_build: None,
             });
         }
         let record = boot
@@ -194,6 +196,7 @@ impl CloudHub {
             origin: MachineOrigin::Snapshot(record.name),
             base_commit: record.commit,
             seal: Vec::new(),
+            aura_build: record.aura_build,
         })
     }
 
@@ -389,6 +392,8 @@ struct MachineStart {
     base_commit: Option<String>,
     /// Agents sealed on the machine it starts from.
     seal: Vec<String>,
+    /// The aura build the snapshot it is made from has, when known.
+    aura_build: Option<String>,
 }
 
 /// Show the machine's workspace and env allowlist.
