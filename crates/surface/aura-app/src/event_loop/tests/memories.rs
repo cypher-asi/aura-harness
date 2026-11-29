@@ -44,25 +44,30 @@ async fn a_remembered_fact_is_a_kernel_record_and_the_next_turn_lists_it() {
     assert!(heard, "the UI got the memory tx");
     // And gets every memory tx when the panels fill for the agent.
     state.fill_side_panels(agent);
-    let mut set = None;
-    for _ in 0..100 {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        set = drain(&mut commands)
-            .into_iter()
-            .find_map(|(_, command)| match command {
-                UiCommand::Memories(log) if log.all => Some(log.txs),
-                _ => None,
-            });
-        if set.is_some() {
-            break;
-        }
-    }
-    let txs = set.expect("all memories sent");
-    assert_eq!(txs.len(), 1);
+    let all = all_memories_sent(&mut commands).await;
+    assert_eq!(all, Some(1), "all memories sent");
 
     turn(&mut state, &mut done, &links, agent, "what port?").await;
     let sent = fixture.sent_by(agent);
     let last = sent.last().unwrap();
     assert!(last.system.contains("<agent_memories>"), "{}", last.system);
     assert!(last.system.contains("the API runs on port 8080"));
+}
+
+/// How many memory txs the UI is sent when it gets all of the agent's,
+/// waiting up to two seconds for them.
+async fn all_memories_sent(commands: &mut mpsc::Receiver<UiCommand>) -> Option<usize> {
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let all = drain(commands)
+            .into_iter()
+            .find_map(|(_, command)| match command {
+                UiCommand::Memories(log) if log.all => Some(log.txs.len()),
+                _ => None,
+            });
+        if all.is_some() {
+            return all;
+        }
+    }
+    None
 }

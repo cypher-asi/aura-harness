@@ -20,9 +20,9 @@ aura-config = { path = "crates/config/aura-config" }
 mimalloc = { workspace = true }
 workspace-hack = { version = "0.1", path = "workspace-hack" }
 
-# `aura` with no subcommand opens the desktop window. It needs Rust 1.88
-# (wgpu); build with `--no-default-features` for servers, containers and
-# the 1.85 MSRV check, where `aura` runs in the terminal instead.
+# `aura` with no subcommand opens the desktop window; build with
+# `--no-default-features` for servers and containers, where `aura` runs in
+# the terminal instead.
 [features]
 default = ["desktop"]
 desktop = ["dep:aura-desktop"]
@@ -43,6 +43,7 @@ members = [
     "crates/store/aura-store-snapshot",
     "crates/store/aura-store-record",
     "crates/store/aura-store-db",
+    "crates/store/aura-db",
     "crates/model/aura-model",
     "crates/context/aura-context-prompts",
     "crates/context/aura-context-compaction",
@@ -154,7 +155,7 @@ incremental = true
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85.0"
+rust-version = "1.88.0"
 license = "MIT"
 repository = "https://github.com/aura/aura_os"
 
@@ -225,6 +226,11 @@ rayon = "1.10"
 
 # Logging
 tracing = "0.1"
+
+# Postgres, the canonical database (aura-db, docs/postgres-migration.md).
+# One dependency for the pool, TLS and versioned migrations; rustls on ring
+# with the OS roots, the TLS stack reqwest already uses, so no OpenSSL.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "migrate"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Testing
@@ -313,11 +319,10 @@ keyring = { version = "3", default-features = false, features = [
 aes-gcm = "0.10"
 zeroize = "1"
 # JWTs: ChatGPT id tokens, and the GitHub App JWTs the cloud hub signs.
-# `~10.3`: 10.3.0 fixes GHSA-h395-gr6q-cpjc and is the newest release that
-# still builds on the workspace MSRV (10.4+ needs Rust 1.88). The crypto
-# backend is aws-lc-rs: `rust_crypto` would pull in `rsa`, which carries an
-# unfixed advisory of its own (RUSTSEC-2023-0071).
-jsonwebtoken = { version = "~10.3", features = ["aws_lc_rs"] }
+# 10.3.0 fixes GHSA-h395-gr6q-cpjc. The crypto backend is aws-lc-rs:
+# `rust_crypto` would pull in `rsa`, which carries an unfixed advisory of
+# its own (RUSTSEC-2023-0071).
+jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
 
 [dev-dependencies]
 aura-app = { path = "crates/surface/aura-app" }
@@ -392,7 +397,6 @@ semicolon_if_nothing_returned = "warn"
 map_unwrap_or = "warn"
 unnecessary_wraps = "warn"
 if_not_else = "warn"
-from_iter_instead_of_collect = "warn"
 cast_lossless = "warn"
 cast_possible_truncation = "warn"
 cast_possible_wrap = "warn"

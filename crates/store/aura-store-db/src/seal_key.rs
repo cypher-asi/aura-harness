@@ -48,7 +48,7 @@ pub fn decode_key_hex(text: &str) -> Result<Zeroizing<[u8; 32]>, KeyDecodeError>
         return Err(KeyDecodeError::Length(text.len()));
     }
     let mut out = Zeroizing::new([0u8; 32]);
-    for (slot, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
+    for (slot, pair) in out.iter_mut().zip(text.as_chunks::<2>().0) {
         let (Some(high), Some(low)) = (nibble(pair[0]), nibble(pair[1])) else {
             return Err(KeyDecodeError::NotHex);
         };

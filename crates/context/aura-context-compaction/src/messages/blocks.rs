@@ -24,12 +24,12 @@ pub fn truncate_content(
 
     if head + tail > max_chars {
         let requested_total = head + tail;
-        if requested_total == 0 {
+        if let Some(scaled) = max_chars.saturating_mul(head).checked_div(requested_total) {
+            head = scaled;
+            tail = max_chars.saturating_sub(head);
+        } else {
             head = 0;
             tail = 0;
-        } else {
-            head = max_chars.saturating_mul(head) / requested_total;
-            tail = max_chars.saturating_sub(head);
         }
     }
 
@@ -104,10 +104,8 @@ fn compact_content_block(
                 ));
             }
         }
-        ContentBlock::Text { text } => {
-            if text.len() > config.text_max_chars {
-                *text = truncate_content(text, config.text_max_chars, head_chars, tail_chars);
-            }
+        ContentBlock::Text { text } if text.len() > config.text_max_chars => {
+            *text = truncate_content(text, config.text_max_chars, head_chars, tail_chars);
         }
         _ => {}
     }

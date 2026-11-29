@@ -161,29 +161,7 @@ async fn prepare_turn_context(
     });
 
     apply_subagent_surface(&mut config);
-
-    // Resolve active skill names before creating the memory observer so we can
-    // forward them for procedure extraction.
-    let active_skill_names =
-        crate::gateway::session::skills::inject_skills(session, ctx, &mut config);
-    let has_skills = !active_skill_names.is_empty();
-    // The agent's memories, kernel records in its record on this node.
-    let memories = aura_engine::memory::push_memory_index(
-        ctx.store.as_ref(),
-        session.agent_id,
-        &mut config.system_prompt,
-    );
-    config.memory_chars = memories.len();
-    if let Some(ref mm) = ctx.memory_manager {
-        attach_memory(
-            mm,
-            (session, ctx),
-            &mut config,
-            &msg.content,
-            active_skill_names,
-        )
-        .await;
-    }
+    let has_skills = add_skills_and_memories(session, ctx, &mut config, &msg.content).await;
 
     let tools = turn_tools(session, has_skills);
     let messages = session.messages.clone();
@@ -204,6 +182,31 @@ async fn prepare_turn_context(
         recorder,
         title,
     })
+}
+
+/// Give a turn of `session` about `content` its skills, then the agent's
+/// memories; whether any skill is active.
+async fn add_skills_and_memories(
+    session: &Session,
+    ctx: &WsContext,
+    config: &mut AgentLoopConfig,
+    content: &str,
+) -> bool {
+    // Resolve active skill names before creating the memory observer so we can
+    // forward them for procedure extraction.
+    let active_skill_names = crate::gateway::session::skills::inject_skills(session, ctx, config);
+    let has_skills = !active_skill_names.is_empty();
+    // The agent's memories, kernel records in its record on this node.
+    let memories = aura_engine::memory::push_memory_index(
+        ctx.store.as_ref(),
+        session.agent_id,
+        &mut config.system_prompt,
+    );
+    config.memory_chars = memories.len();
+    if let Some(ref mm) = ctx.memory_manager {
+        attach_memory(mm, (session, ctx), config, content, active_skill_names).await;
+    }
+    has_skills
 }
 
 /// The tools a turn of `session` is offered: the session's, the memory
@@ -481,6 +484,7 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
          target, and never merge a PR yourself. If the repo has a \
          `changelog.d/` folder, write your changelog entry as a new file there, named after \
          your branch; never edit CHANGELOG.md. A change under `gateway/` writes its entry in \
-         `gateway/changelog.d/` instead; a change to both, one in each.\n</cloud_git>"
+         `gateway/changelog.d/` instead, and one under `aura-db/` in `aura-db/changelog.d/`; \
+         a change to several, one in each.\n</cloud_git>"
     )
 }

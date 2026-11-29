@@ -104,7 +104,7 @@ pub(super) fn cancelled_outcome(
         snap.model_name,
     );
     StreamPumpOutcome::Completed {
-        response,
+        response: Box::new(response),
         tool_results,
     }
 }

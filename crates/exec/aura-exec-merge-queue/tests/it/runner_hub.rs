@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use crate::runner_link::{hub, runner_merged, start_runner, status_in, Remote};
+use crate::runner_link::{hub, runner_merged, start_runner, status_in, Hub, Remote};
 use crate::support;
 
 use aura_exec_merge_queue::lease::{LeaseTimes, Ownership, RemoteLease};
@@ -20,6 +20,23 @@ fn remote(runner: &Arc<QueueRunner>) -> Arc<Remote> {
         runner: tokio::sync::RwLock::new(Arc::clone(runner)),
         down: AtomicBool::new(false),
     })
+}
+
+/// A link from `hub` to `runner` whose registry has agent `ab12` behind
+/// the agent name RUS9.
+fn link_knowing_rus9(runner: &Arc<QueueRunner>, hub: &Hub) -> RunnerLink {
+    RunnerLink::new(
+        remote(runner),
+        hub.queue.clone(),
+        Arc::clone(&hub.lease),
+        Arc::new(AtomicBool::new(false)),
+    )
+    .with_origins(Arc::new(|origin: &Origin| {
+        (origin.agent_name.as_deref() == Some("RUS9")).then(|| Origin {
+            agent: Some("ab12".to_string()),
+            ..origin.clone()
+        })
+    }))
 }
 
 #[tokio::test]
@@ -105,19 +122,7 @@ async fn the_runner_scans_github_only_while_it_holds_the_lease() {
 
     // The hub mirrors it with the agent its registry has for RUS9.
     let hub = hub(&world, remote(&runner)).await;
-    let link = RunnerLink::new(
-        remote(&runner),
-        hub.queue.clone(),
-        Arc::clone(&hub.lease),
-        Arc::new(AtomicBool::new(false)),
-    )
-    .with_origins(Arc::new(|origin: &Origin| {
-        (origin.agent_name.as_deref() == Some("RUS9")).then(|| Origin {
-            agent: Some("ab12".to_string()),
-            ..origin.clone()
-        })
-    }));
-    let poll = link.poll(10).await;
+    let poll = link_knowing_rus9(&runner, &hub).poll(10).await;
     assert_eq!(poll.added.len(), 2, "both entries were new to the hub");
     let mirrored = hub.queue.entries().await;
     let scanned = mirrored

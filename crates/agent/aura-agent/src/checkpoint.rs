@@ -227,7 +227,7 @@ impl Checkpoints {
                 title: checkpoint.title(),
             })
             .collect();
-        sessions.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_ms));
         sessions
     }
 }

@@ -44,7 +44,7 @@ pub(super) async fn route<'a>(
     parts: &RunParts<'_>,
     session: &mut AgentSession,
     prompt: Prompt<'a>,
-) -> Result<Routed<'a>, Turned> {
+) -> Result<Routed<'a>, Box<Turned>> {
     let text = prompt.text;
     let (mut config, mut tools, lead) = turn_config(parts, session, text);
     let label = classify(parts, session, text, &config).await?;
@@ -137,7 +137,7 @@ async fn classify(
     session: &AgentSession,
     text: &str,
     config: &AgentLoopConfig,
-) -> Result<Option<Label>, Turned> {
+) -> Result<Option<Label>, Box<Turned>> {
     let classifier = &parts.ctx.plan.classifier;
     let labelled = if classifier.is_empty() {
         Err("Gate has no model to classify the prompt".to_string())
@@ -152,7 +152,7 @@ async fn classify(
             goes_on_unclassified(parts, session, problem).await;
             Ok(None)
         }
-        Err(problem) => Err(unclassified(parts, problem).await),
+        Err(problem) => Err(Box::new(unclassified(parts, problem).await)),
     }
 }
 

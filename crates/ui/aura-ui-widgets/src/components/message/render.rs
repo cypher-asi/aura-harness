@@ -84,11 +84,9 @@ impl Message {
             .map(|line| {
                 let line_len = u16::try_from(line.len()).unwrap_or(u16::MAX);
                 let inner_width = width.saturating_sub(4); // Account for borders and padding
-                if inner_width == 0 {
-                    1
-                } else {
-                    (line_len / inner_width).max(1)
-                }
+                line_len
+                    .checked_div(inner_width)
+                    .map_or(1, |rows| rows.max(1))
             })
             .sum::<u16>();
 

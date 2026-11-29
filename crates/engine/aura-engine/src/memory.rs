@@ -71,7 +71,7 @@ pub fn memory_index(memories: &[Memory]) -> String {
         return String::new();
     }
     let mut sorted: Vec<&Memory> = memories.iter().collect();
-    sorted.sort_by(|a, b| b.changed_seq.cmp(&a.changed_seq));
+    sorted.sort_by_key(|memory| std::cmp::Reverse(memory.changed_seq));
     let mut text = format!(
         "{MEMORY_INDEX_TAG}\nYou have {} memories, kept from earlier turns. The newest are listed \
          by id, cut to a line. Call `recall` for their full text or to search them, `remember` to \

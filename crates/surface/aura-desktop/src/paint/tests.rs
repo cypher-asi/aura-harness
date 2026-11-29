@@ -335,7 +335,12 @@ fn a_frame_survives_the_atlas_starting_over() {
     assert!(painter.built() > 0, "the kept rows pointed at old pixels");
     assert_eq!(first, second);
     let bg = rgba(stage.palette.bg);
-    let inked = first.chunks_exact(4).filter(|p| p[..3] != bg[..3]).count();
+    let inked = first
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[..3] != bg[..3])
+        .count();
     assert!(inked > 40, "{inked} pixels drawn");
 }
 
