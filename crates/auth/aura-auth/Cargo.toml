@@ -20,6 +20,9 @@ aura-auth-openrouter = { path = "../aura-auth-openrouter" }
 # `SealCipher` and key-file format (#93).
 aura-store-db = { path = "../../store/aura-store-db" }
 zeroize = { workspace = true }
+# The OS file lock one link's token refresh holds across processes, so
+# two aura processes never spend the same rotating refresh token.
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

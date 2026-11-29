@@ -144,6 +144,7 @@ pub(super) fn render_channel_queue(
     let doc = queue_doc(app.open_channel_queue(), body.text_width(), theme, look);
     let (total, visible) = (doc.lines.len(), body.visible());
     let first = app.sync_channel_queue_scroll(total, visible);
+    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
     let rows = pad_sides(body.rows());
     let links = doc
         .links

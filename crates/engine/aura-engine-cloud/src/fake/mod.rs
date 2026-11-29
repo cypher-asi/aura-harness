@@ -34,6 +34,11 @@ struct State {
     max_machines: u32,
     largest_size: Option<MachineSize>,
     deny_usage: bool,
+    /// How many `get`s a new machine stays `Creating` for, by name: an
+    /// `exec` before then fails as boxd's does ([`FakeProvider::boot_slowly`])
+    booting: HashMap<String, u32>,
+    /// How many `get`s new machines boot for
+    boot_gets: u32,
 }
 
 /// The fake.
@@ -96,6 +101,13 @@ impl FakeProvider {
     }
 
     /// Allow at most `max` machines.
+    /// Make machines created from now on stay `Creating` (boxd's
+    /// `pending`) for `gets` reads of their state, as a fresh machine can;
+    /// an `exec` on one meanwhile fails like boxd's: `wake timed out`.
+    pub fn boot_slowly(&self, gets: u32) {
+        self.state.lock().boot_gets = gets;
+    }
+
     pub fn set_machine_limit(&self, max: u32) {
         self.state.lock().max_machines = max;
     }

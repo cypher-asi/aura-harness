@@ -86,6 +86,9 @@ pub enum SystemKind {
     /// The agent's single writer moved between this machine and a cloud
     /// machine (a [`PlacementPayload`](super::vm::PlacementPayload)).
     Placement,
+    /// A change to the agent's memories (a
+    /// [`MemoryPayload`](super::memory::MemoryPayload)).
+    Memory,
 }
 
 /// Payload of a [`SystemKind::ModeChange`] transaction.
@@ -237,6 +240,21 @@ impl Transaction {
             return None;
         }
         OutcomePayload::from_bytes(&self.payload).ok()
+    }
+
+    /// Create a [`SystemKind::Memory`] transaction recording `memory`.
+    #[must_use]
+    pub fn memory(agent_id: AgentId, memory: &super::memory::MemoryPayload) -> Self {
+        Self::new_chained(agent_id, TransactionType::System, memory.to_bytes(), None)
+    }
+
+    /// The memory change this transaction records, if it is one.
+    #[must_use]
+    pub fn memory_payload(&self) -> Option<super::memory::MemoryPayload> {
+        if self.tx_type != TransactionType::System {
+            return None;
+        }
+        super::memory::MemoryPayload::from_bytes(&self.payload)
     }
 
     /// Create a [`SystemKind::Compare`] transaction recording `compare`.

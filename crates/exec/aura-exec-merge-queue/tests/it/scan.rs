@@ -132,3 +132,45 @@ async fn a_refused_sign_in_fails_clearly_and_queues_nothing() {
     );
     assert!(queue.entries().await.is_empty());
 }
+
+#[tokio::test]
+async fn an_archived_failed_head_with_its_pr_still_open_is_not_queued_again() {
+    if !has_git() {
+        return;
+    }
+    use aura_exec_merge_queue::{GitIntegrator, Limits, MergeQueue};
+    let world = world();
+    let forge = Arc::new(FakeForge::new(world.origin.clone()));
+    let repo = repo(&world).await;
+    let config = QueueConfig {
+        test: Some("false".to_string()),
+        ..QueueConfig::unchecked("main")
+    };
+    let integrator = GitIntegrator::new(repo.clone(), config).with_forge(Arc::clone(&forge) as _);
+    // Every finished entry is archived at once.
+    let limits = Limits {
+        keep_finished: 0,
+        ..Limits::default()
+    };
+    let queue = MergeQueue::open(repo, Arc::new(integrator), limits)
+        .await
+        .unwrap();
+    let processor = queue.processor().await.unwrap().unwrap();
+    hand_pushed(&world, &forge, "aura/failing-rus1", "f.txt");
+    assert_eq!(
+        scan(&queue, forge.as_ref(), "main", &owner)
+            .await
+            .unwrap()
+            .queued
+            .len(),
+        1
+    );
+    let done = processor.process_next().await.unwrap().unwrap();
+    assert_eq!(done.status, MergeStatus::Failed, "{:?}", done.detail);
+    assert_eq!(forge.pr_of("aura/failing-rus1").state, PrState::Open);
+    assert!(queue.entries().await.is_empty(), "archived");
+
+    let again = scan(&queue, forge.as_ref(), "main", &owner).await.unwrap();
+    assert!(again.queued.is_empty(), "{:?}", again.skipped);
+    assert_eq!(again.skipped[0].1, "its head is in the queue already");
+}

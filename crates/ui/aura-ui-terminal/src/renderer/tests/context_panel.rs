@@ -22,6 +22,7 @@ fn app_with_context() -> crate::App {
         mcp_tokens: 1_000,
         subagents_tokens: 500,
         skills_tokens: 0,
+        memory_tokens: 0,
         conversation_tokens: 30_000,
         total_tokens: 42_500,
         limit_tokens: Some(200_000),

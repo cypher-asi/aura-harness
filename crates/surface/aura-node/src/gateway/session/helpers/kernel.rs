@@ -158,6 +158,13 @@ fn register_session_tools(
         }
     }
 
+    let keeper: Arc<dyn aura_exec_tools::memory::MemoryKeeper> =
+        Arc::new(aura_engine::memory::KernelMemory::new(
+            aura_engine::memory::MemoryWriter::new(ctx.store.clone(), None),
+        ));
+    for tool in aura_exec_tools::memory::memory_tools(&keeper) {
+        resolver.register(tool);
+    }
     if let Some(skills) = crate::gateway::session::skills::SessionSkills::of(session, ctx) {
         resolver.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(
             Arc::new(skills),

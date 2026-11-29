@@ -40,6 +40,7 @@ pub(super) fn render_policies(
     let body = Body::new(area, inner, app.focus() == PanelFocus::Records);
     let lines = policy_lines(view, body.text_width(), theme);
     let first = app.sync_policies_scroll(lines.len(), body.visible());
+    app.set_document_rows(PanelFocus::Records, body.rows(), first);
     body.draw_document(frame, lines, first, theme);
 }
 

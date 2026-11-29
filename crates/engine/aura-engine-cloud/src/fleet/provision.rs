@@ -4,6 +4,7 @@ use crate::boot::{human_bytes, BootReporter, BootStage};
 use crate::boxd::{CALL_TIMEOUT, CREATE_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
 use crate::machine_env::MachineEnv;
+use crate::machine_up::await_up;
 use crate::names::{
     self, LABEL_AGENT, LABEL_INSTALL, LABEL_OWNER, LABEL_PROJECT, LABEL_ROLE, ROLE_AGENT,
 };
@@ -254,17 +255,27 @@ impl VmFleet {
             MachineOrigin::Fresh => format!("boxd is creating {}", spec.name),
         };
         let machine = boot
-            .run(
-                BootStage::Create,
-                boot.wait(
+            .run(BootStage::Create, async {
+                let machine = boot
+                    .wait(
+                        BootStage::Create,
+                        creating,
+                        Some(CREATE_TIMEOUT),
+                        self.provider.create(spec, origin),
+                    )
+                    .await?;
+                machine_facts(boot, &machine, &spec.networks);
+                // boxd answers while the machine is still pending.
+                await_up(
+                    self.provider.as_ref(),
+                    &machine.name,
                     BootStage::Create,
-                    creating,
-                    Some(CREATE_TIMEOUT),
-                    self.provider.create(spec, origin),
-                ),
-            )
+                    boot,
+                )
+                .await?;
+                Ok::<_, crate::error::CloudError>(machine)
+            })
             .await?;
-        machine_facts(boot, &machine, &spec.networks);
         Ok(machine)
     }
 
