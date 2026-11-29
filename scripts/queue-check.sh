@@ -47,6 +47,12 @@
 # harness depends on it (its `Cargo.lock` lists `aura-db`), the whole
 # harness's as well.
 #
+# A test check of aura-db, or of a harness crate that is it or depends
+# on it directly, gets a throwaway Postgres of its own for the live suites
+# (scripts/queue-postgres.sh): `AURA_DB_TEST_URL` names it. Without Docker
+# or podman they skip, with a note in the queue's result; a build needs
+# no database.
+#
 # Run from anywhere; exits with the first failing check's status.
 
 set -euo pipefail
@@ -232,6 +238,36 @@ harness_uses_db() {
     [[ -f Cargo.lock ]] && grep -qx 'name = "aura-db"' Cargo.lock
 }
 
+# Whether the harness crates `$1` picks (`--workspace` or `-p` lines)
+# hold aura-db or a crate that depends on it directly. A crate further up
+# (the root package) reaches the database only through one of those,
+# whose tests are where the live suites are: starting Postgres for it
+# would start it for nearly every entry.
+selection_uses_db() {
+    local picked users
+    if [[ "$1" == --workspace ]]; then
+        picked=$(members | cut -f1) || picked=''
+        if [[ -z "$picked" ]]; then
+            harness_uses_db
+            return
+        fi
+    else
+        picked=$(grep -vx -- -p <<<"$1" || true)
+    fi
+    users=$(cargo tree --locked --workspace -e normal,build,dev -i aura-db --depth 1 \
+        --prefix none --format '{p}' 2>/dev/null | awk '{ print $1 }' | sort -u) || return 1
+    [[ -n "$users" ]] && grep -qFxf <(printf '%s\n' "$users") <<<"$picked"
+}
+
+# Whether this check runs tests that use aura-db.
+needs_postgres() {
+    [[ "$check" == test ]] || return 1
+    if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
+        return 0
+    fi
+    $harness && [[ -n "$selection" ]] && selection_uses_db "$selection"
+}
+
 harness=false
 gateway=false
 db=false
@@ -249,6 +285,12 @@ else
     gateway=true
     db=true
     selection=--workspace
+fi
+
+if needs_postgres && [[ -f scripts/queue-postgres.sh ]]; then
+    # shellcheck source=scripts/queue-postgres.sh
+    . scripts/queue-postgres.sh
+    queue_postgres_start
 fi
 
 if $harness; then

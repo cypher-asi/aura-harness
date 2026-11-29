@@ -183,6 +183,7 @@ impl CloudHub {
             .exec(machine, &command, None, CLONE_TIMEOUT)
             .await?;
         if out.success() {
+            self.container_engine_on(machine).await;
             return Ok(());
         }
         Err(CloudError::ExecFailed {
@@ -193,6 +194,40 @@ impl CloudHub {
         })
     }
 }
+
+impl CloudHub {
+    /// Give the runner's machine a container engine, for the throwaway
+    /// Postgres of aura-db's live tests (`scripts/queue-postgres.sh`).
+    /// Best effort: without one those tests skip with a note, so a
+    /// failure here is logged and the runner goes on.
+    async fn container_engine_on(&self, machine: &str) {
+        let out = self
+            .fleet
+            .provider()
+            .exec(machine, ENGINE_SCRIPT, None, CLONE_TIMEOUT)
+            .await;
+        match out {
+            Ok(out) if out.success() => {}
+            Ok(out) => {
+                tracing::warn!(%machine, stderr = %out.stderr_summary(300), "No container engine on the merge queue runner; aura-db's live tests skip there");
+            }
+            Err(error) => {
+                tracing::warn!(%machine, %error, "No container engine on the merge queue runner; aura-db's live tests skip there");
+            }
+        }
+    }
+}
+
+/// Puts Docker on a machine that has neither it nor podman, and starts
+/// its daemon; once per machine, as its disk keeps it.
+pub const ENGINE_SCRIPT: &str = "set -e; \
+if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then exit 0; fi; \
+sudo apt-get update -y >/dev/null; \
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io >/dev/null; \
+sudo usermod -aG docker \"$(id -un)\" || true; \
+(sudo systemctl enable --now docker || sudo service docker start) >/dev/null 2>&1; \
+sudo chmod 666 /var/run/docker.sock 2>/dev/null || true; \
+docker info >/dev/null";
 
 /// The command that puts a clone of `url` at `dir`: a fetch when it is
 /// there already (the runner's disk outlives restarts), else a clone.
@@ -207,6 +242,14 @@ pub fn clone_script(url: &str, dir: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_with_an_engine_installs_none() {
+        assert!(ENGINE_SCRIPT.starts_with(
+            "set -e; if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then exit 0; fi;"
+        ));
+        assert!(ENGINE_SCRIPT.contains("docker.io"));
+    }
 
     #[test]
     fn the_runner_clone_is_fetched_when_it_is_there() {

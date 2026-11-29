@@ -29,3 +29,12 @@ The live test of `aura-db` runs against it when the URL is set:
 ```sh
 AURA_DB_TEST_URL=postgres://aura:aura@127.0.0.1:5432/aura cargo test -p aura-db
 ```
+
+## In the merge queue
+
+The queue starts its own throwaway Postgres for a test check that runs
+`aura-db` or a crate that depends on it directly
+(`scripts/queue-postgres.sh`, with Docker or podman), and sets
+`AURA_DB_TEST_URL` to it as the non-superuser role `aura_test`
+(`AURA_DB_TEST_ADMIN_URL`: the superuser). Without Docker or podman the
+live tests skip, and the entry's result says so.
