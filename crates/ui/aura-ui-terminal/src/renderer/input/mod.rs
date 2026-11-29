@@ -22,6 +22,7 @@
 //! In the terminal the prompt has no box: it follows the output in the
 //! Chat body, as a terminal's does (see `chat_panel::terminal`).
 
+mod draw;
 mod inline;
 mod ring;
 mod rows;
@@ -29,6 +30,10 @@ mod spans;
 #[cfg(test)]
 mod wrap_tests;
 
+pub(super) use draw::join_divider;
+use draw::{
+    place_cursor, render_box, render_placeholder, render_prompt, render_rows, render_stop_button,
+};
 pub(super) use inline::show_input;
 pub(super) use ring::alarm_color;
 use ring::{render_ring, Indicator};
@@ -38,17 +43,11 @@ pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
 
 use super::text::display_width;
 use crate::{
-    app::{AppState, HoverTarget, InputRows, PanelFocus},
+    app::{AppState, InputRows},
     input_wrap::{row_starts, wrapped_cursor},
     App, Theme,
 };
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
-    Frame,
-};
+use ratatui::{layout::Rect, text::Span, Frame};
 
 /// Rows the box's border adds to the rows of text: only the bottom one,
 /// since the Chat body's bottom border sits on top of the text.
@@ -384,139 +383,4 @@ struct TextArea {
     x: u16,
     y: u16,
     width: u16,
-}
-
-/// Draw the box's side and bottom borders, join them to the divider
-/// above, and return the cells inside.
-fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(super::chrome::border_color(
-            app.focus() == PanelFocus::Chat,
-            theme,
-        )));
-    let block = if app.editing_queued() {
-        block.title_bottom(super::queue_panel::editing_title(theme.colors.warning))
-    } else {
-        block
-    };
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    join_divider(frame, area);
-    inner
-}
-
-fn render_prompt(frame: &mut Frame, plan: &Plan<'_>, inner: Rect, right: u16, theme: &Theme) {
-    let prompt_width = plan.typing_x - plan.prompt_x;
-    frame.render_widget(
-        Paragraph::new(Line::from(prompt_spans(
-            plan.prompt,
-            theme.colors.muted,
-            theme,
-        ))),
-        Rect {
-            x: plan.prompt_x,
-            y: inner.y,
-            width: prompt_width.min(right.saturating_sub(plan.prompt_x)),
-            height: 1,
-        },
-    );
-}
-
-fn render_placeholder(frame: &mut Frame, placeholder: String, text: &TextArea, theme: &Theme) {
-    // Start one column past the cursor so its blink lands on a blank
-    // cell instead of covering the placeholder's first letter.
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            placeholder,
-            Style::default().fg(theme.colors.muted),
-        )),
-        Rect {
-            x: text.x.saturating_add(PLACEHOLDER_GAP),
-            y: text.y,
-            width: text.width.saturating_sub(PLACEHOLDER_GAP),
-            height: 1,
-        },
-    );
-}
-
-fn render_rows(
-    frame: &mut Frame,
-    rows: Vec<Vec<Span<'static>>>,
-    shown: &InputRows,
-    text: &TextArea,
-) {
-    // `rows` are the shown ones already, from the first shown on.
-    for (i, row) in rows.into_iter().take(shown.visible).enumerate() {
-        let y = text.y + u16::try_from(i).unwrap_or(u16::MAX);
-        frame.render_widget(
-            Paragraph::new(Line::from(row)),
-            Rect {
-                x: text.x,
-                y,
-                width: text.width,
-                height: 1,
-            },
-        );
-    }
-}
-
-fn place_cursor(
-    frame: &mut Frame,
-    app: &App,
-    cursor: (usize, usize),
-    shown: &InputRows,
-    text: &TextArea,
-) {
-    // A cursor scrolled out of view stays hidden rather than being drawn
-    // on a row it is not on, and a modal hides the input and its cursor.
-    let (first, visible) = (shown.top, shown.visible);
-    let (row, col) = cursor;
-    let cursor_shown = (first..first + visible).contains(&row);
-    if cursor_shown && app.modal().is_none() {
-        let y = text.y + u16::try_from(row - first).unwrap_or(0);
-        let x = text
-            .x
-            .saturating_add(u16::try_from(col).unwrap_or(u16::MAX));
-        frame.set_cursor_position((x, y));
-    }
-}
-
-/// Draw the stop button at column `x` on the box's first row and return
-/// its cells. It is in the error color, and lit while the pointer is on
-/// it like the other buttons.
-fn render_stop_button(frame: &mut Frame, x: u16, inner: Rect, app: &App, theme: &Theme) -> Rect {
-    let width = u16::try_from(display_width(STOP_LABEL)).unwrap_or(u16::MAX);
-    let cell = Rect {
-        x,
-        y: inner.y,
-        width: width.min(inner.right().saturating_sub(x)),
-        height: 1,
-    };
-    let style = Style::default()
-        .fg(crate::renderer::failure_color(theme))
-        .add_modifier(Modifier::BOLD);
-    let style = if app.hover() == Some(HoverTarget::StopTurn) {
-        style.bg(theme.colors.surface_hover)
-    } else {
-        style
-    };
-    frame.render_widget(Paragraph::new(Span::styled(STOP_LABEL, style)), cell);
-    cell
-}
-
-/// Turn the bottom corners of the border above `area` into joints, so
-/// that border reads as a line across one panel. The cells keep their
-/// style, so the line stays in whatever color the body above drew it.
-pub(super) fn join_divider(frame: &mut Frame, area: Rect) {
-    let Some(y) = area.y.checked_sub(1) else {
-        return;
-    };
-    let buf = frame.buffer_mut();
-    let right = area.right().saturating_sub(1);
-    for (x, joint) in [(area.x, "├"), (right, "┤")] {
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol(joint);
-        }
-    }
 }

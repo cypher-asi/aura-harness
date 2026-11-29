@@ -34,8 +34,8 @@ pub mod vault;
 pub mod workflows;
 
 pub use agents::{
-    SpawnedBy, AgentRecord, AgentStore, AgentStoreError, ProjectRecord, RegistryDiff, RegistryMeta,
-    RegistrySnapshot,
+    AgentRecord, AgentStore, AgentStoreError, ProjectRecord, RegistryDiff, RegistryMeta,
+    RegistrySnapshot, SpawnedBy,
 };
 pub use aura_core_types::AgentStatus;
 pub use channels::{
