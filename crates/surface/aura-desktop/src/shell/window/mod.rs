@@ -18,6 +18,7 @@
 //! neither input nor frames up.
 
 mod inbox;
+mod pacing;
 
 use super::keys::Press;
 use super::screen::{Screen, Showing};
@@ -29,6 +30,7 @@ use crate::scene::Scene;
 use crate::text;
 use anyhow::Context;
 use inbox::{pump, Inbox, Intake};
+use pacing::Pacer;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,24 +68,13 @@ pub enum Wake {
 
 struct Handler {
     shell: Shell,
-    intake: Intake,
+    pacer: Pacer,
     proxy: EventLoopProxy<Wake>,
     window: Option<Arc<Window>>,
     screen: Option<Screen>,
     clipboard: Option<arboard::Clipboard>,
-    /// The frame on screen
-    shown: Scene,
     /// The pointer's shape as the window was last told
     icon: CursorIcon,
-    /// Whether a frame was asked for and has not come
-    asked: bool,
-    /// When the last frame was drawn
-    drawn: Option<Instant>,
-    /// The least time between two frames
-    pace: Duration,
-    /// Whether the next frame is shown even when it is the one on screen
-    /// again: the window's pixels are gone, or never were
-    stale: bool,
     failure: Option<anyhow::Error>,
 }
 
@@ -120,17 +111,12 @@ pub fn run(handles: Handles, options: &Options, launched: Instant) -> anyhow::Re
     aura_ui_terminal::components::syntax::highlight_later(true);
     let mut handler = Handler {
         shell: Shell::new(handles.events, options, launched),
-        intake: Intake::new(inbox),
+        pacer: Pacer::new(Intake::new(inbox), pace(REFRESH)),
         proxy,
         window: None,
         screen: None,
         clipboard: None,
-        shown: Scene::default(),
         icon: CursorIcon::Default,
-        asked: false,
-        drawn: None,
-        pace: pace(REFRESH),
-        stale: true,
         failure: None,
     };
     event_loop
@@ -190,47 +176,35 @@ impl Handler {
         let refresh = window
             .current_monitor()
             .and_then(|monitor| monitor.refresh_rate_millihertz());
-        self.pace = pace(refresh.unwrap_or(REFRESH));
+        self.pacer.pace = pace(refresh.unwrap_or(REFRESH));
         self.shell.resized(
             Size::new(size.width as f32, size.height as f32),
             window.scale_factor() as f32,
         );
-        self.stale = true;
+        self.pacer.stale = true;
     }
 
     /// Draw a frame, and show it unless it is the one on screen.
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        let asked = std::mem::take(&mut self.asked);
         let (Some(window), Some(screen)) = (&self.window, &mut self.screen) else {
             return;
         };
-        let now = Instant::now();
-        self.drawn = Some(now);
-        let scene = self.shell.frame(now);
-        // A frame nobody here asked for is the system's: the window was
-        // uncovered, and wants its pixels whatever they are.
-        let same = asked && !self.stale && *scene == self.shown;
-        if same {
-            self.shell.stats().shown(None);
-            return;
+        let show = |scene: &Scene| {
+            text::with(|text| screen.render(scene, text, || window.pre_present_notify()))
+        };
+        if let Some(showing) = self.pacer.frame(&mut self.shell, show) {
+            self.showing(showing, event_loop);
         }
-        self.shown.clone_from(scene);
-        let showing = text::with(|text| {
-            screen.render(&self.shown, text, || {
-                window.pre_present_notify();
-            })
-        });
-        self.showing(showing, event_loop);
     }
 
     /// Showing a frame went as `showing` says.
     fn showing(&mut self, showing: anyhow::Result<Showing>, event_loop: &ActiveEventLoop) {
         match showing {
             Ok(Showing::Done(took)) => {
-                self.stale = false;
+                self.pacer.stale = false;
                 self.shell.stats().shown(Some(took));
             }
-            Ok(Showing::Missed) => self.stale = true,
+            Ok(Showing::Missed) => self.pacer.stale = true,
             Ok(Showing::Handed) => {}
             Err(error) => {
                 self.failure = Some(error);
@@ -335,7 +309,7 @@ impl ApplicationHandler<Wake> for Handler {
                 }
                 match showing {
                     Ok(Showing::Done(took)) => {
-                        self.stale = false;
+                        self.pacer.stale = false;
                         self.shell.stats().shown_away(took);
                     }
                     other => self.showing(other, event_loop),
@@ -359,7 +333,7 @@ impl ApplicationHandler<Wake> for Handler {
             // Uncovered: what was drawn while it was hidden may never
             // have been shown.
             WindowEvent::Occluded(false) => {
-                self.stale = true;
+                self.pacer.stale = true;
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -401,34 +375,20 @@ impl ApplicationHandler<Wake> for Handler {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // The session's commands go after the input that came with them,
-        // a few milliseconds' worth each time round.
-        self.intake.apply(&mut self.shell);
-        let now = Instant::now();
-        self.shell.advance(now);
+        let now = self.pacer.catch_up(&mut self.shell);
         self.act(event_loop);
-        let mut wake_at = self.shell.deadline(now);
-        if self.intake.behind() {
-            // Go on with them once input that came meanwhile is handled.
-            wake_at = now;
-        }
+        // A frame still being shown says when it is, which wakes the loop
+        // for the next.
+        let ready = self.window.is_some() && self.screen.as_ref().is_some_and(Screen::ready);
+        let (wake_at, frame) = self.pacer.next(&self.shell, now, ready);
         if let Some(window) = &self.window {
             let icon = self.shell.cursor_icon();
             if icon != self.icon {
                 window.set_cursor(icon);
                 self.icon = icon;
             }
-            // A frame still being shown says when it is, which wakes the
-            // loop for the next.
-            let ready = self.screen.as_ref().is_some_and(Screen::ready);
-            if self.shell.dirty() && !self.asked && ready {
-                let due = self.drawn.map_or(now, |drawn| drawn + self.pace);
-                if due <= now {
-                    window.request_redraw();
-                    self.asked = true;
-                } else {
-                    wake_at = wake_at.min(due);
-                }
+            if frame {
+                window.request_redraw();
             }
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(wake_at));

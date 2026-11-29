@@ -1,5 +1,6 @@
 use super::inbox::{INBOX_ROOM, MAX_BATCH};
 use super::*;
+use crate::shell::keys::Press;
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::UiCommand;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -118,6 +119,103 @@ async fn commands_left_for_want_of_time_go_before_the_inbox() {
     assert_eq!(chat(&stage), ["go", "one two"]);
     intake.apply(&mut stage.shell);
     assert_eq!(chat(&stage), ["go", "one two three"]);
+
+    drop(tx);
+    pump.await.unwrap();
+}
+
+const PACE: Duration = Duration::from_millis(15);
+
+/// A pacer whose inbox nothing fills.
+fn pacer() -> Pacer {
+    Pacer::new(Intake::new(Arc::new(Inbox::default())), PACE)
+}
+
+/// Showing a frame, for a pacer with no window.
+fn shown() -> impl FnOnce(&Scene) -> anyhow::Result<Showing> {
+    |_| Ok(Showing::Done(Duration::ZERO))
+}
+
+#[test]
+fn a_frame_is_asked_for_at_most_once_a_pace() {
+    let mut stage = stage();
+    let mut pacer = pacer();
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(pacer.next(&stage.shell, now, true).1, "the first frame");
+    assert!(!pacer.next(&stage.shell, now, true).1, "asked for already");
+    let before = Instant::now();
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+    let after = Instant::now();
+
+    stage.shell.commands([status(1)]);
+    let (wake_at, frame) = pacer.next(&stage.shell, before, true);
+    assert!(!frame, "too soon after the last");
+    assert!(wake_at <= after + PACE, "woken when it is due");
+    assert!(
+        !pacer.next(&stage.shell, after + PACE, false).1,
+        "not ready"
+    );
+    assert!(pacer.next(&stage.shell, after + PACE, true).1);
+}
+
+#[test]
+fn a_frame_like_the_one_on_screen_is_shown_only_when_the_screen_lost_it() {
+    let mut stage = stage();
+    let mut pacer = pacer();
+    // A cursor that blinks would tell the frames apart.
+    stage.shell.focused(false, Instant::now());
+    stage.shell.commands([status(1)]);
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(pacer.next(&stage.shell, now, true).1);
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+    pacer.stale = false;
+
+    let again = |pacer: &mut Pacer, stage: &mut Stage| {
+        stage.shell.commands([status(1)]);
+        assert!(stage.shell.dirty());
+        let later = Instant::now() + PACE;
+        assert!(pacer.next(&stage.shell, later, true).1);
+        pacer.frame(&mut stage.shell, shown()).is_some()
+    };
+    assert!(!again(&mut pacer, &mut stage), "the same frame isn't shown");
+    pacer.stale = true;
+    assert!(again(&mut pacer, &mut stage), "unless the screen lost it");
+}
+
+#[test]
+fn a_key_is_drawn_within_a_pace() {
+    let mut stage = stage();
+    let mut pacer = pacer();
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(pacer.next(&stage.shell, now, true).1);
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+
+    let pressed = Instant::now();
+    stage.shell.key_pressed(&Press::typing("a"), pressed);
+    let (wake_at, frame) = pacer.next(&stage.shell, pressed, true);
+    assert!(frame || wake_at <= pressed + PACE);
+}
+
+#[tokio::test]
+async fn commands_left_for_want_of_time_wake_the_loop_at_once() {
+    let mut stage = stage();
+    let (tx, rx) = mpsc::channel(MAX_BATCH);
+    let inbox = Arc::new(Inbox::default());
+    let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
+    let mut pacer = Pacer::new(Intake::new(inbox), PACE);
+    let words = (0..INBOX_ROOM).map(|n| UiCommand::AppendText(format!("word{n} ")));
+    let turn = [
+        UiCommand::TurnStarted { prompt: None },
+        UiCommand::StartStreaming,
+    ];
+    for command in turn.into_iter().chain(words) {
+        tx.send(command).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let now = pacer.catch_up(&mut stage.shell);
+    let (wake_at, _) = pacer.next(&stage.shell, now, true);
+    assert_eq!(wake_at, now, "{INBOX_ROOM} words take longer than a turn");
 
     drop(tx);
     pump.await.unwrap();
