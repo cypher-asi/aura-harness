@@ -23,12 +23,10 @@ use tempfile::TempDir;
 
 #[cfg(unix)]
 fn noop_script(dir: &std::path::Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("noop.sh");
-    std::fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
-    let mut perm = std::fs::metadata(&p).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&p, perm).unwrap();
+    // From a child process: no "Text file busy" race with other
+    // tests' forks (`write_executable`).
+    aura_core_types::test_support::write_executable(&p, "#!/bin/sh\nexit 0\n").unwrap();
     p
 }
 
