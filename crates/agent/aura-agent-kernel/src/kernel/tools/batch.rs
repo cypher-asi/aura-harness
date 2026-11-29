@@ -105,7 +105,7 @@ async fn dispatch_all<'a>(
 
     let dispatched_effects = futures_util::future::join_all(dispatch_futures).await;
 
-    for (slot, effect) in dispatch_indices.iter().zip(dispatched_effects.into_iter()) {
+    for (slot, effect) in dispatch_indices.iter().zip(dispatched_effects) {
         per_slot_effect[*slot] = Some(effect?);
     }
     Ok(per_slot_effect)

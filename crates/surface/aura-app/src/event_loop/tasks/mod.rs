@@ -37,6 +37,7 @@ use tracing::warn;
 
 mod board;
 mod state;
+mod superseded;
 pub use board::*;
 use state::*;
 pub(crate) use state::{channel_task_views, send_channel, TasksAside};

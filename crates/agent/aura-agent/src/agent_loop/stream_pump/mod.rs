@@ -143,7 +143,7 @@ pub(super) enum StreamPumpOutcome {
         /// Synthesised assistant response. Stop reason is derived
         /// from `Completed.end_turn` and whether any tool calls were
         /// emitted; usage comes straight from the provider.
-        response: ModelResponse,
+        response: Box<ModelResponse>,
         /// Tool calls observed in this stream, paired with their
         /// executed results in submission order. Empty when the
         /// response contained no `tool_use` blocks.

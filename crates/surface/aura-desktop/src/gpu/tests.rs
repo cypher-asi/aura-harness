@@ -24,8 +24,8 @@ fn same(gpu: &mut Offscreen, scene: &Scene, atlas: &mut Atlas, what: &str) {
     raster::paint(scene, atlas, &mut cpu);
     let drawn = gpu.read(scene, atlas);
     assert_eq!(drawn.len(), cpu.len(), "{what}: another size");
-    let gap = |(a, b): (&[u8], &[u8])| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
-    let pixels = || drawn.chunks_exact(4).zip(cpu.chunks_exact(4));
+    let gap = |(a, b): (&[u8; 4], &[u8; 4])| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
+    let pixels = || drawn.as_chunks::<4>().0.iter().zip(cpu.as_chunks::<4>().0);
     let worst = pixels().filter_map(gap).max().unwrap_or(0);
     // A software rasterizer blends in eight bits, and stacked
     // translucent quads can add up to one level more.

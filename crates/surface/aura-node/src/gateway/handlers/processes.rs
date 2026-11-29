@@ -257,7 +257,7 @@ pub(in crate::gateway) async fn trigger_process_handler(
 
     let handle = match start_triggered_run(&state, &store, &process, &id, &run).await {
         Ok(handle) => handle,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
 
     tokio::spawn(watch_process_run(
@@ -318,7 +318,7 @@ async fn start_triggered_run(
     process: &ProcessRecord,
     id: &str,
     run: &ProcessRunRecord,
-) -> Result<Arc<ChatRunHandle>, axum::response::Response> {
+) -> Result<Arc<ChatRunHandle>, Box<axum::response::Response>> {
     let request = trigger_chat_request(process, id);
     let ctx = WsContext::from_state(state, None);
     let session = match prepare_chat_session(request, &ctx).await {
@@ -331,11 +331,9 @@ async fn start_triggered_run(
                 None,
                 Some(format!("failed to prepare run session: {}", e.message)),
             );
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "ok": false, "error": e.message, "code": e.code })),
-            )
-                .into_response());
+            return Err(run_not_started(
+                serde_json::json!({ "ok": false, "error": e.message, "code": e.code }),
+            ));
         }
     };
 
@@ -359,13 +357,16 @@ async fn start_triggered_run(
             None,
             Some("run driver rejected the process prompt".into()),
         );
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "ok": false, "error": "failed to dispatch process prompt" })),
-        )
-            .into_response());
+        return Err(run_not_started(
+            serde_json::json!({ "ok": false, "error": "failed to dispatch process prompt" }),
+        ));
     }
     Ok(handle)
+}
+
+/// The `500` with `body` that [`start_triggered_run`] fails with.
+fn run_not_started(body: serde_json::Value) -> Box<axum::response::Response> {
+    Box::new((StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response())
 }
 
 /// Node-default model for triggered runs: same env resolution the

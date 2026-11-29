@@ -256,7 +256,7 @@ pub(super) async fn mail(
             from_name: format!("Member {}", sent % 100),
             to_id: coordinator.to_hex(),
             to_name: "Coordinator".to_string(),
-            reply: sent % 10 != 0,
+            reply: !sent.is_multiple_of(10),
             text: "Done: the footer links to the changelog. ".repeat(20),
             sent_ms: sent,
         });

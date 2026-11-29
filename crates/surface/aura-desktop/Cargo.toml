@@ -3,8 +3,7 @@ name = "aura-desktop"
 description = "The AURA terminal UI in a native GPU window, drawn with wgpu"
 version.workspace = true
 edition.workspace = true
-# wgpu 27 needs Rust 1.88; the rest of the workspace keeps the 1.85 floor.
-rust-version = "1.88"
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

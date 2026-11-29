@@ -226,7 +226,7 @@ impl Atlas {
             match &bitmap.pixels {
                 Pixels::Mask(mask) => {
                     let mask = &mask[(row * w) as usize..((row + 1) * w) as usize];
-                    for (pixel, coverage) in out.chunks_exact_mut(4).zip(mask) {
+                    for (pixel, coverage) in out.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
                         pixel.copy_from_slice(&[255, 255, 255, *coverage]);
                     }
                 }

@@ -236,18 +236,18 @@ The exemption `.*test.*\.rs` matches any file with `test` in the name, so a prod
 
 **Risk:** Tests pass on stable but might fail on MSRV.
 
-The `msrv` job checks compilation but not tests at MSRV. If a test uses a feature new in Rust 1.86, it would not be caught.
+The `msrv` job checks compilation but not tests at MSRV. If a test uses a feature new in Rust 1.89, it would not be caught.
 
 **Add:**
 ```yaml
-- uses: dtolnay/rust-toolchain@1.85.0
+- uses: dtolnay/rust-toolchain@1.88.0
 - name: cargo test (MSRV)
   run: cargo test --workspace --all-features --locked
 ```
 
 ---
 
-### 14. MSRV Test Excludes Desktop but Not Fully
+### 14. MSRV Check Only Compiles the Terminal-Only `aura`
 
 **File:** `.github/workflows/ci.yml`
 
@@ -272,7 +272,7 @@ The check should explicitly verify that `aura --no-default-features` works end-t
 | Config boundary fragile | Medium | Test fragility | config_boundary.rs |
 | Invariant grep patterns | Medium | Precision | check_invariants.sh |
 | Test at MSRV | Low | Coverage | ci.yml |
-| MSRV desktop check | Low | Coverage | ci.yml |
+| MSRV terminal-only `aura` | Low | Coverage | ci.yml |
 
 ---
 

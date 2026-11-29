@@ -175,6 +175,28 @@ A machine never holds the key or a token. The app signs a short-lived App JWT wi
 
 Without the App, or when it isn't installed on the repository, the secret holds `unlinked`. The agent still commits on its branch and pulls still bring the commits back, but a push fails with a message saying the App lacks access, and the boot console shows "GitHub App not installed on owner/repo" with the install link. A project with no `origin`, or one not on GitHub, gets no secret and no remote on the machine. The HOST tab's GIT section shows the agent's branch, the tip last fetched here, the repository and the state of its token.
 
+## Database (Postgres)
+
+The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing is stored there yet: `aura db check` connects, runs `SELECT version()` and prints the server's version.
+
+Put `DATABASE_URL` in `~/.aura/.env` (`chmod 600`), or in the repo's `.env` for development. Both are gitignored, and every aura binary reads them. Copy the PlanetScale string from the database's **Connect** page and keep its `sslmode=verify-full`:
+
+```sh
+DATABASE_URL=postgresql://<user>:<password>@<host>.<region>.psdb.cloud:5432/<database>?sslmode=verify-full
+```
+
+For a local Postgres, run `docker compose -f scripts/dev-postgres/compose.yaml up -d` and use `DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura` (`scripts/dev-postgres/README.md`).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | unset | The Postgres connection string. Its user and password are never logged or printed: output shows `postgres://***@host:port/database`. |
+| `AURA_DB_MAX_CONNECTIONS` | `10` | Most connections the pool opens. |
+| `AURA_DB_MIN_CONNECTIONS` | `0` | Connections kept open while idle. |
+| `AURA_DB_CONNECT_TIMEOUT_SECS` | `10` | Longest a connect takes. |
+| `AURA_DB_ACQUIRE_TIMEOUT_SECS` | `10` | Longest a caller waits for a free connection. |
+| `AURA_DB_IDLE_TIMEOUT_SECS` | `600` | How long an idle connection is kept. |
+| `AURA_DB_STATEMENT_TIMEOUT_MS` | `30000` | Longest one statement runs, set on every connection. |
+
 ## Node runtime
 
 | Variable | Default | Description |

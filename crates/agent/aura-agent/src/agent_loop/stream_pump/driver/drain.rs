@@ -121,7 +121,7 @@ impl StreamDrive<'_> {
             spawned_pairs.into_iter().map(|(_, pair)| pair).collect();
         self.refresh_cache(state, &tool_results);
         StreamPumpOutcome::Completed {
-            response,
+            response: Box::new(response),
             tool_results,
         }
     }
