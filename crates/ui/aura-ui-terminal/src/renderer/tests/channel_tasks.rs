@@ -22,6 +22,7 @@ fn channel_tasks_app() -> crate::App {
             todo("Write the login handler", TodoState::Pending),
         ],
         changed_ms: None,
+        stage: None,
     }]));
     app
 }

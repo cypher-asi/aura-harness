@@ -52,6 +52,7 @@ fn plans_of_other_agents_only_say_so_when_no_task_is_hidden() {
             task: Some("tb".into()),
         }],
         changed_ms: None,
+        stage: None,
     }]));
     assert!(app.task_list().rows().is_empty());
     assert_eq!(app.task_list().hidden(), 0);
@@ -185,6 +186,7 @@ fn two_rounds() -> App {
         name: "ch".into(),
         todos: vec![round_todo("new", TodoState::Pending, None)],
         changed_ms: None,
+        stage: None,
     }]));
     app.process_command(UiCommand::SetTasks(vec![
         round_build("b2", vec![round_todo("new", TodoState::Pending, None)]),

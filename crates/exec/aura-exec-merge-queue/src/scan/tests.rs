@@ -34,6 +34,7 @@ fn entry(branch: &str, head: &str, status: MergeStatus) -> MergeEntry {
         pr: None,
         failure: None,
         parked_at: None,
+        superseded_by: None,
     }
 }
 

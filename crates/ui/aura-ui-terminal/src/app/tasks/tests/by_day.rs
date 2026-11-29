@@ -22,6 +22,7 @@ fn at(ms: u64, task: TaskView) -> TaskView {
 fn changed(ms: u64, plan: PlanView) -> PlanView {
     PlanView {
         changed_ms: Some(ms),
+        stage: None,
         ..plan
     }
 }

@@ -140,8 +140,15 @@ impl QueueState {
                 label(status)
             )));
         }
+        if let Some(by_merge) = &self.entries[at].superseded_by {
+            return Err(Refused(format!(
+                "{id} failed, but {by_merge} of its branch merged since; its old head \
+                 would only land what is already there"
+            )));
+        }
         let mut entry = self.entries.remove(at);
         entry.status = MergeStatus::Queued;
+        entry.superseded_by = None;
         entry.finished_at = None;
         entry.started_at = None;
         entry.parked_at = None;
