@@ -34,6 +34,13 @@ impl App {
         self.hover
     }
 
+    /// Forget what the pointer was over, as when it left the window: what
+    /// it lit goes back to rest, and the context card closes. Returns
+    /// whether it was over anything.
+    pub fn clear_hover(&mut self) -> bool {
+        self.hover.take().is_some()
+    }
+
     /// Handle a mouse event: the wheel scrolls the panel under the pointer,
     /// or the input box's text while it has more rows than the box shows,
     /// a left click focuses it, clicking an agent row switches to it,
@@ -400,6 +407,9 @@ impl App {
         }
         if contains(self.areas.input_stop, column, row) {
             return Some(HoverTarget::StopTurn);
+        }
+        if contains(self.areas.context_ring, column, row) {
+            return Some(HoverTarget::ContextRing);
         }
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
