@@ -132,8 +132,8 @@ fn push_backoff_is_bounded() {
 
 #[tokio::test]
 async fn git_push_retries_on_timeout_then_errors_out() {
-    // Unroutable destination + tight per-attempt timeout forces every
-    // attempt to time out. We verify the final error is a Timeout and
+    // An origin that never answers ([`hanging_origin`]) and a tight
+    // per-attempt timeout make every attempt time out. We verify the final error is a Timeout and
     // (implicitly) that the retry loop ran all attempts — any early
     // return would have surfaced the first attempt's error, but the
     // test documents the public shape: the function returns a Timeout
@@ -150,16 +150,7 @@ async fn git_push_retries_on_timeout_then_errors_out() {
         .await
         .expect("seed commit");
 
-    git(
-        dir.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://10.255.255.1/unreachable.git",
-        ],
-    )
-    .await;
+    let _origin = hanging_origin(dir.path()).await;
 
     let policy = PushPolicy {
         per_attempt_timeout: Duration::from_millis(50),

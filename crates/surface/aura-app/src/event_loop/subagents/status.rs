@@ -36,6 +36,8 @@ pub(crate) struct AgentStatus {
     /// Members whose last start failed for good, why, and when a start
     /// last tried ([`Self::blocked_start`])
     blocked: Mutex<HashMap<AgentId, (String, u64)>>,
+    /// Cloud agents whose node the hub failed to update, why
+    update_failed: Mutex<HashMap<AgentId, String>>,
 }
 
 /// A start's, a reconnect's or an update's plan, by stage key, what it
@@ -227,6 +229,25 @@ impl AgentStatus {
         lock(&self.failed).get(&agent).cloned()
     }
 
+    /// Keep why `agent`'s node update failed, or that it no longer does
+    /// (`None`). Returns whether this is a new failure: none was kept, or
+    /// another one was.
+    pub(crate) fn set_update_failed(&self, agent: AgentId, why: Option<String>) -> bool {
+        let mut failed = lock(&self.update_failed);
+        match why {
+            Some(why) => failed.insert(agent, why.clone()).as_ref() != Some(&why),
+            None => {
+                failed.remove(&agent);
+                false
+            }
+        }
+    }
+
+    /// Why `agent`'s node update failed, while no later one worked.
+    pub(crate) fn update_failed(&self, agent: AgentId) -> Option<String> {
+        lock(&self.update_failed).get(&agent).cloned()
+    }
+
     /// Note whether `agent` is starting on a cloud machine.
     pub(crate) fn set_starting(&self, agent: AgentId, starting: bool) {
         let mut set = lock(&self.starting);
@@ -287,6 +308,8 @@ impl AgentHub {
         row.waiting = false;
         row.reconnecting = false;
         row.waiting_for_sign_in = false;
+        // Beside what it does: an old node still runs its turns.
+        row.update_failed = self.status.update_failed(agent_id);
         match live {
             LiveState::Failed { why, .. } => row.error = Some(why),
             LiveState::Starting(step) => {

@@ -256,8 +256,11 @@ impl BenchReport {
             })
             .collect();
         let fastest = warm.iter().map(|(_, took)| *took).min()?;
+        // Within the share, or within a second: runs that differ by less
+        // are noise, and the smaller size is as good.
+        let limit = (fastest.as_secs_f64() * AS_FAST).max(fastest.as_secs_f64() + 1.0);
         warm.iter()
-            .filter(|(_, took)| took.as_secs_f64() <= fastest.as_secs_f64() * AS_FAST)
+            .filter(|(_, took)| took.as_secs_f64() <= limit)
             .map(|(size, _)| *size)
             .min()
     }

@@ -41,6 +41,8 @@ use tracing::{info, warn};
 struct RepoQueue {
     queue: MergeQueue,
     target: String,
+    /// Its cloud runner, when `AURA_QUEUE_RUNNER` is on
+    runner: Option<Arc<super::runner::RunnerHook>>,
 }
 
 /// Every repo's queue.
@@ -186,11 +188,11 @@ impl QueueService {
                 origin: origin_of(&self.hub, agent),
             };
             let branch = request.push.branch.clone();
-            let enqueued = repo_queue
-                .queue
-                .enqueue(request)
-                .await
-                .map_err(|e| e.to_string())?;
+            let enqueued = match &repo_queue.runner {
+                Some(runner) => runner.forward(&repo_queue.queue, request).await,
+                None => repo_queue.queue.enqueue(request).await,
+            }
+            .map_err(|e| e.to_string())?;
             if !matches!(enqueued, Enqueued::Duplicate(_)) {
                 self.scan_overlaps(&repo_queue, enqueued.id());
             }
@@ -235,6 +237,10 @@ impl QueueService {
         integrator = integrator.with_credit(Arc::new(|code: Option<&str>| {
             crate::integrations::get()?.local_credit(code)
         }));
+        let runner = super::runner::RunnerHook::from_env(&repo);
+        if let Some(runner) = &runner {
+            integrator = integrator.with_lease(runner.lease());
+        }
         let integrator = Arc::new(integrator);
         let queue = MergeQueue::open(repo.clone(), integrator, Limits::default())
             .await
@@ -243,6 +249,7 @@ impl QueueService {
         let repo_queue = Arc::new(RepoQueue {
             queue,
             target: config.target,
+            runner,
         });
         queues.insert(repo.common.clone(), Arc::clone(&repo_queue));
         drop(queues);
@@ -251,6 +258,7 @@ impl QueueService {
         if let Some(forge) = forge {
             self.spawn_scan(&repo_queue, forge);
         }
+        self.spawn_runner(&repo_queue);
         self.publish(&repo_queue).await;
         Ok(repo_queue)
     }
@@ -267,8 +275,25 @@ impl QueueService {
             queue: repo_queue.queue.clone(),
             forge,
             target: repo_queue.target.clone(),
+            runner: repo_queue.runner.clone(),
         };
         tokio::spawn(super::scan::run(job, self.quit.child_token()));
+    }
+
+    /// Start `repo_queue`'s cloud runner and poll it, when it has one
+    /// ([`super::runner`]).
+    fn spawn_runner(&self, repo_queue: &RepoQueue) {
+        let Some(runner) = repo_queue.runner.clone() else {
+            return;
+        };
+        let job = super::runner::PollJob {
+            agents: Arc::clone(&self.hub),
+            queue: repo_queue.queue.clone(),
+            target: repo_queue.target.clone(),
+            top: repo_queue.queue.repo().top.clone(),
+            quit: self.quit.child_token(),
+        };
+        tokio::spawn(runner.run(job));
     }
 
     fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {

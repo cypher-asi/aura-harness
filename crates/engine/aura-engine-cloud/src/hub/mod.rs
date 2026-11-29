@@ -78,10 +78,12 @@ mod persist;
 mod place;
 pub mod plans;
 mod pull;
+pub mod queue_runner;
 mod reach;
 mod recall;
 mod reconnect;
 mod request;
+mod revive;
 mod seed;
 mod session;
 pub mod setup;
@@ -91,6 +93,7 @@ pub mod store;
 #[doc(hidden)]
 pub mod test_support;
 mod turn;
+mod update_outcome;
 
 pub use self::busy::WAITING;
 pub use self::marks::TurnMark;
@@ -102,6 +105,7 @@ pub use self::reconnect::{RECONNECTED, RECONNECTING, RECONNECTS_AT_ONCE, RECONNE
 pub use self::request::{cloud_policy, TurnAsk, TurnSkills};
 pub use self::skills::SkillsDelivery;
 pub use self::turn::{map_outbound, RemoteEvent, WORKING};
+pub use self::update_outcome::UpdateNotice;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -374,6 +378,8 @@ pub struct CloudHub {
     unsettled: Mutex<HashSet<String>>,
     /// The skills last sent to each agent's node ([`skills`]).
     skills_sent: Mutex<HashMap<String, skills::Sent>>,
+    /// How each agent's last node update went ([`update_outcome`])
+    update_outcomes: update_outcome::UpdateOutcomes,
     stop: CancellationToken,
 }
 

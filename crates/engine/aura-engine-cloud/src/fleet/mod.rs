@@ -27,12 +27,15 @@
 //! and costs fall back to the estimate.
 
 mod claim;
+mod machine_claim;
 mod provision;
+mod revive;
 mod teardown;
 mod update;
 mod usage;
 mod wake;
 
+pub use self::revive::Revival;
 pub use self::update::{build_digest, NodeUpdate, INSTALL_BINARY};
 pub use self::wake::{IdleMachine, WorkGuard};
 

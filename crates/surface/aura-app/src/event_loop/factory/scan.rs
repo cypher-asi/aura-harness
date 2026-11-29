@@ -33,6 +33,9 @@ pub(super) struct ScanJob {
     pub(super) queue: MergeQueue,
     pub(super) forge: Arc<dyn Forge>,
     pub(super) target: String,
+    /// The repo's cloud runner: with one, the hub scans only while it
+    /// holds the landing lease, and the runner scans otherwise
+    pub(super) runner: Option<Arc<super::runner::RunnerHook>>,
 }
 
 /// Scan now, then every [`SCAN_EVERY`] until `quit`.
@@ -51,6 +54,12 @@ impl ScanJob {
     /// One scan, logging what it did. `refused` keeps a refused sign-in
     /// to one WARN until a scan succeeds again.
     async fn once(&self, refused: &mut bool) {
+        if let Some(runner) = &self.runner {
+            if !runner.may_scan().await {
+                debug!("The cloud runner holds the landing lease; it scans GitHub's PRs");
+                return;
+            }
+        }
         let owner = |code: &str| owner_of(&self.hub, code);
         match scan(&self.queue, self.forge.as_ref(), &self.target, &owner).await {
             Ok(report) => {
@@ -88,7 +97,7 @@ impl ScanJob {
 
 /// The agent whose code is `code`, as its entries name it; `None` when no
 /// agent has it.
-fn owner_of(hub: &AgentHub, code: &str) -> Option<Origin> {
+pub(super) fn owner_of(hub: &AgentHub, code: &str) -> Option<Origin> {
     let agent = lock(&hub.registry)
         .agents()
         .iter()

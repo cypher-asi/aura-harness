@@ -89,18 +89,38 @@ async fn github_refuses_a_token_its_api_rejects_and_stores_nothing() {
     assert!(!registry.views().await[0].stored);
 }
 
+/// Write `script` to `path` as a program from a child `sh`, so this test
+/// process never holds it open for writing. A plain write races other
+/// tests' forks, which keep a copy of the write handle until they exec,
+/// and running the file then fails with "Text file busy". Closing or
+/// renaming it doesn't help; only never opening it here does.
+#[cfg(unix)]
+fn write_executable(path: &std::path::Path, script: &str) {
+    use std::io::Write as _;
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "{}", path.display());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn github_reads_a_gh_login_and_names_the_github_app() {
-    use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let gh = dir.path().join("gh");
-    std::fs::write(
+    write_executable(
         &gh,
         "#!/bin/sh\nif [ \"$1\" = api ]; then echo octocat; fi\nexit 0\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let github = GitHub::with_gh(gh.to_str().unwrap(), true);
     let registry = registry(vec![Arc::new(github)]);
     if std::env::var_os("GH_TOKEN").is_some() || std::env::var_os("GITHUB_TOKEN").is_some() {
