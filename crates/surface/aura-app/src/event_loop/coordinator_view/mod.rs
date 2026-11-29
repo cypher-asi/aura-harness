@@ -39,7 +39,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
             QUEUE_STATUS_TOOL_NAME,
             "Read your channel's merge queue as its QUEUE tab shows it: each entry's id, PR, \
              branch, owner, state (queued, testing, landed, failed, parked), times, merge commit \
-             and why it failed; what is under test; whether main is broken; recent landings. \
+             and why it failed; what is under test and for how many minutes; whether main is broken; recent landings. \
              Read-only.",
             serde_json::json!({
                 "type": "object",
@@ -172,7 +172,7 @@ impl Tool for QueueStatusTool {
                 serde_json::json!({"queue": null, "why": "this channel's project has no merge queue yet"}).to_string(),
             ));
         };
-        let status = queue::queue_status(&target, &repo, &page, &query);
+        let status = queue::queue_status(&target, &repo, &page, &query, chrono::Utc::now());
         Ok(ToolResult::success(
             QUEUE_STATUS_TOOL_NAME,
             status.to_string(),

@@ -135,7 +135,9 @@ impl App {
             | WorkflowUpdate::StepChanged { .. } => self.run_update(update),
             WorkflowUpdate::SetList(list) => self.set_workflow_summaries(&list),
             WorkflowUpdate::Created { id } => self.workflow_created(id.as_str()),
-            WorkflowUpdate::WebhookSecret { .. } => {}
+            WorkflowUpdate::WebhookSecret { id, url, secret } => {
+                self.webhook_secret(id.as_str(), url, secret);
+            }
         }
         self.ticks.redraw = true;
     }
@@ -194,6 +196,7 @@ impl App {
             return;
         }
         let kept = self.workflow.take().filter(|w| w.id == id);
+        self.secret_for_new_webhook(kept.as_ref().and_then(|k| k.base.as_ref()), &workflow);
         self.open_workflow_graph(WorkflowGraph {
             id: id.clone(),
             name: workflow.name.clone(),
@@ -208,6 +211,7 @@ impl App {
             return;
         };
         open.runs = kept.runs;
+        open.secret = kept.secret;
         open.selected_run = kept.selected_run;
         open.editor.view = kept.editor.view;
         if kept.unsaved.is_empty() {

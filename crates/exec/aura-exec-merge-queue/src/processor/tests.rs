@@ -3,12 +3,13 @@ use crate::entry::{MergeStatus, Origin, QueuedPush};
 use async_trait::async_trait;
 use std::path::Path;
 use std::sync::Mutex as StdMutex;
+use tokio_util::sync::CancellationToken;
 
 /// Lands every entry, failing branches whose name starts with `bad`, and
 /// remembers the order it saw them in.
 #[derive(Default)]
-struct Recorder {
-    seen: StdMutex<Vec<String>>,
+pub(super) struct Recorder {
+    pub(super) seen: StdMutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -31,7 +32,7 @@ impl Integrator for Recorder {
 }
 
 /// Never finishes, like a merge cut off by a crash.
-struct Hangs;
+pub(super) struct Hangs;
 
 #[async_trait]
 impl Integrator for Hangs {
@@ -40,11 +41,11 @@ impl Integrator for Hangs {
     }
 }
 
-fn repo(dir: &Path) -> RepoPaths {
+pub(super) fn repo(dir: &Path) -> RepoPaths {
     RepoPaths::new(dir.to_path_buf(), dir.join(".git"), &dir.join("work"))
 }
 
-fn request(branch: &str) -> MergeRequest {
+pub(super) fn request(branch: &str) -> MergeRequest {
     MergeRequest {
         push: QueuedPush {
             branch: branch.to_string(),
@@ -60,7 +61,7 @@ fn request(branch: &str) -> MergeRequest {
     }
 }
 
-async fn open(dir: &Path, integrator: Arc<dyn Integrator>) -> MergeQueue {
+pub(super) async fn open(dir: &Path, integrator: Arc<dyn Integrator>) -> MergeQueue {
     MergeQueue::open(repo(dir), integrator, Limits::default())
         .await
         .unwrap()
@@ -84,7 +85,7 @@ async fn lock_frees(queue: &MergeQueue) -> bool {
 }
 
 /// `queue`'s processor, recovered; panics when another holds it.
-async fn processor(queue: &MergeQueue) -> (Processor, Vec<MergeEntry>) {
+pub(super) async fn processor(queue: &MergeQueue) -> (Processor, Vec<MergeEntry>) {
     let processor = queue.processor().await.unwrap().expect("the lock is free");
     let failed = processor.recover().await.unwrap();
     (processor, failed)

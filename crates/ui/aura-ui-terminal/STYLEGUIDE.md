@@ -923,6 +923,10 @@ column with its panel; the agents panel stays.
   order it ran, its dot, agent code, kind and duration, then when and
   what it was given and gave, then `open chat`, underlined, which opens
   the agent. A selected node shows its settings as `label  value` rows.
+  A webhook ignition's settings show its URL and secret once, when the
+  secret is made: the secret in bold, `Shown once: only its hash is
+  kept` under it in `warning`, and a `[ copy secret ]` button (or `c`).
+  After that only `[ regenerate secret ]` (or `g`), which makes a new one.
   Esc goes back to the runs, then closes the workflow.
 
 ### Interactive Elements

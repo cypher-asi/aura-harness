@@ -42,7 +42,7 @@ fn agent(definition: &str) -> core::NodeKind {
 }
 
 /// Workflow `wf-1` at `version`: a manual ignition and a reviewer, joined.
-fn workflow(version: u32) -> core::Workflow {
+pub(super) fn workflow(version: u32) -> core::Workflow {
     core::Workflow {
         id: id("wf-1"),
         name: "nightly".to_string(),
@@ -79,7 +79,7 @@ fn detail(version: u32) -> UiCommand {
 }
 
 /// The requests sent since last asked.
-fn requests(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<WorkflowRequest> {
+pub(super) fn requests(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<WorkflowRequest> {
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter_map(|event| match event {
             UiEvent::WorkflowRequest(request) => Some(request),
@@ -90,7 +90,7 @@ fn requests(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<WorkflowRequest> {
 
 /// WORKFLOWS listing `wf-1` and opening it: the canvas comes from its
 /// detail at version 4.
-fn opened() -> (App, mpsc::Receiver<UiEvent>) {
+pub(super) fn opened() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(64);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Workflows);
