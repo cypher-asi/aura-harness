@@ -7,8 +7,8 @@ use crate::geom::Point;
 use crate::shell::tests::stage;
 use crate::shell::TICK;
 use aura_ui::events::{
-    MessageData, MessageRole, PolicyView, ProcessKind, ProcessStatus, ProcessSummary, TodoState,
-    TodoView, ToolPolicyState, ToolPolicyView, UiCommand,
+    AgentSummary, ChannelSummary, MessageData, MessageRole, PolicyView, ProcessKind, ProcessStatus,
+    ProcessSummary, TodoState, TodoView, ToolPolicyState, ToolPolicyView, UiCommand,
 };
 use aura_ui::host::{HostAction, HostFact, HostSection, HostView, PlacementState, PlacementView};
 use aura_ui::mode_command::PermissionMode;
@@ -16,7 +16,7 @@ use aura_ui::repo::{
     ChangeKind, EventKind, EventState, PrState, RepoChange, RepoEvent, RepoTarget, RepoView,
 };
 use aura_ui::ApprovalLevel;
-use aura_ui_terminal::{AgentsTab, ChatTab, PaneTab, RecordsTab, SidePanelTab};
+use aura_ui_terminal::{AgentsTab, ChatTab, LastSelection, PaneTab, RecordsTab, SidePanelTab};
 
 #[test]
 fn prose_is_set_in_inter_and_code_stays_on_the_grid() {
@@ -40,6 +40,44 @@ fn prose_is_set_in_inter_and_code_stays_on_the_grid() {
     assert!(text.contains("fn main() {}"), "{text}");
     assert!(!h.shell.prose.is_empty(), "the reply's text is prose");
     snapshot("prose", &mut h);
+}
+
+#[test]
+fn an_empty_channels_welcome_is_set_in_inter() {
+    let mut h = stage();
+    h.shell.tabs.remember(LastSelection {
+        channels_in_front: true,
+        channel: Some("c1".into()),
+        projects: Vec::new(),
+        ..LastSelection::default()
+    });
+    let coordinator = AgentSummary {
+        id: "kk".into(),
+        name: "Coordinator".into(),
+        ..AgentSummary::default()
+    };
+    h.apply([
+        UiCommand::SetAgents(vec![coordinator.clone()]),
+        UiCommand::SetChannels(vec![ChannelSummary {
+            id: "c1".into(),
+            slug: "zode".into(),
+            title: "Zode release".into(),
+            description: "Ship it".into(),
+            coordinator_id: "kk".into(),
+            members: vec![coordinator],
+            ..ChannelSummary::default()
+        }]),
+        UiCommand::SetActiveAgent("kk".into()),
+    ]);
+    let text = h.screen();
+    // The Sub-Zero style, its strokes plain ASCII cells: `zode`'s row 1.
+    assert!(
+        text.contains(r"/\___  \   /\  __ \   /\  __-."),
+        "the banner: {text}"
+    );
+    assert!(text.contains("Welcome to #zode: Ship it."), "{text}");
+    assert!(!h.shell.prose.is_empty(), "the welcome's words are prose");
+    snapshot("channel_welcome", &mut h);
 }
 
 #[test]

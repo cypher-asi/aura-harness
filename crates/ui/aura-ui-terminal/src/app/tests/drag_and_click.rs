@@ -422,3 +422,36 @@ fn test_wheel_over_agents_scrolls_without_switching() {
     app.sync_agents_scroll(2);
     assert_eq!(app.agents_scroll(), 1);
 }
+
+#[test]
+fn test_esc_puts_a_dragged_project_back_and_sends_no_order() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut app = app_with_three_projects();
+    app.link.event_tx = Some(tx);
+    left(&mut app, MouseEventKind::Down, 4);
+    left(&mut app, MouseEventKind::Drag, 8);
+    assert_eq!(agent_ids(&app), ["bb", "aa", "aa1", "cc"]);
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()));
+    assert_eq!(agent_ids(&app), ["aa", "aa1", "bb", "cc"], "back as it was");
+    assert!(!app.list_dragging());
+    left(&mut app, MouseEventKind::Up, 8);
+    assert!(rx.try_recv().is_err(), "nothing saved");
+}
+
+#[test]
+fn test_a_project_drag_held_past_the_list_scrolls_it() {
+    let mut app = app_with_three_projects();
+    // Three rows shown: aa's three. bb and cc are below them.
+    app.set_agent_rows_area(Rect::new(1, 4, 18, 3));
+    left(&mut app, MouseEventKind::Down, 4);
+    left(&mut app, MouseEventKind::Drag, 9);
+    let before = app.agents_scroll();
+    app.ticks.reorder_scrolled =
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    app.tick();
+    assert!(
+        app.agents_scroll() > before,
+        "the list scrolled under the drag"
+    );
+    left(&mut app, MouseEventKind::Up, 9);
+}

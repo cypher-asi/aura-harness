@@ -49,6 +49,7 @@ mod tasks;
 mod text;
 mod todo_drawer;
 mod trace_feed;
+mod workflow_canvas;
 
 #[cfg(test)]
 mod bench;

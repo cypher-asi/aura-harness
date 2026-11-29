@@ -318,7 +318,38 @@ live in memory, so a restart clears them, by design.
 flaky test gets one retry, and agents keep clippy clean on the files
 they touch.
 
-## Left out, and why
+## 9. Pushes the queue never sees
+
+**Evidence.** On Nov 29, PRs #163, #168, #171, #172 and #175 sat open
+with clean merges into `main` while the queue landed other entries
+(q79 to q85). None had an `aura/merge-queue` status or a queue comment.
+
+- #172 and #175 (RUS199) were pushed with plain `git`/`gh`.
+- An old cloud machine's `git_push` reports `"commits": []` when the
+  push sends nothing new by its own count, as this review's own
+  requeues did (`1932c20c`, `a93b215e`). The hub reads a push from
+  such a machine by its first listed commit
+  (`QueuedPush::from_legacy_output`), so a push like that queues
+  nothing. Pushes that listed their commits (`ed19a1c8`, `5d9b335e`)
+  were queued and landed (q76, q78).
+
+**Root cause.** The queue learns of a push only from an agent's own
+push tool result (`factory::observe`). It never asks GitHub which
+branches or PRs exist. A push made any other way, or one whose result
+carries no commit, is invisible to it.
+
+**Fix.**
+
+- **Now:** the agent ships again through its tools with a new commit:
+  `git_ship` on a current node, or a real commit through
+  `git_commit_push` on an old one.
+- **Lasting:**
+  - the user rebuilds the cloud build, so machines run `git_ship`, whose
+    result always carries the marker (#159 updates them before a turn);
+  - plain pushes stay blocked on agent machines;
+  - a hub-side scan of open `aura/*` PRs whose head the queue hasn't
+    seen would close the gap for hand pushes. It is not built.
+
 
 - **Testing only the affected crates.** Workspace-wide tests such as
   `every_crate_carries_a_matching_layer_doc_tag` and `cli_golden` would

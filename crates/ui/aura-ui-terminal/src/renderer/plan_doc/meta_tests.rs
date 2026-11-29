@@ -126,6 +126,11 @@ fn plan_screen(text: &str, width: u16) -> Vec<String> {
         ..AgentSummary::default()
     }]));
     app.open_plan_at(".aura/plans/a.plan.md", None);
+    // An hour after the plans were made, in UTC: the relative times
+    // read the same whenever and wherever the tests run.
+    if let Some((doc, _)) = app.plan_view_mut() {
+        doc.now = chrono::DateTime::parse_from_rfc3339("2026-11-28T15:32:00Z").ok();
+    }
     screen_at(&mut app, width)
         .lines()
         .map(str::to_string)
@@ -152,8 +157,11 @@ fn the_facts_sit_between_the_title_and_the_overview() {
         "{}",
         rows[created]
     );
-    assert!(rows[created].contains("asked by you"), "{}", rows[created]);
     assert!(created < status && status < overview, "{}", rows.join("\n"));
+    // Among the who and when facts: on the created row today, on the next
+    // once the date shows in front of the time and pushes it down.
+    let asked = at("asked by you");
+    assert!(created <= asked && asked < status, "{}", rows.join("\n"));
     assert!(
         rows[status].contains("machine aura-rus199-12b4"),
         "{}",

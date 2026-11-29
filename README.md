@@ -4,6 +4,8 @@ AURA is a runtime for AI agents. You give an agent a task; it thinks with a lang
 
 You can use AURA from a terminal UI on your machine, or run it as a server that other apps (such as `aura-os`) drive over HTTP and WebSocket.
 
+This repo also holds **aura-gateway** in [`gateway/`](gateway/README.md): the model proxy and billing service the Aura network calls (formerly aura-router), a Cargo workspace of its own. [docs/monorepo.md](docs/monorepo.md) maps the projects.
+
 ## Principles
 
 1. **Every agent keeps its own audit log.** Each agent has one append-only log. Nothing is edited or deleted, so any agent's history can be read back from its log alone.
@@ -42,6 +44,7 @@ docker build -t aura . && docker run -p 8080:8080 aura
 | [API](docs/api.md) | Every HTTP and WebSocket endpoint, starting with `POST /v1/run`. |
 | [CLI](docs/cli.md) | The `aura` and `aura-node` binaries, commands and flags. |
 | [Configuration](docs/configuration.md) | Environment variables and authentication. |
+| [Built-in agents](docs/agents.md) | The permanent agents AURA ships, the 3D specialists and their built-in skills, and what is tested. |
 | [Integrations](docs/integrations.md) | The standard way to plug in an external service (GitHub, boxd, RunPod, ...): manifest, credentials, health checks, agent tools. |
 | [Run traces](docs/run-traces.md) | Recorded runs, rewards, the graph view, evals, branching and training-data export. |
 | [Architecture](docs/architecture.md) | The ten-layer crate map, request flow, mode resolution, tool authorization, per-crate reference. |

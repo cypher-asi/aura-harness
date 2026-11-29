@@ -1,0 +1,5 @@
+# Resolve dependencies to versions the crates' rust-version (1.90, what
+# the merge queue builds with) supports, so `cargo update` never picks a
+# release that needs a newer compiler.
+[resolver]
+incompatible-rust-versions = "fallback"

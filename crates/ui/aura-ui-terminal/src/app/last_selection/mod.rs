@@ -31,6 +31,9 @@ pub const SELECTION_FILE: &str = "ui_selection.json";
 /// Most projects whose agent is remembered; the oldest go first.
 const MAX_PICKS: usize = 64;
 
+/// Most channels whose place in CHANNELS is remembered.
+const MAX_CHANNEL_ORDER: usize = 512;
+
 /// Largest file read back: far more than [`MAX_PICKS`] picks take, so a
 /// stray huge file is ignored rather than parsed.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -46,6 +49,9 @@ pub struct LastSelection {
     /// The agent PROJECTS was last on in each project, the latest first,
     /// one per project
     pub projects: Vec<ProjectPick>,
+    /// The order the user dragged CHANNELS into, by channel id; empty
+    /// until a channel is dragged, and in files from before it was kept
+    pub channel_order: Vec<String>,
 }
 
 /// The agent PROJECTS was last on in one project.
@@ -137,6 +143,14 @@ impl LastSelection {
         }
         kept.truncate(MAX_PICKS);
         self.projects = kept;
+        let mut order: Vec<String> = Vec::with_capacity(self.channel_order.len());
+        for id in self.channel_order {
+            if !id.is_empty() && !order.contains(&id) {
+                order.push(id);
+            }
+        }
+        order.truncate(MAX_CHANNEL_ORDER);
+        self.channel_order = order;
         self
     }
 }

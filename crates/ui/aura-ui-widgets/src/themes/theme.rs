@@ -61,6 +61,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 52),
                 selection: Color::White,
                 on_selection: Color::Rgb(26, 26, 26),
+                list_primary: Color::Rgb(225, 225, 225),
             },
         )
     }
@@ -86,6 +87,7 @@ impl Theme {
                 surface_hover: Color::Rgb(0, 36, 0),
                 selection: Color::Rgb(0, 255, 0),
                 on_selection: Color::Black,
+                list_primary: Color::Rgb(0, 225, 0),
             },
         )
     }
@@ -111,6 +113,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 84),
                 selection: Color::Rgb(255, 46, 151),
                 on_selection: Color::Rgb(26, 26, 46),
+                list_primary: Color::Rgb(232, 232, 242),
             },
         )
     }
@@ -158,6 +161,7 @@ impl Default for Theme {
 /// | Blue        | #01a4f4  | Info, links                        |
 /// | Red         | #e06c75  | Errors, danger                     |
 /// | White       | #ffffff  | Titles, emphasized text            |
+/// | Off-white   | #e6e6e6  | First line of a list item          |
 /// | Light gray  | #f2f2f2  | Body text of chat replies          |
 /// | Silver      | #b3b3b3  | Secondary text                     |
 /// | Gray        | #808080  | Muted text, secondary info         |
@@ -201,6 +205,11 @@ pub struct ThemeColors {
     pub selection: Color,
     /// Text on the selected list row (#ffffff white)
     pub on_selection: Color,
+    /// The first line of a list item: a channel's name, an agent's kind
+    /// or name, an item's title. A step off white, so lists read softer
+    /// than titles while staying the brightest thing in the panel
+    /// (#e6e6e6 off-white)
+    pub list_primary: Color,
 }
 
 /// Border style for UI elements.
@@ -234,6 +243,60 @@ impl BorderStyle {
 
 #[cfg(test)]
 mod tests {
+    /// The relative luminance of `color` (WCAG 2), for an RGB color or a
+    /// named one ratatui draws as a known RGB.
+    fn luminance(color: Color) -> f64 {
+        let (r, g, b) = match color {
+            Color::Rgb(r, g, b) => (r, g, b),
+            Color::White => (255, 255, 255),
+            Color::Black => (0, 0, 0),
+            other => panic!("no RGB for {other:?}"),
+        };
+        let channel = |c: u8| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    }
+
+    fn contrast(a: Color, b: Color) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn list_primary_is_off_white_and_reads_clearly_in_every_theme() {
+        for theme in [
+            Theme::cyber(),
+            Theme::minimal(),
+            Theme::matrix(),
+            Theme::synthwave(),
+        ] {
+            let colors = &theme.colors;
+            for (what, bg) in [
+                ("background", colors.background),
+                ("hover", colors.surface_hover),
+            ] {
+                let ratio = contrast(colors.list_primary, bg);
+                assert!(ratio >= 7.0, "{}: {ratio:.1}:1 on {what}", theme.name);
+            }
+            assert_ne!(colors.list_primary, colors.foreground, "{}", theme.name);
+            assert!(
+                luminance(colors.list_primary) < luminance(colors.foreground),
+                "{}: a step below the foreground",
+                theme.name
+            );
+        }
+        assert_eq!(
+            Theme::cyber().colors.list_primary,
+            Color::Rgb(230, 230, 230)
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -345,6 +408,7 @@ mod tests {
             surface_hover: Color::Gray,
             selection: Color::LightBlue,
             on_selection: Color::Black,
+            list_primary: Color::Gray,
         };
 
         let theme = Theme::new("custom", colors);

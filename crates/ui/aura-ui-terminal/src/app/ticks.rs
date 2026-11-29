@@ -29,6 +29,8 @@ pub(crate) struct Ticks {
     pub(crate) alert_settings: AlertSettings,
     /// Whether verbose mode is enabled
     pub(crate) verbose: bool,
+    /// When a drag held past a list's edge last scrolled it
+    pub(crate) reorder_scrolled: Option<Instant>,
 }
 
 impl Default for Ticks {
@@ -44,6 +46,7 @@ impl Default for Ticks {
             alerts: Vec::new(),
             alert_settings: AlertSettings::default(),
             verbose: false,
+            reorder_scrolled: None,
         }
     }
 }

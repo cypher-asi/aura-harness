@@ -34,6 +34,7 @@ impl App {
         let agent = self.active_agent_id().to_string();
         self.time_todos(&agent, &todos);
         self.hud.todos = todos;
+        self.fit_todo_paging();
         if !self.hud.todos.iter().any(|todo| todo.state.is_closed()) {
             self.set_todo_history_row(None);
         }

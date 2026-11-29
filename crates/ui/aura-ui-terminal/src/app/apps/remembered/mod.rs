@@ -28,6 +28,7 @@ impl App {
     pub fn restore_selection(&mut self, saved: LastSelection) {
         self.apps.project_picks.clone_from(&saved.projects);
         self.apps.channel.clone_from(&saved.channel);
+        self.set_channel_order(saved.channel_order.clone());
         self.apps.restore = Some(saved);
     }
 
@@ -37,13 +38,17 @@ impl App {
     #[must_use]
     pub fn last_selection(&self) -> LastSelection {
         if let Some(saved) = &self.apps.restore {
-            return saved.clone();
+            return LastSelection {
+                channel_order: self.channel_order().to_vec(),
+                ..saved.clone()
+            };
         }
         let open = self.open_channel().map(|channel| channel.id.clone());
         let mut selection = LastSelection {
             channels_in_front: self.channel_app(),
             channel: open.or_else(|| self.apps.channel.clone()),
             projects: self.apps.project_picks.clone(),
+            channel_order: self.channel_order().to_vec(),
         };
         if self.agents_tab == AgentsTab::Projects {
             if let Some(project) = self.listed_project_of(&self.active_agent_id) {

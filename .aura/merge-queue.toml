@@ -1,0 +1,7 @@
+# The merge queue's checks for this repo (crates/exec/aura-exec-merge-queue,
+# config.rs). The repo holds two Cargo workspaces, the harness at the root
+# and the gateway in `gateway/` (docs/monorepo.md); each entry runs the
+# checks of the projects it changes, and both when it can't tell.
+target = "main"
+build = "bash scripts/queue-check.sh build"
+test = "bash scripts/queue-check.sh test"

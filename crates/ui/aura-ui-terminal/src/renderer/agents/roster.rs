@@ -75,7 +75,7 @@ pub(in crate::renderer) fn build_definition_lines<'a>(
             (
                 "@",
                 definition.name.as_str(),
-                theme.colors.secondary,
+                theme.colors.list_primary,
                 theme.colors.muted,
                 Some(definition.abbreviation.as_deref()),
             )
