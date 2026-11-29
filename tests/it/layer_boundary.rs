@@ -38,14 +38,17 @@ const LAYER_ORDER: &[&str] = &[
     "engine", "ui", "surface",
 ];
 
-/// Surface crates are named after the binary or host they provide, so
-/// they don't carry an `aura-<layer>-` prefix.
+/// Crates named for what they are rather than `aura-<layer>-`: the
+/// surface crates, after the binary or host they provide, and `aura-db`.
 const KNOWN_CRATES: &[(&str, &str)] = &[
     ("aura", "surface"),
     ("aura-app", "surface"),
     ("aura-cli", "surface"),
     ("aura-node", "surface"),
     ("aura-desktop", "surface"),
+    // The canonical Postgres database, named as the mono-repo layout
+    // names it (`repos/aura-db`, docs/monorepo.md); a store crate.
+    ("aura-db", "store"),
 ];
 
 /// Every crate sits in `crates/<layer>/` for its own layer.

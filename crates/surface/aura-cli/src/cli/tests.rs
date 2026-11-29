@@ -311,3 +311,14 @@ fn changelog_check_changes_nothing_so_it_cannot_write() {
     }
     assert!(parse(&["changelog", "--check", "--write"]).is_err());
 }
+
+#[test]
+fn db_check_parses() {
+    let cli = parse(&["db", "check"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Commands::Db(DbCommand {
+            action: DbSubcommand::Check
+        }))
+    ));
+}
