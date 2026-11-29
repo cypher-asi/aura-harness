@@ -162,6 +162,7 @@ mod tests {
                 })
                 .collect(),
             changed_ms: None,
+            stage: None,
         }
     }
 
