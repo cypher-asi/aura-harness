@@ -106,13 +106,27 @@ fn the_same_push_again_is_a_duplicate_while_running_or_merged() {
 }
 
 #[test]
-fn a_failed_push_can_be_queued_again() {
+fn a_failed_or_cancelled_head_is_not_queued_again() {
     let mut state = QueueState::default();
     let id = state.enqueue(request("a", "h"), at(0)).id().clone();
     state.claim_next(at(1));
     state.finish(&id, RunOutcome::Failed("x".into()), at(2));
-    assert!(matches!(
+    assert_eq!(
         state.enqueue(request("a", "h"), at(3)),
+        Enqueued::Duplicate(id)
+    );
+    let cancelled = state.enqueue(request("b", "h"), at(4)).id().clone();
+    let cancel = crate::state::actions::QueueAction::Cancel {
+        id: cancelled.clone(),
+    };
+    assert!(state.act(&cancel, "COO2", at(5)).is_ok());
+    assert_eq!(
+        state.enqueue(request("b", "h"), at(6)),
+        Enqueued::Duplicate(cancelled)
+    );
+    assert_eq!(state.entries.len(), 2, "no entry was added");
+    assert!(matches!(
+        state.enqueue(request("a", "h2"), at(7)),
         Enqueued::Added(_)
     ));
 }

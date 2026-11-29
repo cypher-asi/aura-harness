@@ -12,6 +12,11 @@
 //! - A finished entry never changes again.
 //! - A branch has at most one queued entry: a new push of a queued branch
 //!   updates its head and keeps its place.
+//! - A branch and head the queue has seen, in any state (queued,
+//!   running, merged, failed or cancelled), is never queued again; only a
+//!   new head or a requeue by hand runs it again.
+//! - A branch that failed twice or more in a row waits before its next
+//!   entry starts ([`QueueState::retry_at`]); other branches pass it.
 //! - An entry's wait counts from its last change ([`MergeEntry::updated_at`]):
 //!   its last push, or recovery putting it back after a crash
 //!   ([`QueueState::expire`]).
@@ -87,7 +92,7 @@ pub enum Enqueued {
     Added(EntryId),
     /// The branch's queued entry now merges the new head, in its place.
     Updated(EntryId),
-    /// That exact push is queued, running or merged already.
+    /// The push is queued, running, merged or failed already.
     Duplicate(EntryId),
 }
 
@@ -123,6 +128,7 @@ pub enum RunOutcome {
 impl QueueState {
     /// Queue `request` at `now` (see [`Enqueued`]).
     pub fn enqueue(&mut self, request: MergeRequest, now: DateTime<Utc>) -> Enqueued {
+        let waits = self.throttle_note(&request.push.branch, now);
         let push = &request.push;
         if let Some(entry) = self
             .entries
@@ -137,38 +143,28 @@ impl QueueState {
             entry.head.clone_from(&push.head);
             entry.remote.clone_from(&push.remote);
             entry.origin = request.origin;
+            if waits.is_some() {
+                entry.detail = waits;
+            }
             return Enqueued::Updated(entry.id.clone());
         }
-        if let Some(entry) = self.entries.iter().rev().find(|entry| {
-            entry.branch == push.branch
-                && entry.head == push.head
-                && matches!(entry.status, MergeStatus::Running | MergeStatus::Merged)
-        }) {
+        // A head seen before, in any state, is never queued again: a
+        // merged one is on the target, and a failed or cancelled one
+        // fails the same way. Only a new head, or a requeue by hand
+        // ([`QueueAction::Requeue`]), runs it again.
+        if let Some(entry) = self
+            .entries
+            .iter()
+            .rev()
+            .find(|entry| entry.branch == push.branch && entry.head == push.head)
+        {
             return Enqueued::Duplicate(entry.id.clone());
         }
         let id = EntryId::from_seq(self.next_seq);
         self.next_seq += 1;
-        self.entries.push(MergeEntry {
-            id: id.clone(),
-            branch: request.push.branch,
-            head: request.push.head,
-            remote: request.push.remote,
-            origin: request.origin,
-            status: MergeStatus::Queued,
-            enqueued_at: now,
-            pushed_at: None,
-            started_at: None,
-            finished_at: None,
-            updated_at: Some(now),
-            attempts: 0,
-            detail: None,
-            merged: None,
-            files: Vec::new(),
-            pr: None,
-            failure: None,
-            parked_at: None,
-            superseded_by: None,
-        });
+        let mut entry = new_entry(id.clone(), request, now);
+        entry.detail = waits;
+        self.entries.push(entry);
         Enqueued::Added(id)
     }
 
@@ -186,10 +182,12 @@ impl QueueState {
         if !self.may_start(now) {
             return None;
         }
-        let entry = self
-            .entries
-            .iter_mut()
-            .find(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none())?;
+        let at = self.entries.iter().position(|entry| {
+            entry.status == MergeStatus::Queued
+                && entry.parked_at.is_none()
+                && !self.is_throttled(&entry.branch, now)
+        })?;
+        let entry = self.entries.get_mut(at)?;
         start(entry, now);
         Some(entry.clone())
     }
@@ -287,7 +285,7 @@ impl QueueState {
                 entry.status = MergeStatus::Failed;
                 entry.finished_at = Some(now);
                 entry.detail = Some(format!(
-                    "interrupted {} times while merging; push again to retry",
+                    "interrupted {} times while merging; requeue it or push a new commit to retry",
                     entry.attempts
                 ));
                 failed.push(entry.clone());
@@ -405,6 +403,31 @@ impl QueueState {
     }
 }
 
+/// A new queued entry `id` of `request`, queued at `now`.
+fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEntry {
+    MergeEntry {
+        id,
+        branch: request.push.branch,
+        head: request.push.head,
+        remote: request.push.remote,
+        origin: request.origin,
+        status: MergeStatus::Queued,
+        enqueued_at: now,
+        pushed_at: None,
+        started_at: None,
+        finished_at: None,
+        updated_at: Some(now),
+        attempts: 0,
+        detail: None,
+        merged: None,
+        files: Vec::new(),
+        pr: None,
+        failure: None,
+        parked_at: None,
+        superseded_by: None,
+    }
+}
+
 /// Start `entry` at `now`: running, one attempt more.
 fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.status = MergeStatus::Running;
@@ -417,7 +440,9 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
 mod actions;
 mod batch;
 mod import;
+mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use import::Imported;
+pub use throttle::{RETRY_BASE, RETRY_CAP};
 #[cfg(test)]
 mod tests;
