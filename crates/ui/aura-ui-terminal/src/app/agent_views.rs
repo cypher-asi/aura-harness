@@ -216,11 +216,12 @@ impl App {
     /// tab.
     #[must_use]
     pub fn chat_animating(&self) -> bool {
-        self.chat_tab() == ChatTab::Chat
-            && (self.chat_loading()
-                || self.chat_fading().is_some()
-                || self.chat_jumping()
-                || self.messages.iter().rev().any(Message::is_live_boot))
+        // A chat waiting for its history spins on the terminal tab too.
+        self.chat_loading()
+            || self.chat_tab() == ChatTab::Chat
+                && (self.chat_fading().is_some()
+                    || self.chat_jumping()
+                    || self.messages.iter().rev().any(Message::is_live_boot))
     }
 
     /// Whether the agent with hex id `agent_id` has a turn in flight.
