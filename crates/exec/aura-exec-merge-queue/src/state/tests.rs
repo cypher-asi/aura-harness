@@ -359,3 +359,26 @@ fn a_later_failure_of_the_branch_is_not_superseded_by_an_earlier_merge() {
     let failed = run(&mut state, RunOutcome::Failed("conflicts".into()), 3);
     assert!(failed.is_open_failure());
 }
+
+#[test]
+fn a_superseded_failure_is_not_queued_again_by_hand() {
+    let mut state = QueueState::default();
+    let run = |state: &mut QueueState, outcome: RunOutcome, now: i64| {
+        let claimed = state.claim_next(at(now)).unwrap();
+        state.finish(&claimed.id, outcome, at(now)).unwrap()
+    };
+    state.enqueue(request("aura/x", "h1"), at(0));
+    let failed = run(&mut state, RunOutcome::Failed("conflicts".into()), 1);
+    state.enqueue(request("aura/x", "h2"), at(2));
+    run(&mut state, merged("m2"), 3);
+    let refused = state
+        .act(
+            &crate::state::actions::QueueAction::Requeue {
+                id: failed.id.clone(),
+            },
+            "COO2",
+            at(4),
+        )
+        .unwrap_err();
+    assert!(refused.0.contains("merged since"), "{}", refused.0);
+}
