@@ -171,6 +171,15 @@ impl Editor {
     }
 
     /// A left press at screen cell `(column, row)`.
+    /// Select `selected`, or nothing: for a selection the canvas makes
+    /// itself, such as the ignition when its webhook secret arrives.
+    pub fn select(&mut self, selected: Option<Selected>) {
+        self.selected = selected.filter(|s| match *s {
+            Selected::Node(i) => i < self.graph.nodes.len(),
+            Selected::Edge(i) => i < self.graph.edges.len(),
+        });
+    }
+
     pub fn press(&mut self, column: u16, row: u16) {
         let Some(at) = self.view.canvas_at(column, row) else {
             return;

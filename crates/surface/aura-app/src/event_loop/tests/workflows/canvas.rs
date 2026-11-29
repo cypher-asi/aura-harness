@@ -184,3 +184,48 @@ async fn the_canvas_opens_saves_reloads_when_stale_and_shows_a_run() {
         "each node's dot"
     );
 }
+
+#[tokio::test]
+async fn the_canvas_shows_a_webhook_secret_and_regenerating_replaces_it() {
+    use super::hooks::{hooked, post_hook};
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    let (id, _, first) = hooked(&mut state, &links, &mut commands).await;
+    updates(&mut commands);
+    let (tx, events) = mpsc::channel(64);
+    let mut talk = Talk {
+        state: &mut state,
+        links,
+        commands: &mut commands,
+        canvas: ui(tx),
+        events,
+    };
+    talk.canvas.open_workflow_canvas(id.as_str());
+    talk.settle().await;
+    assert!(
+        talk.canvas.open_workflow_state().unwrap().secret.is_none(),
+        "not shown again"
+    );
+
+    // Regenerate, as the ignition's button does: a new secret, shown once.
+    talk.canvas.regenerate_webhook_secret();
+    talk.settle().await;
+    let shown = talk.canvas.open_workflow_state().unwrap().secret.clone();
+    let second = shown.expect("the new secret is shown").secret;
+    assert_ne!(second, first);
+
+    // The old one no longer opens the hook; the new one does.
+    let router = crate::event_loop::workflows::test_hooks(
+        crate::event_loop::workflows::test_session(talk.state),
+    );
+    assert_eq!(
+        post_hook(&router, "h1", Some(&first), Vec::new()).await,
+        401
+    );
+    assert_ne!(
+        post_hook(&router, "h1", Some(&second), Vec::new()).await,
+        401
+    );
+}
