@@ -202,6 +202,26 @@ pub(in crate::event_loop) async fn plan_first_in_cloud(
     ui.send(system_message(PLANNING_FIRST.to_string())).await;
 }
 
+/// `agent`'s factory work was given up (its start failed, it stalled):
+/// the flow ends, and so does the plan mode its planning stage put it
+/// in, so a member that won't plan again isn't left in plan mode.
+pub(crate) async fn give_up_flow(hub: &AgentHub, agent: AgentId) {
+    if leave_flow(hub, agent) {
+        modes::leave_plan_mode_of(hub, agent).await;
+    }
+}
+
+/// End `agent`'s flow; returns whether its stage had put it in plan
+/// mode ([`give_up_flow`] leaves that too).
+pub(crate) fn leave_flow(hub: &AgentHub, agent: AgentId) -> bool {
+    let planning = matches!(
+        hub.factory_flows.stage(agent),
+        Some(super::flow::Stage::Assigned | super::flow::Stage::Planning)
+    );
+    hub.factory_flows.leave(agent);
+    planning
+}
+
 /// The build of the plan `session` wrote could not start: the flow ends,
 /// and what the planning turn was asked is answered now.
 pub(crate) fn build_gave_up(state: &LoopState<'_>, session: &AgentSession) {

@@ -158,7 +158,7 @@ pub(in crate::event_loop) async fn fail_cloud_start(
     state.hub.status.fail(agent, &note);
     while state.queued.pop_front(agent).is_some() {}
     crate::event_loop::hud::send_queued(state, agent).await;
-    state.hub.factory_flows.leave(agent);
+    crate::event_loop::factory::hooks::give_up_flow(&state.hub, agent).await;
     inbox::give_up_all(&state.hub, agent, &note);
     let shown = match console {
         Some(console) => console.end(false, note.clone()).await,

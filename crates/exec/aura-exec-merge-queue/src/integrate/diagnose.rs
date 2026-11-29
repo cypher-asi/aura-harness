@@ -65,9 +65,15 @@ impl GitIntegrator {
         let log = self.repo.check_log().with_extension("rerun.log");
         // The whole command again, not only the tests that failed: a pass
         // of just those could hide a test they break in others.
-        if run_check_on(&worktree, command, config.check_timeout, &log, Some(target))
-            .await
-            .is_ok()
+        if run_check_on(
+            &worktree,
+            command,
+            config.check_timeout,
+            &log,
+            &self.check_env(target),
+        )
+        .await
+        .is_ok()
         {
             tracing::warn!(tests = %tests.join(", "), "Flaky tests passed when run again");
             return Ok(format!(
@@ -103,9 +109,15 @@ impl GitIntegrator {
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check_on(&worktree, rerun, config.check_timeout, &log, Some(target))
-            .await
-            .is_ok()
+        if run_check_on(
+            &worktree,
+            rerun,
+            config.check_timeout,
+            &log,
+            &self.check_env(target),
+        )
+        .await
+        .is_ok()
         {
             failure.reason = format!(
                 "{} fail on the merge and pass on {} at {}: {}",

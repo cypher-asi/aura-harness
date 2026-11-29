@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// Answer every claim as a current node does, or fail it when `fails`;
 /// counts the claims.
-fn answer_claims(fake: &FakeProvider, fails: bool) -> Arc<AtomicUsize> {
+pub(super) fn answer_claims(fake: &FakeProvider, fails: bool) -> Arc<AtomicUsize> {
     let claims = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&claims);
     fake.on_exec(Arc::new(move |_, command, stdin| {
@@ -45,7 +45,7 @@ fn answer_claims(fake: &FakeProvider, fails: bool) -> Arc<AtomicUsize> {
 
 /// Place `agent` on machine `name`, which boxd reports as `status`, as a
 /// restarted hub takes it back: not yet claimed.
-async fn place_on(
+pub(super) async fn place_on(
     hub: &CloudHub,
     fake: &FakeProvider,
     agent: AgentId,
@@ -93,7 +93,7 @@ async fn place_on(
     hub.placements.lock().agents.insert(agent.to_hex(), placed);
 }
 
-fn mark(run: &str) -> TurnMark {
+pub(super) fn mark(run: &str) -> TurnMark {
     TurnMark {
         run_id: run.into(),
         started_ms: now_ms(),
@@ -105,7 +105,7 @@ fn mark(run: &str) -> TurnMark {
 }
 
 /// Events of a followed turn up to its reconnect (or its failure).
-async fn until_reconnected(rx: &mut mpsc::Receiver<RemoteEvent>) -> Vec<RemoteEvent> {
+pub(super) async fn until_reconnected(rx: &mut mpsc::Receiver<RemoteEvent>) -> Vec<RemoteEvent> {
     let mut seen = Vec::new();
     let got = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(event) = rx.recv().await {

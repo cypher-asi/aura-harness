@@ -1,0 +1,261 @@
+//! The hub as the client of its cloud runner: pushes go to the hub's
+//! queue and on to the runner, the hub's queue (which the Queue tab
+//! reads) mirrors the runner's, the hub lands only once the runner is
+//! gone and its lease expired, and hands the queue back when it returns.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use crate::support;
+
+use aura_exec_merge_queue::lease::{Clock, LeaseTimes, Ownership, RemoteLease};
+use aura_exec_merge_queue::runner::{
+    EnqueueAnswer, LinkState, QueueRunner, RunnerApi, RunnerError, RunnerLink, RunnerPage,
+    RunnerSpec,
+};
+use aura_exec_merge_queue::{Integrator, MergeEntry};
+use chrono::{Duration, Utc};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use support::*;
+
+/// The runner as the hub reaches it: through a network that can go down.
+struct Remote {
+    runner: tokio::sync::RwLock<Arc<QueueRunner>>,
+    down: AtomicBool,
+}
+
+impl Remote {
+    fn up(&self) -> Result<(), RunnerError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(RunnerError("connection refused".to_string()));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl RunnerApi for Remote {
+    async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
+        self.up()?;
+        RunnerApi::start(self.runner.read().await.as_ref(), spec).await
+    }
+    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
+        self.up()?;
+        RunnerApi::enqueue(self.runner.read().await.as_ref(), request).await
+    }
+    async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError> {
+        self.up()?;
+        RunnerApi::page(self.runner.read().await.as_ref(), finished).await
+    }
+    async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
+        self.up()?;
+        RunnerApi::handoff(self.runner.read().await.as_ref(), entries).await
+    }
+    async fn release(&self) -> Result<RunnerPage, RunnerError> {
+        self.up()?;
+        RunnerApi::release(self.runner.read().await.as_ref()).await
+    }
+}
+
+fn runner_spec(world: &World) -> RunnerSpec {
+    RunnerSpec {
+        repo: world.hub.clone(),
+        work: world.root.path().join("runner-work"),
+        remote: "origin".to_string(),
+        owner: "runner:r1".to_string(),
+    }
+}
+
+async fn start_runner(world: &World) -> Arc<QueueRunner> {
+    Arc::new(
+        QueueRunner::start(runner_spec(world), None, LeaseTimes::default())
+            .await
+            .unwrap(),
+    )
+}
+
+struct Hub {
+    queue: MergeQueue,
+    processor: Processor,
+    integrator: Arc<GitIntegrator>,
+    lease: Arc<RemoteLease>,
+    clock: Arc<AtomicI64>,
+    link: RunnerLink,
+}
+
+/// The hub, in a clone of its own, linked to `remote`.
+async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
+    let path: PathBuf = world.root.path().join("hub2");
+    git(
+        world.root.path(),
+        &[
+            "clone",
+            "-q",
+            world.origin.to_str().unwrap(),
+            path.to_str().unwrap(),
+        ],
+    );
+    let repo = RepoPaths::of(&path)
+        .await
+        .unwrap()
+        .with_work_root(&world.root.path().join("hub-work"));
+    let clock = Arc::new(AtomicI64::new(0));
+    let offset = Arc::clone(&clock);
+    let dated: Clock =
+        Arc::new(move || Utc::now() + Duration::minutes(offset.load(Ordering::SeqCst)));
+    let gate = Arc::new(AtomicBool::new(false));
+    let lease = Arc::new(
+        RemoteLease::new(repo.top.clone(), "origin", "hub:h1", LeaseTimes::default())
+            .with_clock(dated)
+            .with_takeover_gate(Arc::clone(&gate)),
+    );
+    let integrator = Arc::new(
+        GitIntegrator::new(repo.clone(), QueueConfig::unchecked("main"))
+            .with_lease(Arc::clone(&lease)),
+    );
+    let queue = MergeQueue::open(repo, integrator.clone(), Limits::default())
+        .await
+        .unwrap();
+    let processor = queue.processor().await.unwrap().unwrap();
+    let link = RunnerLink::new(remote, queue.clone(), Arc::clone(&lease), gate);
+    Hub {
+        queue,
+        processor,
+        integrator,
+        lease,
+        clock,
+        link,
+    }
+}
+
+async fn status_in(entries: &[MergeEntry], branch: &str) -> Option<MergeStatus> {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| entry.branch == branch)
+        .map(|entry| entry.status)
+}
+
+/// Wait until the runner has `branch` merged; panics after a minute.
+async fn runner_merged(runner: &QueueRunner, branch: &str) {
+    for _ in 0..1200 {
+        let page = runner.page(100).await;
+        if status_in(&page.entries, branch).await == Some(MergeStatus::Merged) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the runner never merged {branch}");
+}
+
+#[tokio::test]
+async fn the_queue_tab_reads_the_runners_state_through_the_hubs_queue() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start_runner(&world).await;
+    let remote = Arc::new(Remote {
+        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
+        down: AtomicBool::new(false),
+    });
+    let hub = hub(&world, remote).await;
+
+    hub.link
+        .forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    runner_merged(&runner, "aura/a").await;
+    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+
+    // The page the Queue tab is built from is the hub's own queue's.
+    let page = hub.queue.page(10).await;
+    assert_eq!(
+        status_in(&page.entries, "aura/a").await,
+        Some(MergeStatus::Merged)
+    );
+    let mirrored = page.entries.iter().find(|e| e.branch == "aura/a").unwrap();
+    assert!(mirrored.merged.is_some());
+    // The hub doesn't land while its runner does.
+    assert_ne!(hub.integrator.own_landing().await, Ownership::Owned);
+    assert!(!hub.lease.holds().await);
+    runner.stop().await;
+}
+
+/// The runner's machine goes away with `aura/a` landed: a push still
+/// reaches the hub, which waits out the runner's lease and lands it.
+async fn fall_back(world: &World, hub: &Hub, remote: &Remote, runner: &QueueRunner) {
+    // The runner's machine goes away; a push still reaches the hub.
+    runner.stop().await;
+    remote.down.store(true, Ordering::SeqCst);
+    hub.link
+        .forward(agent_pushes(world, "aura/b", "b.txt", "b\n"))
+        .await
+        .unwrap();
+    assert_eq!(
+        hub.link.sync(10).await,
+        LinkState::Unreachable { misses: 1 }
+    );
+    assert_eq!(
+        hub.link.sync(10).await,
+        LinkState::Unreachable { misses: 2 }
+    );
+    assert_eq!(hub.link.sync(10).await, LinkState::Fallback);
+    // Its lease is still live: the hub waits for it to expire.
+    assert!(matches!(
+        hub.integrator.own_landing().await,
+        Ownership::HeldBy { .. }
+    ));
+    hub.clock.store(13, Ordering::SeqCst);
+    assert_eq!(hub.integrator.own_landing().await, Ownership::Owned);
+    let landed = hub.processor.process_next().await.unwrap().unwrap();
+    assert_eq!(
+        (landed.branch.as_str(), landed.status),
+        ("aura/b", MergeStatus::Merged)
+    );
+}
+
+#[tokio::test]
+async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_returns() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    git(
+        &world.origin,
+        &["config", "core.logAllRefUpdates", "always"],
+    );
+    let before = origin_main(&world);
+    let runner = start_runner(&world).await;
+    let remote = Arc::new(Remote {
+        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
+        down: AtomicBool::new(false),
+    });
+    let hub = hub(&world, Arc::clone(&remote)).await;
+    hub.link
+        .forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    runner_merged(&runner, "aura/a").await;
+    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+
+    fall_back(&world, &hub, &remote, &runner).await;
+
+    // The runner comes back: the hub hands the lease and its queue back.
+    let back = start_runner(&world).await;
+    *remote.runner.write().await = Arc::clone(&back);
+    remote.down.store(false, Ordering::SeqCst);
+    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+    assert!(!hub.lease.holds().await);
+    assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);
+    let page = back.page(10).await;
+    assert_eq!(
+        status_in(&page.entries, "aura/b").await,
+        Some(MergeStatus::Merged)
+    );
+
+    // Two entries, two moves of main: nothing landed twice.
+    let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
+    assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 2);
+    back.stop().await;
+}

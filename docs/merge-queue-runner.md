@@ -15,10 +15,19 @@ Neither changes the queue's guarantees. Above all, **the target only ever
 moves to a commit every check passed on**, and no entry is lost or landed
 twice.
 
-Status: batching is built (`crates/exec/aura-exec-merge-queue`,
-`batch` in `.aura/merge-queue.toml`, default 4). The runner is a design:
-it will be off by default (`[cloud.queue_runner]`, below), and the local
-queue stays the default until the user turns it on.
+Status:
+
+- Built: batching (`batch` in `.aura/merge-queue.toml`, default 4), the
+  landing lease (`aura_exec_merge_queue::lease`), the runner
+  (`aura_exec_merge_queue::runner::QueueRunner`, served by a cloud node
+  at `/v1/queue/*`, called through `NodeClient` as a `RunnerApi`), the
+  hub's side of it (`runner::RunnerLink`: journal, mirror, fallback,
+  hand-back) and the runner machine (`aura_engine_cloud::queue_runner`:
+  provisioning, idle policy, cost), all tested against git on a bare
+  origin and the fake fleet provider.
+- Not yet: the app starting a real runner. That waits for the user's
+  approval of the cost (§8). Until then `AURA_QUEUE_RUNNER` is off and
+  the hub runs the queue exactly as before.
 
 ## 1. Where the time goes today
 
@@ -101,9 +110,9 @@ to it. The checks run with a fixed `CARGO_TARGET_DIR` on that disk, so
 every entry and batch builds incrementally on the last one. Today's
 worktree already keeps `target/` between entries (`git clean -fd` keeps
 ignored files); the runner makes it explicit and keeps it across restarts,
-hibernation and snapshot updates. A cache that fails to build in a
-confusing way can be dropped with one call (`DELETE /api/queue/cache`);
-the next run builds cold.
+hibernation and snapshot updates (`runner::CACHE_DIR` under the work
+folder). A cache that fails to build in a confusing way can be deleted
+from the machine; the next run builds cold.
 
 **GitHub access.** The runner uses the repo's existing GitHub App
 installation token, kept as a boxd host-bound secret
@@ -117,16 +126,16 @@ That's the same path cloud agents push with today.
 
 | Route | What it does |
 |---|---|
-| `POST /api/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head (returns the existing entry) |
-| `POST /api/queue/files` | Record an entry's changed files (overlap warnings) |
-| `GET /api/queue/page?finished=N` | The `QueuePage` the Queue tab shows, plus the lease and the runner's health |
-| `GET /api/queue/events?after=SEQ` | Finished and held entries since `SEQ`, for agent notices |
-| `POST /api/queue/handoff` | Import entries the hub ran while it held the lease, then take the lease |
-| `POST /api/queue/release` | Finish the running entry, release the lease, stop landing |
+| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
+| `POST /v1/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head |
+| `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
+| `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
+| `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
+| `POST /v1/queue/release` | Stop landing and release the lease |
 
-Events carry a sequence number kept in the queue file, so a hub that was
-away catches up on every notice it missed, and a notice is delivered once
-per sequence number.
+There is no separate event stream: the hub's mirror (§4) sees every
+entry finish in the page and its notices come from its own queue, as
+today.
 
 ## 4. The hub as a client
 
@@ -137,13 +146,15 @@ With the runner on, the hub:
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
    second entry.
-2. **Mirrors the runner.** It polls `page` and `events` (every 15 s while
-   a Queue tab is open or entries are in flight, every 60 s otherwise) and
-   writes what it reads over its local copy. The Queue tab, the agent
+2. **Mirrors the runner.** It polls `page` and imports what it reads into
+   its local copy (`QueueState::import`: the record changed last wins, a
+   finish beats a wait). The Queue tab, the agent
    notices and the overlap warnings read that copy, so they behave the
    same whether the runner or the hub lands.
-3. **Doesn't land.** Its local `Processor` doesn't start while the runner
-   holds a live lease.
+3. **Doesn't land.** Its local processor's lease is gated
+   (`RemoteLease::with_takeover_gate`): it takes the lease only after the
+   runner missed three polls in a row (`FALLBACK_MISSES`) and its lease
+   expired.
 
 ## 5. The lease
 
@@ -356,15 +367,18 @@ option. Everything is built and tested against the fake fleet provider
 
 ## 9. Config
 
-```toml
-# ~/.aura/config.toml (the user's; off by default)
-[cloud.queue_runner]
-enabled = false          # the local queue stays the default
-machine_size = "s8x32"
-idle = "hibernate"       # "awake" | "hibernate" | "suspend"
-idle_minutes = 30
-lease_secs = 600
-```
+The runner's settings are environment variables, as every cloud setting
+is (`aura_config::QueueRunnerConfig`):
+
+| Variable | Default |
+|---|---|
+| `AURA_QUEUE_RUNNER` | off: the hub runs the queue |
+| `AURA_QUEUE_RUNNER_SIZE` | `8x32` |
+| `AURA_QUEUE_RUNNER_IDLE` | `hibernate` (or `suspend`, `awake`) |
+| `AURA_QUEUE_RUNNER_IDLE_SECS` | `1800` |
+
+The lease lasts 10 minutes and is renewed every minute
+(`LeaseTimes::default`).
 
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
@@ -381,7 +395,7 @@ batch = 4                # 1 = one at a time; at most 8
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |
 | Clock skew | Affects only when an expired lease may be taken (2-minute margin); never safety. |
-| Cache corrupt | A check that fails on `T` alone with build errors is diagnosed as a broken target, which parks the queue; `DELETE /api/queue/cache` and a cold rebuild clear it. |
+| Cache corrupt | A check that fails on `T` alone with build errors is diagnosed as a broken target, which parks the queue; deleting the cache folder on the machine and a cold rebuild clear it. |
 | Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
 | Broken target | Detected before bisection; the queue parks as today until the target moves. |
 
@@ -396,7 +410,7 @@ Each step is its own PR through the queue:
 3. The lease ref and the fenced, atomic landing push.
 4. The runner: queue routes in the node, `NodeClient` methods, the
    persistent `CARGO_TARGET_DIR`.
-5. Runner provisioning in the fleet behind `[cloud.queue_runner]`, tested
+5. Runner provisioning in the fleet behind `AURA_QUEUE_RUNNER`, tested
    on `FakeProvider`.
 6. The hub as a client: the journal, mirroring for the Queue tab and
    notices, fallback and hand-back.

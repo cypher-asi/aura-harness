@@ -91,6 +91,7 @@ pub(super) fn held_line(entry: &MergeEntry, hold: &Hold) -> String {
     let why = match hold.kind {
         HoldKind::ForgeUnavailable => "GitHub can't be reached",
         HoldKind::TargetBroken => "the target branch itself fails its checks",
+        HoldKind::LeaseLost => "another merge queue of this repo is landing now",
     };
     format!(
         "Merge queue: {} keeps its place and waits: {why}. Nothing is wrong with it; the queue \

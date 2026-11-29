@@ -249,15 +249,21 @@ impl MergeQueue {
         let Some(processor) = self.wait_for_processor(&cancel).await else {
             return;
         };
+        if !processor.wait_for_landing(&cancel).await {
+            return;
+        }
         if let Err(error) = processor.recover().await {
             tracing::error!(%error, "Could not recover the merge queue");
         }
         loop {
+            if !processor.wait_for_landing(&cancel).await {
+                return;
+            }
             processor.expire().await;
             processor.release_hold().await;
             let step = tokio::select! {
                 () = cancel.cancelled() => return,
-                step = processor.process_step() => step,
+                step = processor.step_renewing() => step,
             };
             let pause = match step {
                 Ok(Some(_)) => continue,
@@ -464,6 +470,8 @@ async fn blocking<T: Send + 'static>(
 }
 
 mod batch;
+mod import;
+mod lease;
 mod page;
 #[cfg(test)]
 mod tests;

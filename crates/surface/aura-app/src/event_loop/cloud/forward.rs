@@ -4,7 +4,7 @@
 //! from the record as the hub copies it.
 
 pub(super) use super::turn_marks::WaitingMark;
-use super::turn_marks::{wakes, WAKING};
+use super::turn_marks::{console_kind, wakes};
 use super::*;
 
 /// Applies a cloud chat's title.
@@ -188,14 +188,11 @@ pub(super) async fn forward(
     // channel or the queue did not, and an idle chat folds each group of
     // steps as soon as none of them runs.
     ui.send(UiCommand::TurnStarted { prompt: None }).await;
-    let mut chat = TurnChat {
-        ui,
-        cancel,
-        streaming: false,
-        thinking: false,
-        waking: None,
-        reconnect: false,
-    };
+    let rows = extras
+        .waiting
+        .as_ref()
+        .map(|mark| (Arc::clone(&mark.hub), mark.agent));
+    let mut chat = TurnChat::new(ui, cancel, rows);
     let mut end = TurnEnd::Failed(CLOSED_EARLY.to_string());
     while let Some(event) = rx.recv().await {
         if let RemoteEvent::Boot(event) = event {
@@ -212,7 +209,10 @@ pub(super) async fn forward(
         if let Some(mark) = &extras.waiting {
             mark.see(&event).await;
         }
-        chat.end_wake(&event).await;
+        // A record copied as a turn reattaches is part of reattaching.
+        if !matches!(event, RemoteEvent::Copied) {
+            chat.end_wake(&event).await;
+        }
         chat.close_open(&event).await;
         // A failed turn's copy is tried before its failure is sent.
         if let RemoteEvent::CopyFailed(why) = event {
@@ -257,9 +257,29 @@ struct TurnChat<'a> {
     waking: Option<BootConsoleUi>,
     /// Whether that console is a reconnect rather than a wake.
     reconnect: bool,
+    /// The agent whose rows follow the console's steps
+    rows: Option<(Arc<AgentHub>, AgentId)>,
 }
 
-impl TurnChat<'_> {
+impl<'a> TurnChat<'a> {
+    /// A turn's chat in `ui`, ended by `cancel`, whose consoles' steps
+    /// show on the `rows` of its agent.
+    fn new(
+        ui: &'a AgentUi,
+        cancel: &'a CancellationToken,
+        rows: Option<(Arc<AgentHub>, AgentId)>,
+    ) -> Self {
+        Self {
+            ui,
+            cancel,
+            streaming: false,
+            thinking: false,
+            waking: None,
+            reconnect: false,
+            rows,
+        }
+    }
+
     /// Show a boot step of the machine in a console, which says
     /// "Waking cloud machine" when the steps begin with a wake and
     /// "Reconnecting…" when the machine is already up and only its node
@@ -267,12 +287,12 @@ impl TurnChat<'_> {
     async fn show_boot(&mut self, event: BootEvent) {
         if self.waking.is_none() {
             self.reconnect = !wakes(&event);
-            let title = if self.reconnect {
-                crate::cloud::hub::RECONNECTING
-            } else {
-                WAKING
-            };
-            self.waking = Some(BootConsoleUi::new(self.ui.clone(), title));
+            let (title, row_title) = console_kind(&event);
+            let console = BootConsoleUi::new(self.ui.clone(), title);
+            self.waking = Some(match &self.rows {
+                Some((hub, agent)) => console.tracking_steps(Arc::clone(hub), *agent, row_title),
+                None => console,
+            });
         }
         if let Some(console) = &self.waking {
             console.show(vec![event]).await;

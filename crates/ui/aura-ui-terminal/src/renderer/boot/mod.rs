@@ -4,6 +4,7 @@
 //! run on it; once done it folds to its outcome and opens on a click.
 
 mod bar;
+mod step;
 
 use super::text::{display_width, wrap_words};
 use super::MoreRows;
@@ -224,7 +225,7 @@ fn header(console: &BootConsole, expanded: bool, spinner: &str, theme: &Theme) -
             faint
         };
         spans.push(Span::styled(
-            format!("  ·  no news for {}", duration(quiet - quiet % 1000)),
+            format!("  ·  {}", step::quiet_note(console, quiet)),
             style,
         ));
     }
@@ -270,33 +271,12 @@ fn wait_line(wait: &BootWait, theme: &Theme, faint: Style) -> Line<'static> {
 }
 
 fn step_line(step: &BootStep, spinner: &str, theme: &Theme) -> Line<'static> {
-    let faint = Style::default().fg(theme.colors.faint);
-    let (mark, mark_style, note) = match &step.state {
-        BootStageState::Pending => ("·".to_string(), faint, None),
-        BootStageState::Running => (
-            spinner.to_string(),
-            Style::default().fg(theme.colors.success),
-            step.started
-                .map(|at| duration(u64::try_from(at.elapsed().as_millis()).unwrap_or(0))),
-        ),
-        BootStageState::Done { ms } => (
-            "✓".to_string(),
-            Style::default().fg(theme.colors.success),
-            Some(duration(*ms)),
-        ),
-        BootStageState::Skipped(reason) => {
-            ("–".to_string(), faint, Some(format!("skipped: {reason}")))
-        }
-        BootStageState::Failed(reason) => (
-            "✗".to_string(),
-            Style::default().fg(theme.colors.error),
-            Some(reason.clone()),
-        ),
-    };
+    let (mark, mark_style, note, note_style) = step_mark(step, spinner, theme);
+    let red = crate::renderer::failure_color(theme);
     let label_style = match step.state {
-        BootStageState::Pending => faint,
+        BootStageState::Pending => Style::default().fg(theme.colors.faint),
         BootStageState::Running => Style::default().fg(theme.colors.text),
-        BootStageState::Failed(_) => Style::default().fg(theme.colors.error),
+        BootStageState::Failed(_) => Style::default().fg(red),
         _ => Style::default().fg(theme.colors.secondary),
     };
     let mut spans = vec![
@@ -304,21 +284,48 @@ fn step_line(step: &BootStep, spinner: &str, theme: &Theme) -> Line<'static> {
         Span::styled(format!("{mark} "), mark_style),
         Span::styled(step.label.clone(), label_style),
     ];
-    if let Some((done, total)) = step.progress.filter(|(_, total)| *total > 0) {
+    if let Some(progress) = step::progress_note(step) {
         spans.push(Span::styled(
-            format!("  {done}/{total}"),
+            format!("  {progress}"),
             Style::default().fg(theme.colors.muted),
         ));
     }
     if let Some(note) = note {
-        let style = if matches!(step.state, BootStageState::Failed(_)) {
-            Style::default().fg(theme.colors.error)
-        } else {
-            faint
-        };
-        spans.push(Span::styled(format!("  {note}"), style));
+        spans.push(Span::styled(format!("  {note}"), note_style));
     }
     Line::from(spans)
+}
+
+/// A step's mark and its style, and the note after it and its style:
+/// its time, how long it took, why it was skipped or failed.
+fn step_mark(
+    step: &BootStep,
+    spinner: &str,
+    theme: &Theme,
+) -> (String, Style, Option<String>, Style) {
+    let faint = Style::default().fg(theme.colors.faint);
+    let green = Style::default().fg(theme.colors.success);
+    let red = Style::default().fg(crate::renderer::failure_color(theme));
+    match &step.state {
+        BootStageState::Pending => ("·".to_string(), faint, None, faint),
+        BootStageState::Running => {
+            let (running, slow) = step::running_note(step);
+            let style = if slow {
+                Style::default().fg(theme.colors.warning)
+            } else {
+                faint
+            };
+            (spinner.to_string(), green, running, style)
+        }
+        BootStageState::Done { ms } => ("✓".to_string(), green, Some(duration(*ms)), faint),
+        BootStageState::Skipped(reason) => (
+            "–".to_string(),
+            faint,
+            Some(format!("skipped: {reason}")),
+            faint,
+        ),
+        BootStageState::Failed(reason) => ("✗".to_string(), red, Some(reason.clone()), red),
+    }
 }
 
 fn fact_lines(console: &BootConsole, width: usize, theme: &Theme) -> Vec<Line<'static>> {
@@ -434,5 +441,7 @@ fn log_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
     vec![plain(text, theme.colors.muted)]
 }
 
+#[cfg(test)]
+mod stage_tests;
 #[cfg(test)]
 mod tests;

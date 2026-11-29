@@ -151,7 +151,6 @@ fn a_running_console_shows_a_bar_of_its_steps_and_those_to_come() {
     let bar = text(&lines[1..2]);
     assert!(bar.ends_with("   50%"), "2 of 4 steps done: {bar}");
     assert!(bar.contains('█') && bar.contains('░'), "{bar}");
-    assert!(bar.contains('▒') || bar.contains('▓'), "{bar}");
     let shown = text(&lines);
     assert!(shown.contains("· Claiming aura node"), "{shown}");
 

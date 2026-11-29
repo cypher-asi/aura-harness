@@ -41,12 +41,16 @@ fn a_starting_member_shows_its_step_and_for_how_long() {
             index: 5,
             total: 9,
             since_ms,
+            ..StartStep::default()
         }),
         ..AgentSummary::default()
     });
     let rows = render_rows(&mut app, 200);
     let screen = rows.join("\n");
-    assert!(screen.contains("Starting 5/9 · 1m 2"), "{screen}");
+    assert!(
+        screen.contains("Starting 5/9 · Preparing proje"),
+        "{screen}"
+    );
     assert!(!screen.contains("Failed"), "{screen}");
     let mut wide = channel_with(AgentSummary {
         starting: true,
@@ -109,6 +113,7 @@ fn a_starting_member_keeps_the_screen_moving_so_its_time_counts_up() {
             index: 5,
             total: 9,
             since_ms: aura_core_types::time::now_ms(),
+            ..StartStep::default()
         }),
         ..AgentSummary::default()
     });
@@ -157,4 +162,52 @@ fn a_member_waiting_for_sign_in_says_so_in_warning_not_failed() {
     let x = row[..row.find("Waiting").unwrap()].chars().count();
     let color = buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].fg;
     assert_eq!(color, test_theme().colors.warning);
+}
+
+#[test]
+fn a_reconnecting_member_shows_its_stage_its_progress_and_its_time() {
+    let step = StartStep {
+        title: "Reconnecting".to_string(),
+        percent: Some(40),
+        label: "Uploading build".to_string(),
+        index: 3,
+        total: 9,
+        since_ms: aura_core_types::time::now_ms() - 18_000,
+    };
+    assert_eq!(
+        super::super::member_tooltip::step_status(&step),
+        "Reconnecting 3/9 · Uploading build 40% · 18s"
+    );
+    let mut app = channel_with(AgentSummary {
+        reconnecting: true,
+        start_step: Some(step),
+        ..AgentSummary::default()
+    });
+    let rows = render_rows(&mut app, 200);
+    let screen = rows.join("\n");
+    assert!(screen.contains("Reconnecting 3/9 · Uploading"), "{screen}");
+    assert!(
+        !screen.contains("Reconnecting…"),
+        "the step, not the bare word: {screen}"
+    );
+    assert!(app.animating(), "its time counts up");
+    // A turn whose node updates first shows its step too, working.
+    let updating = channel_with(AgentSummary {
+        running: true,
+        start_step: Some(StartStep {
+            title: "Updating".to_string(),
+            label: "Restarting node".to_string(),
+            index: 5,
+            total: 6,
+            since_ms: aura_core_types::time::now_ms(),
+            ..StartStep::default()
+        }),
+        ..AgentSummary::default()
+    });
+    let mut updating = updating;
+    let screen = render_rows(&mut updating, 200).join("\n");
+    assert!(
+        screen.contains("Updating 5/6 · Restarting node"),
+        "{screen}"
+    );
 }

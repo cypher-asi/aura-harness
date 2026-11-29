@@ -105,7 +105,7 @@ async fn give_up(state: &LoopState<'_>, agent: AgentId) {
     state.hub.status.fail(agent, WENT_IDLE);
     // A failed member's plan or build won't carry on: its next task
     // starts the software factory afresh, as after a failed cloud start.
-    state.hub.factory_flows.leave(agent);
+    super::factory::hooks::give_up_flow(&state.hub, agent).await;
     state.hub.standing.stall(agent);
     AgentUi::new(state.commands.clone(), agent)
         .send(UiCommand::ShowError(stalled_note()))

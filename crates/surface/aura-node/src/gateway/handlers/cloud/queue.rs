@@ -1,0 +1,132 @@
+//! The merge queue runner a cloud node hosts for its hub
+//! (`docs/merge-queue-runner.md` §3): the hub starts it once with the
+//! repo's clone on this machine, then queues pushes in it and reads it.
+//!
+//! The runner lands only while it holds the repo's landing lease, so the
+//! hub taking over (§6) needs nothing from this node.
+
+use super::*;
+use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge};
+use aura_exec_merge_queue::lease::LeaseTimes;
+use aura_exec_merge_queue::runner::{FilesRecord, Handoff, QueueRunner, RunnerSpec};
+use aura_exec_merge_queue::MergeRequest;
+
+/// Most finished entries one page shows.
+const MAX_FINISHED: usize = 500;
+
+/// The runner, once started; `409` before.
+async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    state.queue.lock().await.clone().ok_or_else(|| {
+        (
+            StatusCode::CONFLICT,
+            "no merge queue runs here; POST /v1/queue/start first".to_string(),
+        )
+    })
+}
+
+/// `POST /v1/queue/start`: host the runner `spec` says; the one running
+/// already when it is the same.
+pub(in crate::gateway) async fn queue_start_handler(
+    State(state): State<RouterState>,
+    Json(spec): Json<RunnerSpec>,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let mut slot = state.queue.lock().await;
+    if let Some(running) = slot.as_ref() {
+        if running.spec() == &spec {
+            return Ok(Json(running.page(0).await));
+        }
+        return Err((
+            StatusCode::CONFLICT,
+            format!("a runner for {} runs here", running.spec().repo.display()),
+        ));
+    }
+    let forge: Option<Arc<dyn Forge>> = match origin_slug(&spec.repo).await {
+        Some(slug) => Some(Arc::new(GhForge::new(slug))),
+        None => None,
+    };
+    let started = QueueRunner::start(spec, forge, LeaseTimes::default())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let page = started.page(0).await;
+    *slot = Some(Arc::new(started));
+    Ok(Json(page))
+}
+
+/// `POST /v1/queue/entries`: queue a push.
+pub(in crate::gateway) async fn queue_enqueue_handler(
+    State(state): State<RouterState>,
+    Json(request): Json<MergeRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let answer = runner
+        .enqueue(request)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(answer))
+}
+
+/// `POST /v1/queue/files`: record an entry's changed files.
+pub(in crate::gateway) async fn queue_files_handler(
+    State(state): State<RouterState>,
+    Json(record): Json<FilesRecord>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let recorded = runner
+        .queue()
+        .record_files(&record.id, &record.head, record.files)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(recorded))
+}
+
+#[derive(Deserialize)]
+pub(in crate::gateway) struct PageQuery {
+    #[serde(default)]
+    finished: usize,
+}
+
+/// `GET /v1/queue/page?finished=N`: the queue with its newest `N`
+/// finished entries.
+pub(in crate::gateway) async fn queue_page_handler(
+    State(state): State<RouterState>,
+    Query(query): Query<PageQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    Ok(Json(runner.page(query.finished.min(MAX_FINISHED)).await))
+}
+
+/// `POST /v1/queue/handoff`: take in the entries the hub ran while it
+/// held the lease.
+pub(in crate::gateway) async fn queue_handoff_handler(
+    State(state): State<RouterState>,
+    Json(handoff): Json<Handoff>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let changed = runner
+        .queue()
+        .import(handoff.entries)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(changed))
+}
+
+/// `POST /v1/queue/release`: stop landing and give the lease up; the
+/// runner is gone until started again.
+pub(in crate::gateway) async fn queue_release_handler(
+    State(state): State<RouterState>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    state.queue.lock().await.take();
+    let page = runner.page(MAX_FINISHED).await;
+    runner
+        .release()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(page))
+}

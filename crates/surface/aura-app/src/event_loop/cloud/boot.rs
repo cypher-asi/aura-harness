@@ -40,6 +40,20 @@ impl BootConsoleUi {
         self
     }
 
+    /// Also put each step this console shows on `agent`'s rows under
+    /// `title` (`Reconnecting`, `Updating`) until it ends: a turn's wake,
+    /// reconnect or node update.
+    pub(super) fn tracking_steps(
+        mut self,
+        hub: Arc<AgentHub>,
+        agent: AgentId,
+        title: &str,
+    ) -> Self {
+        hub.status.track_steps(agent, title);
+        self.start = Some((hub, agent));
+        self
+    }
+
     /// Note the plan and the stage `events` reach on the started agent's
     /// rows, and send the rows when that changed them.
     async fn track_steps(&self, events: &[BootEvent]) {
@@ -61,6 +75,10 @@ impl BootConsoleUi {
                     (stage.key(), stage.label()),
                     aura_core_types::time::now_ms(),
                 ),
+                BootEvent::Progress { stage, done, total } => {
+                    hub.status
+                        .step_progress(*agent, stage.key(), (*done, *total))
+                }
                 _ => false,
             };
         }
@@ -113,6 +131,11 @@ impl BootConsoleUi {
     /// End the console with `summary`. Returns `false` when it never
     /// showed, so the caller says how it went another way.
     pub(super) async fn end(&self, ok: bool, summary: String) -> bool {
+        if let Some((hub, agent)) = &self.start {
+            if hub.status.end_steps(*agent) {
+                hub.send_agent_list().await;
+            }
+        }
         if !self.begun.load(Ordering::Relaxed) {
             return false;
         }
@@ -168,6 +191,25 @@ pub(super) fn boot_updates(events: Vec<BootEvent>) -> Vec<BootUpdate> {
         updates.push(update);
     }
     updates
+}
+
+/// Show `events` on a console of a turn of `agent` titled `title` on its
+/// rows, its rows following its steps, as a reconnect or an update does;
+/// then end the console when `end`.
+#[cfg(test)]
+pub(in crate::event_loop) async fn show_turn_events(
+    hub: &Arc<AgentHub>,
+    agent: AgentId,
+    (title, end): (&str, bool),
+    events: Vec<BootEvent>,
+) {
+    let ui = AgentUi::new(hub.commands().clone(), agent);
+    let console =
+        BootConsoleUi::new(ui, "Reconnecting…").tracking_steps(Arc::clone(hub), agent, title);
+    console.show(events).await;
+    if end {
+        console.end(true, "Following its turn".to_string()).await;
+    }
 }
 
 /// Show `events` on a start console of `agent`, its rows following its

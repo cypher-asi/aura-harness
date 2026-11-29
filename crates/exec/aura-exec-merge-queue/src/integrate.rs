@@ -31,12 +31,12 @@
 //! was checked is retried from the fetch, up to [`LAND_ATTEMPTS`] times.
 
 use crate::batch::BatchOutcome;
-use crate::checks::run_check_on;
 use crate::config::{Landing, QueueConfig};
 use crate::entry::{short_sha, MergeEntry};
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::git;
+use crate::lease::{Ownership, RemoteLease};
 use crate::report::{Failure, FailureKind, Hold};
 use crate::resolve::{self, conflict_reason, Settled};
 use crate::state::RunOutcome;
@@ -47,6 +47,7 @@ use std::sync::Arc;
 pub use crate::repo::RepoPaths;
 
 mod batch;
+mod checking;
 mod diagnose;
 mod land;
 mod pull_request;
@@ -86,6 +87,12 @@ pub trait Integrator: Send + Sync {
     /// merge; by default it can't, and they run one at a time.
     async fn integrate_batch(&self, _entries: &[MergeEntry]) -> BatchOutcome {
         BatchOutcome::Single
+    }
+
+    /// Whether this queue may land now, taking or renewing its landing
+    /// lease ([`crate::lease`]); always, without one.
+    async fn own_landing(&self) -> Ownership {
+        Ownership::Owned
     }
 }
 
@@ -130,6 +137,11 @@ pub struct GitIntegrator {
     /// The broken target this integrator found last: an entry failing
     /// the same tests on the same tip parks without running them again
     known_broken: std::sync::Mutex<Option<Hold>>,
+    /// The landing lease every push to the remote target is fenced on,
+    /// when several queues share the repo
+    lease: Option<Arc<RemoteLease>>,
+    /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
+    check_env: Vec<(String, String)>,
 }
 
 impl GitIntegrator {
@@ -143,7 +155,24 @@ impl GitIntegrator {
             credit: None,
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
+            lease: None,
+            check_env: Vec::new(),
         }
+    }
+
+    /// This integrator, running every check with `env` set: a runner's
+    /// persistent build cache, for one.
+    #[must_use]
+    pub fn with_check_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.check_env = env;
+        self
+    }
+
+    /// This integrator, landing on a remote only while it holds `lease`.
+    #[must_use]
+    pub fn with_lease(mut self, lease: Arc<RemoteLease>) -> Self {
+        self.lease = Some(lease);
+        self
     }
 
     /// The newest target commit known to pass the checks.
@@ -348,54 +377,6 @@ impl GitIntegrator {
             ..Failure::new(FailureKind::Conflict, reason)
         })))
     }
-
-    /// Run the checks the target's config file sets (else the inferred
-    /// ones) in the worktree; says which passed.
-    async fn check(&self, target: &str) -> Step<String> {
-        let worktree = self.repo.worktree();
-        let config = self.checks_at(target, &worktree).await?;
-        let log = self.repo.check_log();
-        let mut passed = Vec::new();
-        let mut flaky = None;
-        for (name, command) in [("build", &config.build), ("test", &config.test)] {
-            let Some(command) = command.as_deref() else {
-                continue;
-            };
-            if let Err(failure) =
-                run_check_on(&worktree, command, config.check_timeout, &log, Some(target)).await
-            {
-                let stop = check_failed(name, &failure);
-                if name != "test" {
-                    return Err(stop);
-                }
-                flaky = Some(self.diagnose(command, &config, target, stop).await?);
-            }
-            passed.push(name);
-        }
-        let mut said = if passed.is_empty() {
-            "no build or test configured".to_string()
-        } else {
-            format!("{} passed", passed.join(" and "))
-        };
-        if let Some(flaky) = flaky {
-            said.push_str(&format!("; {flaky}"));
-        }
-        Ok(said)
-    }
-
-    /// The config with the checks of the target commit `target`'s config
-    /// file, inferred from `tree` where it sets none.
-    async fn checks_at(&self, target: &str, tree: &Path) -> Step<QueueConfig> {
-        let spec = format!("{target}:{}", crate::config::CONFIG_PATH);
-        let shown = git::run(&self.repo.top, &["show", &spec], self.config.git_timeout).await?;
-        let text = shown.ok.then_some(shown.stdout);
-        let tree = tree.to_path_buf();
-        let base = self.config.clone();
-        tokio::task::spawn_blocking(move || base.with_checks(text.as_deref(), &tree))
-            .await
-            .map_err(|e| Stop::fail(FailureKind::Other, format!("reading the checks: {e}")))?
-            .map_err(Stop::from)
-    }
 }
 
 impl GitIntegrator {
@@ -442,6 +423,13 @@ impl Integrator for GitIntegrator {
         self.land_batch(entries).await
     }
 
+    async fn own_landing(&self) -> Ownership {
+        match &self.lease {
+            Some(lease) => lease.claim().await,
+            None => Ownership::Owned,
+        }
+    }
+
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
         // An entry whose branch is gone and whose commit is on the target
         // already (it landed, and a copy of it was queued again) is merged:
@@ -485,22 +473,6 @@ impl Integrator for GitIntegrator {
             ),
         ))
     }
-}
-
-/// The failure of check `name` (`build`, `test`): its reason, and the
-/// output after its first line as the excerpt.
-fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
-    let output = failure
-        .reason
-        .split_once('\n')
-        .map_or("", |(_, output)| output);
-    Stop::Fail(Box::new(Failure {
-        excerpt: (!output.trim().is_empty()).then(|| output.to_string()),
-        ..Failure::new(
-            FailureKind::Check,
-            format!("{name} `{}` {}", failure.command, failure.reason),
-        )
-    }))
 }
 
 /// The worktree `worktree list --porcelain` shows with `branch` checked
