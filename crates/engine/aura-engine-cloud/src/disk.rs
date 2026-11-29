@@ -3,13 +3,15 @@
 //! **What filled the disks.** Nothing on a cloud machine ever cleans its
 //! workspace's `target/`, and agents build and test all day. Cargo's
 //! incremental cache (`target/*/incremental/`), on for every dev build
-//! and set for machines in [`crate::machine_env`], is the biggest part
+//! and set for machines in [`crate::machine_env`] then, is the biggest part
 //! and keeps growing: each crate, test binary and rustc flag set gets
 //! its own session folders. On aura-harness, 48 GiB of a 68 GiB `target/`
 //! was incremental state. A machine's 98 GiB disk filled,
 //! `/var/lib/aura/…/db/LOG` hit ENOSPC, and the node could no longer run
-//! a turn. Incremental builds stay on, because agents rebuild after small
-//! edits, so the fix is to bound the cache rather than drop it.
+//! a turn. Builds on cloud machines now run without that cache
+//! (`CARGO_INCREMENTAL=0`, in [`crate::machine_env`] and forced by the
+//! node on the builds it starts for machines made before), and the caches
+//! older builds left are still bounded here.
 //!
 //! **What this does.** Before each turn the node calls [`guard`]:
 //! - Under [`PRUNE_AT`] full, nothing.
@@ -20,10 +22,14 @@
 //!   is refused with [`DiskFull`], whose message says how full the disk
 //!   is and what to delete. That's better than running out halfway
 //!   through a turn and leaving the node's own database unwritable.
+//! - A turn that fails anyway on a full disk is cleaned up by the hub
+//!   over boxd's exec API and retried once ([`cleanup`]).
 //!
 //! The decision ([`decide`]) is pure, so it's tested without a disk.
 
 use std::path::{Path, PathBuf};
+
+pub mod cleanup;
 
 /// Fraction full at which the incremental caches are pruned.
 pub const PRUNE_AT: f64 = 0.85;

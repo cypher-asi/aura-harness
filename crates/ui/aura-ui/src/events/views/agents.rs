@@ -120,6 +120,11 @@ pub struct AgentSummary {
     /// What started it, when not the user or its parent: a workflow's step
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawned_by: Option<SpawnedByView>,
+    /// How much its cloud machine's disk has free while that is low
+    /// ("6.2 GiB free of 98.0 GiB"): its builds may soon fail, and its row
+    /// warns of it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_disk: Option<String>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or
