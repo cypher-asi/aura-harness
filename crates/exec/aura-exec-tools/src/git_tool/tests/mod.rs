@@ -102,6 +102,28 @@ async fn repo_with_bare_origin() -> (TempDir, std::path::PathBuf, std::path::Pat
     (parent, repo, origin)
 }
 
+/// Give `repo` an `origin` that never answers: a local bare repo whose
+/// `receive-pack` is a long sleep. No network, and no URL the machine's
+/// git config rewrites (an agent shell's `pushInsteadOf` block for
+/// `https://`, `ssh://`, ...) or a credential helper answers, so the
+/// timeout tests behave the same on every machine.
+async fn hanging_origin(repo: &Path) -> TempDir {
+    let parent = TempDir::new().unwrap();
+    let bare = parent.path().join("hangs.git");
+    git(
+        parent.path(),
+        &["init", "-q", "--bare", bare.to_str().unwrap()],
+    )
+    .await;
+    git(repo, &["remote", "add", "origin", bare.to_str().unwrap()]).await;
+    git(
+        repo,
+        &["config", "remote.origin.receivepack", "sleep 30; :"],
+    )
+    .await;
+    parent
+}
+
 fn to_branch(branch: &str) -> PushTarget<'_> {
     PushTarget {
         branch: Some(branch),
