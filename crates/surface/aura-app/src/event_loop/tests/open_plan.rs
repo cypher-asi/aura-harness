@@ -164,3 +164,33 @@ async fn a_request_in_plan_mode_files_under_the_open_plan() {
     assert_eq!(user_texts(&state, first).first().unwrap(), KEEP_GOING);
     assert_eq!(kept_tasks(&fixture), [(Some(PLAN.to_string()), false)]);
 }
+
+/// The plan sent for the drawer's plan row names the factory's stage
+/// while the factory builds the agent's work, and none otherwise.
+#[tokio::test]
+async fn the_plan_sent_carries_the_factorys_stage() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    give_plan(&fixture, &mut state, "pending");
+    let first = fixture.first;
+    let sent_stage = |commands: &mut mpsc::Receiver<UiCommand>| {
+        drain(commands).into_iter().find_map(|(_, c)| match c {
+            UiCommand::SetPlan(Some(view)) => Some(view.stage),
+            _ => None,
+        })
+    };
+    let _ = drain(&mut commands);
+    crate::event_loop::plan_mode::send_plan_of(&state, first).await;
+    assert_eq!(
+        sent_stage(&mut commands),
+        Some(None),
+        "no factory, no stage"
+    );
+
+    state.hub.factory_flows.assign(first);
+    assert!(state.hub.factory_flows.begin(first).is_some());
+    crate::event_loop::plan_mode::send_plan_of(&state, first).await;
+    let stage = sent_stage(&mut commands).flatten();
+    assert!(stage.is_some(), "the factory's stage");
+}
