@@ -450,10 +450,14 @@ What the rows are depends on what the tab shows:
   and a click on it opens the branch there
   (`https://github.com/owner/repo/tree/<branch>`); off GitHub it is
   plain. The facts follow (Agent, Queued, Finished, Attempts, Merged,
-  PR, Overlaps) and what happened, in `muted`. The PR fact is the one
-  other link (`Info::link_fact`): its value reads `#12`, on one line,
-  plain, underlined while the pointer is on it, and a click opens the
-  PR. Queued and Finished read as
+  PR, Overlaps) and what happened, in `muted`. The PR fact is a link
+  too (`Info::link_fact`): its value reads `#12`, on one line, plain,
+  underlined while the pointer is on it, and a click opens the PR. The
+  Agent fact is the chat's agent link (`Info::agent_link_fact`) when the
+  app can open that agent: plain at rest, underlined in the accent with
+  its code, kind and status in a tip under it while the pointer is on its
+  name, and a click opens the agent as an agent code in the chat does.
+  One the app can't open (unknown, another user's) stays plain. Queued and Finished read as
   people say them (`components::relative_time`): `just now` under a
   minute, `2 minutes ago` under an hour, `5 h ago` under a day, then
   `yesterday 14:32`, `Nov 26, 14:32` and `Nov 26 2023, 14:32` from
