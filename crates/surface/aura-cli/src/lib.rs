@@ -40,6 +40,7 @@ mod auth_commands;
 mod changelog_commands;
 pub mod cli;
 mod cloud_commands;
+mod db_commands;
 pub mod evals;
 mod gate_commands;
 mod last_selection;

@@ -1,0 +1,29 @@
+# Local Postgres for development: the database `aura db check` and,
+# later, the Postgres store talk to (docs/postgres-migration.md).
+#
+#   docker compose -f scripts/dev-postgres/compose.yaml up -d
+#   DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura
+#
+# Bound to loopback only; the password is for this local database alone.
+name: aura-dev-postgres
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aura
+      POSTGRES_PASSWORD: aura
+      POSTGRES_DB: aura
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - aura-dev-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aura -d aura"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  aura-dev-postgres:
