@@ -273,8 +273,8 @@ pub(super) fn compare(text: &str) -> String {
     }
     let _ = writeln!(out);
     let _ = write!(out, "{:<18}", "runs");
-    for build in 0..runs.builds.len() {
-        let _ = write!(out, " {:<30}", runs.values[build][0].len());
+    for values in &runs.values {
+        let _ = write!(out, " {:<30}", values[0].len());
     }
     let _ = writeln!(out);
     for (field, name) in runs.fields.iter().enumerate().skip(1) {
