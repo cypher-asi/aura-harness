@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::{backend::TestBackend, Terminal};
 
 fn render_rows(app: &mut App) -> Vec<String> {
-    let mut terminal = Terminal::new(TestBackend::new(240, 40)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(300, 40)).unwrap();
     terminal
         .draw(|frame| crate::renderer::render(frame, app, &Theme::cyber()))
         .unwrap();

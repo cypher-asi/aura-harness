@@ -178,10 +178,11 @@ themes keep working:
 Every panel has its own header bar above its body: a bordered frame of
 equal-width tab cells, then an info cell filling the rest of the width.
 Most tab bars spread their tabs over the whole width. The Kernel panel's
-KERNEL | MEMBERS | POLICIES | INBOX bar keeps its tabs at their own width
-and leaves the rest to the info cell, which shows the open tab's count
-(or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
-threads are unread) on its right. Bars
+KERNEL | MEMBERS | POLICIES | INBOX | MEMORY bar keeps its tabs at their own
+width and leaves the rest to the info cell, which shows the open tab's
+count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
+threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
+label is `MMR`, since MEMBERS has `MEM`. Bars
 without tabs (a record or file shown over the chat) show a title on the
 left of the info cell.
 
@@ -228,6 +229,31 @@ and preview are `list_primary`. Rows highlight like MEMBERS rows.
      ↩ scout → Lead   Found two issues: …          12:03
    ▸ Benchmark run (1)           Lead → bench  11:50
 ```
+
+The MEMORY tab lists the memories of the agent on screen, the most
+recently changed first, two rows each. The first row is a muted `◆` and
+the memory's text on one line in `list_primary`. The second is a
+`detail_row`: when it last changed (`relative_time`), by whom (`agent`,
+`user`, `extracted`, `migrated`), `added` or `edited`, and its tags, all
+`muted`. Rows highlight like MEMBERS rows and sit centred at the list pitch
+(`Body::items`, as a channel's HISTORY). The wheel scrolls the list
+without moving the highlight (`WheelViews`).
+
+```text
+ ◆  Deploys go through staging, then prod
+    2h ago · agent · edited · deploy
+ ◆  The API runs on port 8080
+    3d ago · user · added
+```
+
+⏎ or a click opens a memory's history in the tab: a `muted` title (its
+id, its change count, `Esc to go back`), the memory's text now or
+`Removed.`, then each transaction about it, oldest first, as
+`#seq added/edited/removed/imported · who · when` in `list_primary`. The
+text the transaction set follows it, indented and `muted`. ↑↓ scroll the
+history and Esc goes back to the list. A memory's history comes from the
+kernel's record, so a cloud agent's memories show once its record is
+copied back.
 
 Opening a thread or a message shows the conversation over the chat,
 headed `THREAD <subject>` with its message count. Each message has a
@@ -374,6 +400,7 @@ what a click does; its text names things and gives their state.
 What the rows are depends on what the tab shows:
 
 - **Lists** (SANDBOX, REPO, PROCESSES, TRACE, TASKS, KERNEL, MEMBERS, INBOX,
+  MEMORY,
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.

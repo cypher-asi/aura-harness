@@ -133,7 +133,7 @@ mod tests {
     fn the_members_tab_lists_the_run_under_its_lead() {
         let mut app = app_with_members();
         app.select_pane_tab(crate::PaneTab::Records(RecordsTab::Members));
-        let rows = render_rows(&mut app, 240, 30);
+        let rows = render_rows(&mut app, 300, 30);
         let screen = rows.join("\n");
         assert!(
             screen.contains("│  KERNEL  │ MEMBERS  │ POLICIES │"),
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn the_kernel_tab_keeps_its_record_count_beside_the_tabs() {
         let mut app = app_with_members();
-        let rows = render_rows(&mut app, 240, 30);
+        let rows = render_rows(&mut app, 300, 30);
         let screen = rows.join("\n");
         assert_eq!(app.records_tab(), RecordsTab::Kernel);
         assert!(
@@ -196,6 +196,7 @@ mod tests {
                 crate::PaneTab::Records(RecordsTab::Members),
                 crate::PaneTab::Records(RecordsTab::Policies),
                 crate::PaneTab::Records(RecordsTab::Inbox),
+                crate::PaneTab::Records(RecordsTab::Memory),
             ]
         );
         assert_eq!(

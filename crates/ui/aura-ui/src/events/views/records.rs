@@ -99,3 +99,13 @@ pub enum RecordStatus {
     /// No effects (neutral status)
     None,
 }
+
+/// Memory transactions of one agent, by record sequence, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryLog {
+    /// Agent ID (hex encoded)
+    pub agent_id: String,
+    pub txs: Vec<(u64, aura_core_types::memory::MemoryPayload)>,
+    /// All of the agent's: the tab replaces what it held. Else new ones.
+    pub all: bool,
+}

@@ -39,6 +39,7 @@ mod line_edit;
 mod list_bands;
 mod list_state;
 mod members;
+mod memory;
 pub mod mentions;
 mod modal;
 mod model_picker;
@@ -157,6 +158,7 @@ pub use last_selection::{LastSelection, ProjectPick, SELECTION_FILE};
 pub use list_bands::{ListBand, ListPitch};
 use list_state::ListState;
 pub use members::{MemberRow, RecordsTab};
+pub use memory::MEMORY_ROWS;
 pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 use notifications::Notifications;
@@ -296,6 +298,7 @@ pub struct App {
     pub(super) members: members::Members,
     /// The threads of mail between agents, for the INBOX tab
     pub(super) inbox: inbox::Inbox,
+    pub(super) memory: memory::MemoryTab,
     /// Record or file shown over the chat panel, and its scroll
     pub(super) detail: DetailState,
     /// List of agents in the swarm

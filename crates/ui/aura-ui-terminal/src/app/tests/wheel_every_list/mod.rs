@@ -90,6 +90,26 @@ pub(super) fn process(n: usize, kind: ProcessKind) -> ProcessSummary {
     }
 }
 
+/// Give the MEMORY tab [`ROWS`] memories.
+fn fill_memories(app: &mut App) {
+    use aura_core_types::memory::{MemoryAuthor, MemoryChange, MemoryPayload};
+    let txs = (1..=ROWS as u64)
+        .map(|seq| {
+            let add = MemoryChange::Add {
+                id: aura_core_types::MemoryId::generate(),
+                text: format!("memory {seq:02}"),
+                tags: vec![],
+            };
+            (seq, MemoryPayload::new(add, MemoryAuthor::User, None, seq))
+        })
+        .collect();
+    app.process_command(UiCommand::Memories(crate::events::MemoryLog {
+        agent_id: "aa".to_string(),
+        txs,
+        all: true,
+    }));
+}
+
 /// Fill what the Record panel's `tab` lists and show it.
 pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
     match tab {
@@ -120,6 +140,7 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
                 }));
             }
         }
+        RecordsTab::Memory => fill_memories(app),
     }
     app.show_records_tab(tab);
     app.focus = PanelFocus::Records;
@@ -128,6 +149,7 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
         RecordsTab::Members => |app| Some(app.selected_member()),
         RecordsTab::Policies => |_| None,
         RecordsTab::Inbox => |app| Some(app.selected_inbox_row()),
+        RecordsTab::Memory => |app| Some(app.selected_memory()),
     };
     List {
         name: format!("{tab:?}"),

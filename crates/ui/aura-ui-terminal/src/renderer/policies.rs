@@ -262,7 +262,7 @@ mod tests {
     fn the_tab_lists_status_capabilities_and_how_each_tool_resolves() {
         let mut app = app_on_policies();
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Ask)));
-        let rows = render_rows(&mut app, 240, 50);
+        let rows = render_rows(&mut app, 300, 50);
         let screen = rows.join("\n");
         assert!(screen.contains("POLICIES"), "{screen}");
         assert!(screen.contains("AGENT/ASK"), "{screen}");

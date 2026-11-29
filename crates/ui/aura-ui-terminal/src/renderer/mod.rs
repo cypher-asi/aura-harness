@@ -30,6 +30,7 @@ mod input;
 mod markdown;
 mod member_tooltip;
 mod members;
+mod memory;
 mod mention_menu;
 mod modals;
 mod overlays;
