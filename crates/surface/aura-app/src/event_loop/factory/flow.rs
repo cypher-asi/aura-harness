@@ -171,6 +171,11 @@ impl Flows {
         locked(&self.resumed).contains(&agent)
     }
 
+    /// Where `agent` is in the flow; `None` when it isn't in it.
+    pub(crate) fn stage_of(&self, agent: AgentId) -> Option<Stage> {
+        self.stages().get(&agent).copied()
+    }
+
     /// The plan `agent` builds, while building or shipping.
     pub(crate) fn plan_of(&self, agent: AgentId) -> Option<String> {
         locked(&self.plans).get(&agent).cloned()

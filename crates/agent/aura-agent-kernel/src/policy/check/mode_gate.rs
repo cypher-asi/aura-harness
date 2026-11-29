@@ -45,7 +45,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
     use ToolModeClass as C;
     let class = match tool {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
-        | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall" => C::Read,
+        | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
+        | "queue_status" | "channel_tasks" => C::Read,
 
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 

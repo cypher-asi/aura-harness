@@ -1,0 +1,245 @@
+//! What a channel's coordinator can see without doing any of the work:
+//! its channel's merge queue ([`QueueStatusTool`]) and its channel's
+//! tasks and plans ([`ChannelTasksTool`]), read-only, and a notice as
+//! entries land, fail or park ([`notify`]).
+//!
+//! ## Invariants
+//!
+//! - Only a channel's coordinator gets the tools (its turns offer them,
+//!   `subagents::setup`), and only for its own channel: the caller is
+//!   looked up by its id, never by an argument.
+//! - Both read what the hub already holds (the queue, mirrored from the
+//!   cloud runner when it runs one, and the drawer's task files) and
+//!   change nothing.
+//! - Nothing secret is in what they return: branch names, shas, PR
+//!   addresses, task titles and cut test output.
+
+pub(crate) mod notify;
+pub(crate) mod queue;
+pub(crate) mod tasks;
+
+#[cfg(test)]
+mod tests;
+
+use super::subagents::{lock, AgentHub};
+use super::HubLink;
+use crate::agent_definitions::{CHANNEL_TASKS_TOOL_NAME, QUEUE_STATUS_TOOL_NAME};
+use async_trait::async_trait;
+use aura_core_types::{AgentId, ToolDefinition, ToolResult};
+use aura_exec_tools::{Tool, ToolContext, ToolError};
+use serde::Deserialize;
+use std::sync::Arc;
+
+/// The tools' definitions, which a coordinator's turns offer.
+#[must_use]
+pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition::new(
+            QUEUE_STATUS_TOOL_NAME,
+            "Read your channel's merge queue as its QUEUE tab shows it: each entry's id, PR, \
+             branch, owner, state (queued, testing, landed, failed, parked), times, merge commit \
+             and why it failed; what is under test; whether main is broken; recent landings. \
+             Read-only.",
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "since": {"type": "string", "description": "RFC 3339 time: only entries that changed at or after it."},
+                    "state": {"type": "string", "enum": ["queued", "testing", "landed", "failed", "parked"]},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": queue::MAX_LIMIT, "description": "Most entries listed (default 30)."}
+                }
+            }),
+        ),
+        ToolDefinition::new(
+            CHANNEL_TASKS_TOOL_NAME,
+            "Read your channel's tasks as its to-do drawer shows them (each with its agent, \
+             state, plan and progress) and where each member is in the factory (planning, \
+             building, shipping) with the plan it builds. Read-only.",
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": tasks::MAX_LIMIT, "description": "Most tasks listed (default 40)."}
+                }
+            }),
+        ),
+    ]
+}
+
+/// The channel `caller` coordinates, unless it coordinates none.
+async fn coordinated_channel(hub: &AgentHub, caller: AgentId) -> Option<String> {
+    let caller = caller.to_hex();
+    super::channels::channel_summaries(hub)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|channel| channel.coordinator_id == caller)
+        .map(|channel| channel.id)
+}
+
+/// The hub and the channel the turn's caller coordinates, or what it is
+/// told when it coordinates none.
+async fn scope(
+    link: &HubLink,
+    ctx: &ToolContext,
+    tool: &str,
+) -> Result<(Arc<AgentHub>, String), String> {
+    let refused =
+        || format!("{tool}: only a channel's coordinator reads its channel's queue and tasks");
+    let (Some(caller), Some(hub)) = (ctx.caller_agent_id, link.hub()) else {
+        return Err(refused());
+    };
+    let channel = coordinated_channel(&hub, caller)
+        .await
+        .ok_or_else(refused)?;
+    Ok((hub, channel))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct QueueArgs {
+    #[serde(default)]
+    since: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct TasksArgs {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// `queue_status`.
+pub struct QueueStatusTool {
+    link: HubLink,
+}
+
+impl QueueStatusTool {
+    #[must_use]
+    pub fn new(link: HubLink) -> Self {
+        Self { link }
+    }
+}
+
+#[async_trait]
+impl Tool for QueueStatusTool {
+    fn name(&self) -> &str {
+        QUEUE_STATUS_TOOL_NAME
+    }
+
+    fn definition(&self) -> ToolDefinition {
+        coordinator_view_tool_definitions().remove(0)
+    }
+
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolResult, ToolError> {
+        let args: QueueArgs = serde_json::from_value(args)
+            .map_err(|e| ToolError::InvalidArguments(format!("queue_status: {e}")))?;
+        let since = match args
+            .since
+            .as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339)
+        {
+            Some(Ok(at)) => Some(at.with_timezone(&chrono::Utc)),
+            Some(Err(e)) => {
+                return Err(ToolError::InvalidArguments(format!(
+                    "queue_status: since: {e}"
+                )))
+            }
+            None => None,
+        };
+        let (_, channel) = match scope(&self.link, ctx, QUEUE_STATUS_TOOL_NAME).await {
+            Ok(found) => found,
+            Err(why) => return Ok(ToolResult::failure(QUEUE_STATUS_TOOL_NAME, why)),
+        };
+        let query = queue::QueueQuery {
+            since,
+            state: args.state,
+            limit: args.limit.unwrap_or(queue::DEFAULT_LIMIT),
+        };
+        let Some((target, repo, page)) =
+            super::factory::service::channel_queue(&channel, queue::MAX_LIMIT).await
+        else {
+            return Ok(ToolResult::success(
+                QUEUE_STATUS_TOOL_NAME,
+                serde_json::json!({"queue": null, "why": "this channel's project has no merge queue yet"}).to_string(),
+            ));
+        };
+        let status = queue::queue_status(&target, &repo, &page, &query);
+        Ok(ToolResult::success(
+            QUEUE_STATUS_TOOL_NAME,
+            status.to_string(),
+        ))
+    }
+}
+
+/// `channel_tasks`.
+pub struct ChannelTasksTool {
+    link: HubLink,
+}
+
+impl ChannelTasksTool {
+    #[must_use]
+    pub fn new(link: HubLink) -> Self {
+        Self { link }
+    }
+}
+
+#[async_trait]
+impl Tool for ChannelTasksTool {
+    fn name(&self) -> &str {
+        CHANNEL_TASKS_TOOL_NAME
+    }
+
+    fn definition(&self) -> ToolDefinition {
+        coordinator_view_tool_definitions().remove(1)
+    }
+
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolResult, ToolError> {
+        let args: TasksArgs = serde_json::from_value(args)
+            .map_err(|e| ToolError::InvalidArguments(format!("channel_tasks: {e}")))?;
+        let (hub, channel) = match scope(&self.link, ctx, CHANNEL_TASKS_TOOL_NAME).await {
+            Ok(found) => found,
+            Err(why) => return Ok(ToolResult::failure(CHANNEL_TASKS_TOOL_NAME, why)),
+        };
+        let task_views = super::tasks::channel_task_views(&hub, &channel)
+            .await
+            .unwrap_or_default();
+        let members = member_stages(&hub, &channel).await;
+        let view = tasks::channel_tasks(
+            &task_views,
+            &members,
+            args.limit.unwrap_or(tasks::DEFAULT_LIMIT),
+        );
+        Ok(ToolResult::success(
+            CHANNEL_TASKS_TOOL_NAME,
+            view.to_string(),
+        ))
+    }
+}
+
+/// Each member of channel `channel` with its factory stage and plan.
+async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage> {
+    let members = super::channels::member_ids(hub, channel)
+        .await
+        .unwrap_or_default();
+    let registry = lock(&hub.registry);
+    members
+        .into_iter()
+        .map(|agent| tasks::MemberStage {
+            agent: agent.to_hex(),
+            name: registry
+                .find(agent)
+                .map_or_else(|| agent.to_hex(), |found| found.name.clone()),
+            stage: hub.factory_flows.stage_of(agent),
+            plan: hub.factory_flows.plan_of(agent),
+        })
+        .collect()
+}
