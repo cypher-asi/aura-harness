@@ -49,6 +49,7 @@ mod error;
 pub mod failure;
 pub mod forge;
 mod git;
+pub mod moved_roots;
 
 /// How every merge the queue and `git_ship` make treats a folder one side
 /// moved: a file the other side added in the old folder goes into the new
