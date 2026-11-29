@@ -203,3 +203,37 @@ fn the_secret_org_is_the_default_or_the_only_one() {
     };
     assert_eq!(pick_org(&many), None);
 }
+
+#[test]
+fn the_size_offer_is_read_from_the_orgs_machine_defaults() {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let full = proto::GetOrgMachineDefaultsResponse {
+        vcpu: 4,
+        memory_bytes: 16 * GIB,
+        ceiling_vcpu: 32,
+        ceiling_memory_bytes: 128 * GIB,
+        granted_sizes: vec![proto::GrantedMachineSize {
+            vcpu: 12,
+            memory_bytes: 96 * GIB,
+        }],
+        ..Default::default()
+    };
+    let offer = super::wire::size_offer(&full);
+    assert_eq!(offer.ceiling, MachineSize::S32x128);
+    assert_eq!(offer.largest(), MachineSize::S32x128);
+    assert!(offer.allows(MachineSize::S16x64));
+    assert!(offer.allows(MachineSize::new(12, 96).unwrap()));
+
+    // A server before the ceiling field: the default size is the ceiling.
+    let old = proto::GetOrgMachineDefaultsResponse {
+        vcpu: 8,
+        memory_bytes: 32 * GIB,
+        ..Default::default()
+    };
+    assert_eq!(super::wire::size_offer(&old).largest(), MachineSize::S8x32);
+    let empty = proto::GetOrgMachineDefaultsResponse::default();
+    assert_eq!(
+        super::wire::size_offer(&empty).largest(),
+        MachineSize::S8x32
+    );
+}

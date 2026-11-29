@@ -391,6 +391,11 @@ pub trait VmProvider: Send + Sync {
     async fn delete_snapshot(&self, name: &str) -> CloudResult<()>;
     /// The org's machine limit.
     async fn machine_limit(&self) -> CloudResult<MachineLimit>;
+    /// The machine sizes the org may ask for, from its quota; the
+    /// platform's when the provider can't say.
+    async fn machine_sizes(&self) -> CloudResult<crate::sizes::SizeOffer> {
+        Ok(crate::sizes::SizeOffer::default())
+    }
     /// A machine's metered usage over its life (works after deletion).
     async fn machine_usage(&self, machine: &str) -> CloudResult<UsageReading>;
     /// The org's usage since `since_ms`.

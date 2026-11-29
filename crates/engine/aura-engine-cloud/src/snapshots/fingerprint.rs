@@ -26,7 +26,7 @@ const FINGERPRINT_FILES: &[&str] = &[
 #[must_use]
 pub fn base_fingerprint(size: MachineSize, aura_version: &str) -> String {
     let mut hasher = blake3::Hasher::new();
-    for part in [BOOTSTRAP_VERSION, aura_version, size.as_spec()] {
+    for part in [BOOTSTRAP_VERSION, aura_version, &size.as_spec()] {
         hasher.update(part.as_bytes());
         hasher.update(&[0]);
     }

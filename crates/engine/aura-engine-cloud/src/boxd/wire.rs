@@ -22,6 +22,23 @@ pub(super) fn normalize_url(raw: &str) -> String {
     }
 }
 
+/// The sizes `answer` (`GetOrgMachineDefaults`) lets the org ask for:
+/// the class ladder up to its ceiling, plus the sizes granted to it. A
+/// server that predates the ceiling names only the default size, which is
+/// the ceiling then.
+#[must_use]
+pub fn size_offer(answer: &proto::GetOrgMachineDefaultsResponse) -> crate::sizes::SizeOffer {
+    let ceiling = MachineSize::from_parts(answer.ceiling_vcpu, answer.ceiling_memory_bytes)
+        .or_else(|| MachineSize::from_parts(answer.vcpu, answer.memory_bytes))
+        .unwrap_or(crate::sizes::PLATFORM_CEILING);
+    let granted: Vec<MachineSize> = answer
+        .granted_sizes
+        .iter()
+        .filter_map(|size| MachineSize::from_parts(size.vcpu, size.memory_bytes))
+        .collect();
+    crate::sizes::SizeOffer::up_to(ceiling, &granted)
+}
+
 /// The `CreateVm` request for a fresh machine.
 #[must_use]
 pub fn create_vm_request(
@@ -31,7 +48,7 @@ pub fn create_vm_request(
 ) -> proto::CreateVmRequest {
     let machine_spec = proto::MachineSpec {
         version: 1,
-        size: size.as_spec().to_string(),
+        size: size.as_spec(),
         labels: spec.labels.clone().into_iter().collect(),
         networks: if spec.isolated {
             Vec::new()

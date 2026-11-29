@@ -233,6 +233,18 @@ impl VmProvider for FakeProvider {
         })
     }
 
+    async fn machine_sizes(&self) -> CloudResult<crate::sizes::SizeOffer> {
+        self.log("MachineSizes".to_string());
+        let state = self.state.lock();
+        Ok(state
+            .offer
+            .clone()
+            .unwrap_or_else(|| match state.largest_size {
+                Some(largest) => crate::sizes::SizeOffer::up_to(largest, &[]),
+                None => crate::sizes::SizeOffer::default(),
+            }))
+    }
+
     async fn machine_usage(&self, machine: &str) -> CloudResult<UsageReading> {
         self.log(format!("Usage({machine})"));
         let state = self.state.lock();

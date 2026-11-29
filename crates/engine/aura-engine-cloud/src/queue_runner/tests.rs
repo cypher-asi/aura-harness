@@ -9,6 +9,7 @@ fn plan(enabled: bool) -> RunnerPlan {
             enabled,
             ..QueueRunnerConfig::default()
         },
+        size: MachineSize::S8x32,
         install: "inst01".to_string(),
         repo: "cypher-asi/aura-harness".to_string(),
         origin: MachineOrigin::Fresh,
@@ -41,7 +42,7 @@ async fn turned_on_it_makes_one_labelled_machine_that_hibernates_when_idle() {
     assert_eq!(
         provider.calls_matching("SetAuto"),
         [
-            format!("SetAutoHibernate({name}, 1800)"),
+            format!("SetAutoHibernate({name}, 7200)"),
             format!("SetAutoSuspend({name}, 0)"),
         ]
     );
@@ -99,4 +100,13 @@ fn an_8x32_runner_costs_about_half_a_euro_an_hour_testing_and_little_asleep() {
     assert!(cost.asleep < 0.006, "{cost:?}");
     assert!((20.0..45.0).contains(&cost.idle_month), "{cost:?}");
     assert!(cost.asleep_month < 5.0, "{cost:?}");
+}
+
+#[test]
+fn the_runner_takes_the_largest_size_the_quota_allows_unless_named() {
+    let offer = crate::sizes::SizeOffer::up_to(MachineSize::S32x128, &[]);
+    let mut config = QueueRunnerConfig::default();
+    assert_eq!(choose_size(&offer, &config), MachineSize::S32x128);
+    config.size = Some(MachineSize::S16x64);
+    assert_eq!(choose_size(&offer, &config), MachineSize::S16x64);
 }

@@ -33,6 +33,10 @@ struct State {
     next_id: u64,
     max_machines: u32,
     largest_size: Option<MachineSize>,
+    /// What `machine_sizes` answers; else the ladder to `largest_size`.
+    offer: Option<crate::sizes::SizeOffer>,
+    /// Sizes boxd quietly makes smaller: requested size to the one given.
+    shrinks: BTreeMap<MachineSize, MachineSize>,
     deny_usage: bool,
     /// How many `get`s a new machine stays `Creating` for, by name: an
     /// `exec` before then fails as boxd's does ([`FakeProvider::boot_slowly`])
@@ -113,6 +117,17 @@ impl FakeProvider {
     }
 
     /// Refuse sizes above `largest`, as an org quota does.
+    /// Answer `machine_sizes` with `offer`.
+    pub fn set_offer(&self, offer: crate::sizes::SizeOffer) {
+        self.state.lock().offer = Some(offer);
+    }
+
+    /// Make a fresh machine asked for at `asked` come up at `given`, as a
+    /// provider falling back to a smaller size does.
+    pub fn shrink(&self, asked: MachineSize, given: MachineSize) {
+        self.state.lock().shrinks.insert(asked, given);
+    }
+
     pub fn set_largest_size(&self, largest: MachineSize) {
         self.state.lock().largest_size = Some(largest);
     }
