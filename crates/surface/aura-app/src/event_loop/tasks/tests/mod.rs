@@ -1,6 +1,7 @@
 use super::*;
 
 mod notices;
+mod stale;
 mod superseded;
 
 fn item(content: &str, state: TodoState) -> TodoView {
@@ -9,6 +10,16 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        proof: None,
+    }
+}
+
+/// [`item`], completed and proved done by an ok report of work that
+/// pushed nothing.
+fn done_item(content: &str) -> TodoView {
+    TodoView {
+        proof: Some(aura_ui::events::TodoProof::Reported { pushed: Vec::new() }),
+        ..item(content, TodoState::Completed)
     }
 }
 
@@ -92,11 +103,56 @@ fn a_request_ends_open_while_items_are_left() {
     ];
     assert_eq!(request_state(false, false, &left), TaskState::Open);
     assert_eq!(
-        request_state(false, false, &left[..1]),
-        TaskState::Completed
+        request_state(false, false, &[done_item("a")]),
+        TaskState::Completed,
+        "every item proved done"
     );
     assert_eq!(request_state(false, true, &left[..1]), TaskState::Failed);
     assert_eq!(request_state(true, true, &left), TaskState::Cancelled);
+}
+
+#[test]
+fn a_turn_ending_closes_its_task_without_marking_it_done() {
+    let marked = [
+        item("a", TodoState::Completed),
+        item("b", TodoState::Cancelled),
+    ];
+    assert_eq!(request_state(false, false, &marked), TaskState::Closed);
+    assert_eq!(request_state(false, false, &[]), TaskState::Closed);
+    let half = [done_item("a"), item("b", TodoState::Completed)];
+    assert_eq!(request_state(false, false, &half), TaskState::Closed);
+    let pushed = TodoView {
+        proof: Some(aura_ui::events::TodoProof::Reported {
+            pushed: vec!["aura/fix-rus1".into()],
+        }),
+        ..item("a", TodoState::Completed)
+    };
+    assert!(!pushed.is_done(), "its push hasn't landed");
+    assert_eq!(request_state(false, false, &[pushed]), TaskState::Closed);
+}
+
+#[tokio::test]
+async fn a_request_whose_turn_ends_with_its_list_marked_done_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tasks, _rx, _shown) = board();
+    let lead = agent(1);
+    tasks.begin_request(
+        lead,
+        dir.path().to_path_buf(),
+        "Lead",
+        "Fix it",
+        None,
+        false,
+    );
+    tasks
+        .set_items(lead, vec![todo("a", "fix it", TodoState::Completed)])
+        .await;
+    tasks
+        .end_request(lead, |items| request_state(false, false, items), None)
+        .await;
+    let kept = load_all(dir.path());
+    assert_eq!(kept[0].view.state, TaskState::Closed, "not claimed done");
+    assert!(!kept[0].view.items[0].is_done());
 }
 
 #[tokio::test]
@@ -209,7 +265,8 @@ async fn a_spawn_is_a_task_under_its_parents_on_its_plans_todo() {
     assert_eq!(spawned.view.state, TaskState::Completed);
     assert_eq!(spawned.view.items.len(), 1);
     assert_eq!(spawned.tool_use_id.as_deref(), Some("call-1"));
-    assert_eq!(request.view.state, TaskState::Completed);
+    // The lead's turn ending proves nothing of its own.
+    assert_eq!(request.view.state, TaskState::Closed);
     assert!(request.view.builds, "the request that builds the plan");
     assert!(!spawned.view.builds);
     assert_eq!(

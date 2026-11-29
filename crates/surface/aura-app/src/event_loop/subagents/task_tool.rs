@@ -73,7 +73,7 @@ pub(super) fn task_notice(
     outcome: Result<String, String>,
 ) -> Notice {
     let report = |ok| {
-        todo.map(|todo| format!("\n\n{}", task_report_line(todo, ok)))
+        todo.map(|todo| format!("\n\n{}", task_report_line(todo, ok, &[])))
             .unwrap_or_default()
     };
     match outcome {

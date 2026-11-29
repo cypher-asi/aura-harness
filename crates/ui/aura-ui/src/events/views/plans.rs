@@ -42,19 +42,27 @@ pub enum TaskState {
     Running,
     /// Stopped with work left: the turn ended or the app closed first
     Open,
-    /// Done
+    /// Done, with evidence: every item proved ([`TodoView::is_done`]), or
+    /// a spawned agent's work it reported finished
     Completed,
     /// The agent failed at it
     Failed,
     /// Stopped by the user
     Cancelled,
+    /// No longer tracked and not claimed done: its turn ended, a later
+    /// message or the startup cleanup settled it, with nothing to prove
+    /// it done
+    Closed,
 }
 
 impl TaskState {
-    /// Done, failed or stopped: no agent will move it on.
+    /// Done, failed, stopped or closed: no agent will move it on.
     #[must_use]
     pub const fn is_closed(self) -> bool {
-        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Cancelled | Self::Closed
+        )
     }
 }
 

@@ -231,7 +231,7 @@ impl LoopState {
             let Some((id, true)) = task_todo(&call.name, &call.input) else {
                 continue;
             };
-            if let Some(next) = report_task(&self.result.todos, id, !result.is_error) {
+            if let Some(next) = report_task(&self.result.todos, id, !result.is_error, &[]) {
                 self.result.todos = next;
                 changed = true;
             }
@@ -243,10 +243,12 @@ impl LoopState {
 
     /// Close the todos of detached tasks whose reports (see
     /// [`aura_exec_tools::todo::task_report_line`]) came in since the
-    /// last look, as a prompt or a message steered into the turn.
-    /// Returns whether any todo changed.
+    /// last look, as a prompt or a message steered into the turn, and
+    /// prove those whose pushes landed since
+    /// ([`aura_exec_tools::todo::queue_landed_line`]). Returns whether any
+    /// todo changed.
     fn observe_task_reports(&mut self) -> bool {
-        use aura_exec_tools::todo::{report_task, task_reports};
+        use aura_exec_tools::todo::apply_reports;
         let start = self.task_reports_seen.min(self.messages.len());
         self.task_reports_seen = self.messages.len();
         let mut changed = false;
@@ -258,11 +260,9 @@ impl LoopState {
                 let aura_model::ContentBlock::Text { text } = block else {
                     continue;
                 };
-                for (id, ok) in task_reports(text) {
-                    if let Some(next) = report_task(&self.result.todos, &id, ok) {
-                        self.result.todos = next;
-                        changed = true;
-                    }
+                if let Some(next) = apply_reports(&self.result.todos, text) {
+                    self.result.todos = next;
+                    changed = true;
                 }
             }
         }

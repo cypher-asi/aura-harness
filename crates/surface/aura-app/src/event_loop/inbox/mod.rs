@@ -152,7 +152,13 @@ struct State {
     /// Agents the user stopped to carry on, whose reports wait for their
     /// next work ([`Inbox::park`]); the stall sweep leaves them be.
     parked: HashSet<AgentId>,
+    /// The branches each agent pushed since its last reply, which that
+    /// reply names ([`Inbox::note_push`])
+    pushes: HashMap<AgentId, Vec<String>>,
 }
+
+/// Branches kept per agent between its replies; past that the oldest go.
+const PUSHES_KEPT: usize = 32;
 
 /// A request or assignment an agent owes an answer to.
 #[derive(Debug, Clone)]
@@ -248,6 +254,24 @@ impl Inbox {
 }
 
 impl Inbox {
+    /// `agent` pushed `branch`: its next reply names it, so the todo the
+    /// reply closes counts as done only once the branch lands.
+    pub(crate) fn note_push(&self, agent: AgentId, branch: &str) {
+        let mut state = lock(&self.state);
+        let pushes = state.pushes.entry(agent).or_default();
+        if !pushes.iter().any(|known| known == branch) {
+            if pushes.len() >= PUSHES_KEPT {
+                pushes.remove(0);
+            }
+            pushes.push(branch.to_string());
+        }
+    }
+
+    /// The branches `agent` pushed since its last reply, taken.
+    fn take_pushes(&self, agent: AgentId) -> Vec<String> {
+        lock(&self.state).pushes.remove(&agent).unwrap_or_default()
+    }
+
     /// How many answers `agent` owes.
     pub(crate) fn owed_by(&self, agent: AgentId) -> usize {
         lock(&self.state).owed.get(&agent).map_or(0, Vec::len)

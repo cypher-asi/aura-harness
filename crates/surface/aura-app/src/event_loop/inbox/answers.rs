@@ -56,7 +56,8 @@ pub(crate) fn answer_turn(
             .map(str::to_string)
             .or_else(|| words_since(messages, at))
             .unwrap_or_else(|| "(finished without a word)".to_string());
-        reply(hub, agent_id, &owed, true, &said);
+        let pushed = pushed_since(messages, at);
+        reply(hub, agent_id, &owed, Outcome::Done(&pushed), &said);
     }
 }
 
@@ -83,7 +84,13 @@ pub(crate) fn give_up_seen(
     };
     let why = capped(why, STOPPED_CHARS);
     for (owed, said) in dropped {
-        reply(hub, agent_id, &owed, false, &stopped(&why, said.as_deref()));
+        reply(
+            hub,
+            agent_id,
+            &owed,
+            Outcome::Stopped,
+            &stopped(&why, said.as_deref()),
+        );
     }
 }
 
@@ -97,7 +104,7 @@ pub(crate) fn give_up_all(hub: &AgentHub, agent_id: AgentId, why: &str) {
         .remove(&agent_id)
         .unwrap_or_default();
     for owed in owed.iter().filter(|owed| !owed.withdrawn) {
-        reply(hub, agent_id, owed, false, &stopped(&why, None));
+        reply(hub, agent_id, owed, Outcome::Stopped, &stopped(&why, None));
     }
 }
 
@@ -107,7 +114,7 @@ pub(crate) fn give_up_all(hub: &AgentHub, agent_id: AgentId, why: &str) {
 pub(super) fn give_up_owed(hub: &AgentHub, agent_id: AgentId, owed: &[Owed], why: &str) {
     let why = capped(why, STOPPED_CHARS);
     for owed in owed.iter().filter(|owed| !owed.withdrawn) {
-        reply(hub, agent_id, owed, false, &stopped(&why, None));
+        reply(hub, agent_id, owed, Outcome::Stopped, &stopped(&why, None));
     }
 }
 
@@ -214,9 +221,33 @@ fn last_words(messages: &[Message]) -> Option<String> {
         .find(|text| !text.trim().is_empty())
 }
 
-/// Send `agent_id`'s answer `said` to `owed`, `ok` when it finished the
-/// work, closing the sender's todo when it named one.
-fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, ok: bool, said: &str) {
+/// Branches the push tools pushed in `messages` since the request's
+/// message at `at`, else (it is gone) since the turn's last prompt.
+fn pushed_since(messages: &[Message], at: Option<usize>) -> Vec<String> {
+    at.or_else(|| last_prompt_at(messages))
+        .map(|from| super::super::factory::turn::pushes_from(messages, from))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|push| push.branch)
+        .collect()
+}
+
+/// How the work a reply answers ended.
+#[derive(Clone, Copy)]
+enum Outcome<'a> {
+    /// Finished, having pushed these branches (more may be known to the
+    /// inbox, [`Inbox::note_push`])
+    Done(&'a [String]),
+    /// Stopped before it finished
+    Stopped,
+}
+
+/// Send `agent_id`'s answer `said` to `owed`, ending as `outcome`, closing
+/// the sender's todo when it named one. A finished one's report names the
+/// branches the agent pushed since its last reply, so the todo counts as
+/// done only once they land.
+fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, said: &str) {
+    let (ok, pushed) = reported(hub, agent_id, outcome);
     let (from, to) = {
         let registry = lock(&hub.registry);
         (
@@ -239,7 +270,7 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, ok: bool, said: &str) {
     let mut prompt = format!("{header}\n\n{}", capped(said, REPLY_CHARS));
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
-        prompt.push_str(&task_report_line(todo, ok));
+        prompt.push_str(&task_report_line(todo, ok, &pushed));
     }
     lock(&hub.inbox.state)
         .reports
@@ -259,6 +290,24 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, ok: bool, said: &str) {
     };
     if super::saved::send(hub, notice).is_err() {
         warn!(agent = %agent_id.to_hex(), "Inbox reply after the event loop ended; dropped");
+    }
+}
+
+/// Whether `outcome` is a finished one, and the branches its report
+/// names: those the inbox saw `agent_id` push since its last reply, taken,
+/// and those `outcome` saw.
+fn reported(hub: &AgentHub, agent_id: AgentId, outcome: Outcome<'_>) -> (bool, Vec<String>) {
+    let mut pushed = hub.inbox.take_pushes(agent_id);
+    match outcome {
+        Outcome::Done(seen) => {
+            for branch in seen {
+                if !pushed.contains(branch) {
+                    pushed.push(branch.clone());
+                }
+            }
+            (true, pushed)
+        }
+        Outcome::Stopped => (false, Vec::new()),
     }
 }
 

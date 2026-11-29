@@ -295,16 +295,21 @@ impl TaskBoard {
     /// [`Self::all_in`], shown in `agent`'s TASKS tab.
     #[cfg(test)]
     pub(crate) async fn send_all(&self, agent: AgentId, workspace: &Path) {
-        let views = self.all_in(agent, workspace);
+        let views = self.all_in(agent, workspace, &Landed::default());
         self.send_tasks(agent, views).await;
     }
 
     /// Every task in `workspace`, for the TASKS tab of `agent`, which
-    /// works there. A task an earlier run left running is settled as a
-    /// turn's end would ([`left_running`]): done when nothing on its list
-    /// is left, open otherwise. Reads every task file, so it is called off
-    /// the event loop.
-    pub(crate) fn all_in(&self, agent: AgentId, workspace: &Path) -> Vec<TaskView> {
+    /// works there. The first call of a run for a workspace settles the
+    /// tasks an earlier run left stale, against what `landed` in its repo
+    /// ([`stale`](super::stale)). Reads every task file, so it is called
+    /// off the event loop.
+    pub(crate) fn all_in(
+        &self,
+        agent: AgentId,
+        workspace: &Path,
+        landed: &Landed,
+    ) -> Vec<TaskView> {
         let mut board = lock(&self.board);
         board.workspaces.insert(agent, workspace.to_path_buf());
         let dir = tasks_dir(&board.aside, workspace);
@@ -315,16 +320,15 @@ impl TaskBoard {
                 .values()
                 .map(|current| current.record.view.id.as_str())
                 .collect();
-            for record in &mut records {
-                if record.view.state == TaskState::Running
-                    && !live.contains(record.view.id.as_str())
-                {
-                    record.view.state = super::left_running(&record.view.items);
-                    keep(&dir, record);
-                }
-            }
+            super::stale::clean_up(&dir, &mut records, &live, landed, now_ms());
         }
         records.into_iter().map(|record| record.view).collect()
+    }
+
+    /// Whether the next [`Self::all_in`] for `workspace` runs the startup
+    /// cleanup, so the caller reads what landed for it first.
+    pub(crate) fn cleans_up(&self, workspace: &Path) -> bool {
+        !lock(&self.board).recovered.contains(workspace)
     }
 
     /// Show `agent` the tasks `views` in its TASKS tab.

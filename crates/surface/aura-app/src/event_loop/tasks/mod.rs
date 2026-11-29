@@ -36,9 +36,11 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 mod board;
+mod stale;
 mod state;
 mod superseded;
 pub use board::*;
+pub(crate) use stale::Landed;
 use state::*;
 pub(crate) use state::{channel_task_views, send_channel, TasksAside};
 
@@ -165,9 +167,8 @@ impl PlanTasks {
 }
 
 /// The state of a task an earlier run left running, its turn gone: what
-/// its turn would have ended it as, `Completed` when nothing on its list is
-/// left, else `Open`. A task whose list was never filled is open: there
-/// is no telling what it did.
+/// its turn would have ended it as ([`request_state`]). A task whose list
+/// was never filled is open: there is no telling what it did.
 pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
     if items.is_empty() {
         return TaskState::Open;
@@ -176,7 +177,9 @@ pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
 }
 
 /// How a request ended, given whether it was cancelled or failed and
-/// what is left on its list.
+/// what is left on its list: open while an item is, else [`settled`]. A
+/// turn ending is no evidence: it closes its task, and only items proved
+/// done make it done.
 pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -> TaskState {
     if cancelled {
         TaskState::Cancelled
@@ -185,6 +188,17 @@ pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -
     } else if items.iter().any(|item| !item.state.is_closed()) {
         TaskState::Open
     } else {
+        settled(items)
+    }
+}
+
+/// The state of a task no longer tracked, with `items`: done when it has
+/// items and every one is proved done ([`TodoView::is_done`]), else
+/// closed: not claimed done.
+pub(crate) fn settled(items: &[TodoView]) -> TaskState {
+    if !items.is_empty() && items.iter().all(TodoView::is_done) {
         TaskState::Completed
+    } else {
+        TaskState::Closed
     }
 }

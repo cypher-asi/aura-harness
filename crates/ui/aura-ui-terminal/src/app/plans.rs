@@ -159,6 +159,7 @@ mod tests {
                     state,
                     assignee: None,
                     task: None,
+                    proof: None,
                 })
                 .collect(),
             changed_ms: None,

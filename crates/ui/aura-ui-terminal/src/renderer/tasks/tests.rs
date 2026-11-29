@@ -50,6 +50,7 @@ fn plans_of_other_agents_only_say_so_when_no_task_is_hidden() {
             state: TodoState::Pending,
             assignee: None,
             task: Some("tb".into()),
+            proof: None,
         }],
         changed_ms: None,
     }]));
@@ -77,6 +78,7 @@ fn coder_tasks() -> Vec<TaskView> {
                 state: TodoState::Pending,
                 assignee: None,
                 task: None,
+                proof: None,
             }],
             ..TaskView::default()
         },
@@ -89,6 +91,7 @@ fn coder_tasks() -> Vec<TaskView> {
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
                 task: Some("part".into()),
+                proof: None,
             }],
             ..TaskView::default()
         },
@@ -139,6 +142,7 @@ fn round_todo(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
         state,
         assignee: None,
         task: task.map(Into::into),
+        proof: None,
     }
 }
 
@@ -242,4 +246,37 @@ fn work_of_today_goes_under_today_in_muted_capitals_at_the_icon_column() {
         "the header starts where the icons do: {screen}"
     );
     assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.muted);
+}
+
+#[test]
+fn a_closed_task_shows_a_muted_dash_not_a_check() {
+    let app = App::new();
+    let theme = Theme::default();
+    let row = |state| {
+        let task = TaskView {
+            state,
+            ..TaskView::default()
+        };
+        let line = task_line(
+            &task,
+            ("t", false),
+            0,
+            (40, CellState::Normal),
+            &app,
+            &theme,
+        );
+        line.spans
+            .iter()
+            .find(|span| !span.content.trim().is_empty())
+            .map(|span| (span.content.trim().to_string(), span.style.fg))
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        row(TaskState::Completed),
+        ("✓".to_string(), Some(theme.colors.success))
+    );
+    assert_eq!(
+        row(TaskState::Closed),
+        (CLOSED_MARK.to_string(), Some(theme.colors.muted))
+    );
 }

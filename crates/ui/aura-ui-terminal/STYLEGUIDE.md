@@ -144,7 +144,12 @@ themes keep working:
   agent handed out is indented, one level (two columns) under the todo or
   item it does; one doing none sits at the left edge after the items.
   Work goes under the header of the plan it works on, below its todos,
-  or else under a `No Plan` header.
+  or else under a `No Plan` header. A handed-out task's icon says how it
+  ended: `✓` `success` only when done with evidence (every item proved,
+  or its agent reported it finished), `○` `warning` while open, `✗` for
+  failed or stopped, and a `muted` `–` for a task closed with nothing to
+  prove it done (its turn ended, a later message or the startup cleanup
+  settled it).
 
 ### Borders and Panels
 
@@ -530,7 +535,7 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
-│  ⬢ Working on 1 active · 1 done           —  │
+│  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect     → FEN6 · working 4m   │
 │ ▸ Finished to-dos  1                            │
 ├──────────────────────────────────────────────┤
@@ -712,7 +717,7 @@ under a fold arrow, then the timeline, newest first.
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` bold `foreground` with `on N
   active` `secondary` during a turn, or `N active` bold `foreground` when
-  idle, then `· N done` (and `· N dropped`) in `muted` when there are
+  idle, then `· N done` and `· N closed` in `muted` when there are
   any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
@@ -720,10 +725,16 @@ under a fold arrow, then the timeline, newest first.
   `→ CODE · working 4m` (or `idle`) in `faint` for the agent it was given
   to: its code, whether it works, and how long the item has been in
   progress. The item's text is cut before the agent is; a narrow row
-  keeps `→ CODE`. Done and cancelled items sit under a `muted`
+  keeps `→ CODE`. Finished items sit under a `muted`
   `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
-  `/todos history` opens it (`▾`), listing each with its agent and
-  `done` or `cancelled`. Up to ten rows show, starting at the item in
+  `/todos history` opens it (`▾`), listing each with its agent and how
+  it ended. There are two end states, never mixed up: **done**, `✓` in
+  `success` and `done` (`Done` with no agent), only for an item with
+  evidence (its queue entry landed, or its agent reported it finished
+  with nothing pushed); and **closed**, a `muted` `–` and `closed`
+  (`Closed`), for any other finished item: one its agent only marked
+  completed, one whose push hasn't landed, one dropped. Closed never
+  claims done. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row; a `muted`
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items

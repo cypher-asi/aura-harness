@@ -46,6 +46,7 @@ fn plan(path: &str, todo_task: Option<&str>) -> PlanView {
             state: TodoState::Pending,
             assignee: None,
             task: todo_task.map(str::to_string),
+            proof: None,
         }],
         changed_ms: None,
     }
@@ -299,6 +300,7 @@ fn app_with_cross_agent_tasks() -> App {
         state: TodoState::Pending,
         assignee: None,
         task: None,
+        proof: None,
     }];
     app.process_command(UiCommand::SetTasks(vec![
         tn,

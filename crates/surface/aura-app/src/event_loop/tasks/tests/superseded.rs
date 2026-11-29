@@ -1,5 +1,6 @@
 //! A request that ends well closes the ones the agent's earlier messages
-//! left open, so the drawer shows no stale task.
+//! left open, so the drawer shows no stale task: closed, not done, unless
+//! every item is proved done.
 
 use super::*;
 
@@ -41,20 +42,21 @@ async fn a_request_that_ends_well_closes_the_ones_left_open_before_it() {
     assert_eq!(
         states(dir.path()),
         [
-            ("first ask".to_string(), TaskState::Completed),
+            ("first ask".to_string(), TaskState::Closed),
             ("second ask".to_string(), TaskState::Open),
         ],
-        "only the newest request stays open"
+        "only the newest request stays open; the older is closed, not done"
     );
     let done = || vec![todo("1", "done", TodoState::Completed)];
     request(&tasks, at, "third ask", done(), false).await;
     assert_eq!(
         states(dir.path()),
         [
-            ("first ask".to_string(), TaskState::Completed),
-            ("second ask".to_string(), TaskState::Completed),
-            ("third ask".to_string(), TaskState::Completed),
-        ]
+            ("first ask".to_string(), TaskState::Closed),
+            ("second ask".to_string(), TaskState::Closed),
+            ("third ask".to_string(), TaskState::Closed),
+        ],
+        "marked done by the agent, proved by nothing"
     );
     let first = load_all(dir.path())
         .into_iter()
@@ -83,8 +85,27 @@ async fn an_open_request_keeps_the_newest_open_and_closes_the_older() {
     assert_eq!(
         states(dir.path()),
         [
-            ("first ask".to_string(), TaskState::Completed),
+            ("first ask".to_string(), TaskState::Closed),
             ("second ask".to_string(), TaskState::Open),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_superseded_request_whose_item_the_newest_list_proved_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tasks, _rx, _) = board();
+    let at = (agent(1), dir.path());
+    let assigned = vec![todo("1", "fix the parser", TodoState::InProgress)];
+    request(&tasks, at, "first ask", assigned, false).await;
+    // The member's ok report, with nothing pushed, proved it meanwhile.
+    let proved = vec![("1".to_string(), done_item("fix the parser"))];
+    request(&tasks, at, "second ask", proved, false).await;
+    assert_eq!(
+        states(dir.path()),
+        [
+            ("first ask".to_string(), TaskState::Completed),
+            ("second ask".to_string(), TaskState::Completed),
         ]
     );
 }
@@ -107,7 +128,7 @@ async fn a_failed_request_and_other_agents_tasks_close_nothing() {
     request(&tasks, (lead, dir.path()), "fine", done(), false).await;
     let kept = states(dir.path());
     assert!(
-        kept.contains(&("lead ask".to_string(), TaskState::Completed)),
+        kept.contains(&("lead ask".to_string(), TaskState::Closed)),
         "{kept:?}"
     );
     assert!(

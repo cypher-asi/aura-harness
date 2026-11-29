@@ -77,5 +77,5 @@ pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use state::{
     Acted, Enqueued, HistoryMark, Paused, QueueAction, QueueState, Refused, RunOutcome,
 };
-pub use store::QUEUE_FILE;
+pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;

@@ -8,6 +8,9 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        // A completed item here is a proved one; a test of a closed one clears it.
+        proof: (state == TodoState::Completed)
+            .then(|| crate::events::TodoProof::Reported { pushed: Vec::new() }),
     }
 }
 
@@ -152,8 +155,8 @@ fn a_click_on_the_history_row_opens_and_folds_it() {
     let expected = [
         "│ ✓ Read the parser",
         "│   Done",
-        "│ ⊘ Drop the old lexer",
-        "│   Cancelled",
+        "│ – Drop the old lexer",
+        "│   Closed",
     ];
     for (row, expected) in open[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
@@ -377,3 +380,30 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
 mod gesture;
 mod maximize;
 mod paging;
+
+#[test]
+fn finished_to_dos_tell_done_from_closed() {
+    let mut app = App::new();
+    let marked = TodoView {
+        proof: None,
+        ..todo("Tidy the docs", TodoState::Completed)
+    };
+    app.process_command(UiCommand::SetTodos(vec![
+        todo("Read the parser", TodoState::Completed),
+        marked,
+        todo("Drop the old lexer", TodoState::Cancelled),
+        todo("Run the tests", TodoState::InProgress),
+    ]));
+    let folded = rows(&mut app);
+    let (_, header_row) = header(&folded).expect("header");
+    assert!(
+        header_row.contains("⬢ 1 active · 1 done · 2 closed"),
+        "{header_row:?}"
+    );
+    alt_h(&mut app);
+    let open = rows(&mut app);
+    assert!(row_with(&open, "│ ✓ Read the parser").is_some());
+    let (at, _) = row_with(&open, "│ – Tidy the docs").expect("marked done, not proved");
+    assert!(open[at + 1].contains("│   Closed"), "{:?}", open[at + 1]);
+    assert!(row_with(&open, "│ – Drop the old lexer").is_some());
+}
