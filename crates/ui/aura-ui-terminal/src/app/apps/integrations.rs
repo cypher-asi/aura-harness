@@ -169,6 +169,7 @@ impl App {
         match key.code {
             KeyCode::Up => self.move_integration_highlight(-1),
             KeyCode::Down => self.move_integration_highlight(1),
+            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
             KeyCode::Enter => {
                 let index = self.integrations.selected;
                 return self.open_integration_menu(index, self.integration_menu_anchor(index));

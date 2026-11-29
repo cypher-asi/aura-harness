@@ -116,8 +116,9 @@ const fn is_busy(state: AppState) -> bool {
 /// Whether the input holds a prompt's answer (an email, a password, a
 /// code, a key), not the chat's draft.
 pub(super) const fn input_is_prompt_answer(state: AppState) -> bool {
+    use AppState::WorkflowInput as Name;
     use AppState::{IntegrationInput as Key, LinkCode as Code, LoginEmail, LoginPassword};
-    matches!(state, LoginEmail | LoginPassword | Code | Key)
+    matches!(state, LoginEmail | LoginPassword | Code | Key | Name)
 }
 
 impl App {
