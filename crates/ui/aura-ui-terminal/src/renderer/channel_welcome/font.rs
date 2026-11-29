@@ -1,5 +1,7 @@
-//! A tiny built-in pixel font for banners: every character a slug can
-//! hold (`a-z`, `0-9`, `-`), 3 pixels wide and 5 tall.
+//! The banner's block font, for when the Sub-Zero style
+//! ([`super::subzero`]) is too wide: a tiny built-in pixel font of every
+//! character a slug can hold (`a-z`, `0-9`, `-`), 3 pixels wide and 5
+//! tall.
 //!
 //! A pixel is drawn square either way a terminal cell is cut: two cells
 //! wide and one tall in the [`Size::Large`] banner (`██`), or one cell

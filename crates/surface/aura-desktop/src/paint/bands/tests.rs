@@ -160,3 +160,5 @@ fn what_is_drawn_over_a_band_stays_where_the_grid_has_it() {
         "the row under it, stretched from the copy"
     );
 }
+
+mod centring;

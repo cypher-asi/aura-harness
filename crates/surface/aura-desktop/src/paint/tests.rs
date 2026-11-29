@@ -337,3 +337,48 @@ fn a_frame_survives_the_atlas_starting_over() {
     let inked = first.chunks_exact(4).filter(|p| p[..3] != bg[..3]).count();
     assert!(inked > 40, "{inked} pixels drawn");
 }
+
+#[test]
+fn the_sub_zero_banners_ascii_strokes_stay_in_their_cells() {
+    // `/ \ _ " . ~ -` a column apart on row 1, as an empty channel's
+    // banner draws them in `primary`: plain ASCII on the grid, never
+    // prose, so each glyph is set at its cell's advance.
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    let strokes = ['/', '\\', '_', '"', '.', '~', '-'];
+    let row: String = strokes.iter().flat_map(|c| [' ', *c]).collect();
+    let primary = Style::default().fg(TermColor::Rgb(0, 200, 255));
+    stage.buffer.set_string(0, 1, &row, primary);
+    let mut painter = Painter::default();
+    let scene = painter.paint_with(&stage.view(), &mut text);
+    let mut glyphs: Vec<Quad> = scene
+        .quads
+        .iter()
+        .copied()
+        .filter(|quad| quad.fill == Fill::Mask)
+        .collect();
+    glyphs.sort_by_key(|quad| quad.x);
+    assert_eq!(
+        glyphs.len(),
+        strokes.len(),
+        "one glyph per stroke: {glyphs:?}"
+    );
+    // The grid's cells are 8.4 wide from x 0, 18 tall from y 38; row 1
+    // spans 56 to 74. A glyph may bleed a pixel past its cell's edge.
+    for (at, (glyph, stroke)) in glyphs.iter().zip(strokes).enumerate() {
+        let column = 2 * at + 1;
+        #[allow(clippy::cast_precision_loss)]
+        let (left, right) = (column as f32 * 8.4 - 1.0, (column + 1) as f32 * 8.4 + 1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let (x0, x1) = (glyph.x as f32, glyph.right() as f32);
+        assert!(
+            left <= x0 && x1 <= right,
+            "{stroke:?} at {x0}..{x1}, its cell {left}..{right}"
+        );
+        assert!(
+            glyph.y >= 56 && glyph.bottom() <= 74,
+            "{stroke:?}: {glyph:?}"
+        );
+        assert_eq!(glyph.color, [0, 200, 255, 255], "{stroke:?}");
+    }
+}

@@ -561,11 +561,11 @@ under a fold arrow, then the timeline, newest first.
   welcome, flush with where the conversation starts:
 
   ```text
-  │  ██████    ██    ████    ██████                │
-  │      ██  ██  ██  ██  ██  ██                    │
-  │    ██    ██  ██  ██  ██  ████                  │
-  │  ██      ██  ██  ██  ██  ██                    │
-  │  ██████    ██    ████    ██████                │
+  │   ______     ______     _____     ______       │
+  │  /\___  \   /\  __ \   /\  __-.  /\  ___\      │
+  │  \/_/  /__  \ \ \/\ \  \ \ \/\ \ \ \  __\      │
+  │    /\_____\  \ \_____\  \ \____-  \ \_____\    │
+  │    \/_____/   \/_____/   \/____/   \/_____/    │
   │                                                │
   │  Welcome to #zode: Ship it.                    │
   │                                                │
@@ -577,15 +577,21 @@ under a fold arrow, then the timeline, newest first.
   │  directly.                                     │
   ```
 
-  The banner is drawn in `primary` with the built-in 3×5 pixel font
-  (`renderer/channel_welcome/font.rs`, `a-z`, `0-9` and `-`), and takes
-  the biggest form that fits the width and the rows left after the
-  welcome. In order, those forms are large (`██` pixels, 5 rows), small
+  The banner is drawn in `primary` and takes the biggest form that fits
+  the width and the rows left after the welcome. Widest is the figlet
+  "Sub-Zero" style (`renderer/channel_welcome/subzero.rs`): 5 rows of
+  plain ASCII strokes, `/\ \` slanting down to a `\/_/` shadow under an
+  `_` top bar, each letter 7 to 14 columns with its own trailing blanks
+  as figlet's full-width layout spaces them (`zode` takes 42 columns,
+  "wilder world" 123). Below that the built-in 3×5 pixel font
+  (`font.rs`): large (`██` pixels, 5 rows), small
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
   `muted`. Its words are prose, as posts are, so the desktop sets them
-  in its proportional face; the banner stays on the grid. It is drawn,
+  in its proportional face; the banner stays on the grid, where the
+  Sub-Zero style's `/ \ _ " . ~ -` are set one to a cell like any
+  plain ASCII. It is drawn,
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
