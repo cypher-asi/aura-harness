@@ -7,10 +7,12 @@
 # one, `none` turns it off), and exports:
 #
 #   AURA_DB_TEST_URL        the database `aura_test` as the role `aura_test`:
-#                           LOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
-#                           NOBYPASSRLS, so row-level security applies to it
-#                           (it owns what it creates: RLS on its own tables
-#                           needs FORCE ROW LEVEL SECURITY)
+#                           LOGIN, CREATEROLE, NOSUPERUSER, NOCREATEDB,
+#                           NOBYPASSRLS. It owns the database, so it makes
+#                           each test's schema, and makes the test's own
+#                           ordinary roles (Postgres 16+ lets a CREATEROLE
+#                           role make none above itself: no superuser, no
+#                           BYPASSRLS), whom row-level security applies to
 #   AURA_DB_TEST_ADMIN_URL  the same database as the superuser, for setup
 #
 # Each check gets its own container, port and database, so checks running
@@ -130,7 +132,7 @@ pg_wait_up() {
 # Make the non-superuser role and its database, `$1` its password.
 pg_create_role() {
     "$pg_engine" exec -i "$pg_name" psql -q -v ON_ERROR_STOP=1 -U aura_admin -d postgres >/dev/null <<SQL
-CREATE ROLE aura_test LOGIN PASSWORD '$1' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE aura_test LOGIN PASSWORD '$1' CREATEROLE NOSUPERUSER NOCREATEDB NOBYPASSRLS;
 CREATE DATABASE aura_test OWNER aura_test;
 SQL
 }

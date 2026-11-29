@@ -123,7 +123,7 @@ fn assert_the_tests_saw_the_test_role(repo: &Repo, ran: &Ran) {
     }
     let sql = fs::read_to_string(repo.path().join(".docker-sql")).unwrap();
     assert!(
-        sql.contains("NOSUPERUSER") && sql.contains("NOBYPASSRLS"),
+        sql.contains("NOSUPERUSER") && sql.contains("NOBYPASSRLS") && sql.contains(" CREATEROLE "),
         "{sql}"
     );
     assert!(
