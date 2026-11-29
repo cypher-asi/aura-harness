@@ -9,10 +9,13 @@
 //! - The first look at a repo's queue only learns what is there: its
 //!   past is not news.
 //! - Lines wait per coordinator; a coordinator with none gets nothing.
+//! - A landed entry's line carries a [`queue_landed_line`] after it, so
+//!   the coordinator's todos reported with its branch count as done.
 
 use super::queue::state_of;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::MergeEntry;
+use aura_exec_tools::todo::queue_landed_line;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -43,7 +46,12 @@ pub(crate) fn outcome_line(entry: &MergeEntry) -> Option<(&'static str, String)>
                 .chars()
                 .take(8)
                 .collect();
-            format!("{id} landed: {pr}{owner} {branch} (merge {merged})")
+            let line = format!("{id} landed: {pr}{owner} {branch} (merge {merged})");
+            // The marker proves done the todos reported with this branch.
+            match entry.merged.as_deref().filter(|merge| !merge.is_empty()) {
+                Some(merge) => format!("{line}\n{}", queue_landed_line(branch, merge)),
+                None => line,
+            }
         }
         "failed" => {
             let why = entry
@@ -151,7 +159,7 @@ impl Notes {
 #[must_use]
 pub(crate) fn notice_text(lines: &[String]) -> (String, String) {
     let shown = match lines {
-        [one] => format!("Merge queue: {one}"),
+        [one] => format!("Merge queue: {}", one.lines().next().unwrap_or_default()),
         _ => format!("Merge queue: {} changes", lines.len()),
     };
     let mut prompt = String::from("Merge queue changes since the last notice:\n");

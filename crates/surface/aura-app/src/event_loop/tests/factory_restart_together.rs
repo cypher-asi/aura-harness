@@ -125,13 +125,26 @@ async fn a_member_mid_build_and_a_member_mid_turn_each_carry_on_once_after_a_res
     assert!(shipped_to_origin(origin.path()), "it built and shipped");
     assert_eq!(state.hub.inbox.owed_by(builder), 0);
     assert_eq!(state.hub.inbox.owed_by(plain), 0);
+    assert_reported_done(&mut notices, coordinator, &["3", "4"]);
+}
+
+/// Each of `todos` was reported finished to `coordinator`.
+fn assert_reported_done(
+    notices: &mut tokio::sync::mpsc::UnboundedReceiver<notices::Notice>,
+    coordinator: AgentId,
+    todos: &[&str],
+) {
     let reports: Vec<notices::Notice> = std::iter::from_fn(|| notices.try_recv().ok()).collect();
-    for todo in ["3", "4"] {
-        let line = aura_exec_tools::todo::task_report_line(todo, true);
+    for todo in todos {
+        let done = |prompt: &str| {
+            aura_exec_tools::todo::task_reports(prompt)
+                .iter()
+                .any(|report| report.id == *todo && report.ok)
+        };
         assert!(
             reports
                 .iter()
-                .any(|r| r.to == coordinator && r.prompt.ends_with(&line)),
+                .any(|r| r.to == coordinator && done(&r.prompt)),
             "no finished report for todo {todo} in {:?}",
             reports.iter().map(|r| &r.prompt).collect::<Vec<_>>()
         );

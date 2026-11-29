@@ -118,6 +118,7 @@ fn auth_and_parser_plans() -> Vec<crate::events::PlanView> {
                 todo("Add session table", TodoState::Completed),
                 TodoView {
                     task: Some("handler".into()),
+                    proof: None,
                     ..todo("Write the login handler", TodoState::InProgress)
                 },
             ],
