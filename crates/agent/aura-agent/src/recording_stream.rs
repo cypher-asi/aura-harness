@@ -21,7 +21,7 @@ use std::task::{Context, Poll};
 use std::time::Instant;
 
 use aura_agent_kernel::ReasonStreamHandle;
-use aura_model::{ReasonerError, StreamAccumulator, StreamEvent, StreamEventStream};
+use aura_model::{ErrorReport, ReasonerError, StreamAccumulator, StreamEvent, StreamEventStream};
 use futures_util::Stream;
 
 /// Reason string used when `RecordingStream` is dropped before any
@@ -92,11 +92,11 @@ impl RecordingStream {
         }
     }
 
-    fn finalize_failed(&mut self, reason: &str) {
+    fn finalize_failed(&mut self, reason: &str, detail: &ErrorReport) {
         let Some(handle) = self.handle.take() else {
             return;
         };
-        if let Err(e) = handle.record_failed(reason) {
+        if let Err(e) = handle.record_failed(reason, detail) {
             tracing::warn!(
                 error = %e,
                 reason,
@@ -126,17 +126,19 @@ impl Stream for RecordingStream {
                     StreamEvent::MessageStop => {
                         this.finalize_completed();
                     }
-                    StreamEvent::Error { message, .. } => {
-                        let reason = message.clone();
-                        this.finalize_failed(&reason);
+                    StreamEvent::Error {
+                        message,
+                        request_id,
+                    } => {
+                        let detail = ErrorReport::stream(message, request_id.as_deref());
+                        this.finalize_failed(message, &detail);
                     }
                     _ => {}
                 }
                 Poll::Ready(Some(Ok(event)))
             }
             Poll::Ready(Some(Err(err))) => {
-                let reason = err.to_string();
-                this.finalize_failed(&reason);
+                this.finalize_failed(&err.to_string(), &err.report());
                 Poll::Ready(Some(Err(err)))
             }
             Poll::Ready(None) => {
@@ -155,7 +157,8 @@ impl Stream for RecordingStream {
 impl Drop for RecordingStream {
     fn drop(&mut self) {
         if self.handle.is_some() {
-            self.finalize_failed(STREAM_DROPPED_REASON);
+            let detail = ErrorReport::dropped(STREAM_DROPPED_REASON);
+            self.finalize_failed(STREAM_DROPPED_REASON, &detail);
         }
     }
 }

@@ -51,6 +51,7 @@ pub mod memory;
 mod mode_switch_tests;
 mod process;
 mod reason;
+mod retries;
 mod seq;
 mod stream;
 mod system_record;

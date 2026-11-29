@@ -93,7 +93,8 @@ pub(super) async fn start_turn(
                 &err.code,
                 Some(&format!("session={} {}", session.session_id, err.message)),
             );
-            let _ = outbound_tx.try_send(OutboundMessage::Error(err));
+            // The turn's start went out, so it ends here.
+            helpers::send_turn_error(outbound_tx, &message_id, &err.code, err.message).await;
             return None;
         }
     };

@@ -350,6 +350,7 @@ impl<'a> TurnChat<'a> {
         let ui = self.ui;
         match event {
             RemoteEvent::Status(status) => ui.send(UiCommand::SetStatus(status)).await,
+            RemoteEvent::Warning(message) => ui.send(UiCommand::ShowWarning(message)).await,
             RemoteEvent::Boot(_)
             | RemoteEvent::Title(_)
             | RemoteEvent::Copied
@@ -472,12 +473,14 @@ async fn show_tool(ui: &AgentUi, event: RemoteEvent) {
 }
 
 /// What to add to a failed turn's error: a refused plan token needs a
-/// new sign-in here.
+/// new sign-in here, and a spent limit another model or a wait.
 fn failure_hint(err: &str) -> &'static str {
     let lower = err.to_ascii_lowercase();
     if lower.contains("401") || lower.contains("unauthorized") {
         " The plan refused the machine's token: check the plan is linked here \
          (`/login <plan>`); the machine picks up a new sign-in within two minutes."
+    } else if crate::event_loop::recover::names_a_spent_limit(&lower) {
+        " Pick another model with /model, or wait for the limit to reset."
     } else {
         ""
     }

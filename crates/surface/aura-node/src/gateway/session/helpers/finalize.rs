@@ -139,7 +139,8 @@ pub(in crate::gateway::session) async fn finalize_turn(
         Ok(inner) => inner,
         Err(e) => {
             error!(session_id = %session.session_id, error = %e, "Turn task panicked");
-            send_turn_error(outbound_tx, message_id).await;
+            let message = "Turn processing task panicked".to_string();
+            send_turn_error(outbound_tx, message_id, "internal_error", message).await;
             return;
         }
     };
@@ -150,31 +151,30 @@ pub(in crate::gateway::session) async fn finalize_turn(
         }
         Err(e) => {
             error!(session_id = %session.session_id, error = %e, "Turn processing failed");
-            send_outbound_with_backpressure(
-                outbound_tx,
-                OutboundMessage::Error(ErrorMsg {
-                    code: "turn_error".into(),
-                    message: format!("Turn processing failed: {e}"),
-                    recoverable: true,
-                    support_id: None,
-                }),
-                "turn_error",
-            )
-            .await;
+            let message = format!("Turn processing failed: {e}");
+            send_turn_error(outbound_tx, message_id, "turn_error", message).await;
         }
     }
 }
 
-async fn send_turn_error(outbound_tx: &mpsc::Sender<OutboundMessage>, message_id: &str) {
+/// End turn `message_id`, which failed with `code` and `message`. The
+/// error is not recoverable and the end follows it: clients wait for
+/// one or the other, and nothing more comes of a turn that is over.
+pub(in crate::gateway::session) async fn send_turn_error(
+    outbound_tx: &mpsc::Sender<OutboundMessage>,
+    message_id: &str,
+    code: &str,
+    message: String,
+) {
     send_outbound_with_backpressure(
         outbound_tx,
         OutboundMessage::Error(ErrorMsg {
-            code: "internal_error".into(),
-            message: "Turn processing task panicked".into(),
+            code: code.into(),
+            message,
             recoverable: false,
             support_id: None,
         }),
-        "turn_panic_error",
+        "turn_error",
     )
     .await;
     send_outbound_with_backpressure(
@@ -186,7 +186,7 @@ async fn send_turn_error(outbound_tx: &mpsc::Sender<OutboundMessage>, message_id
             files_changed: FilesChanged::default(),
             originating_user_id: None,
         })),
-        "turn_panic_end",
+        "turn_error_end",
     )
     .await;
 }
@@ -309,13 +309,15 @@ fn accumulate_turn_usage(session: &mut Session, loop_result: &AgentLoopResult) {
     });
 }
 
-fn turn_stop_reason(loop_result: &AgentLoopResult) -> &'static str {
+pub(super) fn turn_stop_reason(loop_result: &AgentLoopResult) -> &'static str {
     if loop_result.budget_exhausted {
         "budget"
     } else if loop_result.timed_out {
         "cancelled"
     } else if loop_result.insufficient_credits {
         "insufficient_credits"
+    } else if loop_result.limit_reached {
+        "limit_reached"
     } else if loop_result.llm_error.is_some() {
         "end_turn_with_errors"
     } else if loop_result.output_truncated {

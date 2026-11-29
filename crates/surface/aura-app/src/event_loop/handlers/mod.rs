@@ -226,7 +226,11 @@ pub(super) async fn handle_agent_success(
     // Memory ingestion now fires automatically via TurnObserver inside
     // AgentLoop::run_with_events — no manual call needed here.
 
-    if let Some(ref err) = result.llm_error {
+    if let Some(err) = result
+        .llm_error
+        .as_ref()
+        .filter(|err| forwarded.error_shown.as_ref() != Some(*err))
+    {
         ui.send(UiCommand::ShowWarning(format!("LLM error: {err}")))
             .await;
     }

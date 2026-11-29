@@ -240,6 +240,9 @@ pub struct AgentLoopResult {
     pub budget_exhausted: bool,
     /// Whether the loop stopped due to insufficient credits.
     pub insufficient_credits: bool,
+    /// Whether the loop stopped because a plan's or an account's usage
+    /// limit ran out until later. Retrying before it resets cannot work.
+    pub limit_reached: bool,
     /// Whether the loop stopped due to stall detection.
     pub stalled: bool,
     /// LLM error that terminated the loop, if any.

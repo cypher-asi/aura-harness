@@ -13,7 +13,7 @@ use crate::session_checkpoint::SessionUsage;
 use async_trait::async_trait;
 use aura_agent::{
     map_agent_loop_event, AgentLoopEvent, DebugEvent, TurnEventSink, ERROR_INSUFFICIENT_CREDITS,
-    ERROR_UNAUTHORIZED, PROGRESS_CONTEXT_SUMMARIZED, PROGRESS_TODOS_UPDATED,
+    ERROR_LIMIT_REACHED, ERROR_UNAUTHORIZED, PROGRESS_CONTEXT_SUMMARIZED, PROGRESS_TODOS_UPDATED,
 };
 use aura_core_types::AgentId;
 use aura_exec_tools::plan_tools::{plan_path_from_output, sync_todo_list, CREATE_PLAN_TOOL_NAME};
@@ -126,6 +126,8 @@ pub(crate) struct ForwarderState {
     pub plan_path: Option<String>,
     /// Whether the model's route refused the user's sign-in or plan
     pub credentials_rejected: bool,
+    /// The error that ended the turn, as the chat already showed it
+    pub error_shown: Option<String>,
 }
 
 /// Stops a turn once its model calls cost more than `limit_usd`.

@@ -1,5 +1,7 @@
 use super::support::{failed, policy, DEFAULT_BODY_CAP};
-use crate::anthropic::provider::retry::{classify_retry_action, sleep_for_overloaded, RetryAction};
+use crate::anthropic::provider::retry::{
+    classify_retry_action, retry_reason_for, sleep_for_overloaded, RetryAction,
+};
 use crate::anthropic::ApiError;
 use crate::error::ReasonerError;
 use std::time::Duration;
@@ -41,6 +43,7 @@ fn sleep_for_overloaded_falls_back_to_exp_backoff_without_hint() {
 
 fn rate_limited_with_7s_hint() -> ApiError {
     ApiError::Overloaded {
+        status: 429,
         message: "429 rate limited".into(),
         retry_after: Some(Duration::from_secs(7)),
     }
@@ -105,6 +108,7 @@ fn classify_retry_action_surfaces_retry_after_hint_in_last_err() {
 #[test]
 fn classify_retry_action_falls_back_after_exhausting_retries() {
     let err = ApiError::Overloaded {
+        status: 429,
         message: "429 rate limited".into(),
         retry_after: None,
     };
@@ -123,6 +127,7 @@ fn classify_retry_action_falls_back_after_exhausting_retries() {
 #[test]
 fn classify_retry_action_propagates_when_no_fallback_available() {
     let err = ApiError::Overloaded {
+        status: 429,
         message: "429 rate limited".into(),
         retry_after: None,
     };
@@ -135,6 +140,39 @@ fn classify_retry_action_propagates_when_no_fallback_available() {
         &mut last_err,
     );
     assert!(matches!(action, RetryAction::Propagate));
+}
+
+#[test]
+fn a_reached_limit_neither_retries_nor_falls_back() {
+    let err = ApiError::LimitReached(Box::new(crate::LimitReached {
+        plan: Some(crate::Plan::Claude),
+        status: 429,
+        window: Some("7d".into()),
+        resets_at: None,
+        wait: Some(Duration::from_secs(3 * 86_400)),
+        message: "rate_limit_error".into(),
+        request_id: None,
+    }));
+    let mut last_err = None;
+    let action = classify_retry_action(
+        &err,
+        &policy(8),
+        &failed(0, 2, "primary", DEFAULT_BODY_CAP),
+        &mut last_err,
+    );
+    assert!(matches!(action, RetryAction::Propagate));
+    assert_eq!(retry_reason_for(&err), "limit_reached");
+}
+
+#[test]
+fn rate_limits_and_overload_are_told_apart() {
+    let overloaded = |status| ApiError::Overloaded {
+        status,
+        message: String::new(),
+        retry_after: None,
+    };
+    assert_eq!(retry_reason_for(&overloaded(429)), "rate_limited_429");
+    assert_eq!(retry_reason_for(&overloaded(529)), "overloaded_529");
 }
 
 #[test]

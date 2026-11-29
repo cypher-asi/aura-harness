@@ -36,6 +36,7 @@ impl From<aura_model::ReasonerError> for RuntimeError {
             aura_model::ReasonerError::InsufficientCredits(msg) => {
                 Self::Model(format!("insufficient credits: {msg}"))
             }
+            aura_model::ReasonerError::LimitReached(limit) => Self::Model(limit.to_string()),
             aura_model::ReasonerError::RateLimited { message, .. } => {
                 Self::Model(format!("rate limited: {message}"))
             }

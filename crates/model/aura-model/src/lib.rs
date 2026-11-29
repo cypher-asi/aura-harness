@@ -27,7 +27,9 @@ mod cache_scope;
 pub mod console;
 mod credentialed;
 mod error;
+mod error_report;
 mod kernel_propose;
+mod limit;
 mod mock;
 pub mod model_alias;
 pub mod model_catalog;
@@ -60,6 +62,8 @@ pub(crate) fn truncate_body(body: &str, max_len: usize) -> String {
 
 pub use anthropic::{AnthropicConfig, AnthropicProvider, ENV_FALLBACK_MODEL};
 pub use error::ReasonerError;
+pub use error_report::{ErrorKind, ErrorReport};
+pub use limit::{window_label, LimitReached};
 pub use response_stream::{
     response_stream_from_event_stream, response_stream_from_response, OutputItem, ResponseEvent,
     ResponseEventStream, StreamError, StreamPhase,
@@ -75,7 +79,8 @@ pub use response_stream::{
 /// themselves if they need more than `wait_ms` worth of accuracy.
 #[derive(Debug, Clone)]
 pub struct RetryInfo {
-    /// Short class name, e.g. `"rate_limited_429"`, `"cloudflare_block"`, `"upstream_5xx"`.
+    /// Short class name, e.g. `"rate_limited_429"`, `"overloaded_529"`,
+    /// `"cloudflare_block"`, `"upstream_5xx"`.
     pub reason: String,
     /// 1-based attempt number that will now occur (first retry = 2).
     pub attempt: u32,
@@ -85,6 +90,10 @@ pub struct RetryInfo {
     pub provider: String,
     /// Model name the retry is happening against.
     pub model: String,
+    /// The HTTP status the failed attempt got, when it got an answer.
+    pub status: Option<u16>,
+    /// What the failed attempt was told, shortened.
+    pub message: Option<String>,
 }
 
 /// Trait-object callback type used by [`DEBUG_RETRY_OBSERVER`]. Agents

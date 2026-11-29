@@ -47,6 +47,9 @@ pub const PROGRESS_CONTEXT_SUMMARIZED: &str = "context_summarized";
 pub const ERROR_UNAUTHORIZED: &str = "unauthorized";
 /// `Error` code sent when the route has no credits left (402).
 pub const ERROR_INSUFFICIENT_CREDITS: &str = "insufficient_credits";
+/// `Error` code sent when a plan's or an account's usage limit ran out
+/// until later; `message` says which, and when it resets.
+pub const ERROR_LIMIT_REACHED: &str = "limit_reached";
 
 pub use mapper::{map_agent_loop_event, TurnEventSink};
 pub use types::{AgentLoopEvent, TurnEvent};

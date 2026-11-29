@@ -86,6 +86,60 @@ fn claude(headers: &HeaderMap) -> Vec<PlanUsage> {
     readings
 }
 
+/// What a Claude plan's headers say of a refused call: whether the plan
+/// refused it, the window that ran out and when that resets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClaudeLimit {
+    pub(crate) rejected: bool,
+    pub(crate) window: Option<String>,
+    pub(crate) resets_at: Option<u64>,
+}
+
+/// The Claude plan limit `headers` report; `None` when they carry no
+/// plan headers. The window that ran out is the one
+/// `-representative-claim` names, else the one whose `-status` is
+/// `rejected`, else the most used one at or over its limit.
+pub(crate) fn claude_limit(headers: &HeaderMap) -> Option<ClaudeLimit> {
+    if !headers
+        .keys()
+        .any(|name| name.as_str().starts_with(UNIFIED_PREFIX))
+    {
+        return None;
+    }
+    let unified = |field: &str| text(headers, &format!("{UNIFIED_PREFIX}{field}"));
+    let refused = |window: &str| unified(&format!("{window}-status")) == Some("rejected");
+    let readings = claude(headers);
+    let window = unified("representative-claim")
+        .map(claim_window)
+        .or_else(|| {
+            let refused_window = readings.iter().find(|r| refused(&r.window));
+            refused_window.map(|r| r.window.clone())
+        })
+        .or_else(|| {
+            let over = readings.iter().filter(|r| r.used >= 1.0);
+            let most = over.max_by(|a, b| a.used.total_cmp(&b.used));
+            most.map(|r| r.window.clone())
+        });
+    let rejected = unified("status") == Some("rejected") || window.as_deref().is_some_and(refused);
+    let resets_at = window
+        .as_deref()
+        .and_then(|window| unified(&format!("{window}-reset")))
+        .and_then(unix_seconds)
+        .or_else(|| unified("reset").and_then(unix_seconds));
+    Some(ClaudeLimit {
+        rejected,
+        window,
+        resets_at,
+    })
+}
+
+/// A claim as its window's headers name it: `seven_day_opus` → `7d_opus`.
+fn claim_window(claim: &str) -> String {
+    claim
+        .replacen("five_hour", "5h", 1)
+        .replacen("seven_day", "7d", 1)
+}
+
 fn chatgpt(headers: &HeaderMap, now_unix: u64) -> Vec<PlanUsage> {
     ["primary", "secondary"]
         .into_iter()
@@ -215,6 +269,51 @@ mod tests {
         assert!(from_headers(&reset_without_usage, 0).is_empty());
         let all_zero = headers(&[("x-codex-primary-used-percent", "0")]);
         assert!(from_headers(&all_zero, 0).is_empty());
+    }
+
+    #[test]
+    fn a_refused_claude_call_names_the_window_that_ran_out() {
+        let claimed = headers(&[
+            ("anthropic-ratelimit-unified-status", "rejected"),
+            ("anthropic-ratelimit-unified-reset", "1764554400"),
+            (
+                "anthropic-ratelimit-unified-representative-claim",
+                "seven_day",
+            ),
+            ("anthropic-ratelimit-unified-7d-utilization", "1.02"),
+            ("anthropic-ratelimit-unified-7d-reset", "1764900000"),
+        ]);
+        let limit = claude_limit(&claimed).unwrap();
+        assert!(limit.rejected);
+        assert_eq!(limit.window.as_deref(), Some("7d"));
+        assert_eq!(
+            limit.resets_at,
+            Some(1_764_900_000),
+            "the window's own reset"
+        );
+
+        let by_status = headers(&[
+            ("anthropic-ratelimit-unified-5h-utilization", "0.4"),
+            ("anthropic-ratelimit-unified-7d_opus-utilization", "1.0"),
+            ("anthropic-ratelimit-unified-7d_opus-status", "rejected"),
+            ("anthropic-ratelimit-unified-reset", "1764554400"),
+        ]);
+        let limit = claude_limit(&by_status).unwrap();
+        assert!(limit.rejected, "a refused window refuses the call");
+        assert_eq!(limit.window.as_deref(), Some("7d_opus"));
+        assert_eq!(limit.resets_at, Some(1_764_554_400), "the overall reset");
+
+        let by_use = headers(&[
+            ("anthropic-ratelimit-unified-5h-utilization", "1.1"),
+            ("anthropic-ratelimit-unified-7d-utilization", "0.9"),
+        ]);
+        let limit = claude_limit(&by_use).unwrap();
+        assert!(!limit.rejected, "nothing said the plan refused it");
+        assert_eq!(limit.window.as_deref(), Some("5h"));
+
+        assert_eq!(claim_window("seven_day_sonnet"), "7d_sonnet");
+        assert_eq!(claim_window("five_hour"), "5h");
+        assert!(claude_limit(&headers(&[("retry-after", "30")])).is_none());
     }
 
     #[test]

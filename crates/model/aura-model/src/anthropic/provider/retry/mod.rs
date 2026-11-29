@@ -101,10 +101,12 @@ pub(super) fn classify_retry_action(
         ApiError::Overloaded {
             message,
             retry_after,
+            ..
         } if can_retry => retry_overloaded(message, *retry_after, policy, failed, last_err),
         ApiError::Overloaded {
             message,
             retry_after,
+            ..
         } if failed.has_fallback_model() => {
             fallback_overloaded(message, *retry_after, failed, last_err)
         }
@@ -122,6 +124,9 @@ pub(super) fn classify_retry_action(
         ApiError::TransientServer { status, message } if failed.has_fallback_model() => {
             fallback_transient_server(*status, message, failed, last_err)
         }
+        // A reached limit fails at once: every retry before it resets
+        // fails the same, and the fallback model shares the limit.
+        ApiError::LimitReached(_) => RetryAction::Propagate,
         _ => RetryAction::Propagate,
     }
 }
@@ -300,7 +305,9 @@ fn transient(status: u16, message: &str) -> ReasonerError {
 /// debug-event pipeline writes them verbatim into `retries.jsonl`.
 pub(super) fn retry_reason_for(err: &ApiError) -> &'static str {
     match err {
+        ApiError::Overloaded { status: 529, .. } => "overloaded_529",
         ApiError::Overloaded { .. } => "rate_limited_429",
+        ApiError::LimitReached(_) => "limit_reached",
         ApiError::CloudflareBlock { .. } => "cloudflare_block",
         // Axis 2: distinct label so the dev loop can tell a real
         // upstream 5xx apart from Cloudflare/WAF blocks in

@@ -33,11 +33,15 @@ enum ApiError {
     /// present, the retry loop must sleep at least that long before the
     /// next attempt so we do not land inside the rate-limit window again.
     Overloaded {
+        status: u16,
         message: String,
         retry_after: Option<Duration>,
     },
     /// 402 — stop immediately, no retry or fallback.
     InsufficientCredits(String),
+    /// A 429 whose limit resets later than any retry waits for — stop
+    /// immediately, no retry or fallback.
+    LimitReached(Box<crate::LimitReached>),
     /// 403 / 503 with managed edge WAF HTML — retryable with a tighter
     /// body cap so body-size WAF rules can clear on the next attempt.
     CloudflareBlock {
@@ -67,11 +71,13 @@ impl From<ApiError> for ReasonerError {
             ApiError::Overloaded {
                 message,
                 retry_after,
+                ..
             } => Self::RateLimited {
                 message: format_rate_limited_message(&message, retry_after),
                 retry_after,
             },
             ApiError::InsufficientCredits(msg) => Self::InsufficientCredits(msg),
+            ApiError::LimitReached(limit) => Self::LimitReached(limit),
             // Managed edge WAF blocks are transient — encode that
             // classification in the variant rather than expecting
             // downstream code to special-case status 403 messages.

@@ -92,6 +92,95 @@ fn llm_records_show_stop_reason_and_model_or_error_class() {
     assert_eq!(llm_error_class("connection reset"), "other");
 }
 
+/// A failed call's record as the kernel writes it now: its error laid
+/// out in `error_detail`, with the attempts it made.
+fn limit_record() -> Value {
+    json!({
+        "model": "claude-opus-4-6", "stop_reason": "Error", "stage": "streaming_handshake",
+        "error": "Claude plan limit reached (weekly window); it resets in 3d 4h.",
+        "error_detail": {
+            "kind": "limit_reached",
+            "summary": "Claude plan limit reached (weekly window); it resets in 3d 4h.",
+            "status": 429, "provider_type": "rate_limit_error", "request_id": "req_011",
+            "retry_after_s": 273_600, "resets_at": 1_764_554_400, "window": "7d",
+            "retryable": false
+        },
+        "attempts": 1, "duration_ms": 412
+    })
+}
+
+#[test]
+fn a_failed_call_reads_its_class_and_words_from_its_error_detail() {
+    let limit = limit_record();
+    let summary = "Claude plan limit reached (weekly window); it resets in 3d 4h.";
+    assert_eq!(
+        columns(&json_tx(TransactionType::Reasoning, &limit)),
+        cols("error", "limit", summary)
+    );
+    assert_eq!(summarize_reasoning(&limit), format!("failed: {summary}"));
+
+    let timed_out = json!({
+        "stop_reason": "Error", "stage": "complete_timeout",
+        "error": "model provider did not respond within 120000ms",
+        "error_detail": {"kind": "timeout", "retryable": true,
+            "summary": "The model did not answer within 2m; it was retrying after a 529 overload (attempt 4)."},
+    });
+    assert_eq!(
+        columns(&json_tx(TransactionType::Reasoning, &timed_out)),
+        cols(
+            "error",
+            "timeout",
+            "The model did not answer within 2m; it was retrying after a 529 overload (attempt 4)."
+        )
+    );
+}
+
+#[test]
+fn a_failed_call_lists_its_facts_and_an_old_record_none() {
+    let facts = failed_call_facts(&limit_record()).expect("a failed call's facts");
+    assert!(
+        facts.starts_with(
+            "limit_reached · HTTP 429 · rate_limit_error · request req_011 · weekly window · resets "
+        ),
+        "{facts}"
+    );
+    assert!(facts.ends_with(" · 1 attempt · 412ms"), "{facts}");
+
+    let old = json!({"status": "failed", "error": "HTTP 429 Too Many Requests"});
+    assert_eq!(failed_call_facts(&old), None);
+    let answered = json!({"model": "claude-opus-4-6", "stop_reason": "EndTurn"});
+    assert_eq!(failed_call_facts(&answered), None);
+}
+
+#[test]
+fn every_kind_of_failure_fits_the_group_column() {
+    use aura_model::ErrorKind as K;
+    let kinds = [
+        K::LimitReached,
+        K::RateLimited,
+        K::Overloaded,
+        K::InsufficientCredits,
+        K::Unauthorized,
+        K::Forbidden,
+        K::NotFound,
+        K::BadRequest,
+        K::PromptTooLong,
+        K::ProviderUnavailable,
+        K::ServerError,
+        K::CloudflareBlock,
+        K::Network,
+        K::Timeout,
+        K::StreamInterrupted,
+        K::Parse,
+        K::ContractViolation,
+        K::Internal,
+    ];
+    for kind in kinds {
+        let label = kind_class(kind);
+        assert!(!label.is_empty() && label.len() <= 7, "{kind:?}: {label}");
+    }
+}
+
 #[test]
 fn conversation_records_show_sender() {
     let prompt = Transaction::user_prompt(AgentId::generate(), "hi there");

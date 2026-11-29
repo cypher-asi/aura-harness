@@ -9,7 +9,7 @@ use super::window::{remember, RecentHashes};
 use super::RecordObserver;
 use crate::context::hash_tx_with_hashes;
 use aura_core_types::{AgentId, ContextHash, PlanUsage, RecordEntry, Transaction, TransactionType};
-use aura_model::{StopReason, ThinkingEffort, Usage};
+use aura_model::{ErrorReport, StopReason, ThinkingEffort, Usage};
 use aura_store_db::Store;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -134,20 +134,29 @@ impl ReasonStreamHandle {
         self.append(tx)
     }
 
-    /// Record a failed streaming response.
+    /// Record a streaming response that failed with `error`, laid out
+    /// as `detail`.
     ///
     /// Consumes the handle so that double-finalization is impossible by
     /// construction.
     ///
     /// # Errors
     /// Returns error if serialization or store append fails.
-    pub fn record_failed(self, error: &str) -> Result<RecordEntry, crate::KernelError> {
-        let reasoning_payload = serde_json::json!({
+    pub fn record_failed(
+        self,
+        error: &str,
+        detail: &ErrorReport,
+    ) -> Result<RecordEntry, crate::KernelError> {
+        let mut reasoning_payload = serde_json::json!({
             "route": self.route,
             "error": error,
             "status": "failed",
+            "stage": "stream",
             "duration_ms": elapsed_ms(self.started),
         });
+        if let Ok(detail) = serde_json::to_value(detail) {
+            reasoning_payload["error_detail"] = detail;
+        }
         let payload_bytes = serde_json::to_vec(&reasoning_payload)
             .map_err(|e| crate::KernelError::Serialization(e.to_string()))?;
 

@@ -66,13 +66,6 @@ fn stream_frames_map_to_events() {
         map_outbound(fatal),
         Some(RemoteEvent::Failed("boom".into()))
     );
-    let soft = OutboundMessage::Error(ErrorMsg {
-        code: "x".into(),
-        message: "retry".into(),
-        recoverable: true,
-        support_id: None,
-    });
-    assert_eq!(map_outbound(soft), None);
     assert_eq!(
         map_outbound(OutboundMessage::ToolOutput(ToolOutputMsg {
             id: "1".into(),
@@ -83,6 +76,37 @@ fn stream_frames_map_to_events() {
             chunk: "line\n".into(),
         })
     );
+}
+
+#[test]
+fn soft_errors_and_model_retries_reach_the_user() {
+    let soft = OutboundMessage::Error(ErrorMsg {
+        code: "rate_limit".into(),
+        message: "Rate limited: slow down".into(),
+        recoverable: true,
+        support_id: None,
+    });
+    assert_eq!(
+        map_outbound(soft),
+        Some(RemoteEvent::Warning("Rate limited: slow down".into()))
+    );
+    let progress = |stage: &str, message: Option<&str>| {
+        OutboundMessage::Progress(aura_core_protocol::ProgressMsg {
+            stage: stage.into(),
+            tool_name: None,
+            elapsed_ms: None,
+            message: message.map(Into::into),
+            reset_text_bytes: None,
+            reset_thinking_bytes: None,
+        })
+    };
+    let retrying = "Retrying in 8s after a 529 overload (attempt 4)";
+    assert_eq!(
+        map_outbound(progress("model_retrying", Some(retrying))),
+        Some(RemoteEvent::Status(retrying.into()))
+    );
+    assert_eq!(map_outbound(progress("model_retrying", None)), None);
+    assert_eq!(map_outbound(progress("todos_updated", Some("[]"))), None);
 }
 
 #[test]

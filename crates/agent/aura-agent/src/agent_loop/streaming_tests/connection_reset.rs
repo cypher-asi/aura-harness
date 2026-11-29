@@ -103,6 +103,44 @@ async fn stream_open_connection_error_recovers() {
 
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
+async fn a_spent_limit_ends_the_turn_on_its_first_open() {
+    let _lock = STREAM_RETRY_ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let _cfg = install_retry(2, 1, 2);
+    let provider = DisconnectProvider::new(usize::MAX, DisconnectKind::LimitReached);
+    let (tx, rx) = mpsc::channel(1024);
+    let result = AgentLoop::new(pump_config())
+        .run_with_events(
+            &provider,
+            &NoOpExecutor,
+            vec![Message::user("hello")],
+            vec![],
+            Some(tx),
+            None,
+        )
+        .await
+        .expect("errors carried by loop result");
+    assert!(result.limit_reached, "{:?}", result.llm_error);
+    assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let events = collect_events(rx).await;
+    let errors: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentLoopEvent::Error {
+                code, recoverable, ..
+            } => Some((code.as_str(), *recoverable)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors, [(crate::events::ERROR_LIMIT_REACHED, false)]);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentLoopEvent::StreamReset { .. })));
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn stream_invalid_event_is_not_retried() {
     let _lock = STREAM_RETRY_ENV_LOCK
         .lock()
