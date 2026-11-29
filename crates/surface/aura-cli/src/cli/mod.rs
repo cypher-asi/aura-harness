@@ -3,6 +3,7 @@
 mod auth;
 mod changelog;
 mod cloud;
+mod db;
 mod eval;
 mod gate;
 mod headless;
@@ -13,6 +14,7 @@ mod runs;
 pub use auth::{AuthCommand, AuthSubcommand, LoginArgs, LogoutArgs};
 pub use changelog::ChangelogArgs;
 pub use cloud::{CloudCommand, CloudSubcommand, NodeCommand, NodeSubcommand};
+pub use db::{DbCommand, DbSubcommand};
 pub use eval::{DatasetCommand, DatasetSubcommand, EvalCommand, EvalSubcommand};
 pub use gate::{GateCommand, GateSubcommand};
 pub use headless::{HeadlessArgs, OutputFormat};
@@ -108,6 +110,8 @@ pub enum Commands {
     Gate(GateCommand),
     /// Run agents on their own boxd cloud machines.
     Cloud(CloudCommand),
+    /// Check the Postgres database (`DATABASE_URL`).
+    Db(DbCommand),
     /// Show the `changelog.d/` fragments as CHANGELOG.md entries;
     /// `--write` puts them in, for a release.
     Changelog(ChangelogArgs),
