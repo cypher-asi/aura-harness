@@ -33,7 +33,7 @@ async fn the_sweep_asks_an_idle_member_owing_a_report_to_carry_on_once() {
     let report = notices.try_recv().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
+        report.prompt.ends_with(&task_report_line("3", true, &[])),
         "{}",
         report.prompt
     );
@@ -75,7 +75,7 @@ async fn the_sweep_reports_a_member_still_idle_after_its_retry_and_leaves_parked
         "{}",
         report.prompt
     );
-    assert!(report.prompt.ends_with(&task_report_line("3", false)));
+    assert!(report.prompt.ends_with(&task_report_line("3", false, &[])));
     let view = crate::event_loop::standing::state_of(&state.hub, member);
     assert_eq!(view.state, "stalled");
     // Its chat says why, in red, and its row shows the error at once.

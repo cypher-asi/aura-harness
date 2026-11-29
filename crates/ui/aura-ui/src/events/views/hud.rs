@@ -3,6 +3,7 @@
 
 #[cfg(doc)]
 use crate::events::PlanView;
+pub use aura_core_types::TodoProof;
 use serde::{Deserialize, Serialize};
 
 /// Status of a todo item.
@@ -14,17 +15,22 @@ pub enum TodoState {
     Pending,
     /// Being worked on
     InProgress,
-    /// Done
+    /// Marked done by its agent; [`TodoView::is_done`] says whether that
+    /// is proved
     Completed,
-    /// Dropped
+    /// Dropped on purpose
     Cancelled,
+    /// No longer tracked and not claimed done: it was still open when its
+    /// task was settled (a later request superseded it, or the startup
+    /// cleanup settled it)
+    Closed,
 }
 
 impl TodoState {
-    /// Done or dropped: nothing left to do.
+    /// Done, dropped or closed: nothing left to do.
     #[must_use]
     pub const fn is_closed(self) -> bool {
-        matches!(self, Self::Completed | Self::Cancelled)
+        matches!(self, Self::Completed | Self::Cancelled | Self::Closed)
     }
 }
 
@@ -41,6 +47,21 @@ pub struct TodoView {
     /// Id of the task doing it, for a plan's todo
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// What shows it was really done ([`TodoProof`]); none for one its
+    /// agent only marked completed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<TodoProof>,
+}
+
+impl TodoView {
+    /// Done, with evidence: completed and proved by a landed queue entry
+    /// or a report of work that needed no code. Any other closed item is
+    /// only closed: no longer tracked, not claimed done.
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.state == TodoState::Completed
+            && self.proof.as_ref().is_some_and(TodoProof::is_verified)
+    }
 }
 
 /// A background job an agent started.

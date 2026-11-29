@@ -12,9 +12,10 @@ pub struct Pen {
 }
 
 impl Pen {
-    fn paint() -> Paint<'static> {
+    /// Paint that covers `coverage` 255ths of what it is drawn on.
+    fn paint(coverage: u8) -> Paint<'static> {
         let mut paint = Paint::default();
-        paint.set_color(tiny_skia::Color::WHITE);
+        paint.set_color_rgba8(255, 255, 255, coverage);
         paint.anti_alias = true;
         paint
     }
@@ -23,7 +24,7 @@ impl Pen {
         if let Some(path) = outline.path.finish() {
             self.pixmap.fill_path(
                 &path,
-                &Self::paint(),
+                &Self::paint(u8::MAX),
                 FillRule::Winding,
                 Transform::identity(),
                 None,
@@ -32,6 +33,18 @@ impl Pen {
     }
 
     pub fn stroke(&mut self, outline: Outline, width: f32, cap: LineCap, join: LineJoin) {
+        self.stroke_faint(outline, width, (cap, join), u8::MAX);
+    }
+
+    /// [`Pen::stroke`] covering only `coverage` 255ths of the pixels it
+    /// runs over: the same colour, fainter, once stamped.
+    pub fn stroke_faint(
+        &mut self,
+        outline: Outline,
+        width: f32,
+        (cap, join): (LineCap, LineJoin),
+        coverage: u8,
+    ) {
         if let Some(path) = outline.path.finish() {
             let stroke = Stroke {
                 width,
@@ -39,8 +52,9 @@ impl Pen {
                 line_join: join,
                 ..Stroke::default()
             };
+            let paint = Self::paint(coverage);
             self.pixmap
-                .stroke_path(&path, &Self::paint(), &stroke, Transform::identity(), None);
+                .stroke_path(&path, &paint, &stroke, Transform::identity(), None);
         }
     }
 

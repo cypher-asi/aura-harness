@@ -416,6 +416,7 @@ fn agent_working() {
         state,
         assignee: None,
         task: None,
+        proof: None,
     };
     h.apply([
         UiCommand::SetTodos(vec![
@@ -429,7 +430,11 @@ fn agent_working() {
         h.pass(TICK);
     }
     let screen = h.screen();
-    assert!(screen.contains("Working on 2 active · 1 done"), "{screen}");
+    // Marked done by the agent itself, with no report or landing: closed.
+    assert!(
+        screen.contains("Working on 2 active · 1 closed"),
+        "{screen}"
+    );
     snapshot("working", &mut h);
 }
 

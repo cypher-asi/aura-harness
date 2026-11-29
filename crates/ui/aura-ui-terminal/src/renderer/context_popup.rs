@@ -1,0 +1,191 @@
+//! The card of what fills the context, above the input box while the
+//! pointer is on the context ring at its right end: how full the window
+//! is, the CONTEXT panel's stacked bar and a row per part. A click on the
+//! ring opens the panel itself.
+//!
+//! ```text
+//!           ┌ CONTEXT ───────────────────────────────┐
+//!           │ 25% full           50.0k / 200k tokens │
+//!           │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+//!           │ ■ System prompt                   3.0k │
+//!           │ ■ Tools                           8.0k │
+//!           │ ■ Messages                       37.5k │
+//!           └───────────────────── click for details ┘
+//! ├──────────────────────────────────────────────────┤
+//! │  →  Add a follow-up                       ◔ 25%  │
+//! ```
+//!
+//! Free space has no row; the bar shows it. On a short chat the part rows
+//! go from the end, and without room for the share and the bar there is
+//! no card.
+
+use super::input::alarm_color;
+use super::modals::{bar, cell};
+use super::text::display_width;
+use crate::app::format::format_tokens;
+use crate::app::hud::context_usage::{ContextPart, ContextSource, ContextUsage};
+use crate::app::HoverTarget;
+use crate::components::popup_block;
+use crate::{App, Theme};
+use ratatui::{
+    layout::Rect,
+    style::Style,
+    text::{Line, Span},
+    widgets::{Clear, Padding, Paragraph},
+    Frame,
+};
+
+/// Columns of the card, borders included, on a Chat column that wide.
+const WIDTH: u16 = 42;
+/// Fewest columns the card is drawn in.
+const MIN_WIDTH: u16 = 24;
+/// Rows of the card without part rows: its borders, the share and the bar.
+const BASE_ROWS: u16 = 4;
+/// Columns the borders and the blank column inside each take.
+const FRAME_COLUMNS: u16 = 4;
+
+/// Draw the card over the bottom of `chat`, the Chat column's body, while
+/// the pointer is on the ring and no modal hides it.
+pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
+    if app.hover() != Some(HoverTarget::ContextRing) || app.modal().is_some() {
+        return;
+    }
+    let (Some(ring), Some(usage)) = (app.context_ring_area(), app.context_usage()) else {
+        return;
+    };
+    let Some(area) = card_area(chat, ring, parts(&usage).count()) else {
+        return;
+    };
+    let width = usize::from(area.width.saturating_sub(FRAME_COLUMNS));
+    let rows = usize::from(area.height - BASE_ROWS);
+    let mut lines = vec![summary(&usage, width, theme), bar(&usage, width, theme)];
+    lines.extend(
+        parts(&usage)
+            .take(rows)
+            .map(|(part, tokens)| part_row(part, tokens, width, theme)),
+    );
+    let block = popup_block(Some("CONTEXT"), Some("click for details"), theme)
+        .padding(Padding::horizontal(1));
+    frame.render_widget(Clear, area);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// Where the card goes: at the right of `chat`, its bottom border on the
+/// row above the divider over the input box's first row, where `ring` is,
+/// with `parts` rows under the bar, fewer when the chat is short. `None`
+/// without room for the share and the bar.
+fn card_area(chat: Rect, ring: Rect, parts: usize) -> Option<Rect> {
+    let width = WIDTH.min(chat.width);
+    let divider = ring.y.checked_sub(1)?;
+    let height = u16::try_from(parts)
+        .unwrap_or(u16::MAX)
+        .saturating_add(BASE_ROWS)
+        .min(divider.saturating_sub(chat.y));
+    (width >= MIN_WIDTH && height >= BASE_ROWS).then(|| Rect {
+        x: chat.right() - width,
+        y: divider - height,
+        width,
+        height,
+    })
+}
+
+/// The parts with tokens, in the panel's order, but free space.
+fn parts(usage: &ContextUsage) -> impl Iterator<Item = (ContextPart, u64)> + '_ {
+    usage
+        .parts
+        .iter()
+        .copied()
+        .filter(|&(part, tokens)| tokens > 0 && part != ContextPart::Free)
+}
+
+/// `25% full` and `50.0k / 200k tokens` at the right, or `50.0k tokens`
+/// with no window known; an estimated count starts with `~`. The share
+/// warns as the ring does.
+fn summary(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
+    let estimate = match usage.source {
+        ContextSource::Reported => "",
+        ContextSource::Estimated => "~",
+    };
+    let used = format!("{estimate}{}", format_tokens(usage.used));
+    let Some((percent, window)) = usage.percent().zip(usage.window) else {
+        let style = Style::default().fg(theme.colors.foreground);
+        return Line::from(Span::styled(format!("{used} tokens"), style));
+    };
+    let share = alarm_color(Some(percent), theme).unwrap_or(theme.colors.foreground);
+    spread(
+        Span::styled(format!("{percent}% full"), Style::default().fg(share)),
+        Span::styled(
+            format!("{used} / {} tokens", format_tokens(window)),
+            Style::default().fg(theme.colors.muted),
+        ),
+        width,
+    )
+}
+
+/// `■ Messages        37.5k`: the part's colour and name, and its tokens
+/// at the right.
+fn part_row(part: ContextPart, tokens: u64, width: usize, theme: &Theme) -> Line<'static> {
+    let (_, color) = cell(part, theme);
+    let name = Line::from(vec![
+        Span::styled("■ ", Style::default().fg(color)),
+        Span::styled(part.label(), Style::default().fg(theme.colors.foreground)),
+    ]);
+    let tokens = Span::styled(
+        format_tokens(tokens),
+        Style::default().fg(theme.colors.muted),
+    );
+    spread(name, tokens, width)
+}
+
+/// `left` and `right` at the two ends of `width` columns, a column apart
+/// at least.
+fn spread(left: impl Into<Line<'static>>, right: Span<'static>, width: usize) -> Line<'static> {
+    let mut line = left.into();
+    let used: usize = line
+        .spans
+        .iter()
+        .chain([&right])
+        .map(|span| display_width(&span.content))
+        .sum();
+    line.spans
+        .push(Span::raw(" ".repeat(width.saturating_sub(used).max(1))));
+    line.spans.push(right);
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_stands_on_the_divider_at_the_right_and_gives_up_part_rows_first() {
+        let chat = Rect::new(10, 2, 100, 20);
+        // The ring on the input box's first row, under the divider on row 22.
+        let ring = Rect::new(100, 23, 5, 1);
+        assert_eq!(card_area(chat, ring, 5), Some(Rect::new(68, 13, 42, 9)));
+        assert_eq!(
+            card_area(Rect { y: 16, ..chat }, ring, 5),
+            Some(Rect::new(68, 16, 42, 6)),
+            "two part rows on a short chat"
+        );
+        assert_eq!(card_area(Rect { y: 19, ..chat }, ring, 5), None);
+        assert_eq!(
+            card_area(Rect { width: 30, ..chat }, ring, 5).map(|area| (area.x, area.width)),
+            Some((10, 30))
+        );
+        assert_eq!(card_area(Rect { width: 20, ..chat }, ring, 5), None);
+    }
+
+    #[test]
+    fn spread_keeps_a_column_between_its_ends() {
+        let text = |width| {
+            let line = spread(Span::raw("ab"), Span::raw("cd"), width);
+            line.spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect::<String>()
+        };
+        assert_eq!(text(8), "ab    cd");
+        assert_eq!(text(3), "ab cd");
+    }
+}

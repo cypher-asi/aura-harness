@@ -61,6 +61,7 @@ async fn a_notice_after_a_finished_request_reopens_and_settles_it() {
     let view = &kept[0].view;
     assert_eq!(view.id, id);
     assert_eq!(view.title, "Run the slow tests");
+    // Marked completed in a turn that ended well: done.
     assert_eq!(view.state, TaskState::Completed);
     assert_eq!(view.summary.as_deref(), Some("They pass."));
 
@@ -106,7 +107,7 @@ async fn a_notice_to_an_agent_with_no_tasks_records_nothing() {
     let kept = load_all(dir.path());
     assert_eq!(kept.len(), 1, "only the other agent's request");
     assert_eq!(kept[0].view.agent_id, lead.to_hex());
-    assert_eq!(kept[0].view.state, TaskState::Completed);
+    assert_eq!(kept[0].view.state, TaskState::Closed);
     assert!(upserts(&mut rx).is_empty());
 }
 
@@ -155,7 +156,11 @@ async fn a_notice_to_a_finished_spawn_reopens_its_task_under_its_parent() {
     assert_eq!(kept.len(), 2, "no task of its own for the notice");
     let spawned = kept.iter().find(|r| r.view.id == id).unwrap();
     assert!(spawned.view.parent.is_some());
-    assert_eq!(spawned.view.state, TaskState::Completed);
+    assert_eq!(
+        spawned.view.state,
+        TaskState::Closed,
+        "a turn's end proves nothing"
+    );
     assert_eq!(spawned.view.summary.as_deref(), Some("Reviewed."));
 }
 
@@ -181,7 +186,7 @@ async fn tasks_left_running_by_an_earlier_run_open_on_first_show() {
 }
 
 #[tokio::test]
-async fn a_task_left_running_with_its_list_done_is_completed_not_open() {
+async fn a_task_left_running_with_its_list_marked_done_is_closed_not_open() {
     use aura_ui::events::{TodoState, TodoView};
     let dir = tempfile::tempdir().unwrap();
     let item = |state| TodoView {
@@ -189,6 +194,7 @@ async fn a_task_left_running_with_its_list_done_is_completed_not_open() {
         state,
         assignee: None,
         task: None,
+        proof: None,
     };
     let finished = TaskRecord {
         view: TaskView {
@@ -215,8 +221,10 @@ async fn a_task_left_running_with_its_list_done_is_completed_not_open() {
     tasks.send_all(agent(1), dir.path()).await;
     let kept = load_all(dir.path());
     let state = |id: &str| kept.iter().find(|r| r.view.id == id).unwrap().view.state;
-    // Its work was done when the turn was cut off: it isn't active.
-    assert_eq!(state("finished"), TaskState::Completed);
+    // Marked done when the turn was cut off, with nothing to prove it:
+    // closed, not active and not done.
+    assert_eq!(state("finished"), TaskState::Closed);
+    // The agent's newest request still has work: it stays open.
     assert_eq!(state("unfinished"), TaskState::Open);
 }
 

@@ -15,6 +15,7 @@ mod chrome;
 mod columns;
 mod command;
 mod context_menu;
+mod context_popup;
 mod detail;
 mod diff;
 mod flow;
@@ -127,6 +128,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.set_prose_rows(Vec::new());
         app.clear_chat_scroll();
         app.clear_list_bands();
+        app.set_context_ring_area(None);
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
         let chat = render_content_panels(frame, panels, app, theme);
         app.capture_list_bands(frame.buffer_mut());
@@ -262,8 +264,10 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     }
 }
 
-/// The menus, then the modal on top, which hides all of it.
+/// The context card, the menus, then the modal on top, which hides all
+/// of it.
 fn render_popups(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
+    context_popup::render(frame, chat, app, theme);
     slash_menu::render_slash_menu(frame, chat, app, theme);
     mention_menu::render_mention_menu(frame, chat, app, theme);
     context_menu::render_context_menu(frame, app, theme);

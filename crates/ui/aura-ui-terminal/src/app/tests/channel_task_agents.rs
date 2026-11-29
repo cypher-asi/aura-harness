@@ -13,6 +13,7 @@ fn item(content: &str, assignee: Option<&str>) -> TodoView {
         state: TodoState::Pending,
         assignee: assignee.map(str::to_string),
         task: None,
+        proof: None,
     }
 }
 
@@ -145,6 +146,7 @@ fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
         name: "auth".to_string(),
         todos: vec![TodoView {
             task: Some("tr".to_string()),
+            proof: None,
             ..item("Write the handler", None)
         }],
         changed_ms: None,

@@ -12,6 +12,7 @@ fn state_with_todos(statuses: &[TodoStatus], last_reply: &str) -> LoopState {
                 content: format!("step {i}"),
                 status: *status,
                 assignee: None,
+                proof: None,
             })
             .collect(),
         ..AgentLoopConfig::for_agent("claude-test-model")

@@ -11,6 +11,7 @@ fn channel_tasks_app() -> crate::App {
         state,
         assignee: None,
         task: None,
+        proof: None,
     };
     let mut app = channels_app();
     app.open_channel_by_id("c1");
