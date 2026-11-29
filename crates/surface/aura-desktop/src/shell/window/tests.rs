@@ -202,20 +202,24 @@ async fn commands_left_for_want_of_time_wake_the_loop_at_once() {
     let (tx, rx) = mpsc::channel(MAX_BATCH);
     let inbox = Arc::new(Inbox::default());
     let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
-    let mut pacer = Pacer::new(Intake::new(inbox), PACE);
-    let words = (0..INBOX_ROOM).map(|n| UiCommand::AppendText(format!("word{n} ")));
     let turn = [
         UiCommand::TurnStarted { prompt: None },
         UiCommand::StartStreaming,
+        UiCommand::AppendText("word ".to_string()),
     ];
-    for command in turn.into_iter().chain(words) {
+    for command in turn {
         tx.send(command).await.unwrap();
     }
     tokio::time::sleep(Duration::from_millis(20)).await;
 
-    let now = pacer.catch_up(&mut stage.shell);
+    // With no time to spare one is applied, whatever the machine's speed.
+    let mut intake = Intake::new(inbox);
+    intake.apply_for(&mut stage.shell, Duration::ZERO);
+    assert!(intake.behind());
+    let mut pacer = Pacer::new(intake, PACE);
+    let now = Instant::now();
     let (wake_at, _) = pacer.next(&stage.shell, now, true);
-    assert_eq!(wake_at, now, "{INBOX_ROOM} words take longer than a turn");
+    assert_eq!(wake_at, now);
 
     drop(tx);
     pump.await.unwrap();
