@@ -265,8 +265,13 @@ are tested, and it runs next on its own, exactly as today.
 
 The checks run once, on the chain's tip `Mk`, with `AURA_QUEUE_BASE=T` so
 `scripts/queue-check.sh` selects the projects the whole batch changes
-(RUS202). Today the script diffs `HEAD^1..HEAD`, which for `Mk` would see
-only the last entry.
+(RUS202). Without it the script would diff `HEAD^1..HEAD`, which for `Mk`
+would see only the last entry. Within the harness it then checks only the
+crates the batch's changes can break: the members whose folders `T..Mk`
+touches and every member depending on them (`docs/monorepo.md`). They run
+with `AURA_QUEUE_BATCH=1`, so tests run `--no-fail-fast`: every failing
+test is reported, and bisection knows what each entry breaks, where a lone
+entry's check stops at its first failure.
 
 On a pass:
 

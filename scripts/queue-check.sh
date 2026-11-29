@@ -31,7 +31,10 @@
 # fragments or plans checks nothing in the harness.
 #
 # Tests run with cargo-nextest when it is installed, doctests after them
-# with `cargo test --doc`; else with `cargo test`.
+# with `cargo test --doc`; else with `cargo test`. They stop at the first
+# failing test, except while the queue tests a batch (`AURA_QUEUE_BATCH=1`):
+# then every test runs (`--no-fail-fast`), so the batch's bisection sees
+# each failure, not only the first.
 #
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`.
@@ -185,19 +188,28 @@ uses_nextest() {
     [[ "${AURA_QUEUE_NEXTEST:-1}" != 0 ]] && cargo nextest --version >/dev/null 2>&1
 }
 
+# `--no-fail-fast` while the queue tests a batch, else nothing.
+fail_fast() {
+    if [[ "${AURA_QUEUE_BATCH:-}" == 1 ]]; then
+        echo --no-fail-fast
+    fi
+}
+
 # Run `$check` in the harness over the crates `$@` picks.
 check_harness() {
+    local all=()
+    mapfile -t all < <(fail_fast)
     if [[ "$check" == build ]]; then
         run cargo build "$@"
     elif uses_nextest; then
-        run cargo nextest run --no-tests=pass "$@"
+        run cargo nextest run --no-tests=pass "${all[@]}" "$@"
         local docs
         mapfile -t docs < <(doctest_selection "$@")
         if [[ ${#docs[@]} -gt 0 ]]; then
-            run cargo test --doc "${docs[@]}"
+            run cargo test --doc "${all[@]}" "${docs[@]}"
         fi
     else
-        run cargo test "$@"
+        run cargo test "${all[@]}" "$@"
     fi
 }
 
@@ -229,8 +241,10 @@ fi
 
 if $gateway; then
     if [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
-        echo "queue-check: gateway: cargo $check --manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
-        cargo "$check" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+        all=()
+        [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
+        cargo "$check" "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
     else
         echo "queue-check: gateway: no ${GATEWAY_DIR}/Cargo.toml yet; skipped"
     fi

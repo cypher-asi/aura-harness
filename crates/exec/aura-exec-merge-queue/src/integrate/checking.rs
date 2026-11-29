@@ -2,7 +2,7 @@
 //! else the inferred ones, in the queue's worktree.
 
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::{run_check_on, BASE_ENV};
+use crate::checks::{run_check_on, BASE_ENV, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::git;
 use crate::report::{Failure, FailureKind};
@@ -16,7 +16,8 @@ impl GitIntegrator {
     /// integrator's own variables ([`GitIntegrator::with_check_env`]),
     /// the queue's own build cache as `CARGO_TARGET_DIR` unless those set
     /// one ([`crate::RepoPaths::check_cache`]: never the hub's own, which the
-    /// user's builds may hold), and the target as [`BASE_ENV`].
+    /// user's builds may hold), the target as [`BASE_ENV`], and
+    /// [`BATCH_ENV`] while a batch is tested.
     pub(super) fn check_env(&self, target: &str) -> Vec<(String, String)> {
         let mut env = self.check_env.clone();
         if !env.iter().any(|(name, _)| name == TARGET_DIR_ENV) {
@@ -24,7 +25,24 @@ impl GitIntegrator {
             env.push((TARGET_DIR_ENV.to_string(), cache));
         }
         env.push((BASE_ENV.to_string(), target.to_string()));
+        if self
+            .testing_batch
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            env.push((BATCH_ENV.to_string(), "1".to_string()));
+        }
         env
+    }
+
+    /// Run the checks the target's config file sets (else the inferred
+    /// ones) in the worktree for a batch of entries, with [`BATCH_ENV`]
+    /// set; says which passed.
+    pub(super) async fn check_batch(&self, target: &str) -> Step<String> {
+        use std::sync::atomic::Ordering;
+        self.testing_batch.store(true, Ordering::Relaxed);
+        let checked = self.check(target).await;
+        self.testing_batch.store(false, Ordering::Relaxed);
+        checked
     }
 
     /// Run the checks the target's config file sets (else the inferred

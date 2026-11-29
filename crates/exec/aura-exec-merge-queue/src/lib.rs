@@ -66,7 +66,7 @@ mod target;
 pub mod test_support;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
-pub use checks::BASE_ENV;
+pub use checks::{BASE_ENV, BATCH_ENV};
 pub use config::{target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT};
 pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,

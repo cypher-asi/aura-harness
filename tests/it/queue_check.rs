@@ -183,6 +183,7 @@ impl Repo {
             // case decides them.
             .env_remove("AURA_QUEUE_BASE")
             .env_remove("AURA_QUEUE_SELECT")
+            .env_remove("AURA_QUEUE_BATCH")
             .env_remove("AURA_QUEUE_NEXTEST")
             .env_remove("QUEUE_CHECK_STUB_NEXTEST")
             .envs(env.iter().copied())
@@ -271,6 +272,35 @@ fn a_batch_runs_the_checks_of_every_entry_in_it() {
     // Without the base, only the last entry's project is seen.
     let (_, alone) = repo.check("test");
     assert_eq!(alone, [HARNESS_TEST]);
+}
+
+#[test]
+fn a_batch_runs_every_test_and_a_single_entry_stops_at_the_first_failure() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs", "gateway/src/main.rs"]);
+    let batch = [("AURA_QUEUE_BATCH", "1")];
+    let (_, calls) = repo.check_with("test", &batch);
+    assert_eq!(
+        calls,
+        [
+            "test --no-fail-fast -p app -p aura",
+            "test --no-fail-fast --manifest-path gateway/Cargo.toml --workspace",
+        ]
+    );
+    let nextest = [("AURA_QUEUE_BATCH", "1"), ("QUEUE_CHECK_STUB_NEXTEST", "1")];
+    let (_, calls) = repo.check_with("test", &nextest);
+    assert_eq!(
+        calls[0],
+        "nextest run --no-tests=pass --no-fail-fast -p app -p aura"
+    );
+    // One entry: fail fast, as before; a build never takes the flag.
+    let (_, calls) = repo.check("test");
+    assert_eq!(calls[0], "test -p app -p aura");
+    let (_, calls) = repo.check_with("build", &batch);
+    assert!(
+        calls.iter().all(|call| !call.contains("fail-fast")),
+        "{calls:?}"
+    );
 }
 
 #[test]
