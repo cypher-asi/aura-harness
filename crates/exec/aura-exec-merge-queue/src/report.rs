@@ -127,4 +127,7 @@ pub enum HoldKind {
     /// into it wait (parked until the target moves); others still run,
     /// so the fix can land.
     TargetBroken,
+    /// Another queue of the repo holds the landing lease ([`crate::lease`]):
+    /// this one lands nothing until it holds it again
+    LeaseLost,
 }

@@ -34,6 +34,7 @@
 //! - [`scan`]: queueing open PRs the queue never heard of.
 //! - [`overlap`]: the files the work in flight changes, and where it overlaps.
 //! - [`processor`]: the queue at work.
+//! - [`lease`]: which of several queues of a repo may land.
 //! - [`batch`]: several entries tested as one merge, and narrowing down
 //!   a failed one.
 
@@ -48,6 +49,7 @@ pub mod forge;
 mod git;
 mod history;
 mod integrate;
+pub mod lease;
 mod lock;
 pub mod overlap;
 mod processor;

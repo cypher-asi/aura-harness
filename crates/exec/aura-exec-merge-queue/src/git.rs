@@ -22,7 +22,9 @@ use tokio::process::Command;
 /// `log` a PR's commit subjects.
 /// `checkout-index`, `merge-file`, `add` and `commit` only settle a merge
 /// of the queue's own that conflicted in generated files
-/// ([`crate::resolve`]).
+/// ([`crate::resolve`]). `mktree` and `commit-tree` make the landing
+/// lease's commits, which `push` moves `refs/aura-queue/lease` to with a
+/// compare-and-swap ([`crate::lease`]).
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",
     "worktree",
@@ -45,6 +47,8 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "merge-file",
     "add",
     "commit",
+    "mktree",
+    "commit-tree",
 ];
 
 /// What every queue `fetch` passes first. `--refmap=` stops git from also

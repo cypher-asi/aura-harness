@@ -8,6 +8,7 @@ mod conflicts;
 mod credit;
 mod fetch_refs;
 mod git_integration;
+mod lease;
 mod overlap;
 mod pull_requests;
 mod scan;
