@@ -69,6 +69,7 @@ fn the_tab_the_session_opens_on_brings_back_the_open_channel() {
         channels_in_front: true,
         channel: Some("c1".into()),
         projects: vec![pick("p2", "p2")],
+        ..LastSelection::default()
     });
     tabs.apply(list(ONE, "kk"));
     tabs.apply(zode());
@@ -89,6 +90,7 @@ fn a_tab_opened_later_does_not_open_the_channel() {
         channels_in_front: true,
         channel: Some("c1".into()),
         projects: Vec::new(),
+        ..LastSelection::default()
     });
     tabs.apply(zode());
     tabs.apply(list(ONE, "kk"));

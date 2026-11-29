@@ -56,6 +56,7 @@ mod prose;
 pub(crate) mod queue_panel;
 mod record_list;
 mod remote_files;
+pub(crate) mod reorder;
 pub(crate) mod repo_tab;
 pub mod run_log;
 pub mod tasks;

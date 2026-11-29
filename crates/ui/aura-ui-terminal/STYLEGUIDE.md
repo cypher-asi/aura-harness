@@ -663,6 +663,20 @@ under a fold arrow, then the timeline, newest first.
   past its highlight stays put until the highlight moves or a key is
   pressed, then shows the highlight again. The lists in dialogs (the
   model selector, the folder browser) scroll the same way.
+- **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
+  one shared module (`app::reorder`, its marks in
+  `components::drop_mark`). A press is a click until the pointer leaves
+  its row, then a drag: the item moves live under the pointer, its rows
+  lit as if hovered, and the edge it goes to drawn in the accent, a `─`
+  rule across a gap between projects or an underline along the row
+  above. Held past the list's top or bottom the list scrolls, a row per
+  row past the edge up to three, every 40 ms, carrying the item on. Esc
+  puts the list back as it was and saves nothing. On release the order
+  is saved: projects and agents by the session, CHANNELS in the user's
+  saved selection (`LastSelection::channel_order`), new channels last. A
+  drag never opens or selects anything; a channel opens on a press let
+  go on its row. The desktop shows the grabbing pointer while one is
+  held. No key reorders a list.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
