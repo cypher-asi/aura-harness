@@ -1,4 +1,4 @@
-### Load runs that can be compared, and the cause of every slow frame
+### Load runs that can be compared, the cause of every slow frame, and code highlighted below the UI
 
 ##### Added
 
@@ -23,3 +23,19 @@
   thread waited for a CPU. `AURA_LOAD_TRACE` writes every frame to a
   CSV file. The notes only count, and stay off unless a test asks for
   them.
+- A load run can space frames further apart with
+  `AURA_LOAD_MIN_FRAME_MS`, and `AURA_LOAD_COMMANDS` sets how many kinds
+  of the UI's commands its report lists.
+
+##### Changed
+
+- In the terminal and the desktop app, the threads that highlight long
+  code while it is drawn plain run below the UI in CPU priority,
+  `AURA_RUNTIME_NICE` levels as the runtime's threads do, since no frame
+  waits for them. They also skip a code block that is gone before they
+  reach it.
+
+##### Fixed
+
+- Editing `scripts/load-runs.sh` during a batch of runs no longer breaks
+  the batch.

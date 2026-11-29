@@ -14,11 +14,14 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum TodoProof {
     /// The agent it was assigned to reported it finished (`ok`), having
-    /// pushed `pushed` (branch names) for it: done only when that is
-    /// nothing, else once one of them lands.
+    /// pushed `pushed` (branch names) for it: done only when that is known
+    /// to be nothing, else once one of them lands. `None` when what it
+    /// pushed could not be read (the record of its pushes was lost, the
+    /// assignment's message summarised away, or a subagent changed files):
+    /// then it is never proved by the report alone.
     Reported {
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pushed: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pushed: Option<Vec<String>>,
     },
     /// A queue entry pushed for it landed; `merge` is its merge commit on
     /// the target.
@@ -34,7 +37,7 @@ impl TodoProof {
     #[must_use]
     pub fn is_verified(&self) -> bool {
         match self {
-            Self::Reported { pushed } => pushed.is_empty(),
+            Self::Reported { pushed } => pushed.as_ref().is_some_and(Vec::is_empty),
             Self::Landed { .. } | Self::Marked => true,
         }
     }
@@ -44,11 +47,11 @@ impl TodoProof {
     #[must_use]
     pub fn landed(self, branch: &str, merge: &str) -> Self {
         match self {
-            Self::Reported { pushed } if pushed.iter().any(|pushed| pushed == branch) => {
-                Self::Landed {
-                    merge: merge.to_string(),
-                }
-            }
+            Self::Reported {
+                pushed: Some(pushed),
+            } if pushed.iter().any(|pushed| pushed == branch) => Self::Landed {
+                merge: merge.to_string(),
+            },
             other => other,
         }
     }
@@ -60,10 +63,17 @@ mod tests {
 
     #[test]
     fn only_a_landing_or_a_report_without_code_is_verified() {
-        assert!(TodoProof::Reported { pushed: vec![] }.is_verified());
+        assert!(TodoProof::Reported {
+            pushed: Some(vec![])
+        }
+        .is_verified());
         assert!(TodoProof::Marked.is_verified());
+        assert!(
+            !TodoProof::Reported { pushed: None }.is_verified(),
+            "unread"
+        );
         let pushed = TodoProof::Reported {
-            pushed: vec!["aura/fix-rus1".into()],
+            pushed: Some(vec!["aura/fix-rus1".into()]),
         };
         assert!(!pushed.is_verified());
         assert!(!pushed.clone().landed("aura/other", "abc").is_verified());
@@ -80,10 +90,13 @@ mod tests {
     #[test]
     fn a_proof_round_trips_through_json() {
         for proof in [
-            TodoProof::Reported { pushed: vec![] },
             TodoProof::Reported {
-                pushed: vec!["aura/a".into()],
+                pushed: Some(vec![]),
             },
+            TodoProof::Reported {
+                pushed: Some(vec!["aura/a".into()]),
+            },
+            TodoProof::Reported { pushed: None },
             TodoProof::Landed {
                 merge: "abc".into(),
             },
@@ -93,8 +106,16 @@ mod tests {
             assert_eq!(serde_json::from_str::<TodoProof>(&json).unwrap(), proof);
         }
         assert_eq!(
-            serde_json::to_string(&TodoProof::Reported { pushed: vec![] }).unwrap(),
-            r#"{"kind":"reported"}"#
+            serde_json::to_string(&TodoProof::Reported {
+                pushed: Some(vec![])
+            })
+            .unwrap(),
+            r#"{"kind":"reported","pushed":[]}"#
+        );
+        let old: TodoProof = serde_json::from_str(r#"{"kind":"reported"}"#).unwrap();
+        assert!(
+            !old.is_verified(),
+            "a report that named no pushes proves nothing"
         );
     }
 }

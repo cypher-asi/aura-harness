@@ -27,9 +27,9 @@ use aura_ui::UiCommand;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-pub(crate) use app_events::AppEvent;
+pub(crate) use app_events::{AppEvent, EventSender};
 pub(super) use requests::handle;
-pub(crate) use runs::LiveRuns;
+pub(crate) use runs::{LiveRuns, NodeReply};
 #[cfg(test)]
 pub(in crate::event_loop) use webhooks::{
     MAX_BODY_BYTES as MAX_HOOK_BODY, MAX_PER_MINUTE as MAX_HOOK_CALLS,
@@ -59,6 +59,8 @@ pub(super) struct Session {
     /// The permanent agents a node can be
     pub(super) definitions: Vec<String>,
     pub(super) hub: Arc<AgentHub>,
+    /// Stops a cloud node's turn
+    pub(super) cloud: super::cloud::canceller::CloudCanceller,
 }
 
 impl Session {
@@ -75,6 +77,7 @@ impl Session {
             commands: state.commands.clone(),
             definitions,
             hub: Arc::clone(&state.hub),
+            cloud: state.cloud.canceller(),
         })
     }
 
@@ -134,14 +137,14 @@ pub(super) fn node_turn_ended(
         None => Ok(state
             .idle
             .get(&agent_id)
-            .map(|session| last_reply(&session.messages))
+            .map(|session| NodeReply::of(&session.messages))
             .unwrap_or_default()),
     };
     live.turn_ended(agent_id, reply);
 }
 
 /// Text of the newest assistant message in `messages` that says anything.
-fn last_reply(messages: &[aura_model::Message]) -> String {
+pub(super) fn last_reply(messages: &[aura_model::Message]) -> String {
     messages
         .iter()
         .rev()
@@ -160,6 +163,11 @@ pub(super) fn start_scheduler(state: &LoopState<'_>) {
     tokio::spawn(async move {
         if session.hub.workflows.live.sweep_due() {
             runs::interrupt_left_over(&session).await;
+        }
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        if session.hub.workflows.live.set_events(tx.clone()) {
+            session.hub.factory.tasks.set_events(tx);
+            app_events::listen(session.clone(), rx);
         }
         webhooks::spawn(session.clone());
         scheduler::spawn(session);
@@ -208,5 +216,36 @@ fn turn_ended_event(
 pub(super) fn fire_event(state: &LoopState<'_>, event: AppEvent) {
     if let Some(session) = Session::of(state) {
         app_events::fire(session, event);
+    }
+}
+
+/// A cloud turn of `agent` ended, with `failure` when it failed and the
+/// conversation as it now stands: hand its final reply to the run waiting
+/// for it, as [`node_turn_ended`] does for a turn here.
+pub(in crate::event_loop) fn cloud_turn_ended(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    failure: Option<&str>,
+    messages: &[aura_model::Message],
+) {
+    let live = &state.hub.workflows.live;
+    if !live.is_node_agent(agent_id) {
+        turn_ended_event(state, agent_id, failure);
+    }
+    if live.waits_for(agent_id) {
+        let reply = failure.map_or_else(|| Ok(NodeReply::of(messages)), |why| Err(why.to_string()));
+        live.turn_ended(agent_id, reply);
+    }
+}
+
+/// `agent` can't run its node, `why`: fail the attempt waiting for it.
+pub(in crate::event_loop) fn node_failed(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    why: &str,
+) {
+    let live = &state.hub.workflows.live;
+    if live.waits_for(agent_id) {
+        live.turn_ended(agent_id, Err(why.to_string()));
     }
 }

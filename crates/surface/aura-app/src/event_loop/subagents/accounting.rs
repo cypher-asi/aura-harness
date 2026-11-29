@@ -143,6 +143,28 @@ impl AgentHub {
     }
 
     /// Call `f` with every entry in the records of `agents`, in order.
+    /// What `agent` and the agents under it cost at list prices (`None`
+    /// when no call had a price), and the span of `agent`'s own record:
+    /// a workflow step's cost and the turn its log links to. Reads the
+    /// record; call it off the loop.
+    pub(crate) fn record_cost_and_span(&self, agent: AgentId) -> (Option<f64>, Option<(u64, u64)>) {
+        let mut agents = vec![agent];
+        agents.extend(lock(&self.registry).descendants(agent));
+        let mut cost_usd = None;
+        let mut span: Option<(u64, u64)> = None;
+        self.each_entry_of(agents, |entry| {
+            if entry.tx.agent_id == agent {
+                span = Some(span.map_or((entry.seq, entry.seq), |(first, _)| (first, entry.seq)));
+            }
+            let priced = crate::record_loader::model_call(&entry.tx)
+                .and_then(|call| call.estimate_cost_usd());
+            if let Some(price) = priced {
+                *cost_usd.get_or_insert(0.0) += price;
+            }
+        });
+        (cost_usd, span)
+    }
+
     pub(super) fn each_entry_of(&self, agents: Vec<AgentId>, mut f: impl FnMut(&RecordEntry)) {
         let store = self.factory.store.as_ref();
         for agent in agents {

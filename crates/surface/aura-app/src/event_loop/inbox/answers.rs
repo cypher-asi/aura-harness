@@ -57,7 +57,13 @@ pub(crate) fn answer_turn(
             .or_else(|| words_since(messages, at))
             .unwrap_or_else(|| "(finished without a word)".to_string());
         let pushed = pushed_since(messages, at);
-        reply(hub, agent_id, &owed, Outcome::Done(&pushed), &said);
+        reply(
+            hub,
+            agent_id,
+            &owed,
+            Outcome::Done(pushed.as_deref()),
+            &said,
+        );
     }
 }
 
@@ -222,22 +228,20 @@ fn last_words(messages: &[Message]) -> Option<String> {
 }
 
 /// Branches the push tools pushed in `messages` since the request's
-/// message at `at`, else (it is gone) since the turn's last prompt.
-fn pushed_since(messages: &[Message], at: Option<usize>) -> Vec<String> {
-    at.or_else(|| last_prompt_at(messages))
-        .map(|from| super::super::factory::turn::pushes_from(messages, from))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|push| push.branch)
-        .collect()
+/// message at `at`; `None` when its message is gone (summarised away, or
+/// not in a cloud turn's copy), so what was pushed can't be read.
+fn pushed_since(messages: &[Message], at: Option<usize>) -> Option<Vec<String>> {
+    let pushes = super::super::factory::turn::pushes_from(messages, at?);
+    Some(pushes.into_iter().map(|push| push.branch).collect())
 }
 
 /// How the work a reply answers ended.
 #[derive(Clone, Copy)]
 enum Outcome<'a> {
-    /// Finished, having pushed these branches (more may be known to the
-    /// inbox, [`Inbox::note_push`])
-    Done(&'a [String]),
+    /// Finished, having pushed these branches in its conversation (more
+    /// may be on the request, [`Owed::pushes`]); `None` when they can't be
+    /// read there
+    Done(Option<&'a [String]>),
     /// Stopped before it finished
     Stopped,
 }
@@ -247,7 +251,7 @@ enum Outcome<'a> {
 /// branches the agent pushed since its last reply, so the todo counts as
 /// done only once they land.
 fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, said: &str) {
-    let (ok, pushed) = reported(hub, agent_id, outcome);
+    let (ok, pushed) = reported(owed, outcome);
     let (from, to) = {
         let registry = lock(&hub.registry);
         (
@@ -270,7 +274,7 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, s
     let mut prompt = format!("{header}\n\n{}", capped(said, REPLY_CHARS));
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
-        prompt.push_str(&task_report_line(todo, ok, &pushed));
+        prompt.push_str(&task_report_line(todo, ok, pushed.as_deref()));
     }
     lock(&hub.inbox.state)
         .reports
@@ -293,22 +297,24 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, s
     }
 }
 
-/// Whether `outcome` is a finished one, and the branches its report
-/// names: those the inbox saw `agent_id` push since its last reply, taken,
-/// and those `outcome` saw.
-fn reported(hub: &AgentHub, agent_id: AgentId, outcome: Outcome<'_>) -> (bool, Vec<String>) {
-    let mut pushed = hub.inbox.take_pushes(agent_id);
-    match outcome {
-        Outcome::Done(seen) => {
-            for branch in seen {
-                if !pushed.contains(branch) {
-                    pushed.push(branch.clone());
-                }
-            }
-            (true, pushed)
+/// Whether `outcome` is a finished one, and the branches its report on
+/// `owed` names: those noted on it and those `outcome` saw, known only
+/// when both are ([`Owed::pushes`], [`pushed_since`]); `None` else, so
+/// the report alone can't prove the work done.
+fn reported(owed: &Owed, outcome: Outcome<'_>) -> (bool, Option<Vec<String>>) {
+    let Outcome::Done(seen) = outcome else {
+        return (false, Some(Vec::new()));
+    };
+    let (Some(noted), Some(seen)) = (&owed.pushes, seen) else {
+        return (true, None);
+    };
+    let mut pushed = noted.clone();
+    for branch in seen {
+        if !pushed.contains(branch) {
+            pushed.push(branch.clone());
         }
-        Outcome::Stopped => (false, Vec::new()),
     }
+    (true, Some(pushed))
 }
 
 /// `text` trimmed and cut to `max` characters, marked when cut.

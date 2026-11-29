@@ -20,6 +20,13 @@
   is always closed, its unfinished to-dos closed too (`TodoState::Closed`;
   one dropped on purpose stays cancelled); a request with no to-dos, or
   with one dropped or unproved, ends closed.
+- An ok report proves a to-do done only when it can show nothing was
+  pushed. The branches a member pushes are kept with what it owes, saved
+  at once so they survive a restart, and its report names them
+  (`pushed=""` for none). When they can't be read (an older save, the
+  assignment's message summarised away) the report carries no `pushed`
+  and its to-do stays closed. A `task` subagent whose file tools changed
+  files counts as closed too, until something else proves it done.
 - An assigned member's report names the branches it pushed
   (`<task_report … pushed="aura/x"/>`), and the coordinator's "landed"
   queue lines carry `<queue_landed branch=… merge=…/>`; both are applied

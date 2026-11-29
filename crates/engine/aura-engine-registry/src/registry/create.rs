@@ -282,6 +282,42 @@ impl AgentRegistry {
         })
     }
 
+    /// Register an instance of the permanent agent `definition` for a step
+    /// of a workflow's run, titled `title`, in project `project_id` (the
+    /// launch directory's when `None`), with `spawned_by` saying which:
+    /// set here, once, and never changed.
+    ///
+    /// # Errors
+    /// Returns an error if the project is unknown or the registry cannot be
+    /// written.
+    pub fn create_spawned_instance(
+        &mut self,
+        definition: &str,
+        project_id: Option<&str>,
+        title: &str,
+        spawned_by: aura_store_db::SpawnedBy,
+    ) -> Result<RegisteredAgent, AgentRegistryError> {
+        let project_id = match project_id {
+            Some(id) => {
+                let Some(project) = self.file.projects.iter_mut().find(|p| p.id == id) else {
+                    return Err(AgentRegistryError::NoSuchProject {
+                        project_id: id.to_string(),
+                    });
+                };
+                project.removed = false;
+                id.to_string()
+            }
+            None => self.launch_project(),
+        };
+        let title = title.trim();
+        self.push(RegisteredAgent {
+            project_id: Some(project_id),
+            title: (!title.is_empty()).then(|| title.to_string()),
+            spawned_by: Some(spawned_by),
+            ..self.new_instance(definition)
+        })
+    }
+
     /// A fresh instance of `definition`, named `<definition> #<n>`, not yet
     /// registered. `n` is one past both the highest number any instance of
     /// `definition` has in its name and the highest number its code prefix
@@ -348,6 +384,7 @@ impl AgentRegistry {
             title: None,
             code: None,
             subtitle: None,
+            spawned_by: None,
             legacy_member_of: None,
             id: IdCache::default(),
         }

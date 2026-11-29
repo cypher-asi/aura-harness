@@ -66,3 +66,28 @@ fn a_crash_mid_save_leaves_a_store_that_loads() {
     after.3[at].title = None;
     assert_eq!(after, before, "nothing else moved");
 }
+
+#[test]
+fn what_spawned_an_agent_is_kept_across_a_reload() {
+    use aura_core_workflows::{NodeId, RunId, WorkflowId};
+    let dir = tempfile::tempdir().unwrap();
+    let launch = tempfile::tempdir().unwrap();
+    let mut registry = open(dir.path(), launch.path());
+    let spawned_by = aura_store_db::SpawnedBy::Workflow {
+        workflow_id: WorkflowId::new("wf-1").unwrap(),
+        run_id: RunId::new("run-1").unwrap(),
+        node_id: NodeId::new("review").unwrap(),
+    };
+    let definition = registry.file.agents[0]
+        .definition
+        .clone()
+        .unwrap_or_else(|| "explore".into());
+    let agent = registry
+        .create_spawned_instance(&definition, None, "Nightly › Review", spawned_by.clone())
+        .unwrap();
+    assert_eq!(agent.title.as_deref(), Some("Nightly › Review"));
+    drop(registry);
+    let reloaded = open(dir.path(), launch.path());
+    let found = reloaded.find(agent.agent_id()).unwrap();
+    assert_eq!(found.spawned_by.as_ref(), Some(&spawned_by));
+}

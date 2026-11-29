@@ -56,6 +56,13 @@ fn nice_from(value: Option<&str>, default: i32) -> i32 {
 /// agents run start [`agent_nice`] levels below it.
 pub fn agent_thread_start() -> impl Fn() + Send + Sync + 'static {
     aura_exec_tools::priority::commands_below_this_thread(agent_nice());
+    helper_thread_start()
+}
+
+/// What a thread the UI starts for work no frame waits for runs as it
+/// starts, such as the threads highlighting code later, so it runs
+/// [`runtime_nice`] levels below the UI, as the runtime's threads do.
+pub fn helper_thread_start() -> impl Fn() + Send + Sync + 'static {
     let by = runtime_nice();
     move || lower_this_thread(by)
 }

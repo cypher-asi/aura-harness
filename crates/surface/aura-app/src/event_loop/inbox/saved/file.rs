@@ -78,6 +78,10 @@ pub(super) struct SavedOwed {
     /// Its turn starts on a fresh conversation
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// The branches its agent pushed since it got it; absent when that is
+    /// not known, as in files written before it was kept
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushes: Option<Vec<String>>,
 }
 
 /// What kind of work a queued item is.
