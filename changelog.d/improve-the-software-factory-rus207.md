@@ -126,3 +126,70 @@
     like tests.
   - A wrong match: the `changes.rs` check read flags such as `--binary`
     as git subcommands.
+
+### A plugin hook test no longer fails at random
+
+##### Fixed
+
+- `hook_event_smoke::engine_fires_event_with_env_injection` failed a
+  merge queue run under the full test load: it ran a script it had just
+  written, which fails with "text file busy" while another test's fork
+  briefly holds the file. The test now runs the script through `sh`.
+
+### Cloud machines run the hub's build before they commit, and plans stay out of ships
+
+##### Fixed
+
+- A cloud machine on an older aura (one before the seeded-file guard)
+  could still commit and ship. The hub only checked that it had
+  `git_ship`. Each node now reports which build it runs, and the hub
+  updates any machine whose build differs from its cloud build. Until
+  that happens, the agent's commit and ship tools are off for its turns,
+  and it is told why.
+- `git_commit`, `git_commit_push` and `git_ship` no longer commit
+  `.aura/plans/`, so an agent's working plans don't land in unrelated
+  PRs. They stay in the workspace.
+
+### The QUEUE tab's PR link opens the PR
+
+##### Changed
+
+- A merge's PR on the QUEUE tab reads `PR  #12` on one line, underlines
+  under the pointer and opens the PR on GitHub when clicked, as the
+  branch line does. It used to be its full address in plain text,
+  wrapped over several lines.
+
+### A chat step shows only its header until it is opened
+
+##### Changed
+
+- In an open group of steps, each closed step is its header line alone.
+  Finished thoughts and commands no longer show their last lines under
+  it, a running command no longer shows what it is printing, and a
+  running thought no longer streams its text. All of that shows once
+  the step itself is opened (a click on it, or `Ctrl+O`). The header
+  still shows the spinner, the time and "no output" for a quiet command.
+
+### The hub rebuilds its cloud build when it is older than the hub
+
+##### Changed
+
+- When the cloud build machines get is older than the hub itself, the
+  hub runs `scripts/build-cloud-binary.sh` from its source tree in the
+  background and updates machines once it is installed, instead of only
+  warning. A failed rebuild is tried once per hub build, with its output
+  in `<build>.build.log`.
+
+### An outdated cloud machine is updated as soon as a turn there ends
+
+##### Fixed
+
+- After a rebuild of the cloud build, a machine could keep its commit
+  and ship tools off for many turns: the hub updated it only just
+  before a turn, and only when it could tell nothing ran there. It now
+  also tries right after each turn ends, when it knows the run is over,
+  so the next turn has its tools.
+- A machine too old to say what it runs is no longer stuck outdated
+  for good: with no turn under way, the hub treats it as idle once it
+  has seen a run there end, or after 30 minutes of not knowing, and
+  updates it.

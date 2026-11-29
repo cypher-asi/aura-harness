@@ -61,6 +61,8 @@
 
 mod busy;
 mod catch_up;
+mod cloud_build;
+mod credit;
 mod follow;
 mod lifecycle;
 mod links;
@@ -92,6 +94,7 @@ mod turn;
 
 pub use self::busy::WAITING;
 pub use self::marks::TurnMark;
+pub use self::node_update::{outdated_note, COMMIT_TOOLS};
 pub use self::outcomes::{CommitsOutcome, PatchOutcome, PullOutcome};
 pub use self::persist::SyncStatus;
 pub use self::reach::{MailDesk, Reach};
@@ -222,6 +225,10 @@ pub struct PlacedAgent {
     pub zns: String,
     /// Display name.
     pub name: String,
+    /// The agent's code (`RUS207`), naming it as its commits' author.
+    /// `None` in files from before codes were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// Project id.
     pub project: String,
     /// Project folder on this machine.
@@ -324,6 +331,9 @@ pub struct CloudHub {
     copied: AtomicBool,
     /// The main trace store, where cloud agents' runs are copied.
     trace_store: Mutex<Option<Arc<aura_store_db::TraceStore>>>,
+    /// The user's GitHub account and their credit choice, for the commit
+    /// credit each machine is told ([`credit`])
+    commit_user: Mutex<credit::CommitUser>,
     /// What each copied run held when stored, by run id.
     run_marks: Mutex<HashMap<String, persist::RunMark>>,
     /// The agents whose trace runs were copied since the app last looked
@@ -352,6 +362,13 @@ pub struct CloudHub {
     reconnect_delays: Mutex<Vec<std::time::Duration>>,
     /// One update of a node at a time, by agent hex.
     updates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The digest of the hub's cloud build, with the size and time of the
+    /// file it was read from ([`Self::hub_build`])
+    hub_build: Mutex<Option<node_update::BuildSeen>>,
+    /// Rebuilds of the cloud build when it is older than the hub
+    cloud_build: cloud_build::CloudBuild,
+    /// Old nodes that can't say what they run, by agent (hex)
+    quiet: Mutex<HashMap<String, node_update::Quiet>>,
     /// Runs whose turn the hub stopped watching without knowing it ended:
     /// their marks stay ([`Self::end_turn_mark`]).
     unsettled: Mutex<HashSet<String>>,

@@ -13,6 +13,9 @@ use crate::events::{
 use crate::repo::{EventKind, EventState, RepoEvent, RepoTarget, RepoView};
 use crossterm::event::MouseEventKind;
 
+mod agents;
+use agents::fill_agents;
+
 /// Rows of each list: more than any panel shows on the screen drawn.
 pub(super) const ROWS: usize = 40;
 
@@ -65,73 +68,6 @@ pub(super) fn app(channel: bool) -> (App, mpsc::Receiver<UiEvent>) {
         app.open_channel_by_id("c1");
     }
     (app, rx)
-}
-
-/// Fill what the agents panel's `tab` lists and show it.
-/// Fill what the agents panel's `tab` lists.
-fn agents_rows(app: &mut App, tab: AgentsTab) {
-    match tab {
-        AgentsTab::Channels | AgentsTab::Projects => {}
-        AgentsTab::Roster => {
-            let definitions = (0..ROWS)
-                .map(|n| AgentDefinitionSummary {
-                    name: format!("def{n:02}"),
-                    ..AgentDefinitionSummary::default()
-                })
-                .collect();
-            app.process_command(UiCommand::SetAgentDefinitions(definitions));
-        }
-        AgentsTab::Bench => {
-            let benches = (0..ROWS)
-                .map(|n| crate::events::BenchView {
-                    id: format!("{n}"),
-                    root: "aa".to_string(),
-                    name: format!("Compare {n:02}"),
-                    title: format!("work {n:02}"),
-                    ..crate::events::BenchView::default()
-                })
-                .collect();
-            app.process_command(UiCommand::BenchList { benches });
-        }
-        AgentsTab::Archive => {
-            let archived = (0..ROWS)
-                .map(|n| crate::events::AgentSummary {
-                    last_active_ms: Some(1_700_000_000_000),
-                    ..agent(&format!("z{n:02}"), &format!("Old {n:02}"))
-                })
-                .collect();
-            app.process_command(UiCommand::SetArchivedAgents(archived));
-        }
-        AgentsTab::Integrations => {
-            let integrations = (0..ROWS)
-                .map(|n| crate::events::IntegrationView {
-                    id: format!("svc{n}"),
-                    name: format!("Service {n:02}"),
-                    ..crate::events::IntegrationView::default()
-                })
-                .collect();
-            app.process_command(UiCommand::SetIntegrations(integrations));
-        }
-    }
-}
-
-fn fill_agents(app: &mut App, tab: AgentsTab) -> List {
-    agents_rows(app, tab);
-    app.show_agents_tab(tab);
-    app.focus = PanelFocus::Swarm;
-    let highlight: fn(&App) -> Option<usize> = match tab {
-        AgentsTab::Channels => |app| Some(app.selected_channel()),
-        AgentsTab::Projects => |app| Some(app.selected_agent()),
-        AgentsTab::Roster => |app| Some(app.definitions.selected),
-        AgentsTab::Bench => |app| Some(app.selected_bench()),
-        AgentsTab::Archive => |app| Some(app.archived.selected),
-        AgentsTab::Integrations => |app| Some(app.selected_integration()),
-    };
-    List {
-        name: format!("{tab:?}"),
-        area: |app| app.areas.swarm,
-        highlight,
-    }
 }
 
 pub(super) fn process(n: usize, kind: ProcessKind) -> ProcessSummary {

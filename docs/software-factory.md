@@ -93,6 +93,20 @@ them).
   - Ask only when a wrong guess is harmful. Otherwise pick the safe
     default and say which one.
 
+### When a planning turn writes no plan
+
+A planning turn usually ends having written a plan with `create_plan`,
+and the build follows. When it writes none, what it did decides
+(`flow::advance`):
+
+- **It asked something** (its last reply ends in a question): the reply
+  comes back to a turn that is still planning.
+- **It pushed**: the task is done.
+- **Neither**: the task needed no plan, so the flow ends and the member
+  leaves plan mode. Before this, such a member stayed "planning" with
+  nothing to wait for, and went back into plan mode on every turn and
+  every reopen.
+
 ### Across restarts
 
 Each member's stage is saved with the reports members owe, in one atomic
@@ -114,7 +128,9 @@ The report its build held back is still owed, and goes out when the flow
 ends. A cloud member whose turn was under way gets nothing re-queued,
 since its turn goes on on its machine and is reattached. Members that
 settled or failed (`Flows::leave`) are not saved, and archived ones are
-dropped. `Flows::resumes_after_restart` tells a turn resumed on reopen
+dropped. A saved stage whose member owes no report, has nothing queued
+and no turn under way is dropped as stale too (`saved::is_settled`): its
+task is over even though the stage was saved before the flow saw it end. `Flows::resumes_after_restart` tells a turn resumed on reopen
 that the factory has queued that member's work already.
 
 ## 2. Ship: commit, pull main, push
@@ -124,7 +140,14 @@ When a task is done, the agent ships it with the `git_ship` tool
 timeout. The steps are:
 
 1. **Commit** every change (`add -A`, `commit`). If nothing changed, this
-   step does nothing.
+   step does nothing. Two kinds of files never go in, whatever git tool
+   commits (`git_commit`, `git_commit_push`, `git_ship`):
+   - **Plans** (`.aura/plans/`): the plan tool's working notes, rewritten
+     as an agent's todos change. They stay in the worktree, out of every
+     commit, so one agent's plans never ride along in another task's PR.
+     Plans already tracked on `main` stay there; a plan meant for the
+     repo is committed by hand, outside the agent tools.
+   - **The hub's seeded files** on an old cloud machine (`git_tool/seed.rs`).
 2. **Pull its own branch:** `fetch origin refs/heads/<branch>` and merge
    it, so a merge the queue put on the PR's branch comes in first and the
    push stays a fast-forward. A branch origin doesn't have yet is skipped.
@@ -533,6 +556,41 @@ reconnects to it rather than waking it (`hub/reconnect.rs`):
   "Waking cloud machine". One with no mark is left asleep: catch-up no
   longer wakes it. What it made is copied when it next wakes for work.
 
+### A machine runs the hub's build before it can commit
+
+A node reports, at claim, the build it runs (`NodeClaimed::build`, the
+blake3 digest of its own executable, first 16 hex). The hub compares it
+with the digest of the cloud build it gives machines (`AURA_CLOUD_BINARY`
+or `<cloud home>/bin/aura`, read again only when that file changes):
+
+- A node that lacks `git_ship` or runs another build is **outdated**,
+  and is updated before a turn as below. A build installed once isn't
+  installed again, even when the node, too old to report its build,
+  still looks outdated after it.
+- The update is tried before each turn and again right after each turn
+  ends. A node too old to say what it runs counts as idle, with no turn
+  mark, once the hub has seen a run there end or after 30 minutes of
+  not knowing.
+- **Commit tools follow what the node can do, not the exact build.** A
+  node that lacks `git_ship`, or reports no build (older than #159, so
+  possibly without the seeded-file guard of #76), runs its turns with
+  `git_commit`, `git_commit_push`, `git_ship` and `git_start_task` off
+  (`hub::COMMIT_TOOLS`), and its prompt says why. A node that reports a
+  build keeps its tools even when the hub's cloud build is newer: it is
+  updated when next idle. Each turn logs `cloud turn's commit tools` with
+  both builds and the decision.
+- A cloud build older than the hub's own executable is **rebuilt by the
+  hub** (`hub/cloud_build.rs`): it runs `scripts/build-cloud-binary.sh`
+  from the source tree it was built from, in the background, with a
+  one-hour limit and its output in `<build>.build.log`. One rebuild at a
+  time, and one try per hub executable, so a failing build doesn't loop.
+  The script installs through a rename; the hub's next read sees the new
+  build and updates machines before their next turn. Only file times
+  are compared, so rebuilding the hub after pulling is what triggers it.
+  A hub without its source tree only warns.
+- Without a cloud build to compare (the machines run an installed aura),
+  only the `git_ship` rule applies.
+
 ### Machines from before the merge queue
 
 Machines made before the merge queue run an older aura. It has no
@@ -665,6 +723,66 @@ Generated files are matched by name at any depth:
   per other piece of work: its entry or branch, its agent and the
   shared files).
 - Nothing is blocked. Overlap is a reason to talk, not to wait.
+
+## 9. Commit credit: the agent and the user
+
+Every commit aura makes credits two people: the agent that wrote it and
+the user it works for. By default the agent is the **author**, as
+`<CODE> (aura)` (`RUS207 (aura)`) with the GitHub App bot's noreply email
+(`<bot-user-id>+<slug>[bot]@users.noreply.github.com`), so GitHub shows
+the bot. The user is a **co-author**, through a `Co-authored-by:` trailer
+with their GitHub noreply email (`<id>+<login>@users.noreply.github.com`).
+GitHub always treats that address as verified for the account.
+
+| Commit | Author | Co-author | Committer |
+|---|---|---|---|
+| `git_commit`, `git_commit_push`, `git_ship` on a cloud machine | `<CODE> (aura)`, the bot's email | the user | the bot (the machine's git config) |
+| The same tools, run by a local agent | `<CODE> (aura)`, the bot's email, once the cloud hub knows the bot; otherwise git's own (the user) | the user | git's own config |
+| The merge queue's merge commits | `<CODE> (aura)` of the entry's agent | the user | `aura merge queue` |
+
+- **Where it comes from:** `aura-core-types::commit_credit` turns the
+  agent's code, the bot's email, the user's GitHub account and their
+  choice into a `CommitCredit` (an author and co-authors).
+  `git_commit_credited` applies it with `--author` (the committer stays
+  git's own) and appends the trailers. A trailer the message already
+  has, in any case or spacing, isn't added again, and the author is
+  never also a co-author.
+- **The user's account** is read on the hub at each integrations
+  refresh: `GET /user` with the GitHub token stored in the Integrations
+  panel, else `gh api user`.
+- **Cloud machines** never look it up, since their GitHub token is the
+  App's and can't read the user. The hub puts the credit in each
+  machine's claim (`GitClaim::credit`), and the node passes it to its
+  git tools.
+- **The setting:** GitHub's **Commit credit** in the Integrations
+  panel. `agent-author` is the default; `user-author` makes the user
+  the author and the agent the co-author; `no-trailer` keeps the agent
+  as author with no co-author.
+- **When something is missing,** nothing is made up. Without the
+  user's account, commits go on as before, and the hub logs a WARN naming
+  what to set: a GitHub token in the Integrations panel, or
+  `gh auth login`. Without the App's bot, a local agent's commits keep
+  git's own author, which is the user.
+- **Not covered:** the hub's internal snapshot commits
+  (`aura: hub working tree`, `aura <aura@localhost>`). They are machine
+  bases and are never pushed. The queue's mechanically resolved merges
+  keep the queue as author, though they carry the trailer.
+
+### What GitHub counts
+
+Per GitHub's contribution rules ("Why are my contributions not showing
+up on my profile?"):
+- A commit counts toward a user's graph when its author or a
+  `Co-authored-by:` email belongs to the user. It must be in a standalone
+  repository (not a fork) and on the default branch or `gh-pages`.
+- A commit on a feature branch counts once that branch is merged into
+  the default branch, under the commit's original date.
+- A merge commit counts like any other commit on the default branch.
+
+So with this change the user's graph counts aura's work: each agent
+commit that reaches `main`, and each queue merge commit. Opening or
+merging a pull request is not a commit; opening one counts as a
+pull-request contribution for the account that opened it, here the App.
 
 ## Defaults chosen
 

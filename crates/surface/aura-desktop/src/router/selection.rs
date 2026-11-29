@@ -73,6 +73,17 @@ impl Tabs {
         (self.owner(agent) == Some(index)).then(|| agent.to_string())
     }
 
+    /// The order CHANNELS was dragged into is the user's, not a tab's:
+    /// hand the front tab's to the others once it differs from theirs.
+    pub fn share_channel_order(&mut self) {
+        let order = self.front().tui.channel_order().to_vec();
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if index != self.front && tab.tui.channel_order() != order.as_slice() {
+                tab.tui.set_channel_order(order.clone());
+            }
+        }
+    }
+
     /// What the window has selected now, to save for the next run.
     pub fn last_selection(&self) -> LastSelection {
         let front = self.front().tui.last_selection();

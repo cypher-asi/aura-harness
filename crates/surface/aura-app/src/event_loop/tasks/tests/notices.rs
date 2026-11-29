@@ -181,6 +181,46 @@ async fn tasks_left_running_by_an_earlier_run_open_on_first_show() {
 }
 
 #[tokio::test]
+async fn a_task_left_running_with_its_list_done_is_completed_not_open() {
+    use aura_ui::events::{TodoState, TodoView};
+    let dir = tempfile::tempdir().unwrap();
+    let item = |state| TodoView {
+        content: "step".to_string(),
+        state,
+        assignee: None,
+        task: None,
+    };
+    let finished = TaskRecord {
+        view: TaskView {
+            id: "finished".to_string(),
+            state: TaskState::Running,
+            items: vec![item(TodoState::Completed), item(TodoState::Cancelled)],
+            ..TaskView::default()
+        },
+        ..TaskRecord::default()
+    };
+    let unfinished = TaskRecord {
+        view: TaskView {
+            id: "unfinished".to_string(),
+            state: TaskState::Running,
+            items: vec![item(TodoState::Completed), item(TodoState::Pending)],
+            ..TaskView::default()
+        },
+        ..TaskRecord::default()
+    };
+    for record in [&finished, &unfinished] {
+        save_in(&dir.path().join(TASKS_DIR), record).unwrap();
+    }
+    let (tasks, _rx, _shown) = board();
+    tasks.send_all(agent(1), dir.path()).await;
+    let kept = load_all(dir.path());
+    let state = |id: &str| kept.iter().find(|r| r.view.id == id).unwrap().view.state;
+    // Its work was done when the turn was cut off: it isn't active.
+    assert_eq!(state("finished"), TaskState::Completed);
+    assert_eq!(state("unfinished"), TaskState::Open);
+}
+
+#[tokio::test]
 async fn tasks_set_aside_leave_the_workspace_and_keep_what_is_saved_meanwhile() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("copy");

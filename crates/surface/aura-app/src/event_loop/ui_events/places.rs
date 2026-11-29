@@ -1,4 +1,5 @@
-//! UI events for channels, where agents run and cloud machines' files.
+//! UI events for channels, where agents run, cloud machines' files,
+//! integrations and workflows.
 
 use crate::event_loop::{channels, cloud, LoopState};
 use aura_ui::UiEvent;
@@ -18,6 +19,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::ReadSandboxFile(path) => cloud::read_sandbox_file(state, path),
         UiEvent::Integration { id, action } => {
             crate::integrations::act(state.commands.clone(), id, action);
+        }
+        UiEvent::Workflow { id, action } => {
+            crate::workflows::act(state.commands.clone(), id, action);
         }
         channel_event => channel(state, channel_event).await,
     }

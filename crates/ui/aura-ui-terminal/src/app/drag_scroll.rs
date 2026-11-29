@@ -17,7 +17,7 @@
 //!
 //! [`SELECTION_SCROLL_EVERY`]: super::SELECTION_SCROLL_EVERY
 
-use super::{App, PanelFocus, RecordsTab, SidePanelTab, SELECTION_SCROLL_MOST};
+use super::{App, PanelFocus, RecordsTab, Selection, SidePanelTab, SELECTION_SCROLL_MOST};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 
@@ -63,6 +63,22 @@ impl App {
             PanelFocus::Records => self.areas.records_document = Some((rows, first)),
             PanelFocus::Sandbox => self.areas.side_document = Some((rows, first)),
             PanelFocus::Chat | PanelFocus::Swarm => {}
+        }
+    }
+
+    /// A selection started in `panel` at `at`. In the rows a panel
+    /// scrolls, it follows them as they scroll; anywhere else it is the
+    /// panel's text as it stands.
+    pub(super) fn new_selection(&mut self, panel: PanelFocus, at: Position) -> Option<Selection> {
+        self.select.scroll_step = None;
+        self.select.scroll_stuck = None;
+        let view = self.scroll_view_at(panel, at);
+        self.select.scroll_panel = view.map(|_| panel);
+        match view {
+            Some((rows, top)) => Some(Selection::new(rows, top, at)),
+            None => self
+                .selectable_area(panel)
+                .map(|bounds| Selection::new(bounds, 0, at)),
         }
     }
 

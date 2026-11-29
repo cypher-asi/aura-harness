@@ -58,6 +58,7 @@ fn answer(stdin: Option<&[u8]>, tools: &[&str]) -> crate::ExecOutput {
         "sealed": 0,
         "protocol": NODE_PROTOCOL,
         "tools": tools,
+        "build": (!tools.is_empty()).then(|| crate::fleet::build_digest(b"new aura build")),
     });
     crate::ExecOutput {
         exit_code: 0,
@@ -309,4 +310,166 @@ async fn a_cut_off_watch_keeps_the_turns_mark() {
     // A turn seen to end clears its own mark.
     hub.end_turn_mark(agent, "run-7");
     assert!(!hub.turn_marked(&hex));
+}
+
+#[tokio::test]
+async fn a_node_that_stays_old_runs_its_turn_without_commit_tools() {
+    let (hub, fake, _dir, agent, _installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // A turn runs there, so no update now.
+    *said.lock() = Some(vec![a_turn(&hex)]);
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    let mut ask = TurnAsk {
+        system_prompt: Some("Be brief.".into()),
+        ..TurnAsk::default()
+    };
+    hub.hold_back_commit_tools(&hex, &mut ask).await;
+    for tool in crate::hub::COMMIT_TOOLS {
+        assert!(
+            ask.tools_off.iter().any(|off| off == tool),
+            "{tool} off: {:?}",
+            ask.tools_off
+        );
+    }
+    assert!(
+        !hub.node_ships(&hex),
+        "so the factory doesn't ask it to ship"
+    );
+    let prompt = ask.system_prompt.unwrap_or_default();
+    assert!(prompt.starts_with("Be brief."), "{prompt}");
+    assert!(prompt.contains("older aura than the hub"), "{prompt}");
+
+    // Idle again: the next turn updates it, and it keeps its tools.
+    *said.lock() = Some(Vec::new());
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    let mut ask = TurnAsk::default();
+    hub.hold_back_commit_tools(&hex, &mut ask).await;
+    assert!(ask.tools_off.is_empty(), "{:?}", ask.tools_off);
+    assert!(ask.system_prompt.is_none());
+    assert!(hub.node_ships(&hex));
+    let _ = fake;
+}
+
+#[tokio::test]
+async fn a_build_that_still_reports_old_is_installed_once_not_every_turn() {
+    let (hub, fake, _dir, agent, installed, _said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    let installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&installs);
+    let seen = Arc::clone(&installed);
+    // This cloud build is too old to report a build after it is installed.
+    fake.on_exec(Arc::new(move |_, command, stdin| {
+        if command == INSTALL_BINARY {
+            seen.store(true, Ordering::SeqCst);
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+        if command == CLAIM_COMMAND {
+            let claim: NodeClaim =
+                serde_json::from_slice(stdin.unwrap_or_default()).expect("claim");
+            let answer = serde_json::json!({
+                "node_id": claim.node_id, "port": 8080, "sealed": 0,
+                "protocol": NODE_PROTOCOL, "tools": ["git_ship"],
+            });
+            return crate::ExecOutput {
+                exit_code: 0,
+                stdout: serde_json::to_vec(&answer).expect("json"),
+                stderr: Vec::new(),
+            };
+        }
+        crate::ExecOutput::default()
+    }));
+    for _ in 0..3 {
+        hub.current_node(&hex, &BootReporter::none())
+            .await
+            .expect("node");
+    }
+    assert_eq!(installs.load(Ordering::SeqCst), 1, "installed once");
+    let mut ask = TurnAsk::default();
+    hub.hold_back_commit_tools(&hex, &mut ask).await;
+    assert!(
+        !ask.tools_off.is_empty(),
+        "still no commit tools on an old build"
+    );
+}
+
+#[tokio::test]
+async fn an_old_node_that_cant_say_counts_as_idle_after_a_run_ends_or_the_timeout() {
+    let (hub, _fake, _dir, agent, _installed, _said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    let now = std::time::Instant::now();
+    assert!(!hub.quiet_enough(&hex, now), "unknown, just asked");
+    let later = now + crate::hub::node_update::UNKNOWN_IDLE_AFTER;
+    assert!(hub.quiet_enough(&hex, later), "quiet for the timeout");
+
+    let other = "ff".repeat(32);
+    assert!(!hub.quiet_enough(&other, now));
+    hub.saw_run_end(&other);
+    assert!(hub.quiet_enough(&other, now), "its run was seen ending");
+    hub.forget_quiet(&other);
+    assert!(
+        !hub.quiet_enough(&other, now),
+        "a recalled agent's next machine starts unknown"
+    );
+}
+
+#[tokio::test]
+async fn after_a_turn_ends_an_old_node_that_cant_say_is_updated() {
+    let (hub, _fake, _dir, agent, installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Too old to answer, and its socket never said what runs there.
+    *said.lock() = None;
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    assert!(!hub.update_after_turn(&hex).await, "no run seen ending yet");
+    assert!(!installed.load(Ordering::SeqCst));
+
+    // What finish_turn records once the turn's end was seen.
+    hub.saw_run_end(&hex);
+    assert!(
+        hub.update_after_turn(&hex).await,
+        "updated right after the turn"
+    );
+    assert!(installed.load(Ordering::SeqCst));
+    assert!(hub.node_ships(&hex), "the next turn has its commit tools");
+}
+
+#[tokio::test]
+async fn a_turn_starting_during_an_update_waits_for_it_and_gets_its_tools() {
+    let (hub, _fake, _dir, agent, _installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Busy, so the turn's own update is held off: only the one under way
+    // (the post-turn update, holding the lock) brings the node current.
+    *said.lock() = Some(vec![a_turn(&hex)]);
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    let lock = Arc::clone(hub.updates.lock().entry(hex.clone()).or_default());
+    let held = lock.lock_owned().await;
+    let deciding = {
+        let hub = Arc::clone(&hub);
+        let hex = hex.clone();
+        tokio::spawn(async move {
+            let mut ask = TurnAsk::default();
+            hub.hold_back_commit_tools(&hex, &mut ask).await;
+            ask
+        })
+    };
+    tokio::task::yield_now().await;
+    assert!(!deciding.is_finished(), "it waits for the update under way");
+    hub.fleet
+        .update_node(&hex, b"new aura build".to_vec(), &BootReporter::none())
+        .await
+        .expect("update");
+    drop(held);
+    let ask = deciding.await.expect("decided");
+    assert!(
+        ask.tools_off.is_empty(),
+        "the restarted node's build: {:?}",
+        ask.tools_off
+    );
 }

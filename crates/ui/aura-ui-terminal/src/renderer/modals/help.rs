@@ -46,7 +46,7 @@ const COMMANDS: [(&str, &str); 31] = [
 ];
 
 /// The keys.
-const KEYS: [(&str, &str); 21] = [
+const KEYS: [(&str, &str); 22] = [
     ("Enter / Shift+Enter", "Send / new line"),
     ("@path", "Attach a file or folder"),
     ("Ctrl+V", "Paste an image (or text)"),
@@ -61,7 +61,11 @@ const KEYS: [(&str, &str); 21] = [
     ("Shift+←/→", "Panel tabs: TERMINAL, GRAPH"),
     ("Ctrl+X", "Chat panel full screen"),
     ("o / k / l", "Process: open agent, kill, log"),
-    ("Alt+↑/↓/1..5 Alt+T", "Agent, app, thinking level"),
+    ("Alt+↑/↓/1..7 Alt+T", "Agent, app, thinking level"),
+    (
+        "n r c x e g",
+        "Workflows: new, rename, copy, delete, on/off, run",
+    ),
     ("Mouse", "Wheel/click agents to switch"),
     ("PgUp/PgDn Ctrl+Home/End", "Scroll chat, to end"),
     ("Ctrl+O", "Expand/collapse thinking & tools"),

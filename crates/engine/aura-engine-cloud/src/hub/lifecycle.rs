@@ -65,6 +65,7 @@ impl CloudHub {
             observer: Mutex::new(None),
             copied: AtomicBool::new(false),
             trace_store: Mutex::new(None),
+            commit_user: Mutex::new(super::credit::CommitUser::default()),
             run_marks: Mutex::new(HashMap::new()),
             traces_copied: Mutex::new(HashSet::new()),
             sync: Mutex::new(HashMap::new()),
@@ -78,6 +79,9 @@ impl CloudHub {
             reconnects: Arc::new(tokio::sync::Semaphore::new(super::RECONNECTS_AT_ONCE)),
             reconnect_delays: Mutex::new(super::RECONNECT_DELAYS.to_vec()),
             updates: Mutex::new(HashMap::new()),
+            hub_build: Mutex::new(None),
+            cloud_build: super::cloud_build::CloudBuild::default(),
+            quiet: Mutex::new(HashMap::new()),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
         });
@@ -175,12 +179,13 @@ impl CloudHub {
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
             .unwrap_or_default();
-        let git = Self::git_claim(
+        let mut git = Self::git_claim(
             agent.branch.as_deref(),
             agent.repo.as_ref(),
             agent.repo.as_ref().map(|repo| repos.secret_name(repo)),
             identity,
         );
+        self.add_commit_credit(&mut git, agent.code.as_deref(), identity);
         let adopted = boot
             .wait(
                 BootStage::Connect,
@@ -213,6 +218,7 @@ impl CloudHub {
                     format!("{} is gone; {} runs here again", agent.machine, agent.name),
                 );
                 self.placements.lock().agents.remove(hex);
+                self.forget_quiet(hex);
             }
         }
     }

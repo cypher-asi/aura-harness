@@ -50,3 +50,18 @@
   count of its last call. The parts are measured from their text, and
   messages are the rest. `/context text` still writes the old report
   into the chat. The desktop app draws the rings too.
+
+### Finished channel members stay finished
+
+##### Fixed
+
+- A channel member whose task needed no plan stopped dead in plan mode:
+  it answered without writing a plan or asking a question, and the
+  factory kept it "planning" for good. Every turn after that, and every
+  reopen, put it back in plan mode. Such a turn now ends the task and
+  takes the member out of plan mode. A planning turn that asks a
+  question still waits for the answer.
+- On reopen, a member saved as mid-task whose report already went out is
+  no longer put back to plan, build or ship it again.
+- A task left running when the app closed, with every to-do on its list
+  done, now shows as done instead of open (active) in TASKS.

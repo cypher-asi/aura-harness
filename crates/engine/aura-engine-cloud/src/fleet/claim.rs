@@ -193,15 +193,26 @@ impl VmFleet {
                 stderr: output.stderr_tail(400),
             });
         }
-        Ok(
-            serde_json::from_slice(&output.stdout).unwrap_or(NodeClaimed {
-                node_id: machine.name.clone(),
-                port: crate::machine_env::NODE_PORT,
-                sealed: claim.seal.len(),
-                protocol: 0,
-                tools: Vec::new(),
-            }),
-        )
+        if let Some(claimed) = read_claimed(&output.stdout) {
+            return Ok(claimed);
+        }
+        // A node from before the protocol answers nothing readable. So
+        // might a current one whose answer came with other output: say
+        // what it was, since this answer turns its commit tools off.
+        let said = String::from_utf8_lossy(&output.stdout);
+        tracing::warn!(
+            machine = %machine.name,
+            answer = %said.chars().take(300).collect::<String>(),
+            "the node's claim answer wasn't readable; taking it for a node from before the protocol"
+        );
+        Ok(NodeClaimed {
+            node_id: machine.name.clone(),
+            port: crate::machine_env::NODE_PORT,
+            sealed: claim.seal.len(),
+            protocol: 0,
+            tools: Vec::new(),
+            build: None,
+        })
     }
 
     /// Give `machine` the idle settings it keeps working by while no hub
@@ -253,6 +264,7 @@ impl VmFleet {
             entry.node_token = Some(node_token);
             entry.node_protocol = claimed.protocol;
             entry.node_tools.clone_from(&claimed.tools);
+            entry.node_build.clone_from(&claimed.build);
             entry.state = VmState::Ready;
             entry.machine.status = MachineStatus::Running;
             entry.idle_since = Instant::now();
@@ -305,6 +317,8 @@ impl VmFleet {
                 node_token: None,
                 node_protocol: 0,
                 node_tools: Vec::new(),
+                node_build: None,
+                installed_build: None,
                 usage: None,
                 seen_ms: now_ms(),
                 idle_set: false,
@@ -314,5 +328,37 @@ impl VmFleet {
             what: "machine",
             name: machine.to_string(),
         })
+    }
+}
+
+/// The node's claim answer in `stdout`: the whole of it, else the last
+/// line that reads as one (a node may print other lines around it).
+fn read_claimed(stdout: &[u8]) -> Option<NodeClaimed> {
+    if let Ok(claimed) = serde_json::from_slice(stdout) {
+        return Some(claimed);
+    }
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| line.starts_with('{'))
+        .find_map(|line| serde_json::from_str(line).ok())
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::read_claimed;
+
+    const ANSWER: &str = r#"{"node_id":"n","port":8080,"sealed":0,"protocol":3,"tools":["git_ship"],"build":"6d654afdee60cde6"}"#;
+
+    #[test]
+    fn a_claim_answer_with_other_lines_around_it_is_still_read() {
+        let plain = read_claimed(ANSWER.as_bytes()).map(|c| c.build);
+        assert_eq!(plain, Some(Some("6d654afdee60cde6".to_string())));
+        let noisy = format!("warning: something\n{ANSWER}\n");
+        let read = read_claimed(noisy.as_bytes()).unwrap_or_else(|| panic!("read"));
+        assert_eq!(read.tools, ["git_ship"]);
+        assert_eq!(read.build.as_deref(), Some("6d654afdee60cde6"));
+        assert!(read_claimed(b"nothing").is_none());
     }
 }

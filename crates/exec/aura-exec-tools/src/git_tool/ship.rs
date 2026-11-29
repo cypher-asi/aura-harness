@@ -23,7 +23,7 @@ use std::time::Duration;
 use aura_exec_merge_queue::{QueuedPush, MERGE_QUEUE_KEY};
 use tracing::{info, instrument};
 
-use super::commit::git_commit_impl;
+use super::commit::git_commit_credited;
 use super::executor::{head_commit, spawn_git};
 use super::push::{
     check_branch_name, current_branch, git_push_impl, remote_url, resolve_branch, REMOTE,
@@ -49,6 +49,8 @@ pub struct ShipRequest<'a> {
     /// The task, naming the new branch when the current one was merged
     /// already ([`super::branches::follow_up_branch`])
     pub task: Option<&'a str>,
+    /// Who gets credit for the commit ([`git_commit_credited`])
+    pub credit: Option<&'a aura_core_types::commit_credit::CommitCredit>,
 }
 
 /// A finished `git_ship`.
@@ -118,7 +120,8 @@ pub async fn git_ship_impl(
     // its index and commit each other's half-staged work.
     let folder_lock = ship_lock(workspace);
     let _shipping = folder_lock.lock().await;
-    let commit = git_commit_impl(workspace, request.message, request.timeout).await?;
+    let commit =
+        git_commit_credited(workspace, request.message, request.credit, request.timeout).await?;
     let branch = match follow_up(workspace, &branch, &request).await? {
         Some(moved) => moved,
         None => branch,

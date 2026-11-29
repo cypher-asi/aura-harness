@@ -4,7 +4,7 @@
 use super::*;
 use crate::app::{AgentsTab, HoverTarget};
 use crate::events::{IntegrationFieldView, IntegrationState, IntegrationView, UiCommand};
-use crossterm::event::{MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
 
 fn views() -> Vec<IntegrationView> {
     vec![
@@ -45,7 +45,7 @@ fn plug_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
 }
 
 /// The app with the plug clicked, then the list sent.
-fn integrations_app() -> crate::App {
+pub(super) fn integrations_app() -> crate::App {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 140);
     let at = plug_cell(&buffer);
@@ -87,47 +87,64 @@ fn clicking_the_plug_opens_integrations_and_lights_it() {
 }
 
 #[test]
-fn connected_and_not_connected_integrations_are_listed_with_their_dots() {
+fn each_integration_is_one_row_of_its_dot_and_name() {
     let mut app = integrations_app();
     let rows = render_rows(&mut app, 140);
-    let github = line_with(&rows, "⑂ GitHub");
-    let boxd = line_with(&rows, "☁ boxd");
-    assert!(github < boxd);
-    assert!(rows[github].contains('●'), "{}", rows[github]);
-    assert!(rows[boxd].contains('○'), "{}", rows[boxd]);
-    let actions = line_with(&rows, "Connect  Configure");
-    assert!(actions > github && actions < boxd, "under the selected row");
-    let disconnect = line_with(&rows, "Disconnect");
-    assert!(disconnect >= actions && disconnect < boxd);
-    assert!(line_with(&rows, "Test") < boxd);
-    assert!(line_with(&rows, "gh login") < actions);
+    let github = line_with(&rows, "GitHub");
+    assert_eq!(line_with(&rows, "boxd"), github + 1, "nothing between");
+    let screen = rows.join("\n");
+    for glyph in ["⑂", "☁"] {
+        assert!(!screen.contains(glyph), "{glyph} is drawn:\n{screen}");
+    }
+    for helper in [
+        "Repositories",
+        "Cloud machines",
+        "gh login",
+        "add an api key",
+        "Provides",
+        "Connect",
+        "Configure",
+        "Disconnect",
+    ] {
+        assert!(!screen.contains(helper), "{helper:?} is drawn:\n{screen}");
+    }
 
-    let buffer = render_buffer(&mut app, 140);
-    let dot_row = row_of(&buffer, "⑂ GitHub");
-    let (column, _) = find_cell(&buffer, dot_row, "●").unwrap();
+    // GitHub is highlighted; boxd's dot, hollow, is muted.
     let theme = test_theme();
-    assert_eq!(buffer[(column, dot_row)].fg, theme.colors.success);
-    // Not connected is the shared dot's Off: hollow, muted.
-    let boxd_row = row_of(&buffer, "☁ boxd");
-    let (column, _) = find_cell(&buffer, boxd_row, "○").unwrap();
-    assert_eq!(buffer[(column, boxd_row)].fg, theme.colors.muted);
+    let buffer = render_buffer(&mut app, 140);
+    let boxd = row_of(&buffer, "boxd");
+    let (column, _) = find_cell(&buffer, boxd, "○").unwrap();
+    assert_eq!(buffer[(column, boxd)].fg, theme.colors.muted);
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    let buffer = render_buffer(&mut app, 140);
+    let (name, _) = find_cell(&buffer, boxd, "boxd").unwrap();
+    assert_eq!(
+        buffer[(name, boxd)].bg,
+        theme.colors.selection,
+        "highlighted"
+    );
+    let github = row_of(&buffer, "GitHub");
+    let (column, _) = find_cell(&buffer, github, "●").unwrap();
+    assert_eq!(buffer[(column, github)].fg, theme.colors.success);
 }
 
 #[test]
-fn connect_asks_for_the_key_masked() {
+fn connect_from_the_menu_asks_for_the_key_masked() {
     let mut app = integrations_app();
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Down,
-    ));
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Char('c'),
-    ));
+    render_rows(&mut app, 140);
+    app.handle_key(KeyEvent::from(KeyCode::Down));
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    let rows = render_rows(&mut app, 140);
+    let boxd = line_with(&rows, "boxd");
+    assert!(
+        rows[boxd + 2].contains("Connect…"),
+        "the menu hangs below it"
+    );
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert_eq!(app.integration_prompt(), "boxd API key: ");
     assert!(app.integration_input_is_secret());
     for c in "bxd_secret".chars() {
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::Char(c),
-        ));
+        app.handle_key(KeyEvent::from(KeyCode::Char(c)));
     }
     let rows = render_rows(&mut app, 140);
     assert!(rows.iter().all(|row| !row.contains("bxd_secret")), "masked");
@@ -140,7 +157,6 @@ fn many(n: usize) -> crate::App {
         .map(|i| IntegrationView {
             id: format!("svc{i}"),
             name: format!("Service {i:02}"),
-            icon: "◆".to_string(),
             description: format!("Thing {i:02}"),
             ..IntegrationView::default()
         })
@@ -153,10 +169,10 @@ fn many(n: usize) -> crate::App {
 fn the_wheel_scrolls_the_rows_and_a_key_brings_the_highlight_back() {
     let mut app = many(30);
     let rows = render_rows(&mut app, 140);
-    assert!(rows.iter().any(|r| r.contains("◆ Service 00")));
+    assert!(rows.iter().any(|r| r.contains("Service 00")));
     let (column, row) = {
         let buffer = render_buffer(&mut app, 140);
-        let row = row_of(&buffer, "◆ Service 00");
+        let row = row_of(&buffer, "Service 00");
         (5, row)
     };
     for _ in 0..4 {
@@ -164,18 +180,82 @@ fn the_wheel_scrolls_the_rows_and_a_key_brings_the_highlight_back() {
     }
     let rows = render_rows(&mut app, 140);
     assert!(
-        rows.iter().all(|r| !r.contains("◆ Service 00")),
+        rows.iter().all(|r| !r.contains("Service 00")),
         "scrolled past the first"
     );
     assert_eq!(app.selected_integration(), 0, "the highlight stays");
 
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Down,
-    ));
+    app.handle_key(KeyEvent::from(KeyCode::Down));
     let rows = render_rows(&mut app, 140);
     assert_eq!(app.selected_integration(), 1);
     assert!(
-        rows.iter().any(|r| r.contains("◆ Service 01")),
+        rows.iter().any(|r| r.contains("Service 01")),
         "a key move follows the highlight again"
     );
+}
+
+/// Where the agents panel's row naming `name` puts its icon and its name:
+/// the columns of the first `icon` and of `name` on the first row whose
+/// left column shows `icon` some columns before `name`.
+fn icon_and_name(buffer: &ratatui::buffer::Buffer, (icon, name): (&str, &str)) -> (u16, u16) {
+    (0..buffer.area.height)
+        .find_map(|row| {
+            let (icon_at, _) = find_cell(buffer, row, icon)?;
+            let (name_at, _) = find_cell(buffer, row, name)?;
+            (icon_at < 30 && name_at > icon_at + 1).then_some((icon_at, name_at))
+        })
+        .unwrap_or_else(|| panic!("no {icon} … {name} row"))
+}
+
+#[test]
+fn names_start_where_the_other_lists_names_do() {
+    let mut app = integrations_app();
+    let buffer = render_buffer(&mut app, 140);
+    let integration = icon_and_name(&buffer, ("○", "boxd"));
+
+    let mut app = crate::App::new();
+    app.process_command(UiCommand::SetChannels(vec![
+        crate::events::ChannelSummary {
+            id: "c1".to_string(),
+            slug: "zode".to_string(),
+            title: "Zode".to_string(),
+            ..crate::events::ChannelSummary::default()
+        },
+    ]));
+    app.handle_key(KeyEvent::new(
+        KeyCode::Char('1'),
+        crossterm::event::KeyModifiers::ALT,
+    ));
+    let buffer = render_buffer(&mut app, 140);
+    let channel = icon_and_name(&buffer, ("#", "zode"));
+    assert_eq!(
+        integration, channel,
+        "the dot and the name line up with CHANNELS'"
+    );
+}
+
+#[test]
+fn a_click_on_a_row_opens_that_integrations_menu() {
+    let mut app = integrations_app();
+    let buffer = render_buffer(&mut app, 140);
+    let row = row_of(&buffer, "boxd");
+    let (column, _) = find_cell(&buffer, row, "boxd").unwrap();
+    mouse_at(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        (column, row),
+    );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (column, row),
+    );
+    assert!(
+        matches!(
+            app.context_menu().map(|menu| &menu.target),
+            Some(crate::app::MenuTarget::Integration(id)) if id == "boxd"
+        ),
+        "boxd's menu"
+    );
+    assert_eq!(app.selected_integration(), 1, "and its row is highlighted");
 }

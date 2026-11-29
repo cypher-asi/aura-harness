@@ -7,6 +7,7 @@
 mod command;
 mod event;
 mod notice;
+mod rewind;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -23,8 +24,9 @@ pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
 pub use command::UiCommand;
-pub use event::{RewindScope, UiEvent};
+pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
+pub use rewind::RewindScope;
 pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary, StartStep,
 };
@@ -39,7 +41,7 @@ pub use views::hud::{
     TodoView,
 };
 pub use views::integrations::{
-    IntegrationAction, IntegrationFieldView, IntegrationState, IntegrationView,
+    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
 };
 pub use views::mail::MailView;
 pub use views::merge_queue::{MergeEntryView, MergeQueueView, MergeStateView};
@@ -53,3 +55,6 @@ pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::records::{PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
+pub use views::workflows::{
+    WorkflowAction, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView,
+};

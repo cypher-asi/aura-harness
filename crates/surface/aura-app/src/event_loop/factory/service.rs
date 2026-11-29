@@ -229,6 +229,11 @@ impl QueueService {
         if let Some(forge) = forge_of(&repo.top).await {
             integrator = integrator.with_forge(forge);
         }
+        // Each merge commit credits its agent and the user, as local
+        // agents' own commits do.
+        integrator = integrator.with_credit(Arc::new(|code: Option<&str>| {
+            crate::integrations::get()?.local_credit(code)
+        }));
         let integrator = Arc::new(integrator);
         let queue = MergeQueue::open(repo.clone(), integrator, Limits::default())
             .await

@@ -45,18 +45,20 @@ pub struct PanelAreas {
     pub agent_rows: Option<Rect>,
     /// "+ New project", pinned to the bottom of the agents panel
     pub new_project_row: Option<Rect>,
-    /// Header bar of the agents panel, up to its BENCH icon
+    /// Header bar of the agents panel, up to its first icon
     pub agent_tabs: Option<Rect>,
-    /// BENCH's icon, at the right end of the agents panel's header bar
-    pub agent_icon_tab: Option<Rect>,
-    /// INTEGRATIONS' icon, left of BENCH's
-    pub agent_lead_icon: Option<Rect>,
+    /// Where each of [`AgentsTab::ICON_TABS`] (ARCHIVE's box,
+    /// INTEGRATIONS' plug, BENCH's wrench) was drawn at the right end of
+    /// the agents panel's header bar, in its order
+    pub agent_icons: [Option<Rect>; AgentsTab::ICON_TABS.len()],
     /// Rows of the roster inside the agents panel
     pub definition_rows: Option<Rect>,
     /// "+ New agent", pinned to the bottom of the agents panel
     pub new_agent_row: Option<Rect>,
     /// Rows of the Archive inside the agents panel
     pub archived_rows: Option<Rect>,
+    /// Rows of the INTEGRATIONS list inside the agents panel
+    pub integration_rows: Option<Rect>,
     /// Chat panel (including border)
     pub chat: Option<Rect>,
     /// Header bar of the chat panel

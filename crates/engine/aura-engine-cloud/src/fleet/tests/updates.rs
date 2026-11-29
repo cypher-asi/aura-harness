@@ -127,3 +127,98 @@ async fn a_failed_install_keeps_the_old_node_running() {
     );
     assert!(!fleet.node_offers("aa", "git_ship"));
 }
+
+#[tokio::test]
+async fn a_node_with_git_ship_on_another_build_is_brought_to_the_hubs() {
+    let (fleet, _fake, commands) = old_node(false).await;
+    fleet
+        .update_node("aa", HUB_BUILD_BYTES.to_vec(), &BootReporter::none())
+        .await
+        .expect("first update");
+    let current = crate::fleet::update::build_digest(HUB_BUILD_BYTES);
+    assert!(!fleet.node_outdated("aa", Some(&current)));
+    // The hub's cloud build changes: the node, git_ship and all, is old.
+    let newer = b"newer aura";
+    assert!(fleet.node_offers("aa", "git_ship"));
+    assert!(fleet.node_outdated("aa", Some(&crate::fleet::update::build_digest(newer))));
+    assert!(
+        !fleet.node_outdated("aa", None),
+        "no cloud build: only git_ship counts"
+    );
+    let installs = || {
+        commands
+            .lock()
+            .iter()
+            .filter(|c| *c == INSTALL_BINARY)
+            .count()
+    };
+    let before = installs();
+    let update = fleet
+        .update_node("aa", newer.to_vec(), &BootReporter::none())
+        .await
+        .expect("second update");
+    assert_eq!(update, NodeUpdate::Updated);
+    assert_eq!(installs(), before + 1);
+}
+
+#[tokio::test]
+async fn a_node_that_reports_another_build_after_an_install_is_tried_again() {
+    let (fleet, _fake, commands) = old_node(false).await;
+    fleet
+        .update_node("aa", HUB_BUILD_BYTES.to_vec(), &BootReporter::none())
+        .await
+        .expect("first update");
+    let newer = b"newer aura";
+    let current = crate::fleet::update::build_digest(newer);
+    // The install of `newer` "happened", but the node still runs and
+    // reports the old build: its restart didn't take.
+    if let Some(entry) = fleet.machines.lock().get_mut("aa") {
+        entry.installed_build = Some(current.clone());
+    }
+    assert!(
+        fleet.needs_update("aa", Some(&current)),
+        "it reports another build: try again"
+    );
+    if let Some(entry) = fleet.machines.lock().get_mut("aa") {
+        entry.node_build = None;
+    }
+    assert!(
+        !fleet.needs_update("aa", Some(&current)),
+        "a node that can't say: given once"
+    );
+    let installs = commands
+        .lock()
+        .iter()
+        .filter(|c| *c == INSTALL_BINARY)
+        .count();
+    assert_eq!(installs, 1);
+}
+
+#[tokio::test]
+async fn a_node_that_reports_any_build_keeps_its_commit_tools_until_updated() {
+    let (fleet, _fake, _commands) = old_node(false).await;
+    let current = crate::fleet::update::build_digest(HUB_BUILD_BYTES);
+    assert!(
+        !fleet.node_can_commit("aa", Some(&current)),
+        "from before git_ship"
+    );
+    fleet
+        .update_node("aa", HUB_BUILD_BYTES.to_vec(), &BootReporter::none())
+        .await
+        .expect("update");
+    assert!(fleet.node_can_commit("aa", Some(&current)));
+    // The hub's cloud build is rebuilt: the node is outdated, but keeps
+    // its tools while it waits for the update.
+    let newer = crate::fleet::update::build_digest(b"newer aura");
+    assert!(fleet.node_outdated("aa", Some(&newer)));
+    assert!(fleet.node_can_commit("aa", Some(&newer)));
+    // One that reports no build (before #159) has none.
+    if let Some(entry) = fleet.machines.lock().get_mut("aa") {
+        entry.node_build = None;
+    }
+    assert!(!fleet.node_can_commit("aa", Some(&newer)));
+    assert!(
+        fleet.node_can_commit("aa", None),
+        "nothing to compare: git_ship decides"
+    );
+}

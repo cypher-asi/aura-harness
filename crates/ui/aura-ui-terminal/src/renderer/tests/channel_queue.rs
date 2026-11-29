@@ -159,8 +159,8 @@ fn test_queue_tab_marks_each_merge_by_a_dot() {
         let (x, cell) = find_cell(&buffer, row, state).unwrap();
         assert_eq!(
             cell.fg,
-            Some(theme.colors.secondary),
-            "{state} is a section title"
+            Some(theme.colors.list_primary),
+            "{state} is an entry's first line"
         );
         let dot = &buffer[(x - 2, row)];
         assert_eq!(dot.symbol(), "●", "{state}");
@@ -189,6 +189,7 @@ fn test_queue_tab_has_no_bold_or_colored_text() {
     };
     let plain = [
         theme.colors.foreground,
+        theme.colors.list_primary,
         theme.colors.muted,
         theme.colors.secondary,
         ratatui::style::Color::Reset,
@@ -444,5 +445,5 @@ fn test_queue_tab_shows_a_failures_tests_and_diff_first_and_a_broken_target_on_t
         "{rows:#?}"
     );
     assert!(rows[failing].contains("Failing"), "{}", rows[failing]);
-    assert!(find("pull/12") > agent);
+    assert!(find("PR") > agent && rows[find("PR")].contains("#12"));
 }

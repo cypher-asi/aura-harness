@@ -28,12 +28,16 @@ pub(crate) const SHIP_PROMPT: &str = "Your plan is built. Ship it now: call git_
     your branch and puts it in the merge queue. Then end your turn with your report.";
 
 /// What a cloud agent is told instead when its machine's node offers no
-/// `git_ship` (one from before the merge queue, until the hub updates
-/// it). The hub queues the push itself ([`super::observe::push_of`]).
-pub(crate) const FALLBACK_SHIP_PROMPT: &str = "Your plan is built. Ship it now: call \
-    git_commit_push with a short commit message to commit every change and push your branch; the \
-    hub puts the push in the merge queue, which merges it into main once the build and tests \
-    pass. Do not open a pull request and never push main. Then end your turn with your report.";
+/// `git_ship`: an aura from before the merge queue. The hub updates such
+/// a node before a turn when it can; until then its commit and ship
+/// tools are off (`aura_engine_cloud::hub::COMMIT_TOOLS`), since an old
+/// aura can commit the hub's seeded files. So it doesn't ship: its work
+/// waits, uncommitted, for the update.
+pub(crate) const FALLBACK_SHIP_PROMPT: &str = "Your plan is built, but your machine runs an \
+    older aura than the hub, so its commit and ship tools are off and you can't ship from it yet. \
+    Leave your changes uncommitted and don't commit or push by other means. The hub updates the \
+    machine before a later turn and asks you to ship then. End your turn with your report, and \
+    say that the work waits for the update.";
 
 /// The ship prompt for an agent whose node offers `git_ship` or not.
 #[must_use]
@@ -236,6 +240,7 @@ pub(crate) async fn after_local_turn(
     };
     let prompt = state.hub.factory_flows.prompt_of(agent);
     let wrote = turn::wrote_plan(&session.messages, prompt.as_deref());
+    let asked = turn::asked(&session.messages, prompt.as_deref());
     let shipped = !turn::pushes(&session.messages, prompt.as_deref()).is_empty();
     let kernel = Arc::clone(&session.kernel);
     let folder = kernel.agent_workspace();
@@ -243,6 +248,7 @@ pub(crate) async fn after_local_turn(
         ok,
         wrote_plan: wrote.as_deref(),
         shipped,
+        asked,
     };
     let next = state.hub.factory_flows.turn_ended(agent, end);
     let work = match &next {
@@ -295,10 +301,12 @@ pub(crate) async fn after_cloud_turn(
         return false;
     }
     let wrote = turn::wrote_plan(messages, prompt.as_deref());
+    let asked = turn::asked(messages, prompt.as_deref());
     let end = TurnEnd {
         ok,
         wrote_plan: wrote.as_deref(),
         shipped,
+        asked,
     };
     let next = state.hub.factory_flows.turn_ended(agent, end);
     let work = match &next {
@@ -377,14 +385,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_node_without_git_ship_is_asked_to_ship_with_git_commit_push() {
+    fn a_node_without_git_ship_is_told_its_work_waits_for_the_update() {
         let fallback = ship_prompt(false);
-        assert!(fallback.contains("git_commit_push"), "{fallback}");
         assert!(
-            !fallback.contains("git_ship"),
-            "it has no git_ship: {fallback}"
+            !fallback.contains("call git"),
+            "its commit tools are off: {fallback}"
         );
-        assert!(fallback.contains("merge queue"));
+        assert!(fallback.contains("uncommitted"), "{fallback}");
+        assert!(fallback.contains("older aura"), "{fallback}");
         assert!(ship_prompt(true).contains("call git_ship"));
     }
 }

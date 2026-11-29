@@ -11,7 +11,7 @@ mod github;
 mod runpod;
 
 pub use self::boxd::Boxd;
-pub use self::github::GitHub;
+pub use self::github::{GitHub, COMMIT_CREDIT};
 pub use self::runpod::Runpod;
 
 use crate::integration::Integration;

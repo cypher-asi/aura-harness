@@ -328,8 +328,10 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
     if let Some(merged) = entry.merged.as_deref().filter(|sha| !sha.is_empty()) {
         info.fact("Merged", merged, Value::Quiet);
     }
-    if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.is_empty()) {
-        info.fact("PR", pr, Value::Quiet);
+    if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.trim().is_empty()) {
+        let hovered = marks.look.hovered_link == Some(marks.links.len());
+        let line = info.link_fact("PR", &pr_label(pr), hovered);
+        marks.links.push((line, pr.trim().to_string()));
     }
     for (at, overlap) in entry.overlaps.iter().enumerate() {
         let label = if at == 0 { "Overlaps" } else { "" };
@@ -338,6 +340,17 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
     if let Some(detail) = entry.detail.as_deref().filter(|d| !d.trim().is_empty()) {
         info.text(detail, Value::Quiet);
     }
+}
+
+/// How a PR's address reads on its row: `#12` for `.../pull/12`, else
+/// the address itself.
+fn pr_label(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    let number = url
+        .rsplit_once("/pull/")
+        .map(|(_, number)| number)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    number.map_or_else(|| url.to_string(), |number| format!("#{number}"))
 }
 
 /// The dot of a merge's state: landed `Ok`, failed `Failed`, running

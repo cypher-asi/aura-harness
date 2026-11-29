@@ -56,10 +56,12 @@ mod prose;
 pub(crate) mod queue_panel;
 mod record_list;
 mod remote_files;
+pub(crate) mod reorder;
 pub(crate) mod repo_tab;
 pub mod run_log;
 pub mod tasks;
 pub use aura_ui::sandbox;
+pub(crate) mod agent_links;
 mod chat_hits;
 mod chat_jump;
 pub(crate) mod chat_links;
@@ -116,13 +118,13 @@ use crate::{
 use account::Account;
 use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
-pub(crate) use apps::integrations::IntegrationButton;
+pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
     AUTO_CLASSIFIER, BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
-pub(crate) use apps::{ChannelWelcome, HistoryItem, CHANNEL_MEMBER_ROWS, HISTORY_ROWS};
+pub(crate) use apps::{ChannelWelcome, HistoryItem, BENCH_ROWS, CHANNEL_MEMBER_ROWS, HISTORY_ROWS};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
@@ -229,6 +231,8 @@ pub enum AppState {
     LinkCode,
     /// The Integrations panel asked for a key or a setting's value
     IntegrationInput,
+    /// The WORKFLOWS app asked for a name, or whether to delete one
+    WorkflowInput,
     /// Model selector overlay is open
     SelectingModel,
     /// Folder browser for a new project is open
@@ -349,6 +353,7 @@ pub struct App {
     pub(super) bench: BenchState,
     /// The Integrations panel's list
     pub(super) integrations: apps::integrations::IntegrationsState,
+    pub(super) workflows: apps::workflows::WorkflowsState,
     /// Run log shown by the chat panel's LOG tab
     pub(super) log: run_log::LogState,
 }

@@ -141,6 +141,7 @@ impl CloudHub {
                 }
             };
             hub.deliver_skills(&node, agent, &mut ask).await;
+            hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
             let turn = TurnPrompt {
                 agent,
@@ -150,6 +151,11 @@ impl CloudHub {
             let (run_id, end) = hub.drive_turn(&node, &turn, &tx, &cancel).await;
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
+            drop(tx);
+            // Right after a turn the hub knows nothing it started runs
+            // there: the best moment to bring an outdated node up to its
+            // build, so the next turn has its commit tools.
+            hub.update_after_turn(&hex).await;
         });
         rx
     }
@@ -262,6 +268,7 @@ impl CloudHub {
         if let Some(run_id) = run_id {
             self.end_turn_mark(agent, run_id);
         }
+        self.saw_run_end(&agent.to_hex());
         drop(guard);
         if let Err(err) = result {
             let _ = tx.send(RemoteEvent::Failed(err.to_string())).await;

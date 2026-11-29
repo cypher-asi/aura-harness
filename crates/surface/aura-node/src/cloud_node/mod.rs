@@ -46,6 +46,7 @@ use zeroize::Zeroizing;
 
 use crate::config::NodeConfig;
 
+pub(crate) mod build;
 mod git_files;
 mod plans;
 #[cfg(test)]
@@ -122,6 +123,9 @@ impl CloudNode {
         let workspace = config.workspace.clone();
         let disk_path = workspace.clone().unwrap_or_else(|| config.data_dir.clone());
         let manifest = config.cloud_node.then(|| PathBuf::from(SNAPSHOT_MANIFEST));
+        if config.cloud_node {
+            build::warm();
+        }
         Arc::new(Self {
             enabled: config.cloud_node,
             plans: RwLock::new(None),
@@ -138,8 +142,17 @@ impl CloudNode {
         })
     }
 
-    /// The branch the hub placed this machine's agent on: the only one
-    /// its git tools push.
+    /// Who the hub said gets credit for the agent's commits.
+    #[must_use]
+    pub fn git_credit(&self) -> Option<aura_core_types::commit_credit::CommitCredit> {
+        self.git
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|git| git.credit.clone())
+    }
+
+    /// The agent's branch, the only one its git tools push.
     #[must_use]
     pub fn git_branch(&self) -> Option<String> {
         self.git
@@ -308,6 +321,7 @@ impl CloudNode {
                 .iter()
                 .map(|name| (*name).to_string())
                 .collect(),
+            build: build::own(),
         }
     }
 

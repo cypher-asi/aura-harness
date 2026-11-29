@@ -155,6 +155,7 @@ impl App {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
+            self.paste_on_prompt_right_click(mouse);
             self.release_pointer();
             return true;
         }
@@ -224,7 +225,10 @@ impl App {
     /// extends the selection.
     fn drag_left(&mut self, mouse: MouseEvent) {
         self.hover = None;
-        if self.drag_project(mouse.row) || self.drag_flow(mouse.column, mouse.row) {
+        if self.drag_project(mouse.row)
+            || self.drag_channel(mouse.row)
+            || self.drag_flow(mouse.column, mouse.row)
+        {
             return;
         }
         let at = Position::new(mouse.column, mouse.row);
@@ -243,7 +247,7 @@ impl App {
     /// Releasing the left button drops a project or the flow view, or
     /// ends the selection.
     fn release_left(&mut self, mouse: MouseEvent) {
-        if self.release_project() {
+        if self.release_project() || self.release_channel() {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
@@ -356,7 +360,7 @@ impl App {
         self.start_selection(panel, Position::new(column, row));
         match panel {
             PanelFocus::Swarm => {
-                if !self.press_project(column, row) {
+                if !self.press_project(column, row) && !self.press_channel(column, row) {
                     self.click_agents_panel(column, row);
                 }
             }
@@ -369,18 +373,7 @@ impl App {
 
     /// Start selecting text in `panel` at `at`, if it has selectable text.
     fn start_selection(&mut self, panel: PanelFocus, at: Position) {
-        self.select.scroll_step = None;
-        self.select.scroll_stuck = None;
-        // In the rows a panel scrolls, the selection follows them as they
-        // scroll; anywhere else it is the panel's text as it stands.
-        let view = self.scroll_view_at(panel, at);
-        self.select.scroll_panel = view.map(|_| panel);
-        self.select.selection = match view {
-            Some((rows, top)) => Some(Selection::new(rows, top, at)),
-            None => self
-                .selectable_area(panel)
-                .map(|bounds| Selection::new(bounds, 0, at)),
-        };
+        self.select.selection = self.new_selection(panel, at);
         self.select.selecting = self.select.selection.is_some().then_some(at);
     }
 

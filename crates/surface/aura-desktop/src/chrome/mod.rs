@@ -187,8 +187,16 @@ struct BarLayout {
     scope: Option<(Rectangle, bool)>,
     /// The box of the tab drawn as its icon, and the tab
     icon_tab: Option<(Rectangle, PaneTab)>,
-    /// The box of a second tab drawn as its icon, left of `icon_tab`
-    lead_icon_tab: Option<(Rectangle, PaneTab)>,
+    /// The boxes of more tabs drawn as their icons, left of `icon_tab`,
+    /// from left to right
+    lead_icon_tabs: Vec<(Rectangle, PaneTab)>,
+}
+
+impl BarLayout {
+    /// Every tab drawn as its icon and its box, from left to right.
+    fn icons(&self) -> impl Iterator<Item = (Rectangle, PaneTab)> + '_ {
+        self.lead_icon_tabs.iter().copied().chain(self.icon_tab)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -285,8 +293,7 @@ impl Chrome {
             .find_map(|bar| {
                 let labelled = bar.boxes.iter().find(|boxed| boxed.kind == Kind::Tab(tab));
                 labelled.map(|boxed| boxed.rect).or_else(|| {
-                    let mut icons = [bar.icon_tab, bar.lead_icon_tab].into_iter().flatten();
-                    let icon = icons.find(|&(_, icon)| icon == tab);
+                    let icon = bar.icons().find(|&(_, icon)| icon == tab);
                     icon.map(|(rect, _)| rect)
                 })
             })

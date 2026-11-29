@@ -5,6 +5,15 @@ const fn end(wrote_plan: Option<&str>) -> TurnEnd<'_> {
         ok: true,
         wrote_plan,
         shipped: false,
+        asked: false,
+    }
+}
+
+/// A turn that ended asking the user something, with no plan.
+const fn asked() -> TurnEnd<'static> {
+    TurnEnd {
+        asked: true,
+        ..end(None)
     }
 }
 
@@ -52,7 +61,7 @@ fn a_build_that_pushed_ends_the_flow() {
 #[test]
 fn a_turn_that_asked_instead_of_planning_keeps_planning() {
     let (flows, agent) = planning();
-    assert_eq!(flows.turn_ended(agent, end(None)), Next::Normal);
+    assert_eq!(flows.turn_ended(agent, asked()), Next::Normal);
     assert_eq!(
         flows.begin(agent),
         Some(Planning::GoesOn),
@@ -114,5 +123,26 @@ fn leaving_ends_the_flow() {
     let (flows, agent) = planning();
     flows.turn_ended(agent, end(Some("p")));
     flows.leave(agent);
+    assert_eq!(flows.stage(agent), None);
+}
+
+#[test]
+fn a_planning_turn_that_finishes_without_a_plan_or_a_question_ends_the_flow() {
+    // The task needed no plan: the agent answered and was done. Before,
+    // it stayed "planning" for good and went back to plan mode.
+    let (flows, agent) = planning();
+    assert_eq!(flows.turn_ended(agent, end(None)), Next::LeftPlanning);
+    assert_eq!(flows.stage(agent), None, "out of the flow");
+    assert_eq!(flows.begin(agent), None, "its next turn doesn't plan");
+}
+
+#[test]
+fn a_planning_turn_that_pushed_ends_the_flow_as_done() {
+    let (flows, agent) = planning();
+    let shipped = TurnEnd {
+        shipped: true,
+        ..end(None)
+    };
+    assert_eq!(flows.turn_ended(agent, shipped), Next::LeftPlanning);
     assert_eq!(flows.stage(agent), None);
 }
