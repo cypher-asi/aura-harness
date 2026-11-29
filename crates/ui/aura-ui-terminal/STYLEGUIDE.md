@@ -397,7 +397,10 @@ What the rows are depends on what the tab shows:
   and a click on it opens the branch there
   (`https://github.com/owner/repo/tree/<branch>`); off GitHub it is
   plain. The facts follow (Agent, Queued, Finished, Attempts, Merged,
-  Overlaps) and what happened, in `muted`. Queued and Finished read as
+  PR, Overlaps) and what happened, in `muted`. The PR fact is the one
+  other link (`Info::link_fact`): its value reads `#12`, on one line,
+  plain, underlined while the pointer is on it, and a click opens the
+  PR. Queued and Finished read as
   people say them (`components::relative_time`): `just now` under a
   minute, `2 minutes ago` under an hour, `5 h ago` under a day, then
   `yesterday 14:32`, `Nov 26, 14:32` and `Nov 26 2023, 14:32` from
@@ -573,9 +576,10 @@ under a fold arrow, then the timeline, newest first.
   19s`): no numbered steps and no previews of what they thought or
   printed, for a local agent, a cloud one, a spawned one and a turn the
   chat reattached to after a restart. A click on the summary, or
-  `Ctrl+O` for every group, opens it: the numbered steps, and while it
-  runs a short tail of each finished thought and command; the same
-  folds it again. A click is remembered per group while the chat is
+  `Ctrl+O` for every group, opens it as its numbered steps, one header
+  row each; the same folds it again. A step's thought or output (a
+  running command's live lines included) shows only once that step is
+  opened, by a click on it or `Ctrl+O`, which opens every step. A click is remembered per group while the chat is
   open. A cloud machine's boot console (`Waking cloud machine`) is a
   block of its own and keeps its own fold.
 - **Live tail**: while a turn runs, the working line flush with the

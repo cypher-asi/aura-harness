@@ -80,6 +80,7 @@ impl CloudHub {
             reconnect_delays: Mutex::new(super::RECONNECT_DELAYS.to_vec()),
             updates: Mutex::new(HashMap::new()),
             hub_build: Mutex::new(None),
+            cloud_build: super::cloud_build::CloudBuild::default(),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
         });
