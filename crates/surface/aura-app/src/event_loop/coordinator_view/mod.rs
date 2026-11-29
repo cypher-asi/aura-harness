@@ -14,6 +14,7 @@
 //! - Nothing secret is in what they return: branch names, shas, PR
 //!   addresses, task titles and cut test output.
 
+pub(crate) mod actions;
 pub(crate) mod notify;
 pub(crate) mod queue;
 pub(crate) mod tasks;
@@ -62,6 +63,9 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
             }),
         ),
     ]
+    .into_iter()
+    .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
+    .collect()
 }
 
 /// The channel `caller` coordinates, unless it coordinates none.

@@ -57,6 +57,7 @@ pub(super) fn zode_queue() -> crate::events::MergeQueueView {
         older: 0,
         broken: None,
         web: None,
+        paused: None,
     }
 }
 

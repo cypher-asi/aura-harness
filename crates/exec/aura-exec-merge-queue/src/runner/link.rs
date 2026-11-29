@@ -122,6 +122,54 @@ impl RunnerLink {
         Ok(enqueued)
     }
 
+    /// Make a change by hand. While the runner lands, it is made there
+    /// first, finding the entry by its branch and head (ids differ
+    /// between the two queues); only then on the hub's queue, so the tab
+    /// shows it before the next mirror. The runner's refusal is the
+    /// answer, and a runner that can't be reached refuses it too: made on
+    /// the hub alone it would be undone by the next mirror or hand-back.
+    /// While the hub lands (the link stopped, or the hub holding the
+    /// lease) it is made on the hub's queue alone.
+    ///
+    /// # Errors
+    /// The hub's queue can't be saved.
+    pub async fn act(
+        &self,
+        action: crate::QueueAction,
+        by: &str,
+    ) -> Result<crate::runner::ActAnswer, QueueError> {
+        if self.is_stopped() || self.lease.holds().await {
+            return self.local.act(action, by).await;
+        }
+        let entry = match action.id() {
+            Some(id) => {
+                let entries = self.local.entries().await;
+                match entries.into_iter().find(|entry| &entry.id == id) {
+                    Some(entry) => Some((entry.branch, entry.head)),
+                    None => return Ok(Err(crate::Refused(format!("no entry {id} in the queue")))),
+                }
+            }
+            None => None,
+        };
+        let request = crate::runner::ActRequest {
+            action: action.clone(),
+            by: by.to_string(),
+            entry,
+        };
+        match self.api.act(&request).await {
+            Ok(Ok(acted)) => {
+                if let Ok(Err(refused)) = self.local.act(action, by).await {
+                    tracing::info!(%refused, "The hub's queue differs from the runner's; the next mirror evens it");
+                }
+                Ok(Ok(acted))
+            }
+            Ok(Err(refused)) => Ok(Err(refused)),
+            Err(error) => Ok(Err(crate::Refused(format!(
+                "the merge queue runner, which lands now, can't be reached ({error}); try again"
+            )))),
+        }
+    }
+
     /// One poll: read the runner's queue with its newest `finished`
     /// finished entries, mirror it into the hub's, send what it lacks, and
     /// say who lands. Hands the lease back when the hub holds it and the

@@ -197,7 +197,16 @@ impl MergeQueue {
                 store.history().newest(state.history, skip, take)
             })?;
             page.hold = state.broken.clone().or_else(|| state.hold.clone());
-            page.held = page.hold.as_ref().map(|hold| hold.reason.clone());
+            page.paused = state.paused.clone();
+            page.held = page
+                .hold
+                .as_ref()
+                .map(|hold| hold.reason.clone())
+                .or_else(|| {
+                    page.paused
+                        .as_ref()
+                        .map(|paused| format!("held by {}: {}", paused.by, paused.reason))
+                });
             Ok((state, page))
         })
         .await;
@@ -470,6 +479,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| QueueError::Corrupt(format!("queue file task failed: {e}")))?
 }
 
+mod actions;
 mod batch;
 mod import;
 mod lease;

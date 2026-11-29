@@ -55,6 +55,13 @@ impl RunnerApi for Remote {
         self.up()?;
         RunnerApi::release(self.runner.read().await.as_ref()).await
     }
+    async fn act(
+        &self,
+        request: &aura_exec_merge_queue::runner::ActRequest,
+    ) -> Result<aura_exec_merge_queue::runner::ActAnswer, RunnerError> {
+        self.up()?;
+        RunnerApi::act(self.runner.read().await.as_ref(), request).await
+    }
 }
 
 pub(crate) fn runner_spec(world: &World) -> RunnerSpec {
@@ -258,4 +265,107 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
     assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 2);
     back.stop().await;
+}
+
+#[tokio::test]
+async fn a_change_by_hand_reaches_the_runner_and_the_hubs_queue() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start_runner(&world).await;
+    let remote = Arc::new(Remote {
+        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
+        down: AtomicBool::new(false),
+    });
+    let hub = hub(&world, remote).await;
+    let hold = aura_exec_merge_queue::QueueAction::Hold {
+        reason: "main is being fixed".to_string(),
+    };
+    let done = hub.link.act(hold, "COO2").await.unwrap();
+    assert!(done.is_ok(), "{done:?}");
+    let on_runner = runner.queue().page(0).await.paused.map(|p| p.by);
+    assert_eq!(on_runner.as_deref(), Some("COO2"), "the runner holds");
+    let on_hub = hub.queue.page(0).await.paused.map(|p| p.reason);
+    assert_eq!(
+        on_hub.as_deref(),
+        Some("main is being fixed"),
+        "the tab shows it"
+    );
+    let resumed = hub
+        .link
+        .act(aura_exec_merge_queue::QueueAction::Resume, "user")
+        .await
+        .unwrap();
+    assert!(resumed.is_ok());
+    assert!(runner.queue().page(0).await.paused.is_none());
+}
+
+#[tokio::test]
+async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_it() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start_runner(&world).await;
+    let remote = Arc::new(Remote {
+        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
+        down: AtomicBool::new(false),
+    });
+    let hub = hub(&world, Arc::clone(&remote)).await;
+    let hub_id = queue_b_behind_an_entry_only_the_runner_has(&world, &runner, &hub).await;
+    let cancel = aura_exec_merge_queue::QueueAction::Cancel { id: hub_id };
+    hub.link.act(cancel.clone(), "user").await.unwrap().unwrap();
+    let on_runner = runner.queue().entries().await;
+    assert_eq!(
+        status_in(&on_runner, "aura/b").await,
+        Some(MergeStatus::Failed),
+        "b cancelled there"
+    );
+    assert_eq!(
+        status_in(&on_runner, "aura/only-runner").await,
+        Some(MergeStatus::Queued),
+        "not the entry that has b's id on the hub"
+    );
+
+    remote.down.store(true, Ordering::SeqCst);
+    let lost = hub
+        .link
+        .act(aura_exec_merge_queue::QueueAction::Resume, "user")
+        .await
+        .unwrap();
+    assert!(lost.is_err(), "refused, not made on the hub alone");
+    assert!(
+        hub.queue.page(0).await.paused.is_some(),
+        "the hub's copy unchanged"
+    );
+}
+
+/// Hold the queue, queue `aura/b` through the hub, after an entry only the
+/// runner has, so their ids differ; `aura/b`'s id on the hub.
+async fn queue_b_behind_an_entry_only_the_runner_has(
+    world: &World,
+    runner: &QueueRunner,
+    hub: &Hub,
+) -> aura_exec_merge_queue::EntryId {
+    runner
+        .queue()
+        .enqueue(agent_pushes(world, "aura/only-runner", "o.txt", "o\n"))
+        .await
+        .unwrap();
+    let hold = aura_exec_merge_queue::QueueAction::Hold {
+        reason: "hold".to_string(),
+    };
+    hub.link.act(hold, "user").await.unwrap().unwrap();
+    hub.link
+        .forward(agent_pushes(world, "aura/b", "b.txt", "b\n"))
+        .await
+        .unwrap();
+    hub.queue
+        .entries()
+        .await
+        .into_iter()
+        .find(|e| e.branch == "aura/b")
+        .map(|e| e.id)
+        .unwrap()
 }

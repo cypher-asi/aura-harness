@@ -44,7 +44,10 @@ pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
 };
 pub use views::mail::MailView;
-pub use views::merge_queue::{MergeEntryView, MergeQueueView, MergeStateView};
+pub use views::merge_queue::{
+    parse_queue_action, queue_action_url, MergeEntryView, MergeQueueView, MergeStateView,
+    QUEUE_ACTION_SCHEME,
+};
 pub use views::messages::{
     ActivityData, FileDiffData, ImageAttachment, MessageData, MessageRole, ModelOptionView,
     ToolData,

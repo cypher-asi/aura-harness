@@ -380,8 +380,21 @@ impl App {
     /// A click on a branch of QUEUE opens its page on GitHub; anywhere
     /// else on the tab does nothing.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
-        if let Some(url) = self.channel_queue_link_at(column, row).map(str::to_string) {
-            self.open_link(&url);
+        let Some(url) = self.channel_queue_link_at(column, row).map(str::to_string) else {
+            return;
+        };
+        match crate::events::parse_queue_action(&url) {
+            Some((action, id)) => {
+                let Some(channel_id) = self.channels.open.clone() else {
+                    return;
+                };
+                self.try_send_event(UiEvent::QueueAction {
+                    channel_id,
+                    action,
+                    id,
+                });
+            }
+            None => self.open_link(&url),
         }
     }
 

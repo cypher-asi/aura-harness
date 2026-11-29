@@ -72,6 +72,9 @@ pub struct MergeEntryView {
     /// The PR it lands through
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<String>,
+    /// Waiting behind a broken target, until it moves or is let run
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
     /// Queued by the hub's scan of GitHub's open PRs, not by the agent's
     /// own push
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -96,6 +99,9 @@ pub struct MergeQueueView {
     /// checks: shown above every entry
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
+    /// Who held the queue by hand, and why, while it is held
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<String>,
     /// The repo's page on github.com (`https://github.com/owner/repo`),
     /// when its remote is there: QUEUE links each branch under it
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +142,27 @@ fn encode_segment(segment: &str) -> String {
     }
     out
 }
+
+/// The link a QUEUE action reads as: `aura-queue:<action>[:<entry id>]`.
+#[must_use]
+pub fn queue_action_url(action: &str, id: Option<&str>) -> String {
+    match id {
+        Some(id) => format!("{QUEUE_ACTION_SCHEME}{action}:{id}"),
+        None => format!("{QUEUE_ACTION_SCHEME}{action}"),
+    }
+}
+
+/// The action and entry id a QUEUE action link names, when `url` is one.
+#[must_use]
+pub fn parse_queue_action(url: &str) -> Option<(String, Option<String>)> {
+    let rest = url.strip_prefix(QUEUE_ACTION_SCHEME)?;
+    let mut parts = rest.splitn(2, ':');
+    let action = parts.next().filter(|a| !a.is_empty())?.to_string();
+    Some((action, parts.next().map(str::to_string)))
+}
+
+/// Links that are QUEUE actions, not pages, start with this.
+pub const QUEUE_ACTION_SCHEME: &str = "aura-queue:";
 
 #[cfg(test)]
 mod tests {
