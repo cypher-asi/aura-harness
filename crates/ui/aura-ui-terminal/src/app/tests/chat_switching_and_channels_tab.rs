@@ -52,12 +52,12 @@ fn a_loading_chat_draws_no_welcome_and_says_it_loads_after_a_moment() {
 
     let text = drawn_text(&mut app);
     assert!(!text.contains("Type a message"), "{text}");
-    assert!(!text.contains("Loading chat"), "a quick load says nothing");
+    assert!(!text.contains("Loading"), "a quick load says nothing");
 
     app.switching.chat_loading_since =
         Instant::now().checked_sub(super::super::run_log::LOADING_DELAY);
     let text = drawn_text(&mut app);
-    assert!(text.contains("Loading chat"), "{text}");
+    assert!(text.contains(crate::app::LOADING), "{text}");
 
     load_chat_of(&mut app, "bb", "bb's history");
     let text = drawn_text(&mut app);

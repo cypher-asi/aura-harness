@@ -178,9 +178,9 @@ what it is held to.
 ### The load harness
 
 `crates/surface/aura-app/src/event_loop/tests/load/` runs the real event
-loop (`run_loop`) and the real terminal UI (`aura_ui_terminal::App` and
-its renderer on a 200×60 test screen, paced as `Terminal::run` paces
-them) with N simulated agents:
+loop (`run_loop`) and the real terminal UI (`aura_ui_terminal::App`, its
+renderer and its frame loop, `terminal::frames::run`, on a 200×60 test
+screen) with N simulated agents:
 
 - a channel's coordinator with N members: half on this computer, half on
   cloud machines, plus N archived agents in the registry, as a long-lived
@@ -190,9 +190,14 @@ them) with N simulated agents:
   inbox mail, and the coordinator's turns post to the channel;
 - each cloud member streams one long turn through the real cloud turn
   path: text every 20 ms, and a tool step every 25 texts;
-- the user switches agents every second and scrolls;
+- the user types into the input every 37 ms, and each key is timed from
+  its arrival to the end of the frame that shows it;
+- the user switches agents every second, between cloud and local
+  members by turns, and scrolls;
 - a probe goes to the loop every 50 ms, to time how long an event waits
-  before the loop takes it.
+  before the loop takes it;
+- the UI, the loop and the agents run at the app's
+  [CPU priorities](configuration.md#cpu-priority).
 
 Run it in release:
 
@@ -204,13 +209,29 @@ AURA_LOAD_AGENTS=10,50,200 cargo test --release -p aura-app --lib -- load:: --ig
   2 s warm-up.
 - `AURA_LOAD_UNPACED=1` builds the agent lists and saves the inbox after
   every event, as the app did before the pacing below, for comparison.
+- `AURA_LOAD_CONTENT` adds what agents send besides short replies, as a
+  comma list:
+  - `code`: each cloud member's reply is a code block streaming four
+    lines at a time, 2,000 lines before the block closes;
+  - `tools`: every tenth cloud member's tool steps write 256 KiB, its
+    input streaming in for five seconds, and print 1 MiB;
+  - `mail`: 200 mails a second arrive in the INBOX;
+  - `long`: the first local members' chats hold 2,000 messages each, so
+    a switch to one shows a long chat;
+  - `resize`: the screen narrows and widens every second;
+  - `all`: each of them.
+- `AURA_LOAD_BURN=N` keeps N processes busy, started as the agents'
+  commands are, as builds and tests keep a machine busy.
 - Each N prints a table. It shows:
   - how long probes waited (event-loop latency);
   - the loop's time per event, by kind;
-  - frame and tick time;
+  - frame time, and how long each key waited for the frame that showed
+    it;
   - the UI's time per command, by kind;
   - how many commands waited for the UI;
-  - the longest stall on the UI thread;
+  - the longest stall on the UI thread: the longest it went without
+    looking for input;
+  - how many agent events were dropped on a full channel;
   - the process's resident memory before and after.
 
 The app logs a warning whenever one loop event takes over 100 ms, naming
@@ -289,29 +310,188 @@ These were checked and are not the cause in this load:
   - A crash can lose at most the loop's own changes of the last 200 ms,
     never anything a sender was told was sent.
 
+### Content, and a busy machine
+
+The numbers above are for short replies. With code, tool output, mail
+and long chats, the UI was what held the app up, not the loop.
+
+N = 200, 10 s measured, built with `--profile cloud-dev` (release
+without LTO) on an 8-core laptop (Intel Core Ultra 7 258V). Times are
+in milliseconds; frames are those drawn in the 10 s.
+
+#### Before (the app before the fixes below)
+
+| content | loop busy | probe wait p99 | frames | frame p99 / max | key to frame p99 / max | longest UI stall |
+|---|---|---|---|---|---|---|
+| short replies | 18% | 1.1 | 270 | 2.0 / 4.3 | 2.9 / 4.8 | 5.6 |
+| code | 29% | 95 | 131 | **596 / 720** | **888 / 1,321** | **761** |
+| tools | 20% | 1.1 | 270 | 1.6 / 2.3 | 3.1 / 5.5 | 6.7 |
+| mail | 21% | 2.7 | 271 | 2.0 / 7.7 | **35 / 48** | **53** |
+| long | 26% | 4.5 | 270 | 9.9 / 11.9 | 10.0 / 12.7 | 12.6 |
+| resize | 19% | 3.0 | 270 | 1.8 / 2.2 | 3.0 / 4.1 | 6.3 |
+| short replies, 16 busy processes | **76%** | **37** | 270 | 7.2 / 11.9 | 9.2 / 13.2 | 14.2 |
+| all, 16 busy processes | **95%** | **127** | 104 | **635 / 743** | **1,268 / 1,474** | **843** |
+
+#### After
+
+| content | loop busy | probe wait p99 | frames | frame p99 / max | key to frame p99 / max | longest UI stall |
+|---|---|---|---|---|---|---|
+| short replies | 18% | 0.6 | 810 | 1.6 / 2.4 | 2.1 / 3.2 | 4.0 |
+| code | 20% | 1.2 | 758 | 4.6 / 10.9 | 4.9 / 9.1 | 11.4 |
+| tools | 15% | 0.4 | 809 | 1.7 / 2.4 | 2.9 / 3.2 | 6.8 |
+| mail | 18% | 0.7 | 809 | 1.4 / 4.0 | 2.0 / 2.4 | 4.2 |
+| long | 21% | 2.1 | 804 | 1.9 / 3.9 | 2.8 / 4.4 | 5.6 |
+| resize | 17% | 0.4 | 809 | 1.5 / 3.4 | 2.4 / 2.8 | 5.4 |
+| all | 22% | 1.5 | 752 | 5.9 / 21.3 | 6.8 / 13.8 | 21.7 |
+| short replies, 16 busy processes | 63% | 18 | 688 | 5.4 / 13.3 | 10.9 / 21.1 | 22.4 |
+| all, 16 busy processes | 77% | 26 | 589 | 13.8 / 17.4 | 18.6 / 23.3 | 20.8 |
+
+- The typing alone draws 270 frames: before, the screen was drawn only
+  for a key or a 50 ms tick; now what the agents change gets a frame up
+  to 60 times a second too.
+- Runs vary, so the last three rows are the middle of several. Over
+  eleven runs of all content, key to frame p99 was 5 to 20 ms (under
+  8 ms in nine) and the longest stall 9 to 38 ms. Over three busy runs
+  each, key to frame p99 was 10 to 12.5 ms with short replies and 9 to
+  20 ms with all content, whose longest stall was 18 to 67 ms.
+- With short replies and 16 busy processes, keys show a little later
+  than before (the slowest 19 to 28 ms instead of 13). The app's own
+  threads now run 3 nice levels below the UI instead of 10, so they
+  compete with it more, and in return the loop takes events sooner
+  (probe wait p99 11 to 24 ms instead of 37). Runs right after that
+  change showed the same.
+
+### What held the UI up, and the fixes
+
+Largest first, each measured at N = 200 when it was made.
+
+1. **Streaming code, highlighted from the top for every chunk.**
+   - Each chunk of an open code block laid the whole block out again,
+     every line highlighted from the top (syntect takes about 160 µs a
+     Rust line), so a frame cost more the longer the block got.
+   - A growing block (`GrowingCodeBlock` in `aura-ui-widgets`) now
+     highlights each whole line once as it comes and keeps its rows; a
+     reply that stops streaming is finished from its streamed layout.
+   - Code: frame p99 596 ms to 156 ms, longest stall 761 ms to 381 ms.
+2. **Long code, highlighted in the frame that showed it.**
+   - A switch to a member mid-stream, a resize, or a reply that showed a
+     long block at once held one frame up for the whole block.
+   - Code over 2 KiB is now highlighted on two other threads
+     (`syntax/later.rs`) and drawn plain until its colors are ready; one
+     more frame then draws it in color. What each line was highlighted
+     to is kept, up to 32 MiB, so a switch back, a resize or a new theme
+     colors it again without highlighting. Only the terminal's frame
+     loop and the desktop window highlight later; anything else, tests
+     included, highlights at once.
+   - All content: frame p99 493 ms to 7.7 ms, key to frame p99 687 ms
+     to 13 ms.
+3. **The INBOX, listed again for every mail.**
+   - Each mail grouped, sorted and formatted up to 2,000 messages into
+     rows again, whether the tab was open or not: 2.8 s of the UI
+     thread's 10 s with 200 agents mailing each other.
+   - The rows are now listed when next drawn or used after a change, and
+     kept until the next one.
+   - Mail: `AddMail` 2,819 ms to 30 ms in total, key to frame p99 35 ms
+     to 2.9 ms. All content with 16 busy processes: key to frame p99
+     542 ms to 18 ms.
+4. **A busy machine, starving the loop.**
+   - The app's own threads ran at the nice level of the builds and tests
+     agents start, 10 below the UI.
+   - They now run 3 below it (`AURA_RUNTIME_NICE`), the commands agents
+     start still 10 (`AURA_AGENT_NICE`), and the loop takes a waiting UI
+     event before anything else.
+   - Short replies with 16 busy processes: probe wait p99 37 ms to 9 ms,
+     the loop busy 76% to 47% of the time.
+5. **A burst of commands, applied whole.**
+   - The terminal applied every command waiting, up to 4,096, and the
+     desktop each batch from its inbox whole, up to about 5,000, before
+     it looked at input or drew again.
+   - Both now apply 4 ms of commands at a time, in order and at least
+     one each time, and keep the rest for after the next input or frame.
+     What is left stays in the channel, so a UI that is behind still
+     holds the session up rather than queueing without bound.
+   - The harness's bursts are too small to show it in its numbers.
+6. **Twenty frames a second.**
+   - What the agents changed on screen waited for the next 50 ms tick.
+   - A change on screen now gets its frame 16 ms after the last one, or
+     twice as long as that frame took, so drawing never takes more than
+     half the UI's time. Animations still step once a tick, and an idle
+     screen wakes no more often than before.
+   - All content: 740 frames in 10 s instead of 271, half of them under
+     0.9 ms instead of 1.5 ms. Drawing takes about 10% of a core instead
+     of 5%.
+
+The input also keeps its cursor while an agent works, and each terminal
+frame is drawn as one synchronized update (mode 2026), so the cursor no
+longer jumps about while anything streams.
+
+Checked and left:
+- **Merging streamed text.** 47,000 `AppendText` commands per 10 s cost
+  1 to 3% of the UI thread, so merging them would save about 1%.
+- **The agents' event channels.** No run dropped an event on one.
+- **Laying out only what is on screen.** Resizing and 2,000-message
+  chats draw within 4 ms on their own; long code is another matter
+  (see below).
+
 ### What it is held to
 
 - **Every test run** (counts, not times):
   - a burst of 100 list asks builds the lists once, and the last ask
     still goes from the loop once the interval is over;
-  - 100 loop events save the inbox once.
+  - 100 loop events save the inbox once;
+  - a 2,000-line block streamed into a reply highlights each line once
+    (plus the last two each frame);
+  - long code is drawn plain until another thread highlights it, and the
+    frame is drawn once more in color;
+  - 100 mails list no INBOX rows until the rows are wanted;
+  - commands left when time runs out are applied next, in order, in the
+    terminal and the desktop;
+  - the next frame comes 16 ms after the last, or twice the time it took,
+    and the tick still every 50 ms;
+  - the cursor stays in the input while a reply streams.
 - **`load::budget::the_app_stays_responsive_with_200_agents`** (ignored;
-  run it in release with `--ignored`), at N = 200:
-  - probe wait p99 within 5 ms (15.6 ms before, 0.07 ms after);
-  - the loop busy at most 40% of the time (68% before, 15% after);
+  run it in release with `--ignored`), at N = 200 with all content unless
+  `AURA_LOAD_CONTENT` names other. In brackets, what it was before the
+  fixes above, and what eight runs of all content gave after:
+  - probe wait p99 within 5 ms (15.6 ms before the pacing, with short
+    replies; 0.3 to 2.7 ms);
+  - the loop busy at most 40% of the time (68% before the pacing; 19 to
+    23%);
   - no loop event over 100 ms;
-  - frame p99 within 16 ms.
-  - With `AURA_LOAD_UNPACED=1` it fails, as the code before this change
+  - frame p99 within 16 ms (596 ms with code before; 4.3 to 5.9 ms);
+  - key to frame p99 within 16 ms, a frame at 60 Hz (888 ms with code
+    before; 5.1 to 7.3 ms);
+  - the UI never more than 50 ms without looking for input (761 ms with
+    code before; 9 to 22 ms).
+  - With `AURA_LOAD_UNPACED=1` it fails, as the code before the pacing
     does.
 
 ### Not covered yet
 
 - **Real cloud sockets.** The harness feeds cloud streams in-process, so
   the cloud hub's sockets, mirror copies and locks are not measured.
-- **The INBOX store** rebuilds its rows on every mail. It is capped at
-  2,000 messages, so this costs at most about 2 ms per mail once full.
+- **Frames with long code** are the slowest left: up to 11 ms with code
+  alone, 12 to 17 ms with tools, resizing or long chats besides, and up
+  to 37 ms with all content at once. Which frames those are hasn't been
+  traced; a block is still laid out whole, so laying out only the rows
+  on screen is the likely fix.
+- **The desktop app** applies commands 4 ms at a time and highlights long
+  code later, as the terminal does, but the harness drives the terminal
+  UI only, so the desktop's frames under load are not measured.
+- **The loop's own work.** Delivering mail and ending turns are the
+  largest costs left on the loop: about 1.7 s and 0.55 s of its 10 s
+  with all content. They need a profile before any of it moves off the
+  loop.
+- **A busy machine.** With 16 busy processes on 8 cores the loop is busy
+  32 to 92% of the time, and a key waits 9 to 20 ms at p99. With short
+  replies, probe wait p99 was 8.5 to 9.6 ms right after the priority
+  change and is 11 to 24 ms now; whether a later change or the laptop's
+  state accounts for that hasn't been found.
+- **Commands the harness doesn't send.** It sends no `SetTasks` or
+  `CompleteTool`, `SetRecords` comes once with the history, and
+  `SetPlans` only when shown, so their cost under load is unmeasured.
 - **Memory** grows with the load: resident 100 to 290 MiB at N = 200
-  over 10 s. See Memory above.
+  over 10 s, and about 370 MiB with all content. See Memory above.
 
 ## Startup
 

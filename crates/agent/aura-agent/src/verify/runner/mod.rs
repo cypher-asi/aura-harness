@@ -180,13 +180,12 @@ pub async fn run_build_command_with_timeout(
         "running build verification"
     );
 
-    let mut child = build_child_command(project_dir, build_command, scratch)
-        .spawn()
-        .map_err(|e| BuildRunnerError::SpawnFailed {
-            command: build_command.to_string(),
-            cwd: project_dir.display().to_string(),
-            source: e,
-        })?;
+    let mut command = build_child_command(project_dir, build_command, scratch);
+    let mut child = spawn_lowered(&mut command).map_err(|e| BuildRunnerError::SpawnFailed {
+        command: build_command.to_string(),
+        cwd: project_dir.display().to_string(),
+        source: e,
+    })?;
 
     let (stdout_handle, stderr_handle) = spawn_output_collectors(&mut child, output_tx);
 
@@ -201,6 +200,17 @@ pub async fn run_build_command_with_timeout(
 
     log_build_result(&result, build_command);
     Ok(result)
+}
+
+/// Start `command` at the CPU priority of the commands agents run
+/// ([`aura_exec_tools::priority`]), below the app's own work.
+fn spawn_lowered(command: &mut Command) -> std::io::Result<tokio::process::Child> {
+    let runtime = tokio::runtime::Handle::current();
+    aura_exec_tools::priority::lowered(|| {
+        let _entered = runtime.enter();
+        command.spawn()
+    })
+    .and_then(std::convert::identity)
 }
 
 /// The command that runs `build_command` in `project_dir`, with piped

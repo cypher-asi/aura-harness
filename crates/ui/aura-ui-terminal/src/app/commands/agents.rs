@@ -19,6 +19,7 @@ impl App {
             UiCommand::SetProjects(projects) => self.cmd_set_projects(projects),
             UiCommand::SetAgents(agents) => self.cmd_set_agents(agents),
             UiCommand::SetArchivedAgents(agents) => self.set_archived(agents),
+            UiCommand::StartupDone => self.switching.startup_done = true,
             UiCommand::SetActiveAgent(agent_id) => {
                 self.cmd_set_active_agent(&agent_id);
                 self.bring_back_selection();

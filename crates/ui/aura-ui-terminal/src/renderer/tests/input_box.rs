@@ -430,3 +430,26 @@ fn test_terminal_input_is_highlighted_as_a_command() {
     let (_, flag) = find_cell(&buffer, y, "-la").unwrap();
     assert_eq!(flag.fg, Some(theme.colors.warning));
 }
+
+/// The input takes keys all through a turn, so it keeps its cursor as
+/// the reply streams in.
+#[test]
+fn the_input_keeps_its_cursor_while_a_reply_streams_in() {
+    use crate::events::UiCommand;
+    let mut app = app_with_model(None);
+    submit(&mut app, "hello");
+    assert!(app.is_busy(), "the message started a turn");
+    app.process_command(UiCommand::AppendText("Here is".into()));
+    let (rows, (x, y)) = render_with_cursor(&mut app, 120);
+    let (_, chat_border, _) = chat_panel(&rows);
+    assert_eq!(
+        (usize::from(x), usize::from(y)),
+        (chat_border + 5, rows.len() - INPUT_FROM_BOTTOM),
+        "{rows:#?}"
+    );
+
+    type_text(&mut app, "next");
+    app.process_command(UiCommand::AppendText(" the answer".into()));
+    let (_, cursor) = render_with_cursor(&mut app, 120);
+    assert_eq!(cursor, (x + 4, y), "typing moves it on");
+}

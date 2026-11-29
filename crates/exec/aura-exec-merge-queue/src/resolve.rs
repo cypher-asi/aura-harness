@@ -255,14 +255,19 @@ async fn regenerate(
     args: &[&str],
     timeout: Duration,
 ) -> Result<(), String> {
-    let run = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .current_dir(folder)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    let run = async {
+        crate::checks::spawn_lowered(&mut command)?
+            .wait_with_output()
+            .await
+    };
     let shown = format!("{program} {}", args.join(" "));
     let output = tokio::time::timeout(timeout, run)
         .await
