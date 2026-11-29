@@ -36,6 +36,7 @@ async fn a_machine_lists_one_repo_secret_and_its_claim_names_the_branch() {
         placeholder: None,
         author_name: Some("aura-agents[bot]".into()),
         author_email: None,
+        credit: None,
     });
     fleet.provision(aa).await.expect("provision");
     assert_eq!(

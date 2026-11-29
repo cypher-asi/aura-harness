@@ -58,7 +58,11 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
         let mut spans = text.spans.iter().chain(&detail.spans);
         assert!(spans.all(|s| !s.style.add_modifier.contains(Modifier::BOLD)));
         assert_eq!(text.spans[0].style.fg, Some(marker_color(state, &theme)));
-        assert_eq!(text.spans[1].style.fg, Some(colors.foreground), "{state:?}");
+        assert_eq!(
+            text.spans[1].style.fg,
+            Some(colors.list_primary),
+            "{state:?}"
+        );
         assert_eq!(detail.spans[1].style.fg, Some(colors.muted));
     }
     let [dropped, _] = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);

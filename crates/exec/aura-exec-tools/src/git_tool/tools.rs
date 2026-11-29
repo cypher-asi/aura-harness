@@ -13,7 +13,8 @@ use super::sandbox::{
     opt_bool, opt_str, push_branch_for, push_policy_for, str_arg, workspace_timeout,
 };
 use super::{
-    git_commit_impl, git_commit_push_impl, git_push_impl, CommitPushOutcome, PushPolicy, PushTarget,
+    git_commit_credited, git_commit_push_impl, git_push_impl, CommitPushOutcome, PushPolicy,
+    PushTarget,
 };
 use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
@@ -88,7 +89,8 @@ impl Tool for GitCommitTool {
             .map_or_else(|| "unknown".to_string(), |id| id.to_string());
         info!(op = "git_commit", %agent_id, "git tool dispatched");
 
-        match git_commit_impl(&workspace, message, timeout).await {
+        let credit = ctx.config.commit_credit.as_ref();
+        match git_commit_credited(&workspace, message, credit, timeout).await {
             Ok(Some(sha)) => Ok(ToolResult::success(
                 "git_commit",
                 serde_json::to_string(&serde_json::json!({
@@ -228,6 +230,7 @@ impl Tool for GitCommitPushTool {
             parsed.target,
             parsed.commit_timeout,
             parsed.push_policy,
+            ctx.config.commit_credit.as_ref(),
         )
         .await
         {

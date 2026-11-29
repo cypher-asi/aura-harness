@@ -22,4 +22,5 @@ mod pipeline_tests;
 mod prompts_boundary;
 mod proptest_tests;
 mod protocol_roundtrip;
+mod queue_check;
 mod run_traces_cli;

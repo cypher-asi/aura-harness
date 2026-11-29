@@ -67,6 +67,11 @@ pub struct PlanDoc {
     ids: Vec<(String, String)>,
     /// Rows laid out by the last frame
     pub(crate) layout: PlanLayout,
+    /// The time its relative times (`2h ago`) are read at; `None` for the
+    /// wall clock. Tests fix it, so a row's width never depends on when
+    /// they run.
+    #[doc(hidden)]
+    pub(crate) now: Option<chrono::DateTime<chrono::FixedOffset>>,
 }
 
 /// Which todo a plan opens at.
@@ -154,6 +159,7 @@ impl PlanDoc {
                 .map(|todo| (todo.id, todo.content))
                 .collect(),
             layout: PlanLayout::default(),
+            now: None,
         }
     }
 

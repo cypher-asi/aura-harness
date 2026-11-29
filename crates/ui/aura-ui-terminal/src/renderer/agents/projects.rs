@@ -1,9 +1,10 @@
 //! The agents panel's PROJECTS tab: projects, each over its agents and
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
-pub(in crate::renderer) use super::drop_marks::DROP_RAIL;
-use super::drop_marks::{drop_line_at, mark_drop};
+use super::drop_marks::drop_line_at;
 use super::{agent_badge, draw_list, split_pinned, working_icon, FAILED_ICON};
+use crate::components::mark_drop;
+pub(in crate::renderer) use crate::components::DROP_RAIL;
 use crate::components::{cell_style, format_ago, list_row, tree_row, CellState, StatusIcon};
 use crate::renderer::chrome::ScrollView;
 use crate::{
@@ -321,7 +322,7 @@ impl<'s> Swarm<'s> {
         } else if agent.waiting_for_sign_in {
             Style::default().fg(theme.colors.warning)
         } else if agent.depth == 0 {
-            Style::default().fg(theme.colors.foreground)
+            crate::components::list_primary(theme)
         } else {
             Style::default().fg(theme.colors.muted)
         };
@@ -390,6 +391,14 @@ impl<'s> Swarm<'s> {
         let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
         list_row(self.width, 0, icon, "New project", cell, None)
     }
+}
+
+/// The guides of a tree row's second row, from `guides`, its first
+/// row's: each level's line runs on down while more rows follow at it,
+/// so an elbow onto the row runs on as a line, or ends. A channel's
+/// MEMBERS and BENCH draw their detail rows under them.
+pub(in crate::renderer) fn status_guides(guides: &str) -> String {
+    guides.replace('├', "│").replace('└', " ")
 }
 
 /// `   │   ├`: the tree lines before the agent at `index` in `agents`.

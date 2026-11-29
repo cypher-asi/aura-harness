@@ -1,53 +1,37 @@
-//! The Integrations app: every integration (`docs/integrations.md`) with
-//! its status, and Connect, Configure, Test and Disconnect.
+//! The Integrations app: every integration (`docs/integrations.md`), a
+//! row each with its status dot and name.
+//!
+//! What can be done with one is in its menu (see `context_menu`), which
+//! a click or a right click on its row opens there, and Enter opens on
+//! the highlighted row: "Connect…" asks for a key, "Settings" lists the
+//! settings in a submenu and asks for the one picked, "Test" runs the
+//! health check and "Disconnect" removes the stored key. What an action
+//! said shows as a notice once the session sends the list back with it.
 //!
 //! The list comes from the session (`UiCommand::SetIntegrations`), asked
 //! for each time the tab is shown. Actions go back as
 //! `UiEvent::Integration`. A key typed for Connect is masked in the input
 //! and goes only into that event, whose `Debug` hides it.
 
-use super::super::{App, AppState, NotificationType};
+use super::super::{contains, follow_selection, App, AppState, NotificationType};
+use crate::animation::AURA_WIDTH;
+use crate::app::context_menu::MenuItem;
 use crate::app::wheel_views::WheelList;
-use crate::events::{IntegrationAction, IntegrationState, IntegrationView, UiEvent};
+use crate::components::ROW_INSET;
+use crate::events::{
+    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
+    UiEvent,
+};
 use crate::terminal::KeyResult;
 use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::layout::Rect;
-
-/// What an action span in the panel does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IntegrationButton {
-    /// Ask for a key, or say how to sign in
-    Connect,
-    /// Ask for a setting's value
-    Configure,
-    /// Run the health check
-    Test,
-    /// Remove the stored key
-    Disconnect,
-}
-
-impl IntegrationButton {
-    /// Every button, in the order the panel draws them.
-    pub(crate) const ALL: [Self; 4] =
-        [Self::Connect, Self::Configure, Self::Test, Self::Disconnect];
-
-    /// Its key and label: `[c] Connect`.
-    pub(crate) const fn label(self) -> (char, &'static str) {
-        match self {
-            Self::Connect => ('c', "Connect"),
-            Self::Configure => ('e', "Configure"),
-            Self::Test => ('t', "Test"),
-            Self::Disconnect => ('d', "Disconnect"),
-        }
-    }
-}
+use ratatui::layout::{Position, Rect};
 
 /// What the input is asking for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Asking {
     /// A key for integration `id`
     Key { id: String, prompt: String },
-    /// A value for setting `key` of `id`; an empty `key` takes `key=value`
+    /// A value for setting `key` of `id`
     Setting {
         id: String,
         key: String,
@@ -62,10 +46,12 @@ pub(crate) struct IntegrationsState {
     selected: usize,
     loaded: bool,
     asking: Option<Asking>,
-    /// Where each row's block and each action span were drawn
-    row_areas: Vec<(Rect, usize)>,
-    button_areas: Vec<(Rect, IntegrationButton)>,
-    /// The first line shown; the wheel moves it ([`WheelList::Integrations`])
+    /// The integrations an action was sent for, once per action, until a
+    /// list brings what it said
+    acted: Vec<String>,
+    /// The newest note any list brought, by its `seq`
+    seen: u64,
+    /// The first row shown; the wheel moves it ([`WheelList::Integrations`])
     pub(in crate::app) scroll: usize,
 }
 
@@ -82,51 +68,85 @@ impl App {
         self.integrations.loaded
     }
 
-    /// The row the keys act on.
+    /// The highlighted row.
     #[must_use]
     pub const fn selected_integration(&self) -> usize {
         self.integrations.selected
     }
 
+    /// The settings integration `id` shows, in order.
+    pub(crate) fn integration_settings(&self, id: &str) -> &[IntegrationFieldView] {
+        self.integrations
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .map_or(&[], |row| row.config.as_slice())
+    }
+
+    /// Take a new list. A note it brings that is newer than any before,
+    /// on an integration this UI sent an action for, is what that action
+    /// said: it shows as a notice.
     pub(in crate::app) fn set_integrations(&mut self, rows: Vec<IntegrationView>) {
+        let seen = self.integrations.seen;
+        for row in &rows {
+            let Some(note) = row.note.as_ref().filter(|note| note.seq > seen) else {
+                continue;
+            };
+            self.integrations.seen = self.integrations.seen.max(note.seq);
+            if let Some(at) = self.integrations.acted.iter().position(|id| *id == row.id) {
+                self.integrations.acted.remove(at);
+                self.announce_integration_note(row, note);
+            }
+        }
         self.integrations.selected = self.integrations.selected.min(rows.len().saturating_sub(1));
         self.integrations.rows = rows;
         self.integrations.loaded = true;
     }
 
-    /// Where the renderer drew the rows and the action spans.
-    pub(crate) fn set_integration_areas(
-        &mut self,
-        rows: Vec<(Rect, usize)>,
-        buttons: Vec<(Rect, IntegrationButton)>,
-    ) {
-        self.integrations.row_areas = rows;
-        self.integrations.button_areas = buttons;
+    /// Say what an action on `row` said, as a success or an error.
+    fn announce_integration_note(&mut self, row: &IntegrationView, note: &IntegrationNote) {
+        // Most errors name the integration already.
+        let named = note.text.starts_with(&row.id) || note.text.starts_with(&row.name);
+        let text = if named {
+            note.text.clone()
+        } else {
+            format!("{}: {}", row.name, note.text)
+        };
+        let kind = if note.ok {
+            NotificationType::Success
+        } else {
+            NotificationType::Error
+        };
+        self.notifications.current = Some((text, kind));
     }
 
-    /// The first line to show of the list's `total` lines in `visible`
-    /// rows, the selected integration's block being lines `block`: where
-    /// the wheel left it while the highlight stays, else moved as little
-    /// as needed to show the whole block (its top when it is taller than
-    /// the view).
-    pub(crate) fn place_integrations(
-        &mut self,
-        block: std::ops::Range<usize>,
-        (visible, total): (usize, usize),
-    ) -> usize {
-        let key = self.integrations.selected;
-        let scroll = self.integrations.scroll;
-        let placed = if self.panels.wheel.held(WheelList::Integrations, key) {
-            scroll.min(total.saturating_sub(visible.max(1)))
-        } else {
-            // The block's last line in view, then its top, which wins
-            // when the block is taller than the view.
-            let last = block.end.saturating_sub(1).max(block.start);
-            let bottom_first = (last + 1).saturating_sub(visible.max(1));
-            scroll.max(bottom_first).min(block.start)
-        };
-        self.integrations.scroll = placed;
-        placed
+    /// Record where the list's rows were drawn this frame.
+    pub(crate) fn set_integration_rows_area(&mut self, area: Rect) {
+        self.areas.integration_rows = Some(area);
+    }
+
+    /// The first row to show in a list `visible` rows tall: where the
+    /// wheel left it while the highlight stays, else moved as little as
+    /// needed to show the highlight.
+    pub(crate) fn sync_integrations_scroll(&mut self, visible: usize) -> usize {
+        let list = &self.integrations;
+        let first = self.panels.wheel.place(
+            WheelList::Integrations,
+            (list.scroll, list.selected),
+            (visible, list.rows.len()),
+        );
+        self.integrations.scroll = first;
+        first
+    }
+
+    /// The row drawn at a screen cell.
+    pub(in crate::app) fn integration_row_at(&self, column: u16, row: u16) -> Option<usize> {
+        let rows = self
+            .areas
+            .integration_rows
+            .filter(|&rows| contains(Some(rows), column, row))?;
+        let index = self.integrations.scroll + usize::from(row - rows.y);
+        (index < self.integrations.rows.len()).then_some(index)
     }
 
     /// The tab came to the front: ask for the list again.
@@ -135,86 +155,89 @@ impl App {
     }
 
     pub(in crate::app) fn move_integration_highlight(&mut self, delta: isize) {
-        let last = self.integrations.rows.len().saturating_sub(1);
-        self.integrations.selected = self
-            .integrations
-            .selected
-            .saturating_add_signed(delta)
-            .min(last);
+        self.select_integration(self.integrations.selected.saturating_add_signed(delta));
     }
 
-    /// The panel's keys: Up / Down pick a row; `c` `e` `t` `d` are its
-    /// actions; `r` asks for the list again. Returns whether it took
-    /// `key`.
+    /// Highlight row `index`, kept inside the list.
+    pub(in crate::app) fn select_integration(&mut self, index: usize) {
+        self.integrations.selected = index.min(self.integrations.rows.len().saturating_sub(1));
+    }
+
+    /// The list's keys: Up and Down move the highlight, Enter opens the
+    /// highlighted row's menu. Returns whether it took `key`.
     pub(super) fn handle_integrations_key(&mut self, key: KeyEvent) -> bool {
-        let button = match key.code {
-            KeyCode::Up => {
-                self.move_integration_highlight(-1);
-                return true;
+        match key.code {
+            KeyCode::Up => self.move_integration_highlight(-1),
+            KeyCode::Down => self.move_integration_highlight(1),
+            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
+            KeyCode::Enter => {
+                let index = self.integrations.selected;
+                return self.open_integration_menu(index, self.integration_menu_anchor(index));
             }
-            KeyCode::Down => {
-                self.move_integration_highlight(1);
-                return true;
-            }
-            KeyCode::Char('r') => {
-                self.show_integrations_app();
-                return true;
-            }
-            KeyCode::Char(c) => IntegrationButton::ALL
-                .into_iter()
-                .find(|button| button.label().0 == c),
-            _ => None,
-        };
-        let Some(button) = button else {
-            return false;
-        };
-        self.press_integration_button(button);
+            _ => return false,
+        }
         true
     }
 
-    /// A click in the panel: an action span, else the row it is in.
-    pub(super) fn click_integration_row(&mut self, column: u16, row: u16) {
-        let inside = |rect: &Rect| super::super::contains(Some(*rect), column, row);
-        if let Some(&(_, button)) = self
-            .integrations
-            .button_areas
-            .iter()
-            .find(|(r, _)| inside(r))
-        {
-            self.press_integration_button(button);
-        } else if let Some(&(_, index)) =
-            self.integrations.row_areas.iter().find(|(r, _)| inside(r))
-        {
-            self.integrations.selected = index;
-        }
+    /// Where row `index`'s menu opens from the keyboard: under its name,
+    /// on the row the list shows it on once it follows the highlight.
+    fn integration_menu_anchor(&self, index: usize) -> Position {
+        let Some(rows) = self.areas.integration_rows else {
+            return Position::default();
+        };
+        let total = self.integrations.rows.len();
+        let first = follow_selection(self.integrations.scroll, index, rows.height.into(), total);
+        let row = u16::try_from(index.saturating_sub(first)).unwrap_or(0);
+        let column = u16::try_from(ROW_INSET + AURA_WIDTH + 1).unwrap_or(0);
+        Position::new(rows.x.saturating_add(column), rows.y.saturating_add(row))
     }
 
-    fn press_integration_button(&mut self, button: IntegrationButton) {
+    /// A click or a right click on the list: the menu of the row under
+    /// the pointer, there. Returns whether a menu opened.
+    pub(super) fn open_integration_menu_at(&mut self, column: u16, row: u16) -> bool {
+        self.integration_row_at(column, row)
+            .is_some_and(|index| self.open_integration_menu(index, Position::new(column, row)))
+    }
+
+    /// Run `item` of integration `id`'s menu.
+    pub(in crate::app) fn run_integration_item(&mut self, item: MenuItem, id: &str) {
         let Some(row) = self
             .integrations
             .rows
-            .get(self.integrations.selected)
+            .iter()
+            .find(|row| row.id == id)
             .cloned()
         else {
             return;
         };
-        match button {
-            IntegrationButton::Connect => self.ask_integration_key(&row),
-            IntegrationButton::Configure => self.ask_integration_setting(&row),
-            IntegrationButton::Test => {
-                self.mark_integration_busy(&row.id);
-                self.send_integration(&row.id, IntegrationAction::Test);
+        match item {
+            MenuItem::Connect => self.ask_integration_key(&row),
+            MenuItem::Test => {
+                self.mark_integration_busy(id);
+                self.act_on_integration(id, IntegrationAction::Test);
             }
-            IntegrationButton::Disconnect if row.stored => {
-                self.send_integration(&row.id, IntegrationAction::Disconnect);
+            MenuItem::Disconnect if row.stored => {
+                self.act_on_integration(id, IntegrationAction::Disconnect);
             }
-            IntegrationButton::Disconnect => self.notify_integration(match &row.login {
+            MenuItem::Disconnect => self.notify_integration(match &row.login {
                 Some(login) => format!(
                     "{} has no stored key; sign out where you ran {login}",
                     row.name
                 ),
                 None => format!("{} has no stored key to remove", row.name),
             }),
+            // Opens its submenu instead of running.
+            MenuItem::Settings
+            | MenuItem::AddAgent
+            | MenuItem::Info
+            | MenuItem::Fold
+            | MenuItem::Open
+            | MenuItem::Archive
+            | MenuItem::MoveToWorkspace
+            | MenuItem::RemoveProject
+            | MenuItem::Restore
+            | MenuItem::EditChannel
+            | MenuItem::ArchiveChannel => {}
         }
     }
 
@@ -233,24 +256,20 @@ impl App {
         });
     }
 
-    fn ask_integration_setting(&mut self, row: &IntegrationView) {
-        let asking = match row.config.as_slice() {
-            [] => {
-                self.notify_integration(format!("{} has no settings", row.name));
-                return;
-            }
-            [field] => Asking::Setting {
-                id: row.id.clone(),
-                key: field.key.clone(),
-                prompt: format!("{} {}: ", row.name, field.label),
-            },
-            _ => Asking::Setting {
-                id: row.id.clone(),
-                key: String::new(),
-                prompt: format!("{} setting (key=value): ", row.name),
-            },
+    /// Ask for setting `key` of integration `id` in the input.
+    pub(in crate::app) fn ask_integration_setting(&mut self, id: &str, key: &str) {
+        let Some(row) = self.integrations.rows.iter().find(|row| row.id == id) else {
+            return;
         };
-        self.ask_integration(asking);
+        let Some(field) = row.config.iter().find(|field| field.key == key) else {
+            return;
+        };
+        let prompt = format!("{} {}: ", row.name, field.label);
+        self.ask_integration(Asking::Setting {
+            id: id.to_string(),
+            key: key.to_string(),
+            prompt,
+        });
     }
 
     fn ask_integration(&mut self, asking: Asking) {
@@ -287,16 +306,11 @@ impl App {
         match self.end_integration_input() {
             Some(Asking::Key { id, .. }) if !value.trim().is_empty() => {
                 self.mark_integration_busy(&id);
-                self.send_integration(&id, IntegrationAction::Connect { secret: value });
+                self.act_on_integration(&id, IntegrationAction::Connect { secret: value });
             }
             Some(Asking::Setting { id, key, .. }) => {
-                let (key, value) = if key.is_empty() {
-                    let (key, value) = value.split_once('=').unwrap_or((value.as_str(), ""));
-                    (key.trim().to_string(), value.trim().to_string())
-                } else {
-                    (key, value.trim().to_string())
-                };
-                self.send_integration(&id, IntegrationAction::Configure { key, value });
+                let value = value.trim().to_string();
+                self.act_on_integration(&id, IntegrationAction::Configure { key, value });
             }
             _ => {}
         }
@@ -325,6 +339,13 @@ impl App {
 
     fn notify_integration(&mut self, text: String) {
         self.notifications.current = Some((text, NotificationType::Warning));
+    }
+
+    /// Send `action` for integration `id`; what it said shows once the
+    /// list comes back with it.
+    fn act_on_integration(&mut self, id: &str, action: IntegrationAction) {
+        self.integrations.acted.push(id.to_string());
+        self.send_integration(id, action);
     }
 
     fn send_integration(&mut self, id: &str, action: IntegrationAction) {

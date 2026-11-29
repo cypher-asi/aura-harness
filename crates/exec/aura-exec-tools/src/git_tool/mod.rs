@@ -87,7 +87,7 @@ mod tools_start;
 mod tests;
 
 pub use branches::{agent_code, allowed_by_pin, start_task_branch, task_branch, Started};
-pub use commit::git_commit_impl;
+pub use commit::{git_commit_credited, git_commit_impl};
 pub use commit_push::git_commit_push_impl;
 pub use push::git_push_impl;
 pub use ship::{git_ship_impl, ShipRequest, Shipped};

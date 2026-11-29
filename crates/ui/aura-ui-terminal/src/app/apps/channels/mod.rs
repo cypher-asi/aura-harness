@@ -42,6 +42,7 @@
 //! the list: the right column hides, and the chat asks for a channel to
 //! be picked.
 
+mod drag;
 mod fold;
 mod history;
 mod list;
@@ -117,6 +118,11 @@ pub(crate) struct ChannelState {
     older_asked: Option<(String, usize)>,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
+    /// A channel row pressed or dragged in the list, by channel id
+    drag: Option<crate::app::reorder::ReorderPress<String>>,
+    /// The order the user dragged the list into, by id; every list that
+    /// arrives is shown in it, channels it does not know last
+    saved_order: Vec<String>,
     /// The side tab shown before the channel opened, shown again when it
     /// closes
     side_tab_before: Option<SidePanelTab>,

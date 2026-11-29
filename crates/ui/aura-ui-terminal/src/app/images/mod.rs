@@ -3,8 +3,9 @@
 //! Each image puts an `[image N]` chip in the input. Deleting the chip
 //! drops the image, so what is sent is exactly what the input shows.
 
+use super::agent_views::input_is_prompt_answer;
 use super::image_preview::{ImagePreview, ImageView};
-use super::{App, AppState, Dialog, ModalKind, NotificationType};
+use super::{App, Dialog, ModalKind, NotificationType};
 use crate::clipboard::Clipboard;
 use crate::events::ImageAttachment;
 use base64::Engine;
@@ -354,10 +355,17 @@ impl App {
     }
 
     /// Paste what the clipboard held: an image is attached, text is typed.
+    /// A prompt's answer only takes text.
     pub(crate) fn paste_clipboard(&mut self, clipboard: std::io::Result<Clipboard>) {
         self.ticks.redraw = true;
         match clipboard {
             Ok(Clipboard::Image(_)) if self.modal().is_some() => {}
+            Ok(Clipboard::Image(_)) if input_is_prompt_answer(self.chat_state) => {
+                self.notifications.current = Some((
+                    "The clipboard holds an image; only text can be pasted here".to_string(),
+                    NotificationType::Warning,
+                ));
+            }
             Ok(Clipboard::Image(bytes)) => {
                 if let Err(problem) = self.attach_image(&bytes) {
                     self.notifications.current = Some((problem, NotificationType::Warning));
@@ -397,14 +405,7 @@ impl App {
         }
         self.notifications.current = None;
         self.clear_selection();
-        let prompt = matches!(
-            self.chat_state,
-            AppState::LoginEmail
-                | AppState::LoginPassword
-                | AppState::LinkCode
-                | AppState::IntegrationInput
-        );
-        if prompt {
+        if input_is_prompt_answer(self.chat_state) {
             self.insert_text(text.trim().replace(['\r', '\n'], "").as_str());
         } else if let Some(path) = pasted_image_path(text) {
             self.attach_image_file(&path);

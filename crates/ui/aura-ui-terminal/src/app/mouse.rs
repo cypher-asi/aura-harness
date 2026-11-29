@@ -155,6 +155,7 @@ impl App {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
+            self.paste_on_prompt_right_click(mouse);
             self.release_pointer();
             return true;
         }
@@ -224,7 +225,10 @@ impl App {
     /// extends the selection.
     fn drag_left(&mut self, mouse: MouseEvent) {
         self.hover = None;
-        if self.drag_project(mouse.row) || self.drag_flow(mouse.column, mouse.row) {
+        if self.drag_project(mouse.row)
+            || self.drag_channel(mouse.row)
+            || self.drag_flow(mouse.column, mouse.row)
+        {
             return;
         }
         let at = Position::new(mouse.column, mouse.row);
@@ -242,7 +246,7 @@ impl App {
     /// Releasing the left button drops a project or the flow view, or
     /// ends the selection.
     fn release_left(&mut self, mouse: MouseEvent) {
-        if self.release_project() {
+        if self.release_project() || self.release_channel() {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
@@ -353,7 +357,7 @@ impl App {
         self.start_selection(panel, Position::new(column, row));
         match panel {
             PanelFocus::Swarm => {
-                if !self.press_project(column, row) {
+                if !self.press_project(column, row) && !self.press_channel(column, row) {
                     self.click_agents_panel(column, row);
                 }
             }

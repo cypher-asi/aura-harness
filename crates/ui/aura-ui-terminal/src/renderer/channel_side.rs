@@ -59,7 +59,7 @@
 //!   No project — agents work in the channel's folder
 //! ```
 
-use super::agents::projects::spawn_guides;
+use super::agents::projects::{spawn_guides, status_guides};
 use super::agents::{agent_badge, working_icon, FAILED_ICON};
 use super::chrome::{Body, ScrollView};
 use super::modals::placement_name;
@@ -116,7 +116,8 @@ pub(super) fn render_channel_members(
         render_empty(frame, inner, "No members yet.", theme);
         return;
     }
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let focused = app.focus() == PanelFocus::Sandbox;
+    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS, focused);
     let visible = body.visible();
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.
@@ -178,7 +179,7 @@ fn member_rows<'a>(
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
     let name = if member.depth == 0 {
-        theme.colors.foreground
+        theme.colors.list_primary
     } else {
         theme.colors.muted
     };
@@ -289,13 +290,6 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
             str::to_string,
         );
     (said, theme.colors.muted)
-}
-
-/// The guides of a member's second row, from `guides`, its first row's:
-/// each level's line runs on down while more agents follow at it, so an
-/// elbow onto the member runs on as a line, or ends.
-fn status_guides(guides: &str) -> String {
-    guides.replace('├', "│").replace('└', " ")
 }
 
 /// The member's own code (`RE36`), or, for an agent without one, the

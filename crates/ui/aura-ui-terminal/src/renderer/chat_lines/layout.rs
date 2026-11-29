@@ -35,6 +35,8 @@ pub(super) struct Layout<'a> {
     pub(super) measure: Measure,
     pub(super) theme: &'a Theme,
     pub(super) spinner: &'a str,
+    /// Agent codes to make links of, in prose
+    pub(super) codes: &'a crate::app::agent_links::AgentCodes,
 }
 
 /// A block whose lines are out of date.
@@ -141,6 +143,9 @@ impl Layout<'_> {
             && !folded;
         if user {
             frame_user_block(&mut laid, &mut toggles, &mut images);
+        }
+        if !self.terminal {
+            super::codes::link_agent_codes(&mut laid, self.codes, self.theme);
         }
         let Laid {
             lines,
