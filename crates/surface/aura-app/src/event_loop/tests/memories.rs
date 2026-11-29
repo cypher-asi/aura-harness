@@ -6,7 +6,7 @@ use aura_store_db::ReadStore;
 
 #[tokio::test]
 async fn a_remembered_fact_is_a_kernel_record_and_the_next_turn_lists_it() {
-    let (fixture, _commands) = fixture();
+    let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let agent = fixture.first;
@@ -35,6 +35,30 @@ async fn a_remembered_fact_is_a_kernel_record_and_the_next_turn_lists_it() {
     assert_eq!(memory_entries.len(), 1, "one kernel transaction");
     let payload = records.iter().find_map(|e| e.tx.memory_payload()).unwrap();
     assert!(payload.turn.is_some(), "it names the turn it was made in");
+
+    // The MEMORY tab hears of it as it is recorded.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let heard = drain(&mut commands).into_iter().any(|(_, command)| {
+        matches!(command, UiCommand::Memories(ref log) if !log.all && log.agent_id == agent.to_hex())
+    });
+    assert!(heard, "the UI got the memory tx");
+    // And gets every memory tx when the panels fill for the agent.
+    state.fill_side_panels(agent);
+    let mut set = None;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        set = drain(&mut commands)
+            .into_iter()
+            .find_map(|(_, command)| match command {
+                UiCommand::Memories(log) if log.all => Some(log.txs),
+                _ => None,
+            });
+        if set.is_some() {
+            break;
+        }
+    }
+    let txs = set.expect("all memories sent");
+    assert_eq!(txs.len(), 1);
 
     turn(&mut state, &mut done, &links, agent, "what port?").await;
     let sent = fixture.sent_by(agent);

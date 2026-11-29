@@ -3,7 +3,7 @@
 
 use super::NodeClient;
 use aura_exec_merge_queue::runner::{
-    EnqueueAnswer, Handoff, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, EnqueueAnswer, Handoff, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
 };
 use aura_exec_merge_queue::{MergeEntry, MergeRequest};
 
@@ -42,6 +42,13 @@ impl RunnerApi for NodeClient {
         let url = format!("{}/v1/queue/handoff", self.base);
         let body = Handoff { entries };
         self.read("queue handoff", self.http.post(url).json(&body))
+            .await
+            .map_err(|e| runner_error(&e))
+    }
+
+    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        let url = format!("{}/v1/queue/act", self.base);
+        self.read("queue act", self.http.post(url).json(request))
             .await
             .map_err(|e| runner_error(&e))
     }

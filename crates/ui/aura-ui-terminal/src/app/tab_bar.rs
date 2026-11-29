@@ -50,6 +50,49 @@ pub struct TabLayout<T> {
 /// A tab's label for one of the fits.
 type Labels<'a, T> = &'a dyn Fn(T) -> &'static str;
 
+/// The labels a bar of `count` tabs in `width` columns uses and their
+/// cell width. With [`InfoRoom::Kept`], the widest labels (padded, then
+/// tight) that still leave the info cell room; else, or when none does,
+/// the widest that fit; short labels when nothing else does.
+fn choose_fit<'a, T>(
+    fits: [(TabFit, Labels<'a, T>, u16); 3],
+    (count, width): (u16, u16),
+    keep_info: InfoRoom,
+    widest: impl Fn(Labels<'a, T>) -> u16,
+) -> (TabFit, Labels<'a, T>, u16) {
+    let leaves = |cell: u16, room: u16| count * (cell + 1) + room < width;
+    let info_room = if keep_info == InfoRoom::Kept {
+        MIN_INFO_WIDTH + 1
+    } else {
+        0
+    };
+    let sized: Vec<_> = fits
+        .iter()
+        .map(|&(fit, text, pad)| (fit, text, widest(text) + pad))
+        .collect();
+    sized
+        .iter()
+        .take(2)
+        .find(|&&(_, _, cell)| leaves(cell, info_room))
+        .or_else(|| sized.iter().find(|&&(_, _, cell)| leaves(cell, 0)))
+        .copied()
+        .unwrap_or_else(|| {
+            let (fit, text, _) = fits[2];
+            (fit, text, widest(text))
+        })
+}
+
+/// What a bar does with its info cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InfoRoom {
+    /// It has none
+    None,
+    /// Shown in what the widest labels leave
+    Spare,
+    /// Kept, narrowing the labels for it
+    Kept,
+}
+
 impl<T: Copy + PartialEq> TabLayout<T> {
     /// Lay out `tabs` in a bar `width` columns wide, padded if they fit,
     /// then tight, then with their short labels. Columns left over widen
@@ -60,7 +103,7 @@ impl<T: Copy + PartialEq> TabLayout<T> {
         short: impl Fn(T) -> &'static str,
         width: u16,
     ) -> Self {
-        Self::lay_out(tabs, label, short, width, false)
+        Self::lay_out(tabs, label, short, width, InfoRoom::None)
     }
 
     /// Lay out `tabs` as [`Self::new`] does, but at their own width, with
@@ -72,7 +115,19 @@ impl<T: Copy + PartialEq> TabLayout<T> {
         short: impl Fn(T) -> &'static str,
         width: u16,
     ) -> Self {
-        Self::lay_out(tabs, label, short, width, true)
+        Self::lay_out(tabs, label, short, width, InfoRoom::Spare)
+    }
+
+    /// [`Self::with_info`], dropping the labels' padding before the info
+    /// cell would be dropped: for a bar whose count
+    /// matters more than wide labels.
+    pub fn with_info_kept<const N: usize>(
+        tabs: [T; N],
+        label: impl Fn(T) -> &'static str,
+        short: impl Fn(T) -> &'static str,
+        width: u16,
+    ) -> Self {
+        Self::lay_out(tabs, label, short, width, InfoRoom::Kept)
     }
 
     fn lay_out<const N: usize>(
@@ -80,7 +135,7 @@ impl<T: Copy + PartialEq> TabLayout<T> {
         label: impl Fn(T) -> &'static str,
         short: impl Fn(T) -> &'static str,
         width: u16,
-        keep_info: bool,
+        keep_info: InfoRoom,
     ) -> Self {
         let count = u16::try_from(N).unwrap_or(u16::MAX);
         let widest = |text: Labels<'_, T>| {
@@ -94,20 +149,14 @@ impl<T: Copy + PartialEq> TabLayout<T> {
             (TabFit::Tight, &label, 0),
             (TabFit::Short, &short, 0),
         ];
-        let (fit, text, cell) = fits
-            .iter()
-            .map(|&(fit, text, pad)| (fit, text, widest(text) + pad))
-            .find(|&(_, _, cell)| count * (cell + 1) < width)
-            .unwrap_or_else(|| {
-                let (fit, text, _) = fits[2];
-                (fit, text, widest(text))
-            });
+        let (fit, text, cell) = choose_fit(fits, (count, width), keep_info, widest);
 
         let used = 1 + count * (cell + 1);
         let spare = width.saturating_sub(used);
         // The info cell also needs the frame's right border after it.
         let room = spare.saturating_sub(1);
-        let info = (N == 0 || (keep_info && room >= MIN_INFO_WIDTH)).then_some((used, room));
+        let info = (N == 0 || (keep_info != InfoRoom::None && room >= MIN_INFO_WIDTH))
+            .then_some((used, room));
         let extra = if info.is_some() { 0 } else { spare };
 
         let mut start = 1;
@@ -252,5 +301,22 @@ mod tests {
         assert_eq!(bar.info, None);
         let last = bar.cells[1];
         assert_eq!(last.start + last.width, 26);
+    }
+
+    #[test]
+    fn a_kept_info_cell_drops_the_labels_padding_but_not_their_words() {
+        // Padded labels leave no info room; tight ones do.
+        let spare = TabLayout::with_info([0, 1], |i| LABELS[i], |i| SHORT[i], 27);
+        assert_eq!(spare.info, None);
+        let kept = TabLayout::with_info_kept([0, 1], |i| LABELS[i], |i| SHORT[i], 27);
+        assert!(kept.info.is_some(), "the info cell stays");
+        assert!(
+            kept.cells[0].width < spare.cells[0].width,
+            "the padding went"
+        );
+        // Too narrow even for tight labels and info: labels win, as before.
+        let narrow = TabLayout::with_info_kept([0, 1], |i| LABELS[i], |i| SHORT[i], 18);
+        let plain = TabLayout::with_info([0, 1], |i| LABELS[i], |i| SHORT[i], 18);
+        assert_eq!(narrow.cells, plain.cells);
     }
 }

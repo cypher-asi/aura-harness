@@ -15,6 +15,8 @@ pub struct QueuePage {
     pub held: Option<String>,
     /// The hold itself: the broken target first, else the queue's hold
     pub hold: Option<crate::report::Hold>,
+    /// A hold made by hand, while one is
+    pub paused: Option<crate::state::Paused>,
 }
 
 /// The page of `state` with its newest `finished` finished entries,
@@ -53,5 +55,6 @@ pub(super) fn page_of(
         older,
         held: None,
         hold: None,
+        paused: None,
     })
 }

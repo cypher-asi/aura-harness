@@ -20,6 +20,12 @@ impl EntryId {
         Self(format!("q{seq}"))
     }
 
+    /// An id as given (by a person or a tool), trimmed.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into().trim().to_string())
+    }
+
     /// The id as text.
     #[must_use]
     pub fn as_str(&self) -> &str {

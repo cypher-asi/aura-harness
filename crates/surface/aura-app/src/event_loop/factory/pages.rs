@@ -63,6 +63,10 @@ pub(crate) async fn views(
                 let page = queue.page(window).await;
                 let mut view = queue_view(target, &repo, &page.entries, page.older, web.clone());
                 view.broken = page.held;
+                view.paused = page
+                    .paused
+                    .as_ref()
+                    .map(|paused| format!("{}: {}", paused.by, paused.reason));
                 slot.insert(view).clone()
             }
         };

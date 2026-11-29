@@ -116,7 +116,11 @@ mod tests {
         assert!(app.handle_records_shortcut(right));
         assert_eq!(app.records_tab(), RecordsTab::Inbox);
         assert!(app.handle_records_shortcut(right));
+        assert_eq!(app.records_tab(), RecordsTab::Memory);
+        assert!(app.handle_records_shortcut(right));
         assert_eq!(app.records_tab(), RecordsTab::Kernel);
+        assert!(app.handle_records_shortcut(left));
+        assert_eq!(app.records_tab(), RecordsTab::Memory);
         assert!(app.handle_records_shortcut(left));
         assert_eq!(app.records_tab(), RecordsTab::Inbox);
         assert!(app.handle_records_shortcut(left));

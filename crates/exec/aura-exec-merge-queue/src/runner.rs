@@ -129,7 +129,32 @@ pub trait RunnerApi: Send + Sync {
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
     /// Stop landing and give the lease up; the queue as it ended.
     async fn release(&self) -> Result<RunnerPage, RunnerError>;
+    /// Make a change by hand ([`crate::QueueAction`]). A runner that
+    /// doesn't know the call refuses it.
+    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        let _ = request;
+        Err(RunnerError(
+            "this runner takes no changes by hand".to_string(),
+        ))
+    }
 }
+
+/// A change by hand sent to a runner.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ActRequest {
+    /// The change
+    pub action: crate::QueueAction,
+    /// Who asked
+    pub by: String,
+    /// The branch and head of the entry it changes: ids differ between
+    /// the hub's queue and the runner's, so the runner finds the entry
+    /// by these
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<(String, String)>,
+}
+
+/// What a runner made of a change by hand.
+pub type ActAnswer = Result<crate::Acted, crate::Refused>;
 
 #[async_trait::async_trait]
 impl RunnerApi for QueueRunner {
@@ -151,6 +176,30 @@ impl RunnerApi for QueueRunner {
 
     async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError> {
         Ok(Self::page(self, finished).await)
+    }
+
+    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        let mut action = request.action.clone();
+        if let Some((branch, head)) = &request.entry {
+            let entries = self.queue.entries().await;
+            let found = entries
+                .iter()
+                .rev()
+                .find(|entry| &entry.branch == branch && &entry.head == head);
+            match found {
+                Some(entry) => action = action.on(entry.id.clone()),
+                None => {
+                    return Ok(Err(crate::Refused(format!(
+                        "the runner has no entry for {branch} at {}",
+                        crate::short_sha(head)
+                    ))))
+                }
+            }
+        }
+        self.queue
+            .act(action, &request.by)
+            .await
+            .map_err(|e| RunnerError(e.to_string()))
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {

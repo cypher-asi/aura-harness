@@ -91,6 +91,7 @@ fn page(state: &QueueState) -> QueuePage {
         older: 0,
         held: None,
         hold: None,
+        paused: None,
     }
 }
 
@@ -308,4 +309,48 @@ fn an_outcome_line_names_the_entry_pr_owner_and_why() {
         "{failed}"
     );
     assert!(outcome_line(&entry_of(&state, "queued")).is_none());
+}
+
+#[test]
+fn each_queue_action_tool_reads_its_arguments() {
+    use super::actions::ActionKind;
+    use aura_exec_merge_queue::QueueAction;
+    let id = serde_json::json!({"id": " q7 "});
+    for (kind, wanted) in [
+        (ActionKind::Requeue, "requeue"),
+        (ActionKind::Cancel, "cancel"),
+        (ActionKind::Prioritize, "prioritize"),
+        (ActionKind::Unpark, "unpark"),
+    ] {
+        let action = kind.action_for_test(&id).unwrap_or_else(|e| panic!("{e}"));
+        let text = serde_json::to_value(&action).unwrap_or_default();
+        assert_eq!(text["action"], wanted);
+        assert_eq!(text["id"], "q7", "trimmed");
+        assert!(
+            kind.action_for_test(&serde_json::json!({})).is_err(),
+            "{wanted} needs an id"
+        );
+    }
+    let hold = ActionKind::Hold.action_for_test(&serde_json::json!({"reason": "fixing main"}));
+    assert!(matches!(hold, Ok(QueueAction::Hold { reason }) if reason == "fixing main"));
+    assert!(
+        ActionKind::Hold
+            .action_for_test(&serde_json::json!({}))
+            .is_err(),
+        "a hold says why"
+    );
+    assert_eq!(
+        ActionKind::Resume.action_for_test(&serde_json::json!({})),
+        Ok(QueueAction::Resume)
+    );
+    let names: Vec<&str> = ActionKind::ALL
+        .iter()
+        .map(|kind| kind.tool_name())
+        .collect();
+    for name in &names {
+        assert!(
+            crate::agent_definitions::COORDINATOR_TOOLS.contains(name),
+            "{name} is a coordinator tool"
+        );
+    }
 }

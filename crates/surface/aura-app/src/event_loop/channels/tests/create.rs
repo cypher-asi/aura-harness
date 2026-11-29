@@ -227,7 +227,13 @@ fn coordinator_turns_only_assign_and_check_in() {
             "forget",
             "get_agent_state",
             "list_agents",
+            "queue_cancel",
+            "queue_hold",
+            "queue_prioritize",
+            "queue_requeue",
+            "queue_resume",
             "queue_status",
+            "queue_unpark",
             "recall",
             "remember",
             "send_to_agent",
@@ -246,7 +252,7 @@ fn only_coordinator_turns_offer_the_queue_and_channel_views() {
         assert!(
             !tools
                 .iter()
-                .any(|t| t.name == "queue_status" || t.name == "channel_tasks"),
+                .any(|t| t.name.starts_with("queue_") || t.name == "channel_tasks"),
             "{definition:?}"
         );
     }

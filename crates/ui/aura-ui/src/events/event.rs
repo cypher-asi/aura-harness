@@ -425,6 +425,18 @@ pub enum UiEvent {
         channel_id: String,
     },
 
+    /// User changed the channel's merge queue from its QUEUE tab:
+    /// `requeue`, `cancel`, `prioritize`, `unpark` (each with an entry
+    /// id), `hold` or `resume`
+    QueueAction {
+        /// Channel id
+        channel_id: String,
+        /// The action
+        action: String,
+        /// The entry it changes
+        id: Option<String>,
+    },
+
     /// User edited a channel: title, description and project
     UpdateChannel {
         /// Channel id

@@ -230,7 +230,7 @@ fn mail_lists_the_rows_only_once_they_are_wanted() {
 }
 
 #[test]
-fn shift_right_cycles_through_all_four_tabs() {
+fn shift_right_cycles_through_every_tab() {
     let mut app = app_with_lead();
     let right = KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT);
     let left = KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT);
@@ -238,13 +238,14 @@ fn shift_right_cycles_through_all_four_tabs() {
         RecordsTab::Members,
         RecordsTab::Policies,
         RecordsTab::Inbox,
+        RecordsTab::Memory,
         RecordsTab::Kernel,
     ] {
         assert!(app.handle_records_shortcut(right));
         assert_eq!(app.records_tab(), tab);
     }
     assert!(app.handle_records_shortcut(left));
-    assert_eq!(app.records_tab(), RecordsTab::Inbox);
+    assert_eq!(app.records_tab(), RecordsTab::Memory);
 }
 
 #[test]

@@ -865,6 +865,40 @@ reads the caller's own channel, found by the caller's id. They return
 branch names, shas, PR addresses, task titles and cut test output, never
 a token.
 
+**Changing the queue.** The coordinator also steers it, with six tools
+offered only to it, for its own channel's queue (`coordinator_view/actions.rs`):
+
+| Tool | Does | Refused when |
+|---|---|---|
+| `queue_requeue {id}` | a failed entry waits again, at the end | the entry isn't failed |
+| `queue_cancel {id}` | a waiting entry won't run; its branch and PR stay | it is under test, or done |
+| `queue_prioritize {id}` | a waiting entry runs next | it is under test, or done |
+| `queue_unpark {id}` | a parked entry may run (it parks again if main still fails) | it isn't parked |
+| `queue_hold {reason}` | no new run starts; one under way finishes | |
+| `queue_resume` | runs start again | the queue isn't held |
+
+Each is a `QueueAction` applied by `QueueState::act` under the queue
+file's lock; each records who did it (the entry's detail, or the hold).
+The entry's owner gets a notice when someone else changed its entry. To
+ask an owner for a fix, the coordinator sends `send_to_agent` with the
+failure from `queue_status`; no tool of its own does that.
+
+The QUEUE tab has the same actions for the user, as links in each entry
+(**Queue again** on a failed one; **Run next**, **Cancel**, and **Let it
+run** when parked, on a waiting one) and under MERGES INTO (**Hold the
+queue**, or **Resume the queue** with who held it and why). They go to
+the same `QueueState` changes, as "the user".
+
+With the cloud runner landing, a change goes to the runner first
+(`POST /v1/queue/act`, `RunnerLink::act`). The runner finds the entry by
+its branch and head, since ids differ between the two queues. Only once
+it is made there is it made on the hub's queue too, so the tab shows it
+before the next mirror, and both queues keep the same order and hold. A
+runner that refuses, or can't be reached, refuses the change: made on the
+hub alone it would be undone by the next mirror or hand-back. While the
+hub lands (the runner off or stopped, or the hub holding the lease), a
+change is made on the hub's queue alone.
+
 **Notices.** When an entry lands, fails or parks, the coordinators of
 the channels on its repo get one line for it (`q160 landed: #226 RUS209
 aura/x (merge 1a2b3c4d)`). Each `(entry, outcome)` is told once, however

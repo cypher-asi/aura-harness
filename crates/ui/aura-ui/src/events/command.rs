@@ -235,6 +235,9 @@ pub enum UiCommand {
     /// A new record was added to the kernel
     NewRecord(RecordSummary),
 
+    /// An agent's memory transactions, for the MEMORY tab
+    Memories(MemoryLog),
+
     /// Update the listed projects, in list order. Sent before the
     /// [`Self::SetAgents`] that lists their agents.
     SetProjects(Vec<ProjectSummary>),

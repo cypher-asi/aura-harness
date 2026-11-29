@@ -81,8 +81,12 @@ pub(crate) struct TodoDrawer {
     scroll_rows: Option<Rect>,
     /// Each item's rows in the last frame, with the agent it was given to
     item_hits: Vec<(Rect, Option<String>)>,
-    /// Where the `+N more` row was drawn in the last frame
+    /// Where the header's `+N more` was drawn in the last frame
     more_row: Option<Rect>,
+    /// Whether the pointer is on `+N more`
+    more_hovered: bool,
+    /// The item under the pointer, by its place among those drawn
+    hovered_item: Option<usize>,
     /// Whether the drawer fills the chat panel while open
     maximized: bool,
     /// Rows the drawer took in the last frame, kept through a wheel
@@ -177,6 +181,8 @@ impl App {
     /// somewhere the drawer can't follow.
     pub(super) fn drop_todo_drawer_hover(&mut self) {
         self.todo_drawer.hovered = false;
+        self.todo_drawer.more_hovered = false;
+        self.todo_drawer.hovered_item = None;
         self.todo_drawer.maximize_hovered = false;
     }
 
@@ -234,6 +240,40 @@ impl App {
         let height = self.todo_drawer.height;
         (height > 0 && self.wheel_gesture_on(super::wheel_gesture::WheelTarget::TodoDrawer))
             .then_some(height)
+    }
+
+    /// Note what of the drawer the pointer at `column`, `row` is on: its
+    /// header, its `+N more`, an item, its maximize button.
+    fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
+        let on_more = super::contains(self.todo_drawer.more_row, column, row);
+        self.todo_drawer.more_hovered = on_more;
+        self.todo_drawer.hovered = on_header && !on_more;
+        self.todo_drawer.hovered_item = self
+            .todo_drawer
+            .item_hits
+            .iter()
+            .position(|(area, _)| super::contains(Some(*area), column, row));
+        self.hover_todo_maximize(column, row);
+    }
+
+    /// Record where the header's `+N more` went this frame.
+    pub(crate) fn note_todo_more(&mut self, more: Option<Rect>) {
+        self.todo_drawer.more_row = more;
+        if more.is_none() {
+            self.todo_drawer.more_hovered = false;
+        }
+    }
+
+    /// Whether the pointer is on the header's `+N more`.
+    #[must_use]
+    pub(crate) const fn todo_more_hovered(&self) -> bool {
+        self.todo_drawer.more_hovered
+    }
+
+    /// The item under the pointer, by its place among those drawn.
+    #[must_use]
+    pub(crate) const fn todo_hovered_item(&self) -> Option<usize> {
+        self.todo_drawer.hovered_item
     }
 
     /// Where the drawer's rows the wheel scrolls were drawn last frame;
@@ -368,8 +408,7 @@ impl App {
                 true
             }
             MouseEventKind::Moved | MouseEventKind::Up(_) => {
-                self.todo_drawer.hovered = on_header;
-                self.hover_todo_maximize(column, row);
+                self.hover_todo_drawer(on_header, column, row);
                 false
             }
             _ => false,

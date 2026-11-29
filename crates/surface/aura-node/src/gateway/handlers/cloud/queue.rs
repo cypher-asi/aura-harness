@@ -121,6 +121,21 @@ pub(in crate::gateway) async fn queue_handoff_handler(
     Ok(Json(changed))
 }
 
+/// `POST /v1/queue/act`: a change by hand to the queue (requeue,
+/// cancel, prioritize, unpark, hold, resume).
+pub(in crate::gateway) async fn queue_act_handler(
+    State(state): State<RouterState>,
+    Json(request): Json<aura_exec_merge_queue::runner::ActRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let done = runner
+        .queue()
+        .act(request.action, &request.by)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(done))
+}
+
 /// `POST /v1/queue/release`: stop landing and give the lease up; the
 /// runner is gone until started again.
 pub(in crate::gateway) async fn queue_release_handler(

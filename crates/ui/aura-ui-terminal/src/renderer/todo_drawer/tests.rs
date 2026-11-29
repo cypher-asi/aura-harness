@@ -259,11 +259,14 @@ fn a_long_list_keeps_the_item_in_progress_and_the_history_in_view() {
         "{:?}",
         rows[at + 9]
     );
-    assert!(rows[at + 10].contains("│ +8 more"), "{:?}", rows[at + 10]);
     assert!(
-        rows[at + 11].contains('├'),
-        "no blank row under the count: {:?}",
-        rows[at + 11]
+        header_row.contains("+8 more"),
+        "counted in the header: {header_row:?}"
+    );
+    assert!(
+        rows[at + 10].contains('├'),
+        "no row for the count: {:?}",
+        rows[at + 10]
     );
     assert!(row_with(&rows, "Step 0 ").is_none());
     assert!(row_with(&rows, "Step 7 ").is_none());
@@ -274,21 +277,20 @@ fn a_short_screen_squeezes_the_drawer_and_counts_the_rest() {
     let mut app = App::new();
     app.process_command(long_list());
     let rows = rows_of(&mut app, 16);
-    let (at, _) = header(&rows).expect("header");
+    let (at, header_row) = header(&rows).expect("header");
     assert!(row_with(&rows, "◐ Step 3").is_some(), "{}", rows.join("\n"));
-    let (more, more_row) = row_with(&rows, "more").expect("a +N more row");
-    assert!(more > at, "{more_row:?}");
-    // An item's first row has its marker; the history row is one entry too.
-    let shown = rows[at + 1..more]
+    let (prompt, _) = row_with(&rows, "→ ").expect("the input");
+    // An item's first row has its marker; the header counts the open
+    // items left out.
+    let shown = rows[at + 1..prompt]
         .iter()
-        .filter(|row| row.contains('◐') || row.contains('☐') || row.contains("Finished to-dos"))
+        .filter(|row| row.contains('◐') || row.contains('☐'))
         .count();
     assert!(
-        more_row.contains(&format!("+{} more", 13 - shown)),
-        "{more_row:?}"
+        header_row.contains(&format!("+{} more", 12 - shown)),
+        "{header_row:?}"
     );
-    let (prompt, _) = row_with(&rows, "→ ").expect("the input");
-    assert!(prompt > more, "the input keeps its place");
+    assert!(prompt > at, "the input keeps its place");
 }
 
 /// Four items still open and 29 finished, each given to `RUS3`.
@@ -331,8 +333,10 @@ fn an_opened_history_lists_its_items_even_under_four_open_ones() {
     assert!(open[at + 1].contains("│ ✓ Step 0 "), "{}", open.join("\n"));
     assert!(open[at + 2].contains("RUS3 · done"), "{:?}", open[at + 2]);
     assert!(open[at + 3].contains("✓ Step 1 "), "{:?}", open[at + 3]);
-    let (more, more_row) = row_with(&open, "more").expect("the rest counted");
-    assert!(more > at, "{more_row:?}");
+    assert!(
+        row_with(&open, " more").is_none(),
+        "the wheel reaches the rest"
+    );
     let x = open[at].chars().position(|c| c == '▾').unwrap();
 
     // The wheel over the rows scrolls them, two items down.

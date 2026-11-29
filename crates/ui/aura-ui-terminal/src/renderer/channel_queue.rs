@@ -53,7 +53,7 @@ use crate::components::{
     exact_time, parse_time, relative_time, relative_time_changes, truncate_line, Info, StatusDot,
     Value,
 };
-use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
+use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::{App, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, style::Style, text::Line, Frame};
@@ -202,6 +202,7 @@ pub(super) fn queue_doc(
     let mut info = Info::new(width, theme).wrap_values();
     if let Some(queue) = queue {
         target_section(&mut info, queue);
+        hold_lines(&mut info, queue, &mut marks);
     }
     let entries = queue.map_or(&[][..], |queue| queue.entries.as_slice());
     if entries.is_empty() {
@@ -281,6 +282,49 @@ fn entry_lines(
     }
     failure_first(info, entry, theme);
     entry_facts(info, entry, marks);
+    action_lines(info, entry, marks);
+}
+
+/// What can be done to `entry` by hand, each a link of its own line
+/// (`aura-queue:` links, which the tab sends as actions, not pages).
+fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
+    let id = entry.id.trim();
+    if id.is_empty() {
+        return;
+    }
+    let actions: &[(&str, &str)] = match entry.state {
+        MergeStateView::Failed => &[("requeue", "Queue again")],
+        MergeStateView::Queued if entry.parked => &[
+            ("unpark", "Let it run"),
+            ("prioritize", "Run next"),
+            ("cancel", "Cancel"),
+        ],
+        MergeStateView::Queued => &[("prioritize", "Run next"), ("cancel", "Cancel")],
+        MergeStateView::Running | MergeStateView::Merged => &[],
+    };
+    for (action, label) in actions {
+        let hovered = marks.look.hovered_link == Some(marks.links.len());
+        let line = info.link(label, hovered);
+        marks.links.push((line, queue_action_url(action, Some(id))));
+    }
+}
+
+/// The queue's hold by hand, if one, and the link that holds or resumes
+/// it.
+fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks) {
+    if queue.target.trim().is_empty() {
+        return;
+    }
+    let (action, label) = match queue.paused.as_deref() {
+        Some(paused) => {
+            info.text(&format!("Held by {paused}"), Value::Plain);
+            ("resume", "Resume the queue")
+        }
+        None => ("hold", "Hold the queue"),
+    };
+    let hovered = marks.look.hovered_link == Some(marks.links.len());
+    let line = info.link(label, hovered);
+    marks.links.push((line, queue_action_url(action, None)));
 }
 
 /// A failed merge's failing tests and their output, before anything else

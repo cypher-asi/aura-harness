@@ -44,7 +44,10 @@ pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
 };
 pub use views::mail::MailView;
-pub use views::merge_queue::{MergeEntryView, MergeQueueView, MergeStateView};
+pub use views::merge_queue::{
+    parse_queue_action, queue_action_url, MergeEntryView, MergeQueueView, MergeStateView,
+    QUEUE_ACTION_SCHEME,
+};
 pub use views::messages::{
     ActivityData, FileDiffData, ImageAttachment, MessageData, MessageRole, ModelOptionView,
     ToolData,
@@ -52,7 +55,7 @@ pub use views::messages::{
 pub use views::plans::{PlanView, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};
 pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
-pub use views::records::{PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
+pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
 pub use views::workflow_api::{

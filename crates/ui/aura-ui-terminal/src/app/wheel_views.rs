@@ -32,6 +32,7 @@ pub(crate) enum WheelList {
     Kernel,
     Members,
     Inbox,
+    Memory,
     Sandbox,
     Repo,
     Processes,
@@ -219,6 +220,7 @@ impl App {
                 let scroll = self.inbox.scroll;
                 self.inbox.scroll = self.wheel_list(WheelList::Inbox, scroll, delta);
             }
+            RecordsTab::Memory => self.wheel_memory(delta),
         }
     }
 

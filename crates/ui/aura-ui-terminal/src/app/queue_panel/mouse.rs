@@ -27,6 +27,7 @@ impl App {
                 self.clear_selection();
                 match spot {
                     QueueSpot::Header => self.toggle_queue_collapsed(),
+                    QueueSpot::More => self.queue_more(),
                     QueueSpot::Row { id, part } => self.press_queue_row(id, part, row),
                 }
                 self.queue_panel.hover = self.queue_spot_at(column, row);
@@ -43,15 +44,12 @@ impl App {
             }
             MouseEventKind::Up(button) => {
                 let press = self.queue_panel.press.take();
-                let used = match press.filter(|_| button == MouseButton::Left) {
-                    Some(press) => {
-                        self.release_queue_row(&press);
-                        true
-                    }
-                    None => false,
-                };
+                let press = press.filter(|_| button == MouseButton::Left);
+                if let Some(press) = &press {
+                    self.release_queue_row(press);
+                }
                 self.queue_panel.hover = self.queue_spot_at(column, row);
-                used
+                press.is_some()
             }
             MouseEventKind::Moved => {
                 // A move reports no button down, so the release was lost.
@@ -63,8 +61,25 @@ impl App {
                 self.queue_panel.press = None;
                 false
             }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                self.wheel_queue(kind, column, row)
+            }
             _ => false,
         }
+    }
+
+    /// The wheel over the entries while some are off screen: an entry a
+    /// notch. Returns whether it was over them.
+    fn wheel_queue(&mut self, kind: MouseEventKind, column: u16, row: u16) -> bool {
+        if !crate::app::contains(self.queue_scroll_rows(), column, row) {
+            return false;
+        }
+        self.scroll_queue(if kind == MouseEventKind::ScrollUp {
+            -1
+        } else {
+            1
+        });
+        true
     }
 
     pub(super) fn press_queue_row(&mut self, id: u64, part: QueuePart, row: u16) {
@@ -84,10 +99,11 @@ impl App {
     }
 
     /// The button came up after a press on an entry: a drag drops it at
-    /// the row under the pointer. A click does nothing more than the
-    /// hover did; the keyboard stays with the input.
+    /// the row under the pointer. A click opens the entry in full
+    /// ([`App::open_queued`]); the keyboard stays with the input.
     pub(super) fn release_queue_row(&mut self, press: &QueuePress) {
         if !press.moved {
+            self.open_queued(press.id);
             return;
         }
         if let Some(to) = self.queue_index_at_row(press.pointer) {
