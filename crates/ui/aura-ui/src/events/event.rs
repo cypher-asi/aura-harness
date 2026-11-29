@@ -456,4 +456,6 @@ pub enum UiEvent {
         /// chip for each
         images: Vec<ImageAttachment>,
     },
+    /// Something about workflows; see [`crate::events::WorkflowRequest`]
+    WorkflowRequest(crate::events::WorkflowRequest),
 }
