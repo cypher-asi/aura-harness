@@ -128,11 +128,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "aura-router-auth"
+name = "aura-gateway-auth"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aura-router-core",
+ "aura-gateway-core",
  "axum",
  "jsonwebtoken",
  "reqwest",
@@ -144,7 +144,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "aura-router-core"
+name = "aura-gateway-core"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -155,10 +155,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "aura-router-proxy"
+name = "aura-gateway-proxy"
 version = "0.1.0"
 dependencies = [
- "aura-router-core",
+ "aura-gateway-core",
  "aws-config",
  "aws-sdk-s3",
  "axum",
@@ -176,14 +176,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "aura-router-server"
+name = "aura-gateway-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
- "aura-router-auth",
- "aura-router-core",
- "aura-router-proxy",
+ "aura-gateway-auth",
+ "aura-gateway-core",
+ "aura-gateway-proxy",
  "axum",
  "base64",
  "bytes",

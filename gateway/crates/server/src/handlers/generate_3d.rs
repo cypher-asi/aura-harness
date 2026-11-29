@@ -5,9 +5,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
-use aura_router_auth::{AuthUser, AuthUserOrGuest};
-use aura_router_core::AppError;
-use aura_router_proxy::{billing, storage, tripo};
+use aura_gateway_auth::{AuthUser, AuthUserOrGuest};
+use aura_gateway_core::AppError;
+use aura_gateway_proxy::{billing, storage, tripo};
 
 use crate::state::AppState;
 

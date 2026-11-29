@@ -31,6 +31,6 @@ image = "0.25"
 async-stream = "0.3"
 
 # Internal crates
-aura-router-core = { path = "crates/core" }
-aura-router-auth = { path = "crates/auth" }
-aura-router-proxy = { path = "crates/domain/proxy" }
+aura-gateway-core = { path = "crates/core" }
+aura-gateway-auth = { path = "crates/auth" }
+aura-gateway-proxy = { path = "crates/domain/proxy" }

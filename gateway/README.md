@@ -1,4 +1,4 @@
-<h1 align="center">aura-router</h1>
+<h1 align="center">aura-gateway</h1>
 
 <p align="center">
   <b>LLM proxy and billing router for the AURA platform.</b>
@@ -6,7 +6,7 @@
 
 ## Overview
 
-aura-router is the LLM proxy layer for AURA. All LLM requests from clients (desktop, web, mobile) route through this service. It authenticates users, checks credit balance, forwards requests to the LLM provider with the platform API key, and records usage for billing and stats.
+aura-gateway is the LLM proxy layer for AURA. All LLM requests from clients (desktop, web, mobile) route through this service. It authenticates users, checks credit balance, forwards requests to the LLM provider with the platform API key, and records usage for billing and stats.
 
 The platform API key never reaches the client — it lives only on the server.
 
@@ -82,7 +82,7 @@ Client (aura-code / mobile / web)
     |
     | JWT + Anthropic-format request
     v
-aura-router
+aura-gateway
     |
     |-- 1. Validate JWT
     |-- 2. Check credits (z-billing)

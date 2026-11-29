@@ -6,10 +6,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
-use aura_router_auth::{AuthUser, AuthUserOrGuest};
-use aura_router_core::AppError;
-use aura_router_proxy::{billing, seedance, storage, veo};
-use aura_router_proxy::video_types::{VideoGenConfig, VideoMeta, VideoStreamEvent};
+use aura_gateway_auth::{AuthUser, AuthUserOrGuest};
+use aura_gateway_core::AppError;
+use aura_gateway_proxy::{billing, seedance, storage, veo};
+use aura_gateway_proxy::video_types::{VideoGenConfig, VideoMeta, VideoStreamEvent};
 
 use crate::state::AppState;
 

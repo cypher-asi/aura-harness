@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use aura_router_core::AppError;
+use aura_gateway_core::AppError;
 
 /// Response from POST /v1/usage/check.
 #[derive(Debug, Deserialize)]

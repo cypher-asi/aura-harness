@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
-use aura_router_core::AppError;
+use aura_gateway_core::AppError;
 
 use crate::public_rate_limit::PublicRateLimiter;
 use crate::validate::{TokenClaims, TokenValidator};

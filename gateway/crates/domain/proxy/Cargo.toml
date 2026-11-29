@@ -1,10 +1,10 @@
 [package]
-name = "aura-router-proxy"
+name = "aura-gateway-proxy"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-aura-router-core = { workspace = true }
+aura-gateway-core = { workspace = true }
 axum = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

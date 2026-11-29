@@ -532,7 +532,7 @@ pub fn provider_url(provider: &Provider) -> &'static str {
         Provider::Xai => "https://api.x.ai/v1/chat/completions",
         Provider::Moonshot => "https://api.moonshot.ai/v1/chat/completions",
         // Intentionally use the stateless chat completions path for Aura's OSS lane.
-        // Aura Router centrally avoids Fireworks surfaces that can retain conversation state.
+        // The gateway centrally avoids Fireworks surfaces that can retain conversation state.
         Provider::Fireworks => "https://api.fireworks.ai/inference/v1/chat/completions",
         Provider::DeepSeek => "https://api.deepseek.com/chat/completions",
         // Google encodes the model + streaming mode in the path, so callers
@@ -679,7 +679,7 @@ pub fn provider_headers(provider: &Provider, api_key: &str) -> Option<HeaderMap>
 }
 
 /// Merge Anthropic beta tokens from an inbound proxy request into the
-/// provider-bound header. Only beta programs AURA Router explicitly supports
+/// provider-bound header. Only beta programs the gateway explicitly supports
 /// are forwarded; arbitrary client-supplied beta values are ignored.
 pub fn merge_anthropic_beta_header(headers: &mut HeaderMap, inbound_beta: &str) -> Option<()> {
     let mut tokens = vec![PROMPT_CACHING_BETA.to_string()];

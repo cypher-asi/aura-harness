@@ -1,6 +1,6 @@
 //! IP-based rate limiter for unauthenticated public-guest requests.
 //!
-//! Separate from the per-user rate limiter in `aura-router-proxy` —
+//! Separate from the per-user rate limiter in `aura-gateway-proxy` —
 //! this one gates the `AuthUser` extractor itself so rate-limited
 //! public requests never reach the proxy handler or incur an LLM call.
 

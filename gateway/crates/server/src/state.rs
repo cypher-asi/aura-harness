@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use aura_router_auth::{InternalToken, PublicRateLimiter, TokenValidator};
-use aura_router_proxy::rate_limit::RateLimiter;
+use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
+use aura_gateway_proxy::rate_limit::RateLimiter;
 
 /// Shared application state.
 #[derive(Clone)]
@@ -32,7 +32,7 @@ pub struct AppState {
     pub aura_storage_token: Option<String>,
 
     // Image generation
-    pub s3_config: Option<aura_router_proxy::s3::S3Config>,
+    pub s3_config: Option<aura_gateway_proxy::s3::S3Config>,
     pub watermark_bytes: Option<Vec<u8>>,
 }
 

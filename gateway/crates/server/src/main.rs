@@ -6,7 +6,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
-use aura_router_auth::{InternalToken, PublicRateLimiter, TokenValidator};
+use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
 
 use crate::state::AppState;
 
@@ -17,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,aura_router=debug,tower_http=debug".into()),
+                .unwrap_or_else(|_| "info,aura_gateway=debug,tower_http=debug".into()),
         )
         .init();
 
@@ -63,7 +63,7 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or(60);
 
     // Initialize S3 config for image generation (optional)
-    let s3_config = aura_router_proxy::s3::S3Config::from_env().await;
+    let s3_config = aura_gateway_proxy::s3::S3Config::from_env().await;
     if s3_config.is_some() {
         tracing::info!("S3 configured for image generation");
     }
@@ -88,7 +88,7 @@ async fn main() -> anyhow::Result<()> {
         internal_token: InternalToken(internal_token),
         public_rate_limiter,
         http_client: reqwest::Client::new(),
-        rate_limiter: std::sync::Arc::new(aura_router_proxy::rate_limit::RateLimiter::new(
+        rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             rate_limit_rpm,
             60,
         )),
@@ -139,10 +139,10 @@ async fn main() -> anyhow::Result<()> {
         .layer(TraceLayer::new_for_http());
 
     let bind_addr = format!("0.0.0.0:{port}");
-    tracing::info!(address = %bind_addr, "aura-router starting");
+    tracing::info!(address = %bind_addr, "aura-gateway starting");
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    tracing::info!(address = %bind_addr, "aura-router listening");
+    tracing::info!(address = %bind_addr, "aura-gateway listening");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

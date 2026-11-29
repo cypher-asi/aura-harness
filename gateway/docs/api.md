@@ -1,4 +1,4 @@
-# aura-router API Reference
+# aura-gateway API Reference
 
 LLM proxy service for the Aura platform. Authenticates users, enforces rate limits and credit billing, then forwards requests to the appropriate LLM provider using platform-managed API keys.
 
@@ -181,7 +181,7 @@ data: {"contextUsage":0.4532,"inputTokens":90640,"outputTokens":1500,"maxTokens"
 #### Request Flow
 
 ```
-Client                    aura-router              z-billing         Provider        Background
+Client                    aura-gateway              z-billing         Provider        Background
   |                            |                       |                 |                |
   |-- POST /v1/messages ------>|                       |                 |                |
   |                            |-- 1. Validate JWT     |                 |                |
@@ -275,7 +275,7 @@ Content-Type: application/json
 
 ## Cross-Service Integration
 
-aura-router communicates with three backend services. The pre-check call is synchronous and blocks the request; all other calls are fire-and-forget in the background after the client receives its response.
+aura-gateway communicates with three backend services. The pre-check call is synchronous and blocks the request; all other calls are fire-and-forget in the background after the client receives its response.
 
 ### z-billing
 

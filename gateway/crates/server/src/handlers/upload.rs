@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
 
-use aura_router_auth::AuthUser;
-use aura_router_core::AppError;
+use aura_gateway_auth::AuthUser;
+use aura_gateway_core::AppError;
 
 use crate::state::AppState;
 
@@ -28,7 +28,7 @@ pub async fn presign_upload(
     auth: AuthUser,
     State(state): State<AppState>,
     Json(input): Json<PresignRequest>,
-) -> Result<Json<aura_router_proxy::s3::PresignedUpload>, AppError> {
+) -> Result<Json<aura_gateway_proxy::s3::PresignedUpload>, AppError> {
     let s3 = state
         .s3_config
         .as_ref()

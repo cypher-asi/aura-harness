@@ -1,11 +1,11 @@
 [package]
-name = "aura-router-auth"
+name = "aura-gateway-auth"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 async-trait = "0.1"
-aura-router-core = { workspace = true }
+aura-gateway-core = { workspace = true }
 axum = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }

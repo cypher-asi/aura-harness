@@ -5,9 +5,9 @@ use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use aura_router_auth::{AuthUser, AuthUserOrGuest, PUBLIC_GUEST_USER_ID};
-use aura_router_core::AppError;
-use aura_router_proxy::{anthropic_compat, billing, providers, stats, storage, stream};
+use aura_gateway_auth::{AuthUser, AuthUserOrGuest, PUBLIC_GUEST_USER_ID};
+use aura_gateway_core::AppError;
+use aura_gateway_proxy::{anthropic_compat, billing, providers, stats, storage, stream};
 
 use crate::state::AppState;
 
@@ -938,8 +938,8 @@ fn billing_event_id(provider: &str, provider_request_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use crate::{router, state::AppState};
-    use aura_router_auth::{InternalToken, TokenValidator};
-    use aura_router_proxy::billing;
+    use aura_gateway_auth::{InternalToken, TokenValidator};
+    use aura_gateway_proxy::billing;
     use axum::body::Body;
     use axum::http::{header, Request, StatusCode};
     use axum::routing::post;
@@ -961,7 +961,7 @@ mod tests {
     #[test]
     fn public_guest_is_excluded_from_persisted_usage() {
         assert!(super::is_public_guest(
-            aura_router_auth::PUBLIC_GUEST_USER_ID
+            aura_gateway_auth::PUBLIC_GUEST_USER_ID
         ));
         assert!(!super::is_public_guest("auth0|customer-725"));
     }
@@ -1091,9 +1091,9 @@ mod tests {
                 cookie_secret.to_string(),
             ),
             internal_token: InternalToken("internal-test-token".to_string()),
-            public_rate_limiter: std::sync::Arc::new(aura_router_auth::PublicRateLimiter::new()),
+            public_rate_limiter: std::sync::Arc::new(aura_gateway_auth::PublicRateLimiter::new()),
             http_client: reqwest::Client::new(),
-            rate_limiter: std::sync::Arc::new(aura_router_proxy::rate_limit::RateLimiter::new(
+            rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
                 120, 60,
             )),
             anthropic_api_key,
@@ -1127,7 +1127,7 @@ mod tests {
         );
 
         let error =
-            super::resolve_provider_api_key(&state, aura_router_proxy::providers::Provider::Xai)
+            super::resolve_provider_api_key(&state, aura_gateway_proxy::providers::Provider::Xai)
                 .expect_err("Grok should require Aura's platform xAI key");
 
         assert_eq!(
@@ -1148,7 +1148,7 @@ mod tests {
         state.xai_api_key = Some("platform-xai-key".to_string());
 
         let key =
-            super::resolve_provider_api_key(&state, aura_router_proxy::providers::Provider::Xai)
+            super::resolve_provider_api_key(&state, aura_gateway_proxy::providers::Provider::Xai)
                 .expect("platform xAI key should configure provider");
 
         assert_eq!(key, "platform-xai-key");
@@ -1165,7 +1165,7 @@ mod tests {
         );
         let error = super::resolve_provider_api_key(
             &state,
-            aura_router_proxy::providers::Provider::Moonshot,
+            aura_gateway_proxy::providers::Provider::Moonshot,
         )
         .expect_err("Kimi K3 should require Aura's platform Moonshot key");
         assert_eq!(
@@ -1176,7 +1176,7 @@ mod tests {
         state.moonshot_api_key = Some("platform-moonshot-key".to_string());
         let key = super::resolve_provider_api_key(
             &state,
-            aura_router_proxy::providers::Provider::Moonshot,
+            aura_gateway_proxy::providers::Provider::Moonshot,
         )
         .expect("platform Moonshot key should configure provider");
         assert_eq!(key, "platform-moonshot-key");
@@ -1184,7 +1184,7 @@ mod tests {
 
     #[test]
     fn openai_provider_request_controls_forward_threaded_cache_key() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             session_id: Some("session-ignored".to_string()),
             project_agent_id: Some("agent-a".to_string()),
             project_id: Some("project-a".to_string()),
@@ -1198,8 +1198,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::OpenAi,
-            aura_router_proxy::providers::OpenAiApi::ChatCompletions,
+            aura_gateway_proxy::providers::Provider::OpenAi,
+            aura_gateway_proxy::providers::OpenAiApi::ChatCompletions,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
@@ -1213,7 +1213,7 @@ mod tests {
 
     #[test]
     fn moonshot_provider_controls_forward_threaded_cache_key() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             prompt_cache_key: Some("instance:kimi-123".to_string()),
             ..Default::default()
         };
@@ -1221,8 +1221,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::Moonshot,
-            aura_router_proxy::providers::OpenAiApi::ChatCompletions,
+            aura_gateway_proxy::providers::Provider::Moonshot,
+            aura_gateway_proxy::providers::OpenAiApi::ChatCompletions,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
@@ -1235,7 +1235,7 @@ mod tests {
 
     #[test]
     fn gpt_5_6_provider_controls_use_the_new_cache_ttl() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             prompt_cache_key: Some("instance:abc-123".to_string()),
             ..Default::default()
         };
@@ -1247,8 +1247,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::OpenAi,
-            aura_router_proxy::providers::OpenAiApi::Responses,
+            aura_gateway_proxy::providers::Provider::OpenAi,
+            aura_gateway_proxy::providers::OpenAiApi::Responses,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
@@ -1261,7 +1261,7 @@ mod tests {
 
     #[test]
     fn gpt_6_provider_controls_use_the_30_minute_cache_ttl() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             prompt_cache_key: Some("instance:gpt6-123".to_string()),
             ..Default::default()
         };
@@ -1273,8 +1273,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::OpenAi,
-            aura_router_proxy::providers::OpenAiApi::Responses,
+            aura_gateway_proxy::providers::Provider::OpenAi,
+            aura_gateway_proxy::providers::OpenAiApi::Responses,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
@@ -1287,7 +1287,7 @@ mod tests {
 
     #[test]
     fn openai_provider_request_controls_skip_when_no_threaded_key() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             session_id: Some("sess".to_string()),
             project_agent_id: Some("agent-a".to_string()),
             project_id: Some("project-a".to_string()),
@@ -1298,8 +1298,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::OpenAi,
-            aura_router_proxy::providers::OpenAiApi::ChatCompletions,
+            aura_gateway_proxy::providers::Provider::OpenAi,
+            aura_gateway_proxy::providers::OpenAiApi::ChatCompletions,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
@@ -1312,7 +1312,7 @@ mod tests {
 
     #[test]
     fn xai_provider_request_controls_forward_threaded_cache_key() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             prompt_cache_key: Some("instance:abc-123".to_string()),
             ..Default::default()
         };
@@ -1320,8 +1320,8 @@ mod tests {
         let mut chat_headers = reqwest::header::HeaderMap::new();
         let mut chat_upstream = json!({ "model": "grok-4.5", "messages": [] });
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::Xai,
-            aura_router_proxy::providers::OpenAiApi::ChatCompletions,
+            aura_gateway_proxy::providers::Provider::Xai,
+            aura_gateway_proxy::providers::OpenAiApi::ChatCompletions,
             &mut chat_headers,
             &mut chat_upstream,
             Some(&session),
@@ -1337,8 +1337,8 @@ mod tests {
         let mut responses_headers = reqwest::header::HeaderMap::new();
         let mut responses_upstream = json!({ "model": "grok-4.5", "input": [] });
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::Xai,
-            aura_router_proxy::providers::OpenAiApi::Responses,
+            aura_gateway_proxy::providers::Provider::Xai,
+            aura_gateway_proxy::providers::OpenAiApi::Responses,
             &mut responses_headers,
             &mut responses_upstream,
             Some(&session),
@@ -1349,7 +1349,7 @@ mod tests {
 
     #[test]
     fn provider_request_controls_skip_non_openai() {
-        let session = aura_router_proxy::storage::SessionContext {
+        let session = aura_gateway_proxy::storage::SessionContext {
             prompt_cache_key: Some("instance:abc-123".to_string()),
             ..Default::default()
         };
@@ -1357,8 +1357,8 @@ mod tests {
         let mut upstream_headers = reqwest::header::HeaderMap::new();
 
         super::apply_provider_request_controls(
-            aura_router_proxy::providers::Provider::Anthropic,
-            aura_router_proxy::providers::OpenAiApi::ChatCompletions,
+            aura_gateway_proxy::providers::Provider::Anthropic,
+            aura_gateway_proxy::providers::OpenAiApi::ChatCompletions,
             &mut upstream_headers,
             &mut upstream,
             Some(&session),
