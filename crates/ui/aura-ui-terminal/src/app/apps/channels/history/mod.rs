@@ -133,6 +133,13 @@ impl App {
         state.scroll
     }
 
+    /// HISTORY's rows as drawn last frame and the row of the list on its
+    /// top row: each item takes [`HISTORY_ROWS`] rows.
+    pub(in crate::app) const fn channel_history_view(&self) -> (Option<Rect>, usize) {
+        let state = &self.channels.history;
+        (state.rows_area, state.scroll * HISTORY_ROWS)
+    }
+
     /// Record where the HISTORY tab's rows were drawn this frame.
     pub(crate) fn set_channel_history_rows(&mut self, area: Option<Rect>) {
         self.channels.history.rows_area = area;

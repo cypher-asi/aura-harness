@@ -368,6 +368,26 @@ impl GitIntegrator {
     }
 }
 
+impl GitIntegrator {
+    /// The target's tip, when `entry`'s branch is gone from its remote and
+    /// its commit is on the target.
+    async fn landed_and_gone(&self, entry: &MergeEntry) -> Option<String> {
+        let remote = entry.remote.as_deref()?;
+        let branch = format!("refs/heads/{}", entry.branch);
+        let listed = git::ok(
+            &self.repo.top,
+            &["ls-remote", remote, &branch],
+            self.config.git_timeout,
+        )
+        .await
+        .ok()?;
+        if !listed.trim().is_empty() {
+            return None;
+        }
+        self.landed(entry).await
+    }
+}
+
 #[async_trait]
 impl Integrator for GitIntegrator {
     async fn landed(&self, entry: &MergeEntry) -> Option<String> {
@@ -400,6 +420,21 @@ impl Integrator for GitIntegrator {
     }
 
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
+        // An entry whose branch is gone and whose commit is on the target
+        // already (it landed, and a copy of it was queued again) is merged:
+        // there is nothing to fetch, test or blame it for. A branch that
+        // still exists takes the usual path, which also closes its PR.
+        if let Some(tip) = self.landed_and_gone(entry).await {
+            return RunOutcome::Merged {
+                merged: tip,
+                note: format!(
+                    "{} is on {} already; nothing to merge",
+                    entry.short_head(),
+                    self.config.target
+                ),
+                pr: entry.pr.clone(),
+            };
+        }
         for _ in 0..LAND_ATTEMPTS {
             match self.attempt(entry).await {
                 Ok(outcome) => {

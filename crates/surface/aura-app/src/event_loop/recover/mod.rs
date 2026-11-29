@@ -48,6 +48,17 @@ pub(crate) struct TurnHealth {
     pub llm_error: Option<String>,
 }
 
+/// Whether the sign-in trouble `why` is the provider refusing the access
+/// token itself (revoked, expired or invalid), which a refresh replaces;
+/// not a plan or permission refusal.
+fn refused_token(why: &str) -> bool {
+    let why = why.to_ascii_lowercase();
+    why.contains("401")
+        || why.contains("revoked")
+        || why.contains("invalid bearer")
+        || why.contains("token has expired")
+}
+
 fn now() -> u64 {
     aura_core_types::time::now_ms()
 }
@@ -59,6 +70,12 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
     let note = match trouble {
         Trouble::SignIn(why) => {
             warn!(%agent, %why, "The model refused the sign-in; waiting for one that works");
+            // A revoked access token is never accepted again: refresh it
+            // on its next use (and so the cloud machines' plan secret on
+            // the hub's next sync) rather than resend it after the pause.
+            if refused_token(why) {
+                state.auth.reject_access_tokens();
+            }
             hub.recovery.pause_for_sign_in(agent, why, now);
             sign_in_note(why)
         }
@@ -237,4 +254,25 @@ fn retry_note(why: &str, attempt: u32, wait: u64) -> String {
 /// `ms` as whole minutes, at least one: `4 min`.
 fn minutes(ms: u64) -> String {
     format!("{} min", (ms / 60_000).max(1))
+}
+
+#[cfg(test)]
+mod refused_token_tests {
+    use super::refused_token;
+
+    #[test]
+    fn only_a_refused_token_is_refreshed() {
+        for refused in [
+            "API error (status 401): OAuth access token has been revoked",
+            "authentication_error: OAuth token has expired",
+        ] {
+            assert!(refused_token(refused), "{refused}");
+        }
+        for other in [
+            "API error (status 403): forbidden",
+            "authentication_error: invalid x-api-key",
+        ] {
+            assert!(!refused_token(other), "{other}");
+        }
+    }
 }
