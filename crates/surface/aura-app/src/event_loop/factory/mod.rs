@@ -62,6 +62,7 @@ mod tests {
         let rules = super::FACTORY_RULES;
         assert!(rules.contains("changelog.d/"), "{rules}");
         assert!(rules.contains("never edit CHANGELOG.md"), "{rules}");
+        assert!(rules.contains("gateway/changelog.d/"), "{rules}");
         assert!(rules.contains("send_to_agent"), "{rules}");
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");

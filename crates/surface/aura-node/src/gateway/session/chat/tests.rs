@@ -237,7 +237,9 @@ fn the_cloud_git_note_names_the_branch_and_the_tools() {
         "pushes go through the queue: {note}"
     );
     assert!(
-        note.contains("changelog.d/") && note.contains("never edit CHANGELOG.md"),
+        note.contains("changelog.d/")
+            && note.contains("never edit CHANGELOG.md")
+            && note.contains("gateway/changelog.d/"),
         "entries go in fragments: {note}"
     );
 }
