@@ -14,8 +14,8 @@
   saving records) now runs 3 nice levels below the UI instead of 10,
   and the commands agents run (`run_command`, build verification, the
   merge queue's checks) still start 10 below it. With 16 busy processes
-  on 8 cores and 200 agents, an event waits 0.2 to 1 ms for the loop at
-  the median instead of 4.5 ms, and under 10 ms instead of 37 ms at
+  on 8 cores and 200 agents, an event waits about 1 ms for the loop at
+  the median instead of 4.5 ms, and 11 to 24 ms instead of 37 ms at
   p99. `AURA_RUNTIME_NICE` sets the new level (see
   `docs/configuration.md`).
 - A UI event waiting for the event loop is taken before anything else
