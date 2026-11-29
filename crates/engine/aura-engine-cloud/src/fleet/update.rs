@@ -84,14 +84,21 @@ impl VmFleet {
         })
     }
 
-    /// Whether `agent`'s node should get `hub_build`: it is outdated and
-    /// that build wasn't installed on it already.
+    /// Whether `agent`'s node should get `hub_build`: it is outdated, and
+    /// that build wasn't installed on it already, unless the node reports
+    /// a build and it isn't that one. Only a node too old to report its
+    /// build is given a build once: it would look outdated after every
+    /// install. A node that reports another build after an install didn't
+    /// take it (it wasn't restarted, or the claim after it failed): it is
+    /// tried again.
     #[must_use]
     pub fn needs_update(&self, agent: &str, hub_build: Option<&str>) -> bool {
-        let installed = self.machines.lock().get(agent).is_some_and(|entry| {
-            hub_build.is_some() && entry.installed_build.as_deref() == hub_build
+        let given_up = self.machines.lock().get(agent).is_some_and(|entry| {
+            hub_build.is_some()
+                && entry.installed_build.as_deref() == hub_build
+                && entry.node_build.is_none()
         });
-        !installed && self.node_outdated(agent, hub_build)
+        !given_up && self.node_outdated(agent, hub_build)
     }
 
     /// The build `agent`'s node reported at its last claim.
@@ -169,11 +176,11 @@ impl VmFleet {
                 });
             }
         }
+        self.claim_reported(agent, &machine, &[], Accept::Any, boot)
+            .await?;
         if let Some(entry) = self.machines.lock().get_mut(agent) {
             entry.installed_build = Some(hub_build.clone());
         }
-        self.claim_reported(agent, &machine, &[], Accept::Any, boot)
-            .await?;
         tracing::info!(%agent, %machine, "cloud node updated to the hub's aura");
         Ok(NodeUpdate::Updated)
     }
