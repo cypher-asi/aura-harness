@@ -322,7 +322,7 @@ impl<'s> Swarm<'s> {
         } else if agent.waiting_for_sign_in {
             Style::default().fg(theme.colors.warning)
         } else if agent.depth == 0 {
-            Style::default().fg(theme.colors.foreground)
+            crate::components::list_primary(theme)
         } else {
             Style::default().fg(theme.colors.muted)
         };

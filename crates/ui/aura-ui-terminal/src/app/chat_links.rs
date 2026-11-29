@@ -134,12 +134,17 @@ impl App {
         &self.chat.opened_links
     }
 
-    /// Open the link at a screen cell. Returns whether there was one.
+    /// Open the link at a screen cell: an agent code opens its agent's
+    /// chat, any other link goes to the system's opener. Returns whether
+    /// there was one.
     pub(super) fn open_link_at(&mut self, column: u16, row: u16) -> bool {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };
-        self.open_link(&url);
+        match super::agent_links::agent_link_id(&url) {
+            Some(agent_id) => self.open_agent_link(agent_id),
+            None => self.open_link(&url),
+        }
         true
     }
 

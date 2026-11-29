@@ -60,15 +60,12 @@ pub(super) fn render_chat_lines(
         theme,
     );
     let (fade, packed) = draw_visible(frame, app, (body, padded), visible, (measure, theme));
-    highlight_hovered(
+    mark_rows(
         frame.buffer_mut(),
-        app.hover(),
-        &layout,
-        (padded, height),
-        theme,
+        (app, theme),
+        (&layout, &packed),
+        (body, padded),
     );
-    light_jumped(frame.buffer_mut(), &layout, (body, height), theme);
-    place_links(frame.buffer_mut(), app, &layout, &packed, (padded, height));
     let RowLayout {
         image_hits,
         code_hits,
@@ -171,18 +168,33 @@ fn light_jumped(
     }
 }
 
+/// Light the row under the pointer and the block a jump went to, then
+/// place the links on the rows on screen.
+fn mark_rows(
+    buffer: &mut Buffer,
+    (app, theme): (&mut App, &Theme),
+    (layout, packed): (&RowLayout, &[(usize, ColumnMap)]),
+    (body, padded): (Rect, Rect),
+) {
+    let height = padded.height as usize;
+    highlight_hovered(buffer, app.hover(), layout, (padded, height), theme);
+    light_jumped(buffer, layout, (body, height), theme);
+    place_links(buffer, (app, theme), (layout, packed), (padded, height));
+}
+
 /// Put the links of the rows on screen where they were drawn, underline
-/// the one the pointer is on, and hand them to `app` for the pointer.
+/// the one the pointer is on (with an agent code's tooltip), and hand
+/// them to `app` for the pointer.
 fn place_links(
     buffer: &mut Buffer,
-    app: &mut App,
-    layout: &RowLayout,
-    packed: &[(usize, ColumnMap)],
+    (app, theme): (&mut App, &Theme),
+    (layout, packed): (&RowLayout, &[(usize, ColumnMap)]),
     (padded, height): (Rect, usize),
 ) {
     let shown = links::place(&layout.link_hits, packed, (layout.start, height));
     links::underline_hovered(buffer, &shown, app.hover(), (padded, layout.start));
-    app.set_chat_links(shown, buffer);
+    app.set_chat_links(shown.clone(), buffer);
+    links::agent_tooltip(buffer, app, &shown, (padded, layout.start), theme);
 }
 
 /// Where the chat's blocks and its live tail fall in the whole
@@ -222,7 +234,9 @@ fn layout_rows(
 ) -> RowLayout {
     let jump = app.pending_chat_jump();
     let lit = app.chat_flash();
+    let codes = std::sync::Arc::clone(app.agent_codes());
     let (shown, cache, groups) = app.chat_line_cache();
+    cache.set_agent_codes(&codes);
     let width = padded.width as usize;
     let reflowed = cache.update(shown, (width, measure), theme, spinner, &groups);
     let gap = cache.block_gap();

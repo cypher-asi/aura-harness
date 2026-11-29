@@ -7,7 +7,7 @@ use crate::events::{UiCommand, WorkflowIgnition, WorkflowRun, WorkflowRunStatus,
 use aura_core_types::time::now_ms;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 
-fn views() -> Vec<WorkflowView> {
+pub(super) fn views() -> Vec<WorkflowView> {
     vec![
         WorkflowView {
             id: "wf-1".to_string(),
@@ -43,7 +43,7 @@ fn views() -> Vec<WorkflowView> {
     ]
 }
 
-fn workflows_app(rows: Vec<WorkflowView>) -> crate::App {
+pub(super) fn workflows_app(rows: Vec<WorkflowView>) -> crate::App {
     let mut app = crate::App::new();
     app.handle_key(KeyEvent::new(KeyCode::Char('7'), KeyModifiers::ALT));
     assert_eq!(app.agents_tab(), AgentsTab::Workflows);
