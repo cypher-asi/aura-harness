@@ -81,12 +81,7 @@ impl App {
             self.toggle_all_activity();
             return true;
         }
-        // Cmd+V (Super), for terminals that report it.
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)
-            && key.code == KeyCode::Char('v')
-        {
+        if super::is_paste_key(key) {
             self.request_paste();
             return true;
         }

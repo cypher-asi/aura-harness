@@ -194,6 +194,24 @@ fn the_coordinator_is_listed_but_never_spawned_or_assigned() {
 }
 
 #[test]
+fn the_coordinator_can_assign_each_3d_specialist_and_knows_what_each_is_for() {
+    let fixture = fixture("unused");
+    let definitions = lock(&fixture.hub.definitions);
+    let assign = assign_tool_definition(&definitions).unwrap();
+    let names = assign.input_schema["properties"]["agent"]["enum"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let catalog = assign.description.clone();
+    drop(definitions);
+    for name in ["3d-artist", "tech-artist", "rigger", "unreal-dev", "render"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+        assert!(catalog.contains(name), "{name} described in:\n{catalog}");
+    }
+    assert!(super::super::prompt::COORDINATOR_RULES.contains("3D work goes to the 3D specialists"));
+}
+
+#[test]
 fn coordinator_turns_only_assign_and_check_in() {
     let fixture = fixture("unused");
     let workspace = lock(&fixture.hub.registry).data_dir().to_path_buf();

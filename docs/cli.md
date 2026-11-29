@@ -275,6 +275,7 @@ Set `AURA_PROJECT_INSTRUCTIONS=off` to stop loading these files.
 - **Images.** Ctrl+V pastes an image from the clipboard, or the clipboard's text when it holds no image. Pasting the path of a PNG, JPEG, GIF or WebP file (as terminals do when you drop a file on them) attaches that file. Each image puts an `[image N]` chip in the input; deleting the chip drops the image. The model gets the images as image blocks before the message text, and the chat and the record show the chips. An image may be at most 3.75 MiB (5 MiB once encoded), and a message holds at most 5. A running turn only takes text, so a message with images sent to a busy agent waits for its current work to end. Reading the clipboard uses `wl-paste` or `xclip` on Linux, `osascript` or `pbpaste` on macOS, and PowerShell on Windows, and gives up after 2 seconds.
 - **Ctrl+G** opens the input in your editor (`$VISUAL`, then `$EDITOR`, then `vi`; see [Terminal editor](configuration.md#terminal-editor)). When the editor exits, what you saved replaces the input, newlines included, ready to edit further or send with Enter. If the editor fails, the input stays as it was.
 - **Pasting.** Pasted text arrives in one piece when the terminal supports bracketed paste: newlines stay in the input (shown as `↵`) instead of sending the message line by line.
+- **Prompts.** While the input asks for a sign-in's email, password or code, or an integration's key or setting, Ctrl+V or a right click in the input box pastes the clipboard's text on one line. An image is refused there.
 
 ## The GRAPH tab
 

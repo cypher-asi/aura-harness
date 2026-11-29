@@ -66,23 +66,25 @@ impl BarParts {
             .expand
             .and_then(|button| Some((button, button.cell?)));
         let icon_tab = header.icon_tab.and_then(|icon| Some((icon, icon.cell?)));
-        let lead = header.lead_icon.and_then(|icon| icon.cell);
+        let leads = header.lead_icons.iter().filter_map(|icon| icon.cell);
         // A tabbed bar's buttons each sit after a divider of their own, and
         // its tabs stop at the first of those.
         let button_dividers: Vec<u16> = if header.layout.cells.is_empty() {
             Vec::new()
         } else {
-            [
-                lead,
-                icon_tab.map(|(_, cell)| cell),
-                scope.map(|(_, cell)| cell),
-                expand.map(|(_, cell)| cell),
-            ]
-            .into_iter()
-            .flatten()
-            .map(|cell| cell.x.saturating_sub(bar.x).saturating_sub(1))
-            .filter(|&column| column > 0 && column < last)
-            .collect()
+            leads
+                .chain(
+                    [
+                        icon_tab.map(|(_, cell)| cell),
+                        scope.map(|(_, cell)| cell),
+                        expand.map(|(_, cell)| cell),
+                    ]
+                    .into_iter()
+                    .flatten(),
+                )
+                .map(|cell| cell.x.saturating_sub(bar.x).saturating_sub(1))
+                .filter(|&column| column > 0 && column < last)
+                .collect()
         };
         let limit = button_dividers.iter().copied().min().unwrap_or(last);
         let dividers: Vec<u16> = header
@@ -158,7 +160,7 @@ fn draw_tabs<T: Copy + PartialEq>(
         let area = Rect::new(parts.bar.x + cell.start, parts.middle, width, 1);
         draw_centered(buf, area, cell.label, style);
     }
-    for icon in [header.lead_icon, header.icon_tab].into_iter().flatten() {
+    for icon in header.icons() {
         draw_icon_tab(buf, header, icon, theme);
     }
     if let Some((button, cell)) = parts.scope {
@@ -200,11 +202,7 @@ pub(in crate::renderer) fn render_icon_tooltip<T: Copy + PartialEq>(
     header: &PanelHeader<'_, T>,
     theme: &Theme,
 ) {
-    let Some(icon) = [header.lead_icon, header.icon_tab]
-        .into_iter()
-        .flatten()
-        .find(|icon| header.hovered == Some(icon.tab))
-    else {
+    let Some(icon) = header.icons().find(|icon| header.hovered == Some(icon.tab)) else {
         return;
     };
     let (Some(cell), Some(name)) = (icon.cell, icon.tooltip) else {

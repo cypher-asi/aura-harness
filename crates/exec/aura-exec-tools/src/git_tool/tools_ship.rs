@@ -76,6 +76,7 @@ impl Tool for GitShipTool {
             timeout: workspace_timeout(ctx),
             push_policy: push_policy_for(ctx),
             task: opt_str(&args, "task"),
+            credit: ctx.config.commit_credit.as_ref(),
         };
         log_ship_dispatch(ctx, &request);
         match git_ship_impl(&workspace, request).await {

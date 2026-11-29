@@ -54,6 +54,28 @@ impl KernelParts {
         )));
     }
 
+    /// The tool config of `agent_id`: this hub's, with its commit credit.
+    fn tool_config_for(&self, agent_id: AgentId) -> ToolConfig {
+        ToolConfig {
+            commit_credit: self.commit_credit(agent_id),
+            ..self.tool_config.clone()
+        }
+    }
+
+    /// Who `agent_id`'s commits credit: it and the user
+    /// ([`crate::integrations::Integrations::local_credit`]).
+    fn commit_credit(
+        &self,
+        agent_id: AgentId,
+    ) -> Option<aura_core_types::commit_credit::CommitCredit> {
+        let integrations = crate::integrations::get()?;
+        let code = self.hub.hub().and_then(|hub| {
+            let registry = hub.registry.lock().ok()?;
+            registry.find(agent_id).and_then(|found| found.code.clone())
+        });
+        integrations.local_credit(code.as_deref())
+    }
+
     /// The kernel for `agent_id`, spawned by `parent_chain` (nearest
     /// first), with its tools run in `folder` (`None`: the launch folder).
     fn kernel(
@@ -69,7 +91,7 @@ impl KernelParts {
         let file_hook = self.files.hook(chain, Some(self.commands.clone()));
         let command_output =
             event_loop::TerminalCommandOutput::new(self.commands.clone(), agent_id);
-        let mut executor = ToolExecutor::new(self.tool_config.clone())
+        let mut executor = ToolExecutor::new(self.tool_config_for(agent_id))
             .with_caller_permissions(AgentPermissions::full_access())
             .with_parent_chain(parent_chain)
             .with_subagent_dispatch_hook(Arc::clone(dispatcher))

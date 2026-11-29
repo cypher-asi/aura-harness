@@ -287,6 +287,10 @@ pub struct ToolConfig {
     /// A cloud node sets it to its agent's own branch; `None` allows
     /// any branch.
     pub push_branch: Option<String>,
+    /// Who gets credit for the agent's commits: the author and the
+    /// `Co-authored-by:` trailers `git_commit`, `git_commit_push` and
+    /// `git_ship` add. `None` commits as git's own config would.
+    pub commit_credit: Option<aura_core_types::commit_credit::CommitCredit>,
     /// Extra filesystem paths to allow beyond the workspace root.
     /// Granted by skill permissions at runtime.
     pub extra_allowed_paths: Vec<std::path::PathBuf>,
@@ -326,6 +330,7 @@ impl ToolConfig {
             git_push_timeout_ms: 10_000,
             git_push_attempts: 2,
             push_branch: None,
+            commit_credit: None,
             extra_allowed_paths: vec![],
         }
     }

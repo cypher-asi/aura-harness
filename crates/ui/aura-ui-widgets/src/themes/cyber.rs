@@ -40,6 +40,9 @@ pub const RED: Color = Color::Rgb(224, 108, 117);
 /// White - Titles and emphasized text (#ffffff)
 pub const WHITE: Color = Color::White;
 
+/// Off-white - The first line of a list item (#e6e6e6)
+pub const OFF_WHITE: Color = Color::Rgb(230, 230, 230);
+
 /// Light gray - Body text of chat replies (#f2f2f2)
 pub const LIGHT_GRAY: Color = Color::Rgb(242, 242, 242);
 
@@ -105,6 +108,9 @@ pub fn cyber_theme() -> Theme {
             surface_hover: GRAPHITE, // #2e2e2e - charcoal
             selection: SLATE,        // #383838 - slate
             on_selection: WHITE,     // #ffffff - white
+
+            // Lists
+            list_primary: OFF_WHITE, // #e6e6e6 - off-white
         },
         border_style: BorderStyle::Rounded,
         show_icons: true,

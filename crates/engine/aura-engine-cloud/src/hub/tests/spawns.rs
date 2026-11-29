@@ -8,6 +8,7 @@ fn placed_with(children: &[AgentId]) -> PlacedAgent {
     PlacedAgent {
         zns: "0://scout".into(),
         name: "scout".into(),
+        code: None,
         project: "p1".into(),
         project_dir: std::path::PathBuf::from("/p1"),
         machine: "aura-sc01-0101".into(),

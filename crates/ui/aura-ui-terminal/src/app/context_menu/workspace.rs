@@ -65,17 +65,24 @@ impl App {
                 .host
                 .workspaces
                 .targets(self.listed_project_count() > 1),
-            MenuTarget::Archived(_) | MenuTarget::Channel(_) => Vec::new(),
+            MenuTarget::Archived(_) | MenuTarget::Channel(_) | MenuTarget::Integration(_) => {
+                Vec::new()
+            }
         }
     }
 
     /// What the highlighted item's submenu lists.
     pub(super) fn submenu_entries(&self, menu: &ContextMenu) -> Vec<SubmenuEntry> {
-        match menu.items.get(menu.selected) {
-            Some(MenuItem::MoveToWorkspace) => self
-                .workspace_targets(&menu.target)
+        match (menu.items.get(menu.selected), &menu.target) {
+            (Some(MenuItem::MoveToWorkspace), target) => self
+                .workspace_targets(target)
                 .into_iter()
                 .map(SubmenuEntry::Workspace)
+                .collect(),
+            (Some(MenuItem::Settings), MenuTarget::Integration(id)) => self
+                .integration_settings(id)
+                .iter()
+                .map(|field| SubmenuEntry::Setting(field.key.clone()))
                 .collect(),
             _ => Vec::new(),
         }

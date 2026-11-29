@@ -11,7 +11,7 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         active: tabs.first().copied(),
         tabs,
         icon_tab: None,
-        lead_icon_tab: None,
+        lead_icon_tabs: Vec::new(),
         title: None,
         info: None,
         info_short: None,
@@ -307,7 +307,7 @@ fn benchs_wrench_is_a_square_tab_box_at_the_agents_bars_right_end() {
         "square: {icon:?}"
     );
     let last = bar.boxes.last().expect("the tabs are drawn");
-    assert_eq!(last.kind, Kind::Tab(PaneTab::Agents(AgentsTab::Archive)));
+    assert_eq!(last.kind, Kind::Tab(PaneTab::Agents(AgentsTab::Workflows)));
     assert!(last.rect.x + last.rect.width < icon.x);
     assert!(icon.x + icon.width <= bar.rect.x + bar.rect.width);
     assert!(
@@ -350,10 +350,10 @@ fn an_icon_tab_is_named_under_it_only_while_the_pointer_is_over_it() {
     assert!(backdrop.w as f32 > icon.width, "wider than the icon");
 
     // A labelled tab has no name to show.
-    let archive = chrome
-        .spot(PaneTab::Agents(AgentsTab::Archive))
+    let workflows = chrome
+        .spot(PaneTab::Agents(AgentsTab::Workflows))
         .expect("drawn");
-    chrome.point(Some(archive));
+    chrome.point(Some(workflows));
     assert_eq!(tip(&chrome), Layers::default());
 }
 
@@ -428,11 +428,11 @@ fn a_dialogs_backdrop_covers_the_bars_and_the_hamburger() {
 fn the_integrations_plug_is_a_box_just_left_of_benchs_wrench() {
     let (mut model, bench) = agents_with_bench();
     let integrations = PaneTab::Agents(AgentsTab::Integrations);
-    model.panes[0].lead_icon_tab = Some(integrations);
+    model.panes[0].lead_icon_tabs = vec![integrations];
     let layout = Layout::of(&model);
     let bar = &layout.bars[0];
     let (wrench, _) = bar.icon_tab.expect("room for the wrench");
-    let (plug, tab) = bar.lead_icon_tab.expect("room for the plug");
+    let &(plug, tab) = bar.lead_icon_tabs.first().expect("room for the plug");
     assert_eq!(tab, integrations);
     assert!((plug.width - wrench.width).abs() < f32::EPSILON, "same box");
     assert!(plug.x + plug.width < wrench.x, "left of the wrench");
@@ -442,4 +442,30 @@ fn the_integrations_plug_is_a_box_just_left_of_benchs_wrench() {
     assert_eq!(layout.hit(middle), Some(Hit::Tab(integrations)));
     let middle = Point::new(wrench.center_x(), wrench.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Tab(bench)));
+}
+
+#[test]
+fn the_archive_box_is_the_first_of_three_icon_boxes() {
+    let (mut model, bench) = agents_with_bench();
+    let archive = PaneTab::Agents(AgentsTab::Archive);
+    let integrations = PaneTab::Agents(AgentsTab::Integrations);
+    model.panes[0].lead_icon_tabs = vec![archive, integrations];
+    let layout = Layout::of(&model);
+    let bar = &layout.bars[0];
+    let icons: Vec<(Rectangle, PaneTab)> = bar.icons().collect();
+    let tabs: Vec<PaneTab> = icons.iter().map(|&(_, tab)| tab).collect();
+    assert_eq!(tabs, [archive, integrations, bench], "left to right");
+    for pair in icons.windows(2) {
+        assert!(pair[0].0.x + pair[0].0.width < pair[1].0.x, "{pair:?}");
+        assert!(
+            (pair[0].0.width - pair[1].0.width).abs() < f32::EPSILON,
+            "same box"
+        );
+    }
+    let (boxed, _) = icons[0];
+    let last = bar.boxes.last().expect("the tabs are drawn");
+    assert!(last.rect.x + last.rect.width < boxed.x, "after the labels");
+    let middle = Point::new(boxed.center_x(), boxed.center_y());
+    assert_eq!(layout.hit(middle), Some(Hit::Tab(archive)));
+    assert_eq!(archive.tooltip(), Some("Archive"));
 }

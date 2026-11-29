@@ -228,5 +228,6 @@ impl CloudHub {
             link.stop.cancel();
         }
         self.tracks.lock().remove(hex);
+        self.forget_quiet(hex);
     }
 }

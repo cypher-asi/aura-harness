@@ -59,7 +59,7 @@ pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
 };
 pub use error::QueueError;
-pub use integrate::{GitIntegrator, Integrator, RepoPaths};
+pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};

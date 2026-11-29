@@ -142,8 +142,17 @@ impl CloudNode {
         })
     }
 
-    /// The branch the hub placed this machine's agent on: the only one
-    /// its git tools push.
+    /// Who the hub said gets credit for the agent's commits.
+    #[must_use]
+    pub fn git_credit(&self) -> Option<aura_core_types::commit_credit::CommitCredit> {
+        self.git
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|git| git.credit.clone())
+    }
+
+    /// The agent's branch, the only one its git tools push.
     #[must_use]
     pub fn git_branch(&self) -> Option<String> {
         self.git
