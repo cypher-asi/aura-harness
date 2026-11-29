@@ -437,3 +437,39 @@ async fn after_a_turn_ends_an_old_node_that_cant_say_is_updated() {
     assert!(installed.load(Ordering::SeqCst));
     assert!(hub.node_ships(&hex), "the next turn has its commit tools");
 }
+
+#[tokio::test]
+async fn a_turn_starting_during_an_update_waits_for_it_and_gets_its_tools() {
+    let (hub, _fake, _dir, agent, _installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Busy, so the turn's own update is held off: only the one under way
+    // (the post-turn update, holding the lock) brings the node current.
+    *said.lock() = Some(vec![a_turn(&hex)]);
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    let lock = Arc::clone(hub.updates.lock().entry(hex.clone()).or_default());
+    let held = lock.lock_owned().await;
+    let deciding = {
+        let hub = Arc::clone(&hub);
+        let hex = hex.clone();
+        tokio::spawn(async move {
+            let mut ask = TurnAsk::default();
+            hub.hold_back_commit_tools(&hex, &mut ask).await;
+            ask
+        })
+    };
+    tokio::task::yield_now().await;
+    assert!(!deciding.is_finished(), "it waits for the update under way");
+    hub.fleet
+        .update_node(&hex, b"new aura build".to_vec(), &BootReporter::none())
+        .await
+        .expect("update");
+    drop(held);
+    let ask = deciding.await.expect("decided");
+    assert!(
+        ask.tools_off.is_empty(),
+        "the restarted node's build: {:?}",
+        ask.tools_off
+    );
+}
