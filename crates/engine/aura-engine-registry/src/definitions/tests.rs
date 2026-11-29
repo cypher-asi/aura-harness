@@ -27,17 +27,22 @@ fn rejects_missing_frontmatter_and_bad_names() {
     assert!(validate_name(&"a".repeat(MAX_NAME_LEN + 1)).is_err());
 }
 
-const SEEDED_NAMES: [&str; 11] = [
+const SEEDED_NAMES: [&str; 16] = [
+    "3d-artist",
     "coordinator",
     "engineer",
     "explorer",
     "frontend-engineer",
     "implement",
     "product-manager",
+    "render",
     "reviewer",
+    "rigger",
     "rust-engineer",
+    "tech-artist",
     "tests",
     "ui-designer",
+    "unreal-dev",
     "web-designer",
 ];
 
