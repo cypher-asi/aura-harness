@@ -202,7 +202,9 @@ impl App {
             .areas
             .task_rows
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = self.areas.tasks_scroll + usize::from(row - rows.y);
+        let index = self
+            .task_list
+            .row_at_line(self.areas.tasks_scroll, usize::from(row - rows.y))?;
         let is_row = self
             .task_list
             .rows

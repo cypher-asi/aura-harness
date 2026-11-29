@@ -417,6 +417,17 @@ What the rows are depends on what the tab shows:
   `warning`, a stopped or nested item `muted`, a to-do in progress
   white and bold). Selected rows draw it in `on_selection`, hovered rows
   keep it on `surface_hover`, and second lines stay `muted`.
+- **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
+  one row each; a task, a to-do and an item take two: the shared status
+  dot (`○` pending in `warning`, the aura while it runs, `●` done in
+  `success`, `○` closed in `muted`, `●` failed in `error`), its title in
+  `list_primary` cut with `…`, a task's last move at the right; then,
+  indented under the title in `muted`, who does it and how it stands
+  (`RUS200 · working`, `FEN6 · done`, `failed: <why>`). The row under
+  the pointer or the keyboard fills both its rows. Tasks list newest
+  first by their last update, and the highlight stays on its task when
+  the order changes. A click on either row, or ⏎, opens the agent the
+  row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
