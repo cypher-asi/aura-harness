@@ -17,6 +17,7 @@
 
 mod credential;
 mod machine_size;
+mod queue_runner;
 #[cfg(test)]
 mod tests;
 
@@ -48,6 +49,10 @@ const FALSY: &[&str] = &["0", "false", "no", "off"];
 
 pub use credential::{BoxdApiKey, BoxdCredential, BoxdToken};
 pub use machine_size::{MachineSize, MachineSizeError};
+pub use queue_runner::{
+    QueueRunnerConfig, RunnerIdle, AURA_QUEUE_RUNNER, AURA_QUEUE_RUNNER_IDLE,
+    AURA_QUEUE_RUNNER_IDLE_SECS, AURA_QUEUE_RUNNER_SIZE,
+};
 
 /// The GitHub App cloud machines push as. The hub signs its App JWTs
 /// with the private key and mints each machine a short-lived token for

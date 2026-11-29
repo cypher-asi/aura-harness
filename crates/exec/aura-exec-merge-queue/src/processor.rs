@@ -470,6 +470,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 mod batch;
+mod import;
 mod lease;
 mod page;
 #[cfg(test)]

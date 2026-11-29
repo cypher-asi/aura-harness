@@ -26,6 +26,7 @@ use crate::git;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -77,6 +78,9 @@ pub enum Ownership {
     },
     /// The remote couldn't be read or written, and why
     Unknown(String),
+    /// Nobody holds it, or its holder's expired, but this queue takes it
+    /// only when its gate is open ([`RemoteLease::with_takeover_gate`])
+    Standby,
 }
 
 /// How a fenced push went.
@@ -108,6 +112,9 @@ pub struct RemoteLease {
     git_timeout: std::time::Duration,
     clock: Clock,
     held: Mutex<Option<Held>>,
+    /// When set, the lease is taken from no one (or from an expired
+    /// owner) only while this is `true`: a hub whose runner lands
+    takeover: Option<Arc<AtomicBool>>,
 }
 
 impl std::fmt::Debug for RemoteLease {
@@ -132,6 +139,7 @@ impl RemoteLease {
             git_timeout: crate::config::GIT_TIMEOUT,
             clock: Arc::new(Utc::now),
             held: Mutex::new(None),
+            takeover: None,
         }
     }
 
@@ -140,6 +148,26 @@ impl RemoteLease {
     pub fn with_clock(mut self, clock: Clock) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// This lease, taken (rather than renewed) only while `gate` is open.
+    /// A hub whose runner lands keeps it shut, and opens it when the
+    /// runner can't be reached (`docs/merge-queue-runner.md` §6).
+    #[must_use]
+    pub fn with_takeover_gate(mut self, gate: Arc<AtomicBool>) -> Self {
+        self.takeover = Some(gate);
+        self
+    }
+
+    fn may_take(&self) -> bool {
+        self.takeover
+            .as_ref()
+            .is_none_or(|gate| gate.load(Ordering::SeqCst))
+    }
+
+    /// Whether this queue holds the lease, as far as it knows.
+    pub async fn holds(&self) -> bool {
+        self.held.lock().await.is_some()
     }
 
     /// Who this queue holds the lease as.
@@ -158,7 +186,8 @@ impl RemoteLease {
         }
     }
 
-    /// Give the lease up, when this queue holds it: it expires now.
+    /// Give the lease up, when this queue holds it: it is dated expired
+    /// long ago, so no clock, however wrong, takes it for live.
     ///
     /// # Errors
     /// The remote couldn't be written.
@@ -168,7 +197,7 @@ impl RemoteLease {
             return Ok(());
         };
         let record = LeaseRecord {
-            expires_at: (self.clock)(),
+            expires_at: DateTime::<Utc>::UNIX_EPOCH,
             ..current.record
         };
         let sha = self.commit(&record).await?;
@@ -178,17 +207,12 @@ impl RemoteLease {
     async fn try_claim(&self, held: &mut Option<Held>) -> Result<Ownership, QueueError> {
         let now = (self.clock)();
         let current = self.read().await?;
-        let epoch = match &current {
-            None => 1,
-            Some(found) if found.record.owner == self.owner => found.record.epoch,
-            Some(found) if now < found.record.expires_at + self.times.skew => {
+        let epoch = match self.next_epoch(current.as_ref(), now) {
+            Ok(epoch) => epoch,
+            Err(ownership) => {
                 *held = None;
-                return Ok(Ownership::HeldBy {
-                    owner: found.record.owner.clone(),
-                    until: found.record.expires_at,
-                });
+                return Ok(ownership);
             }
-            Some(found) => found.record.epoch + 1,
         };
         let record = LeaseRecord {
             owner: self.owner.clone(),
@@ -198,7 +222,7 @@ impl RemoteLease {
         let sha = self.commit(&record).await?;
         let expected = current.as_ref().map_or("", |found| found.sha.as_str());
         if self.swap(expected, &sha).await? {
-            if epoch > 1 && current.is_some_and(|found| found.record.owner != self.owner) {
+            if current.is_some_and(|found| found.record.owner != self.owner) {
                 tracing::info!(owner = %self.owner, epoch, "Took the merge queue's landing lease");
             }
             *held = Some(Held { sha, record });
@@ -213,6 +237,30 @@ impl RemoteLease {
             },
             None => Ownership::Unknown("the lease changed while it was taken".to_string()),
         })
+    }
+
+    /// The epoch this queue would hold the lease `current` at, at `now`;
+    /// or why it may not take it.
+    fn next_epoch(&self, current: Option<&Held>, now: DateTime<Utc>) -> Result<u64, Ownership> {
+        let live = |found: &Held| now < found.record.expires_at + self.times.skew;
+        let held_by = |found: &Held| Ownership::HeldBy {
+            owner: found.record.owner.clone(),
+            until: found.record.expires_at,
+        };
+        match current {
+            // Its own lease, still live (a renewal), or expired while this
+            // queue may take leases (a runner after a restart).
+            Some(found)
+                if found.record.owner == self.owner
+                    && (now < found.record.expires_at || self.may_take()) =>
+            {
+                Ok(found.record.epoch)
+            }
+            Some(found) if live(found) => Err(held_by(found)),
+            _ if !self.may_take() => Err(Ownership::Standby),
+            None => Ok(1),
+            Some(found) => Ok(found.record.epoch + 1),
+        }
     }
 
     /// Push `landing` to `branch` (`refs/heads/main`) on the remote,

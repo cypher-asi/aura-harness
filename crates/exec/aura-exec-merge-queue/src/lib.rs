@@ -35,6 +35,7 @@
 //! - [`overlap`]: the files the work in flight changes, and where it overlaps.
 //! - [`processor`]: the queue at work.
 //! - [`lease`]: which of several queues of a repo may land.
+//! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, and narrowing down
 //!   a failed one.
 
@@ -56,6 +57,7 @@ mod processor;
 mod repo;
 mod report;
 mod resolve;
+pub mod runner;
 pub mod scan;
 mod state;
 mod store;

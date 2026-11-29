@@ -151,7 +151,7 @@ pub struct Origin {
 }
 
 /// A request to merge a push.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MergeRequest {
     /// The push to merge
     pub push: QueuedPush,

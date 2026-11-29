@@ -4,6 +4,7 @@ mod busy;
 mod keepalive;
 mod mesh;
 mod patch;
+mod queue;
 mod session;
 mod support;
 mod sync;

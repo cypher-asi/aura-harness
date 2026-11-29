@@ -174,7 +174,7 @@ pub use aura_home::{AuraHome, AuraHomeError, AuraHomeSource};
 pub use automaton::AutomatonConfig;
 pub use cloud::{
     BoxdApiKey, BoxdCredential, BoxdToken, CloudConfig, GithubAppConfig, MachineSize,
-    MachineSizeError, MISSING_CREDENTIAL_NOTICE,
+    MachineSizeError, QueueRunnerConfig, RunnerIdle, MISSING_CREDENTIAL_NOTICE,
 };
 pub use compaction::{CompactionConfig, COMPACTION_TRIGGER_DEFAULT};
 pub use conflict::ConflictConfig;

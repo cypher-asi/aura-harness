@@ -355,4 +355,13 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         .route("/v1/workspace/patch", get(cloud::workspace_patch_handler))
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
+        .route("/v1/queue/start", post(cloud::queue_start_handler))
+        .route("/v1/queue/entries", post(cloud::queue_enqueue_handler))
+        .route("/v1/queue/files", post(cloud::queue_files_handler))
+        .route("/v1/queue/page", get(cloud::queue_page_handler))
+        .route(
+            "/v1/queue/handoff",
+            post(cloud::queue_handoff_handler).route_layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route("/v1/queue/release", post(cloud::queue_release_handler))
 }

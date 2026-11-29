@@ -104,6 +104,10 @@ pub struct RouterState {
     pub(crate) cloud: Arc<crate::cloud_node::CloudNode>,
     /// The cloud node's half of the mesh.
     pub(crate) mesh: Arc<super::handlers::cloud::MeshNode>,
+    /// The merge queue runner a cloud node hosts once its hub started it
+    /// (`POST /v1/queue/start`).
+    pub(crate) queue:
+        Arc<tokio::sync::Mutex<Option<Arc<aura_exec_merge_queue::runner::QueueRunner>>>>,
 }
 
 /// Input bundle for [`RouterState::new`].
@@ -178,6 +182,7 @@ impl RouterState {
             agent_host,
             cloud,
             mesh,
+            queue: Arc::default(),
         }
     }
 }
@@ -220,6 +225,7 @@ impl Clone for RouterState {
             agent_host: self.agent_host.clone(),
             cloud: self.cloud.clone(),
             mesh: self.mesh.clone(),
+            queue: self.queue.clone(),
         }
     }
 }
