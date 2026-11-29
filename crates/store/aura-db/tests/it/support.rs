@@ -2,9 +2,11 @@
 //! an ordinary role to query it as, since a superuser (the local dev
 //! Postgres user) would skip row-level security.
 //!
-//! Only when `AURA_DB_TEST_URL` (or `DATABASE_URL`) names a Postgres whose
-//! user may create roles and schemas; [`TestDb::open`] returns `None`
-//! otherwise, and the test returns early.
+//! Only when a test database is named; [`TestDb::open`] returns `None`
+//! otherwise, and the test returns early. Setup (a schema, a role,
+//! migrations) runs as `AURA_DB_TEST_ADMIN_URL` when set (the merge
+//! queue's superuser), else as `AURA_DB_TEST_URL` / `DATABASE_URL`,
+//! whose user must then be able to create roles (the local dev Postgres).
 
 use aura_db::{DatabaseUrl, DbConfig, PgPool};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -21,16 +23,25 @@ pub struct TestDb {
     root: PgPool,
 }
 
-fn live_url() -> Option<String> {
-    ["AURA_DB_TEST_URL", "DATABASE_URL"]
-        .into_iter()
+fn first_set(vars: &[&str]) -> Option<String> {
+    vars.iter()
         .find_map(|var| std::env::var(var).ok().filter(|v| !v.trim().is_empty()))
+}
+
+fn live_url() -> Option<String> {
+    first_set(&["AURA_DB_TEST_URL", "DATABASE_URL"])
+}
+
+/// Who sets the database up: the admin URL when given, else the test URL.
+fn admin_url() -> Option<String> {
+    live_url()?;
+    first_set(&["AURA_DB_TEST_ADMIN_URL"]).or_else(live_url)
 }
 
 impl TestDb {
     /// A fresh schema and role, or `None` when no test database is named.
     pub async fn open() -> Option<Self> {
-        let Some(raw) = live_url() else {
+        let Some(raw) = admin_url() else {
             eprintln!("skipped: set AURA_DB_TEST_URL to run it against a Postgres");
             return None;
         };
