@@ -38,7 +38,7 @@ pub(crate) struct LiveRuns {
     /// Each run under way, to cancel it
     runs: Mutex<HashMap<RunId, CancellationToken>>,
     /// Each node agent whose turn a run waits for
-    waits: Mutex<HashMap<AgentId, oneshot::Sender<Result<String, String>>>>,
+    waits: Mutex<HashMap<AgentId, oneshot::Sender<Result<NodeReply, String>>>>,
     /// Whether runs left over from the last time the app ran were marked
     swept: std::sync::atomic::AtomicBool,
     /// Every agent a run started for a node, so their turns don't ignite
@@ -58,7 +58,7 @@ impl LiveRuns {
     }
 
     /// The turn of `agent` ended with `reply`: give it to the run waiting.
-    pub(crate) fn turn_ended(&self, agent: AgentId, reply: Result<String, String>) {
+    pub(crate) fn turn_ended(&self, agent: AgentId, reply: Result<NodeReply, String>) {
         if let Some(waiting) = lock(&self.waits).remove(&agent) {
             let _ = waiting.send(reply);
         }
@@ -178,6 +178,30 @@ fn changed_step(log: &RunLog, new: &[RunEvent]) -> Option<aura_core_workflows::R
         .cloned()
 }
 
+/// What a node's agent answered at the end of its turn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NodeReply {
+    /// Its final reply
+    pub(crate) text: String,
+    /// Tools it called on the way
+    pub(crate) tool_calls: u32,
+}
+
+impl NodeReply {
+    /// The reply ending `messages`, the node agent's whole conversation.
+    pub(crate) fn of(messages: &[aura_model::Message]) -> Self {
+        let tool_calls = messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter(|block| block.is_tool_use())
+            .count();
+        Self {
+            text: super::last_reply(messages),
+            tool_calls: u32::try_from(tool_calls).unwrap_or(u32::MAX),
+        }
+    }
+}
+
 /// Runs each node as a new agent of the hub.
 struct HubRunner {
     hub: Arc<AgentHub>,
@@ -261,13 +285,24 @@ impl NodeRunner for HubRunner {
                 Err("Stopped".to_string())
             }
         };
+        let Ok(reply) = reply else {
+            return NodeOutcome {
+                agent: agent.cloned(),
+                result: reply.map(|_| NodeOutput::default()),
+            };
+        };
+        let hub = Arc::clone(&self.hub);
+        let (cost_usd, record_seqs) =
+            tokio::task::spawn_blocking(move || hub.record_cost_and_span(agent_id))
+                .await
+                .unwrap_or_default();
         NodeOutcome {
             agent: agent.cloned(),
-            result: reply.map(|text| NodeOutput {
-                text: cut(text),
-                tool_calls: 0,
-                cost_usd: None,
-                record_seqs: None,
+            result: Ok(NodeOutput {
+                text: cut(reply.text),
+                tool_calls: reply.tool_calls,
+                cost_usd,
+                record_seqs,
             }),
         }
     }

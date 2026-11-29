@@ -341,8 +341,12 @@ lists every field and so won't compile until it covers this one.
   that reason (`workflows::node_failed`, from `fail_cloud_start`). It
   never runs on this computer instead. Cancel and timeout stop the turn
   on its machine.
-- Tool calls, cost and record seqs of a step are left empty until the
-  runner reads them from the agent's record.
+- Each step's `tool_calls` counts the tool calls in its agent's turn (the
+  agent is new for the attempt, so its whole conversation), from the
+  turn's messages here or in the cloud; `cost_usd` is what the agent and
+  any it spawned cost at list prices (`None` when no call had a price);
+  `record_seqs` is the first and last seq of its record, the turn the log
+  links to (`AgentHub::record_cost_and_span`, read off the loop).
 
 ## Triggers
 

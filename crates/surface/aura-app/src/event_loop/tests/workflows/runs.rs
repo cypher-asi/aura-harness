@@ -39,6 +39,10 @@ async fn a_run_starts_each_node_as_a_real_agent_and_feeds_it_the_last_output() {
         .iter()
         .all(|s| s.agent.is_some() && s.output_summary == "Done."));
     assert_provenance(&state, &log);
+    assert!(
+        log.steps.iter().all(|s| s.record_seqs.is_some()),
+        "each step links to its turn in its agent's record"
+    );
     let sent = updates(&mut commands);
     assert!(
         sent.iter().any(|u| matches!(u, U::StepChanged { .. })),
@@ -118,7 +122,13 @@ async fn a_cloud_nodes_reply_comes_back_from_its_cloud_turn() {
             .unwrap()
             .unwrap();
         // The cloud turn the notice became ends, as `cloud::handle_ended` hears it.
-        let messages = [aura_model::Message::assistant(reply)];
+        let mut used_a_tool = aura_model::Message::assistant("Reading the code.");
+        used_a_tool.content.push(aura_model::ContentBlock::tool_use(
+            "t1",
+            "read_file",
+            serde_json::json!({ "path": "src/lib.rs" }),
+        ));
+        let messages = [used_a_tool, aura_model::Message::assistant(reply)];
         crate::event_loop::workflows::cloud_turn_ended(&state, notice.to, None, &messages);
     }
     let log = run_end(&state, &id).await;
@@ -129,6 +139,10 @@ async fn a_cloud_nodes_reply_comes_back_from_its_cloud_turn() {
         .map(|s| s.output_summary.as_str())
         .collect();
     assert_eq!(outputs, ["Notes written in the cloud.", "Reviewed."]);
+    assert!(
+        log.steps.iter().all(|s| s.tool_calls == 1),
+        "tool calls counted per step"
+    );
 }
 
 /// Each step's agent says, on its registry row and its agent row, which

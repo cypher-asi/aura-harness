@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 
 pub(crate) use app_events::AppEvent;
 pub(super) use requests::handle;
-pub(crate) use runs::LiveRuns;
+pub(crate) use runs::{LiveRuns, NodeReply};
 #[cfg(test)]
 pub(in crate::event_loop) use webhooks::{
     MAX_BODY_BYTES as MAX_HOOK_BODY, MAX_PER_MINUTE as MAX_HOOK_CALLS,
@@ -137,14 +137,14 @@ pub(super) fn node_turn_ended(
         None => Ok(state
             .idle
             .get(&agent_id)
-            .map(|session| last_reply(&session.messages))
+            .map(|session| NodeReply::of(&session.messages))
             .unwrap_or_default()),
     };
     live.turn_ended(agent_id, reply);
 }
 
 /// Text of the newest assistant message in `messages` that says anything.
-fn last_reply(messages: &[aura_model::Message]) -> String {
+pub(super) fn last_reply(messages: &[aura_model::Message]) -> String {
     messages
         .iter()
         .rev()
@@ -228,7 +228,7 @@ pub(in crate::event_loop) fn cloud_turn_ended(
         turn_ended_event(state, agent_id, failure);
     }
     if live.waits_for(agent_id) {
-        let reply = failure.map_or_else(|| Ok(last_reply(messages)), |why| Err(why.to_string()));
+        let reply = failure.map_or_else(|| Ok(NodeReply::of(messages)), |why| Err(why.to_string()));
         live.turn_ended(agent_id, reply);
     }
 }
