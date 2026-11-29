@@ -182,7 +182,16 @@ fn writing_the_skills_keeps_them_current_and_drops_retired_ones() {
     fs::write(&skill, "edited").unwrap();
     fs::create_dir_all(root.join("old-skill")).unwrap();
     fs::write(root.join("old-skill/SKILL.md"), "gone").unwrap();
+    // A reference a later build renamed, in a skill it keeps.
+    let stray = root.join("scene-validation/references/old_check.py");
+    fs::write(&stray, "print('old')").unwrap();
+    fs::write(root.join("stray.txt"), "not a skill").unwrap();
     write_bundled_skills(dir.path()).unwrap();
+    assert!(!stray.exists(), "a dropped reference is removed");
+    assert!(!root.join("stray.txt").exists());
+    assert!(root
+        .join("scene-validation/references/validate_scene.py")
+        .exists());
     assert!(
         fs::read_to_string(&skill)
             .unwrap()

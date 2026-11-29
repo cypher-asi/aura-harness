@@ -10,8 +10,8 @@
 //! # Invariants
 //!
 //! - The folder is the runtime's: each start rewrites a file whose bytes
-//!   differ from the built-in one, and removes skill folders no built-in
-//!   has any more. Edits belong in an override, not here.
+//!   differ from the built-in one, and removes skill folders and files no
+//!   built-in has any more. Edits belong in an override, not here.
 //! - A file whose bytes already match is left alone, so a start with
 //!   nothing new writes nothing.
 
@@ -73,8 +73,10 @@ pub fn write_bundled_skills(data_dir: &Path) -> Result<PathBuf, AgentDefinitionE
     Ok(root)
 }
 
-/// Remove the folders under `root` that are no built-in skill's any
-/// more. Returns how many.
+/// Remove what under `root` is no built-in skill's any more: folders of
+/// retired skills, and files a kept skill no longer has (a reference
+/// renamed or dropped), so neither loads nor goes to a cloud node.
+/// Returns how many folders and files it removed.
 fn remove_retired(root: &Path) -> Result<usize, AgentDefinitionError> {
     let current: HashSet<&str> = bundled_skill_names().into_iter().collect();
     let Ok(entries) = fs::read_dir(root) else {
@@ -84,15 +86,52 @@ fn remove_retired(root: &Path) -> Result<usize, AgentDefinitionError> {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let retired = name.to_str().is_none_or(|name| !current.contains(name));
-        if retired && entry.path().is_dir() {
-            fs::remove_dir_all(entry.path()).map_err(|source| AgentDefinitionError::WriteFile {
-                path: entry.path(),
-                source,
-            })?;
+        if retired {
+            remove(&entry.path())?;
+            removed += 1;
+        } else if entry.path().is_dir() {
+            removed += remove_stray_files(root, &entry.path())?;
+        }
+    }
+    Ok(removed)
+}
+
+/// Remove the files under `dir`, part of `root`, that no built-in skill
+/// file is. Returns how many.
+fn remove_stray_files(root: &Path, dir: &Path) -> Result<usize, AgentDefinitionError> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            removed += remove_stray_files(root, &path)?;
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if !table::FILES.iter().any(|(file, _)| *file == relative) {
+            remove(&path)?;
             removed += 1;
         }
     }
     Ok(removed)
+}
+
+/// Delete `path`, a file or a folder and everything in it.
+fn remove(path: &Path) -> Result<(), AgentDefinitionError> {
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    result.map_err(|source| AgentDefinitionError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 #[cfg(test)]
