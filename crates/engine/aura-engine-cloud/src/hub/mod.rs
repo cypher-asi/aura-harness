@@ -83,6 +83,7 @@ mod reach;
 mod recall;
 mod reconnect;
 mod request;
+mod revive;
 mod seed;
 mod session;
 pub mod setup;
