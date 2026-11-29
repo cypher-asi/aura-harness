@@ -96,6 +96,7 @@ async fn one_org_sees_none_of_another_orgs_rows() {
             .execute(tx.raw())
             .await;
     assert!(refused.is_err(), "the policy refuses another org's row");
+    drop(tx);
     db.close().await;
 }
 
