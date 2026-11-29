@@ -15,9 +15,10 @@ Neither changes the queue's guarantees. Above all, **the target only ever
 moves to a commit every check passed on**, and no entry is lost or landed
 twice.
 
-Status: design. The runner is off by default (`[cloud.queue_runner]`,
-below); the local queue stays the default until the user turns it on.
-Batching is per repo (`batch` in `.aura/merge-queue.toml`).
+Status: batching is built (`crates/exec/aura-exec-merge-queue`,
+`batch` in `.aura/merge-queue.toml`, default 4). The runner is a design:
+it will be off by default (`[cloud.queue_runner]`, below), and the local
+queue stays the default until the user turns it on.
 
 ## 1. Where the time goes today
 

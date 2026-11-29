@@ -436,7 +436,17 @@ build = "cargo build --workspace"  # "" turns the build check off
 test = "cargo test --workspace"    # "" turns the test check off
 check_timeout_secs = 3600
 land = "auto"                      # through the PR (default); "pull_request" requires it; "push" merges straight into the target
+batch = 4                          # entries tested together (default 4, at most 8); 1 = one at a time
 ```
+
+With `batch` above 1, the queue tests up to that many waiting entries as
+one combined merge, lands them together at exactly the tested commit, and
+narrows a failing batch down until its culprit fails on its own, so only
+that entry is failed and reported. Checks get the target commit the merge
+is onto as `AURA_QUEUE_BASE`. See
+[merge-queue-runner.md §7](merge-queue-runner.md#7-batching). Hubs from
+before batching reject a `batch` key, so set it only once every hub that
+runs the queue is updated.
 
 `target` is read from the file as committed on `main` (the local branch,
 else `origin/main`; `aura_exec_merge_queue::resolve_target`), so an

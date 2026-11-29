@@ -2,6 +2,7 @@
 //! test binary links the crate and all of its dependencies again; add a test
 //! file here as a module, not as a file of its own in `tests/`.
 
+mod batch;
 mod broken_target;
 mod conflicts;
 mod credit;

@@ -14,6 +14,11 @@
 # - both, or HEAD is not a merge (run by hand, or a fast-forward): both
 #   run, so the script never skips a check it can't rule out.
 #
+# The queue also says which target commit it merged onto, as
+# `AURA_QUEUE_BASE`; then `AURA_QUEUE_BASE..HEAD` is what changed. A batch
+# of entries is tested on its last merge only, whose `HEAD^1` is the merge
+# before it, so `HEAD^1..HEAD` would miss the entries before the last.
+#
 # The gateway's check is skipped while `gateway/Cargo.toml` doesn't exist.
 #
 # Run from anywhere; exits with the first failing check's status.
@@ -39,12 +44,18 @@ gateway=(cargo "$1" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace)
 # Which projects HEAD changes: "harness", "gateway", one per line; both
 # when it can't tell.
 changed_projects() {
-    if ! git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
+    local base='HEAD^1'
+    if [[ -n "${AURA_QUEUE_BASE:-}" ]]; then
+        base=$AURA_QUEUE_BASE
+    elif ! git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
         printf 'harness\ngateway\n'
         return
     fi
     local files
-    files=$(git diff --name-only 'HEAD^1' HEAD)
+    if ! files=$(git diff --name-only "$base" HEAD); then
+        printf 'harness\ngateway\n'
+        return
+    fi
     if [[ -z "$files" ]]; then
         printf 'harness\ngateway\n'
         return

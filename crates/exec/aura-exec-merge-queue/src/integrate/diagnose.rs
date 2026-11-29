@@ -18,7 +18,7 @@
 //! running a whole unknown suite three times costs more than it tells.
 
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::run_check;
+use crate::checks::run_check_on;
 use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::failure::{failed_tests, rerun_command, test_excerpt};
@@ -65,7 +65,7 @@ impl GitIntegrator {
         let log = self.repo.check_log().with_extension("rerun.log");
         // The whole command again, not only the tests that failed: a pass
         // of just those could hide a test they break in others.
-        if run_check(&worktree, command, config.check_timeout, &log)
+        if run_check_on(&worktree, command, config.check_timeout, &log, Some(target))
             .await
             .is_ok()
         {
@@ -103,7 +103,7 @@ impl GitIntegrator {
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check(&worktree, rerun, config.check_timeout, &log)
+        if run_check_on(&worktree, rerun, config.check_timeout, &log, Some(target))
             .await
             .is_ok()
         {

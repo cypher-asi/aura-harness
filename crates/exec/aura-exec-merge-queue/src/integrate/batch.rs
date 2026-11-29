@@ -1,0 +1,343 @@
+//! Landing a batch: several entries tested as one merge
+//! ([`crate::batch`], `docs/merge-queue-runner.md` §7).
+//!
+//! 1. Fetch the target and every entry's branch, each into a ref of its
+//!    own under `refs/aura-queue/batch/`.
+//! 2. Build the chain on the target's tip in the queue's worktree: one
+//!    merge commit per entry, made as a single landing makes it
+//!    ([`GitIntegrator::merge_commit`], generated files resolved). An
+//!    entry that can't join (it conflicts, its commit is gone, it is on
+//!    the target already) ends the chain; it runs on its own later.
+//! 3. Run the checks once, on the chain's tip.
+//! 4. Passed: move each PR's branch to its own link, read every PR again,
+//!    check the target didn't move, and push the tip to the target, once.
+//!
+//! ## Invariants
+//!
+//! - The target moves only from the tip the chain was built on to the
+//!   chain's tested tip, by one unforced push or compare-and-swap
+//!   ([`GitIntegrator::land`]): never to an untested link.
+//! - A batch that fails its checks, or can't be built or landed, lands
+//!   nothing and tells no PR it failed: its entries go back, and only an
+//!   entry run on its own is failed ([`BatchOutcome`]).
+//! - A moved target or branch is retried from the fetch, as for one entry
+//!   ([`super::LAND_ATTEMPTS`]).
+
+use super::pull_request::{forge_stop, status};
+use super::{GitIntegrator, Step, Stop, LAND_ATTEMPTS, TARGET_REF};
+use crate::batch::BatchOutcome;
+use crate::entry::{short_sha, MergeEntry};
+use crate::forge::{CheckState, Forge, PrRequest, PrState, PullRequest};
+use crate::git;
+use crate::state::RunOutcome;
+
+/// Where each entry's branch is fetched to: `<BATCH_REF>/<index>`.
+const BATCH_REF: &str = "refs/aura-queue/batch";
+
+/// One entry joined to the chain.
+struct Link {
+    /// The entry, at the head that was tested
+    entry: MergeEntry,
+    /// Its merge commit in the chain
+    merged: String,
+    /// How it merged
+    how: String,
+    /// Its PR, when it lands through one
+    pr: Option<PullRequest>,
+}
+
+impl GitIntegrator {
+    /// The batch size the target's config file sets, read at the target
+    /// as last fetched; 1 when it can't be read.
+    pub(super) async fn configured_batch(&self) -> usize {
+        let at = match self.resolve(TARGET_REF).await {
+            Ok(Some(_)) => TARGET_REF.to_string(),
+            _ => format!("refs/heads/{}", self.config.target),
+        };
+        match self.checks_at(&at, &self.repo.worktree()).await {
+            Ok(config) => config.batch,
+            Err(_) => 1,
+        }
+    }
+
+    /// Land `entries` as one tested merge, as far as they go.
+    pub(super) async fn land_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
+        for _ in 0..LAND_ATTEMPTS {
+            match self.attempt_batch(entries).await {
+                Ok(outcome) => return outcome,
+                Err(Stop::Moved) => {
+                    tracing::info!(
+                        entries = entries.len(),
+                        "The target or a branch moved under a batch; trying again"
+                    );
+                }
+                Err(Stop::Hold(hold)) => return BatchOutcome::Held(*hold),
+                Err(Stop::Fail(failure)) => {
+                    tracing::info!(reason = %failure.reason, "A batch could not be landed; the next entry runs on its own");
+                    return BatchOutcome::Single;
+                }
+            }
+        }
+        BatchOutcome::Single
+    }
+
+    async fn attempt_batch(&self, entries: &[MergeEntry]) -> Step<BatchOutcome> {
+        let target = self.fetch_batch(entries).await?;
+        let size = self.checks_at(&target, &self.repo.worktree()).await?.batch;
+        let entries = entries.get(..size).unwrap_or(entries);
+        let Some(first) = entries.first().filter(|_| entries.len() >= 2) else {
+            return Ok(BatchOutcome::Single);
+        };
+        self.prepare_worktree(&target).await?;
+        let forge = self.forge_for(first, &target).await?;
+        let chain = self.chain(forge.as_deref(), entries, &target).await?;
+        if chain.len() < 2 {
+            return Ok(BatchOutcome::Single);
+        }
+        tracing::info!(entries = chain.len(), target = %short_sha(&target), "Testing a batch");
+        let checked = match self.check(&target).await {
+            Ok(checked) => checked,
+            Err(Stop::Fail(failure)) => {
+                return Ok(BatchOutcome::Failed {
+                    tried: chain.len(),
+                    failure: *failure,
+                })
+            }
+            Err(other) => return Err(other),
+        };
+        self.land_chain(forge.as_deref(), &chain, &target, &checked)
+            .await
+    }
+
+    /// Fetch the target and every entry's branch; returns the target's
+    /// tip. Without a remote, the local target's tip.
+    async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
+        let target = &self.config.target;
+        let (reference, remote) = match entries.first().and_then(|e| e.remote.as_deref()) {
+            Some(remote) => (TARGET_REF.to_string(), remote),
+            None => (format!("refs/heads/{target}"), ""),
+        };
+        if !remote.is_empty() {
+            let mut specs = vec![format!("+refs/heads/{target}:{TARGET_REF}")];
+            for (index, entry) in entries.iter().enumerate() {
+                specs.push(format!("+refs/heads/{}:{BATCH_REF}/{index}", entry.branch));
+            }
+            let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
+            args.push(remote);
+            args.extend(specs.iter().map(String::as_str));
+            git::ok(&self.repo.top, &args, self.config.git_timeout).await?;
+        }
+        self.resolve(&reference).await?.ok_or_else(|| {
+            Stop::fail(
+                crate::report::FailureKind::Other,
+                format!("the target branch {target} does not exist"),
+            )
+        })
+    }
+
+    /// The commit `spec` names, if it names one.
+    async fn resolve(&self, spec: &str) -> Step<Option<String>> {
+        let out = git::run(
+            &self.repo.top,
+            &["rev-parse", "--verify", "--quiet", spec],
+            self.config.git_timeout,
+        )
+        .await?;
+        Ok(out.ok.then_some(out.stdout))
+    }
+
+    /// Join every entry it can to the chain on `target`, in order,
+    /// stopping at the first that can't join.
+    async fn chain(
+        &self,
+        forge: Option<&dyn Forge>,
+        entries: &[MergeEntry],
+        target: &str,
+    ) -> Step<Vec<Link>> {
+        let mut chain = Vec::with_capacity(entries.len());
+        for (index, entry) in entries.iter().enumerate() {
+            match self.link(forge, index, entry, target).await {
+                Ok(Some(link)) => chain.push(link),
+                Ok(None) => break,
+                Err(Stop::Fail(failure)) => {
+                    tracing::info!(entry = %entry.id, reason = %failure.reason, "Ends the batch; it runs on its own");
+                    break;
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        Ok(chain)
+    }
+
+    /// Merge entry `index` onto the chain so far (the worktree's head);
+    /// `None` when it can't join: its commit is gone, or on the target.
+    async fn link(
+        &self,
+        forge: Option<&dyn Forge>,
+        index: usize,
+        entry: &MergeEntry,
+        target: &str,
+    ) -> Step<Option<Link>> {
+        let Some(head) = self.batch_head(forge.is_some(), index, entry).await? else {
+            return Ok(None);
+        };
+        if self.on_target(&head, target).await? {
+            return Ok(None);
+        }
+        let tested = MergeEntry {
+            head,
+            ..entry.clone()
+        };
+        let pr = match forge {
+            Some(forge) => Some(self.open_pr(forge, &tested, target).await?),
+            None => None,
+        };
+        let (merged, how) = self.merge_commit(&tested, target).await?;
+        Ok(Some(Link {
+            entry: tested,
+            merged,
+            how,
+            pr,
+        }))
+    }
+
+    /// The head entry `index` is tested at: through a PR, its branch's
+    /// tip as fetched, which must still hold the queued commit; by push,
+    /// the queued commit. `None` when that is gone.
+    async fn batch_head(
+        &self,
+        through_pr: bool,
+        index: usize,
+        entry: &MergeEntry,
+    ) -> Step<Option<String>> {
+        let queued = format!("{}^{{commit}}", entry.head);
+        if !through_pr {
+            return self.resolve(&queued).await;
+        }
+        let Some(tip) = self.resolve(&format!("{BATCH_REF}/{index}")).await? else {
+            return Ok(None);
+        };
+        let holds = git::run(
+            &self.repo.top,
+            &["merge-base", "--is-ancestor", &entry.head, &tip],
+            self.config.git_timeout,
+        )
+        .await?;
+        Ok(holds.ok.then_some(tip))
+    }
+
+    /// Find or open `entry`'s PR and mark its head as being tested.
+    async fn open_pr(
+        &self,
+        forge: &dyn Forge,
+        entry: &MergeEntry,
+        target: &str,
+    ) -> Step<PullRequest> {
+        let (title, body) = self.pr_text(entry, target, &entry.head).await?;
+        let request = PrRequest {
+            branch: &entry.branch,
+            target: &self.config.target,
+            title: &title,
+            body: &body,
+        };
+        let pr = forge.open_or_find(&request).await.map_err(forge_stop)?;
+        let said = format!("testing the merge with {}, in a batch", self.config.target);
+        status(forge, &entry.head, CheckState::Pending, &said).await;
+        Ok(pr)
+    }
+
+    /// Land the tested `chain`, built on `target`: every PR's branch to
+    /// its link, then the target to the chain's tip in one move.
+    async fn land_chain(
+        &self,
+        forge: Option<&dyn Forge>,
+        chain: &[Link],
+        target: &str,
+        checked: &str,
+    ) -> Step<BatchOutcome> {
+        let Some(last) = chain.last() else {
+            return Ok(BatchOutcome::Single);
+        };
+        let tip = last.merged.as_str();
+        if let Some(forge) = forge {
+            for link in chain {
+                self.push_to_branch(&link.entry, &link.merged).await?;
+            }
+            if !prs_ready(forge, chain).await? {
+                return Ok(BatchOutcome::Single);
+            }
+            self.target_unchanged(&last.entry, target).await?;
+            let said = format!("{checked}; tested in a batch as {}", short_sha(tip));
+            for link in chain {
+                status(forge, &link.merged, CheckState::Success, &said).await;
+            }
+        }
+        self.land(&last.entry, tip, target).await?;
+        *self
+            .last_green
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tip.to_string());
+        if let Some(forge) = forge {
+            for link in chain {
+                self.delete_branch(&link.entry, &link.merged).await;
+            }
+            name_flaky(forge, chain, checked).await;
+        }
+        Ok(BatchOutcome::Landed(outcomes(chain, tip, checked)))
+    }
+}
+
+/// Whether every PR of `chain` is still open at its link. One that was
+/// closed, merged or pushed to since ends the batch, unlanded.
+async fn prs_ready(forge: &dyn Forge, chain: &[Link]) -> Step<bool> {
+    for link in chain {
+        let Some(pr) = &link.pr else {
+            continue;
+        };
+        let now = forge.pr(pr.pr.number).await.map_err(forge_stop)?;
+        if now.state != PrState::Open || now.head != link.merged {
+            tracing::info!(entry = %link.entry.id, pr = pr.pr.number, "A PR changed while its batch was tested; landing nothing");
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Name the flaky tests on every PR of the batch, as a single landing
+/// does on its PR.
+async fn name_flaky(forge: &dyn Forge, chain: &[Link], checked: &str) {
+    if !checked.contains("flaky") {
+        return;
+    }
+    let said = format!("The merge queue merged this with flaky tests: {checked}.");
+    for pr in chain.iter().filter_map(|link| link.pr.as_ref()) {
+        if let Err(error) = forge.comment(pr.pr.number, &said).await {
+            tracing::warn!(%error, "Could not name the flaky tests on the PR");
+        }
+    }
+}
+
+/// What each entry of the landed `chain` records: its own link as the
+/// commit it merged as, and a note naming the batch and the tested tip.
+fn outcomes(chain: &[Link], tip: &str, checked: &str) -> Vec<RunOutcome> {
+    let ids: Vec<&str> = chain.iter().map(|link| link.entry.id.as_str()).collect();
+    let batch = format!("a batch of {} ({})", chain.len(), ids.join(", "));
+    chain
+        .iter()
+        .map(|link| {
+            let landed = match &link.pr {
+                Some(pr) => format!("PR #{} merged in {batch}", pr.pr.number),
+                None => format!("landed in {batch}"),
+            };
+            RunOutcome::Merged {
+                merged: link.merged.clone(),
+                note: format!(
+                    "{landed}, tested together as {}; {}; {checked}",
+                    short_sha(tip),
+                    link.how
+                ),
+                pr: link.pr.as_ref().map(|pr| pr.pr.clone()),
+            }
+        })
+        .collect()
+}
