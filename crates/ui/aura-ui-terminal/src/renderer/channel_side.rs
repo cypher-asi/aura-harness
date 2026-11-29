@@ -116,7 +116,8 @@ pub(super) fn render_channel_members(
         render_empty(frame, inner, "No members yet.", theme);
         return;
     }
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let focused = app.focus() == PanelFocus::Sandbox;
+    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS, focused);
     let visible = body.visible();
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.
