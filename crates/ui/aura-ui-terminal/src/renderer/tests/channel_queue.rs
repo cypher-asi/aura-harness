@@ -1,18 +1,15 @@
+//! QUEUE's list: each merge is an item of four rows drawn like MEMBERS
+//! (a dot, the title and the agent's code; then muted the branch, the
+//! state and its timing, and why it stopped or its PR), under the
+//! target, BROKEN and the hold on lines of their own.
+
 use super::channels::channels_app;
 use super::*;
+use crate::events::{MergeEntryView, MergeQueueView, MergeStateView, UiCommand, UiEvent};
 
 /// When a merge of the tests was queued, and when one finished.
-const QUEUED_AT: &str = "2024-11-27T20:31:00Z";
+pub(super) const QUEUED_AT: &str = "2024-11-27T20:31:00Z";
 const FINISHED_AT: &str = "2024-11-27T20:44:00Z";
-
-/// The date of `at`, RFC 3339, as QUEUE shows it now: long ago, a date
-/// with its year (`Nov 27 2024`), before its minute, which a narrow
-/// column wraps under it.
-fn local(at: &str) -> String {
-    let time = crate::components::parse_time(at).unwrap();
-    let said = crate::components::relative_time(&time, &chrono::Local::now());
-    said.split(',').next().unwrap_or_default().to_string()
-}
 
 /// [`channels_app`] with `#zode` open on its QUEUE tab.
 pub(super) fn queue_app() -> crate::App {
@@ -24,11 +21,39 @@ pub(super) fn queue_app() -> crate::App {
     app
 }
 
-/// `#zode`'s queue, newest first: a running merge, a failed one and a
-/// merged one.
-pub(super) fn zode_queue() -> crate::events::MergeQueueView {
-    use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
-    let entry = |id: &str, branch: &str, state| MergeEntryView {
+/// Give `panel` the focus, as Tab does.
+pub(super) fn focus(app: &mut crate::App, panel: crate::app::PanelFocus) {
+    use crossterm::event::{KeyCode, KeyEvent};
+    for _ in 0..8 {
+        if app.focus() == panel {
+            return;
+        }
+        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
+    }
+    assert_eq!(app.focus(), panel);
+}
+
+/// Give the side panel, which QUEUE is on, the focus: its highlight
+/// lights.
+pub(super) fn focus_side(app: &mut crate::App) {
+    focus(app, crate::app::PanelFocus::Sandbox);
+}
+
+/// [`queue_app`] with the focus on the chat, so no entry is lit.
+pub(super) fn resting_queue_app() -> crate::App {
+    let mut app = queue_app();
+    focus(&mut app, crate::app::PanelFocus::Chat);
+    app
+}
+
+/// Press `code` with nothing typed.
+pub(super) fn press(app: &mut crate::App, code: crossterm::event::KeyCode) {
+    let _ = app.handle_key(crossterm::event::KeyEvent::from(code));
+}
+
+/// An entry `id` of branch `branch` in `state`, pushed by `RE36`.
+pub(super) fn entry(id: &str, branch: &str, state: MergeStateView) -> MergeEntryView {
+    MergeEntryView {
         id: id.to_string(),
         branch: branch.to_string(),
         head: format!("{id}abc1"),
@@ -36,7 +61,12 @@ pub(super) fn zode_queue() -> crate::events::MergeQueueView {
         state,
         queued_at: QUEUED_AT.to_string(),
         ..MergeEntryView::default()
-    };
+    }
+}
+
+/// `#zode`'s queue, newest first: a running merge, a failed one and a
+/// merged one.
+pub(super) fn zode_queue() -> MergeQueueView {
     MergeQueueView {
         target: "main".to_string(),
         repo: "/src/zode".to_string(),
@@ -61,12 +91,37 @@ pub(super) fn zode_queue() -> crate::events::MergeQueueView {
     }
 }
 
-/// Send `#zode`'s queue to `app`.
-fn send_zode_queue(app: &mut crate::App) {
-    app.process_command(crate::events::UiCommand::SetMergeQueue {
+/// Send `queue` to `app` as `#zode`'s.
+pub(super) fn send_queue(app: &mut crate::App, queue: MergeQueueView) {
+    app.process_command(UiCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
-        queue: zode_queue(),
+        queue,
     });
+}
+
+/// Rows of a screen tall enough for the whole queue below the channel's
+/// TASKS, which shares the column.
+pub(super) const TALL: u16 = 70;
+
+/// The screen of `app`, tall enough for the whole queue.
+pub(super) fn queue_buffer(app: &mut crate::App, theme: &crate::Theme) -> ratatui::buffer::Buffer {
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, TALL)).unwrap();
+    terminal
+        .draw(|frame| super::super::render(frame, app, theme))
+        .unwrap();
+    terminal.backend().buffer().clone()
+}
+
+/// The column of the dot of the entry titled `title`, on its first row
+/// `y`: three columns before the title, in the icon column.
+pub(super) fn dot_x(buffer: &ratatui::buffer::Buffer, y: u16, title: &str) -> u16 {
+    find_cell(buffer, y, title).unwrap().0 - 3
+}
+
+/// The events `app` sent, from `rx`.
+pub(super) fn sent(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<UiEvent> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 
 #[test]
@@ -87,107 +142,181 @@ fn test_an_open_channel_lists_queue_right_after_info() {
     assert!(widths.len() >= 3, "{widths:?}");
 }
 
-/// Rows of a screen tall enough for the whole queue below the channel's
-/// TASKS, which shares the column.
-pub(super) const TALL: u16 = 70;
-
 #[test]
-fn test_queue_tab_lists_every_merge_newest_first() {
-    let mut app = queue_app();
-    send_zode_queue(&mut app);
+fn test_queue_lists_every_merge_newest_first_four_rows_each() {
+    let mut app = resting_queue_app();
+    send_queue(&mut app, zode_queue());
     let rows = render_rows_sized(&mut app, 140, TALL);
     let header = line_with(&rows, "MERGES INTO  main");
-    assert!(line_with(&rows, "/src/zode") > header);
-    let running = line_with(&rows, "RUNNING");
-    let failed = line_with(&rows, "FAILED");
-    let merged = line_with(&rows, "MERGED");
-    assert!(header < running && running < failed && failed < merged);
-    for (row, branch, head) in [
-        (running, "feat/lexer", "q3abc1"),
-        (failed, "fix/escapes", "q2abc1"),
-        (merged, "docs/readme", "q1abc1"),
-    ] {
-        assert!(rows[row].contains(head), "{}", rows[row]);
-        assert!(!rows[row].contains(branch), "{}", rows[row]);
-        assert!(
-            rows[row + 1].contains(branch),
-            "its own line: {}",
-            rows[row + 1]
-        );
-    }
-    let queued = local(QUEUED_AT);
-    let queued_row = line_with(&rows, &queued);
-    assert!(queued_row > running && queued_row < failed, "{queued}");
-    assert!(rows[queued_row].contains("Queued"), "{}", rows[queued_row]);
-    let finished = line_with(&rows, "Finished");
-    assert!(
-        rows[finished].contains(&local(FINISHED_AT)),
-        "{}",
-        rows[finished]
-    );
-    assert!(finished > failed && finished < merged);
-    let attempts = line_with(&rows, "Attempts");
-    assert!(rows[attempts].contains('2'), "{}", rows[attempts]);
-    let detail = line_with(&rows, "cargo test failed");
-    assert!(detail > failed && detail < merged);
-    assert!(line_with(&rows, "9f8e7d6") > merged);
-    // A merge that ran once does not count its attempts.
-    assert_eq!(rows.iter().filter(|r| r.contains("Attempts")).count(), 1);
-}
-
-/// The screen of `app`, tall enough for the whole queue.
-pub(super) fn queue_buffer(app: &mut crate::App, theme: &crate::Theme) -> ratatui::buffer::Buffer {
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, TALL)).unwrap();
-    terminal
-        .draw(|frame| super::super::render(frame, app, theme))
-        .unwrap();
-    terminal.backend().buffer().clone()
-}
-
-#[test]
-fn test_queue_tab_marks_each_merge_by_a_dot() {
-    let mut app = queue_app();
-    send_zode_queue(&mut app);
-    let theme = test_theme();
-    let buffer = queue_buffer(&mut app, &theme);
-    for (state, color) in [
-        ("MERGED", theme.colors.success),
-        ("FAILED", theme.colors.error),
-        ("RUNNING", theme.colors.warning),
-    ] {
-        let row = row_of(&buffer, state);
-        let (x, cell) = find_cell(&buffer, row, state).unwrap();
-        assert_eq!(
-            cell.fg,
-            Some(theme.colors.list_primary),
-            "{state} is an entry's first line"
-        );
-        let dot = &buffer[(x - 2, row)];
-        assert_eq!(dot.symbol(), "●", "{state}");
-        assert_eq!(dot.fg, color, "{state} dot");
-    }
-    let detail = row_of(&buffer, "cargo test failed");
-    let (_, cell) = find_cell(&buffer, detail, "cargo test failed").unwrap();
+    assert!(line_with(&rows, "/src/zode") == header + 1);
+    let running = line_with(&rows, "lexer");
+    let failed = line_with(&rows, "escapes");
+    let merged = line_with(&rows, "readme");
+    assert!(header < running, "the header above the list");
     assert_eq!(
-        cell.fg,
-        Some(theme.colors.muted),
-        "what happened is not red"
+        (failed - running, merged - failed),
+        (4, 4),
+        "four rows an entry"
+    );
+    for (top, branch, state) in [
+        (running, "feat/lexer", "testing"),
+        (failed, "fix/escapes", "failed Nov 27 2024"),
+        (merged, "docs/readme", "landed Nov 27 2024"),
+    ] {
+        assert!(
+            rows[top].contains("RE36"),
+            "the code on the title row: {}",
+            rows[top]
+        );
+        assert!(!rows[top].contains(branch), "{}", rows[top]);
+        assert!(rows[top + 1].contains(branch), "{}", rows[top + 1]);
+        assert!(rows[top + 2].contains(state), "{}", rows[top + 2]);
+    }
+    assert!(
+        rows[failed + 3].contains("cargo test failed"),
+        "why it failed"
+    );
+    assert!(rows[merged + 3].contains("q1abc1"), "no PR: its sha");
+    // A merge that ran once does not count its attempts; one that ran
+    // twice does, on the third row, which a narrow panel cuts.
+    let failed_state = app.open_channel_queue().unwrap().entries[1].clone();
+    assert_eq!(failed_state.attempts, 2);
+    assert!(
+        !rows[merged + 2].contains("attempt"),
+        "{}",
+        rows[merged + 2]
+    );
+}
+
+/// `#zode`'s queue with one entry in each state, by title.
+fn every_state() -> MergeQueueView {
+    let done = |entry: MergeEntryView| MergeEntryView {
+        finished_at: Some(FINISHED_AT.to_string()),
+        ..entry
+    };
+    MergeQueueView {
+        entries: vec![
+            entry("q6", "aura/queued-one", MergeStateView::Queued),
+            entry("q5", "aura/testing-one", MergeStateView::Running),
+            done(entry("q4", "aura/landed-one", MergeStateView::Merged)),
+            done(entry("q3", "aura/failed-one", MergeStateView::Failed)),
+            MergeEntryView {
+                parked: true,
+                ..entry("q2", "aura/parked-one", MergeStateView::Queued)
+            },
+            done(entry(
+                "q1",
+                "aura/superseded-one",
+                MergeStateView::Superseded,
+            )),
+        ],
+        ..zode_queue()
+    }
+}
+
+#[test]
+fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
+    let mut app = resting_queue_app();
+    send_queue(&mut app, every_state());
+    let theme = test_theme();
+    let buffer = queue_buffer(&mut app, &theme);
+    let c = &theme.colors;
+    for (title, glyph, color, said) in [
+        ("queued-one", "●", c.muted, "queued Nov 27 2024"),
+        ("testing-one", "●", c.warning, "testing · "),
+        ("landed-one", "●", c.success, "landed Nov 27 2024"),
+        ("failed-one", "●", c.error, "failed Nov 27 2024"),
+        ("parked-one", "○", c.muted, "parked · queued"),
+        ("superseded-one", "○", c.muted, "superseded Nov 27"),
+    ] {
+        let y = row_of(&buffer, title);
+        let x = dot_x(&buffer, y, title);
+        assert_eq!(buffer[(x, y)].symbol(), glyph, "{title}");
+        assert_eq!(buffer[(x, y)].fg, color, "{title}'s dot");
+        let (_, cell) = find_cell(&buffer, y, title).unwrap();
+        assert_eq!(cell.fg, Some(c.list_primary), "{title} in list_primary");
+        let state = row_text(&buffer, y + 2);
+        assert!(state.contains(said), "{title}: {state}");
+        for below in 1..4 {
+            let text = buffer[(x + 3, y + below)].clone();
+            if !text.symbol().trim().is_empty() {
+                assert_eq!(text.fg, c.muted, "{title} row {below} is muted");
+            }
+        }
+    }
+    let parked = row_of(&buffer, "parked-one");
+    assert!(row_text(&buffer, parked + 3).contains("waits for main to be fixed"));
+}
+
+#[test]
+fn test_entries_running_together_say_they_run_as_a_batch() {
+    let mut app = queue_app();
+    let mut queue = every_state();
+    for at in [0, 2, 3] {
+        queue.entries[at].state = MergeStateView::Running;
+    }
+    queue.entries[1].started_at =
+        Some((chrono::Local::now() - chrono::Duration::minutes(2)).to_rfc3339());
+    send_queue(&mut app, queue);
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let testing = line_with(&rows, "testing-one");
+    // Four run: each says so, and how long it has run.
+    let said = &rows[testing + 2];
+    assert!(said.contains("testing in batch of 4 · 2"), "{said}");
+    let batches = rows
+        .iter()
+        .filter(|row| row.contains("testing in batch of 4"));
+    assert_eq!(batches.count(), 4);
+}
+
+#[test]
+fn test_a_running_entry_counts_from_when_it_started() {
+    let mut app = queue_app();
+    let mut queue = zode_queue();
+    let started = chrono::Local::now() - chrono::Duration::seconds(150);
+    queue.entries[0].started_at = Some(started.to_rfc3339());
+    send_queue(&mut app, queue);
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let top = line_with(&rows, "lexer");
+    assert!(
+        rows[top + 2].contains("testing · 2 min"),
+        "{}",
+        rows[top + 2]
     );
 }
 
 #[test]
-fn test_queue_tab_has_no_bold_or_colored_text() {
-    use ratatui::style::Modifier;
+fn test_long_titles_and_reasons_end_in_an_ellipsis() {
     let mut app = queue_app();
-    send_zode_queue(&mut app);
+    let mut queue = zode_queue();
+    queue.entries[1].branch = "aura/a-very-long-branch-name-that-cannot-fit-rus206".to_string();
+    queue.entries[1].failing_tests =
+        vec!["parser::escapes::a_really_long_test_name_that_overflows".to_string()];
+    send_queue(&mut app, queue);
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let top = line_with(&rows, "a-very-long");
+    assert!(
+        rows[top].contains('…') && rows[top].contains("RE36"),
+        "{}",
+        rows[top]
+    );
+    assert!(
+        rows[top + 3].contains("parser::escapes"),
+        "{}",
+        rows[top + 3]
+    );
+    assert!(rows[top + 3].contains('…'), "{}", rows[top + 3]);
+}
+
+#[test]
+fn test_queue_tab_has_no_bold_and_only_its_dots_colored() {
+    use ratatui::style::Modifier;
+    let mut app = resting_queue_app();
+    send_queue(&mut app, every_state());
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
-    // No bold and no colored text anywhere on the tab: only the dots.
-    let (x0, top) = {
-        let row = row_of(&buffer, "MERGES INTO");
-        (find_cell(&buffer, row, "MERGES INTO").unwrap().0, row)
-    };
+    let top = row_of(&buffer, "MERGES INTO");
+    let x0 = find_cell(&buffer, top, "MERGES INTO").unwrap().0 - 1;
     let plain = [
         theme.colors.foreground,
         theme.colors.list_primary,
@@ -195,14 +324,14 @@ fn test_queue_tab_has_no_bold_or_colored_text() {
         theme.colors.secondary,
         ratatui::style::Color::Reset,
     ];
-    for y in top..row_of(&buffer, "docs/readme") + 3 {
+    for y in top..row_of(&buffer, "superseded-one") + 4 {
         for x in x0..buffer.area.width {
             let cell = &buffer[(x, y)];
             if cell.symbol() == "│" {
                 break;
             }
             assert!(!cell.modifier.contains(Modifier::BOLD), "bold at {x},{y}");
-            if cell.symbol().trim().is_empty() || cell.symbol() == "●" {
+            if cell.symbol().trim().is_empty() || ["●", "○"].contains(&cell.symbol()) {
                 continue;
             }
             assert!(
@@ -216,20 +345,19 @@ fn test_queue_tab_has_no_bold_or_colored_text() {
 
 #[test]
 fn test_queue_tab_without_merges_says_where_they_come_from() {
-    use crate::events::{MergeQueueView, UiCommand};
     let mut app = queue_app();
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No merges yet."), "{screen}");
     assert!(!screen.contains("MERGES INTO"), "{screen}");
 
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: MergeQueueView {
+    send_queue(
+        &mut app,
+        MergeQueueView {
             target: "main".to_string(),
             repo: "/src/zode".to_string(),
             ..MergeQueueView::default()
         },
-    });
+    );
     let rows = render_rows(&mut app, 140);
     let header = line_with(&rows, "MERGES INTO  main");
     assert!(line_with(&rows, "No merges yet.") > header);
@@ -237,16 +365,15 @@ fn test_queue_tab_without_merges_says_where_they_come_from() {
 
 #[test]
 fn test_an_empty_queue_names_its_own_target() {
-    use crate::events::{MergeQueueView, UiCommand};
     let mut app = queue_app();
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: MergeQueueView {
+    send_queue(
+        &mut app,
+        MergeQueueView {
             target: "trunk".to_string(),
             repo: "/src/zode".to_string(),
             ..MergeQueueView::default()
         },
-    });
+    );
     let screen = render_rows(&mut app, 200).join("\n");
     assert!(screen.contains("MERGES INTO  trunk"), "{screen}");
     let queue = app.open_channel_queue().cloned();
@@ -258,7 +385,7 @@ fn test_an_empty_queue_names_its_own_target() {
 
 #[test]
 fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
-    use crate::app::{PanelFocus, SidePanelTab};
+    use crate::app::SidePanelTab;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
     let mut app = channels_app();
     app.open_channel_by_id("c1");
@@ -273,13 +400,7 @@ fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No merges yet."), "{screen}");
 
-    for _ in 0..8 {
-        if app.focus() == PanelFocus::Sandbox {
-            break;
-        }
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
+    focus_side(&mut app);
     let mut shown = Vec::new();
     for _ in 0..5 {
         let _ = app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
@@ -297,173 +418,37 @@ fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
     );
 }
 
-/// `#zode`'s queue with `older` merges not sent yet.
-fn paged_queue(older: u64) -> crate::events::MergeQueueView {
-    crate::events::MergeQueueView {
-        older,
-        ..zode_queue()
-    }
-}
-
-#[test]
-fn test_older_merges_are_counted_and_asked_for_once_at_the_end() {
-    use crate::events::{UiCommand, UiEvent};
+/// [`queue_app`] sending its events to the receiver returned.
+pub(super) fn queue_app_with_events() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let mut app = queue_app();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let (tx, rx) = tokio::sync::mpsc::channel(64);
     app.link.event_tx = Some(tx);
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: paged_queue(150),
-    });
-    // Tall enough that the whole tab, its end too, is on screen.
-    let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(screen.contains("150 older merges"), "{screen}");
-    render_rows_sized(&mut app, 140, 60);
-    let asked: Vec<UiEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-    assert_eq!(asked.len(), 1, "once per page shown: {asked:?}");
-    assert!(
-        matches!(&asked[0], UiEvent::LoadOlderMerges { channel_id } if channel_id == "c1"),
-        "{asked:?}"
-    );
-
-    // The next page came: one more ask once its end shows.
-    let mut more = paged_queue(50);
-    more.entries.extend(zode_queue().entries);
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: more,
-    });
-    render_rows_sized(&mut app, 140, 80);
-    assert_eq!(std::iter::from_fn(|| rx.try_recv().ok()).count(), 1);
+    (app, rx)
 }
 
 #[test]
-fn test_a_whole_history_asks_for_nothing() {
-    use crate::events::UiCommand;
-    let mut app = queue_app();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
-    app.link.event_tx = Some(tx);
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: paged_queue(0),
-    });
-    let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(!screen.contains("older merge"), "{screen}");
-    assert!(rx.try_recv().is_err());
-}
-
-#[test]
-fn test_older_merges_wait_until_the_tab_is_scrolled_to_its_end() {
-    use crate::events::UiCommand;
-    let mut app = queue_app();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
-    app.link.event_tx = Some(tx);
-    let mut long = paged_queue(10);
-    for _ in 0..6 {
-        long.entries.extend(zode_queue().entries);
-    }
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: long,
-    });
-    render_rows_sized(&mut app, 140, 30);
-    assert!(rx.try_recv().is_err(), "the end is not on screen yet");
-}
-
-#[test]
-fn test_queue_tab_lists_an_entrys_overlaps_under_it() {
-    use crate::events::{MergeEntryView, UiCommand};
+fn test_an_entry_the_scan_found_says_so_with_its_overlaps() {
     let mut app = queue_app();
     let mut queue = zode_queue();
-    queue.entries[0] = MergeEntryView {
-        overlaps: vec![
-            "q2 fix/escapes (RE36): src/lexer.rs".to_string(),
-            "worktree feat/tokens (RE37): src/lexer.rs".to_string(),
-        ],
-        ..queue.entries[0].clone()
-    };
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue,
-    });
+    queue.entries[0].found_on_github = true;
+    queue.entries[0].overlaps = vec![
+        "q2 fix/escapes (RE36): src/lexer.rs".to_string(),
+        "worktree feat/tokens (RE37): src/lexer.rs".to_string(),
+    ];
+    send_queue(&mut app, queue);
     let rows = render_rows_sized(&mut app, 140, TALL);
-    let running = line_with(&rows, "RUNNING");
-    let failed = line_with(&rows, "FAILED");
-    // The side panel is narrow: each overlap wraps, so look for its start.
-    let first = line_with(&rows, "q2 fix/escapes");
-    let second = line_with(&rows, "worktree");
-    assert!(running < first && first < second && second < failed);
-    assert!(rows[first].contains("Overlaps"), "{}", rows[first]);
-    assert!(!rows[second].contains("Overlaps"), "{}", rows[second]);
-    assert_eq!(rows.iter().filter(|r| r.contains("Overlaps")).count(), 1);
-}
-
-#[test]
-fn test_queue_tab_shows_a_failures_tests_and_diff_first_and_a_broken_target_on_top() {
-    use crate::events::{MergeEntryView, MergeStateView};
-    let mut queue = zode_queue();
-    queue.broken = Some("main at 1234abcd fails cli_golden_top_level_help on its own".to_string());
-    queue.entries[1] = MergeEntryView {
-        failing_tests: vec!["cli_golden_top_level_help".to_string()],
-        failure_excerpt: Some(
-            "---- cli_golden_top_level_help stdout ----\n+  changelog".to_string(),
-        ),
-        pr: Some("https://github.com/o/r/pull/12".to_string()),
-        ..queue.entries[1].clone()
-    };
-    assert_eq!(queue.entries[1].state, MergeStateView::Failed);
-    let lines = super::super::channel_queue::queue_lines(Some(&queue), 60, &test_theme());
-    let rows: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect()
-        })
-        .collect();
-    let find_after = |from: usize, text: &str| {
-        rows.iter()
-            .skip(from)
-            .position(|row| row.contains(text))
-            .map_or_else(|| panic!("{text} in {rows:#?}"), |at| at + from)
-    };
-    let find = |text: &str| find_after(0, text);
-    let broken = find("main is broken");
-    let failed = find("FAILED");
-    let failing = find_after(failed, "cli_golden_top_level_help");
-    let diff = find_after(failed, "+  changelog");
-    let agent = rows
-        .iter()
-        .enumerate()
-        .skip(failed)
-        .find(|(_, row)| row.contains("Agent"))
-        .map(|(at, _)| at)
-        .unwrap_or_default();
-    assert!(broken < find("RUNNING"), "the broken target comes first");
+    let top = line_with(&rows, "lexer");
     assert!(
-        failed < failing && failing < diff && diff < agent,
-        "{rows:#?}"
+        rows[top + 3].contains("on GitHub · overlaps 2"),
+        "{}",
+        rows[top + 3]
     );
-    assert!(rows[failing].contains("Failing"), "{}", rows[failing]);
-    assert!(find("PR") > agent && rows[find("PR")].contains("#12"));
-}
-
-#[test]
-fn test_an_entry_the_scan_found_says_so() {
-    use crate::events::{MergeEntryView, UiCommand};
-    let mut app = queue_app();
-    let mut queue = zode_queue();
-    queue.entries[0] = MergeEntryView {
-        found_on_github: true,
-        ..queue.entries[0].clone()
-    };
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue,
-    });
-    let rows = render_rows_sized(&mut app, 140, TALL);
-    let found = line_with(&rows, "on GitHub");
-    assert!(rows[found].contains("Found"), "{}", rows[found]);
     assert_eq!(rows.iter().filter(|r| r.contains("on GitHub")).count(), 1);
+}
+
+/// The text of row `y` of `buffer`.
+pub(super) fn row_text(buffer: &ratatui::buffer::Buffer, y: u16) -> String {
+    (0..buffer.area.width)
+        .map(|x| buffer[(x, y)].symbol())
+        .collect()
 }

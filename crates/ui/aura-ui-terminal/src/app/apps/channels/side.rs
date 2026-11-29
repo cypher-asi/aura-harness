@@ -1,13 +1,13 @@
-//! The open channel's side panel: the MEMBERS, INFO and QUEUE tabs.
+//! The open channel's side panel: the MEMBERS and INFO tabs. QUEUE is
+//! `queue`'s.
 //! MEMBERS folds each member over its subagents (see `fold`).
 
 use super::fold;
 use crate::animation::AURA_WIDTH;
 use crate::app::processes::SIDE_PAGE;
 use crate::app::wheel_views::WheelList;
-use crate::app::{contains, App, HoverTarget};
+use crate::app::{contains, App};
 use crate::components::ROW_INSET;
-use crate::events::{MergeQueueView, UiEvent};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
@@ -259,153 +259,5 @@ impl App {
     /// Keys of the INFO side tab, which scroll it.
     pub(in crate::app) fn handle_channel_info_key(&mut self, key: KeyEvent) {
         self.channels.info_scroll.key(key.code);
-    }
-
-    // ---- The QUEUE side tab --------------------------------------------
-
-    /// The merge queue of the open channel's repo, once the session sent
-    /// it. `None` with no channel open.
-    #[must_use]
-    pub(crate) fn open_channel_queue(&self) -> Option<&MergeQueueView> {
-        let id = self.channels.open.as_deref()?;
-        self.channels.merge_queues.get(id)
-    }
-
-    /// The merge queue of channel `id`'s repo, once the session sent it.
-    #[must_use]
-    pub(crate) fn channel_queue(&self, id: &str) -> Option<&MergeQueueView> {
-        self.channels.merge_queues.get(id)
-    }
-
-    /// Keep the merge queue of channel `channel_id`'s repo, for its QUEUE
-    /// tab, in place of the one before.
-    pub(in crate::app) fn set_merge_queue(&mut self, channel_id: String, queue: MergeQueueView) {
-        self.channels.merge_queues.insert(channel_id, queue);
-    }
-
-    /// Keep the QUEUE side tab's scroll inside a document `total` lines
-    /// long shown `visible` lines at a time, returning the first line to
-    /// show.
-    pub(crate) fn sync_channel_queue_scroll(&mut self, total: usize, visible: usize) -> usize {
-        self.channels.queue_scroll.sync(total, visible)
-    }
-
-    /// The QUEUE side tab is scrolled to its end: when its queue has
-    /// older merges than it shows, ask the session for the next page,
-    /// once for each page shown.
-    pub(crate) fn queue_end_reached(&mut self) {
-        let Some(id) = self.channels.open.clone() else {
-            return;
-        };
-        let Some(queue) = self.channels.merge_queues.get(&id) else {
-            return;
-        };
-        if queue.older == 0 {
-            return;
-        }
-        let asked = (id, queue.entries.len());
-        if self.channels.older_asked.as_ref() == Some(&asked) {
-            return;
-        }
-        let channel_id = asked.0.clone();
-        if self.try_send_event(UiEvent::LoadOlderMerges { channel_id }) {
-            self.channels.older_asked = Some(asked);
-        }
-    }
-
-    /// Scroll the QUEUE side tab by `delta` lines, as the wheel does.
-    pub(in crate::app) fn scroll_channel_queue(&mut self, delta: isize) {
-        self.channels.queue_scroll.by(delta);
-    }
-
-    /// Record what QUEUE drew this frame for the pointer and the clock:
-    /// each branch that opens its page and each time, by its place in
-    /// the document, and when a time next reads differently.
-    pub(crate) fn set_channel_queue_marks(
-        &mut self,
-        links: Vec<(usize, Rect, String)>,
-        times: Vec<(usize, Rect)>,
-        due: Option<std::time::Instant>,
-    ) {
-        self.channels.queue_links = links;
-        self.channels.queue_times = times;
-        self.channels.queue_time_due = due;
-    }
-
-    /// The branch QUEUE drew at a screen cell, if any: its place among
-    /// the links, and its page.
-    fn channel_queue_link(&self, column: u16, row: u16) -> Option<(usize, &str)> {
-        self.channels
-            .queue_links
-            .iter()
-            .find(|(_, area, _)| contains(Some(*area), column, row))
-            .map(|(at, _, url)| (*at, url.as_str()))
-    }
-
-    /// The page of the branch QUEUE drew at a screen cell, if any.
-    pub(in crate::app) fn channel_queue_link_at(&self, column: u16, row: u16) -> Option<&str> {
-        self.channel_queue_link(column, row).map(|(_, url)| url)
-    }
-
-    /// What the pointer lights on QUEUE at a screen cell: a branch link,
-    /// which underlines, or a time, which shows in full.
-    pub(in crate::app) fn hovered_channel_queue(
-        &self,
-        column: u16,
-        row: u16,
-    ) -> Option<HoverTarget> {
-        if let Some((at, _)) = self.channel_queue_link(column, row) {
-            return Some(HoverTarget::ChannelQueueLink(at));
-        }
-        self.channels
-            .queue_times
-            .iter()
-            .find(|(_, area)| contains(Some(*area), column, row))
-            .map(|(at, _)| HoverTarget::ChannelQueueTime(*at))
-    }
-
-    /// Whether a time QUEUE shows reads differently by now, so the screen
-    /// is drawn again; the next draw records when the next one does.
-    pub(in crate::app) fn take_channel_queue_time_due(&mut self) -> bool {
-        let due = self
-            .channels
-            .queue_time_due
-            .is_some_and(|due| std::time::Instant::now() >= due);
-        if due {
-            self.channels.queue_time_due = None;
-        }
-        due
-    }
-
-    /// A click on a branch of QUEUE opens its page on GitHub, one on an
-    /// entry's agent opens that agent, one on an action runs it; anywhere
-    /// else on the tab does nothing.
-    pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
-        let Some(url) = self.channel_queue_link_at(column, row).map(str::to_string) else {
-            return;
-        };
-        // An entry's agent opens it, as an agent code in the chat does.
-        if let Some(agent_id) = crate::app::agent_links::agent_link_id(&url) {
-            self.open_agent_link(agent_id);
-            return;
-        }
-        match crate::events::parse_queue_action(&url) {
-            Some((action, id)) => {
-                let Some(channel_id) = self.channels.open.clone() else {
-                    return;
-                };
-                self.try_send_event(UiEvent::QueueAction {
-                    channel_id,
-                    action,
-                    id,
-                });
-            }
-            None => self.open_link(&url),
-        }
-    }
-
-    /// Keys of the QUEUE side tab, which scroll it.
-    pub(in crate::app) fn handle_channel_queue_key(&mut self, key: KeyEvent) {
-        self.channels.queue_scroll.key(key.code);
     }
 }

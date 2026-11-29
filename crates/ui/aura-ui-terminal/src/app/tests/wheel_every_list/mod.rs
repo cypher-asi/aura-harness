@@ -33,7 +33,7 @@ pub(super) struct List {
     pub(super) name: String,
     pub(super) area: fn(&App) -> Option<Rect>,
     /// Its highlight, for a list that has one; `None` for a document
-    /// that only scrolls (INFO, QUEUE, HOST, POLICIES)
+    /// that only scrolls (INFO, HOST, POLICIES)
     pub(super) highlight: fn(&App) -> Option<usize>,
 }
 
@@ -174,7 +174,8 @@ fn side_rows(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) {
                 .collect();
             app.process_command(UiCommand::SetProcesses(processes));
         }
-        SidePanelTab::Host | SidePanelTab::ChannelInfo | SidePanelTab::ChannelQueue => {}
+        SidePanelTab::Host | SidePanelTab::ChannelInfo => {}
+        SidePanelTab::ChannelQueue => queue_rows(app),
         SidePanelTab::Trace => trace_rows(app),
         SidePanelTab::Tasks => plan_rows(app),
         SidePanelTab::ChannelMembers => {}
@@ -267,6 +268,25 @@ fn history_posts(app: &mut App) {
     }
 }
 
+/// Many merges in the open channel's QUEUE.
+fn queue_rows(app: &mut App) {
+    let entries = (0..ROWS)
+        .map(|n| crate::events::MergeEntryView {
+            id: format!("q{n}"),
+            branch: format!("aura/merge-{n:02}"),
+            queued_at: "2024-01-02T10:00:00Z".to_string(),
+            ..crate::events::MergeEntryView::default()
+        })
+        .collect();
+    let queue = crate::events::MergeQueueView {
+        target: "main".to_string(),
+        entries,
+        ..crate::events::MergeQueueView::default()
+    };
+    let channel_id = "c1".to_string();
+    app.process_command(UiCommand::SetMergeQueue { channel_id, queue });
+}
+
 /// Fill what the side panel's `tab` lists and show it.
 pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) -> List {
     side_rows(app, tab, dir);
@@ -280,7 +300,8 @@ pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path)
         SidePanelTab::Tasks => |app| Some(app.task_list().selected()),
         SidePanelTab::ChannelMembers => |app| Some(app.selected_channel_member()),
         SidePanelTab::ChannelHistory => |app| Some(app.selected_history_item()),
-        SidePanelTab::Host | SidePanelTab::ChannelInfo | SidePanelTab::ChannelQueue => |_| None,
+        SidePanelTab::ChannelQueue => |app| Some(app.selected_channel_queue_entry()),
+        SidePanelTab::Host | SidePanelTab::ChannelInfo => |_| None,
     };
     List {
         name: format!("{tab:?}"),

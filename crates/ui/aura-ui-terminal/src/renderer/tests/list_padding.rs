@@ -1,8 +1,9 @@
 //! Room between list items: at a front end's taller pitch every list
 //! records a band whose rows are painted taller, a single-line row at 1.5
-//! grid rows and each line of a two-line item at 1.25, so every item has
-//! the same half row more. QUEUE, a document, keeps the grid's rows, and
-//! a terminal keeps every list as it was.
+//! grid rows, each line of a two-line item at 1.25 and of a four-line
+//! QUEUE entry at 1.125, so every item has the same half row more. The
+//! lines above QUEUE's list keep the grid's rows, and a terminal keeps
+//! every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -16,6 +17,8 @@ const DESKTOP: ListPitch = ListPitch { cell: 18, gap: 9 };
 /// item's.
 const ONE_LINE: u16 = 27;
 const TWO_LINES: u16 = 23;
+/// Each line of a four-line QUEUE entry's, on whole pixels.
+const FOUR_LINES: u16 = 20;
 
 /// `channels_app` with something in every left-panel list, drawn at the
 /// desktop's pitch.
@@ -92,7 +95,7 @@ fn every_left_panel_list_has_its_rows_taller() {
 }
 
 #[test]
-fn a_channels_members_and_history_are_two_line_items_and_queue_a_document() {
+fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() {
     let mut app = padded_app();
     app.open_channel_by_id("c1");
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
@@ -118,7 +121,18 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_a_document() {
     assert_eq!(
         band_over(&mut app, "No merges yet."),
         None,
-        "QUEUE keeps grid rows"
+        "an empty QUEUE is a document on grid rows"
+    );
+    app.process_command(UiCommand::SetMergeQueue {
+        channel_id: "c1".to_string(),
+        queue: super::channel_queue::zode_queue(),
+    });
+    assert_eq!(band_over(&mut app, "feat/lexer"), Some(FOUR_LINES), "QUEUE");
+    assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
+    assert_eq!(
+        band_over(&mut app, "MERGES INTO"),
+        None,
+        "the header keeps grid rows"
     );
 }
 

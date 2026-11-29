@@ -136,11 +136,14 @@ use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
 pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
+pub(crate) use apps::{
+    entry_actions, ChannelWelcome, HistoryItem, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS,
+    HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+};
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
     AUTO_CLASSIFIER, BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
-pub(crate) use apps::{ChannelWelcome, HistoryItem, BENCH_ROWS, CHANNEL_MEMBER_ROWS, HISTORY_ROWS};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
