@@ -144,4 +144,5 @@ mod claims;
 mod install_first;
 mod machines;
 mod provisioning;
+mod revive;
 mod updates;
