@@ -158,6 +158,12 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
         assert!(started[0].contains("postgres:17"), "{}", started[0]);
         assert!(started[0].contains("-p 127.0.0.1::5432"), "{}", started[0]);
         assert_the_tests_saw_the_test_role(&repo, &ran);
+        assert!(
+            ran.out
+                .contains("queue-check: note: postgres: aura-db's live tests ran on postgres:17"),
+            "the result says they ran: {}",
+            ran.out
+        );
         // It is removed when the check ends.
         let name = started[0]
             .split(" --name ")
@@ -220,5 +226,6 @@ fn without_a_container_engine_the_live_tests_skip_with_a_note_and_the_check_pass
             ran.out
         );
         assert!(!ran.docker.iter().any(|c| c.starts_with("run ")));
+        assert!(!ran.out.contains("live tests ran"), "{}", ran.out);
     }
 }
