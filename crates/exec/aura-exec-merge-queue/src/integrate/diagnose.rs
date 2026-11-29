@@ -52,6 +52,10 @@ impl GitIntegrator {
         };
         let output = read_log(&self.repo.check_log()).await;
         let tests = failed_tests(&output);
+        // Named and shown whatever ran them (`scripts/queue-check.sh` too),
+        // libtest or nextest; only a cargo command is rerun by test.
+        failure.excerpt = test_excerpt(&output, &tests).or(failure.excerpt.take());
+        failure.tests.clone_from(&tests);
         let Some(rerun) = rerun_command(command, &tests) else {
             return Err(Stop::Fail(failure));
         };
@@ -59,8 +63,6 @@ impl GitIntegrator {
             tracing::info!(tests = %tests.join(", "), "The target is known broken at this tip; parking");
             return Err(Stop::Hold(Box::new(known)));
         }
-        failure.excerpt = test_excerpt(&output, &tests).or(failure.excerpt.take());
-        failure.tests.clone_from(&tests);
         let worktree = self.repo.worktree();
         let log = self.repo.check_log().with_extension("rerun.log");
         // The whole command again, not only the tests that failed: a pass

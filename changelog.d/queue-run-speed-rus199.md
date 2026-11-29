@@ -9,7 +9,9 @@
   check everything, and docs, changelog fragments and plans alone check
   nothing. `AURA_QUEUE_SELECT=0` turns it off.
 - Queue tests run with cargo-nextest when it is installed, with doctests
-  after them; `AURA_QUEUE_NEXTEST=0` goes back to `cargo test`.
+  after them; `AURA_QUEUE_NEXTEST=0` goes back to `cargo test`. A failure under
+  nextest still names the failing tests and shows their output, as under
+  `cargo test`.
 - The local merge queue builds into its own cache next to its worktree,
   as the cloud runner does, so it no longer fights over the hub's own
   target folder or loses its cache when its worktree is made again.

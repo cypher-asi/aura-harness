@@ -151,7 +151,11 @@ aura-router (D3).
   `AURA_QUEUE_SELECT=0` turns this off.
 - Tests run with cargo-nextest when it is installed, then `cargo test
   --doc` for the picked crates that keep doctests; else `cargo test`.
-  `AURA_QUEUE_NEXTEST=0` forces `cargo test`.
+  `AURA_QUEUE_NEXTEST=0` forces `cargo test`. A failed test check is read the same
+  under either runner: the queue names the failing tests and shows their
+  output from libtest's or nextest's lines (`failure.rs`), and reruns a
+  plain `cargo test` or `cargo nextest run` check by name, a script such as
+  `queue-check.sh` whole.
 - Checks build into the queue's own cache, `<work folder>/cargo-target`
   next to its worktree (`RepoPaths::check_cache`), local queue and cloud
   runner alike, unless the caller sets another `CARGO_TARGET_DIR`.
