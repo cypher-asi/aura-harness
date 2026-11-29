@@ -75,6 +75,9 @@ pub(super) struct SavedOwed {
     /// Absent in files written before it existed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub taken: bool,
+    /// Its turn starts on a fresh conversation
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 /// What kind of work a queued item is.

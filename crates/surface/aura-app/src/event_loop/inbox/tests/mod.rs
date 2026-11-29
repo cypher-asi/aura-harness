@@ -4,6 +4,7 @@
 mod answers;
 mod assignments;
 mod channel_peers;
+mod fresh;
 mod hooks;
 mod peers;
 mod support;
