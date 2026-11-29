@@ -670,10 +670,31 @@ quiet moment:
   - it builds and tests with no running Postgres (`SQLX_OFFLINE=true`;
     tests that need a database run only when `DATABASE_URL` is set), as
     the queue and cloud machines have none.
-- **Until the move** it is a top-level `aura-db/`, its own project and
-  workspace from day one (D15, option A), so the cut-over is a plain
-  `git mv aura-db repos/aura-db`. RUS205 builds it there.
-- **Its project plumbing is in place** before its first crate:
+- **Until the move** it is a member of the harness's workspace, at
+  `crates/store/aura-db` (#245), where `aura-cli` depends on it (D15, COO2's
+  final call). It follows the rules above already, so the cut-over turns
+  it into a project of its own without changing its code.
+- **At the cut-over** (RUS205's list, in the move's commits):
+  1. `git mv crates/store/aura-db repos/aura-db/crates/aura-db`, with its
+     `migrations/`, `.sqlx/` and `dev-postgres/` inside it;
+  2. a new `repos/aura-db/Cargo.toml` with `[workspace]`, its own
+     `Cargo.lock` and, if needed, a `clippy.toml`;
+  3. the crate's `workspace = true` dependencies written out, at the
+     harness's resolved versions so the harness's lockfile holds one copy;
+  4. the crate leaves the harness's `members` and `workspace-hack`, and
+     `cargo hakari generate && cargo hakari manage-deps` runs once;
+  5. `aura-cli` (and any other user) depends on it by path,
+     `aura-db = { path = "../../../../aura-db/crates/aura-db" }`;
+  6. `repos/aura-db/README.md`, `CHANGELOG.md` and `changelog.d/README.md`
+     from the placeholders already in place;
+  7. `.aura/queue-check.sh`'s `DB_DIR` becomes `repos/aura-db`, and its
+     aura-db case runs the harness's checks too, as the harness uses it;
+  8. CODEOWNERS `/repos/aura-db/`;
+  9. the docs that name `crates/store/aura-db` follow.
+- **Until then a placeholder `aura-db/`** sits at the top with only its
+  README and changelog (#247): the queue's aura-db case skips it (no
+  `Cargo.toml`), and its folder is where the cut-over puts the crate.
+- **Its project plumbing is in place** for the cut-over:
   `changelog::Project::DB` (`aura-db/changelog.d`, `aura-db/CHANGELOG.md`;
   `aura changelog --project aura-db`, the ship guard and the repo test),
   `aura-db/README.md`, an `aura-db/` case in `scripts/queue-check.sh`
@@ -700,7 +721,7 @@ The user handed the open decisions to COO2, who settled them:
 | D12 | The user pastes the CI workflows (10.10) and makes the Render switch (10.9) after the move; `aura-db.yml` is pasted once `aura-db/` has a crate |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
 | D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
-| D15 | `aura-db` is a new project, a top-level `aura-db/` workspace of its own from day one (option A), moved with a plain `git mv` (10.7) |
+| D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |
 | D16 | The harness depends on `aura-db` by path, never the other way; `aura-db` uses no harness crate and no `workspace-hack` |
 | D17 | The `aws_config` replacement lands before the move; axum 0.8 after it |
 | D18 | No harness Render service is assumed: if one deploys `Dockerfile.render`, its context and Dockerfile path become `repos/aura-harness` the day of the move (the user) |
