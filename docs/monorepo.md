@@ -78,7 +78,7 @@ own.
 | README and `docs/api.md` titles and prose | aura-gateway | `gateway/README.md`, `gateway/docs/api.md` |
 | `AUTH0_AUDIENCE=aura-router` | **unchanged**: it is the Auth0 API identifier, and changing it breaks every token | `.env.example` |
 | `aura-router.onrender.com` | unchanged until D4: it is the live URL every client calls | Render, harness defaults |
-| harness `AURA_ROUTER_URL`, `AURA_ROUTER_JWT` | add `AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, and keep the old names as accepted aliases (D5) | `aura-node`, `aura-config`, the tests |
+| harness `AURA_ROUTER_URL`, `AURA_ROUTER_JWT` | done: `AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, the old names kept as aliases (D5); every reader goes through `aura_config::gateway_env`, and the new name wins when both are set | `aura-node`, `aura-config`, the tests |
 | harness UI, doc and comment mentions of "aura-router" | "aura-gateway" | the 74 files of section 1, in their own PR |
 
 The gateway reads no `AURA_ROUTER_*` variables itself, so its own env

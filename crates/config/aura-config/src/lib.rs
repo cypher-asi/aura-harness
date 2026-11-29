@@ -108,8 +108,10 @@
 //! console formatting constants, transport-layer debug / emergency /
 //! WAF env vars (`AURA_LLM_WAF_SAFE_JSON`,
 //! `AURA_LLM_EMERGENCY_BODY_CAP_BYTES`, `AURA_LLM_DEBUG_REQUEST_DUMP_DIR`,
-//! `AURA_DEBUG_CLOUDFLARE_DUMP_DIR`), and auth/session vars
-//! (`AURA_ROUTER_JWT`) deliberately stay in their owning boundary.
+//! `AURA_DEBUG_CLOUDFLARE_DUMP_DIR`), and the gateway's URL and session
+//! JWT (`AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, formerly `AURA_ROUTER_*`,
+//! read through [`gateway_env`]) deliberately stay in their owning
+//! boundary.
 //!
 //! ## Pure compile-time constants
 //!
@@ -157,6 +159,7 @@ pub mod conflict;
 pub mod env;
 pub mod env_file;
 pub mod gate;
+pub mod gateway_env;
 pub mod plugins;
 pub mod prompts;
 pub mod reasoner;

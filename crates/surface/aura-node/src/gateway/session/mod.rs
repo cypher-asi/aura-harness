@@ -93,7 +93,7 @@ pub(crate) struct WsContext {
     pub(crate) memory_manager: Option<Arc<aura_context_memory::MemoryManager>>,
     /// Optional skill manager for per-agent skill injection into prompts.
     pub(crate) skill_manager: Option<Arc<RwLock<SkillManager>>>,
-    /// Router URL for generation proxying (from `AURA_ROUTER_URL`).
+    /// Router URL for generation proxying (from `AURA_GATEWAY_URL`, or the older `AURA_ROUTER_URL`).
     pub(crate) router_url: Option<String>,
     /// aura-os-server base URL used by cross-agent callbacks.
     pub(crate) aura_os_server_url: Option<String>,

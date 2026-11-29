@@ -77,7 +77,7 @@ pub struct RouterState {
     /// to the swarm gateway. No-op for local agents; `None` only in
     /// test fixtures that don't exercise registration.
     pub(crate) trigger_registrar: Option<Arc<crate::trigger_registrar::TriggerRegistrar>>,
-    /// Router URL for generation proxying (from `AURA_ROUTER_URL`).
+    /// Router URL for generation proxying (from `AURA_GATEWAY_URL`, or the older `AURA_ROUTER_URL`).
     pub(crate) router_url: Option<String>,
     /// Bounded pool of WebSocket connection slots.
     ///

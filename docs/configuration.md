@@ -11,9 +11,9 @@ Cloud LLM traffic billed to the zOS account goes through the AURA router (proxy)
 | `AURA_LOCAL_MODEL` | `qwen3:4b` | Default local model for the terminal UI (sent to Ollama as-is; selected as `local/<name>`). |
 | `AURA_LOCAL_MODEL_URL` | `http://127.0.0.1:11434` | Local Anthropic-compatible server (Ollama 0.14+). |
 | `AURA_LOCAL_CONTEXT_TOKENS` | `32768` | Context window assumed for local models. Start Ollama with a matching `OLLAMA_CONTEXT_LENGTH`. |
-| `AURA_ROUTER_URL` | `https://aura-router.onrender.com` | Proxy router endpoint. |
+| `AURA_GATEWAY_URL` | `https://aura-router.onrender.com` | The Aura gateway (formerly aura-router). `AURA_ROUTER_URL` still works; the new name wins when both are set. |
 | `AURA_OPENROUTER_URL` | `https://openrouter.ai/api` | OpenRouter API base for `openrouter/*` models (`/v1/messages`, `/v1/models`); the sign-in page is derived from it. A value that is not HTTPS and not loopback is ignored. |
-| `AURA_ROUTER_JWT` | — | JWT for terminal/CLI sessions (or run `aura login`). WebSocket clients supply their own. |
+| `AURA_GATEWAY_JWT` | — | JWT for terminal/CLI sessions (or run `aura login`). WebSocket clients supply their own. `AURA_ROUTER_JWT` still works; the new name wins when both are set. |
 | `AURA_DEFAULT_MODEL` | `claude-opus-4-6` | Model sent to the router only when the request did not pin one. In the terminal UI, setting it overrides `gate` and the saved `/model` choice. Legacy `AURA_ANTHROPIC_MODEL` is still read as a fallback. |
 | `AURA_MEMORY_MODEL` | `aura-claude-haiku-4-5` | Low-cost model for background memory extraction and consolidation, independent of the chat model. |
 | `AURA_TITLE_MODEL` | Gate's classifier | Model that titles an agent's chat after its first turn, shown in the agents list instead of a placeholder name like `Agent 2`. Defaults to the model Gate classifies prompts with: the cheapest fast model you can run (Haiku on a linked Claude plan or aura-router), else the local default. |

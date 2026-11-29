@@ -25,7 +25,9 @@ pub(crate) type LinkOutcome = (ProviderKind, Result<LinkedAccount, AuthError>);
 pub fn auth_summary(auth: &AuthManager, router_token: Option<&str>) -> AuthSummary {
     let mut summary = auth.summary();
     if summary.zos_user.is_none() && router_token.is_some() {
-        summary.zos_user = Some("AURA_ROUTER_JWT".to_string());
+        let name =
+            aura_config::gateway_env::gateway_var_name(&aura_config::gateway_env::GATEWAY_JWT);
+        summary.zos_user = Some(name.unwrap_or("AURA_GATEWAY_JWT").to_string());
     }
     summary
 }
