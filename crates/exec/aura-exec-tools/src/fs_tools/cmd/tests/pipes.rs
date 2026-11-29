@@ -1,5 +1,20 @@
 use super::*;
 
+/// A command an agent starts gets the node's build env: on a cloud node
+/// (`AURA_CLOUD_NODE=1`) `CARGO_INCREMENTAL=0`, off one nothing extra.
+#[test]
+fn a_command_runs_with_the_nodes_build_env() {
+    let (sandbox, _dir) = create_test_sandbox();
+    let (cmd, _, _) = super::spawn::program_command(&sandbox, "cargo", &[], None).unwrap();
+    let envs: Vec<_> = cmd.get_envs().collect();
+    for (key, value) in crate::build_env::cloud_build_env() {
+        assert!(
+            envs.contains(&(std::ffi::OsStr::new(key), Some(std::ffi::OsStr::new(value)))),
+            "{key} unset"
+        );
+    }
+}
+
 #[test]
 fn short_output_is_read_whole() {
     let kept = read_capped(&b"hello\nworld\n"[..], &LiveOutput::default());

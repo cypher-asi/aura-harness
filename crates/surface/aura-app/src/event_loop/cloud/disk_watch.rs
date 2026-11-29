@@ -40,6 +40,17 @@ impl DiskWatch {
     }
 }
 
+/// What `stats`' machine has free while its disk is at or over
+/// [`PRUNE_AT`] full, for its row: "6.2 GiB free of 98.0 GiB". `None`
+/// below that, or for a disk of unknown size.
+pub(super) fn low_disk(stats: &HostStats) -> Option<String> {
+    let low = stats.disk_total_bytes > 0 && stats.disk_share() >= PRUNE_AT;
+    low.then(|| {
+        let free = stats.disk_total_bytes.saturating_sub(stats.disk_used_bytes);
+        format!("{} free of {}", gib(free), gib(stats.disk_total_bytes))
+    })
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn warning(stats: &HostStats, share: f64) -> String {
     let percent = |share: f64| (share * 100.0).round().clamp(0.0, 100.0) as u8;
@@ -71,6 +82,16 @@ mod tests {
             disk_total_bytes: 100 * GIB,
             ..HostStats::default()
         }
+    }
+
+    #[test]
+    fn a_row_says_low_disk_from_85_percent_with_what_is_free() {
+        assert_eq!(low_disk(&stats(84)), None);
+        assert_eq!(
+            low_disk(&stats(86)).as_deref(),
+            Some("14.0 GiB free of 100.0 GiB")
+        );
+        assert_eq!(low_disk(&HostStats::default()), None, "unknown size");
     }
 
     #[test]

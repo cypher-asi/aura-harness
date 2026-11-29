@@ -117,8 +117,10 @@ impl Publisher {
     }
 
     /// Tell each placed agent's chat, once, that its machine's disk is
-    /// filling up ([`super::disk_watch`]).
+    /// filling up ([`super::disk_watch`]); its row warns while it is that
+    /// full ([`super::disk_watch::low_disk`]).
     async fn warn_of_full_disks(&mut self, cloud: &CloudHub) {
+        let mut rows_changed = false;
         for (hex, _) in cloud.placed() {
             let Ok(agent) = AgentId::from_hex(&hex) else {
                 continue;
@@ -126,6 +128,8 @@ impl Publisher {
             let Some(stats) = cloud.host_stats(agent) else {
                 continue;
             };
+            let low = super::disk_watch::low_disk(&stats);
+            rows_changed |= self.hub.status.set_low_disk(agent, low);
             if let Some(said) = self.disks.see(agent, &stats) {
                 warn!(agent = %hex, "A cloud machine's disk is filling up");
                 AgentUi::new(self.commands.clone(), agent)
@@ -135,6 +139,9 @@ impl Publisher {
                     )))
                     .await;
             }
+        }
+        if rows_changed {
+            self.hub.refresh_agent_list().await;
         }
     }
 

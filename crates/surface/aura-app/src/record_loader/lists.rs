@@ -490,6 +490,7 @@ pub(super) fn rows(
                 start_step: None,
                 update_failed: None,
                 spawned_by: agent.spawned_by.as_ref().map(super::spawned::view),
+                low_disk: None,
             };
             (agent_id, row)
         })

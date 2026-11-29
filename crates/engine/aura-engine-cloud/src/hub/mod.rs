@@ -63,6 +63,7 @@ mod busy;
 mod catch_up;
 mod cloud_build;
 mod credit;
+mod disk_full;
 mod follow;
 mod lifecycle;
 mod links;
