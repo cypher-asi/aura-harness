@@ -367,7 +367,7 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 ├── repos/
 │   ├── aura-harness/   everything at the root today, but what is listed in 10.3
 │   ├── aura-gateway/   today's gateway/
-│   └── aura-db/        imported or new (10.7)
+│   └── aura-db/        new: the Postgres data layer (10.7)
 ├── docs/               company-wide docs
 ├── .aura/  .github/  .cursor/
 ├── .gitignore  README.md  rust-toolchain.toml
@@ -652,20 +652,24 @@ quiet moment:
 
 ### 10.7 `aura-db`
 
-Whichever it turns out to be, it comes in its own PR after the move:
+`aura-db` is a new project, not an import: the Postgres data layer RUS205
+is starting as an `aura-db` crate. So it has no history to bring in and
+no old repo to freeze.
 
-- **An existing repo with history:** imported as the gateway was
-  (section 4), with `git filter-repo --to-subdirectory-filter
-  repos/aura-db` and a merge with `--allow-unrelated-histories`. It keeps
-  its own workspace and lockfile, and gets a `changelog::Project`, a
-  `queue-check.sh` entry, its fragments folder and a CODEOWNERS line. The
-  decisions it needs: its owner, whether it deploys and where, whether
-  its old repo is frozen and archived, and its language (a non-Rust
-  project needs its own build and test commands in `queue-check.sh`).
-- **A new, empty project:** `repos/aura-db/` with a `README.md`,
-  `CHANGELOG.md` and `changelog.d/README.md`, and a Cargo workspace of
-  its own if it is Rust. The `Project`, queue entry and CODEOWNERS line
-  come with its first code.
+- **Until the move**, where the crate lives is agreed with RUS205 (D15):
+  - either a top-level `aura-db/` of its own beside `gateway/`, with its
+    own Cargo workspace, `Cargo.lock`, `CHANGELOG.md` and `changelog.d/`,
+    which the cut-over moves to `repos/aura-db/` with the rest;
+  - or a crate in the harness's workspace (`crates/store/aura-db`), on
+    its lockfile and `workspace-hack`, which at the move stays in
+    `repos/aura-harness/crates/` or comes out into `repos/aura-db/`.
+- **A project of its own needs**, before its first PR ships: a
+  `changelog::Project` (`aura-db`), a case in `queue-check.sh` so the
+  queue runs its build and tests, its `changelog.d/README.md`, and a
+  CODEOWNERS line. The size and invariant checks cover it as they cover
+  the gateway.
+- **After the move** it is `repos/aura-db/`, with its own workspace like
+  the other projects (D9).
 
 ### 10.8 Decisions needed
 
@@ -677,7 +681,7 @@ Whichever it turns out to be, it comes in its own PR after the move:
 | D12 | Who edits the CI workflows and the harness's Render settings, right after? | The user |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over? | Yes, and it moves under `AURA_HOME` later |
 | D14 | `rust-toolchain.toml` stays at the top for every project, and the gateway gets a copy of `clippy.toml`? | Yes |
-| D15 | `aura-db`: existing repo or new project? | Waiting for the user (10.7) |
+| D15 | `aura-db` (a new project) until the move: a top-level `aura-db/` workspace of its own, or a crate in the harness's workspace? | Agreed with RUS205 (10.7) |
 
 **Risks.**
 
