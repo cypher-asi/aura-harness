@@ -105,6 +105,53 @@ pub(super) fn plug(out: &mut Vec<Quad>, rect: Rectangle, size: (f32, f32), ink: 
     );
 }
 
+/// An archive box in the middle of `rect`: a lid as wide as
+/// [`computer`]'s screen, `2 * arm + line` pixels, over a body a stroke
+/// narrower on each side, drawn as an outline with a handle slot across
+/// the middle of its front. A little wider than tall; its width and
+/// height take the box's parity, so its margins match across and down.
+pub(super) fn archive_box(out: &mut Vec<Quad>, rect: Rectangle, size: (f32, f32), ink: Color) {
+    let (arm, line) = size;
+    let mut width = 2.0 * arm + line;
+    if (rect.width - width).rem_euclid(2.0) != 0.0 {
+        width -= 1.0;
+    }
+    let mut height = (width * 0.8).round().max(5.0 * line);
+    if (rect.height - height).rem_euclid(2.0) != 0.0 {
+        height -= 1.0;
+    }
+    let left = rect.x + ((rect.width - width) / 2.0).floor();
+    let top = rect.y + ((rect.height - height) / 2.0).floor();
+    let lid = (height * 0.25).round().max(line);
+    fill(out, left, top, width, lid, ink);
+    // The body, a stroke in from the lid's ends: its sides and bottom.
+    let (body_left, body_width) = (left + line, width - 2.0 * line);
+    let body_top = top + lid;
+    let body_height = top + height - body_top;
+    fill(out, body_left, body_top, line, body_height, ink);
+    fill(
+        out,
+        body_left + body_width - line,
+        body_top,
+        line,
+        body_height,
+        ink,
+    );
+    fill(out, body_left, top + height - line, body_width, line, ink);
+    // The handle slot, centered across the body below the lid.
+    let centered = |wanted: f32| wanted + (body_width - wanted).rem_euclid(2.0);
+    let slot = centered((body_width / 3.0).round().max(line));
+    let slot_y = body_top + ((body_height - line) / 3.0).round();
+    fill(
+        out,
+        body_left + (body_width - slot) / 2.0,
+        slot_y,
+        slot,
+        line,
+        ink,
+    );
+}
+
 /// Three bars centered in `rect`, about `arm` pixels each way from the
 /// middle, strokes `line` pixels thick. The glyph is laid out from the
 /// box's edges rather than from a rounded middle, which lands half a
@@ -257,6 +304,38 @@ mod tests {
                 assert_eq!(top, bottom, "centered down a box of {side}");
                 assert!(left > 0 && top > 0, "inside a box of {side}");
             }
+        }
+    }
+
+    #[test]
+    fn the_archive_box_sits_in_the_middle_of_its_box_across_and_down() {
+        for side in [22, 23, 24, 25] {
+            for arm in [4.0, 5.0] {
+                let [left, right, top, bottom] = margins_of(side, |out, rect| {
+                    archive_box(out, rect, (arm, 1.0), ink());
+                    assert_eq!(out.len(), 5, "the lid, the body's three sides, the slot");
+                });
+                assert_eq!(left, right, "centered across a box of {side}");
+                assert_eq!(top, bottom, "centered down a box of {side}");
+                assert!(left > 0 && top > 0, "inside a box of {side}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_archive_boxs_lid_overhangs_its_body_and_its_slot_is_centered() {
+        for side in [23_u8, 24] {
+            let rect = Rectangle::new(Point::new(10.0, 20.0), Size::new(f32::from(side), 23.0));
+            let mut out = Vec::new();
+            archive_box(&mut out, rect, (5.0, 1.0), ink());
+            let (lid, body_left, slot) = (&out[0], &out[1], &out[4]);
+            assert!(lid.x < body_left.x, "the lid is wider than the body");
+            let middle = |q: &Quad| 2 * i64::from(q.x) + i64::from(q.w);
+            assert_eq!(middle(slot), middle(lid), "{slot:?} under {lid:?}");
+            assert!(
+                i64::from(slot.y) > i64::from(lid.y) + i64::from(lid.h),
+                "the slot is below the lid"
+            );
         }
     }
 

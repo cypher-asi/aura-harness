@@ -151,7 +151,7 @@ fn render_detail_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused,
         hosted,
     };
@@ -201,7 +201,7 @@ fn render_tab_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused: is_focused,
         hosted,
     };
@@ -219,6 +219,10 @@ fn render_other_tab(
 ) -> bool {
     if app.bench_draws_center() {
         super::benchmarks::render_benchmarks(frame, area, app, theme, is_focused);
+        return true;
+    }
+    if app.workflow_draws_center() {
+        super::workflow_canvas::render_workflow(frame, area, app, theme, is_focused);
         return true;
     }
     if matches!(app.chat_tab(), ChatTab::Graph | ChatTab::Time) {

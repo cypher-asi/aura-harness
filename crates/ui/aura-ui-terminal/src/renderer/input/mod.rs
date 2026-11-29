@@ -212,6 +212,11 @@ fn prompt_and_display(app: &App, command: bool) -> (&str, String, usize) {
             };
             (prompt, shown, before_cursor.chars().count())
         }
+        AppState::WorkflowInput => (
+            app.workflow_prompt(),
+            input.to_string(),
+            before_cursor.chars().count(),
+        ),
         AppState::LoginPassword => (
             "Password: ",
             "•".repeat(input.chars().count()),

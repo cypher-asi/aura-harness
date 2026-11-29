@@ -111,6 +111,7 @@ impl App {
                     | AppState::LoginPassword
                     | AppState::LinkCode
                     | AppState::IntegrationInput
+                    | AppState::WorkflowInput
                     | AppState::SelectingFolder
                     | AppState::ChannelForm
             )

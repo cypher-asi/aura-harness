@@ -403,6 +403,7 @@ impl App {
                 | AppState::LoginPassword
                 | AppState::LinkCode
                 | AppState::IntegrationInput
+                | AppState::WorkflowInput
         );
         if prompt {
             self.insert_text(text.trim().replace(['\r', '\n'], "").as_str());

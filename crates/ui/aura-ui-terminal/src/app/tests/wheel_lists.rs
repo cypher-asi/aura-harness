@@ -168,7 +168,9 @@ fn the_wheel_scrolls_the_archive_without_opening_an_agent() {
         })
         .collect();
     app.process_command(UiCommand::SetArchivedAgents(archived));
-    agents_tab_after(&mut app, 2, AgentsTab::Archive);
+    // PROJECTS, CHANNELS, then the icons from the right: BENCH,
+    // INTEGRATIONS, ARCHIVE.
+    agents_tab_after(&mut app, 4, AgentsTab::Archive);
     // The highlight's row: day headers take rows of their own.
     let read: Read = |app| {
         let highlight = crate::app::ArchiveRow::Agent {

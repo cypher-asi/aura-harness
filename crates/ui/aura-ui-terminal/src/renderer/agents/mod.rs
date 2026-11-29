@@ -1,6 +1,6 @@
-//! The agents panel: a CHANNELS | PROJECTS | AGENTS | ARCHIVE header bar
-//! ending in BENCH's wrench, over the list of the app in front, one module
-//! per app.
+//! The agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS header
+//! bar ending in ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench,
+//! over the list of the app in front, one module per app.
 //!
 //! Every app lays its rows out alike, so names line up from one app to
 //! the next (drawn here without the row's inset):
@@ -31,6 +31,9 @@ mod bench;
 pub(super) mod channels;
 mod drop_marks;
 mod integrations;
+mod workflows;
+
+pub(super) use workflows::{ignition_text, last_run_text, next_run_text};
 pub(super) mod projects;
 pub(super) mod roster;
 
@@ -43,10 +46,10 @@ use crate::{
 };
 use ratatui::{layout::Rect, text::Line, widgets::Paragraph, Frame};
 
-/// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | ARCHIVE
-/// header bar ending in BENCH's wrench, over the channels, the live
-/// agents, the roster of permanent agents, the benchmarks or the archived
-/// agents.
+/// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
+/// header bar ending in the icon tabs, over the channels, the live
+/// agents, the roster of permanent agents, the workflows, the archived
+/// agents, the integrations or the benchmarks.
 pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let panel = area;
     let (bar, area) = header::split(area, app.host_chrome());
@@ -62,28 +65,47 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
             AgentsTab::Bench => bench::render_bench(frame, area, body, app, theme),
             AgentsTab::Archive => archive::render_archive(frame, area, body, app, theme),
             AgentsTab::Integrations => integrations::render_integrations(frame, body, app, theme),
+            AgentsTab::Workflows => workflows::render_workflows(frame, area, body, app, theme),
         }
     }
     header::render_icon_tooltip(frame, bar, &header, theme);
 }
 
-/// The agents panel's header in `bar`: the labelled tabs, then BENCH's
-/// wrench in a cell of its own at the right end. Where they fell is
-/// recorded for the pointer.
+/// The agents panel's header in `bar`: the labelled tabs, then the icon
+/// tabs, ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench, each in a
+/// cell of its own at the right end. Where they fell is recorded for the
+/// pointer.
 fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
     let hosted = app.host_chrome();
-    let tab = AgentsTab::ICON_TAB;
-    let icon = tab.icon();
-    let lead_tab = AgentsTab::LEAD_ICON_TAB;
-    let lead = lead_tab.icon();
-    let end = header::bar_end_led(bar, lead, (icon, false, false), AgentsTab::layout);
+    let [leads @ .., last] = AgentsTab::ICON_TABS;
+    let lead_glyphs: Vec<&str> = leads.iter().filter_map(|tab| tab.icon()).collect();
+    let end = header::bar_end_led(
+        bar,
+        &lead_glyphs,
+        (last.icon(), false, false),
+        AgentsTab::layout,
+    );
+    let icon_tab = |(tab, cell): (AgentsTab, Option<Rect>)| {
+        tab.icon().map(|icon| header::IconTab {
+            tab,
+            icon,
+            tooltip: tab.tooltip(),
+            cell,
+        })
+    };
+    let mut cells = [None; AgentsTab::ICON_TABS.len()];
+    for (slot, cell) in cells.iter_mut().zip(end.leads.iter().copied().map(Some)) {
+        *slot = cell;
+    }
+    if let Some(slot) = cells.last_mut() {
+        *slot = end.icon;
+    }
     if !hosted {
         app.set_agent_tabs_area(Rect {
             width: end.tabs,
             ..bar
         });
-        app.set_agent_icon_tab_area(end.icon);
-        app.set_agent_lead_icon_area(end.lead);
+        app.set_agent_icon_areas(cells);
     }
     let hovered = match app.hover() {
         Some(HoverTarget::AgentTab(tab)) => Some(tab),
@@ -98,18 +120,8 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
         close: None,
         expand: None,
         scope: None,
-        lead_icon: lead.map(|icon| header::IconTab {
-            tab: lead_tab,
-            icon,
-            tooltip: lead_tab.tooltip(),
-            cell: end.lead,
-        }),
-        icon_tab: icon.map(|icon| header::IconTab {
-            tab,
-            icon,
-            tooltip: tab.tooltip(),
-            cell: end.icon,
-        }),
+        lead_icons: leads.into_iter().zip(cells).filter_map(icon_tab).collect(),
+        icon_tab: icon_tab((last, end.icon)),
         focused: app.focus() == PanelFocus::Swarm,
         hosted,
     }

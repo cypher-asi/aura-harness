@@ -16,7 +16,7 @@
 //! and each frame places the list with [`WheelViews::place`]. The
 //! documents that scroll by lines (POLICIES, HOST, a channel's INFO and
 //! QUEUE) have no highlight, so they scroll as they always have.
-//! `app/tests/wheel_every_list.rs` turns the wheel over every tab of
+//! `app/tests/wheel_every_list` turns the wheel over every tab of
 //! every panel and does not build until a new tab is part of it.
 
 use super::{follow_selection, AgentsTab, App, PanelFocus, RecordsTab, SidePanelTab};
@@ -41,6 +41,8 @@ pub(crate) enum WheelList {
     ChannelHistory,
     /// The Integrations panel's list, in the agents panel
     Integrations,
+    /// The WORKFLOWS app's list, in the agents panel
+    Workflows,
     /// The model selector's list, in its dialog
     ModelPicker,
     /// The folder browser's list, in its dialog
@@ -193,6 +195,10 @@ impl App {
             AgentsTab::Integrations => {
                 let scroll = self.integrations.scroll;
                 self.integrations.scroll = self.wheel_list(WheelList::Integrations, scroll, delta);
+            }
+            AgentsTab::Workflows => {
+                let scroll = self.workflows.scroll;
+                self.workflows.scroll = self.wheel_list(WheelList::Workflows, scroll, delta);
             }
         }
     }

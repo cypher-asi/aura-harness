@@ -116,6 +116,7 @@ use account::Account;
 use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
 pub(crate) use apps::integrations::IntegrationButton;
+pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -228,6 +229,8 @@ pub enum AppState {
     LinkCode,
     /// The Integrations panel asked for a key or a setting's value
     IntegrationInput,
+    /// The WORKFLOWS app asked for a name, or whether to delete one
+    WorkflowInput,
     /// Model selector overlay is open
     SelectingModel,
     /// Folder browser for a new project is open
@@ -348,6 +351,7 @@ pub struct App {
     pub(super) bench: BenchState,
     /// The Integrations panel's list
     pub(super) integrations: apps::integrations::IntegrationsState,
+    pub(super) workflows: apps::workflows::WorkflowsState,
     /// Run log shown by the chat panel's LOG tab
     pub(super) log: run_log::LogState,
 }

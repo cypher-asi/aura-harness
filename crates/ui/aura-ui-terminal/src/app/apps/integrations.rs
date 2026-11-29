@@ -160,6 +160,10 @@ impl App {
                 self.show_integrations_app();
                 return true;
             }
+            KeyCode::Left | KeyCode::Right => {
+                self.shift_agents_tab(key.code);
+                return true;
+            }
             KeyCode::Char(c) => IntegrationButton::ALL
                 .into_iter()
                 .find(|button| button.label().0 == c),
