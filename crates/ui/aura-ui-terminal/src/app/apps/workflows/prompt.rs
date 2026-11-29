@@ -2,7 +2,8 @@
 //! name, a new name, or whether to really delete one.
 
 use super::super::super::{App, AppState};
-use crate::events::{WorkflowAction, WorkflowView};
+use super::workflow_id;
+use crate::events::{WorkflowRequest, WorkflowView};
 use crate::terminal::KeyResult;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -85,17 +86,26 @@ impl App {
         match self.end_workflow_input() {
             Some(Asking::NewName) if !answer.is_empty() => {
                 let name = answer.to_string();
-                self.send_workflow("", WorkflowAction::Create { name });
+                self.send_workflow_request(WorkflowRequest::Create { name });
             }
             Some(Asking::Rename { id, .. }) if !answer.is_empty() => {
-                let name = answer.to_string();
-                self.send_workflow(&id, WorkflowAction::Rename { name });
+                if let Some(id) = workflow_id(&id) {
+                    let name = answer.to_string();
+                    let description = None;
+                    self.send_workflow_request(WorkflowRequest::Rename {
+                        id,
+                        name,
+                        description,
+                    });
+                }
             }
             Some(Asking::ConfirmDelete { id, .. }) if is_yes(answer) => {
                 if self.workflows.open.as_deref() == Some(id.as_str()) {
-                    self.workflows.open = None;
+                    self.close_workflow_graph();
                 }
-                self.send_workflow(&id, WorkflowAction::Delete);
+                if let Some(id) = workflow_id(&id) {
+                    self.send_workflow_request(WorkflowRequest::Delete(id));
+                }
             }
             Some(Asking::ConfirmDelete { .. }) => self.notify_workflow("Nothing was deleted"),
             _ => {}

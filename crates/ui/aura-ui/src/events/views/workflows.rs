@@ -1,6 +1,9 @@
 //! The workflows the WORKFLOWS app lists: each one's state, what starts
-//! it, when it runs next and how its last run went.
+//! it, when it runs next and how its last run went, as the session's
+//! [`WorkflowSummary`] says (see [`WorkflowView::of`]).
 
+use super::workflow_api::{IgnitionKind, WorkflowSummary};
+use aura_core_workflows::RunStatus;
 use serde::{Deserialize, Serialize};
 
 /// What starts a workflow.
@@ -14,6 +17,8 @@ pub enum WorkflowIgnition {
     Webhook,
     /// An event in aura or a connected service (`push to main`)
     Event,
+    /// Only started by hand
+    Manual,
 }
 
 impl WorkflowIgnition {
@@ -24,6 +29,7 @@ impl WorkflowIgnition {
             Self::Schedule => "schedule",
             Self::Webhook => "webhook",
             Self::Event => "event",
+            Self::Manual => "manual",
         }
     }
 }
@@ -39,6 +45,8 @@ pub enum WorkflowRunStatus {
     Failed,
     /// It was stopped
     Cancelled,
+    /// It was due while the app was closed, and did not run
+    Missed,
 }
 
 impl WorkflowRunStatus {
@@ -49,6 +57,7 @@ impl WorkflowRunStatus {
             Self::Ok => "ok",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+            Self::Missed => "missed",
         }
     }
 }
@@ -89,22 +98,39 @@ pub struct WorkflowView {
     pub nodes: usize,
 }
 
-/// What the user asked of a workflow.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "kind")]
-pub enum WorkflowAction {
-    /// Send the list again
-    Refresh,
-    /// Make a workflow called `name` (the id is ignored)
-    Create { name: String },
-    /// Call it `name`
-    Rename { name: String },
-    /// Make a copy of it
-    Duplicate,
-    /// Delete it, after the user confirmed
-    Delete,
-    /// Turn its ignition on or off
-    SetEnabled { enabled: bool },
-    /// Start a run now
-    RunNow,
+impl WorkflowView {
+    /// `summary`, as the list shows it: a run under way makes it running,
+    /// and only a run that ended is its last run.
+    #[must_use]
+    pub fn of(summary: &WorkflowSummary) -> Self {
+        let last = summary.last_run.as_ref();
+        let running = last.is_some_and(|run| run.status == RunStatus::Running);
+        let ended = last.and_then(|run| {
+            let status = match run.status {
+                RunStatus::Running => return None,
+                RunStatus::Succeeded => WorkflowRunStatus::Ok,
+                RunStatus::Failed => WorkflowRunStatus::Failed,
+                RunStatus::Cancelled => WorkflowRunStatus::Cancelled,
+                RunStatus::Missed => WorkflowRunStatus::Missed,
+            };
+            let at_ms = run.ended_at_ms.unwrap_or(run.started_at_ms);
+            Some(WorkflowRun { status, at_ms })
+        });
+        Self {
+            id: summary.id.as_str().to_string(),
+            name: summary.name.clone(),
+            enabled: summary.enabled,
+            running,
+            ignition: match summary.ignition.kind {
+                IgnitionKind::Schedule => WorkflowIgnition::Schedule,
+                IgnitionKind::Webhook => WorkflowIgnition::Webhook,
+                IgnitionKind::AppEvent => WorkflowIgnition::Event,
+                IgnitionKind::Manual => WorkflowIgnition::Manual,
+            },
+            ignition_label: summary.ignition.label.clone(),
+            next_run_ms: summary.next_fire_at_ms,
+            last_run: ended,
+            nodes: summary.nodes,
+        }
+    }
 }

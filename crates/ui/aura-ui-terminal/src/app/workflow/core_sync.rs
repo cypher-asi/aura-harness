@@ -133,9 +133,9 @@ impl App {
             | WorkflowUpdate::RunChanged(_)
             | WorkflowUpdate::SetRunLog(_)
             | WorkflowUpdate::StepChanged { .. } => self.run_update(update),
-            WorkflowUpdate::SetList(_)
-            | WorkflowUpdate::Created { .. }
-            | WorkflowUpdate::WebhookSecret { .. } => {}
+            WorkflowUpdate::SetList(list) => self.set_workflow_summaries(&list),
+            WorkflowUpdate::Created { id } => self.workflow_created(id.as_str()),
+            WorkflowUpdate::WebhookSecret { .. } => {}
         }
         self.ticks.redraw = true;
     }
@@ -150,6 +150,8 @@ impl App {
                 }
             }
             WorkflowUpdate::RunChanged(summary) => {
+                let running = summary.status == aura_core_workflows::RunStatus::Running;
+                self.mark_workflow_running(summary.workflow_id.as_str(), running);
                 if let Some(workflow) = self.workflow_named(summary.workflow_id.as_str()) {
                     let run = run_of(&summary);
                     match workflow.runs.iter_mut().find(|r| r.id == run.id) {

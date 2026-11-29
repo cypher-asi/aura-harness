@@ -20,9 +20,6 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::Integration { id, action } => {
             crate::integrations::act(state.commands.clone(), id, action);
         }
-        UiEvent::Workflow { id, action } => {
-            crate::workflows::act(state.commands.clone(), id, action);
-        }
         UiEvent::WorkflowRequest(request) => {
             crate::event_loop::workflows::handle(state, request).await;
         }

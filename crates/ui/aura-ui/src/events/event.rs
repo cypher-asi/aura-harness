@@ -409,15 +409,6 @@ pub enum UiEvent {
         action: crate::events::IntegrationAction,
     },
 
-    /// The user asked something of a workflow in the WORKFLOWS app;
-    /// `Refresh` and `Create` take any id
-    Workflow {
-        /// Workflow id
-        id: String,
-        /// What was asked
-        action: crate::events::WorkflowAction,
-    },
-
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
     LoadOlderMerges {
