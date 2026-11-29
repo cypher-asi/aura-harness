@@ -218,6 +218,7 @@ impl CloudHub {
                     format!("{} is gone; {} runs here again", agent.machine, agent.name),
                 );
                 self.placements.lock().agents.remove(hex);
+                self.forget_quiet(hex);
             }
         }
     }

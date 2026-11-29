@@ -120,6 +120,13 @@ impl CloudHub {
         entry.run_ended || now.duration_since(entry.unknown_since) >= UNKNOWN_IDLE_AFTER
     }
 
+    /// Forget what this hub knew of `agent`'s old node: it was recalled,
+    /// or its machine is gone, so a machine it is placed on next starts
+    /// unknown, not idle.
+    pub(super) fn forget_quiet(&self, agent: &str) {
+        self.quiet.lock().remove(agent);
+    }
+
     /// This hub saw a run of `agent`'s node end.
     pub(super) fn saw_run_end(&self, agent: &str) {
         self.quiet

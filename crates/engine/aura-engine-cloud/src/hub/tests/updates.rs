@@ -409,6 +409,11 @@ async fn an_old_node_that_cant_say_counts_as_idle_after_a_run_ends_or_the_timeou
     assert!(!hub.quiet_enough(&other, now));
     hub.saw_run_end(&other);
     assert!(hub.quiet_enough(&other, now), "its run was seen ending");
+    hub.forget_quiet(&other);
+    assert!(
+        !hub.quiet_enough(&other, now),
+        "a recalled agent's next machine starts unknown"
+    );
 }
 
 #[tokio::test]
