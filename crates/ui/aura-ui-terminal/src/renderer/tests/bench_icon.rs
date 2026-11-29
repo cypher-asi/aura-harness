@@ -23,13 +23,17 @@ fn the_agents_bar_ends_in_benchs_wrench_instead_of_its_label() {
             .unwrap_or_else(|| panic!("no wrench in:\n{}", rows.join("\n")));
         let bar = &rows[tabs];
         assert!(!bar.contains("BENCH") && !bar.contains("BEN "), "{bar}");
-        let agents_end = bar.find("ARC").or_else(|| bar.find("ARCHIVE")).unwrap();
+        let labels_end = bar.find("WFL").or_else(|| bar.find("WORKFLOWS")).unwrap();
         let wrench = bar.find("🔧").unwrap();
-        assert!(agents_end < wrench, "the wrench comes after ARCHIVE: {bar}");
+        assert!(
+            labels_end < wrench,
+            "the wrench comes after WORKFLOWS: {bar}"
+        );
         // Nothing but its second column, its cell's padding and the frame
         // between the wrench and the panel's right border.
+        // The cells are padded at roomier widths and tight at others.
         let after: String = bar[wrench + "🔧".len()..].chars().take(3).collect();
-        assert_eq!(after, "  │", "{bar}");
+        assert!(after == "  │" || after.starts_with(" │"), "{bar}");
         assert!(rows.iter().all(|row| !row.contains("BENCH")), "{rows:#?}");
     }
 }

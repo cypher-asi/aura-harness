@@ -15,6 +15,7 @@ use super::chrome::{render_body_block, render_scrollbar, scrollbar_track, Scroll
 use super::detail::detail_header;
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
+use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
@@ -151,7 +152,7 @@ fn render_detail_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused,
         hosted,
     };
@@ -201,7 +202,7 @@ fn render_tab_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused: is_focused,
         hosted,
     };
@@ -219,6 +220,10 @@ fn render_other_tab(
 ) -> bool {
     if app.bench_draws_center() {
         super::benchmarks::render_benchmarks(frame, area, app, theme, is_focused);
+        return true;
+    }
+    if app.workflow_draws_center() {
+        super::workflow_canvas::render_workflow(frame, area, app, theme, is_focused);
         return true;
     }
     if matches!(app.chat_tab(), ChatTab::Graph | ChatTab::Time) {
@@ -263,7 +268,14 @@ fn render_waiting(
     if app.pane_is_empty() && tail.lines.is_empty() {
         clear_chat_rows(app, padded);
         if let Some(welcome) = app.channel_welcome() {
-            super::channel_welcome::render_channel_welcome(frame, padded, &welcome, theme);
+            let measure = Measure::prose(app.prose_measure(), theme);
+            let prose = super::channel_welcome::render_channel_welcome(
+                frame,
+                padded,
+                (&welcome, measure),
+                theme,
+            );
+            app.set_prose_rows(prose);
         }
         return true;
     }

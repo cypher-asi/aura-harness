@@ -126,6 +126,11 @@ fn plan_screen(text: &str, width: u16) -> Vec<String> {
         ..AgentSummary::default()
     }]));
     app.open_plan_at(".aura/plans/a.plan.md", None);
+    // An hour after the plans were made, in UTC: the relative times
+    // read the same whenever and wherever the tests run.
+    if let Some((doc, _)) = app.plan_view_mut() {
+        doc.now = chrono::DateTime::parse_from_rfc3339("2026-11-28T15:32:00Z").ok();
+    }
     screen_at(&mut app, width)
         .lines()
         .map(str::to_string)
