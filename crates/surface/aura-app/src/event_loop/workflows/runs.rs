@@ -208,6 +208,24 @@ struct HubRunner {
     cloud: crate::event_loop::cloud::CloudCanceller,
 }
 
+impl HubRunner {
+    /// The output of `agent`'s step that ended with `reply`: with what it
+    /// cost and where its turn is in its record, read off the loop.
+    async fn output(&self, agent: AgentId, reply: NodeReply) -> NodeOutput {
+        let hub = Arc::clone(&self.hub);
+        let (cost_usd, record_seqs) =
+            tokio::task::spawn_blocking(move || hub.record_cost_and_span(agent))
+                .await
+                .unwrap_or_default();
+        NodeOutput {
+            text: cut(reply.text),
+            tool_calls: reply.tool_calls,
+            cost_usd,
+            record_seqs,
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl NodeRunner for HubRunner {
     async fn start(&self, job: &NodeJob) -> Result<Option<AgentRef>, String> {
@@ -285,25 +303,13 @@ impl NodeRunner for HubRunner {
                 Err("Stopped".to_string())
             }
         };
-        let Ok(reply) = reply else {
-            return NodeOutcome {
-                agent: agent.cloned(),
-                result: reply.map(|_| NodeOutput::default()),
-            };
+        let result = match reply {
+            Ok(reply) => Ok(self.output(agent_id, reply).await),
+            Err(why) => Err(why),
         };
-        let hub = Arc::clone(&self.hub);
-        let (cost_usd, record_seqs) =
-            tokio::task::spawn_blocking(move || hub.record_cost_and_span(agent_id))
-                .await
-                .unwrap_or_default();
         NodeOutcome {
             agent: agent.cloned(),
-            result: Ok(NodeOutput {
-                text: cut(reply.text),
-                tool_calls: reply.tool_calls,
-                cost_usd,
-                record_seqs,
-            }),
+            result,
         }
     }
 }
