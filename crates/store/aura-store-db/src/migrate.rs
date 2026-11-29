@@ -51,6 +51,9 @@ pub const ALL_CFS: &[&str] = &[
     cf::CHANNEL_MEMBERS,
     cf::CHANNEL_POSTS,
     cf::AGENT_MEMORIES,
+    cf::WORKFLOWS,
+    cf::WORKFLOW_RUNS,
+    cf::WORKFLOW_RUN_EVENTS,
 ];
 
 /// Column families whose **values** are sealed in sealed mode — the
@@ -85,6 +88,9 @@ pub const SEALED_VALUE_CFS: &[&str] = &[
     cf::CHANNEL_MEMBERS,
     cf::CHANNEL_POSTS,
     cf::AGENT_MEMORIES,
+    cf::WORKFLOWS,
+    cf::WORKFLOW_RUNS,
+    cf::WORKFLOW_RUN_EVENTS,
 ];
 
 /// Maximum entries staged per `WriteBatch` while copying.

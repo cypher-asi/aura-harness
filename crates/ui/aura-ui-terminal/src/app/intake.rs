@@ -66,8 +66,11 @@ impl App {
         (self.link.times.as_mut()).map_or_else(Vec::new, |times| std::mem::take(&mut times.taken))
     }
 
-    /// Apply `cmd`, timing it if asked to.
+    /// Apply `cmd`, noting and timing it if asked to.
     fn apply_command(&mut self, cmd: UiCommand) {
+        if let Some(noting) = self.link.noting.as_mut() {
+            noting.saw(&cmd, &self.active_agent_id);
+        }
         let Some(kind) = self.link.times.as_ref().map(|times| (times.kind)(&cmd)) else {
             self.process_command(cmd);
             return;

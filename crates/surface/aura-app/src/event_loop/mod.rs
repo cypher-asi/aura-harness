@@ -63,6 +63,7 @@ mod titles;
 pub(crate) mod trace;
 pub(crate) mod turns;
 mod ui_events;
+mod workflows;
 
 pub(crate) use agent_events::forward_agent_events;
 pub use agents::{AgentSession, KernelBuilder, KernelFactory};

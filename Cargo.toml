@@ -75,6 +75,7 @@ members = [
     "crates/auth/aura-auth-openrouter",
     "crates/auth/aura-auth",
     "crates/engine/aura-engine-automaton",
+    "crates/engine/aura-engine-workflows",
     "crates/engine/aura-engine-cloud",
     "crates/engine/aura-engine-integrations",
     "crates/engine/aura-engine-registry",
@@ -335,6 +336,7 @@ aura-exec-merge-queue = { path = "crates/exec/aura-exec-merge-queue" }
 aura-core-protocol = { path = "crates/core/aura-core-protocol" }
 aura-core-modes = { path = "crates/core/aura-core-modes" }
 aura-core-workflows = { path = "crates/core/aura-core-workflows" }
+aura-engine-workflows = { path = "crates/engine/aura-engine-workflows" }
 aura-store-record = { path = "crates/store/aura-store-record" }
 aura-core-types = { path = "crates/core/aura-core-types" }
 aura-core-permissions = { path = "crates/core/aura-core-permissions" }

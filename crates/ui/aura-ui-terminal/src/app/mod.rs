@@ -21,6 +21,9 @@ pub(crate) mod days;
 pub mod file_view;
 pub mod flow;
 pub mod folder_picker;
+mod frame_notes;
+#[doc(hidden)]
+pub use frame_notes::{FrameNotes, LayoutNotes};
 mod host_chrome;
 mod host_tab;
 pub(crate) use aura_ui::format;
