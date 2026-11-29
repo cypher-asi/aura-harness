@@ -15,6 +15,12 @@
 //!   runner is unreachable, and the lease still has to expire first. When
 //!   the runner answers again, the hub hands the lease back between
 //!   entries, with its queue.
+//! - One hold by hand: the hub's queue file is its record. A hold or a
+//!   resume is made there first, and every poll and every hand-back
+//!   makes the runner's match it ([`pause`]), so neither a lease swap nor
+//!   a runner on a new machine loses it, and only a resume ends it.
+
+mod pause;
 
 use super::{RunnerApi, RunnerPage};
 use crate::entry::{MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush};
@@ -122,7 +128,10 @@ impl RunnerLink {
         Ok(enqueued)
     }
 
-    /// Make a change by hand. While the runner lands, it is made there
+    /// Make a change by hand. A hold or a resume is the hub's queue's to
+    /// keep: it is made there, then on the runner, and a runner that
+    /// misses it follows on its next poll ([`Self::match_pause`]).
+    /// A change to an entry, while the runner lands, is made there
     /// first, finding the entry by its branch and head (ids differ
     /// between the two queues); only then on the hub's queue, so the tab
     /// shows it before the next mirror. The runner's refusal is the
@@ -149,7 +158,7 @@ impl RunnerLink {
                     None => return Ok(Err(crate::Refused(format!("no entry {id} in the queue")))),
                 }
             }
-            None => None,
+            None => return self.act_on_hold(action, by).await,
         };
         let request = crate::runner::ActRequest {
             action: action.clone(),
@@ -201,7 +210,7 @@ impl RunnerLink {
         self.misses.store(0, Ordering::SeqCst);
         if self.lease.holds().await {
             return Poll {
-                state: self.hand_back().await,
+                state: self.hand_back(&page).await,
                 added: Vec::new(),
             };
         }
@@ -214,6 +223,7 @@ impl RunnerLink {
                 Vec::new()
             }
         };
+        self.match_pause(&page).await;
         self.resend(&page).await;
         Poll {
             state: LinkState::Runner,
@@ -299,13 +309,19 @@ impl RunnerLink {
     }
 
     /// The runner answers while the hub holds the lease: once no entry
-    /// runs here, give the lease and the hub's queue back.
-    async fn hand_back(&self) -> LinkState {
+    /// runs here, give the lease and the hub's queue back, the hub's hold
+    /// by hand first, so the runner never lands a run the hub held. A
+    /// runner whose hold couldn't be made to match doesn't get the lease
+    /// yet; the next poll tries again.
+    async fn hand_back(&self, page: &RunnerPage) -> LinkState {
         let entries = self.local.entries().await;
         if entries
             .iter()
             .any(|entry| entry.status == MergeStatus::Running)
         {
+            return LinkState::Fallback;
+        }
+        if !self.match_pause(page).await {
             return LinkState::Fallback;
         }
         self.gate.store(false, Ordering::SeqCst);

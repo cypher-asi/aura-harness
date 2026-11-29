@@ -900,15 +900,24 @@ run** when parked, on a waiting one) and under MERGES INTO (**Hold the
 queue**, or **Resume the queue** with who held it and why). They go to
 the same `QueueState` changes, as "the user".
 
-With the cloud runner landing, a change goes to the runner first
-(`POST /v1/queue/act`, `RunnerLink::act`). The runner finds the entry by
-its branch and head, since ids differ between the two queues. Only once
-it is made there is it made on the hub's queue too, so the tab shows it
-before the next mirror, and both queues keep the same order and hold. A
-runner that refuses, or can't be reached, refuses the change: made on the
-hub alone it would be undone by the next mirror or hand-back. While the
-hub lands (the runner off or stopped, or the hub holding the lease), a
-change is made on the hub's queue alone.
+With the cloud runner landing, a change to an entry goes to the runner
+first (`POST /v1/queue/act`, `RunnerLink::act`). The runner finds the
+entry by its branch and head, since ids differ between the two queues.
+Only once it is made there is it made on the hub's queue too, so the tab
+shows it before the next mirror. A runner that refuses, or can't be
+reached, refuses the change: made on the hub alone it would be undone by
+the next mirror or hand-back. While the hub lands (the runner off or
+stopped, or the hub holding the lease), a change is made on the hub's
+queue alone.
+
+A hold and a resume are the hub's queue's to keep (`runner/link/pause.rs`).
+They are saved in the hub's queue file first, then sent to the runner; a
+runner out of reach doesn't refuse them. Every poll, and every hand-back
+of the lease before the lease goes, makes the runner's hold match the
+hub's, so a hold made while the hub landed, or a runner started on a new
+machine with an empty queue file, still holds, and only `queue_resume`
+ends it. `queue_status` reports it under `held` (`held by COO2: why`)
+and `paused` (`by`, `reason`, `since`).
 
 **Notices.** When an entry lands, fails or parks, the coordinators of
 the channels on its repo get one line for it (`q160 landed: #226 RUS209

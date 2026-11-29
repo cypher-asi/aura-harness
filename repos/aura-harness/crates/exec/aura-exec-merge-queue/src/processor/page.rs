@@ -19,6 +19,23 @@ pub struct QueuePage {
     pub paused: Option<crate::state::Paused>,
 }
 
+/// `page` with `state`'s holds: the broken target or the queue's own
+/// hold, the hold made by hand, and the line saying why it holds.
+pub(super) fn with_holds(mut page: QueuePage, state: &QueueState) -> QueuePage {
+    page.hold = state.broken.clone().or_else(|| state.hold.clone());
+    page.paused = state.paused.clone();
+    page.held = page
+        .hold
+        .as_ref()
+        .map(|hold| hold.reason.clone())
+        .or_else(|| {
+            page.paused
+                .as_ref()
+                .map(|paused| format!("held by {}: {}", paused.by, paused.reason))
+        });
+    page
+}
+
 /// The page of `state` with its newest `finished` finished entries,
 /// reading older ones with `history(skip, take)` (newest first).
 pub(super) fn page_of(

@@ -67,6 +67,10 @@ pub struct RunnerPage {
     /// broken target as if it had found it
     #[serde(default)]
     pub hold: Option<crate::report::Hold>,
+    /// The hold made by hand, so the hub sees whether the runner follows
+    /// its own ([`RunnerLink::poll`]); an older runner sends none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<crate::state::Paused>,
 }
 
 /// What queueing a push did: `POST /v1/queue/entries`.
@@ -318,6 +322,7 @@ impl QueueRunner {
             held: page.held,
             owner: self.lease.owner().to_string(),
             hold: page.hold,
+            paused: page.paused,
         }
     }
 

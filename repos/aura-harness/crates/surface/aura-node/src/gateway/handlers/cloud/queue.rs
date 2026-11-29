@@ -122,15 +122,15 @@ pub(in crate::gateway) async fn queue_handoff_handler(
 }
 
 /// `POST /v1/queue/act`: a change by hand to the queue (requeue,
-/// cancel, prioritize, unpark, hold, resume).
+/// cancel, prioritize, unpark, hold, resume), on the entry the request's
+/// branch and head name: the hub's ids are not the runner's.
 pub(in crate::gateway) async fn queue_act_handler(
     State(state): State<RouterState>,
     Json(request): Json<aura_exec_merge_queue::runner::ActRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    use aura_exec_merge_queue::runner::RunnerApi;
     let runner = runner(&state).await?;
-    let done = runner
-        .queue()
-        .act(request.action, &request.by)
+    let done = RunnerApi::act(runner.as_ref(), &request)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(done))

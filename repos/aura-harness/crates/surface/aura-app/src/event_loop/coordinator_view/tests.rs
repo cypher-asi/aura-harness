@@ -199,6 +199,26 @@ fn queue_status_filters_by_state_and_time_and_cuts_to_the_limit() {
 }
 
 #[test]
+fn queue_status_reports_a_hold_made_by_hand() {
+    let mut state = queue();
+    let hold = aura_exec_merge_queue::QueueAction::Hold {
+        reason: "fixing main".into(),
+    };
+    assert!(state.act(&hold, "COO2", at(70)).is_ok());
+    let mut held = page(&state);
+    held.paused.clone_from(&state.paused);
+
+    let status = queue_status("main", "r", &held, &query(30), at(80));
+
+    assert_eq!(status["held"], "held by COO2: fixing main");
+    assert_eq!(status["paused"]["by"], "COO2");
+    assert_eq!(status["paused"]["reason"], "fixing main");
+    assert_eq!(status["paused"]["since"], at(70).to_rfc3339());
+    let free = queue_status("main", "r", &page(&queue()), &query(30), at(80));
+    assert!(free["held"].is_null() && free["paused"].is_null());
+}
+
+#[test]
 fn channel_tasks_lists_the_drawer_and_each_members_stage() {
     let item = |state| TodoView {
         content: "x".into(),

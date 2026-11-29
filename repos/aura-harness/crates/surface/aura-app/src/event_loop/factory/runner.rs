@@ -249,6 +249,9 @@ impl RunnerHook {
                 )
                 .with_origins(fill);
                 *self.link.write().await = Some(Arc::new(link));
+                // Poll at once: a runner on a new machine has none of the
+                // hub's queue yet, its hold by hand included.
+                self.wake.notify_one();
                 let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
                     .rates()
                     .clone();
