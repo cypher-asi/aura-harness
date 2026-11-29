@@ -82,7 +82,7 @@ members = [
     "crates/surface/aura-node",
     "crates/surface/aura-cli",
     "crates/surface/aura-desktop",
-    "workspace-hack", "target/b3probe",
+    "workspace-hack",
 ]
 
 # Every crate depends on cargo-hakari's `workspace-hack` for the features
