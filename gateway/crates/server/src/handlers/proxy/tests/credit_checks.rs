@@ -1,4 +1,3 @@
-
 //! Model-aware credit pre-check tests.
 
 use super::*;

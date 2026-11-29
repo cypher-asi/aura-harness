@@ -1,4 +1,3 @@
-
 //! Live smoke tests against xAI and Fireworks.
 
 use super::*;

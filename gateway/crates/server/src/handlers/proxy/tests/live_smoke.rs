@@ -1,4 +1,3 @@
-
 //! Live smoke tests against Anthropic, OpenAI, and Google.
 
 use super::*;

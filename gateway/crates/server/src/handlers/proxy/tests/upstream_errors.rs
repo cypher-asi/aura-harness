@@ -1,4 +1,3 @@
-
 //! Upstream error normalisation tests.
 
 use super::*;

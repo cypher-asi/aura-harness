@@ -1,4 +1,3 @@
-
 //! Provider key resolution and request-control tests.
 
 use super::*;

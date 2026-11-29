@@ -1,4 +1,3 @@
-
 use crate::{router, state::AppState};
 use aura_gateway_auth::{InternalToken, TokenValidator};
 use aura_gateway_proxy::billing;

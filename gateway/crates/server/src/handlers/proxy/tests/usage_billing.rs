@@ -1,4 +1,3 @@
-
 //! Usage cost reporting tests.
 
 use super::*;
