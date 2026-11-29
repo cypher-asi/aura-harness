@@ -87,3 +87,54 @@ fn many_lines_at_once_are_drawn_plain_until_another_thread_highlights_them() {
     assert_eq!((out, drawn), (whole.0, (whole.1, false)));
     assert_eq!(block.highlighted(), lines.len());
 }
+
+/// What a 2,000-line block costs a frame: drawn while it waits for its
+/// colors, in the frame they arrive in, and afterwards; and its rows and
+/// spans alone.
+#[test]
+#[ignore = "timings: run it optimized with --ignored --nocapture"]
+fn the_costs_of_a_long_block() {
+    use std::time::Instant;
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
+    let theme = Theme::cyber();
+    let lines = rust(2000);
+    let later = LaterHere::on();
+    let mut block = GrowingCodeBlock::new("rust");
+    for line in &lines {
+        block.push_line(line, &theme);
+    }
+    let mut out = Vec::new();
+    let started = Instant::now();
+    let (_, plain) = draw(&mut block, &mut out, &theme);
+    println!("first draw, handing the lines over: {:.2} ms", ms(started));
+    let started = Instant::now();
+    let (_, waiting) = draw(&mut block, &mut out, &theme);
+    println!("a draw while waiting ({waiting}): {:.2} ms", ms(started));
+    assert!(plain);
+    wait_for_colors();
+    let started = Instant::now();
+    draw(&mut block, &mut out, &theme);
+    println!("the draw the colors arrive in: {:.2} ms", ms(started));
+    let started = Instant::now();
+    draw(&mut block, &mut out, &theme);
+    println!("a draw once colored: {:.2} ms", ms(started));
+    drop(later);
+
+    at_once(&lines, &theme);
+    let started = Instant::now();
+    at_once(&lines, &theme);
+    println!(
+        "the block closed, laid out from roles kept: {:.2} ms",
+        ms(started)
+    );
+    let started = Instant::now();
+    let spans: Vec<_> = lines.iter().map(|line| plain_spans(line, &theme)).collect();
+    println!("plain spans of every line: {:.2} ms", ms(started));
+    let frame = CodeBox::new("rust", 60, 80, true);
+    let started = Instant::now();
+    let mut rows = Vec::new();
+    for spans in &spans {
+        frame.push_rows(&mut rows, spans, &theme);
+    }
+    println!("rows of every line: {:.2} ms", ms(started));
+}
