@@ -1,6 +1,8 @@
 # Mono-repo: aura-harness plus aura-gateway
 
-Status: **plan, waiting for decisions** (section 9). Nothing has moved yet.
+Status: **in progress.** The gateway is in `gateway/`, and steps 1 to 6
+of section 6 are done. What is left waits for the user (see Progress, at
+the end).
 
 This repo becomes the mono-repo for all of Aura. The harness, which is
 everything here today, stays one project in it. `cypher-asi/aura-router`
@@ -195,9 +197,9 @@ invariants are about the harness.
   and a gateway test (`aura-gateway-core`, `tests/it/changelog.rs`) checks
   the gateway's alone, for changes that only run the gateway's checks.
 
-**CODEOWNERS.** There is none today. Add `.github/CODEOWNERS` with
-`/gateway/` for the gateway's owners and the rest for the harness's. I need
-the GitHub handles (D7).
+**CODEOWNERS.** `.github/CODEOWNERS` names `@real-n3o` (D7) for the
+harness (`*`) and for `/gateway/`, one line each, so either can change
+on its own.
 
 **CI workflows** (billing-locked, but kept correct).
 - Harness workflows (`ci.yml`, `invariants.yml`, `security.yml`) get
@@ -292,7 +294,8 @@ The user said "go" and took every default above. Two notes:
   history with a normal merge commit, keeping its author. The user closes
   #23. If it is merged in aura-router before the import, the import just
   brings `main`.
-- **D7** has no default: CODEOWNERS waits until the owners are named.
+- **D7** had no default. The user named `@real-n3o` as owner of both the
+  harness and `/gateway/`.
 
 The Render switch, archiving aura-router and renaming the repo wait for
 the user.
@@ -306,13 +309,43 @@ runs differently until then.
 
 ### Progress
 
-- PR 1, making room: `.aura/merge-queue.toml` and `scripts/queue-check.sh`,
-  the exclusions. The workflow edits wait for the user (above).
-- PR 2, the import: aura-router `main` (`ebf0f18`) under `gateway/` by
-  filter-repo, merged with `--allow-unrelated-histories`. The gateway
-  history merges #23's branch first. Then the rename (D8) and a rustfmt
-  pass, each in a commit of its own, and `gateway/CHANGELOG.md` with
-  `gateway/changelog.d/`.
-- Still to come: per-project fragments in the tools (step 4), the
-  harness's `AURA_GATEWAY_*` names (step 5), splitting the gateway's large
-  files (step 6). Render switch, archive and rename wait for the user.
+Done, each through the merge queue:
+
+- Steps 1 and 2: this plan and making room (#184), with
+  `.aura/merge-queue.toml`, `scripts/queue-check.sh` and the exclusions.
+- Step 3: the import (#183). aura-router `main` (`ebf0f18`) under
+  `gateway/` by filter-repo, merged with `--allow-unrelated-histories`;
+  the gateway's history merges #23's branch first. Then the rename (D8)
+  and a rustfmt pass, each in a commit of its own, and
+  `gateway/CHANGELOG.md` with `gateway/changelog.d/`.
+- Step 4: changelog fragments per project (#226). `git_ship`, `aura
+  changelog --project harness|gateway` and both projects' tests know each
+  project's fragments and changelog.
+- Step 5: the harness's `AURA_GATEWAY_URL` and `AURA_GATEWAY_JWT`, the
+  `AURA_ROUTER_*` names kept as aliases (#231).
+- Step 6: the gateway's files over 500 lines split into modules, moving
+  code only, and the size check covering `gateway/` (#232).
+- CODEOWNERS (D7): `@real-n3o` for the harness and `/gateway/`.
+
+Left, each waiting for the user or for someone with the access:
+
+- **The Render switch (D4).** Point the gateway's Render service at this
+  repo (Root Directory `gateway`, build `cargo build --release -p
+  aura-gateway-server`, start `./target/release/aura-gateway`, the same
+  env vars). Until then Render deploys from aura-router.
+- **Freeze and archive aura-router (D3).** Freeze it now, so it stops
+  drifting from `gateway/`; re-sync any fix that lands there meanwhile.
+  Archive it once Render deploys from here.
+- **The repo rename (D2).** Not now; ask later.
+- **The CI workflows.** `paths-ignore: ['gateway/**']` on the harness's
+  `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
+  `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
+  secret as `AURA_GATEWAY_JWT` (it still works as `AURA_ROUTER_JWT`).
+  The agents' GitHub App can't push workflow changes, so a person with
+  that permission makes them. CI is billing-locked meanwhile.
+- **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
+  0.8. Moving the gateway to 0.8 comes first; then joining it to the root
+  workspace is optional.
+- **The gateway's deprecated `aws_config::from_env`** in `s3.rs`. Its
+  replacement changes the AWS config's defaults, so it needs a decision
+  of its own, not a pure move.
