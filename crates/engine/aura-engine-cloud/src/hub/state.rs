@@ -10,7 +10,7 @@ use crate::github::{RepoRef, RepoTokens};
 use crate::mesh::{Holder, HUB_NODE};
 use crate::plans::{PlanCredentials, PlanStatus, PlanSync};
 use crate::repos::{RepoStatus, RepoSync};
-use crate::{names, BootReporter, CloudError, CloudResult};
+use crate::{names, BootReporter, BootStage, CloudError, CloudResult};
 use aura_agent::checkpoint::Checkpoints;
 use aura_agent_kernel::RecordObserver;
 use aura_config::CloudConfig;
@@ -338,10 +338,25 @@ impl CloudHub {
         boot: &BootReporter,
     ) -> CloudResult<NodeClient> {
         self.awake_node(agent, boot).await?;
-        self.update_outdated_node(agent, boot).await;
+        let updated = self.update_outdated_node(agent, boot).await;
         // The node another call updated meanwhile answers on new tokens.
         let node = self.node(agent)?;
         self.fleet.check_node_protocol(agent)?;
+        // A node just restarted on its new build answers once boxd's proxy
+        // reaches it again: nothing is asked of it before.
+        if updated {
+            let ready = boot
+                .wait(
+                    BootStage::Reclaim,
+                    "waiting for the restarted node to answer",
+                    Some(super::node_client::READY_TIMEOUT),
+                    node.wait_ready(super::node_client::READY_TIMEOUT),
+                )
+                .await;
+            if !ready {
+                tracing::warn!(%agent, "the updated node didn't answer in time; trying it anyway");
+            }
+        }
         Ok(node)
     }
 

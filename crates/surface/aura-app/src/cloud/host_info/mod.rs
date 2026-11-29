@@ -56,6 +56,7 @@ pub fn local_view(
             Vec::new()
         },
         project: Vec::new(),
+        runners: Vec::new(),
         project_total: None,
         as_of: None,
     }
@@ -109,6 +110,7 @@ pub fn cloud_view(
         sections,
         actions,
         project: Vec::new(),
+        runners: Vec::new(),
         project_total: None,
         as_of: view
             .state

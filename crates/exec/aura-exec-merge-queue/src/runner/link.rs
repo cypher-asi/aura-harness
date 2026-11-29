@@ -17,7 +17,7 @@
 //!   entries, with its queue.
 
 use super::{RunnerApi, RunnerPage};
-use crate::entry::{MergeEntry, MergeRequest, MergeStatus, QueuedPush};
+use crate::entry::{MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush};
 use crate::error::QueueError;
 use crate::lease::RemoteLease;
 use crate::processor::MergeQueue;
@@ -41,7 +41,23 @@ pub enum LinkState {
     /// The runner is gone: the hub may take the lease once it expires,
     /// and lands while it holds it
     Fallback,
+    /// The user stopped the runner ([`RunnerLink::stop`]): the hub lands
+    Stopped,
 }
+
+/// What one poll found ([`RunnerLink::poll`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Poll {
+    /// Who lands now
+    pub state: LinkState,
+    /// Entries the runner had that the hub's queue lacked (PRs its scan
+    /// found), now in the hub's queue
+    pub added: Vec<crate::entry::EntryId>,
+}
+
+/// Fills in an entry's origin the runner couldn't: the agent behind an
+/// agent code.
+pub type OriginFill = Arc<dyn Fn(&Origin) -> Option<Origin> + Send + Sync>;
 
 /// The hub's link to its runner.
 pub struct RunnerLink {
@@ -50,6 +66,8 @@ pub struct RunnerLink {
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     misses: AtomicU32,
+    origins: Option<OriginFill>,
+    stopped: AtomicBool,
 }
 
 impl RunnerLink {
@@ -69,7 +87,23 @@ impl RunnerLink {
             lease,
             gate,
             misses: AtomicU32::new(0),
+            origins: None,
+            stopped: AtomicBool::new(false),
         }
+    }
+
+    /// This link, filling in with `fill` the origin of each entry the
+    /// runner names no agent for (one its PR scan queued).
+    #[must_use]
+    pub fn with_origins(mut self, fill: OriginFill) -> Self {
+        self.origins = Some(fill);
+        self
+    }
+
+    /// The hub's lease: held while the hub lands.
+    #[must_use]
+    pub fn lease(&self) -> &Arc<RemoteLease> {
+        &self.lease
     }
 
     /// Queue `request`: in the hub's queue, then in the runner's. A runner
@@ -79,6 +113,9 @@ impl RunnerLink {
     /// The hub's queue can't be saved; the push is not queued then.
     pub async fn forward(&self, request: MergeRequest) -> Result<Enqueued, QueueError> {
         let enqueued = self.local.enqueue(request.clone()).await?;
+        if self.is_stopped() {
+            return Ok(enqueued);
+        }
         if let Err(error) = self.api.enqueue(&request).await {
             tracing::warn!(%error, branch = %request.push.branch, "The merge queue runner didn't take a push; it is sent again");
         }
@@ -90,20 +127,65 @@ impl RunnerLink {
     /// say who lands. Hands the lease back when the hub holds it and the
     /// runner answers again.
     pub async fn sync(&self, finished: usize) -> LinkState {
+        self.poll(finished).await.state
+    }
+
+    /// [`Self::sync`], also saying which entries came from the runner. The
+    /// runner's finishes and holds are announced on the hub's queue
+    /// ([`MergeQueue::mirror`]), so its notices and broken-target reports
+    /// go on as when the hub lands.
+    pub async fn poll(&self, finished: usize) -> Poll {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Poll {
+                state: LinkState::Stopped,
+                added: Vec::new(),
+            };
+        }
         let page = match self.api.page(finished).await {
             Ok(page) => page,
-            Err(error) => return self.missed(&error),
+            Err(error) => {
+                return Poll {
+                    state: self.missed(&error),
+                    added: Vec::new(),
+                }
+            }
         };
         self.misses.store(0, Ordering::SeqCst);
         if self.lease.holds().await {
-            return self.hand_back().await;
+            return Poll {
+                state: self.hand_back().await,
+                added: Vec::new(),
+            };
         }
         self.gate.store(false, Ordering::SeqCst);
-        if let Err(error) = self.local.import(page.entries.clone()).await {
-            tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
-        }
+        let entries = self.filled(page.entries.clone());
+        let added = match self.local.mirror(entries, page.hold.clone()).await {
+            Ok(added) => added,
+            Err(error) => {
+                tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
+                Vec::new()
+            }
+        };
         self.resend(&page).await;
-        LinkState::Runner
+        Poll {
+            state: LinkState::Runner,
+            added,
+        }
+    }
+
+    fn filled(&self, mut entries: Vec<MergeEntry>) -> Vec<MergeEntry> {
+        let Some(fill) = &self.origins else {
+            return entries;
+        };
+        for entry in entries
+            .iter_mut()
+            .filter(|entry| entry.origin.agent.is_none())
+        {
+            if let Some(origin) = fill(&entry.origin) {
+                entry.origin = origin;
+            }
+        }
+        entries
     }
 
     fn missed(&self, error: &super::RunnerError) -> LinkState {
@@ -116,6 +198,38 @@ impl RunnerLink {
             tracing::warn!("The hub may land the merge queue once the runner's lease expires");
         }
         LinkState::Fallback
+    }
+
+    /// Stop the runner for good and take the queue back: the runner stops
+    /// landing and releases the lease, the hub takes in its queue as it
+    /// ended, and the hub's gate opens, so its processor takes the lease
+    /// and lands from the next entry on. A runner that can't be reached
+    /// is stopped all the same: its lease expires, and only then may the
+    /// hub take it, so nothing lands twice. Polls end here.
+    ///
+    /// # Errors
+    /// The runner couldn't be told (the hub takes over once its lease
+    /// expires), or the hub's queue couldn't be saved.
+    pub async fn stop(&self) -> Result<(), StopError> {
+        self.stopped.store(true, Ordering::SeqCst);
+        let released = self.api.release().await;
+        let imported = match &released {
+            Ok(page) => self
+                .local
+                .mirror(self.filled(page.entries.clone()), None)
+                .await
+                .map(|_| ()),
+            Err(_) => Ok(()),
+        };
+        self.gate.store(true, Ordering::SeqCst);
+        released.map_err(StopError::Runner)?;
+        imported.map_err(StopError::Queue)
+    }
+
+    /// Whether the runner was stopped.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
     }
 
     /// Send the runner every waiting entry of the hub's it lacks.
@@ -160,6 +274,18 @@ impl RunnerLink {
         }
         LinkState::Runner
     }
+}
+
+/// Why [`RunnerLink::stop`] couldn't do all of it. The runner is stopped
+/// and the hub lands either way.
+#[derive(Debug, thiserror::Error)]
+pub enum StopError {
+    /// The runner couldn't be told; its lease expires on its own
+    #[error("the runner couldn't be told to stop ({0}); the hub lands once its lease expires")]
+    Runner(super::RunnerError),
+    /// The runner's queue couldn't be taken in
+    #[error("the runner's queue couldn't be taken in: {0}")]
+    Queue(QueueError),
 }
 
 /// The push `entry` lands.

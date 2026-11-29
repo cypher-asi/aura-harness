@@ -100,6 +100,9 @@ struct Inner {
     events: broadcast::Sender<QueueEvent>,
     integrator: Arc<dyn Integrator>,
     limits: Limits,
+    /// The hold last mirrored from another queue, announced once
+    /// ([`MergeQueue::mirror`])
+    mirrored_hold: std::sync::Mutex<Option<Hold>>,
 }
 
 impl MergeQueue {
@@ -125,6 +128,7 @@ impl MergeQueue {
             events,
             integrator,
             limits,
+            mirrored_hold: std::sync::Mutex::new(None),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -192,11 +196,8 @@ impl MergeQueue {
             let mut page = page_of(&state, finished, |skip, take| {
                 store.history().newest(state.history, skip, take)
             })?;
-            page.held = state
-                .broken
-                .as_ref()
-                .or(state.hold.as_ref())
-                .map(|hold| hold.reason.clone());
+            page.hold = state.broken.clone().or_else(|| state.hold.clone());
+            page.held = page.hold.as_ref().map(|hold| hold.reason.clone());
             Ok((state, page))
         })
         .await;

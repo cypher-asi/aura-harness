@@ -50,11 +50,16 @@ pub(in crate::gateway) async fn queue_start_handler(
         Some(slug) => Some(Arc::new(GhForge::new(slug))),
         None => None,
     };
-    let started = QueueRunner::start(spec, forge, LeaseTimes::default())
+    let started = QueueRunner::start(spec, forge.clone(), LeaseTimes::default())
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let started = Arc::new(started);
+    // Its scan of GitHub's open PRs runs only while it holds the lease.
+    if let Some(forge) = forge {
+        started.scan_github(forge);
+    }
     let page = started.page(0).await;
-    *slot = Some(Arc::new(started));
+    *slot = Some(started);
     Ok(Json(page))
 }
 
