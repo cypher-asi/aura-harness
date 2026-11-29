@@ -117,3 +117,78 @@ fn the_same_step_id_in_two_agents_runs_is_two_rows() {
     feed.push("b", "r", &[node("s1", "iteration", TraceNodeStatus::Ok)]);
     assert_eq!(feed.len(), 2);
 }
+
+fn steps(prefix: &str, count: usize) -> Vec<TraceNode> {
+    (0..count)
+        .map(|n| node(&format!("{prefix}{n}"), "iteration", TraceNodeStatus::Ok))
+        .collect()
+}
+
+fn highlighted(feed: &TraceFeed) -> Option<&str> {
+    feed.selected_entry().map(|e| e.node.id.as_str())
+}
+
+#[test]
+fn steps_coming_in_list_the_rows_only_once_they_are_wanted() {
+    let mut feed = TraceFeed::default();
+    for agent in 0..200 {
+        feed.push(&format!("agent{agent}"), "r", &steps("s", FEED_CAP));
+    }
+    assert_eq!(feed.len(), 200 * FEED_CAP);
+
+    for n in 0..100 {
+        let agent = format!("agent{}", n % 7);
+        let step = if n % 2 == 0 {
+            node(&format!("new{n}"), "tool_call", TraceNodeStatus::Pending)
+        } else {
+            node("s299", "iteration", TraceNodeStatus::Warn)
+        };
+        feed.push(&agent, "r", &[step]);
+    }
+    assert!(feed.listed.get().is_none(), "nothing has listed the rows");
+
+    assert_eq!(feed.len(), 200 * FEED_CAP, "each agent is still capped");
+    assert!(feed.listed.get().is_some(), "a read lists them");
+    assert_eq!(highlighted(&feed), Some("new98"), "following the newest");
+    feed.push(
+        "agent0",
+        "r",
+        &[node("new98", "tool_call", TraceNodeStatus::Ok)],
+    );
+    assert!(
+        feed.listed.get().is_some(),
+        "a step updated in place keeps the rows"
+    );
+}
+
+#[test]
+fn a_highlighted_step_keeps_the_highlight_through_steps_not_yet_listed() {
+    let mut feed = TraceFeed::default();
+    feed.push("a", "r", &steps("s", FEED_CAP));
+    feed.select(9);
+    for id in ["n0", "n1", "n2"] {
+        feed.push("a", "r", &[node(id, "iteration", TraceNodeStatus::Ok)]);
+        feed.push("b", "r", &[node(id, "decision", TraceNodeStatus::Ok)]);
+    }
+    assert!(feed.listed.get().is_none());
+
+    assert_eq!(highlighted(&feed), Some("s9"));
+    assert_eq!(feed.selected(), 6, "three older steps were dropped");
+}
+
+#[test]
+fn a_highlighted_step_dropped_by_the_cap_leaves_the_highlight_on_its_row() {
+    let mut feed = TraceFeed::default();
+    feed.push("a", "r", &steps("s", FEED_CAP));
+    feed.select(1);
+    feed.push("a", "r", &[node("n0", "iteration", TraceNodeStatus::Ok)]);
+    feed.push("a", "r", &[node("n1", "iteration", TraceNodeStatus::Ok)]);
+
+    assert_eq!(feed.selected(), 1);
+    assert_eq!(highlighted(&feed), Some("s3"));
+    assert_eq!(
+        feed.place(),
+        FeedPlace::Step(("a".into(), "r".into(), "s3".into())),
+        "not following the newest"
+    );
+}

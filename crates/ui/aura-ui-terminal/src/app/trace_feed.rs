@@ -5,7 +5,8 @@
 //! highlighted step as JSON; `g` opens it in the run graph.
 
 use crate::app::wheel_views::WheelList;
-use std::collections::VecDeque;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use super::file_view::FileView;
 use super::graph::node_title;
@@ -23,6 +24,9 @@ const FEED_CAP: usize = 300;
 /// Node kinds shown in the feed; runs and turns are structure only.
 const FEED_KINDS: [&str; 4] = ["iteration", "tool_call", "decision", "reward"];
 
+/// The agent, run and node id of a step.
+type StepKey = (String, String, String);
+
 /// One feed row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeedEntry {
@@ -35,11 +39,7 @@ pub struct FeedEntry {
 }
 
 impl FeedEntry {
-    fn is(&self, (agent_id, run_id, node_id): (&str, &str, &str)) -> bool {
-        self.agent_id == agent_id && self.run_id == run_id && self.node.id == node_id
-    }
-
-    fn key(&self) -> (String, String, String) {
+    fn key(&self) -> StepKey {
         (
             self.agent_id.clone(),
             self.run_id.clone(),
@@ -51,45 +51,76 @@ impl FeedEntry {
 /// Live feed state.
 #[derive(Debug, Default)]
 pub struct TraceFeed {
-    /// Every agent's steps, oldest first
-    entries: VecDeque<FeedEntry>,
+    /// Every agent's steps, by the number of their arrival
+    entries: BTreeMap<u64, FeedEntry>,
+    /// Arrival number of the next new step
+    next: u64,
+    /// Arrival number of each step kept
+    arrivals: HashMap<StepKey, u64>,
+    /// Arrival numbers of each agent's steps, oldest first
+    by_agent: HashMap<String, VecDeque<u64>>,
     /// Agents whose steps are listed
     filter: AgentFilter,
-    /// Indices in `entries` of the rows listed, oldest first
-    shown: Vec<usize>,
-    /// Highlighted row, in `shown`
-    selected: usize,
+    /// Rows listed, listed again only when next wanted after they
+    /// changed: steps come many times a frame, and the rows are wanted
+    /// only while the tab is drawn or used
+    listed: OnceCell<Listed>,
+    /// Where the highlight was when the rows were last dropped to be
+    /// listed again
+    highlight: Highlight,
     /// Keep the newest entry highlighted as entries arrive.
     pinned: bool,
+}
+
+/// The TRACE rows listed, as their steps' arrival numbers, oldest first,
+/// and the highlighted one.
+#[derive(Debug, Default)]
+struct Listed {
+    rows: Vec<u64>,
+    selected: usize,
+}
+
+/// Where the highlight goes when the rows are listed again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Highlight {
+    /// On the newest row, following new ones
+    #[default]
+    Newest,
+    /// On the step that arrived `arrival`th while it is listed, else on
+    /// row `row`
+    On { arrival: u64, row: usize },
 }
 
 impl TraceFeed {
     /// Rows listed, oldest first.
     pub fn entries(&self) -> impl ExactSizeIterator<Item = &FeedEntry> {
-        self.shown.iter().map(|&index| &self.entries[index])
+        Rows {
+            rows: self.listed().rows.iter(),
+            entries: &self.entries,
+        }
     }
 
     /// Number of rows listed.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.shown.len()
+        self.listed().rows.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.shown.is_empty()
+        self.listed().rows.is_empty()
     }
 
     /// Steps of agents the filter leaves out.
     #[must_use]
     pub fn hidden(&self) -> usize {
-        self.entries.len() - self.shown.len()
+        self.entries.len().saturating_sub(self.len())
     }
 
     /// Highlighted row.
     #[must_use]
-    pub const fn selected(&self) -> usize {
-        self.selected
+    pub fn selected(&self) -> usize {
+        self.listed().selected
     }
 
     /// Rows listed with a warning or error.
@@ -105,41 +136,57 @@ impl TraceFeed {
             .count()
     }
 
-    /// Add or update nodes of `agent_id`'s run `run_id`.
+    /// Add or update nodes of `agent_id`'s run `run_id`. A step updated
+    /// keeps its row, so only a new step of an agent listed has the rows
+    /// listed again.
     pub fn push(&mut self, agent_id: &str, run_id: &str, nodes: &[TraceNode]) {
-        let follow = self.pinned || self.shown.is_empty() || self.at_end();
-        let keep = self.selected_entry().map(FeedEntry::key);
         for node in nodes {
             if !FEED_KINDS.contains(&node.kind.as_str()) {
                 continue;
             }
-            if let Some(entry) = self
-                .entries
-                .iter_mut()
-                .rev()
-                .find(|e| e.is((agent_id, run_id, &node.id)))
-            {
+            let key = (agent_id.to_string(), run_id.to_string(), node.id.clone());
+            let kept = self.arrivals.get(&key);
+            if let Some(entry) = kept.and_then(|arrival| self.entries.get_mut(arrival)) {
                 entry.node = node.clone();
                 continue;
             }
-            self.entries.push_back(FeedEntry {
-                agent_id: agent_id.to_string(),
-                run_id: run_id.to_string(),
-                node: node.clone(),
-            });
-            if self
-                .entries
-                .iter()
-                .filter(|e| e.agent_id == agent_id)
-                .count()
-                > FEED_CAP
-            {
-                if let Some(oldest) = self.entries.iter().position(|e| e.agent_id == agent_id) {
-                    self.entries.remove(oldest);
-                }
+            if self.lists(agent_id) {
+                self.mark_stale();
             }
+            self.add(key, node.clone());
         }
-        self.reshow(follow, keep);
+    }
+
+    /// Keep `node` as the newest step `key` names, dropping its agent's
+    /// oldest step past the cap.
+    fn add(&mut self, key: StepKey, node: TraceNode) {
+        let arrival = self.next;
+        self.next += 1;
+        let order = self.by_agent.entry(key.0.clone()).or_default();
+        order.push_back(arrival);
+        let dropped = if order.len() > FEED_CAP {
+            order.pop_front()
+        } else {
+            None
+        };
+        let entry = FeedEntry {
+            agent_id: key.0.clone(),
+            run_id: key.1.clone(),
+            node,
+        };
+        self.entries.insert(arrival, entry);
+        self.arrivals.insert(key, arrival);
+        if let Some(entry) = dropped.and_then(|oldest| self.entries.remove(&oldest)) {
+            self.arrivals
+                .remove(&(entry.agent_id, entry.run_id, entry.node.id));
+        }
+    }
+
+    /// Whether the filter lists `agent_id`'s steps.
+    fn lists(&self, agent_id: &str) -> bool {
+        self.filter
+            .as_ref()
+            .is_none_or(|agents| agents.contains(agent_id))
     }
 
     /// List only the steps of the agents `filter` lets through, keeping
@@ -148,62 +195,90 @@ impl TraceFeed {
         if filter == self.filter {
             return;
         }
-        let follow = self.pinned || self.at_end();
-        let keep = self.selected_entry().map(FeedEntry::key);
+        self.mark_stale();
         self.filter = filter;
-        self.reshow(follow, keep);
     }
 
-    /// Work out the rows listed, and highlight the newest when `follow`,
-    /// else the step `keep` names while it is listed.
-    fn reshow(&mut self, follow: bool, keep: Option<(String, String, String)>) {
-        self.shown = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                self.filter
-                    .as_ref()
-                    .is_none_or(|agents| agents.contains(&e.agent_id))
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let last = self.shown.len().saturating_sub(1);
-        let kept = keep.and_then(|(agent_id, run_id, node_id)| {
-            self.entries()
-                .position(|e| e.is((&agent_id, &run_id, &node_id)))
-        });
-        self.selected = if follow {
-            last
-        } else {
-            kept.unwrap_or(self.selected).min(last)
+    /// Have the rows listed again when next wanted, noting where the
+    /// highlight is to put it back there. Rows already dropped keep what
+    /// was noted when they were.
+    fn mark_stale(&mut self) {
+        if let Some(listed) = self.listed.take() {
+            let follows = self.pinned || listed.selected + 1 >= listed.rows.len();
+            self.highlight = match listed.rows.get(listed.selected) {
+                Some(&arrival) if !follows => Highlight::On {
+                    arrival,
+                    row: listed.selected,
+                },
+                _ => Highlight::Newest,
+            };
+        }
+    }
+
+    /// The rows listed, listed again first when they changed: the
+    /// highlight goes on the newest row when it followed the newest, else
+    /// on its step while that is listed, else on the row in its place.
+    fn listed(&self) -> &Listed {
+        self.listed.get_or_init(|| {
+            let rows = self.rows();
+            let last = rows.len().saturating_sub(1);
+            let selected = match self.highlight {
+                Highlight::Newest => last,
+                Highlight::On { arrival, row } => {
+                    rows.binary_search(&arrival).unwrap_or(row).min(last)
+                }
+            };
+            Listed { rows, selected }
+        })
+    }
+
+    /// Arrival numbers of the steps the filter lets through, oldest first.
+    fn rows(&self) -> Vec<u64> {
+        let Some(agents) = &self.filter else {
+            return self.entries.keys().copied().collect();
         };
+        let mut rows: Vec<u64> = agents
+            .iter()
+            .filter_map(|agent| self.by_agent.get(agent))
+            .flatten()
+            .copied()
+            .collect();
+        rows.sort_unstable();
+        rows
     }
 
     fn at_end(&self) -> bool {
-        self.selected + 1 >= self.shown.len()
+        let listed = self.listed();
+        listed.selected + 1 >= listed.rows.len()
     }
 
     /// Move the highlight by `delta` rows.
     pub fn move_by(&mut self, delta: isize) {
-        let last = self.shown.len().saturating_sub(1);
-        self.selected = self.selected.saturating_add_signed(delta).min(last);
-        self.pinned = self.selected == last;
+        self.highlight_with(|selected| selected.saturating_add_signed(delta));
     }
 
     /// Highlight `index` (clamped).
     pub fn select(&mut self, index: usize) {
-        let last = self.shown.len().saturating_sub(1);
-        self.selected = index.min(last);
-        self.pinned = self.selected == last;
+        self.highlight_with(|_| index);
+    }
+
+    /// Highlight the row `to` gives for the one highlighted, on the rows
+    /// as listed now; the last row follows new ones.
+    fn highlight_with(&mut self, to: impl FnOnce(usize) -> usize) {
+        self.listed();
+        if let Some(listed) = self.listed.get_mut() {
+            let last = listed.rows.len().saturating_sub(1);
+            listed.selected = to(listed.selected).min(last);
+            self.pinned = listed.selected == last;
+        }
     }
 
     /// Highlighted entry.
     #[must_use]
     pub fn selected_entry(&self) -> Option<&FeedEntry> {
-        self.shown
-            .get(self.selected)
-            .map(|&index| &self.entries[index])
+        let listed = self.listed();
+        let arrival = listed.rows.get(listed.selected)?;
+        self.entries.get(arrival)
     }
 
     /// Where the highlight is: following the newest step, or on a step.
@@ -219,17 +294,43 @@ impl TraceFeed {
     pub(super) fn put_back(&mut self, place: &FeedPlace) {
         match place {
             FeedPlace::Newest => self.select(usize::MAX),
-            FeedPlace::Step((agent_id, run_id, node_id)) => {
-                let at = self
-                    .entries()
-                    .position(|e| e.is((agent_id, run_id, node_id)));
-                if let Some(at) = at {
-                    self.select(at);
+            FeedPlace::Step(key) => {
+                let row = (self.arrivals.get(key))
+                    .and_then(|arrival| self.listed().rows.binary_search(arrival).ok());
+                if let Some(row) = row {
+                    self.select(row);
                 }
             }
         }
     }
 }
+
+/// The entries of the rows listed. Skipping rows skips looking their
+/// entries up, as the renderer skips every row above the screen.
+struct Rows<'a> {
+    rows: std::slice::Iter<'a, u64>,
+    entries: &'a BTreeMap<u64, FeedEntry>,
+}
+
+impl<'a> Iterator for Rows<'a> {
+    type Item = &'a FeedEntry;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let entries = self.entries;
+        self.rows.find_map(|arrival| entries.get(arrival))
+    }
+
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        let arrival = self.rows.nth(n)?;
+        self.entries.get(arrival).or_else(|| self.next())
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.rows.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Rows<'_> {}
 
 /// Where the TRACE tab's highlight was (see [`TraceFeed::place`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,7 +338,7 @@ pub(super) enum FeedPlace {
     /// On the newest step, following new ones
     Newest,
     /// On the step with this agent, run and node id
-    Step((String, String, String)),
+    Step(StepKey),
 }
 
 impl App {
@@ -257,12 +358,12 @@ impl App {
         let key = if feed.pinned || feed.at_end() {
             usize::MAX
         } else {
-            feed.selected
+            feed.selected()
         };
         self.side.trace_scroll = self.panels.wheel.place_keyed(
             WheelList::Trace,
             key,
-            (self.side.trace_scroll, feed.selected),
+            (self.side.trace_scroll, feed.selected()),
             (visible, feed.len()),
         );
         self.side.trace_scroll

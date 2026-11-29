@@ -31,7 +31,7 @@ mod observer;
 
 pub(super) use commands::{label, list, open_graph, status_report};
 pub(super) use graph::recorder;
-use graph::{full_view, link_to_parent, subscribe_graph};
+use graph::{full_view, graph_sender, link_to_parent, subscribe_graph, GraphSender};
 
 /// Runs shown by `/runs`.
 const RUNS_LISTED: usize = 15;
@@ -40,6 +40,10 @@ const RUNS_LISTED: usize = 15;
 struct LiveRun {
     recorder: Arc<RunRecorder>,
     graph: Arc<Mutex<RunGraph>>,
+    /// Sends the graph's changed nodes, its child runs' links included:
+    /// one sender, so they keep their order while the UI's channel is
+    /// full.
+    upsert: GraphSender,
     /// A hosted agent's turn is running.
     in_turn: bool,
     /// The host removed the agent; close the run once its turn ends.
@@ -104,19 +108,15 @@ impl Traces {
             recorder.add_sink(DbSink::new(Arc::clone(store)));
         }
         let graph = Arc::new(Mutex::new(RunGraph::new(&recorder.meta())));
-        subscribe_graph(&recorder, agent, Arc::clone(&graph), self.commands.clone());
+        let upsert = graph_sender(recorder.run_id(), agent, self.commands.clone());
+        subscribe_graph(&recorder, Arc::clone(&graph), Arc::clone(&upsert));
         if let Some(parent_run) = recorder.meta().spawned_by {
             let parent = live
-                .iter()
-                .find(|(_, run)| run.recorder.run_id() == parent_run)
-                .map(|(id, run)| (*id, Arc::clone(&run.graph)));
-            if let Some((parent_agent, parent_graph)) = parent {
-                link_to_parent(
-                    &recorder,
-                    (parent_agent, parent_run),
-                    parent_graph,
-                    self.commands.clone(),
-                );
+                .values()
+                .find(|run| run.recorder.run_id() == parent_run)
+                .map(|run| (Arc::clone(&run.graph), Arc::clone(&run.upsert)));
+            if let Some((parent_graph, parent_upsert)) = parent {
+                link_to_parent(&recorder, parent_graph, parent_upsert);
             }
         }
         if let Some(router) = &self.router {
@@ -127,6 +127,7 @@ impl Traces {
             LiveRun {
                 recorder: Arc::clone(&recorder),
                 graph,
+                upsert,
                 in_turn: false,
                 removed: false,
             },
