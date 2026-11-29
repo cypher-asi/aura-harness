@@ -28,7 +28,7 @@ pub(crate) mod service;
 pub(crate) mod turn;
 pub(crate) mod view;
 
-pub(crate) use flow::Flows;
+pub(crate) use flow::{Flows, Stage};
 
 /// How a channel member works in the factory, in its prompt after its
 /// `<channel>` block.

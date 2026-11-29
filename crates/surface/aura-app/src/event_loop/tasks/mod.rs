@@ -39,7 +39,7 @@ mod board;
 mod state;
 pub use board::*;
 use state::*;
-pub(crate) use state::{send_channel, TasksAside};
+pub(crate) use state::{channel_task_views, send_channel, TasksAside};
 
 #[cfg(test)]
 mod tests;

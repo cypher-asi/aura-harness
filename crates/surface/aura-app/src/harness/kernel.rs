@@ -58,6 +58,10 @@ impl KernelParts {
         }
         executor.register(Box::new(TodoWriteTool));
         executor.register(Box::new(event_loop::AssignTool::new(self.hub.clone())));
+        executor.register(Box::new(event_loop::QueueStatusTool::new(self.hub.clone())));
+        executor.register(Box::new(event_loop::ChannelTasksTool::new(
+            self.hub.clone(),
+        )));
         executor.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(
             Arc::new(event_loop::DefinitionSkills::new(self.hub.clone())),
         )));
