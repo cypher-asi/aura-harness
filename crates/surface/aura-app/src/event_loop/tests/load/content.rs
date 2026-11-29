@@ -62,8 +62,10 @@ pub(super) struct Content {
 }
 
 impl Content {
-    pub(super) fn from_env() -> Self {
-        Self::named(&std::env::var("AURA_LOAD_CONTENT").unwrap_or_default())
+    /// What `AURA_LOAD_CONTENT` names, or `default` while it is not set.
+    pub(super) fn from_env_or(default: &str) -> Self {
+        let named = std::env::var("AURA_LOAD_CONTENT");
+        Self::named(named.as_deref().unwrap_or(default))
     }
 
     fn named(list: &str) -> Self {

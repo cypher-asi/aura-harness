@@ -167,14 +167,20 @@ fn app_runtime() -> tokio::runtime::Runtime {
     runtime.build().unwrap()
 }
 
-/// Run the app with `n` members for `span` on `runtime`, at the app's
-/// priorities: the UI on a thread of its own above the loop and agents.
-fn measure(runtime: &tokio::runtime::Runtime, n: usize, span: Duration) -> Measured {
+/// Run the app with `n` members sending `content` for `span` on
+/// `runtime`, at the app's priorities: the UI on a thread of its own
+/// above the loop and agents.
+fn measure(
+    runtime: &tokio::runtime::Runtime,
+    n: usize,
+    span: Duration,
+    content: Content,
+) -> Measured {
     let (start_ui, ui) = screen::spawn();
     let mut measured = std::thread::scope(|scope| {
         let looping = scope.spawn(|| {
             crate::priority::lower_this_thread(crate::priority::runtime_nice());
-            runtime.block_on(run(n, span, start_ui))
+            runtime.block_on(run(n, span, content, start_ui))
         });
         looping.join().unwrap()
     });
@@ -195,10 +201,10 @@ struct UiSide {
 async fn run(
     n: usize,
     span: Duration,
+    content: Content,
     start_ui: std::sync::mpsc::Sender<screen::UiStart>,
 ) -> Measured {
     let (rss_before, dropped_before) = (rss_mib(), aura_agent::dropped_events());
-    let content = Content::from_env();
     let burn = content::Burn::start().await;
     let (fixture, commands) = fixture();
     let cast = cast(&fixture, n).await;
@@ -379,7 +385,7 @@ fn the_app_with_many_agents() {
     for n in env_list("AURA_LOAD_AGENTS", &[10, 50, 200]) {
         #[cfg(feature = "dhat-heap")]
         let _profiler = heap::profile(n);
-        let measured = measure(&runtime, n, span);
+        let measured = measure(&runtime, n, span, Content::from_env_or("prose"));
         println!("{}", report(&measured));
     }
 }

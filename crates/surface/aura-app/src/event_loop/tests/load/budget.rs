@@ -24,10 +24,13 @@ const KEY_P99: Duration = Duration::from_millis(16);
 /// input.
 const LONGEST_STALL: Duration = Duration::from_millis(50);
 
+/// With every kind of content at once, unless `AURA_LOAD_CONTENT` names
+/// others.
 #[test]
 #[ignore = "a time budget: run it in release with --ignored"]
 fn the_app_stays_responsive_with_200_agents() {
-    let measured = measure(&app_runtime(), 200, Duration::from_secs(10));
+    let content = Content::from_env_or("all");
+    let measured = measure(&app_runtime(), 200, Duration::from_secs(10), content);
     println!("{}", report(&measured));
     let waits = Spread::of(&measured.waits);
     assert!(waits.count > 0, "probes reached the loop");
