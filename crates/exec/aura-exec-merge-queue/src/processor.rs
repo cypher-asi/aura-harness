@@ -10,9 +10,13 @@
 //! - Only a [`Processor`], which holds the repo's [`ProcessorLock`] for
 //!   as long as it lives, recovers the queue and lands entries. One
 //!   entry runs at a time ([`QueueState::claim_next`]).
-//! - Recovery happens once the lock is held: an entry left running then
-//!   was cut off by its processor's end, so it goes back in its place, or
-//!   fails once it was interrupted [`Limits::max_attempts`] times.
+//! - Recovery happens once the lock is held, before the landing lease is
+//!   waited for: an entry left running then was cut off by its
+//!   processor's end, so it goes back in its place, or fails once it was
+//!   interrupted [`Limits::max_attempts`] times. Every claim recovers
+//!   too, in the same change: the processor runs one step at a time, so
+//!   an entry still running at a claim is one whose end was never saved.
+//! - A processor that panics starts again ([`MergeQueue::run`]).
 //! - An entry that runs past [`Limits::entry_timeout`] fails, unless it
 //!   landed before its time ran out ([`Integrator::landed`]); one whose
 //!   branch waits past [`Limits::queued_ttl`] since its last push
@@ -33,7 +37,6 @@ use chrono::Utc;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, Mutex, Notify};
-use tokio_util::sync::CancellationToken;
 
 /// How often a processor looks for pushes queued by another process, and
 /// how often a waiting one retries the lock.
@@ -251,60 +254,6 @@ impl MergeQueue {
         }))
     }
 
-    /// Process entries until `cancel` fires: wait to become the processor,
-    /// recover, then land one entry at a time, waiting for pushes while
-    /// none is queued. An entry it was running when cancelled is
-    /// recovered by the next processor.
-    pub async fn run(&self, cancel: CancellationToken) {
-        let Some(processor) = self.wait_for_processor(&cancel).await else {
-            return;
-        };
-        if !processor.wait_for_landing(&cancel).await {
-            return;
-        }
-        if let Err(error) = processor.recover().await {
-            tracing::error!(%error, "Could not recover the merge queue");
-        }
-        loop {
-            if !processor.wait_for_landing(&cancel).await {
-                return;
-            }
-            processor.expire().await;
-            processor.release_hold().await;
-            let step = tokio::select! {
-                () = cancel.cancelled() => return,
-                step = processor.step_renewing() => step,
-            };
-            let pause = match step {
-                Ok(Some(_)) => continue,
-                Ok(None) => POLL,
-                Err(error) => {
-                    tracing::error!(%error, "The merge queue could not save its state");
-                    SAVE_RETRY
-                }
-            };
-            tokio::select! {
-                () = cancel.cancelled() => return,
-                () = self.inner.wake.notified() => {}
-                () = tokio::time::sleep(pause) => {}
-            }
-        }
-    }
-
-    async fn wait_for_processor(&self, cancel: &CancellationToken) -> Option<Processor> {
-        loop {
-            match self.processor().await {
-                Ok(Some(processor)) => return Some(processor),
-                Ok(None) => tracing::info!("Another processor runs this merge queue; waiting"),
-                Err(error) => tracing::warn!(%error, "Could not take the merge queue lock"),
-            }
-            tokio::select! {
-                () = cancel.cancelled() => return None,
-                () = tokio::time::sleep(POLL) => {}
-            }
-        }
-    }
-
     /// Apply `edit` to the queue file under its lock, archiving finished
     /// entries past [`Limits::keep_finished`]; remember the result.
     async fn change<T: Send + 'static>(
@@ -363,11 +312,7 @@ impl Processor {
     /// # Errors
     /// The queue can't be saved.
     pub async fn process_next(&self) -> Result<Option<MergeEntry>, QueueError> {
-        let claimed = self
-            .queue
-            .change(|state| state.claim_next(Utc::now()))
-            .await?;
-        match claimed {
+        match self.claim(1).await?.into_iter().next() {
             Some(entry) => self.run_one(entry).await,
             None => Ok(None),
         }
@@ -484,6 +429,9 @@ mod batch;
 mod import;
 mod lease;
 mod page;
+#[cfg(test)]
+mod recovery_tests;
+mod supervise;
 #[cfg(test)]
 mod tests;
 

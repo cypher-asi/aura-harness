@@ -67,7 +67,10 @@ impl GitIntegrator {
             .await
             {
                 let stop = check_failed(name, &failure);
-                if name != "test" {
+                // A hung check is not run again: a rerun would only hang
+                // too, and one cut off on the target would read as a
+                // broken target.
+                if name != "test" || failure.timed_out {
                     return Err(stop);
                 }
                 flaky = Some(self.diagnose(command, &config, target, stop).await?);
