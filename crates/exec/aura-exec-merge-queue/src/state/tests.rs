@@ -314,3 +314,48 @@ fn a_broken_target_parks_only_its_entry_so_the_fix_still_lands() {
     assert_eq!(state.claim_next(at(7)).unwrap().branch, "a", "tried again");
     assert!(!state.waits_on_target());
 }
+
+#[test]
+fn a_merge_supersedes_its_branchs_earlier_failures_only() {
+    let mut state = QueueState::default();
+    let run = |state: &mut QueueState, outcome: RunOutcome, now: i64| {
+        let claimed = state.claim_next(at(now)).unwrap();
+        state.finish(&claimed.id, outcome, at(now)).unwrap()
+    };
+    state.enqueue(request("aura/x", "h1"), at(0));
+    let first = run(
+        &mut state,
+        RunOutcome::Failed("conflicts with main".into()),
+        1,
+    );
+    state.enqueue(request("aura/other", "o1"), at(2));
+    let other = run(&mut state, RunOutcome::Failed("tests failed".into()), 3);
+    assert!(first.is_open_failure() && other.is_open_failure());
+
+    state.enqueue(request("aura/x", "h2"), at(4));
+    let landed = run(&mut state, merged("m2"), 5);
+    let find = |id: &EntryId| state.entries.iter().find(|e| &e.id == id).unwrap().clone();
+    let first = find(&first.id);
+    assert_eq!(first.status, MergeStatus::Failed, "its own outcome stays");
+    assert_eq!(first.superseded_by.as_ref(), Some(&landed.id));
+    assert!(!first.is_open_failure());
+    assert!(
+        find(&other.id).is_open_failure(),
+        "another branch's failure stays open"
+    );
+    assert_eq!(find(&landed.id).superseded_by, None);
+}
+
+#[test]
+fn a_later_failure_of_the_branch_is_not_superseded_by_an_earlier_merge() {
+    let mut state = QueueState::default();
+    let run = |state: &mut QueueState, outcome: RunOutcome, now: i64| {
+        let claimed = state.claim_next(at(now)).unwrap();
+        state.finish(&claimed.id, outcome, at(now)).unwrap()
+    };
+    state.enqueue(request("aura/x", "h1"), at(0));
+    run(&mut state, merged("m1"), 1);
+    state.enqueue(request("aura/x", "h2"), at(2));
+    let failed = run(&mut state, RunOutcome::Failed("conflicts".into()), 3);
+    assert!(failed.is_open_failure());
+}

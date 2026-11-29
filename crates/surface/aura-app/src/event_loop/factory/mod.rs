@@ -14,6 +14,7 @@
 //! - [`view`]: a queue as the QUEUE tab shows it.
 //! - [`pages`]: how much of its history each QUEUE tab shows.
 
+mod conflicts;
 pub(crate) mod flow;
 pub(crate) mod hooks;
 pub(crate) mod notes;

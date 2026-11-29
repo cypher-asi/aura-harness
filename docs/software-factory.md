@@ -908,6 +908,54 @@ hub's start is not told. The notes are taken from the queue's entries
 after each queue event, so they work the same when the cloud runner
 lands.
 
+## 12. Superseded failures and early conflict warnings
+
+Both fixes came from q172 (PR #238), a branch merged into main while
+main moved under it:
+- **First:** the entry failed at its turn on a conflict in
+  `ui_events/places.rs`, which main had changed since the push.
+- **Then:** the agent re-shipped and q174 merged. But the QUEUE tab
+  still showed q172 as FAILED, with "Queue again", as if something
+  were left to fix.
+
+### A later merge supersedes a branch's failures
+
+When an entry merges, every earlier failed entry of the same branch
+gets `MergeEntry::superseded_by`, the id of the entry that merged
+(`QueueState::finish`).
+- **What stays:** the entry's own status stays `Failed`, and its reason
+  and failing tests are kept as history.
+- **QUEUE tab:** it shows SUPERSEDED with the shared dot's `Off`, and
+  offers no "Queue again".
+- **Coordinator view:** it lists the entry as `superseded`.
+- **Overlap scan:** it no longer counts the entry as work in flight.
+- **A later failure:** one after the merge is a new, open failure.
+  `MergeEntry::is_open_failure` tells the two apart.
+
+### The queue warns of a conflict before the entry's turn
+
+`aura-exec-merge-queue::conflict_probe::probe` dry-runs the merge the
+queue will make: `git merge-tree --write-tree` of the target's tip and
+the entry's head. It needs no worktree and runs beside the processor.
+For a pushed entry it fetches both into private refs, then deletes
+them. aura-app (`factory/conflicts.rs`) runs it:
+- **When an entry is queued:** by a ship or by the GitHub scan.
+- **When an entry merges:** the target moved, so the probe runs again
+  over every queued entry.
+
+A probe that finds conflicts outside generated files (the queue
+resolves `CHANGELOG.md` and lockfiles itself) sends the entry's agent a
+notice with the files and the target's tip. The notice says to pull
+the target, resolve and ship again.
+
+It is only a warning:
+- the entry stays queued;
+- its real merge at its turn decides;
+- nothing is blocked.
+
+An entry is told once per head, target tip and file set, so the same
+conflict found again stays quiet.
+
 ## Defaults chosen
 
 | Question | Default |

@@ -222,6 +222,20 @@ pub struct MergeEntry {
     /// target too ([`crate::HoldKind::TargetBroken`])
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked_at: Option<String>,
+    /// A later entry of the same branch that merged after this one
+    /// failed: the failure is history, not something to fix. Set by
+    /// [`crate::QueueState::finish`]; the entry stays `Failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<EntryId>,
+}
+
+impl MergeEntry {
+    /// Whether it failed and nothing of its branch merged since: a
+    /// failure its agent still has to fix.
+    #[must_use]
+    pub fn is_open_failure(&self) -> bool {
+        self.status == MergeStatus::Failed && self.superseded_by.is_none()
+    }
 }
 
 impl MergeEntry {
@@ -331,6 +345,7 @@ mod tests {
                 ..crate::report::Failure::default()
             }),
             parked_at: Some("feedc0de".to_string()),
+            superseded_by: Some(EntryId::from_seq(9)),
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);

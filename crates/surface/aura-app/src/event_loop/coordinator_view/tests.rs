@@ -121,6 +121,7 @@ fn queue_status_has_what_the_queue_tab_shows() {
             aura_ui::events::MergeStateView::Running => "testing",
             aura_ui::events::MergeStateView::Merged => "landed",
             aura_ui::events::MergeStateView::Failed => "failed",
+            aura_ui::events::MergeStateView::Superseded => "superseded",
         };
         assert_eq!(ours["state"], state);
     }

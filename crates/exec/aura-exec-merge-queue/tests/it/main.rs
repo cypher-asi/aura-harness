@@ -4,6 +4,7 @@
 
 mod batch;
 mod broken_target;
+mod conflict_probe;
 mod conflicts;
 mod credit;
 mod fetch_refs;

@@ -57,6 +57,7 @@ fn entry(branch: &str, head: &str, remote: Option<&str>) -> MergeEntry {
         pr: None,
         failure: None,
         parked_at: None,
+        superseded_by: None,
     }
 }
 
