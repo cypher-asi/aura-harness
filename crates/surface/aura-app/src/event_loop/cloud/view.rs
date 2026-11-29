@@ -103,6 +103,10 @@ pub(super) async fn build_view(
     let (rows, costs) = project_rows(hub, cloud, shared, current, &project_agents);
     view.project = rows;
     view.project_total = host_info::project_total_by_owner(&costs);
+    view.runners = crate::event_loop::factory::runner::rows();
+    if crate::event_loop::factory::runner::stoppable() {
+        view.actions.push(aura_ui::host::HostAction::StopRunner);
+    }
     Some(view)
 }
 

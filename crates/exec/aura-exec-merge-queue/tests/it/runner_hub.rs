@@ -10,7 +10,7 @@ use crate::support;
 
 use aura_exec_merge_queue::lease::{LeaseTimes, Ownership, RemoteLease};
 use aura_exec_merge_queue::runner::{LinkState, QueueRunner, RunnerLink};
-use aura_exec_merge_queue::{Origin, QueueEvent};
+use aura_exec_merge_queue::{Integrator, Origin, QueueEvent};
 use std::sync::atomic::AtomicBool;
 use support::forge::FakeForge;
 use support::*;
@@ -126,4 +126,58 @@ async fn the_runner_scans_github_only_while_it_holds_the_lease() {
         .unwrap();
     assert_eq!(scanned.origin.agent.as_deref(), Some("ab12"));
     runner.stop().await;
+}
+
+#[tokio::test]
+async fn stop_hands_the_queue_and_the_lease_back_and_the_hub_lands_the_rest_once() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    git(
+        &world.origin,
+        &["config", "core.logAllRefUpdates", "always"],
+    );
+    let runner = start_runner(&world).await;
+    let hub = hub(&world, remote(&runner)).await;
+    let before = origin_main(&world);
+    hub.link
+        .forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    runner_merged(&runner, "aura/a").await;
+    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+
+    hub.link.stop().await.unwrap();
+
+    assert!(hub.link.is_stopped());
+    assert_eq!(hub.link.sync(10).await, LinkState::Stopped, "no more polls");
+    assert_eq!(
+        hub.integrator.own_landing().await,
+        Ownership::Owned,
+        "the runner released its lease and the hub takes it at once"
+    );
+    // A push after the stop lands on the hub; `aura/a` is not landed again.
+    hub.link
+        .forward(agent_pushes(&world, "aura/b", "b.txt", "b\n"))
+        .await
+        .unwrap();
+    while hub.processor.process_next().await.unwrap().is_some() {}
+    let entries = hub.queue.entries().await;
+    assert_eq!(
+        status_in(&entries, "aura/a").await,
+        Some(MergeStatus::Merged)
+    );
+    assert_eq!(
+        status_in(&entries, "aura/b").await,
+        Some(MergeStatus::Merged)
+    );
+    let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
+    assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 2);
+    assert!(
+        status_in(&runner.page(10).await.entries, "aura/b")
+            .await
+            .is_none(),
+        "a stopped runner gets no pushes"
+    );
 }

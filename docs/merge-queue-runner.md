@@ -34,6 +34,11 @@ Status:
   or after it fell back. The PR scan runs on the lease holder
   (`QueueRunner::scan_github` on the runner; the hub's scan is gated).
   Off, the hub runs the queue exactly as before.
+- The HOST tab's MERGE QUEUE RUNNER row (state, size, cost per hour and
+  today's estimated spend) and **stop queue runner** (`x`,
+  `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
+  lease and hands its queue to the hub, whose gate opens, and the
+  machine hibernates (`queue_runner::status::stop`).
 
 ## 1. Where the time goes today
 

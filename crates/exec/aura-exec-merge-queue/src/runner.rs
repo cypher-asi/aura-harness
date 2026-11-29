@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod link;
 mod scan;
 
-pub use link::{LinkState, Poll, RunnerLink, FALLBACK_MISSES};
+pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
 pub use scan::RUNNER_SCAN_EVERY;
 
 /// The cache folder in a runner's repo work folder (next to its

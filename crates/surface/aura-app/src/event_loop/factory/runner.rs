@@ -36,6 +36,8 @@ use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+mod status;
+
 /// How often the runner is polled while entries wait or run.
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
 /// How long a failed start waits before it is tried again.
@@ -60,15 +62,19 @@ fn cloud() -> Option<Arc<CloudHub>> {
         .clone()
 }
 
+/// Every repo's runner hook, for the HOST tab's rows and its Stop button.
+static HOOKS: std::sync::Mutex<Vec<std::sync::Weak<RunnerHook>>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// One repo's runner, from the hub.
 pub(super) struct RunnerHook {
     config: QueueRunnerConfig,
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     link: RwLock<Option<Arc<RunnerLink>>>,
-    /// The runner's machine, once started
-    machine: std::sync::Mutex<Option<String>>,
     wake: Notify,
+    /// What its HOST row shows
+    status: std::sync::Mutex<status::Shown>,
 }
 
 /// What the poll needs from the service.
@@ -92,7 +98,9 @@ impl RunnerHook {
                 return None;
             }
         };
-        Some(Arc::new(Self::new(config, repo)))
+        let hook = Arc::new(Self::new(config, repo));
+        lock(&HOOKS).push(Arc::downgrade(&hook));
+        Some(hook)
     }
 
     fn new(config: QueueRunnerConfig, repo: &RepoPaths) -> Self {
@@ -110,8 +118,8 @@ impl RunnerHook {
             lease: Arc::new(lease),
             gate,
             link: RwLock::new(None),
-            machine: std::sync::Mutex::new(None),
             wake: Notify::new(),
+            status: std::sync::Mutex::new(status::Shown::new(repo_name(repo))),
         }
     }
 
@@ -146,11 +154,16 @@ impl RunnerHook {
     pub(super) async fn run(self: Arc<Self>, job: PollJob) {
         let mut tried: Option<Instant> = None;
         loop {
+            if lock(&self.status).is_stopped() {
+                return;
+            }
             let link = self.link.read().await.clone();
-            let healthy = match link {
-                Some(link) => self.poll(&link, &job).await,
-                None => false,
+            let state = match link {
+                Some(link) => Some(self.poll(&link, &job).await),
+                None => None,
             };
+            let healthy = state == Some(LinkState::Runner);
+            self.note(state, &job.queue).await;
             if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) {
                 tried = Some(Instant::now());
                 self.connect(&job).await;
@@ -164,13 +177,27 @@ impl RunnerHook {
         }
     }
 
-    /// One poll of `link`; whether the runner answered and lands.
-    async fn poll(&self, link: &RunnerLink, job: &PollJob) -> bool {
+    /// One poll of `link`; who lands now.
+    async fn poll(&self, link: &RunnerLink, job: &PollJob) -> LinkState {
         let poll = link.poll(POLL_PAGE).await;
         for id in &poll.added {
             super::overlap::scan(&job.agents, &job.queue, &job.target, id).await;
         }
-        poll.state == LinkState::Runner
+        poll.state
+    }
+
+    /// Update the HOST row after a poll found `state` (`None`: no runner
+    /// yet), reading the machine's state when the runner answered idle.
+    async fn note(&self, state: Option<LinkState>, queue: &MergeQueue) {
+        let busy = queue_busy(queue).await;
+        let machine = lock(&self.status).machine();
+        let asleep = match (state, machine, cloud()) {
+            (Some(LinkState::Runner), Some(machine), Some(cloud)) if !busy => {
+                status::is_asleep(cloud.fleet().provider().as_ref(), &machine).await
+            }
+            _ => false,
+        };
+        lock(&self.status).observe(status::state_of(state, busy, asleep));
     }
 
     /// Start (or wake and claim again) the runner, and link the hub's
@@ -205,11 +232,10 @@ impl RunnerHook {
                 )
                 .with_origins(fill);
                 *self.link.write().await = Some(Arc::new(link));
-                *self
-                    .machine
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(started.machine.name);
+                let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
+                    .rates()
+                    .clone();
+                lock(&self.status).started(started.machine.name, started.size, &rates);
             }
             Err(error) => {
                 warn!(%error, "Could not start the merge queue runner; the hub keeps the queue");
@@ -221,13 +247,87 @@ impl RunnerHook {
     /// has entries waiting or running, else past the runner's idle time,
     /// so polls don't keep an idle runner awake.
     async fn pause(&self, queue: &MergeQueue) -> Duration {
-        let busy = queue
-            .entries()
-            .await
-            .iter()
-            .any(|entry| matches!(entry.status, MergeStatus::Queued | MergeStatus::Running));
-        idle_pause(busy, &self.config)
+        idle_pause(queue_busy(queue).await, &self.config)
     }
+
+    /// Stop the runner: hand the queue and the lease back to the hub and
+    /// hibernate its machine. Says how it went.
+    pub(super) async fn stop(&self) -> String {
+        let link = self.link.write().await.take();
+        let machine = lock(&self.status).machine();
+        lock(&self.status).stopped();
+        self.wake.notify_one();
+        let (Some(link), Some(machine), Some(cloud)) = (link, machine, cloud()) else {
+            // No runner landed: the gate is open and the hub lands.
+            self.gate.store(true, std::sync::atomic::Ordering::SeqCst);
+            return "The merge queue runner never started; the hub keeps the queue.".to_string();
+        };
+        let provider = cloud.fleet().provider();
+        let stopped =
+            aura_engine_cloud::queue_runner::status::stop(provider.as_ref(), &link, &machine).await;
+        match stopped {
+            Ok(stopped) => match stopped.handback {
+                None => format!(
+                    "Stopped the merge queue runner {machine}: the hub lands, and the machine hibernates."
+                ),
+                Some(why) => {
+                    format!("Stopped the merge queue runner {machine} ({why}); it hibernates.")
+                }
+            },
+            Err(error) => format!(
+                "The hub took the merge queue back, but {machine} could not be hibernated: {error}"
+            ),
+        }
+    }
+}
+
+/// Whether `queue` has entries waiting or running.
+async fn queue_busy(queue: &MergeQueue) -> bool {
+    queue
+        .entries()
+        .await
+        .iter()
+        .any(|entry| matches!(entry.status, MergeStatus::Queued | MergeStatus::Running))
+}
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn live_hooks() -> Vec<Arc<RunnerHook>> {
+    let mut hooks = lock(&HOOKS);
+    hooks.retain(|hook| hook.strong_count() > 0);
+    hooks.iter().filter_map(std::sync::Weak::upgrade).collect()
+}
+
+/// The HOST tab's runner rows.
+pub(crate) fn rows() -> Vec<aura_ui::host::RunnerRow> {
+    live_hooks()
+        .iter()
+        .map(|hook| lock(&hook.status).row())
+        .collect()
+}
+
+/// Whether a runner may be stopped now (the HOST tab's Stop button).
+pub(crate) fn stoppable() -> bool {
+    live_hooks()
+        .iter()
+        .any(|hook| !lock(&hook.status).is_stopped())
+}
+
+/// Stop every runner (the Stop button); what to tell the user.
+pub(crate) async fn stop_all() -> String {
+    let hooks = live_hooks();
+    if hooks.is_empty() {
+        return "No merge queue runner runs; the hub lands.".to_string();
+    }
+    let mut said = Vec::new();
+    for hook in hooks {
+        said.push(hook.stop().await);
+    }
+    said.join(" ")
 }
 
 /// [`RunnerHook::pause`], pure.
@@ -252,6 +352,14 @@ fn fill_origin(agents: &AgentHub, origin: &Origin) -> Option<Origin> {
         found_on_github: origin.found_on_github,
         ..found
     })
+}
+
+/// The repo's name as its row shows it: its folder's name.
+fn repo_name(repo: &RepoPaths) -> String {
+    repo.top.file_name().map_or_else(
+        || repo.top.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// Who the hub holds the lease as: `hub:` and a tag of the repo's place
