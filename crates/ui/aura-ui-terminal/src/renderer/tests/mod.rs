@@ -40,6 +40,7 @@ mod chat_links;
 mod chat_messages;
 mod chat_view;
 mod cloud_badges;
+mod code_colors;
 mod context_panel;
 mod copy_buttons;
 mod drag_scroll;

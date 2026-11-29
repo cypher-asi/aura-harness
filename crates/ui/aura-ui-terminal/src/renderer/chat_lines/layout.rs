@@ -3,9 +3,9 @@
 use super::group::{group_lines, group_view, more_toggles, single_lines, KeptSteps};
 use super::message::message_lines;
 use super::stream::{self, Laid, Settled};
-use super::{content_lines, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
+use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
 use crate::app::{ImageHit, ToggleRow};
-use crate::components::{Message, MessageRole};
+use crate::components::{syntax, Message, MessageRole};
 use crate::renderer::activity::GroupView;
 use crate::renderer::command::shell_lines;
 use crate::renderer::images::message_image_lines;
@@ -109,10 +109,14 @@ impl Layout<'_> {
     pub(super) fn blocks(self, blocks: &[Stale<'_>]) -> Vec<BlockLines> {
         if blocks.len() >= PARALLEL_BLOCKS {
             if let Some(pool) = layout_threads() {
+                let later = syntax::highlights_later();
                 return pool.install(|| {
                     blocks
                         .par_iter()
-                        .map(|block| self.block(block, None))
+                        .map(|block| {
+                            syntax::highlight_later(later);
+                            self.block(block, None)
+                        })
                         .collect()
                 });
             }
@@ -123,12 +127,13 @@ impl Layout<'_> {
     /// The lines of `block`. A reply still being written goes on from
     /// `before`, how it was laid out the last time.
     pub(super) fn block(self, block: &Stale<'_>, before: Option<BlockLines>) -> BlockLines {
+        let mut plain = None;
         let Body {
             mut laid,
             mut toggles,
             settled,
             steps,
-        } = self.body(block, before);
+        } = noting_plain(&mut plain, || self.body(block, before));
         let members = block.members;
         if let Some(author) = members[0].author().filter(|_| members.len() == 1) {
             put_author_label(author, (&mut laid, &mut toggles), self.theme);
@@ -153,6 +158,7 @@ impl Layout<'_> {
         } = laid;
         BlockLines {
             revision: block.revision,
+            plain,
             user,
             lines,
             toggles,
@@ -226,6 +232,12 @@ impl Layout<'_> {
             theme,
             ..
         } = self;
+        // Code it settled plain is colored by laying it out afresh, once
+        // highlighting done since may have been its.
+        let before = before.filter(|block| {
+            (block.settled.as_ref().and_then(Settled::plain))
+                .is_none_or(|since| since == syntax::colored())
+        });
         let (mut laid, mut state) = before.map_or_else(Default::default, |block| {
             let laid = Laid {
                 lines: block.lines,
@@ -239,6 +251,9 @@ impl Layout<'_> {
         let render =
             |text: &str| content_lines(text, MessageRole::Assistant, (width, measure), theme);
         state.extend(reply.content(), &mut laid, render, (width, theme));
+        if state.plain().is_some() {
+            syntax::drew_plain();
+        }
         Body {
             laid,
             toggles: Vec::new(),

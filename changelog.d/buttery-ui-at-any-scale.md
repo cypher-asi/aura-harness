@@ -22,3 +22,11 @@
   5.5 ms instead of 248 ms, and twice as many were drawn. A reply that
   finishes keeps the layout it streamed with instead of being laid out
   again from the top.
+- Switching to an agent whose chat holds long code, resizing, or a
+  reply that shows a long block at once no longer holds the UI up
+  while the code is colored. Code over 2 KiB is colored on another
+  thread: it shows without colors for a moment and is colored in place
+  when that is done. With 200 agents streaming code, tool output, mail
+  and long replies while the window is resized, 99% of frames took
+  under 8 ms instead of 493 ms, and a key showed within 14 ms instead
+  of 687 ms.

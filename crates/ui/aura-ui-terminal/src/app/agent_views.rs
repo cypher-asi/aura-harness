@@ -211,14 +211,15 @@ impl App {
     }
 
     /// Whether the chat on screen changes from frame to frame: it waits
-    /// for its history, fades in or shows a machine booting, on the CHAT
-    /// tab.
+    /// for its history, fades in, shows a machine booting or has code
+    /// drawn plain that another thread highlights, on the CHAT tab.
     #[must_use]
     pub fn chat_animating(&self) -> bool {
         self.chat_tab() == ChatTab::Chat
             && (self.chat_loading()
                 || self.chat_fading().is_some()
                 || self.chat_jumping()
+                || self.code_coloring()
                 || self.messages.iter().rev().any(Message::is_live_boot))
     }
 

@@ -14,6 +14,7 @@
 mod code;
 
 use super::super::markdown::{may_continue_list, may_join_list};
+use super::noting_plain;
 use crate::app::{CodeCopyHit, LinkHit};
 use crate::components::{Message, MessageRole};
 use crate::Theme;
@@ -30,6 +31,9 @@ pub(super) struct Settled {
     lines: usize,
     /// The code block the text ends in
     open: Option<OpenCode>,
+    /// How much highlighting was done later before code went plain into
+    /// the lines laid out for good (see `BlockLines::plain`)
+    plain: Option<u64>,
 }
 
 /// Lines, whether each is prose (see `BlockLines::prose`), and the copy
@@ -129,12 +133,17 @@ impl Settled {
             let rest = &content[self.text.len()..];
             if let Some(open) = &mut self.open {
                 let (taken, closed) = open.take(rest, look.1);
-                let kept = open.draw(laid, &rest[taken..closed.unwrap_or(rest.len())], look);
+                let after = &rest[taken..closed.unwrap_or(rest.len())];
+                // Rows of an open block drawn plain are not kept; a
+                // closed block's all are.
+                let mut plain = None;
+                let kept = noting_plain(&mut plain, || open.draw(laid, after, look));
                 let Some(end) = closed else {
                     self.text.push_str(&rest[..taken]);
                     self.lines = kept;
                     return;
                 };
+                self.plain = self.plain.or(plain);
                 self.text.push_str(&rest[..end]);
                 self.open = None;
                 self.lines = laid.lines.len();
@@ -161,7 +170,8 @@ impl Settled {
         let Some(found) = last_break(rest) else {
             return rest;
         };
-        laid.add(render(&rest[..found.before]));
+        let before = noting_plain(&mut self.plain, || render(&rest[..found.before]));
+        laid.add(before);
         laid.add(Laid {
             lines: vec![Line::default(); found.blank],
             prose: vec![Some(0); found.blank],
@@ -170,6 +180,13 @@ impl Settled {
         self.lines = laid.lines.len();
         self.text.push_str(&rest[..found.after]);
         &rest[found.after..]
+    }
+
+    /// How much highlighting was done later before code went plain into
+    /// what is laid out for good, which is then laid out afresh once that
+    /// moves.
+    pub(super) const fn plain(&self) -> Option<u64> {
+        self.plain
     }
 
     /// Lines highlighted in the code block the reply ends in.

@@ -3,6 +3,7 @@
 //! [`Terminal`](super::Terminal) runs it on the real screen and the load
 //! harness on a test screen, so the harness times the pacing users get.
 
+use crate::components::syntax;
 use crate::App;
 use std::io;
 use std::time::{Duration, Instant};
@@ -65,6 +66,15 @@ pub trait Screen {
 /// The screen's error when drawing or reading input fails.
 #[doc(hidden)]
 pub fn run(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
+    // Long code is drawn plain while another thread highlights it, so a
+    // frame never waits for highlighting.
+    syntax::highlight_later(true);
+    let ran = frames(screen, app);
+    syntax::highlight_later(false);
+    ran
+}
+
+fn frames(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
     let mut drawn: Option<Instant> = None;
     loop {
         // The agents' commands go first, so the records loaded at

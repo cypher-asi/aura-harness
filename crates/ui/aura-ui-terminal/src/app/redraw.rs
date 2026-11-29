@@ -66,18 +66,10 @@ impl App {
     pub fn tick(&mut self) {
         let shown = self.notifications.current.is_some();
         self.notifications.expire();
-        if !self.selection_scrolling() {
-            self.select.selection_scrolled = None;
-        } else if self
-            .select
-            .selection_scrolled
-            .is_none_or(|at| at.elapsed() >= SELECTION_SCROLL_EVERY)
-        {
-            self.scroll_selection();
-            self.select.selection_scrolled = Some(Instant::now());
-        }
+        self.scroll_held_selection();
 
         self.receive_commands();
+        self.redraw_highlighted_code();
         if self.ticks.sandbox_stale && self.panels.sandbox_visible {
             self.ticks.sandbox_stale = false;
             self.sandbox.refresh();
@@ -131,6 +123,44 @@ impl App {
     /// Have the next [`Self::take_redraw`] say the screen changed.
     pub fn request_redraw(&mut self) {
         self.ticks.redraw = true;
+    }
+
+    /// Note whether the frame just drawn has code drawn plain while
+    /// another thread highlights it: `Some` of how much highlighting was
+    /// done later before the frame.
+    pub(crate) const fn drew_plain_code(&mut self, since: Option<u64>) {
+        self.ticks.plain = since;
+    }
+
+    /// Whether the frame last drawn has code drawn plain that another
+    /// thread is highlighting.
+    pub(crate) fn code_coloring(&self) -> bool {
+        self.ticks.plain.is_some() && crate::components::syntax::coloring()
+    }
+
+    /// Draw again once another thread has highlighted code the last
+    /// frame drew plain.
+    fn redraw_highlighted_code(&mut self) {
+        let colored = crate::components::syntax::colored();
+        if self.ticks.plain.is_some_and(|since| since != colored) {
+            self.ticks.plain = None;
+            self.ticks.redraw = true;
+        }
+    }
+
+    /// Scroll the chat under a selection held past its top or bottom, a
+    /// step every [`SELECTION_SCROLL_EVERY`].
+    fn scroll_held_selection(&mut self) {
+        if !self.selection_scrolling() {
+            self.select.selection_scrolled = None;
+        } else if self
+            .select
+            .selection_scrolled
+            .is_none_or(|at| at.elapsed() >= SELECTION_SCROLL_EVERY)
+        {
+            self.scroll_selection();
+            self.select.selection_scrolled = Some(Instant::now());
+        }
     }
 
     /// Whether the screen changes from tick to tick: a spinner turns for

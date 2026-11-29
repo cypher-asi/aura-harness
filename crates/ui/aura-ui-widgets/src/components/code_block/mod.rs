@@ -3,9 +3,11 @@
 //! Renders fenced code blocks with language labels, borders, and syntax
 //! highlighting. Highlighting and its palette live in
 //! [`super::syntax`]; a block is highlighted top to bottom so multi-line
-//! constructs (block comments, strings, embedded CSS) keep their colors.
+//! constructs (block comments, strings, embedded CSS) keep their colors,
+//! and what it was highlighted as is kept for the next layout (see
+//! [`super::syntax::highlight_later`]).
 
-use super::syntax::{highlight_line, syntax_for_token, LineHighlighter};
+use super::syntax::{self, highlight_line, plain_spans, role_spans, syntax_for_token};
 use crate::themes::Theme;
 use ratatui::{
     style::Style,
@@ -111,17 +113,18 @@ impl CodeBlock {
         max_width: usize,
         copyable: bool,
     ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
-        let mut highlighter = syntax_for_token(&self.language).map(LineHighlighter::new);
+        let roles =
+            syntax_for_token(&self.language).and_then(|syntax| syntax::roles(syntax, &self.lines));
         let widest = self.lines.iter().map(|line| display_width(line)).max();
         let frame = CodeBox::new(&self.language, widest.unwrap_or(0), max_width, copyable);
         let (top, button) = frame.top(theme);
         let mut result: Vec<Line<'static>> = vec![top];
-        for line in &self.lines {
-            frame.push_rows(
-                &mut result,
-                &line_spans(&mut highlighter, line, theme),
-                theme,
-            );
+        for (i, line) in self.lines.iter().enumerate() {
+            let spans = match roles.as_deref().and_then(|roles| roles.get(i)) {
+                Some(roles) => role_spans(line, roles, theme),
+                None => plain_spans(line, theme),
+            };
+            frame.push_rows(&mut result, &spans, theme);
         }
         result.push(frame.bottom(theme));
         (result, button)
@@ -132,22 +135,6 @@ impl CodeBlock {
 /// counts but several on screen, so they are laid out as spaces.
 fn untabbed(line: &str) -> String {
     line.replace('\t', "    ")
-}
-
-/// `line` highlighted after the lines `highlighter` went through, or in
-/// plain foreground for a language with no syntax.
-fn line_spans(
-    highlighter: &mut Option<LineHighlighter>,
-    line: &str,
-    theme: &Theme,
-) -> Vec<Span<'static>> {
-    match highlighter {
-        Some(highlighter) => highlighter.spans(line, theme),
-        None => vec![Span::styled(
-            line.to_string(),
-            Style::default().fg(theme.colors.foreground),
-        )],
-    }
 }
 
 /// The box a code block is drawn in: the label of its language, whether
