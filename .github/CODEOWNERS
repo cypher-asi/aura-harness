@@ -1,0 +1,11 @@
+# Who reviews what. GitHub asks the owners of every path a PR changes;
+# the last pattern that matches a path wins.
+#
+# Owners are the user's choice (docs/monorepo.md, D7) and easy to change:
+# edit the handle on a line, or add a line for a narrower path below it.
+
+# The harness: everything not owned below.
+*           @real-n3o
+
+# The gateway (formerly aura-router).
+/gateway/   @real-n3o
