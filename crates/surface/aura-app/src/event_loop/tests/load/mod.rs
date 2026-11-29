@@ -26,6 +26,11 @@
 //! and saves the inbox after every event, as before the pacing, for
 //! comparison). It prints a table per N and the process's resident
 //! memory before and after, for the memory side to compare.
+//!
+//! With `AURA_LOAD_SUMMARY=<file>` each run also adds one line to that
+//! file ([`summary`]); `scripts/load-runs.sh` runs builds against each
+//! other that way, interleaved. `AURA_LOAD_UI_CPUS=0-3` keeps the UI on
+//! those CPUs ([`cpus`]).
 
 use super::*;
 use crate::event_loop::inbox as owed;
@@ -38,6 +43,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod budget;
 mod cast;
 mod content;
+mod cpus;
+mod frames;
 #[cfg(feature = "dhat-heap")]
 mod heap;
 // The `aura` binary's allocator, so resident memory reads as it would
@@ -47,6 +54,7 @@ mod heap;
 static MIMALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod measure;
 mod screen;
+mod summary;
 
 /// How long the run warms up before it measures.
 const WARM_UP: Duration = Duration::from_secs(2);
@@ -324,18 +332,31 @@ fn report(measured: &Measured) -> String {
     for (kind, spread) in measured.loop_events.spreads() {
         row(&mut out, kind, &spread);
     }
-    header(
-        &mut out,
-        "ui: frames, and keys until a frame shows them, ms",
+    ui_lines(&mut out, measured);
+    memory_lines(&mut out, measured);
+    out
+}
+
+/// The UI's lines of `measured`'s report: frames and keys, commands, and
+/// what the frame recorder saw.
+fn ui_lines(out: &mut String, measured: &Measured) {
+    header(out, "ui: frames, and keys until a frame shows them, ms");
+    row(out, "render", &Spread::of(&measured.ui.frames));
+    row(out, "key to frame", &Spread::of(&measured.ui.keys));
+    let over =
+        |samples: &[Duration], ms| Spread::per_mille_over(samples, Duration::from_millis(ms));
+    let _ = writeln!(
+        out,
+        "  per 1,000: frames over 8 ms {:.1}, over 16 ms {:.1}; keys over 16 ms {:.1}",
+        over(&measured.ui.frames, 8),
+        over(&measured.ui.frames, 16),
+        over(&measured.ui.keys, 16)
     );
-    row(&mut out, "render", &Spread::of(&measured.ui.frames));
-    row(&mut out, "key to frame", &Spread::of(&measured.ui.keys));
-    header(&mut out, "ui: time per command, by kind (top 12), ms");
+    header(out, "ui: time per command, by kind (top 12), ms");
     for (kind, spread) in measured.ui.commands.spreads().into_iter().take(12) {
-        row(&mut out, kind, &spread);
+        row(out, kind, &spread);
     }
-    let depths = &measured.ui.depths;
-    let mut sorted = depths.clone();
+    let mut sorted = measured.ui.depths.clone();
     sorted.sort_unstable();
     let p99 = sorted.get(sorted.len() * 99 / 100).copied().unwrap_or(0);
     let _ = writeln!(
@@ -345,8 +366,7 @@ fn report(measured: &Measured) -> String {
         measured.ui.longest_gap.as_secs_f64() * 1000.0,
         measured.dropped
     );
-    memory_lines(&mut out, measured);
-    out
+    frames::report(out, &measured.ui.log);
 }
 
 /// The memory lines of `measured`'s report: resident, and what RocksDB
@@ -387,5 +407,6 @@ fn the_app_with_many_agents() {
         let _profiler = heap::profile(n);
         let measured = measure(&runtime, n, span, Content::from_env_or("prose"));
         println!("{}", report(&measured));
+        summary::append(&measured);
     }
 }

@@ -267,3 +267,18 @@ fn a_link_fact_is_one_plain_line_underlined_on_hover_whose_index_comes_back() {
         text(&lines[at])
     );
 }
+
+#[test]
+fn an_agent_link_fact_lights_in_the_accent_only_on_hover() {
+    let theme = Theme::cyber();
+    let mut info = Info::new(40, &theme);
+    let rest = info.agent_link_fact("Agent", "RUS201", false);
+    let lit = info.agent_link_fact("Agent", "RUS201", true);
+    let lines = info.into_lines();
+    let value = |at: usize| lines[at].spans.last().unwrap().style;
+    assert_eq!(value(rest).fg, Some(theme.colors.foreground));
+    assert!(!value(rest).add_modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(value(lit).fg, Some(theme.colors.success));
+    assert!(value(lit).add_modifier.contains(Modifier::UNDERLINED));
+    assert!(!value(lit).add_modifier.contains(Modifier::BOLD));
+}

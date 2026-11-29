@@ -3,6 +3,8 @@
 //! types into the input box every [`KEY_EVERY`]; each key is timed from
 //! when it arrives to the end of the frame that shows it.
 
+use super::cpus::{this_cpu, ThreadClock};
+use super::frames::{Frame, FrameLog, Key};
 use super::measure::ByKind;
 use aura_ui::{UiCommand, UiEvent};
 use aura_ui_terminal::frames::{self, Screen};
@@ -42,6 +44,8 @@ pub(super) struct UiStats {
     pub(super) depths: Vec<usize>,
     /// Longest the UI thread went without looking for input
     pub(super) longest_gap: Duration,
+    /// The frame recorder's frames and keys
+    pub(super) log: FrameLog,
 }
 
 /// What the UI thread runs with, handed over once the app is set up.
@@ -73,15 +77,23 @@ pub(super) fn spawn() -> (
 /// Run the UI until `start.stop`.
 fn run(start: UiStart) -> UiStats {
     let beside = std::thread::spawn(start.beside);
+    // After the user's thread starts, so only the UI and the highlighting
+    // and layout threads it starts later are kept to the CPUs asked for.
+    super::cpus::pin_from_env();
     let mut app = App::new()
         .with_event_sender(start.events)
         .with_command_receiver(start.commands);
     app.time_commands(kind_of);
+    let record = std::env::var("AURA_LOAD_RECORD").map_or(true, |on| on != "0");
+    app.note_frames(record);
     let now = Instant::now();
     let mut screen = TestScreen {
         terminal: Terminal::new(TestBackend::new(SCREEN.0, SCREEN.1)).unwrap(),
         theme: Theme::cyber(),
-        stats: UiStats::default(),
+        stats: UiStats {
+            log: FrameLog::from_env(),
+            ..UiStats::default()
+        },
         stop: start.stop,
         measuring: start.measuring,
         next_key: now + KEY_EVERY,
@@ -90,6 +102,9 @@ fn run(start: UiStart) -> UiStats {
         polled: now,
         rounds: 0,
         next_resize: start.resize.then(|| now + RESIZE_EVERY),
+        record,
+        resized: false,
+        span_started: None,
     };
     frames::run(&mut screen, &mut app).unwrap();
     beside.join().unwrap();
@@ -115,11 +130,53 @@ struct TestScreen {
     rounds: u64,
     /// When the screen is next resized, if the run resizes it
     next_resize: Option<Instant>,
+    /// Whether frames are recorded
+    record: bool,
+    /// Whether the screen was resized since the last frame
+    resized: bool,
+    /// When the first frame of the measured span started
+    span_started: Option<Instant>,
 }
 
 impl TestScreen {
     fn measuring(&self) -> bool {
         self.measuring.load(Ordering::Relaxed)
+    }
+
+    /// Record the frame that started at `started` and took `took`: what
+    /// the App noted, the thread's `clock` while it drew, and the key it
+    /// `shown`, with when that key arrived and its time to the frame.
+    fn note_frame(
+        &mut self,
+        app: &mut App,
+        (started, took): (Instant, Duration),
+        clock: Option<ThreadClock>,
+        shown: Option<(Instant, Duration)>,
+    ) {
+        // Taken every frame, so the first measured frame's notes start at
+        // the frame before it.
+        let notes = app.take_frame_notes();
+        let resized = std::mem::take(&mut self.resized);
+        if !self.measuring() {
+            return;
+        }
+        let span = *self.span_started.get_or_insert(started);
+        self.stats.log.add(Frame {
+            at: started.saturating_duration_since(span),
+            took,
+            resized,
+            notes,
+            clock,
+            cpu: this_cpu(),
+        });
+        if let Some((arrived, to_frame)) = shown {
+            self.stats.log.add_key(Key {
+                shown: to_frame,
+                waited: started.saturating_duration_since(arrived),
+                frame: took,
+                at: arrived.saturating_duration_since(span),
+            });
+        }
     }
 
     /// The next key: letters, then as many backspaces.
@@ -164,21 +221,31 @@ impl Screen for TestScreen {
         let width = self.terminal.backend().buffer().area.width;
         let width = if width == SCREEN.0 { NARROW } else { SCREEN.0 };
         self.terminal.backend_mut().resize(width, SCREEN.1);
+        self.resized = true;
         Ok(true)
     }
 
     fn draw(&mut self, app: &mut App) -> io::Result<()> {
+        let clock = self.record.then(ThreadClock::now).flatten();
         let started = Instant::now();
         let theme = &self.theme;
         self.terminal
             .draw(|frame| render(frame, app, theme))
             .map_err(io::Error::other)?;
-        let shown = self.unshown.take();
+        let took = started.elapsed();
+        let clock = clock.and_then(|before| Some(ThreadClock::now()?.since(before)));
+        let shown = self
+            .unshown
+            .take()
+            .map(|arrived| (arrived, arrived.elapsed()));
         if self.measuring() {
-            self.stats.frames.push(started.elapsed());
-            if let Some(arrived) = shown {
-                self.stats.keys.push(arrived.elapsed());
+            self.stats.frames.push(took);
+            if let Some((_, to_frame)) = shown {
+                self.stats.keys.push(to_frame);
             }
+        }
+        if self.record {
+            self.note_frame(app, (started, took), clock, shown);
         }
         Ok(())
     }

@@ -44,6 +44,7 @@ mod factory_restart_together;
 mod finished_members;
 mod fixture;
 mod flow;
+mod fresh_task;
 mod gate_learning;
 mod gate_records;
 mod gate_review;

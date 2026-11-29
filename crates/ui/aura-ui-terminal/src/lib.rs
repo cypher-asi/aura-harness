@@ -64,6 +64,8 @@ pub use app::{
     PaneTab, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope,
     WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
+#[doc(hidden)]
+pub use app::{FrameNotes, LayoutNotes};
 pub use events::{UiCommand, UiEvent};
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
 /// Draws the whole UI into a ratatui frame; frontends other than

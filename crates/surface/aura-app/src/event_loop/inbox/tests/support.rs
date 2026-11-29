@@ -25,6 +25,7 @@ pub(super) fn to_new(agent: &str, subject: &str, prompt: &str) -> AssignArgs {
         prompt: prompt.to_string(),
         todo_id: None,
         withdraw: false,
+        fresh: None,
     }
 }
 
@@ -37,6 +38,7 @@ pub(super) fn to_member(to: &str, prompt: &str) -> AssignArgs {
         prompt: prompt.to_string(),
         todo_id: None,
         withdraw: false,
+        fresh: None,
     }
 }
 

@@ -179,8 +179,11 @@ async fn run_prompt(
     shown: bool,
 ) {
     let ui = AgentUi::new(state.commands.clone(), agent);
-    // This turn answers what its prompt asks.
-    crate::event_loop::inbox::take_up(&state.hub, agent, &prompt.text);
+    // This turn answers what its prompt asks; new, other work starts on a
+    // fresh conversation.
+    if crate::event_loop::inbox::take_up(&state.hub, agent, &prompt.text) {
+        crate::event_loop::inbox::fresh::fresh_cloud(state, agent).await;
+    }
     show_prompt(state, (agent, &ui), &prompt, shown).await;
     let current = state.models.current().to_string();
     let linked = state.auth.linked_plans(&state.auth.owner());
