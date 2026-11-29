@@ -234,6 +234,7 @@ fn ack_error(frame: MeshFrame) -> Option<String> {
 
 mod after_update;
 mod boundaries;
+mod disk_full;
 mod github;
 pub(super) mod mail;
 mod mail_acks;

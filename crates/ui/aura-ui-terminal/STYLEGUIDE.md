@@ -134,7 +134,7 @@ themes keep working:
   under way is.
 - **To-dos**: `☐` pending in `muted`, `◐` in progress in bold
   `foreground`, `✓` done in `faint`, `⊘` cancelled in `faint` and struck
-  through. Each state has its own shape, never only a fill, so an item in
+  through, `–` closed (settled with nothing to prove it done) in `faint`. Each state has its own shape, never only a fill, so an item in
   progress can't read as checked: no filled or crossed boxes. Past ten,
   the rest are counted on a `muted` `+N more` row. The TASKS tab
   draws a plan's todos and the agents' todo items the same way, with
@@ -144,7 +144,12 @@ themes keep working:
   agent handed out is indented, one level (two columns) under the todo or
   item it does; one doing none sits at the left edge after the items.
   Work goes under the header of the plan it works on, below its todos,
-  or else under a `No Plan` header.
+  or else under a `No Plan` header. A handed-out task's mark says how it
+  stands (the dots of the **TASKS** list below): the `success` dot only
+  when done with evidence (every item proved, or its agent reported it
+  finished), and a `muted` `–` for a task closed with nothing to prove
+  it done (its turn ended, a later message or the startup cleanup
+  settled it).
 
 ### Borders and Panels
 
@@ -412,6 +417,21 @@ What the rows are depends on what the tab shows:
   `warning`, a stopped or nested item `muted`, a to-do in progress
   white and bold). Selected rows draw it in `on_selection`, hovered rows
   keep it on `surface_hover`, and second lines stay `muted`.
+- **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
+  one row each; a task, a to-do and an item take two: its mark (the
+  shared status dot: `●` pending in `muted`, the aura while a task runs
+  and `●` in `warning` while a to-do does, `●` done in `success` only
+  when proved done, `●` failed in `error`, `○` in `muted` for a failure
+  a newer task made up for; then a `muted` `–` closed, settled with
+  nothing to prove it done, and a `muted` `⊘` cancelled), its title in
+  `list_primary` cut with `…`, a task's last move at the right; then,
+  indented under the title in `muted`, who does it and how it stands
+  (`RUS200 · working`, `FEN6 · done`, `closed`, `cancelled`,
+  `failed: <why>`). The row under
+  the pointer or the keyboard fills both its rows. Tasks list newest
+  first by their last update, and the highlight stays on its task when
+  the order changes. A click on either row, or ⏎, opens the agent the
+  row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -534,7 +554,7 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
-│  ⬢ Working on 1 active · 1 done           —  │
+│  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect     → FEN6 · working 4m   │
 │ ▸ Finished to-dos  1                            │
 ├──────────────────────────────────────────────┤
@@ -744,18 +764,26 @@ under a fold arrow, then the timeline, newest first.
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` bold `foreground` with `on N
   active` `secondary` during a turn, or `N active` bold `foreground` when
-  idle, then `· N done` (and `· N dropped`) in `muted` when there are
-  any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
+  idle, then `· N done`, `· N closed` and `· N dropped` in `muted` when
+  there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
   items still open (pending and in progress), one row each, each with
   `→ CODE · working 4m` (or `idle`) in `faint` for the agent it was given
   to: its code, whether it works, and how long the item has been in
   progress. The item's text is cut before the agent is; a narrow row
-  keeps `→ CODE`. Done and cancelled items sit under a `muted`
+  keeps `→ CODE`. Finished items sit under a `muted`
   `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
-  `/todos history` opens it (`▾`), listing each with its agent and
-  `done` or `cancelled`. Up to ten rows show, starting at the item in
+  `/todos history` opens it (`▾`), listing each with its agent and how
+  it ended. There are two end states, never mixed up: **done**, `✓` in
+  `success` and `done` (`Done` with no agent), only for an item with
+  evidence (its queue entry landed; its agent reported it finished with
+  nothing pushed; or the coordinator marked it completed in a turn that
+  ended well); and **closed**, a `muted` `–` and `closed` (`Closed`), for
+  any other finished item: one still open when a later request
+  superseded its task, one marked in a turn that failed or was cut off,
+  one whose push hasn't landed. Closed never claims done. An item dropped
+  on purpose keeps `⊘` and `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row; a `muted`
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items
@@ -910,6 +938,10 @@ column with its panel; the agents panel stays.
   order it ran, its dot, agent code, kind and duration, then when and
   what it was given and gave, then `open chat`, underlined, which opens
   the agent. A selected node shows its settings as `label  value` rows.
+  A webhook ignition's settings show its URL and secret once, when the
+  secret is made: the secret in bold, `Shown once: only its hash is
+  kept` under it in `warning`, and a `[ copy secret ]` button (or `c`).
+  After that only `[ regenerate secret ]` (or `g`), which makes a new one.
   Esc goes back to the runs, then closes the workflow.
 
 ### Interactive Elements

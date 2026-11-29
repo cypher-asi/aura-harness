@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::app::{AgentsTab, PanelFocus};
-use crate::events::{UiCommand, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};
+use crate::events::{WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};
 use aura_core_types::time::now_ms;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 
@@ -47,7 +47,7 @@ pub(super) fn workflows_app(rows: Vec<WorkflowView>) -> crate::App {
     let mut app = crate::App::new();
     app.handle_key(KeyEvent::new(KeyCode::Char('7'), KeyModifiers::ALT));
     assert_eq!(app.agents_tab(), AgentsTab::Workflows);
-    app.process_command(UiCommand::SetWorkflows(rows));
+    app.show_workflow_rows(rows);
     app
 }
 

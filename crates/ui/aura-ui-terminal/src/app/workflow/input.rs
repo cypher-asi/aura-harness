@@ -71,8 +71,8 @@ impl App {
                     .links
                     .iter()
                     .find(|(at, _)| contains(Some(*at), column, row));
-                if let Some((_, agent)) = link.cloned() {
-                    self.open_workflow_agent(agent);
+                if let Some((_, link)) = link.cloned() {
+                    self.follow_panel_link(link);
                     return true;
                 }
                 let Some(rows) = workflow
@@ -109,13 +109,12 @@ impl App {
             }
             (KeyCode::Esc, _) => self.close_workflow_graph(),
             (KeyCode::Up | KeyCode::Down, PanelFocus::Sandbox) => {
-                let last = workflow.runs.len().saturating_sub(1);
-                let at = workflow.selected_run;
-                workflow.selected_run = if key.code == KeyCode::Up {
-                    at.saturating_sub(1)
-                } else {
-                    (at + 1).min(last)
-                };
+                workflow.move_run(key.code == KeyCode::Up);
+            }
+            (KeyCode::Char(c @ ('c' | 'g')), PanelFocus::Sandbox)
+                if workflow.panel == WorkflowPanel::Settings =>
+            {
+                self.secret_key(c);
             }
             (KeyCode::Enter, PanelFocus::Sandbox) if !workflow.runs.is_empty() => {
                 let run = workflow.selected_run;

@@ -49,6 +49,7 @@ mod cache;
 mod later;
 
 pub use cache::HighlightCache;
+pub use later::on_thread_start;
 #[cfg(test)]
 pub(crate) use later::LaterHere;
 pub use later::{colored, coloring, drew_plain, highlight_later, highlights_later, noting_plain};

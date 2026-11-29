@@ -188,7 +188,10 @@ impl Tool for QueueActionTool {
                 name,
                 serde_json::json!({
                     "done": acted.said,
-                    "entry": acted.entry.as_ref().map(super::queue::entry_json),
+                    "entry": acted
+                        .entry
+                        .as_ref()
+                        .map(|entry| super::queue::entry_json(entry, chrono::Utc::now())),
                 })
                 .to_string(),
             ),

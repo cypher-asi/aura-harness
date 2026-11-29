@@ -16,6 +16,18 @@ pub struct AgentDefinitionSummary {
     pub abbreviation: Option<String>,
 }
 
+/// What started an agent, as its row shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SpawnedByView {
+    /// A step of a workflow's run
+    Workflow {
+        workflow_id: String,
+        run_id: String,
+        node_id: String,
+    },
+}
+
 /// Summary of an agent for display in the Swarm panel.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSummary {
@@ -105,6 +117,14 @@ pub struct AgentSummary {
     /// and its row says so in red
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_failed: Option<String>,
+    /// What started it, when not the user or its parent: a workflow's step
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_by: Option<SpawnedByView>,
+    /// How much its cloud machine's disk has free while that is low
+    /// ("6.2 GiB free of 98.0 GiB"): its builds may soon fail, and its row
+    /// warns of it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_disk: Option<String>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

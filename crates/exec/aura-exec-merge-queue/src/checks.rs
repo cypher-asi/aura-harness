@@ -35,6 +35,8 @@ pub struct CheckFailure {
     pub command: String,
     /// What happened, with the end of its output
     pub reason: String,
+    /// It ran past its time limit and was killed
+    pub timed_out: bool,
 }
 
 /// Run `command` through `sh -c` in `dir`, within `timeout`, writing its
@@ -56,6 +58,7 @@ pub async fn run_check_on(
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),
         reason,
+        timed_out: false,
     };
     let mut child = spawn(dir, command, log, env)
         .await
@@ -69,7 +72,15 @@ pub async fn run_check_on(
             drop(group);
             // Already dead is fine: the group kill got it; this reaps sh.
             let _ = child.kill().await;
-            return Err(failure(format!("timed out after {}s", timeout.as_secs())));
+            let reason = format!(
+                "check timed out after {}; its processes were killed. Its output ended:\n{}",
+                span(timeout),
+                tail(&read_tail(log).await)
+            );
+            return Err(CheckFailure {
+                timed_out: true,
+                ..failure(reason)
+            });
         }
     };
     // Whatever the shell left running in the background goes with it.
@@ -171,6 +182,18 @@ async fn read_tail(log: &Path) -> String {
     read.await.unwrap_or_default()
 }
 
+/// `limit` in whole minutes, seconds or milliseconds, as a person says it.
+fn span(limit: Duration) -> String {
+    let secs = limit.as_secs();
+    if secs >= 60 && secs.is_multiple_of(60) {
+        format!("{} min", secs / 60)
+    } else if secs >= 1 && limit.subsec_millis() == 0 {
+        format!("{secs} s")
+    } else {
+        format!("{} ms", limit.as_millis())
+    }
+}
+
 /// The last [`TAIL_LINES`] lines of `text`, at most [`TAIL_CHARS`]
 /// characters of them.
 fn tail(text: &str) -> String {
@@ -215,11 +238,39 @@ mod tests {
 
     #[tokio::test]
     async fn a_check_running_too_long_times_out() {
-        let failure = check("sleep 5", Duration::from_millis(100))
+        let failure = check("echo waiting; sleep 5", Duration::from_millis(100))
             .await
             .0
             .unwrap_err();
-        assert!(failure.reason.contains("timed out"), "{}", failure.reason);
+        assert!(failure.timed_out);
+        assert!(
+            failure.reason.starts_with("check timed out after 100 ms"),
+            "{}",
+            failure.reason
+        );
+        assert!(failure.reason.contains("waiting"), "{}", failure.reason);
+    }
+
+    #[tokio::test]
+    async fn a_check_that_fails_in_time_did_not_time_out() {
+        let failure = check("exit 1", Duration::from_secs(10))
+            .await
+            .0
+            .unwrap_err();
+        assert!(!failure.timed_out);
+    }
+
+    #[test]
+    fn a_time_limit_reads_in_minutes_seconds_or_milliseconds() {
+        for (limit, said) in [
+            (Duration::from_secs(45 * 60), "45 min"),
+            (Duration::from_secs(60 * 60), "60 min"),
+            (Duration::from_secs(90), "90 s"),
+            (Duration::from_secs(1), "1 s"),
+            (Duration::from_millis(250), "250 ms"),
+        ] {
+            assert_eq!(span(limit), said);
+        }
     }
 
     #[cfg(unix)]

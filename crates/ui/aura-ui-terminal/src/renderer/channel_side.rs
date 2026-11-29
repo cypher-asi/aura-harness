@@ -276,6 +276,9 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
     if let Some(step) = &member.start_step {
         return (super::member_tooltip::step_status(step), theme.colors.muted);
     }
+    if let Some(free) = &member.low_disk {
+        return (low_disk_status(free), theme.colors.warning);
+    }
     if let Some(said) = update_failed_line(app, member, theme) {
         return said;
     }
@@ -320,6 +323,15 @@ pub(super) fn update_failed_status(why: &str) -> String {
 
 /// How [`update_failed_status`] starts.
 pub(super) const UPDATE_FAILED: &str = "Node not updated";
+
+/// What a member's second row says while its cloud machine is low on
+/// disk, `free` ("6.2 GiB free of 98.0 GiB").
+pub(super) fn low_disk_status(free: &str) -> String {
+    format!("{LOW_DISK}: {free}")
+}
+
+/// How [`low_disk_status`] starts.
+pub(super) const LOW_DISK: &str = "Low disk";
 
 /// The member's own code (`RE36`), or, for an agent without one, the
 /// abbreviation of the permanent agent it is an instance of.

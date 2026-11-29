@@ -7,6 +7,10 @@ fn todo(state: TodoState) -> TodoView {
         state,
         assignee: Some("FEN6".to_string()),
         task: None,
+        // A completed item here is a proved one; a test of a closed one clears it.
+        proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
+            pushed: Some(Vec::new()),
+        }),
     }
 }
 
@@ -101,8 +105,35 @@ fn a_closed_item_says_how_it_ended() {
     let by = agent(Some(false), None);
     let done = item_lines(&todo(TodoState::Completed), Some(&by), 60, &theme);
     assert_eq!(texts(&done), ["✓ Fix the redirect", "  FEN6 · done"]);
+    assert_eq!(done[0].spans[0].style.fg, Some(theme.colors.success));
     let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
     assert_eq!(texts(&dropped), ["⊘ Fix the redirect", "  Cancelled"]);
+    let closed = item_lines(&todo(TodoState::Closed), Some(&by), 60, &theme);
+    assert_eq!(texts(&closed), ["– Fix the redirect", "  FEN6 · closed"]);
+    assert_eq!(closed[0].spans[0].style.fg, Some(theme.colors.muted));
+}
+
+#[test]
+fn an_item_marked_completed_without_evidence_is_closed_not_done() {
+    let theme = Theme::default();
+    let by = agent(Some(false), None);
+    let marked = TodoView {
+        proof: None,
+        ..todo(TodoState::Completed)
+    };
+    let lines = item_lines(&marked, Some(&by), 60, &theme);
+    assert_eq!(texts(&lines), ["– Fix the redirect", "  FEN6 · closed"]);
+    assert_eq!(lines[0].spans[0].style.fg, Some(theme.colors.muted));
+    let alone = item_lines(&marked, None, 60, &theme);
+    assert_eq!(texts(&alone), ["– Fix the redirect", "  Closed"]);
+    let unlanded = TodoView {
+        proof: Some(crate::events::TodoProof::Reported {
+            pushed: Some(vec!["aura/fix-fen6".into()]),
+        }),
+        ..todo(TodoState::Completed)
+    };
+    let waiting = item_lines(&unlanded, Some(&by), 60, &theme);
+    assert_eq!(texts(&waiting), ["– Fix the redirect", "  FEN6 · closed"]);
 }
 
 #[test]

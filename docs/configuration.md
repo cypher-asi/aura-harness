@@ -177,7 +177,7 @@ Without the App, or when it isn't installed on the repository, the secret holds 
 
 ## Database (Postgres)
 
-The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing is stored there yet: `aura db check` connects, runs `SELECT version()` and prints the server's version.
+The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing aura uses is stored there yet. `aura db check` connects, runs `SELECT version()` and prints the server's version; it warns when the role is a superuser or has `BYPASSRLS`, since row-level security doesn't bind such a role. `aura db migrate` applies the schema's migrations that the database doesn't have yet; on PlanetScale, run it on the `dev` branch first.
 
 Put `DATABASE_URL` in `~/.aura/.env` (`chmod 600`), or in the repo's `.env` for development. Both are gitignored, and every aura binary reads them. Copy the PlanetScale string from the database's **Connect** page and keep its `sslmode=verify-full`:
 

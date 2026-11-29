@@ -155,6 +155,7 @@ pub(in crate::event_loop) async fn fail_cloud_start(
     console: Option<&BootConsoleUi>,
 ) {
     let note = failed_start_note(why);
+    crate::event_loop::workflows::node_failed(state, agent, &note);
     state.hub.status.fail(agent, &note);
     while state.queued.pop_front(agent).is_some() {}
     crate::event_loop::hud::send_queued(state, agent).await;

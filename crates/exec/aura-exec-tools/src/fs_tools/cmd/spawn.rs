@@ -150,6 +150,7 @@ fn apply_plain_output_env(cmd: &mut std::process::Command) {
     if let Some(jobs) = build_jobs_limit() {
         cmd.env(BUILD_JOBS_VAR, jobs);
     }
+    cmd.envs(crate::build_env::cloud_build_env().iter().copied());
 }
 
 pub(super) const BUILD_JOBS_VAR: &str = "CARGO_BUILD_JOBS";

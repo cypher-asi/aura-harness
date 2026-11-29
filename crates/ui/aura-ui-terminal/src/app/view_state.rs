@@ -192,7 +192,10 @@ impl App {
         } else {
             self.panels.sandbox_visible
         };
-        shown && !self.panels.chat_expanded && !self.no_agent_on_screen()
+        // An open workflow's runs and settings take the right column, though
+        // no agent is on screen with it.
+        let something = !self.no_agent_on_screen() || self.workflow.is_some();
+        shown && !self.panels.chat_expanded && something
     }
 
     /// Whether the chat panel fills the screen, the other panels hidden.

@@ -36,9 +36,13 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 mod board;
+mod events;
+mod stale;
 mod state;
 mod superseded;
-pub use board::*;
+pub(crate) use board::*;
+pub use events::TaskBoard;
+pub(crate) use stale::Landed;
 use state::*;
 pub(crate) use state::{channel_task_views, send_channel, TasksAside};
 
@@ -165,9 +169,8 @@ impl PlanTasks {
 }
 
 /// The state of a task an earlier run left running, its turn gone: what
-/// its turn would have ended it as, `Completed` when nothing on its list is
-/// left, else `Open`. A task whose list was never filled is open: there
-/// is no telling what it did.
+/// its turn would have ended it as ([`request_state`]). A task whose list
+/// was never filled is open: there is no telling what it did.
 pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
     if items.is_empty() {
         return TaskState::Open;
@@ -175,8 +178,31 @@ pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
     request_state(false, false, items)
 }
 
+/// Whether a request that ended as `state` ended well: neither stopped
+/// nor failed.
+pub(crate) fn ended_well(state: TaskState) -> bool {
+    !matches!(state, TaskState::Cancelled | TaskState::Failed)
+}
+
+/// Prove each of `items` marked completed with no other evidence by its
+/// request's turn having ended well ([`TodoProof::Marked`]); call it only
+/// for such a turn. Returns whether any changed.
+pub(crate) fn prove_marked(items: &mut [TodoView]) -> bool {
+    let mut changed = false;
+    for item in items
+        .iter_mut()
+        .filter(|item| item.state == TodoState::Completed && item.proof.is_none())
+    {
+        item.proof = Some(aura_ui::events::TodoProof::Marked);
+        changed = true;
+    }
+    changed
+}
+
 /// How a request ended, given whether it was cancelled or failed and
-/// what is left on its list.
+/// what is left on its list: open while an item is, else [`settled`]. The
+/// turn ending alone proves nothing: only items proved done make it done
+/// (the board proves those its well-ended turn marked completed first).
 pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -> TaskState {
     if cancelled {
         TaskState::Cancelled
@@ -185,6 +211,18 @@ pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -
     } else if items.iter().any(|item| !item.state.is_closed()) {
         TaskState::Open
     } else {
+        settled(items)
+    }
+}
+
+/// The state of a request no longer tracked, with `items`: done when it
+/// has items and every one is proved done ([`TodoView::is_done`]), else
+/// closed: not claimed done. One with no items has nothing to show for it
+/// (it may have handed its work out without a todo), so it is closed.
+pub(crate) fn settled(items: &[TodoView]) -> TaskState {
+    if !items.is_empty() && items.iter().all(TodoView::is_done) {
         TaskState::Completed
+    } else {
+        TaskState::Closed
     }
 }

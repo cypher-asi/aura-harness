@@ -88,6 +88,8 @@ mod days;
 mod group_body;
 mod grouping;
 mod items;
+mod lines;
+pub(crate) use lines::TASK_ITEM_ROWS;
 mod selection;
 
 /// One row of the tab. `fold` is whether what is under the row shows,
@@ -349,7 +351,16 @@ impl TaskList {
     pub fn set_tasks(&mut self, tasks: Vec<TaskView>) {
         let keep = self.selected_key();
         self.tasks = tasks;
+        self.sort_newest_first();
         self.rebuild(keep);
+    }
+
+    /// Order the tasks newest first by when they last moved on; ties keep
+    /// the order they came in. The highlight stays on its task, which
+    /// [`Self::rebuild`] finds by key.
+    fn sort_newest_first(&mut self) {
+        self.tasks
+            .sort_by_key(|task| std::cmp::Reverse(task.updated_ms));
     }
 
     /// Replace the listed copy of `task`, or add it on top.
@@ -359,6 +370,7 @@ impl TaskList {
             Some(listed) => *listed = task,
             None => self.tasks.insert(0, task),
         }
+        self.sort_newest_first();
         self.rebuild(keep);
     }
 
@@ -425,9 +437,12 @@ impl App {
     /// Keep the highlighted row inside `visible` rows, returning the first
     /// row to draw. When it is the first row of a day and comes in from
     /// above, the day's header comes in with it.
-    pub fn sync_tasks_scroll(&mut self, visible: usize) -> usize {
+    pub fn sync_tasks_scroll(&mut self, visible_lines: usize) -> usize {
         let list = &self.task_list;
         let selected = list.selected;
+        // Rows that fit, most taking two screen rows: enough that the
+        // selected one, and the rows above it, stay whole on screen.
+        let visible = (visible_lines / TASK_ITEM_ROWS).max(1);
         let scroll = self.panels.wheel.place(
             WheelList::Tasks,
             (self.side.tasks_scroll, selected),

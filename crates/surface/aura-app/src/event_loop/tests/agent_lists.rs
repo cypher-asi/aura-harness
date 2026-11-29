@@ -336,3 +336,39 @@ async fn a_failed_node_update_is_on_its_row_until_one_works() {
     crate::event_loop::agents::send_agent_list(&state).await;
     assert_eq!(row(&mut commands).expect("its row").update_failed, None);
 }
+
+/// A cloud machine low on disk shows on its agent's row while it is;
+/// only a change counts as one.
+#[tokio::test]
+async fn a_machine_low_on_disk_is_on_its_row_while_it_is() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let state = loop_state(&fixture, &mut b);
+    let first = fixture.first;
+    let free = "6.2 GiB free of 98.0 GiB".to_string();
+    assert!(state.hub.status.set_low_disk(first, Some(free.clone())));
+    assert!(
+        !state.hub.status.set_low_disk(first, Some(free.clone())),
+        "no change"
+    );
+    let row = |commands: &mut mpsc::Receiver<UiCommand>| {
+        drain(commands)
+            .into_iter()
+            .rev()
+            .find_map(|(_, c)| match c {
+                UiCommand::SetAgents(agents) => agents.into_iter().find(|a| a.id == first.to_hex()),
+                _ => None,
+            })
+    };
+    let _ = drain(&mut commands);
+    crate::event_loop::agents::send_agent_list(&state).await;
+    assert_eq!(
+        row(&mut commands).expect("its row").low_disk.as_deref(),
+        Some(free.as_str())
+    );
+
+    assert!(state.hub.status.set_low_disk(first, None), "room again");
+    assert!(!state.hub.status.set_low_disk(first, None));
+    crate::event_loop::agents::send_agent_list(&state).await;
+    assert_eq!(row(&mut commands).expect("its row").low_disk, None);
+}

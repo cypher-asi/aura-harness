@@ -10,6 +10,7 @@ mod support;
 use support::*;
 
 mod by_day;
+mod like_members;
 mod plan_files;
 mod plans;
 mod requests;

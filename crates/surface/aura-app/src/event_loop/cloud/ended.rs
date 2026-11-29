@@ -26,6 +26,12 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
             crate::event_loop::recover::model_worked(state, agent).await;
         }
         let messages = outcome.messages.as_deref().unwrap_or_default();
+        crate::event_loop::workflows::cloud_turn_ended(
+            state,
+            agent,
+            outcome.failure.as_deref(),
+            messages,
+        );
         let waits = crate::event_loop::factory::hooks::after_cloud_turn(
             state,
             agent,
