@@ -278,6 +278,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.drop_covered_chat(frame.buffer_mut());
     app.trim_covered_scrollbar(frame.buffer_mut());
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
+    app.take_workflow_canvas_marks(frame.buffer_mut());
 }
 
 /// Render the content panels (Swarm, Chat, Record, Sandbox) in the columns

@@ -384,6 +384,12 @@ impl Shell {
             chrome: &self.chrome,
             slide: self.glide.slide(&self.tabs.front().tui),
             canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
+            workflow: refresh::workflow_of(
+                self.tabs.front(),
+                (&self.tui_theme, self.palette),
+                self.pointer.on_grid,
+                &self.metrics,
+            ),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);
@@ -408,16 +414,6 @@ impl Shell {
     /// Whether the cursor is on screen and blinking.
     const fn blinking(&self) -> bool {
         self.focused && self.cursor.is_some()
-    }
-
-    /// The cursor shows while typing and then blinks; it stays solid when
-    /// the window isn't focused so it's easy to find.
-    fn cursor_on(&self, now: Instant) -> bool {
-        if !self.focused {
-            return true;
-        }
-        let since = now.saturating_duration_since(self.blink_from).as_millis();
-        (since / BLINK.as_millis()).is_multiple_of(2)
     }
 
     /// After input was handled: pass on what the UIs asked of the

@@ -165,6 +165,7 @@ pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
         chrome: &shell.chrome,
         slide: shell.glide.slide(&shell.tabs.front().tui),
         canvas: super::refresh::canvas_of(shell.tabs.front(), &shell.tui_theme, shell.palette),
+        workflow: None,
     };
     let mut pixels = Vec::new();
     text::with(|text| {

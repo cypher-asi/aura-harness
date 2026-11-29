@@ -806,7 +806,11 @@ column with its panel; the agents panel stays.
   next node's left border, ending in `▶`.
 - **Zoom** in a terminal goes through three levels: the whole card (1),
   a row per node with its mark, name and dot (0.5), and a cell per node,
-  its dot (0.25). The desktop window zooms smoothly between 0.25 and 2.
+  its dot (0.25). The desktop window draws the canvas itself, in
+  pixels: cards with rounded corners, the ignition's border doubled in
+  `success`, connectors a line wide with arrowheads. It zooms smoothly
+  between 0.25 and 2, text turning to bars below 0.5, and a dragged
+  node follows the pointer between cells until it drops on one.
 - **The pointer**: a press on a node selects it and drags it, on its port
   draws an edge to the node it is let go on, on an edge selects it, and
   on nothing pans. Delete removes what is selected (never the ignition),

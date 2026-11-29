@@ -2,9 +2,10 @@
 //! title bars and the tab bar up to date with it.
 
 use super::{editor, Effect, Shell};
+use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas};
 use crate::chrome;
-use crate::geom::Size;
+use crate::geom::{Point, Size};
 use crate::grid::Palette;
 use crate::router;
 use crate::tab::Tab;
@@ -121,6 +122,36 @@ impl Shell {
         }
         self.saved = arrangement;
     }
+}
+
+impl Shell {
+    /// The cursor shows while typing and then blinks; it stays solid when
+    /// the window isn't focused so it's easy to find.
+    pub(super) fn cursor_on(&self, now: Instant) -> bool {
+        if !self.focused {
+            return true;
+        }
+        let since = now.saturating_duration_since(self.blink_from).as_millis();
+        (since / super::BLINK.as_millis()).is_multiple_of(2)
+    }
+}
+
+/// The open workflow's canvas, when `tab` shows it and the window draws
+/// it; a node being dragged follows the pointer, at `on_grid`.
+pub(super) fn workflow_of<'a>(
+    tab: &'a Tab,
+    (theme, palette): (&aura_ui_terminal::Theme, Palette),
+    on_grid: Option<Point>,
+    metrics: &crate::grid::Metrics,
+) -> Option<WorkflowCanvas<'a>> {
+    let bar = tab_bar::height(metrics);
+    let hosted = tab.tui.hosted_workflow()?;
+    Some(WorkflowCanvas {
+        hosted,
+        colors: canvas::Colors::new(theme, palette),
+        // In window pixels, as the canvas is drawn.
+        pointer: on_grid.map(|at| Point::new(at.x, at.y + bar)),
+    })
 }
 
 /// The GRAPH tab's canvas, when `tab` shows it.

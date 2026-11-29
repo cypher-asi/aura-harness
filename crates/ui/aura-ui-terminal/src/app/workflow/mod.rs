@@ -64,6 +64,23 @@ pub struct OpenWorkflow {
     /// What the core last said that the user should see: why a save or
     /// a request was refused
     pub notice: Option<String>,
+    /// The canvas's cells when the front end draws it itself, and the
+    /// parts of them no overlay covers (see [`App::hosted_workflow`])
+    pub(crate) hosted: Option<Rect>,
+    pub(crate) clip: Vec<Rect>,
+}
+
+/// An open workflow's canvas for a front end that draws it itself: the
+/// editor (graph, view, selection, gesture), where on the grid, and the
+/// run whose status the nodes show.
+#[derive(Debug, Clone, Copy)]
+pub struct HostedWorkflow<'a> {
+    pub editor: &'a Editor,
+    /// The grid cells the canvas is in
+    pub area: Rect,
+    /// The parts of `area` to draw it in: those nothing was drawn over
+    pub clip: &'a [Rect],
+    pub run: Option<&'a Run>,
 }
 
 impl App {
@@ -85,6 +102,8 @@ impl App {
             base: None,
             unsaved: Vec::new(),
             notice: None,
+            hosted: None,
+            clip: Vec::new(),
         });
         self.ticks.redraw = true;
     }
@@ -112,6 +131,31 @@ impl App {
     /// The open workflow, to draw it.
     pub(crate) const fn open_workflow_mut(&mut self) -> Option<&mut OpenWorkflow> {
         self.workflow.as_mut()
+    }
+
+    /// The open workflow's canvas, when the front end draws it
+    /// ([`App::set_host_canvas`]) and it is on screen.
+    #[must_use]
+    pub fn hosted_workflow(&self) -> Option<HostedWorkflow<'_>> {
+        let workflow = self.workflow.as_ref()?;
+        Some(HostedWorkflow {
+            editor: &workflow.editor,
+            area: workflow.hosted?,
+            clip: &workflow.clip,
+            run: workflow.shown_run(),
+        })
+    }
+
+    /// Once the frame is drawn: where a hosted canvas is still blank, for
+    /// the front end to draw it in.
+    pub(crate) fn take_workflow_canvas_marks(&mut self, buffer: &mut ratatui::buffer::Buffer) {
+        let Some(workflow) = self.workflow.as_mut() else {
+            return;
+        };
+        workflow.clip = match workflow.hosted {
+            Some(area) => crate::app::flow::take_marks(buffer, area),
+            None => Vec::new(),
+        };
     }
 
     /// The edits made on the canvas since last asked, for the core.
