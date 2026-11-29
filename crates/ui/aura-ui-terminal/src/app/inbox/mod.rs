@@ -22,7 +22,8 @@ mod store;
 mod thread;
 
 use crate::app::wheel_views::WheelList;
-use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::{contains, processes::SIDE_PAGE, App, PanelFocus, RecordsTab};
 use crate::events::MailView;
@@ -86,6 +87,15 @@ impl InboxRow {
             Self::Message { message_id, .. } => RowIdentity::Message(*message_id),
         }
     }
+
+    /// Whether this is the row `identity` names.
+    fn is(&self, identity: &RowIdentity) -> bool {
+        match (self, identity) {
+            (Self::Thread { thread_id, .. }, RowIdentity::Thread(id)) => thread_id == id,
+            (Self::Message { message_id, .. }, RowIdentity::Message(id)) => message_id == id,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,11 +104,18 @@ enum RowIdentity {
     Message(u64),
 }
 
+/// The INBOX rows listed for the run on screen, and the highlighted one.
+#[derive(Debug, Default)]
+struct Listed {
+    rows: Vec<InboxRow>,
+    selected: usize,
+}
+
 /// State of the INBOX tab.
 #[derive(Debug, Default)]
 pub(crate) struct Inbox {
     /// Every message kept, in the order they came
-    messages: Vec<MailView>,
+    messages: VecDeque<MailView>,
     /// Threads whose messages are listed under them
     expanded: HashSet<String>,
     /// Newest message id of each thread when it was last opened
@@ -106,10 +123,13 @@ pub(crate) struct Inbox {
     /// Subject the title model wrote for each thread, in place of its
     /// first message's
     subjects: HashMap<String, String>,
-    /// Rows listed for the run on screen
-    rows: Vec<InboxRow>,
-    /// Highlighted row
-    selected: usize,
+    /// Rows listed for the run on screen, listed again only when next
+    /// wanted after what they show changed: mail can come many times a
+    /// frame, and the rows are wanted only while the tab is drawn or used
+    listed: OnceCell<Listed>,
+    /// The highlighted row's place and the row, when the rows were last
+    /// dropped to be listed again
+    highlight: (usize, Option<RowIdentity>),
     /// First row on screen
     pub(in crate::app) scroll: usize,
     /// Wrapped row of each message header the open thread view drew last
@@ -137,20 +157,19 @@ impl App {
     /// recently active first, each unfolded one followed by its messages.
     #[must_use]
     pub fn inbox_rows(&self) -> &[InboxRow] {
-        &self.inbox.rows
+        &self.inbox_listed().rows
     }
 
     /// Highlighted row of the INBOX tab.
     #[must_use]
-    pub const fn selected_inbox_row(&self) -> usize {
-        self.inbox.selected
+    pub fn selected_inbox_row(&self) -> usize {
+        self.inbox_listed().selected
     }
 
     /// Unread threads and all threads the INBOX tab lists, for its header.
     #[must_use]
     pub fn inbox_header_counts(&self) -> (usize, usize) {
-        self.inbox
-            .rows
+        self.inbox_rows()
             .iter()
             .fold((0, 0), |(unread, threads), row| match row {
                 InboxRow::Thread { unread: true, .. } => (unread + 1, threads + 1),
@@ -162,10 +181,12 @@ impl App {
     /// Keep the highlighted row inside a list `visible_rows` tall,
     /// returning the first row to show.
     pub fn sync_inbox_scroll(&mut self, visible_rows: usize) -> usize {
+        let listed = self.inbox_listed();
+        let (selected, total) = (listed.selected, listed.rows.len());
         self.inbox.scroll = self.panels.wheel.place(
             WheelList::Inbox,
-            (self.inbox.scroll, self.inbox.selected),
-            (visible_rows, self.inbox.rows.len()),
+            (self.inbox.scroll, selected),
+            (visible_rows, total),
         );
         self.inbox.scroll
     }
@@ -183,7 +204,7 @@ impl App {
             .inbox_rows
             .filter(|&rows| contains(Some(rows), column, row))?;
         let index = self.areas.inbox_scroll + usize::from(row - rows.y);
-        (index < self.inbox.rows.len()).then_some(index)
+        (index < self.inbox_rows().len()).then_some(index)
     }
 
     /// Show the Kernel panel's INBOX tab, focused, as `/inbox` does.
@@ -235,31 +256,40 @@ impl App {
         self.refresh_inbox();
     }
 
-    /// List the threads of the run on screen again, after the mail, the
-    /// members or the agent on screen changed.
+    /// List the threads of the run on screen again when next drawn or
+    /// used, after the mail, the members or the agent on screen changed.
     pub(super) fn refresh_inbox(&mut self) {
-        if self.active_agent_id.is_empty() {
-            self.inbox.rebuild(None);
-            return;
-        }
-        let agents: HashSet<&str> = self
-            .members
-            .rows()
-            .iter()
-            .map(|member| member.agent_id.as_str())
-            .chain(std::iter::once(self.active_agent_id.as_str()))
-            .collect();
-        self.inbox.rebuild(Some(&agents));
+        self.inbox.mark_stale();
+    }
+
+    /// The INBOX rows, listed again first when what they show changed.
+    fn inbox_listed(&self) -> &Listed {
+        self.inbox.listed(|| {
+            if self.active_agent_id.is_empty() {
+                return None;
+            }
+            let members = self.members.rows().iter();
+            let agents = members.map(|member| member.agent_id.as_str());
+            Some(agents.chain([self.active_agent_id.as_str()]).collect())
+        })
+    }
+
+    /// Highlight row `index` of the INBOX tab.
+    fn select_inbox_row(&mut self, index: usize) {
+        // The highlight moves on the rows as listed now.
+        self.inbox_listed();
+        self.inbox.select(index);
     }
 
     /// Move the INBOX tab's highlight by `delta` rows, as the wheel does.
     pub(super) fn scroll_inbox(&mut self, delta: isize) {
-        self.inbox.move_by(delta);
+        let index = self.selected_inbox_row().saturating_add_signed(delta);
+        self.select_inbox_row(index);
     }
 
     /// Click on row `index` of the INBOX tab: highlight it and open it.
     pub(super) fn click_inbox_row(&mut self, index: usize) {
-        self.inbox.select(index);
+        self.select_inbox_row(index);
         self.open_selected_inbox_row();
     }
 
@@ -267,10 +297,10 @@ impl App {
     /// folds the thread, Right unfolds it and Enter opens it.
     pub(super) fn handle_inbox_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Up => self.inbox.move_by(-1),
-            KeyCode::Down => self.inbox.move_by(1),
-            KeyCode::PageUp => self.inbox.move_by(-SIDE_PAGE),
-            KeyCode::PageDown => self.inbox.move_by(SIDE_PAGE),
+            KeyCode::Up => self.scroll_inbox(-1),
+            KeyCode::Down => self.scroll_inbox(1),
+            KeyCode::PageUp => self.scroll_inbox(-SIDE_PAGE),
+            KeyCode::PageDown => self.scroll_inbox(SIDE_PAGE),
             KeyCode::Left => self.fold_selected_thread(),
             KeyCode::Right => self.unfold_selected_thread(),
             KeyCode::Enter => self.open_selected_inbox_row(),
@@ -282,24 +312,30 @@ impl App {
     /// input.
     pub(super) fn handle_inbox_shortcut(&mut self, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Home => self.inbox.select(0),
-            KeyCode::End => self.inbox.select(usize::MAX),
+            KeyCode::Home => self.select_inbox_row(0),
+            KeyCode::End => self.select_inbox_row(usize::MAX),
             _ => return false,
         }
         true
     }
 
+    /// The highlighted row of the INBOX tab, if it lists any.
+    fn selected_inbox(&self) -> Option<&InboxRow> {
+        let listed = self.inbox_listed();
+        listed.rows.get(listed.selected)
+    }
+
     /// Fold the highlighted thread, or the thread of the highlighted
     /// message, which moves the highlight to the thread's row.
     fn fold_selected_thread(&mut self) {
-        let Some(row) = self.inbox.rows.get(self.inbox.selected) else {
+        let Some(row) = self.selected_inbox() else {
             return;
         };
         let thread_id = row.thread_id().to_string();
-        if let Some(index) = self.inbox.rows.iter().position(
+        if let Some(index) = self.inbox_rows().iter().position(
             |row| matches!(row, InboxRow::Thread { thread_id: id, .. } if *id == thread_id),
         ) {
-            self.inbox.select(index);
+            self.select_inbox_row(index);
         }
         if self.inbox.expanded.remove(&thread_id) {
             self.refresh_inbox();
@@ -308,17 +344,17 @@ impl App {
 
     /// Unfold the highlighted thread.
     fn unfold_selected_thread(&mut self) {
-        let Some(InboxRow::Thread { thread_id, .. }) = self.inbox.rows.get(self.inbox.selected)
-        else {
+        let Some(InboxRow::Thread { thread_id, .. }) = self.selected_inbox() else {
             return;
         };
-        if self.inbox.expanded.insert(thread_id.clone()) {
+        let thread_id = thread_id.clone();
+        if self.inbox.expanded.insert(thread_id) {
             self.refresh_inbox();
         }
     }
 
     fn open_selected_inbox_row(&mut self) {
-        let Some(row) = self.inbox.rows.get(self.inbox.selected) else {
+        let Some(row) = self.selected_inbox() else {
             return;
         };
         let (thread_id, message) = match row {

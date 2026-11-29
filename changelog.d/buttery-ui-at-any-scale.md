@@ -30,6 +30,13 @@
   and long replies while the window is resized, 99% of frames took
   under 8 ms instead of 493 ms, and a key showed within 14 ms instead
   of 687 ms.
+- Mail between agents no longer slows the UI down. Each message used
+  to list the INBOX tab's threads again, from up to 2,000 messages,
+  even with the tab closed; now they are listed when the tab is drawn
+  or used, at most once a frame. With 200 agents mailing each other,
+  mail took 30 ms of the UI's time over 10 s instead of 2.8 s. With
+  16 busy processes on 8 cores, a key now shows within 18 ms at p99
+  instead of 542 ms.
 - The input keeps its cursor while an agent works. It disappeared from
   the moment a message was sent until the reply ended, though the input
   takes what you type all along. The terminal also draws each frame as
