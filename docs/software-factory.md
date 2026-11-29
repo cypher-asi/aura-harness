@@ -567,6 +567,10 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   and is updated before a turn as below. A build installed once isn't
   installed again, even when the node, too old to report its build,
   still looks outdated after it.
+- The update is tried before each turn and again right after each turn
+  ends. A node too old to say what it runs counts as idle, with no turn
+  mark, once the hub has seen a run there end or after 30 minutes of
+  not knowing.
 - While a node stays outdated (busy, no cloud build, a failed update, or
   a cloud build older than the hub's code), its turns run with
   `git_commit`, `git_commit_push`, `git_ship` and `git_start_task` off

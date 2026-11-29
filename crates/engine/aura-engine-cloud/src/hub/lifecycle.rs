@@ -81,6 +81,7 @@ impl CloudHub {
             updates: Mutex::new(HashMap::new()),
             hub_build: Mutex::new(None),
             cloud_build: super::cloud_build::CloudBuild::default(),
+            quiet: Mutex::new(HashMap::new()),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
         });

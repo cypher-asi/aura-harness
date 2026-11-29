@@ -395,3 +395,18 @@ async fn a_build_that_still_reports_old_is_installed_once_not_every_turn() {
         "still no commit tools on an old build"
     );
 }
+
+#[tokio::test]
+async fn an_old_node_that_cant_say_counts_as_idle_after_a_run_ends_or_the_timeout() {
+    let (hub, _fake, _dir, agent, _installed, _said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    let now = std::time::Instant::now();
+    assert!(!hub.quiet_enough(&hex, now), "unknown, just asked");
+    let later = now + crate::hub::node_update::UNKNOWN_IDLE_AFTER;
+    assert!(hub.quiet_enough(&hex, later), "quiet for the timeout");
+
+    let other = "ff".repeat(32);
+    assert!(!hub.quiet_enough(&other, now));
+    hub.saw_run_end(&other);
+    assert!(hub.quiet_enough(&other, now), "its run was seen ending");
+}
