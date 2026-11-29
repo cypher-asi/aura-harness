@@ -413,6 +413,7 @@ async fn run_terminal(
     requested_mode: Option<aura_core_modes::AgentMode>,
     approval: Option<aura_core_modes::ApprovalLevel>,
 ) -> anyhow::Result<()> {
+    crate::app_log::start();
     let theme = Theme::by_name(&args.theme);
     let mut options = session::SessionOptions {
         approval,
