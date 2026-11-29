@@ -122,7 +122,7 @@ fn test_enter_opens_the_highlighted_rows_menu_with_what_applies_to_it() {
 #[test]
 fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
     let (mut app, _rx) = integrations_app();
-    let at = cell_with(&mut app, "◆ boxd");
+    let at = cell_with(&mut app, "boxd");
     app.handle_mouse(mouse(MouseEventKind::Moved, at.0, at.1));
     assert_eq!(app.hover(), Some(HoverTarget::IntegrationRow(1)));
     click_at(&mut app, at);
@@ -137,7 +137,7 @@ fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
     );
 
     app.handle_key(key(KeyCode::Esc));
-    right_click_on_where(&mut app, "◆ Runpod", |_| true);
+    right_click_on_where(&mut app, "Runpod", |_| true);
     let target = app.context_menu().map(|menu| menu.target.clone());
     assert_eq!(target, Some(MenuTarget::Integration("runpod".to_string())));
 }

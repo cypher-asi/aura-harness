@@ -1,11 +1,12 @@
 //! The Integrations app's list: a row per integration, its state's dot in
-//! the icon column, then its icon and name, nothing more. What can be done
-//! with one is in its menu (`app/apps/integrations.rs`).
+//! the icon column, then its name where every list's names start, nothing
+//! more. What can be done with one is in its menu
+//! (`app/apps/integrations.rs`). The manifest's glyph is not drawn.
 //!
 //! ```text
-//!  ●  ⑂ GitHub
-//!  ○  ☁ boxd
-//!  ●  ▣ Runpod
+//!  ●  GitHub
+//!  ○  boxd
+//!  ●  Runpod
 //! ```
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
@@ -78,7 +79,7 @@ pub(super) fn render_integrations(
     draw_list(frame, (area, rows), lines, None, view, theme, focused);
 }
 
-/// An integration's row: its state's dot, then its icon and name.
+/// An integration's row: its state's dot, then its name.
 fn row_line(
     view: &IntegrationView,
     state: CellState,
@@ -87,12 +88,11 @@ fn row_line(
 ) -> Line<'static> {
     let dot = state_dot(view.state);
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
-    let name = format!("{} {}", view.icon, view.name);
     list_row(
         width,
         0,
         StatusIcon::new(dot.glyph(), dot.color(theme)),
-        &name,
+        &view.name,
         cell,
         None,
     )

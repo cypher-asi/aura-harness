@@ -324,9 +324,10 @@ and deletes only on `y`.
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row
-each, as the other lists draw theirs (`list_row`): a dot, then its icon
-and name. Nothing else goes on the row, no description, status or
-action. The dot is the shared `components::StatusDot`
+each, as the other lists draw theirs (`list_row`): a dot in the icon
+column, then its name, starting where every list's names start (as in
+MEMBERS). No per-integration glyph is drawn, and nothing else goes on
+the row, no description, status or action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
 `error` failed, `●` in `warning` while a Connect or Test runs. On the
@@ -334,14 +335,14 @@ highlighted row the dot takes the selection's colours, as every list's
 icon does.
 
 ```text
- ●  ⑂ GitHub
- ○  ☁ boxd
- ●  ▣ Runpod
+ ●  GitHub
+ ○  boxd
+ ●  Runpod
 ```
 
 What can be done with one is in its menu, as for a project: a click or
 a right click opens it at the pointer, Enter under the highlighted
-row's icon. It holds `Connect…`, `Settings` with a `›` and a submenu of
+row's name. It holds `Connect…`, `Settings` with a `›` and a submenu of
 the settings, each with its current value, `Test` and `Disconnect`,
 only those that apply. No letter key runs an action. Connect asks for
 the key in the input, masked like a password; a CLI login says what to
