@@ -1,8 +1,10 @@
 # Mono-repo: aura-harness plus aura-gateway
 
 Status: **in progress.** The gateway is in `gateway/`, and steps 1 to 6
-of section 6 are done. What is left waits for the user (see Progress, at
-the end).
+of section 6 are done. Next is the `repos/` layout (section 10, plan
+only): the user changed D1, so the harness moves into
+`repos/aura-harness/` and the gateway into `repos/aura-gateway/`. What
+else is left waits for the user (see Progress).
 
 This repo becomes the mono-repo for all of Aura. The harness, which is
 everything here today, stays one project in it. `cypher-asi/aura-router`
@@ -276,7 +278,7 @@ is merged). Their files are under `crates/`, `changelog.d/` and
 
 | | Question | Default if you just say "go" |
 |---|---|---|
-| D1 | Move the harness into `harness/`? | No; it stays at the root |
+| D1 | Move the harness into `harness/`? | No; it stays at the root. **Changed:** it moves into `repos/aura-harness/` (section 10) |
 | D2 | Rename the GitHub repo (`cypher-asi/aura-harness` to, for example, `cypher-asi/aura`)? | Not now; ask later |
 | D3 | aura-router after the import: freeze it (no more commits there), land or close PR #23 first, and archive it after the Render switch? | Land #23 there first, then freeze; don't archive until D4 |
 | D4 | Point Render at this repo (`gateway/`), and when? | After step 3 lands; you or the Render owner do it |
@@ -329,6 +331,9 @@ Done, each through the merge queue:
 
 Left, each waiting for the user or for someone with the access:
 
+- **The `repos/` layout** (section 10): planned, waiting for decisions
+  D9 to D15 and a quiet moment for the cut-over.
+
 - **The Render switch (D4).** Point the gateway's Render service at this
   repo (Root Directory `gateway`, build `cargo build --release -p
   aura-gateway-server`, start `./target/release/aura-gateway`, the same
@@ -349,3 +354,340 @@ Left, each waiting for the user or for someone with the access:
 - **The gateway's deprecated `aws_config::from_env`** in `s3.rs`. Its
   replacement changes the AWS config's defaults, so it needs a decision
   of its own, not a pure move.
+
+## 10. The `repos/` layout (D1 changed)
+
+Status: **plan; nothing has moved.** The user changed D1: the harness
+leaves the root too, and the top level holds the projects side by side.
+This section replaces section 2's target layout. Sections 3 to 9 still
+hold, with `gateway/` read as `repos/aura-gateway/`.
+
+```
+/
+├── repos/
+│   ├── aura-harness/   everything at the root today, but what is listed in 10.3
+│   ├── aura-gateway/   today's gateway/
+│   └── aura-db/        imported or new (10.7)
+├── docs/               company-wide docs
+├── .aura/  .github/  .cursor/
+├── .gitignore  README.md  rust-toolchain.toml
+```
+
+### 10.1 What moves where
+
+| Today | After |
+|---|---|
+| `Cargo.toml`, `Cargo.lock`, `src/`, `crates/`, `tests/`, `workspace-hack/` | `repos/aura-harness/` |
+| `evals/`, `scripts/` (but `queue-check.sh`), `changelog.d/`, `CHANGELOG.md` | `repos/aura-harness/` |
+| `Dockerfile`, `Dockerfile.render`, `.dockerignore`, `.env.example` | `repos/aura-harness/` |
+| `clippy.toml`, `deny.toml`, `.cargo/`, `.config/` (hakari) | `repos/aura-harness/` |
+| `README.md` (the harness's) | `repos/aura-harness/README.md`; a new root `README.md` |
+| `scripts/queue-check.sh` | `.aura/queue-check.sh`, next to `merge-queue.toml`: it serves every project |
+| `gateway/` | `repos/aura-gateway/` |
+| `docs/` | split, below |
+
+**Docs.** The top-level `docs/` keeps what is about the company's way of
+working across projects; the rest describes the harness and moves with
+it.
+
+- Stay in `docs/`: `monorepo.md` (this file), `software-factory.md` (how
+  agents plan, build and ship in any project), and a new `docs/README.md`
+  that indexes both and each project's docs.
+- Move to `repos/aura-harness/docs/`: `architecture.md`, `invariants.md`,
+  `api.md`, `cli.md`, `configuration.md`, `development.md`, `running.md`,
+  `test.md`, `performance.md`, `run-traces.md`, `memory.md`,
+  `integrations.md`, `agents.md`, `workflows.md`, `PROGRESS.md`,
+  `merge-queue-runner.md` and `software-factory-review.md` (both describe
+  the harness's implementation of the queue and the factory).
+- `software-factory.md`'s links into those docs become
+  `../repos/aura-harness/docs/...`.
+
+### 10.2 One workspace per project, none at the root
+
+Each project keeps its own Cargo workspace and `Cargo.lock`; there is no
+`Cargo.toml` at the root. Why:
+
+- Their dependencies differ on purpose: axum 0.7 in the gateway against
+  0.8 in the harness, and the gateway's AWS SDK pinned for Rust 1.90.
+  One root workspace means one lockfile, so it needs the axum move first.
+- `workspace-hack` (hakari) is the harness's. In a shared workspace it
+  would pull the gateway's features into every harness build.
+- The projects deploy separately and the queue already checks them
+  separately (`queue-check.sh`).
+
+The cost: `cargo` run at the top fails ("could not find `Cargo.toml`"),
+so every command runs in a project folder. The queue, the cloud builds,
+the agents' prompts and the docs say `cd repos/<project>`. A root
+workspace can come back with the axum 0.8 move.
+
+### 10.3 What stays at the root
+
+- `.git/`, `.github/` (workflows and `CODEOWNERS`), `.gitignore`.
+  `.gitignore`'s patterns are mostly unanchored (`target/`, `*.log`)
+  and keep working; the anchored ones (`/target/`, `/target-agent/`)
+  become `repos/*/target/`, and `aura_data/`, `workspaces/` stay
+  unanchored.
+- `.aura/`: the hub reads `merge-queue.toml`, `plans/` and `tasks/` at the
+  git top. `queue-check.sh` joins them.
+- `.cursor/`: editors and the agents read project instructions from the
+  opened folder, the git top. Its commands gain `cd repos/aura-harness`.
+- `rust-toolchain.toml`: rustup looks in the current folder and its
+  parents, so one file at the top pins every project's toolchain, as it
+  does now (the gateway's `rust-version = "1.90"` is a floor, not a pin).
+- A new `README.md`: what the mono-repo holds, where each project is, and
+  how to build and test each.
+- `docs/` (10.1).
+- `CODEOWNERS` (#239) changes its gateway line to `/repos/aura-gateway/`
+  and keeps `*` for everything else; `aura-db` gets a line when it
+  arrives.
+
+### 10.4 What breaks, and the fix
+
+The harness moves as one unit, so every path relative to the harness's
+own root stays right. What breaks is what is relative to the git top or
+assumes a `Cargo.toml` there. All fixes below are in the move PR unless
+marked **user** (a person with the access) or **later**.
+
+**The merge queue.**
+
+- `.aura/merge-queue.toml` is read at the git top
+  (`aura-exec-merge-queue` `config.rs`, `CONFIG_PATH`): unchanged. Its
+  commands become `bash .aura/queue-check.sh build` and `test`.
+- `queue-check.sh` cds to its parent's parent and runs cargo there. After
+  the move that is the git top, so it runs the harness's checks in
+  `repos/aura-harness` and the gateway's in `repos/aura-gateway`
+  (`GATEWAY_DIR`).
+- Which projects an entry changes: `git diff --name-only` gives
+  git-top paths. `^gateway/` becomes `^repos/aura-gateway/`, and the
+  harness is `^repos/aura-harness/` plus `.aura/merge-queue.toml` and
+  `.aura/queue-check.sh`, which run every project. Root `docs/`,
+  `.github/`, `README.md` run nothing, as `docs/` does today.
+- Per-crate selection: `members()` reads `cargo tree` and strips the
+  harness root; `owner()` matches the changed files against those
+  folders. The changed files get their `repos/aura-harness/` prefix
+  stripped first (`git diff --relative=repos/aura-harness`); then
+  `EVERY_CRATE`, `NO_CRATE` and `ROOT_PACKAGE` work as they are.
+- `tests/it/queue_check.rs` (its 25 path fixtures) follows, and reaches
+  the script as `../../.aura/queue-check.sh` from the harness root.
+- The queue's check cache (`RepoPaths::check_cache`, passed as
+  `CARGO_TARGET_DIR`) is an absolute path: unaffected, one cold build.
+
+**Cloud machines** (#132, #136, #144, #213).
+
+- `default_build_command` (`aura-engine-cloud`
+  `snapshots/fingerprint.rs`) looks for `Cargo.toml` at the project's
+  top. After the move it finds none and the snapshot build becomes
+  `true`: machines would start with nothing built. Fix: when the top has
+  none, run `cargo fetch && cargo test --workspace --no-run` in each
+  `repos/*/` that has a `Cargo.toml`, and set this project's build and
+  test commands in its settings explicitly.
+- `FINGERPRINT_FILES` hashes the top's `Cargo.lock` and
+  `rust-toolchain.toml`. After the move, a dependency change would no
+  longer make a new snapshot. Fix: also hash `repos/*/Cargo.lock` (and
+  the other lockfiles) by path.
+- #132's shared build, #136's build from origin's target, #144's
+  failed-build memory and #213's base keyed on the protocol key on the
+  commit and the fingerprint, not on paths: nothing else changes. The
+  first start after the move builds a new snapshot per size.
+- `CARGO_TARGET_DIR=/workspace/target` (`machine_env.rs`) is absolute and
+  shared by the projects' workspaces, which cargo allows: unchanged.
+- `/workspace` is the clone's top (`WORKSPACE_DIR`) and stays so. Agents
+  run cargo in `/workspace/repos/<project>`; the prompts say so.
+
+**`refs/aura/base` and seeded files.** `git_tool/seed.rs` (`BASE_REF`)
+and `aura-engine-cloud` `workspace.rs` work on git objects and git-top
+paths, so they are unaffected. But a machine seeded with the hub's
+uncommitted changes before the move would carry them at the old paths:
+the hub commits or stashes its work before the cut-over (10.6).
+
+**`git_ship` and changelog fragments** (#226).
+
+- `changelog::Project`'s paths are git-top paths. The harness becomes
+  `repos/aura-harness/changelog.d` and `repos/aura-harness/CHANGELOG.md`
+  with root `repos/aura-harness`; the gateway becomes
+  `repos/aura-gateway/...`; `aura-db` is added when it has a changelog.
+  `of_path` sends files outside `repos/` (root docs, `.github/`,
+  `.aura/`) to the harness, as today.
+- The ship guard (`git_tool/fragments.rs`) and `aura changelog` use those
+  paths and the git top: no other change.
+- `tests/it/changelog_fragments.rs` joins the paths to
+  `CARGO_MANIFEST_DIR`, which becomes the harness root. It must join
+  them to the git top (`../..` from it). The gateway's own test reads its
+  own folder: unchanged.
+- The prompts and messages naming `changelog.d/` and
+  `gateway/changelog.d/` (`FACTORY_RULES` in `aura-app`, `<cloud_git>` in
+  `aura-node` `chat/turn.rs`, `git_tool/tools_ship.rs`, the
+  `ChangelogEdited` error) and the asserts in their tests take the new
+  paths.
+
+**hakari and `workspace-hack`.** `.config/hakari.toml` and
+`workspace-hack/` move together into the harness, and hakari runs in the
+workspace's root: `cd repos/aura-harness && cargo hakari generate &&
+cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
+
+**`check_file_size.sh` and `check_invariants.sh`.**
+
+- `check_file_size.sh` lists files with `git ls-files`, which only
+  lists the current folder's: from the harness root it would stop
+  covering the gateway. Fix: list from the top (`git ls-files
+  --full-name -- ':(top)*.rs' ':(top,exclude)repos/aura-harness/evals/'`),
+  so one run covers every project.
+- `check_invariants.sh` runs `rg ... .` from the harness root, which is
+  what it means: its `--glob '!gateway/**'` goes.
+
+**Config files at the root today.**
+
+- `rust-toolchain.toml`: stays at the top (10.3).
+- `clippy.toml`: clippy looks in each crate's folder and its parents, so
+  today the gateway uses the root one too. Moved into the harness, the
+  gateway would fall back to clippy's defaults: the gateway gets a copy.
+- `deny.toml`, `.cargo/audit.toml`, `.config/`: read from the workspace
+  root, so they move with the harness. The gateway has its own
+  `.cargo/config.toml` already.
+- `.dockerignore` goes with the Dockerfiles; `.env.example` with the
+  harness.
+
+**Dockerfiles and Render.**
+
+- `Dockerfile` and `Dockerfile.render` copy root paths (`Cargo.toml`,
+  `src/`, `crates/`, `workspace-hack/`). Moved into the harness and built
+  with `repos/aura-harness` as the context, those lines stay as they are.
+- **User:** the harness's Render service sets its Dockerfile path and
+  build context to `repos/aura-harness`. The gateway's Render switch (D4)
+  points at `repos/aura-gateway` instead of `gateway`, so it is best done
+  after the move, once.
+
+**CI workflows** (**user**: agents can't push `.github/workflows/`).
+
+- `ci.yml`, `invariants.yml`, `security.yml`, `eval-live.yml`:
+  `defaults.run.working-directory: repos/aura-harness`, `paths` filters
+  on `repos/aura-harness/**` (and the root files that affect it), and
+  `eval-live.yml`'s secret passed as `AURA_GATEWAY_JWT`.
+- `publish-ghcr.yml`: `context: repos/aura-harness`, `file:
+  repos/aura-harness/Dockerfile`.
+- A new `gateway.yml` with `working-directory: repos/aura-gateway`.
+- CI is billing-locked, so nothing fails at once; the edits land right
+  after the move.
+
+**Paths in code and tests.**
+
+- Relative to the harness root, so unaffected: the 28
+  `CARGO_MANIFEST_DIR` uses (`hub/cloud_build.rs` reaching
+  `scripts/build-cloud-binary.sh`, `renderer/bench.rs`,
+  `cloud_live.rs`), the `include_str!`s (built-in skills from
+  `aura-engine-registry/skills/`, `continuity_eval`'s `evals/` file),
+  and the root package's `tests/it/` (layer, config and prompt
+  boundaries, `config_doc`, `eval_suite`).
+- Relative to the git top, so fixed above: the queue's paths, the
+  changelog paths and the snapshot default.
+- Relative to the hub's working folder: BENCH's records
+  (`aura-app` `event_loop/mod.rs`, `current_dir().join("aura_data")`).
+  Run from `repos/aura-harness`, the hub would start with an empty bench
+  history. The cut-over moves `aura_data/` with it; **later**, it moves
+  under `AURA_HOME` like everything else.
+
+**Skills and agent definitions** (#149, #172). Built-in skills and agents
+compile in from the registry crate (`include_str!`, relative: unaffected;
+`scripts/gen_bundled_skills.py` finds the crate from its own file). User
+and agent skills live under `~/.aura/`. A project's own skills folder is
+`{workspace}/skills/` (`aura-context-skills` `loader.rs`), the workspace
+being the git top; this repo has none. No change.
+
+**The user's checkout.** `cargo run` at the top stops working: run it in
+`repos/aura-harness`. The old `target/` at the top is left unused (move
+it into `repos/aura-harness/` to keep the build). This project's settings
+in Aura (build and test commands) get `cd repos/aura-harness && ...`.
+IDE run configurations and links to files on GitHub break: GitHub
+doesn't redirect moved file paths.
+
+### 10.5 History
+
+The move PR has three commits, and lands with a merge commit, never
+squashed (the queue merges `--no-ff`):
+
+1. **Only `git mv`**, no content change: every file is a 100% rename, so
+   `git log --follow` and `blame` follow it. The moves are a script
+   (`.aura/move-to-repos.sh`, in the PR) so they can be re-run on a fresh
+   `main` at the cut-over.
+2. **The fixes** in 10.4: scripts, the queue, the cloud defaults, the
+   changelog paths, prompts and tests.
+3. **Docs**: the new root `README.md` and `docs/README.md`, the docs
+   split's links, CODEOWNERS.
+
+About 4,900 files are renamed: anyone merging across the move sets
+`git config merge.renameLimit 10000` once, or git gives up detecting
+renames.
+
+### 10.6 The cut-over
+
+The move conflicts with nearly every open branch, so it lands once, at a
+quiet moment:
+
+1. Announce it in the channel with a time. Agents ship what they can
+   before it.
+2. COO2 holds the queue (`queue_hold`). Entries under test finish; the
+   rest wait.
+3. The hub commits or stashes its uncommitted work (seeding, 10.4).
+4. Re-run commit 1's script on the latest `main`, rebase commits 2 and 3
+   onto it, and run both projects' checks (`.aura/queue-check.sh`).
+5. Land it with the queue's own merge, resume the queue.
+6. The user: the CI workflows, the harness's Render settings and this
+   project's build and test commands in Aura.
+
+**Following it.**
+
+- Every agent's branch: `git config merge.renameLimit 10000`, then `git
+  fetch && git merge origin/main`. Git's rename detection carries edits
+  of moved files to their new paths, and its directory-rename detection
+  puts new files (a fragment in `changelog.d/`, a new module in
+  `crates/x/src/`) in the moved folders. Conflicts are left only where a
+  branch edits what commit 2 edits (the scripts, the prompts).
+- Entries waiting in the queue during the hold are merged with the new
+  `main` by the queue when they run, the same way. One that fails is
+  parked with its reason, and its agent merges `main` and ships again.
+- Cloud workspaces: their next pull brings the move. `/workspace/target`
+  stays warm; the next start builds new snapshots.
+- Agents' prompts and `.cursor/rules.md` (in commit 2) say where to run
+  cargo from the moment the move lands.
+
+### 10.7 `aura-db`
+
+Whichever it turns out to be, it comes in its own PR after the move:
+
+- **An existing repo with history:** imported as the gateway was
+  (section 4), with `git filter-repo --to-subdirectory-filter
+  repos/aura-db` and a merge with `--allow-unrelated-histories`. It keeps
+  its own workspace and lockfile, and gets a `changelog::Project`, a
+  `queue-check.sh` entry, its fragments folder and a CODEOWNERS line. The
+  decisions it needs: its owner, whether it deploys and where, whether
+  its old repo is frozen and archived, and its language (a non-Rust
+  project needs its own build and test commands in `queue-check.sh`).
+- **A new, empty project:** `repos/aura-db/` with a `README.md`,
+  `CHANGELOG.md` and `changelog.d/README.md`, and a Cargo workspace of
+  its own if it is Rust. The `Project`, queue entry and CODEOWNERS line
+  come with its first code.
+
+### 10.8 Decisions needed
+
+| | Question | Default if you just say "go" |
+|---|---|---|
+| D9 | One Cargo workspace per project, none at the root (10.2)? | Yes, until the axum 0.8 move |
+| D10 | Only `monorepo.md` and `software-factory.md` (and a new index) stay in the top-level `docs/` (10.1)? | Yes |
+| D11 | When is the cut-over, and how long may the queue be held? | A quiet hour, the queue held while it lands |
+| D12 | Who edits the CI workflows and the harness's Render settings, right after? | The user |
+| D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over? | Yes, and it moves under `AURA_HOME` later |
+| D14 | `rust-toolchain.toml` stays at the top for every project, and the gateway gets a copy of `clippy.toml`? | Yes |
+| D15 | `aura-db`: existing repo or new project? | Waiting for the user (10.7) |
+
+**Risks.**
+
+- Every open branch merges across about 4,900 renames. Git handles it
+  with the rename limit raised, but a branch that edits the scripts or
+  prompts commit 2 edits gets conflicts its agent must resolve.
+- External links break: GitHub URLs to files, other repos' references
+  (aura-os, docs) and anyone's scripts that call paths here.
+- The Render services: the harness's needs a settings change the same
+  day; the gateway's switch (D4) is simplest after the move.
+- Until the CI workflows are edited, they run at the top and fail. They
+  are billing-locked, so nobody sees it, but they must be done before CI
+  is turned back on.
