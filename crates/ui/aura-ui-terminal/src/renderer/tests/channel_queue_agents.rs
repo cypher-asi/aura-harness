@@ -1,9 +1,10 @@
-//! QUEUE's agent names as links: the agent that pushed an entry is the
-//! chat's agent link (#175) when the app can open it, underlined in the
-//! accent with its tip under the pointer, and a click opens it; one it
-//! can't open stays plain. The branch link and the actions are unchanged.
+//! QUEUE's agent codes as links: the code at the right end of an entry's
+//! first row is the chat's agent link (#175) when the app can open that
+//! agent, underlined in the accent with its tip under the pointer, and a
+//! click opens it; one it can't open stays plain. The branch link is
+//! unchanged beside it.
 
-use super::channel_queue::{queue_app, zode_queue, TALL};
+use super::channel_queue::{queue_app_with_events, send_queue, zode_queue, TALL};
 use super::*;
 use crate::events::{AgentSummary, MergeQueueView, UiCommand, UiEvent};
 use crossterm::event::{MouseButton, MouseEventKind};
@@ -19,12 +20,11 @@ fn queue_with_agents() -> MergeQueueView {
     queue
 }
 
-/// QUEUE with that queue, `RE36` a listed rust-engineer, and the events
-/// the app sends.
+/// QUEUE with that queue, `RE36` a listed rust-engineer, the focus on the
+/// chat, and the events the app sends.
 fn app() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
-    let mut app = queue_app();
-    let (tx, rx) = tokio::sync::mpsc::channel(16);
-    app.link.event_tx = Some(tx);
+    let (mut app, rx) = queue_app_with_events();
+    super::channel_queue::focus(&mut app, crate::app::PanelFocus::Chat);
     app.process_command(UiCommand::SetAgents(vec![AgentSummary {
         id: "re".to_string(),
         name: "rust-engineer #36".to_string(),
@@ -33,52 +33,34 @@ fn app() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
         running: true,
         ..AgentSummary::default()
     }]));
-    app.process_command(UiCommand::SetMergeQueue {
-        channel_id: "c1".to_string(),
-        queue: queue_with_agents(),
-    });
+    send_queue(&mut app, queue_with_agents());
     (app, rx)
 }
 
 fn draw(app: &mut crate::App) -> Buffer {
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, TALL)).unwrap();
-    terminal
-        .draw(|frame| super::super::render(frame, app, &test_theme()))
-        .unwrap();
-    terminal.backend().buffer().clone()
+    super::channel_queue::queue_buffer(app, &test_theme())
 }
 
-/// Where `name` starts on its `Agent` row.
-fn agent_cell(buffer: &Buffer, name: &str) -> (u16, u16) {
-    let y = (0..buffer.area.height)
-        .find(|&y| {
-            let row: String = (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect();
-            row.contains("Agent") && row.contains(name)
-        })
-        .unwrap_or_else(|| panic!("no Agent row naming {name}"));
-    let (x, _) = find_cell(buffer, y, name).unwrap();
+/// Where the code `code` starts on the first row of the entry titled
+/// `title`.
+fn code_cell(buffer: &Buffer, title: &str, code: &str) -> (u16, u16) {
+    let y = row_of(buffer, title);
+    let (x, _) = find_cell(buffer, y, code).unwrap_or_else(|| panic!("no {code} by {title}"));
     (x, y)
 }
 
-fn sent(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<UiEvent> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
-}
-
 #[test]
-fn an_agent_the_app_can_open_lights_in_the_accent_with_its_tip() {
+fn test_an_agent_the_app_can_open_lights_in_the_accent_with_its_tip() {
     let (mut app, _rx) = app();
     let theme = test_theme();
     let buffer = draw(&mut app);
-    let at = agent_cell(&buffer, "RE36");
+    let at = code_cell(&buffer, "lexer", "RE36");
     let rest = &buffer[at];
     assert!(
         !rest.modifier.contains(Modifier::UNDERLINED),
         "plain at rest"
     );
-    assert_ne!(rest.fg, theme.colors.success, "no color at rest");
+    assert_eq!(rest.fg, theme.colors.muted, "muted at rest");
 
     mouse_at(&mut app, MouseEventKind::Moved, at);
     let lit = draw(&mut app);
@@ -94,23 +76,23 @@ fn an_agent_the_app_can_open_lights_in_the_accent_with_its_tip() {
         .map(|x| lit[(x, at.1 + 1)].symbol())
         .collect();
     // The side panel is narrow: the tip is cut to it, as the chat cuts it.
-    assert!(tip.contains("RE36 · rust-engineer · wor"), "{tip}");
+    assert!(tip.contains("RE36 · rust-engineer"), "{tip}");
 
-    // The label beside it is no link.
-    let (label, _) = find_cell(&lit, at.1, "Agent").unwrap();
-    mouse_at(&mut app, MouseEventKind::Moved, (label, at.1));
+    // The title beside it is no link: the entry lights, the code does not.
+    let (title, _) = find_cell(&lit, at.1, "lexer").unwrap();
+    mouse_at(&mut app, MouseEventKind::Moved, (title, at.1));
     let off = draw(&mut app);
     assert!(!off[at].modifier.contains(Modifier::UNDERLINED));
 }
 
 #[test]
-fn a_click_on_the_agent_opens_it_and_no_browser() {
+fn test_a_click_on_the_agent_opens_it_and_no_browser() {
     let (mut app, mut rx) = app();
     let buffer = draw(&mut app);
-    sent(&mut rx);
-    let at = agent_cell(&buffer, "RE36");
+    super::channel_queue::sent(&mut rx);
+    let at = code_cell(&buffer, "lexer", "RE36");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
-    let events = sent(&mut rx);
+    let events = super::channel_queue::sent(&mut rx);
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -128,17 +110,17 @@ fn a_click_on_the_agent_opens_it_and_no_browser() {
 }
 
 #[test]
-fn an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
+fn test_an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
     let (mut app, mut rx) = app();
     let buffer = draw(&mut app);
-    sent(&mut rx);
-    let at = agent_cell(&buffer, "RUS999");
+    super::channel_queue::sent(&mut rx);
+    let at = code_cell(&buffer, "escapes", "RUS999");
     mouse_at(&mut app, MouseEventKind::Moved, at);
     let lit = draw(&mut app);
     assert!(!lit[at].modifier.contains(Modifier::UNDERLINED));
     assert_ne!(lit[at].fg, test_theme().colors.success);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
-    let events = sent(&mut rx);
+    let events = super::channel_queue::sent(&mut rx);
     assert!(
         !events
             .iter()
@@ -149,11 +131,11 @@ fn an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
 }
 
 #[test]
-fn the_branch_link_still_opens_github_beside_an_agent_link() {
+fn test_the_branch_link_still_opens_github_beside_an_agent_link() {
     let (mut app, mut rx) = app();
     let rows = render_rows_sized(&mut app, 140, TALL);
-    let row = line_with(&rows, "fix/escapes");
-    let x = u16::try_from(char_column(&rows[row], "fix/escapes")).unwrap();
+    let row = line_with(&rows, "feat/lexer");
+    let x = u16::try_from(char_column(&rows[row], "feat/lexer")).unwrap();
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
@@ -161,10 +143,33 @@ fn the_branch_link_still_opens_github_beside_an_agent_link() {
     );
     assert_eq!(
         app.opened_links(),
-        ["https://github.com/o/r/tree/fix/escapes"]
+        ["https://github.com/o/r/tree/feat/lexer"]
     );
-    let events = sent(&mut rx);
+    let events = super::channel_queue::sent(&mut rx);
     assert!(!events
         .iter()
         .any(|event| matches!(event, UiEvent::SelectAgent(_) | UiEvent::FocusAgent(_))));
+}
+
+#[test]
+fn test_the_detail_names_the_agent_by_the_same_link() {
+    use crossterm::event::KeyCode;
+    let (mut app, mut rx) = app();
+    super::channel_queue::focus_side(&mut app);
+    super::channel_queue::press(&mut app, KeyCode::Enter);
+    let buffer = draw(&mut app);
+    let y = (0..buffer.area.height)
+        .find(|&y| super::channel_queue::row_text(&buffer, y).contains("Agent"))
+        .unwrap();
+    let (x, _) = find_cell(&buffer, y, "RE36").unwrap();
+    super::channel_queue::sent(&mut rx);
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y));
+    let events = super::channel_queue::sent(&mut rx);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            UiEvent::SelectAgent(id) | UiEvent::FocusAgent(id) if id == "re"
+        )),
+        "{events:?}"
+    );
 }

@@ -50,6 +50,11 @@ pub struct MergeEntryView {
     pub state: MergeStateView,
     /// When it was queued, RFC 3339
     pub queued_at: String,
+    /// When it last started running, RFC 3339: what a running entry's
+    /// time counts from. `None` until it first runs, and in views from
+    /// before it was sent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
     /// When it was merged or failed, RFC 3339
     #[serde(default)]
     pub finished_at: Option<String>,

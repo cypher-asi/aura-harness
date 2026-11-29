@@ -38,8 +38,10 @@ pub(crate) enum HoverTarget {
     ChannelMemberRow(usize),
     /// An item of a channel's HISTORY side tab
     ChannelHistoryRow(usize),
-    /// A branch link of a channel's QUEUE tab, by its place among them
-    ChannelQueueLink(usize),
+    /// A link of a channel's QUEUE tab: a branch, PR, agent or action
+    ChannelQueueLink(QueueLink),
+    /// An entry of a channel's QUEUE tab, on any of its rows
+    ChannelQueueRow(usize),
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A row in the Archive.
