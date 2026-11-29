@@ -2,7 +2,7 @@
 //! [`crate::git_tool::GitCommitTool`].
 //!
 //! Stages every change (`git add -A`) but agents' working plans
-//! ([`PLANS_DIR`]) and the hub's uncommitted work a cloud machine was
+//! ([`PLANS_ANYWHERE`]) and the hub's uncommitted work a cloud machine was
 //! seeded with ([`super::seed`]), checks for staged
 //! content (`git diff --cached --quiet`), and creates a commit with the
 //! provided message. Returns the new SHA, or `None` when there is
@@ -16,13 +16,8 @@ use tracing::{info, instrument};
 use super::executor::{run_git_expect_ok, spawn_git};
 use super::GitToolError;
 
-/// Where the plan tool writes plans. A commit made through the git tools
-/// never takes them: they are an agent's working notes, rewritten as its
-/// todos change, and would land in whatever PR it ships next. They stay
-/// in the worktree; a plan meant for the repo is committed by hand.
-pub(crate) const PLANS_DIR: &str = ".aura/plans";
-
-/// Stage every change but [`PLANS_DIR`] and create a commit with `message`.
+/// Stage every change but plans (any `.aura/plans/`, [`PLANS_ANYWHERE`])
+/// and create a commit with `message`.
 /// Returns `Ok(None)` when there is nothing to commit (`git diff
 /// --cached --quiet` exits 0 after staging).
 #[instrument(skip_all, fields(op = "commit"))]
@@ -89,13 +84,24 @@ pub async fn git_commit_credited(
     Ok(Some(sha))
 }
 
-/// Take out of the index any plan staged before (by hand): the commit
-/// leaves [`PLANS_DIR`] out either way.
+/// Every folder the plan tool writes plans in (`.aura/plans/`), at any
+/// depth: in the workspace, or in a project folder below the repo's top
+/// (`app/.aura/plans/…`). A commit made through the git tools never takes
+/// them: they are an agent's working notes, rewritten as its todos
+/// change, and would land in whatever PR it ships next. They stay in the
+/// worktree; a plan meant for the repo is committed by hand.
+pub(crate) const PLANS_ANYWHERE: &str = ":(glob)**/.aura/plans/**";
+
+/// [`PLANS_ANYWHERE`] as a pathspec that leaves them out.
+pub(crate) const EXCLUDE_PLANS_ANYWHERE: &str = ":(exclude,glob)**/.aura/plans/**";
+
+/// Unstage whatever `git add` staged from any plans folder
+/// ([`PLANS_ANYWHERE`]), so no plan ever lands in a commit.
 async fn unstage_plans(workspace: &std::path::Path, timeout: Duration) -> Result<(), GitToolError> {
     let staged = spawn_git(
         workspace,
         "diff",
-        &["--cached", "--name-only", "--", PLANS_DIR],
+        &["--cached", "--name-only", "--", PLANS_ANYWHERE],
         timeout,
         "diff --cached plans",
     )
@@ -105,10 +111,10 @@ async fn unstage_plans(workspace: &std::path::Path, timeout: Duration) -> Result
     }
     // `reset` exits 1 when the files stay changed in the worktree, which
     // is the point.
-    let _reset = spawn_git(
+    let _ = spawn_git(
         workspace,
         "reset",
-        &["-q", "HEAD", "--", PLANS_DIR],
+        &["-q", "HEAD", "--", PLANS_ANYWHERE],
         timeout,
         "reset plans",
     )
