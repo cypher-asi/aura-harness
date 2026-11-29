@@ -106,6 +106,7 @@ fn run(start: UiStart) -> UiStats {
         resized: false,
         span_started: None,
     };
+    aura_ui_terminal::components::syntax::on_thread_start(crate::priority::helper_thread_start());
     frames::run(&mut screen, &mut app).unwrap();
     beside.join().unwrap();
     screen.stats

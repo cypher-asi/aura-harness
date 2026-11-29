@@ -113,7 +113,10 @@ pub fn run(handles: Handles, options: &Options, launched: Instant) -> anyhow::Re
         .context("starting the thread that takes commands")?;
     let waker = proxy.clone();
     runtime.spawn(quit_on_signal(move |wake| waker.send_event(wake).is_ok()));
-    // Long code is drawn plain while another thread highlights it.
+    // Long code is drawn plain while another thread, below the window in
+    // priority, highlights it.
+    let below = aura_app::priority::helper_thread_start();
+    aura_ui_terminal::components::syntax::on_thread_start(below);
     aura_ui_terminal::components::syntax::highlight_later(true);
     let mut handler = Handler {
         shell: Shell::new(handles.events, options, launched),

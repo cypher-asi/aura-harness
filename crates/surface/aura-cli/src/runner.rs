@@ -12,7 +12,7 @@ use crate::last_selection;
 
 use anyhow::Context;
 use aura_app::session;
-use aura_ui_terminal::{AlertSettings, App, Terminal, Theme};
+use aura_ui_terminal::{components::syntax, AlertSettings, App, Terminal, Theme};
 use clap::Parser;
 use tracing::{info, warn};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
@@ -437,6 +437,7 @@ async fn run_terminal(
         app.set_verbose(true);
     }
 
+    syntax::on_thread_start(aura_app::priority::helper_thread_start());
     let mut terminal = Terminal::new(theme)?;
     let ran = terminal.run(&mut app);
     let selection = app.last_selection();
