@@ -54,6 +54,7 @@ use crate::seal::SealCipher;
 use rocksdb::{BoundColumnFamily, DBWithThreadMode, MultiThreaded, WriteOptions};
 use std::sync::{Arc, Mutex};
 
+mod agents_list;
 mod append;
 mod fault;
 mod memories;

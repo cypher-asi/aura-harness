@@ -23,12 +23,17 @@ fn saved_text(state: &LoopState<'_>) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// What a report of work that pushed nothing says it pushed.
+const PUSHED_NOTHING: Option<&[String]> = Some(&[]);
+
 /// The next notice: `to`'s report, closing todo 3, `ok` or not.
 fn assert_report(notices: &mut UnboundedReceiver<notices::Notice>, to: AgentId, ok: bool) {
     let report = notices.try_recv().unwrap();
     assert_eq!(report.to, to, "{}", report.prompt);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", ok)),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", ok, PUSHED_NOTHING)),
         "{}",
         report.prompt
     );
@@ -172,7 +177,15 @@ async fn an_idle_member_owing_a_report_in_a_version_1_file_carries_on_at_once() 
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
     assert_eq!(state.hub.inbox.owed_by(member), 0);
-    assert_report(&mut notices, coordinator, true);
+    // A version 1 file kept no record of the member's pushes: its report
+    // can't say it pushed nothing, so it proves nothing done on its own.
+    let report = notices.try_recv().unwrap();
+    assert_eq!(report.to, coordinator, "{}", report.prompt);
+    assert!(
+        report.prompt.ends_with(&task_report_line("3", true, None)),
+        "{}",
+        report.prompt
+    );
     owed::save_now(&state).await;
     assert!(saved_text(&state).contains("\"version\":2"), "saved anew");
 }
@@ -355,7 +368,9 @@ async fn a_cloud_turn_followed_after_a_restart_reports_when_it_ends() {
     let [report] = sent.try_into().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(report.prompt.contains("Footer fixed."));
-    assert!(report.prompt.ends_with(&task_report_line("3", true)));
+    assert!(report
+        .prompt
+        .ends_with(&task_report_line("3", true, PUSHED_NOTHING)));
 }
 
 /// How the cloud hub's follow ends a turn that ended while no app
@@ -372,7 +387,9 @@ async fn a_cloud_turn_that_ended_unseen_reports_if_it_replied_else_carries_on() 
     let [report] = sent.try_into().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", true, PUSHED_NOTHING)),
         "{}",
         report.prompt
     );
@@ -450,13 +467,7 @@ async fn a_cloud_turn_whose_stream_dropped_is_followed_once_and_reports_once_aft
         .unwrap();
     crate::event_loop::cloud::handle_ended(&mut state, end).await;
 
-    let sent: Vec<notices::Notice> = std::iter::from_fn(|| notices.try_recv().ok()).collect();
-    let [report] = sent.try_into().unwrap();
-    assert_eq!(report.to, coordinator);
-    assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
-        "{}",
-        report.prompt
-    );
+    assert_report(&mut notices, coordinator, true);
+    assert!(notices.try_recv().is_err(), "reported once");
     assert_eq!(state.hub.inbox.owed_by(member), 0);
 }

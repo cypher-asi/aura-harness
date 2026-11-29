@@ -7,6 +7,7 @@ mod channel_peers;
 mod fresh;
 mod hooks;
 mod peers;
+mod pushes;
 mod support;
 mod threads;
 mod withdraw;

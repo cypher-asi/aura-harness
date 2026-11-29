@@ -22,6 +22,7 @@ fn owed(agent: &str, from: &str, id: &str, withdrawn: bool) -> SavedOwed {
         withdrawn,
         taken: false,
         fresh: false,
+        pushes: Some(Vec::new()),
     }
 }
 
@@ -211,4 +212,18 @@ fn a_fresh_assignment_starts_fresh_after_a_restart_and_an_older_file_carries_on(
     assert!(older.get("fresh").is_none(), "not written when not fresh");
     let read: SavedOwed = serde_json::from_value(older).unwrap();
     assert!(!read.fresh);
+}
+
+#[test]
+fn what_a_member_pushed_survives_a_restart_and_an_older_file_knows_nothing() {
+    let pushed = SavedOwed {
+        pushes: Some(vec!["aura/footer-rev1".to_string()]),
+        ..owed("a", "b", "p1", false)
+    };
+    let back: SavedOwed = serde_json::from_value(serde_json::to_value(&pushed).unwrap()).unwrap();
+    assert_eq!(back.pushes, pushed.pushes);
+    let mut older = serde_json::to_value(owed("a", "b", "p2", false)).unwrap();
+    older.as_object_mut().unwrap().remove("pushes");
+    let read: SavedOwed = serde_json::from_value(older).unwrap();
+    assert_eq!(read.pushes, None, "not known: its report proves nothing");
 }

@@ -196,13 +196,14 @@ async fn branch_exists(
 }
 
 async fn refuse_unsaved_work(workspace: &Path, timeout: Duration) -> Result<(), GitToolError> {
-    // Plans are left out of every commit (`super::commit::PLANS_DIR`), so
-    // they stay in the worktree across tasks and never block one.
-    let exclude_plans = format!(":(exclude){}", super::commit::PLANS_DIR);
+    // Plans are left out of every commit, at any depth
+    // (`super::commit::PLANS_ANYWHERE`), so they stay in the worktree
+    // across tasks and never block one.
+    let exclude_plans = super::commit::EXCLUDE_PLANS_ANYWHERE;
     let status = git_ok(
         workspace,
         "status",
-        &["--porcelain", "--", ".", &exclude_plans],
+        &["--porcelain", "--", ".", exclude_plans],
         timeout,
     )
     .await?;

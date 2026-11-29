@@ -53,7 +53,9 @@ async fn a_queued_assignment_taken_back_never_starts() {
     assert_eq!(state.hub.inbox.owed_by(member), 0);
     let report = notices.try_recv().unwrap();
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", true, Some(&[]))),
         "the running one still reports: {}",
         report.prompt
     );
@@ -90,7 +92,10 @@ async fn an_archived_members_queue_never_starts_and_what_it_owed_is_given_up() {
         .collect();
     assert_eq!(reports.len(), 2, "{reports:#?}");
     for report in &reports {
-        assert!(report.ends_with(&task_report_line("3", false)), "{report}");
+        assert!(
+            report.ends_with(&task_report_line("3", false, Some(&[]))),
+            "{report}"
+        );
     }
     assert!(
         reports.iter().any(|r| r.contains("the agent was archived")),

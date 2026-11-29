@@ -300,18 +300,22 @@ lists every field and so won't compile until it covers this one.
 
 ### What is built (Phase 2, triggers)
 
-- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron,
-  system time or UTC; other zones are refused for now) and the app's
+- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron, in
+  the system's time, UTC or any IANA zone through `chrono-tz`, following
+  the zone's wall clock across DST) and the app's
   30 s ticker (`workflows::scheduler`), with the catch-up rule above.
 - **Webhooks:** `workflows::webhooks`, on `127.0.0.1:19850` (or the next
   free of `19851..19854`), `POST /hooks/{hook_id}`, bearer secret (hash
   stored under `h/{hook_id}`), 64 KiB, 10 calls a minute per hook, 10 s
   per call.
-- **App events:** `workflows::app_events`. Fired today: `ChannelPost`
-  (the user's posts), `TurnEnded` (not for workflow node agents) and
-  `WorkflowRunEnded` (never for the workflow itself). Not yet fired:
-  `MergeLanded`, `MergeFailed`, `PlanWritten`, `TaskFinished`; a
-  workflow on those validates but doesn't start yet.
+- **App events:** `workflows::app_events`. All seven fire:
+  `ChannelPost` (the user's posts), `TurnEnded` (not for workflow node
+  agents), `WorkflowRunEnded` (never for the workflow itself),
+  `MergeLanded` / `MergeFailed` (each merge-queue entry that ends, from
+  `factory::service`), `PlanWritten` and `TaskFinished` (from the task
+  board). Off-loop sources send through one channel
+  (`LiveRuns::send_event`, `TaskBoard::set_events`); an event naming an
+  agent gets that agent's project for the `project_id` filter.
 
 ### What is built (Phase 2, engine)
 
@@ -322,15 +326,31 @@ lists every field and so won't compile until it covers this one.
   harness notice, and takes the agent's final reply from the turn's
   `WorkDone` (`workflows::node_turn_ended`). Cancel or timeout stops the
   agent's turn.
-- **Provenance, for now:** the node's prompt (so its first `UserPrompt`
-  tx) opens with `<workflow name id run node attempt>`, so the agent's
-  record says where the turn came from. The typed
-  `AgentRecord.spawned_by` field above is still to come; it touches every
-  registry row and is its own PR.
-- **Cloud nodes, for now:** refused with that reason, never run locally.
-  Cloud placement through `cloud::member_start` is its own PR.
-- Tool calls, cost and record seqs of a step are left empty until the
-  runner reads them from the agent's record.
+- **Provenance:** each node's agent is registered with
+  `spawned_by: SpawnedBy::Workflow { workflow_id, run_id, node_id }` on its
+  registry row (`AgentRecord` / `RegisteredAgent`, `#[serde(default)]`, so
+  older rows load as `None`), set once by
+  `AgentRegistry::create_spawned_instance`, and titled
+  `{workflow} › {node}`. Its agent row carries it as
+  `AgentSummary.spawned_by` (`SpawnedByView`), and the title names the
+  workflow and node in the list. The prompt is the rendered template
+  alone; the `<workflow>` marker is gone. Only workflow spawns are tagged
+  so far (`User`, `Agent` and `Channel` can follow).
+- **Cloud nodes:** a node placed in the cloud (the default) registers its
+  agent as a cloud member (`cloud_starts`, `cloud_members`), in the
+  workflow's project or the launch project, so its prompt starts it on a
+  machine of its own first, as a cloud channel's member is. Its reply
+  comes back from the cloud turn's end (`workflows::cloud_turn_ended`,
+  from `cloud::handle_ended`); a start that fails fails the node with
+  that reason (`workflows::node_failed`, from `fail_cloud_start`). It
+  never runs on this computer instead. Cancel and timeout stop the turn
+  on its machine.
+- Each step's `tool_calls` counts the tool calls in its agent's turn (the
+  agent is new for the attempt, so its whole conversation), from the
+  turn's messages here or in the cloud; `cost_usd` is what the agent and
+  any it spawned cost at list prices (`None` when no call had a price);
+  `record_seqs` is the first and last seq of its record, the turn the log
+  links to (`AgentHub::record_cost_and_span`, read off the loop).
 
 ## Triggers
 

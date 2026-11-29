@@ -484,10 +484,6 @@ pub enum UiCommand {
     },
     /// Every integration, in the Integrations panel's order
     SetIntegrations(Vec<crate::events::IntegrationView>),
-    /// Every workflow, in the WORKFLOWS list's order
-    SetWorkflows(Vec<crate::events::WorkflowView>),
-    /// What a workflow action said, for the WORKFLOWS panel's notice
-    WorkflowNotice(Result<String, String>),
     /// The merge queue of a channel's repo, for its QUEUE tab
     SetMergeQueue {
         channel_id: String,

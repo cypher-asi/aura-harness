@@ -134,7 +134,7 @@ themes keep working:
   under way is.
 - **To-dos**: `☐` pending in `muted`, `◐` in progress in bold
   `foreground`, `✓` done in `faint`, `⊘` cancelled in `faint` and struck
-  through. Each state has its own shape, never only a fill, so an item in
+  through, `–` closed (settled with nothing to prove it done) in `faint`. Each state has its own shape, never only a fill, so an item in
   progress can't read as checked: no filled or crossed boxes. Past ten,
   the rest are counted on a `muted` `+N more` row. The TASKS tab
   draws a plan's todos and the agents' todo items the same way, with
@@ -144,7 +144,12 @@ themes keep working:
   agent handed out is indented, one level (two columns) under the todo or
   item it does; one doing none sits at the left edge after the items.
   Work goes under the header of the plan it works on, below its todos,
-  or else under a `No Plan` header.
+  or else under a `No Plan` header. A handed-out task's mark says how it
+  stands (the dots of the **TASKS** list below): the `success` dot only
+  when done with evidence (every item proved, or its agent reported it
+  finished), and a `muted` `–` for a task closed with nothing to prove
+  it done (its turn ended, a later message or the startup cleanup
+  settled it).
 
 ### Borders and Panels
 
@@ -412,6 +417,21 @@ What the rows are depends on what the tab shows:
   `warning`, a stopped or nested item `muted`, a to-do in progress
   white and bold). Selected rows draw it in `on_selection`, hovered rows
   keep it on `surface_hover`, and second lines stay `muted`.
+- **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
+  one row each; a task, a to-do and an item take two: its mark (the
+  shared status dot: `●` pending in `muted`, the aura while a task runs
+  and `●` in `warning` while a to-do does, `●` done in `success` only
+  when proved done, `●` failed in `error`, `○` in `muted` for a failure
+  a newer task made up for; then a `muted` `–` closed, settled with
+  nothing to prove it done, and a `muted` `⊘` cancelled), its title in
+  `list_primary` cut with `…`, a task's last move at the right; then,
+  indented under the title in `muted`, who does it and how it stands
+  (`RUS200 · working`, `FEN6 · done`, `closed`, `cancelled`,
+  `failed: <why>`). The row under
+  the pointer or the keyboard fills both its rows. Tasks list newest
+  first by their last update, and the highlight stays on its task when
+  the order changes. A click on either row, or ⏎, opens the agent the
+  row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -534,22 +554,50 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
-│  ⬢ Working on 1 active · 1 done           —  │
+│  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect     → FEN6 · working 4m   │
 │ ▸ Finished to-dos  1                            │
 ├──────────────────────────────────────────────┤
-│  →  Add a follow-up                          │
+│  →  Add a follow-up                   ◔ 23%  │
 └──────────────────────────────────────────────┘
- qwen3:4b · ◔ 23% context used · 2 calls  ● Ready
+ qwen3:4b · 96% cached · 2 calls  ● Ready
 ```
 
-- **Context ring**: with the model's window known, the footer's context
-  share leads with a ring that fills clockwise by quarters: `○` up to
-  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`. It takes the share's
-  colour: `muted`, `warning` from 75%, `error` from 90%. A click on it,
-  or `/context`, opens the **CONTEXT** panel, a modal whose meta line
-  repeats the ring and share (`◔ 25% of 200k`). The panel has three
-  sections:
+- **Context ring**: how full the agent's context window is sits at the
+  right end of the input box's first row, two columns left of `■ Stop`
+  while a turn runs: a ring that fills clockwise by quarters (`○` up to
+  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`) and the share,
+  `◔ 25%`. With no window known it is the tokens alone (`50.0k`); under
+  `gate` it is left out. It takes the share's colour: `muted`, `warning`
+  from 75%, `error` from 90%, on `surface_hover` while the pointer is on
+  it. The typed text wraps before it, and a box too narrow to leave
+  eight columns for typing drops the ring before the stop button.
+- **Context card**: the pointer on the ring opens a card above the input
+  box, right-aligned with it and standing on its divider. Like the `/`
+  menu it has a `CONTEXT` title and a hint, `click for details`, in its
+  bottom border. Inside are `25% full`, in `foreground` until the share
+  warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
+  an estimate), then the stacked bar and a row per part with tokens,
+  the part's `■` in its colour beside its name, its tokens at the right.
+  Free space has no row; the bar shows it. A short chat drops part rows
+  from the end, and with no room for the share and the bar there is no
+  card. The menus and modals draw over it.
+
+```text
+         ┌ CONTEXT ───────────────────────────────┐
+         │ 25% full           50.0k / 200k tokens │
+         │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+         │ ■ System prompt                   3.0k │
+         │ ■ Tools                           8.0k │
+         │ ■ Messages                       37.5k │
+         └───────────────────── click for details ┘
+├─────────────────────────────────────────────────┤
+│  →  Add a follow-up                      ◔ 25%  │
+```
+
+- **CONTEXT panel**: a click on the ring, or `/context`, opens the
+  panel, a modal whose meta line repeats the ring and share (`◔ 25% of
+  200k`). The panel has three sections:
   - **USED**: the model's own count of the last call, with a stacked bar
     as wide as the body.
   - **PARTS**: one row per part with any tokens: system prompt, tools,
@@ -716,18 +764,26 @@ under a fold arrow, then the timeline, newest first.
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` bold `foreground` with `on N
   active` `secondary` during a turn, or `N active` bold `foreground` when
-  idle, then `· N done` (and `· N dropped`) in `muted` when there are
-  any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
+  idle, then `· N done`, `· N closed` and `· N dropped` in `muted` when
+  there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
   items still open (pending and in progress), one row each, each with
   `→ CODE · working 4m` (or `idle`) in `faint` for the agent it was given
   to: its code, whether it works, and how long the item has been in
   progress. The item's text is cut before the agent is; a narrow row
-  keeps `→ CODE`. Done and cancelled items sit under a `muted`
+  keeps `→ CODE`. Finished items sit under a `muted`
   `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
-  `/todos history` opens it (`▾`), listing each with its agent and
-  `done` or `cancelled`. Up to ten rows show, starting at the item in
+  `/todos history` opens it (`▾`), listing each with its agent and how
+  it ended. There are two end states, never mixed up: **done**, `✓` in
+  `success` and `done` (`Done` with no agent), only for an item with
+  evidence (its queue entry landed; its agent reported it finished with
+  nothing pushed; or the coordinator marked it completed in a turn that
+  ended well); and **closed**, a `muted` `–` and `closed` (`Closed`), for
+  any other finished item: one still open when a later request
+  superseded its task, one marked in a turn that failed or was cut off,
+  one whose push hasn't landed. Closed never claims done. An item dropped
+  on purpose keeps `⊘` and `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row; a `muted`
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items
@@ -882,6 +938,10 @@ column with its panel; the agents panel stays.
   order it ran, its dot, agent code, kind and duration, then when and
   what it was given and gave, then `open chat`, underlined, which opens
   the agent. A selected node shows its settings as `label  value` rows.
+  A webhook ignition's settings show its URL and secret once, when the
+  secret is made: the secret in bold, `Shown once: only its hash is
+  kept` under it in `warning`, and a `[ copy secret ]` button (or `c`).
+  After that only `[ regenerate secret ]` (or `g`), which makes a new one.
   Esc goes back to the runs, then closes the workflow.
 
 ### Interactive Elements
@@ -994,6 +1054,14 @@ just left of it with an upright plug (two prongs, a body and a cord),
 and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
+
+The context ring is exact on the desktop (`App::set_host_rings`): in
+place of the quarter glyph the terminal UI writes a private-use
+character for each percent, which the window draws as Cursor's progress
+ring, a faint track in the ring's colour with the arc in full colour
+over it, clockwise from the top. It is as tall as the text's capitals,
+centred across its cell and the blank one after it. The pointer leaving
+the window ends any hover, so the context card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

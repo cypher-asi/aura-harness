@@ -17,13 +17,15 @@ use crate::Theme;
 use ratatui::style::{Color, Modifier, Style};
 
 /// A todo's marker: an empty box while it waits, a half-filled circle
-/// while in progress, a check when done, a barred circle when dropped.
+/// while in progress, a check when done, a barred circle when dropped, a
+/// dash when closed (settled with nothing to prove it done).
 pub(super) const fn marker(status: TodoState) -> &'static str {
     match status {
         TodoState::Pending => "☐",
         TodoState::InProgress => "◐",
         TodoState::Completed => "✓",
         TodoState::Cancelled => "⊘",
+        TodoState::Closed => super::tasks::CLOSED_MARK,
     }
 }
 
@@ -33,7 +35,7 @@ pub(super) const fn marker_color(state: TodoState, theme: &Theme) -> Color {
     match state {
         TodoState::InProgress => theme.colors.foreground,
         TodoState::Pending => theme.colors.muted,
-        TodoState::Completed | TodoState::Cancelled => theme.colors.faint,
+        TodoState::Completed | TodoState::Cancelled | TodoState::Closed => theme.colors.faint,
     }
 }
 
@@ -44,7 +46,7 @@ pub(super) fn todo_style(state: TodoState, theme: &Theme) -> Style {
     match state {
         TodoState::InProgress => style.add_modifier(Modifier::BOLD),
         TodoState::Cancelled => style.add_modifier(Modifier::CROSSED_OUT),
-        TodoState::Pending | TodoState::Completed => style,
+        TodoState::Pending | TodoState::Completed | TodoState::Closed => style,
     }
 }
 

@@ -26,14 +26,13 @@
 
 use super::agents::aura_icon;
 use super::chrome::{Body, ScrollView};
-use super::plans::{marker, marker_color, todo_style};
+use super::plans::todo_style;
 use super::side_list::{name_style, render_empty, render_hidden, Tone};
 use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, PanelFocus};
 use crate::components::{
-    cell_style, list_row, list_row_with_detail, truncate_record_info, CellState, StatusIcon,
-    ROW_INSET,
+    cell_style, format_ago, list_row, truncate_record_info, CellState, StatusIcon, ROW_INSET,
 };
 use crate::events::{PlanView, TaskState, TaskView, TodoView};
 use crate::{App, Theme};
@@ -48,18 +47,17 @@ use ratatui::{
 /// Label of the header of the tasks that work on no listed plan.
 const NO_PLAN: &str = "No Plan";
 
-/// A task's icon: the aura while an agent works on it, else how it ended.
-/// A failure a newer task made up for (`stale`) is no longer an error.
+/// A task's icon: the aura while an agent works on it, else its mark
+/// ([`TaskMark::of_task`]).
 fn task_icon(task: &TaskView, stale: bool, app: &App, theme: &Theme) -> StatusIcon {
-    match task.state {
-        TaskState::Running => aura_icon(app),
-        TaskState::Open => StatusIcon::new("○", theme.colors.warning),
-        TaskState::Completed => StatusIcon::new("✓", theme.colors.success),
-        TaskState::Failed if stale => StatusIcon::new("✗", theme.colors.muted),
-        TaskState::Failed => StatusIcon::new("✗", theme.colors.error),
-        TaskState::Cancelled => StatusIcon::new("✗", theme.colors.muted),
+    if task.state == TaskState::Running {
+        return aura_icon(app);
     }
+    TaskMark::of_task(task.state, stale).icon(theme)
 }
+
+/// The mark of an item or task no longer tracked and not proved done.
+pub(super) const CLOSED_MARK: &str = "–";
 
 /// Draw the plans and tasks into `inner`, the body below the tab bar of
 /// the panel bordered by `area`.
@@ -125,22 +123,24 @@ fn task_tree_lines(
 ) -> (Vec<Line<'static>>, ScrollView) {
     let visible = body.visible();
     let width = body.width();
-    let lines = list
-        .rows()
-        .iter()
-        .enumerate()
-        .skip(view.first)
-        .take(visible)
-        .map(|(i, &row)| {
-            let lit = view.focused && i == list.selected();
-            let state = CellState::of(lit, view.hovered == Some(i));
-            row_line(list, row, (width, state), app, theme)
-        })
-        .collect();
+    let mut lines = Vec::with_capacity(visible);
+    // Only the rows on screen are laid out, each one or two screen rows.
+    for (i, &row) in list.rows().iter().enumerate().skip(view.first) {
+        if lines.len() >= visible {
+            break;
+        }
+        let lit = view.focused && i == list.selected();
+        let state = CellState::of(lit, view.hovered == Some(i));
+        lines.push(row_line(list, row, (width, state), app, theme));
+        if row.lines() > 1 {
+            lines.push(detail::detail_line(list, row, (width, state), app, theme));
+        }
+    }
+    lines.truncate(visible);
     let scroll = ScrollView {
-        total: list.rows().len(),
+        total: list.total_lines(),
         visible,
-        first: view.first,
+        first: list.line_of(view.first),
     };
     (lines, scroll)
 }
@@ -273,39 +273,39 @@ fn task_line(
     if task.state == TaskState::Cancelled {
         name = name.add_modifier(Modifier::CROSSED_OUT);
     }
-    let who = task
-        .assignee
-        .as_ref()
-        .map(|assignee| format!("→ {assignee}"));
-    list_row_with_detail(
+    // Who does it is on the row under it; the time sits at the right.
+    let ago = (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
+    list_row(
         width,
         depth,
         task_icon(task, stale, app, theme),
-        (title, who.as_deref()),
+        title,
         cell_style(theme, state, name),
-        None,
+        ago.as_deref(),
     )
 }
 
-/// A plan's todo or a task's item: its box, its first line and who does
-/// it.
+/// A plan's todo or a task's item: its status dot and its first line;
+/// who does it is on the row under it.
 fn todo_line(
     todo: &TodoView,
     depth: usize,
     (width, state): (usize, CellState),
     theme: &Theme,
 ) -> Line<'static> {
-    let icon = StatusIcon::new(marker(todo.state), marker_color(todo.state, theme));
-    let agent = todo.assignee.as_deref().map(|agent| format!("→ {agent}"));
-    list_row_with_detail(
+    list_row(
         width,
         depth,
-        icon,
-        (todo.content.lines().next().unwrap_or(""), agent.as_deref()),
+        TaskMark::of_todo(todo).icon(theme),
+        todo.content.lines().next().unwrap_or(""),
         cell_style(theme, state, todo_style(todo.state, theme)),
         None,
     )
 }
 
+mod detail;
+mod mark;
+
+use mark::TaskMark;
 #[cfg(test)]
 mod tests;

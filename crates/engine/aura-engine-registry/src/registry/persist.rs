@@ -86,6 +86,7 @@ fn agent_row(
         code: agent.code.clone(),
         subtitle: agent.subtitle.clone(),
         archived_at: agent.archived_at,
+        spawned_by: agent.spawned_by.clone(),
     }
 }
 
@@ -135,28 +136,7 @@ pub(super) fn from_snapshot(snapshot: RegistrySnapshot) -> RegistryFile {
     let agents = snapshot
         .agents
         .into_iter()
-        .map(|record| RegisteredAgent {
-            parent: record.parent.map(|parent| {
-                zns_of
-                    .get(&parent)
-                    .cloned()
-                    .unwrap_or_else(|| format!("{PLACEHOLDER_PREFIX}{}", parent.to_hex()))
-            }),
-            zns_id: record.zns_id,
-            name: record.name,
-            created_at: record.created_at,
-            definition: record.definition,
-            project_id: record.project_id,
-            folder: record.folder,
-            archived: record.archived,
-            removed: record.removed,
-            title: record.title,
-            code: record.code,
-            subtitle: record.subtitle,
-            archived_at: record.archived_at,
-            legacy_member_of: None,
-            id: IdCache::default(),
-        })
+        .map(|record| agent_of(record, &zns_of))
         .collect();
     let projects = snapshot
         .projects
@@ -176,6 +156,33 @@ pub(super) fn from_snapshot(snapshot: RegistrySnapshot) -> RegistryFile {
         agents,
         prefixes: code::PrefixTable::from_map(meta.prefixes),
         last_numbers: code::LastNumbers::from_map(meta.last_numbers),
+    }
+}
+
+/// The agent of `record`, its parent named by the ZNS id in `zns_of`.
+fn agent_of(record: AgentRecord, zns_of: &HashMap<AgentId, String>) -> RegisteredAgent {
+    RegisteredAgent {
+        parent: record.parent.map(|parent| {
+            zns_of
+                .get(&parent)
+                .cloned()
+                .unwrap_or_else(|| format!("{PLACEHOLDER_PREFIX}{}", parent.to_hex()))
+        }),
+        zns_id: record.zns_id,
+        name: record.name,
+        created_at: record.created_at,
+        definition: record.definition,
+        project_id: record.project_id,
+        folder: record.folder,
+        archived: record.archived,
+        removed: record.removed,
+        title: record.title,
+        code: record.code,
+        subtitle: record.subtitle,
+        archived_at: record.archived_at,
+        spawned_by: record.spawned_by,
+        legacy_member_of: None,
+        id: IdCache::default(),
     }
 }
 
@@ -226,6 +233,7 @@ fn row_matches(
         code,
         subtitle,
         archived_at,
+        spawned_by,
     } = stored;
     *agent_id == agent.agent_id()
         && *zns_id == agent.zns_id
@@ -242,6 +250,7 @@ fn row_matches(
         && *code == agent.code
         && *subtitle == agent.subtitle
         && *archived_at == agent.archived_at
+        && *spawned_by == agent.spawned_by
 }
 
 /// `file`'s projects and meta as rows.

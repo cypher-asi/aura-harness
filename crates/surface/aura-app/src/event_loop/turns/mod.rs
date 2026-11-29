@@ -384,6 +384,21 @@ async fn run_pinned(
     }
 }
 
+/// Tell the chat its turn was cancelled.
+async fn say_cancelled(ui: &AgentUi) {
+    ui.send(UiCommand::ShowWarning("Turn cancelled".to_string()))
+        .await;
+}
+
+/// `result` with the todos it marked completed proved by its turn, unless
+/// the turn was `stopped`: a turn that ended well did that work.
+fn proved_if_well(mut result: AgentLoopResult, stopped: bool) -> AgentLoopResult {
+    if !stopped {
+        aura_exec_tools::todo::prove_marked(&mut result.todos);
+    }
+    result
+}
+
 /// Close the turn that ended as `ran`: keep what it left in `session`,
 /// report how it ended, and record Gate's outcome of it once the result
 /// is handled.
@@ -404,11 +419,10 @@ async fn finish(session: &mut AgentSession, ran: Ran, turn: &TurnParts<'_>) -> O
         super::trace::end_turn(rec, &result, cancelled);
     }
     if cancelled {
-        turn.ui
-            .send(UiCommand::ShowWarning("Turn cancelled".to_string()))
-            .await;
+        say_cancelled(turn.ui).await;
     }
     let stopped = cancelled || forwarded.credentials_rejected;
+    let result = result.map(|result| proved_if_well(result, stopped));
     let health = turn_health(&result, &forwarded, cancelled);
     let settled = ending.map(|ending| ending.settle(&result, stopped));
     end_request(session, &result, cancelled).await;

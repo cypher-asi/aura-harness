@@ -58,11 +58,16 @@ pub use alerts::AlertSettings;
 pub use app::flow::{
     layout as flow_layout, FlowState, MAX_ZOOM as FLOW_MAX_ZOOM, MIN_ZOOM as FLOW_MIN_ZOOM,
 };
+/// The context ring's character for a share, and the share a character
+/// stands for, for a front end that draws rings itself
+/// ([`App::set_host_rings`]).
+pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, HostedWorkflow, InboxRow,
     LastSelection, ListBand, ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome, PaneSplits,
-    PaneTab, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope,
-    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    PaneTab, PanelFocus, PanelLink, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab,
+    SideScope, WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget,
+    SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

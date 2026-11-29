@@ -65,7 +65,9 @@ mod records;
 mod write;
 
 pub use error::AgentStoreError;
-pub use records::{AgentRecord, ProjectRecord, RegistryDiff, RegistryMeta, RegistrySnapshot};
+pub use records::{
+    AgentRecord, ProjectRecord, RegistryDiff, RegistryMeta, RegistrySnapshot, SpawnedBy,
+};
 
 type Db = DBWithThreadMode<MultiThreaded>;
 

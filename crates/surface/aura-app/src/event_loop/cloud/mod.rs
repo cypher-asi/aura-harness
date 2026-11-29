@@ -57,7 +57,9 @@ use crate::cloud::{CloudHub, PlaceRequest, RemoteEvent};
 
 mod blocked_starts;
 mod boot;
+pub(in crate::event_loop) mod canceller;
 mod copy_note;
+mod disk_watch;
 mod ended;
 #[cfg(test)]
 mod ended_tests;

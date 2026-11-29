@@ -40,15 +40,9 @@ impl VmFleet {
     /// either, or its node won't start (the error then holds the end of
     /// its log).
     pub async fn revive_node(&self, agent: &str) -> CloudResult<Revival> {
-        let machine = self
-            .view(agent)
-            .map(|view| view.machine.name)
-            .ok_or_else(|| CloudError::NotFound {
-                what: "machine",
-                name: agent.to_string(),
-            })?;
-        let provider = self.provider();
-        let health = provider
+        let machine = self.machine_of(agent)?;
+        let health = self
+            .provider()
             .exec(&machine, LOCAL_HEALTH, None, REVIVE_TIMEOUT)
             .await?;
         if health.success() {
@@ -56,13 +50,43 @@ impl VmFleet {
             return Ok(Revival::ProxyOnly);
         }
         tracing::warn!(%agent, %machine, "the node doesn't answer on its machine; starting it again");
+        self.restart_on(agent, &machine).await?;
+        Ok(Revival::Restarted)
+    }
+
+    /// Stop `agent`'s node, start it again and claim it: its store is
+    /// opened afresh, as after its disk filled up.
+    ///
+    /// # Errors
+    ///
+    /// When the machine is gone, its node won't start (the error then
+    /// holds the end of its log), or the claim fails.
+    pub async fn restart_node(&self, agent: &str) -> CloudResult<()> {
+        let machine = self.machine_of(agent)?;
+        tracing::warn!(%agent, %machine, "restarting the node");
+        self.restart_on(agent, &machine).await
+    }
+
+    /// The name of `agent`'s machine.
+    fn machine_of(&self, agent: &str) -> CloudResult<String> {
+        self.view(agent)
+            .map(|view| view.machine.name)
+            .ok_or_else(|| CloudError::NotFound {
+                what: "machine",
+                name: agent.to_string(),
+            })
+    }
+
+    /// Stop and start the node on `machine`, `agent`'s, and claim it.
+    async fn restart_on(&self, agent: &str, machine: &str) -> CloudResult<()> {
         let restart = format!("{STOP_NODE}; {START_NODE}");
-        let out = provider
-            .exec(&machine, &restart, None, REVIVE_TIMEOUT)
+        let out = self
+            .provider()
+            .exec(machine, &restart, None, REVIVE_TIMEOUT)
             .await?;
         if !out.success() {
             return Err(CloudError::ExecFailed {
-                machine,
+                machine: machine.to_string(),
                 command: "start the node again".into(),
                 exit_code: out.exit_code,
                 stderr: out.stderr_summary(600),
@@ -74,6 +98,6 @@ impl VmFleet {
                 op: "claim the restarted node",
                 after: CLAIM_TIMEOUT,
             })??;
-        Ok(Revival::Restarted)
+        Ok(())
     }
 }

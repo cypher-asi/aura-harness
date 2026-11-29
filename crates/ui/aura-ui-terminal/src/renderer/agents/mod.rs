@@ -189,6 +189,8 @@ pub(super) fn agent_badge<'b>(
         let color = match (mark.update_failed, mark.foreign, active) {
             // Its node is older than the hub's, and couldn't be updated.
             (true, _, _) => crate::renderer::failure_color(theme),
+            // Its machine is low on disk.
+            _ if mark.low_disk => colors.warning,
             (false, true, _) => colors.faint,
             (false, false, true) => colors.success,
             (false, false, false) => colors.muted,
@@ -211,6 +213,7 @@ pub(in crate::renderer) struct CloudMark {
     text: String,
     foreign: bool,
     update_failed: bool,
+    low_disk: bool,
 }
 
 /// [`CloudMark`] of `agent`, when it runs in the cloud.
@@ -227,6 +230,7 @@ pub(in crate::renderer) fn cloud_mark(
         text,
         foreign,
         update_failed,
+        low_disk: agent.low_disk.is_some(),
     })
 }
 

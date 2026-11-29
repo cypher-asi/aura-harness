@@ -88,6 +88,7 @@ fn agent(zns_id: &str, name: &str, position: u64) -> AgentRecord {
         code: None,
         subtitle: None,
         archived_at: None,
+        spawned_by: None,
     }
 }
 

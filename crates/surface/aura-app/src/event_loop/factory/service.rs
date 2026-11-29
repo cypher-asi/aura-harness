@@ -181,6 +181,9 @@ impl QueueService {
     /// Queue `observed` in the queue of the repo its agent works in.
     async fn take(self: &Arc<Self>, observed: ObservedPush) {
         let ObservedPush { agent, push } = observed;
+        // The agent's next report names the branch, so the todo it closes
+        // is done only once the branch lands.
+        crate::event_loop::inbox::note_push(&self.hub, agent, &push.branch).await;
         let ui = AgentUi::new(self.commands.clone(), agent);
         let Some(folder) = lock(&self.hub.registry).project_folder(agent) else {
             warn!(%agent, branch = %push.branch, "A push from an agent with no folder; not queued");
@@ -327,6 +330,10 @@ impl QueueService {
             };
             match event {
                 Ok(QueueEvent::Finished(entry)) => {
+                    self.hub
+                        .workflows
+                        .live
+                        .send_event(crate::event_loop::workflows::AppEvent::merge(&entry));
                     self.send_back(&entry, &repo_queue.target).await;
                     if entry.status == MergeStatus::Merged {
                         // The target moved: re-probe what is queued.

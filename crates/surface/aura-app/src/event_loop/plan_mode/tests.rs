@@ -77,6 +77,7 @@ fn perf_task_record(task: u64, todo_ids: &[String], words: &str) -> TaskRecord {
                     state: TodoState::Completed,
                     assignee: None,
                     task: None,
+                    proof: None,
                 })
                 .collect(),
             summary: Some(words.to_string()),
@@ -242,6 +243,7 @@ fn a_list_with_every_item_closed_is_dropped() {
         content: "A".into(),
         status,
         assignee: None,
+        proof: None,
     };
     let done = vec![item(TodoStatus::Completed), item(TodoStatus::Cancelled)];
     assert!(unfinished_todos(done).is_empty());
@@ -282,6 +284,7 @@ fn a_list_with_the_plans_todo_ids_is_its_build_list() {
         content: "anything".into(),
         status,
         assignee: None,
+        proof: None,
     };
 
     // Status and content may change while building; the ids decide.

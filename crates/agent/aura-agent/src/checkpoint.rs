@@ -276,6 +276,7 @@ mod tests {
                 content: "ship it".to_string(),
                 status: TodoStatus::InProgress,
                 assignee: None,
+                proof: None,
             }],
             SessionUsage {
                 calls: 3,

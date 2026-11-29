@@ -11,41 +11,43 @@
 //!
 //! Typed newlines (Shift+Enter) start a new row. Past its most rows the
 //! box follows the cursor, and the wheel over it scrolls the text until
-//! the next edit or cursor move. While a turn runs, a
-//! stop button sits at the right end of the first row and the text wraps
-//! before it:
+//! the next edit or cursor move. The context ring sits at the right end
+//! of the first row (see `ring`), and while a turn runs a stop button
+//! right of it; the text wraps before them:
 //!
 //! ```text
-//! │  →  Add a follow-up          ■ Stop  │
+//! │  →  Add a follow-up   ◔ 25%  ■ Stop  │
 //! ```
 //!
 //! In the terminal the prompt has no box: it follows the output in the
 //! Chat body, as a terminal's does (see `chat_panel::terminal`).
 
+mod draw;
 mod inline;
+mod ring;
 mod rows;
 mod spans;
 #[cfg(test)]
 mod wrap_tests;
 
+pub(super) use draw::join_divider;
+use draw::{
+    place_cursor, render_box, render_placeholder, render_prompt, render_rows, render_stop_button,
+};
 pub(super) use inline::show_input;
+pub(super) use ring::alarm_color;
+use ring::{render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
 pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
 
 use super::text::display_width;
 use crate::{
-    app::{AppState, HoverTarget, InputRows, PanelFocus},
+    app::{AppState, InputRows},
     input_wrap::{row_starts, wrapped_cursor},
     App, Theme,
 };
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
-    Frame,
-};
+use ratatui::{layout::Rect, text::Span, Frame};
 
 /// Rows the box's border adds to the rows of text: only the bottom one,
 /// since the Chat body's bottom border sits on top of the text.
@@ -69,9 +71,13 @@ const PLACEHOLDER_GAP: u16 = 1;
 const STOP_LABEL: &str = "■ Stop";
 /// Blank columns between the typed text and the stop button.
 const STOP_GAP: u16 = 1;
-/// Fewest columns the stop button leaves for typing; a narrower box
-/// goes without the button (Ctrl+C still stops the turn).
-const MIN_TYPING_WITH_STOP: u16 = 8;
+/// Blank columns between the typed text and the context ring, and
+/// between the ring and the stop button.
+const RING_GAP: u16 = 2;
+/// Fewest columns the stop button and the context ring leave for typing;
+/// a narrower box goes without the ring, then without the button (Ctrl+C
+/// still stops the turn).
+const MIN_TYPING: u16 = 8;
 
 /// Where the input goes in a box spanning `area`'s columns.
 struct Plan<'a> {
@@ -93,6 +99,9 @@ struct Plan<'a> {
     /// Column of the stop button, shown on the first row while a turn
     /// runs and the box has room for it.
     stop_x: Option<u16>,
+    /// Column of the context ring on the first row and what it shows,
+    /// when the box has room for it.
+    ring: Option<(u16, Indicator)>,
 }
 
 /// Lay out the input in a box spanning `area`'s columns, `visible` rows
@@ -122,6 +131,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         cursor: shape.cursor,
         placeholder: shape.placeholder,
         stop_x: shape.stop_x,
+        ring: shape.ring,
     }
 }
 
@@ -142,6 +152,7 @@ struct Shape<'a> {
     cursor: (usize, usize),
     placeholder: Option<String>,
     stop_x: Option<u16>,
+    ring: Option<(u16, Indicator)>,
 }
 
 impl Shape<'_> {
@@ -164,9 +175,12 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let typing_x = prompt_x.saturating_add(prompt_width);
     let full_right = (area.x + area.width).saturating_sub(1 + PAD);
     let stop_x = stop_button_x(app, typing_x, full_right);
-    // The text wraps before the button, so the layout's height (from
-    // `input_rows`) and the drawn rows agree while it is shown.
-    let right = stop_x.map_or(full_right, |x| x.saturating_sub(STOP_GAP));
+    let ring_right = stop_x.map_or(full_right, |x| x.saturating_sub(RING_GAP));
+    let ring = ring_x(app, prompt, typing_x, ring_right);
+    // The text wraps before the ring and the button, so the layout's
+    // height (from `input_rows`) and the drawn rows agree while they are
+    // shown.
+    let right = text_right(ring, stop_x, full_right);
     let width = usize::from(right.saturating_sub(typing_x).max(1));
 
     let starts = row_starts(&display_input, width);
@@ -183,6 +197,7 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
         cursor,
         placeholder,
         stop_x,
+        ring,
     }
 }
 
@@ -247,7 +262,7 @@ fn placeholder(app: &App, input: &str, prompt: &str) -> Option<String> {
 
 /// Column where the stop button starts, right-aligned before the box's
 /// right padding, while the agent on screen is busy and the box leaves
-/// [`MIN_TYPING_WITH_STOP`] columns to type in beside it.
+/// [`MIN_TYPING`] columns to type in beside it.
 fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     // With no agent on screen there is no turn of its to stop.
     if !app.is_busy() || app.no_agent_on_screen() {
@@ -256,7 +271,31 @@ fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     let label = u16::try_from(display_width(STOP_LABEL)).ok()?;
     let x = right.checked_sub(label)?;
     let typing = x.checked_sub(STOP_GAP)?.checked_sub(typing_x)?;
-    (typing >= MIN_TYPING_WITH_STOP).then_some(x)
+    (typing >= MIN_TYPING).then_some(x)
+}
+
+/// Column the typed text ends before: the gap before the context ring,
+/// else before the stop button, else `right`.
+fn text_right(ring: Option<(u16, Indicator)>, stop_x: Option<u16>, right: u16) -> u16 {
+    match (ring, stop_x) {
+        (Some((x, _)), _) => x.saturating_sub(RING_GAP),
+        (None, Some(x)) => x.saturating_sub(STOP_GAP),
+        (None, None) => right,
+    }
+}
+
+/// Column where the context ring starts, right-aligned at `right`, and
+/// what it shows: on the chat's prompt in its box, once the agent on
+/// screen has a count, while the box leaves [`MIN_TYPING`] columns to
+/// type in beside it and the stop button.
+fn ring_x(app: &App, prompt: &str, typing_x: u16, right: u16) -> Option<(u16, Indicator)> {
+    if prompt != CHAT_PROMPT || app.terminal_inline() {
+        return None;
+    }
+    let indicator = Indicator::of(app)?;
+    let x = right.checked_sub(indicator.width())?;
+    let typing = x.checked_sub(RING_GAP)?.checked_sub(typing_x)?;
+    (typing >= MIN_TYPING).then_some((x, indicator))
 }
 
 /// Rows of text the input wants in a box spanning `area`'s columns, at
@@ -275,6 +314,8 @@ pub(super) fn input_rows(area: Rect, app: &App, max_rows: u16) -> u16 {
 pub(super) struct InputDrawn {
     /// Cells of the stop button, if it was drawn
     pub(super) stop: Option<Rect>,
+    /// Cells of the context ring and its share, if they were drawn
+    pub(super) ring: Option<Rect>,
     /// Columns the text wraps at, if the box was drawn
     pub(super) wrap_width: Option<usize>,
     /// Rows of text and which of them were shown, if the box was drawn
@@ -295,8 +336,9 @@ pub(super) fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &The
     render_text(frame, area, inner, app, theme)
 }
 
-/// The prompt, the typed text, the placeholder, the stop button and the
-/// cursor, in `inner`, the cells of `area` inside its sides.
+/// The prompt, the typed text, the placeholder, the context ring, the
+/// stop button and the cursor, in `inner`, the cells of `area` inside its
+/// sides.
 pub(super) fn render_text(
     frame: &mut Frame,
     area: Rect,
@@ -309,9 +351,7 @@ pub(super) fn render_text(
     let right = inner.x + inner.width;
     render_prompt(frame, &plan, inner, right, theme);
 
-    let typing_right = plan
-        .stop_x
-        .map_or(right, |x| x.saturating_sub(STOP_GAP).min(right));
+    let typing_right = text_right(plan.ring, plan.stop_x, right).min(right);
     let text = TextArea {
         x: plan.typing_x,
         y: inner.y,
@@ -320,6 +360,9 @@ pub(super) fn render_text(
     let stop = plan
         .stop_x
         .map(|x| render_stop_button(frame, x, inner, app, theme));
+    let ring = plan
+        .ring
+        .map(|ring| render_ring(frame, ring, inner, app, theme));
     if let Some(placeholder) = plan.placeholder {
         render_placeholder(frame, placeholder, &text, theme);
     }
@@ -329,6 +372,7 @@ pub(super) fn render_text(
     place_cursor(frame, app, plan.cursor, &rows, &text);
     InputDrawn {
         stop,
+        ring,
         wrap_width: Some(wrap_width),
         rows: Some(rows),
     }
@@ -339,139 +383,4 @@ struct TextArea {
     x: u16,
     y: u16,
     width: u16,
-}
-
-/// Draw the box's side and bottom borders, join them to the divider
-/// above, and return the cells inside.
-fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(super::chrome::border_color(
-            app.focus() == PanelFocus::Chat,
-            theme,
-        )));
-    let block = if app.editing_queued() {
-        block.title_bottom(super::queue_panel::editing_title(theme.colors.warning))
-    } else {
-        block
-    };
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    join_divider(frame, area);
-    inner
-}
-
-fn render_prompt(frame: &mut Frame, plan: &Plan<'_>, inner: Rect, right: u16, theme: &Theme) {
-    let prompt_width = plan.typing_x - plan.prompt_x;
-    frame.render_widget(
-        Paragraph::new(Line::from(prompt_spans(
-            plan.prompt,
-            theme.colors.muted,
-            theme,
-        ))),
-        Rect {
-            x: plan.prompt_x,
-            y: inner.y,
-            width: prompt_width.min(right.saturating_sub(plan.prompt_x)),
-            height: 1,
-        },
-    );
-}
-
-fn render_placeholder(frame: &mut Frame, placeholder: String, text: &TextArea, theme: &Theme) {
-    // Start one column past the cursor so its blink lands on a blank
-    // cell instead of covering the placeholder's first letter.
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            placeholder,
-            Style::default().fg(theme.colors.muted),
-        )),
-        Rect {
-            x: text.x.saturating_add(PLACEHOLDER_GAP),
-            y: text.y,
-            width: text.width.saturating_sub(PLACEHOLDER_GAP),
-            height: 1,
-        },
-    );
-}
-
-fn render_rows(
-    frame: &mut Frame,
-    rows: Vec<Vec<Span<'static>>>,
-    shown: &InputRows,
-    text: &TextArea,
-) {
-    // `rows` are the shown ones already, from the first shown on.
-    for (i, row) in rows.into_iter().take(shown.visible).enumerate() {
-        let y = text.y + u16::try_from(i).unwrap_or(u16::MAX);
-        frame.render_widget(
-            Paragraph::new(Line::from(row)),
-            Rect {
-                x: text.x,
-                y,
-                width: text.width,
-                height: 1,
-            },
-        );
-    }
-}
-
-fn place_cursor(
-    frame: &mut Frame,
-    app: &App,
-    cursor: (usize, usize),
-    shown: &InputRows,
-    text: &TextArea,
-) {
-    // A cursor scrolled out of view stays hidden rather than being drawn
-    // on a row it is not on, and a modal hides the input and its cursor.
-    let (first, visible) = (shown.top, shown.visible);
-    let (row, col) = cursor;
-    let cursor_shown = (first..first + visible).contains(&row);
-    if cursor_shown && app.modal().is_none() {
-        let y = text.y + u16::try_from(row - first).unwrap_or(0);
-        let x = text
-            .x
-            .saturating_add(u16::try_from(col).unwrap_or(u16::MAX));
-        frame.set_cursor_position((x, y));
-    }
-}
-
-/// Draw the stop button at column `x` on the box's first row and return
-/// its cells. It is in the error color, and lit while the pointer is on
-/// it like the other buttons.
-fn render_stop_button(frame: &mut Frame, x: u16, inner: Rect, app: &App, theme: &Theme) -> Rect {
-    let width = u16::try_from(display_width(STOP_LABEL)).unwrap_or(u16::MAX);
-    let cell = Rect {
-        x,
-        y: inner.y,
-        width: width.min(inner.right().saturating_sub(x)),
-        height: 1,
-    };
-    let style = Style::default()
-        .fg(crate::renderer::failure_color(theme))
-        .add_modifier(Modifier::BOLD);
-    let style = if app.hover() == Some(HoverTarget::StopTurn) {
-        style.bg(theme.colors.surface_hover)
-    } else {
-        style
-    };
-    frame.render_widget(Paragraph::new(Span::styled(STOP_LABEL, style)), cell);
-    cell
-}
-
-/// Turn the bottom corners of the border above `area` into joints, so
-/// that border reads as a line across one panel. The cells keep their
-/// style, so the line stays in whatever color the body above drew it.
-pub(super) fn join_divider(frame: &mut Frame, area: Rect) {
-    let Some(y) = area.y.checked_sub(1) else {
-        return;
-    };
-    let buf = frame.buffer_mut();
-    let right = area.right().saturating_sub(1);
-    for (x, joint) in [(area.x, "├"), (right, "┤")] {
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol(joint);
-        }
-    }
 }

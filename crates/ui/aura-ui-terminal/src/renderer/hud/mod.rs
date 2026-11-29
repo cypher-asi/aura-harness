@@ -1,10 +1,10 @@
 //! What the agent on screen has used and is working on: the footer under
 //! the input, the notice beside it, and the to-do header and rows the
-//! to-do drawer draws.
+//! to-do drawer draws. How full its context window is shows at the right
+//! end of the input box instead (`input::ring`).
 //!
 //! ```text
-//! qwen3:4b · auto thinking · ◔ 23% context used · 2 calls      ● Ready
-//! / for commands · @ for files · $ for a terminal · Ctrl+O steps
+//! qwen3:4b · auto thinking · 96% cached · 2 calls              ● Ready
 //! ```
 
 mod notice;
@@ -12,8 +12,6 @@ mod notice;
 pub(super) use notice::{notice_icon, render_notice};
 
 use super::text::display_width;
-use crate::app::format::format_tokens;
-use crate::app::hud::context_usage::ring;
 use crate::app::hud::{Hud, SessionStats};
 use crate::mode_command::PermissionMode;
 use crate::{App, Theme};
@@ -37,12 +35,11 @@ const SEPARATOR: &str = " · ";
 /// Rows the footer takes under the input box.
 pub(super) const FOOTER_ROWS: u16 = 1;
 
-/// What the status line reports usage against: `gate`, or one model and
-/// its context window when known.
+/// What the status line reports usage against: `gate`, or one model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FooterModel {
     Gate,
-    Model { window: Option<u64> },
+    Model,
 }
 
 impl FooterModel {
@@ -50,23 +47,18 @@ impl FooterModel {
         if app.current_model() == "gate" {
             Self::Gate
         } else {
-            Self::Model {
-                window: app.current_model_option().and_then(|m| m.context_window),
-            }
+            Self::Model
         }
     }
 }
 
 /// The parts of the status line after the model, most important first.
-/// On one model the context share is of that model's window, so it is
-/// right as soon as the model is picked. Under `gate` it is left out,
-/// since each turn may run on a model with a different window, and the
-/// models used are counted instead.
+/// Under `gate` the models used are counted, since each turn may run on a
+/// different one.
 pub(super) fn status_parts(hud: &Hud, model: FooterModel, theme: &Theme) -> Vec<(String, Color)> {
     let stats = &hud.stats;
     let mut parts = Vec::new();
     push_mode_part(&mut parts, hud.mode, theme);
-    push_context_part(&mut parts, stats, model, theme);
     push_usage_parts(&mut parts, stats, model, theme);
     push_work_parts(&mut parts, hud, theme);
     parts
@@ -84,35 +76,6 @@ fn push_mode_part(parts: &mut Vec<(String, Color)>, mode: Option<PermissionMode>
             ));
         }
         Some(mode) => parts.push((format!("{mode} mode"), theme.colors.success)),
-    }
-}
-
-/// How much of the model's context window is used, on one model, with
-/// the ring when the window is known. A click on it opens the CONTEXT
-/// panel ([`context_part`] finds where it was drawn).
-fn push_context_part(
-    parts: &mut Vec<(String, Color)>,
-    stats: &SessionStats,
-    model: FooterModel,
-    theme: &Theme,
-) {
-    let window = match model {
-        FooterModel::Gate => None,
-        FooterModel::Model { window } => Some(window),
-    };
-    if let Some(window) = window.filter(|_| stats.context_tokens > 0) {
-        let mut text = format!("{} context", format_tokens(stats.context_tokens));
-        let mut color = theme.colors.muted;
-        if let Some(percent) = stats.context_percent_in(window.or(stats.context_limit)) {
-            // The ring fills as the window does; a click opens CONTEXT.
-            text = format!("{} {percent}% context used", ring(percent));
-            color = match percent {
-                90.. => theme.colors.error,
-                75.. => theme.colors.warning,
-                _ => theme.colors.muted,
-            };
-        }
-        parts.push((text, color));
     }
 }
 
@@ -206,26 +169,6 @@ fn fitting<'a>(parts: Vec<Vec<Span<'a>>>, room: usize, theme: &Theme) -> Vec<Spa
     spans
 }
 
-/// Where the context part, the one that starts with a ring, was drawn
-/// among `spans` on `row`.
-fn context_part(spans: &[Span<'_>], row: Rect) -> Option<Rect> {
-    let mut x = 0;
-    for span in spans {
-        let width = display_width(&span.content);
-        let rings = ["○ ", "◔ ", "◑ ", "◕ ", "● "];
-        if rings.iter().any(|r| span.content.starts_with(r)) && span.content.contains("context") {
-            return Some(Rect {
-                x: row.x.saturating_add(u16::try_from(x).ok()?),
-                width: u16::try_from(width).ok()?.min(row.width),
-                height: 1,
-                ..row
-            });
-        }
-        x += width;
-    }
-    None
-}
-
 fn spans_width(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|s| display_width(&s.content)).sum()
 }
@@ -237,7 +180,6 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// notice can go on the row: the gap between the two, or everything left
 /// of the status when that gap is too narrow to read.
 pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
-    app.set_context_ring_area(None);
     if area.height == 0 || area.width == 0 {
         return Rect { height: 0, ..area };
     }
@@ -253,20 +195,17 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
             parts.push(vec![Span::styled(text, Style::default().fg(color))]);
         }
     }
-    parts.push(super::model_indicator_spans(app, theme));
-    parts.push(super::thinking_indicator_spans(app, theme));
+    parts.push(super::app_header::model_indicator_spans(app, theme));
+    parts.push(super::app_header::thinking_indicator_spans(app, theme));
     parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
     let stats = fitting(parts, room, theme);
     let stats_width = spans_width(&stats);
-    let ring = context_part(&stats, row);
     frame.render_widget(Paragraph::new(Line::from(stats)), row);
     frame.render_widget(
         Paragraph::new(Line::from(status)).alignment(Alignment::Right),
         row,
     );
 
-    // The spans borrow from `app`; the ring is recorded once they're drawn.
-    app.set_context_ring_area(ring);
     let left_of_status = Rect {
         width: u16::try_from(room).unwrap_or(u16::MAX),
         ..row

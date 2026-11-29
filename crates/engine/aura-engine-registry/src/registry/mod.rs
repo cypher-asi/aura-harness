@@ -209,6 +209,10 @@ pub struct RegisteredAgent {
     /// unless the agent has a title; `name` stays the agent's identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
+    /// What started the agent, when not the user or its parent (a
+    /// workflow's step); set once, when registered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_by: Option<aura_store_db::SpawnedBy>,
     /// Version 0: ZNS id of the agent heading the project this one was
     /// added to.
     #[serde(default, rename = "member_of", skip_serializing)]

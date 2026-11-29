@@ -105,7 +105,7 @@ fn query(limit: usize) -> QueueQuery {
 #[test]
 fn queue_status_has_what_the_queue_tab_shows() {
     let state = queue();
-    let status = queue_status("main", "aura-harness", &page(&state), &query(30));
+    let status = queue_status("main", "aura-harness", &page(&state), &query(30), at(60));
     let tab = crate::event_loop::factory::view::queue_view("main", "/r", &state.entries, 0, None);
     let listed = status["entries"].as_array().cloned().unwrap_or_default();
     assert_eq!(listed.len(), tab.entries.len());
@@ -145,10 +145,34 @@ fn queue_status_has_what_the_queue_tab_shows() {
 }
 
 #[test]
+fn queue_status_says_how_long_an_entry_has_been_testing() {
+    let state = queue();
+    // The entry under test started at `at(50)`.
+    let now = at(50 + 400 * 60);
+    let status = queue_status("main", "r", &page(&state), &query(30), now);
+    assert_eq!(status["testing"]["since"], at(50).to_rfc3339());
+    assert_eq!(status["testing"]["minutes"], 400);
+    let listed = status["entries"].as_array().cloned().unwrap_or_default();
+    let testing = listed
+        .iter()
+        .find(|e| e["state"] == "testing")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(testing["testing_since"], at(50).to_rfc3339());
+    assert_eq!(testing["testing_minutes"], 400);
+    let waiting = listed
+        .iter()
+        .find(|e| e["state"] == "queued")
+        .cloned()
+        .unwrap_or_default();
+    assert!(waiting["testing_minutes"].is_null());
+}
+
+#[test]
 fn queue_status_filters_by_state_and_time_and_cuts_to_the_limit() {
     let state = queue();
     let page = page(&state);
-    let only = |q: QueueQuery| queue_status("main", "r", &page, &q);
+    let only = |q: QueueQuery| queue_status("main", "r", &page, &q, at(60));
     let failed = only(QueueQuery {
         state: Some("failed".into()),
         ..query(30)
@@ -181,6 +205,7 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
         state,
         assignee: None,
         task: None,
+        proof: None,
     };
     let tasks = vec![TaskView {
         id: "t1".into(),
@@ -310,6 +335,24 @@ fn an_outcome_line_names_the_entry_pr_owner_and_why() {
         "{failed}"
     );
     assert!(outcome_line(&entry_of(&state, "queued")).is_none());
+}
+
+#[test]
+fn a_landed_line_carries_the_marker_that_proves_its_todos_done() {
+    let state = queue();
+    let entry = entry_of(&state, "landed");
+    let (_, line) = outcome_line(&entry).unwrap_or_default();
+    let landings = aura_exec_tools::todo::queue_landings(&line);
+    assert_eq!(
+        landings,
+        [(
+            entry.branch.clone(),
+            entry.merged.clone().unwrap_or_default()
+        )]
+    );
+    let (shown, prompt) = notice_text(std::slice::from_ref(&line));
+    assert!(!shown.contains("queue_landed"), "{shown}");
+    assert!(prompt.contains("<queue_landed "), "{prompt}");
 }
 
 #[test]

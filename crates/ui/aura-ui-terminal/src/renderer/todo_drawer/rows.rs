@@ -6,13 +6,20 @@
 //! it was given to and how that agent is doing, else the item's state.
 //!
 //! ```text
-//! ⬢ 2 active · 5 done
+//! ⬢ 2 active · 1 done · 3 closed · 1 dropped
 //! ◐ Fix the redirect
 //!   FEN6 · working 4m
 //! ☐ Run the tests
 //!   Pending
 //! ▸ Finished to-dos  5
 //! ```
+//!
+//! A finished item is done only with evidence: a landed queue entry, its
+//! agent's ok report of work that needed no code, or its coordinator
+//! marking it completed in a turn that ended well (`✓` in `success`,
+//! `done`). One dropped on purpose stays `⊘` and `cancelled`. Any other is
+//! only closed: no longer tracked and not claimed done (`–` and `closed`,
+//! both muted).
 //!
 //! Nothing is bold. As on the side panel, only the marker has the item's
 //! state color: the text is `foreground` while the item is open and
@@ -21,6 +28,7 @@
 use super::super::hud::truncate;
 use super::super::plans::{marker, marker_color};
 use super::super::side_list::{name_style, Tone};
+use super::super::tasks::CLOSED_MARK;
 use super::super::text::display_width;
 use crate::app::TodoAgent;
 use crate::events::{PlanView, TodoState, TodoView};
@@ -263,8 +271,10 @@ fn window(entries: &[Entry<'_>], current: usize, room: usize) -> (usize, usize) 
     (first, end)
 }
 
-/// `2 active · 5 done`, with `Working on` before it during a turn; `dropped`
-/// counts cancelled items when there are any.
+/// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
+/// during a turn: `done` counts the items proved done, `dropped` those
+/// cancelled on purpose, `closed` the other finished ones, each when there
+/// are any.
 pub(super) fn count_spans(
     app: &App,
     theme: &Theme,
@@ -273,14 +283,16 @@ pub(super) fn count_spans(
 ) -> Vec<Span<'static>> {
     let todos = &app.hud().todos;
     let active = todos.iter().filter(|t| !t.state.is_closed()).count();
-    let done = todos
-        .iter()
-        .filter(|t| t.state == TodoState::Completed)
-        .count();
+    let done = todos.iter().filter(|t| t.is_done()).count();
     let dropped = todos
         .iter()
         .filter(|t| t.state == TodoState::Cancelled)
         .count();
+    let closed = todos
+        .iter()
+        .filter(|t| t.state.is_closed() && !t.is_done())
+        .count()
+        - dropped;
     let lit = Style::default().fg(theme.colors.foreground);
     let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
     let count = format!("{active} active");
@@ -304,6 +316,9 @@ pub(super) fn count_spans(
     let muted = Style::default().fg(theme.colors.muted);
     if done > 0 {
         spans.push(Span::styled(format!(" · {done} done"), muted));
+    }
+    if closed > 0 {
+        spans.push(Span::styled(format!(" · {closed} closed"), muted));
     }
     if dropped > 0 {
         spans.push(Span::styled(format!(" · {dropped} dropped"), muted));
@@ -335,14 +350,11 @@ pub(super) fn item_lines(
     room: usize,
     theme: &Theme,
 ) -> [Line<'static>; ITEM_ROWS] {
-    let mark = marker(todo.state);
+    let (mark, color) = item_marker(todo, theme);
     let indent = display_width(mark) + 1;
     let text_room = room.saturating_sub(indent).max(1);
     let text = Line::from(vec![
-        Span::styled(
-            format!("{mark} "),
-            Style::default().fg(marker_color(todo.state, theme)),
-        ),
+        Span::styled(format!("{mark} "), Style::default().fg(color)),
         Span::styled(
             truncate(&todo.content.replace('\n', " "), text_room),
             name_style(Tone::active_if(!todo.state.is_closed()), theme),
@@ -358,17 +370,35 @@ pub(super) fn item_lines(
     [text, detail]
 }
 
+/// An item's marker and its color: the state's while it is open or
+/// dropped, then `✓` in `success` when done and a muted `–` when only
+/// closed.
+fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, ratatui::style::Color) {
+    if todo.is_done() {
+        (marker(TodoState::Completed), theme.colors.success)
+    } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
+        (CLOSED_MARK, theme.colors.muted)
+    } else {
+        (marker(todo.state), marker_color(todo.state, theme))
+    }
+}
+
 /// What an item's second row says: the agent it was given to and how that
 /// agent is doing, `FEN6 · working 4m`, or how the item ended,
-/// `FEN6 · done`; for an item given to no agent, its state alone.
+/// `FEN6 · done` or `FEN6 · closed`; for an item given to no agent, its
+/// state alone.
 fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
     let Some(agent) = agent else {
-        return state_name(todo.state).to_string();
+        return state_name(todo).to_string();
     };
-    let status = match todo.state {
-        TodoState::Completed => "done".to_string(),
-        TodoState::Cancelled => "cancelled".to_string(),
-        state => agent_status(agent, state),
+    let status = if todo.is_done() {
+        "done".to_string()
+    } else if todo.state == TodoState::Cancelled {
+        "cancelled".to_string()
+    } else if todo.state.is_closed() {
+        "closed".to_string()
+    } else {
+        agent_status(agent, todo.state)
     };
     if status.is_empty() {
         agent.label.clone()
@@ -377,13 +407,16 @@ fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
     }
 }
 
-/// An item's state, said on its own row.
-const fn state_name(state: TodoState) -> &'static str {
-    match state {
+/// An item's state, said on its own row: `Done` only when proved,
+/// `Cancelled` when dropped on purpose, `Closed` for any other finished
+/// item.
+fn state_name(todo: &TodoView) -> &'static str {
+    match todo.state {
         TodoState::Pending => "Pending",
         TodoState::InProgress => "In progress",
-        TodoState::Completed => "Done",
+        TodoState::Completed if todo.is_done() => "Done",
         TodoState::Cancelled => "Cancelled",
+        TodoState::Completed | TodoState::Closed => "Closed",
     }
 }
 
