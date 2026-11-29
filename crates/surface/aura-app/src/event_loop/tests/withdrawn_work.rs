@@ -17,6 +17,7 @@ fn take_back_from(code: &str) -> AssignArgs {
         prompt: String::new(),
         todo_id: None,
         withdraw: true,
+        fresh: None,
     }
 }
 

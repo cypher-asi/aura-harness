@@ -26,6 +26,7 @@ async fn withdrawn_assignments_are_dropped_unrun_and_never_reported() {
         coordinator,
         AssignArgs {
             withdraw: true,
+            fresh: None,
             ..to_member(&code, "")
         },
     )
@@ -69,6 +70,7 @@ async fn withdrawing_needs_a_member_that_owes_something() {
     let code = code_of(&fixture, member);
     let withdraw_from = |to: &str| AssignArgs {
         withdraw: true,
+        fresh: None,
         ..to_member(to, "")
     };
     assert!(assign(&fixture.hub, coordinator, withdraw_from("NOPE1"))

@@ -85,6 +85,7 @@ use tracing::{info, warn};
 mod answers;
 mod assignments;
 mod dropped;
+pub(in crate::event_loop) mod fresh;
 mod hooks;
 mod messages;
 mod peers;
@@ -166,6 +167,9 @@ struct Owed {
     /// Whether its sender took it back before it started
     /// ([`withdraw`](withdraw::withdraw)): it must not start
     withdrawn: bool,
+    /// Whether its turn starts on a fresh conversation ([`fresh`]): new,
+    /// other work for a member that did some before
+    fresh: bool,
     /// Whether a turn started on its message ([`take_up`]): that turn, or
     /// the software factory's last turn after it, answers it, whether or
     /// not its message is still in the conversation when the turn ends
@@ -177,16 +181,22 @@ struct Owed {
 /// depends on finding the message in the conversation as the turn ends,
 /// which a compaction may have summarized away or a cloud copy may not
 /// hold yet.
-pub(in crate::event_loop) fn take_up(hub: &AgentHub, agent: AgentId, text: &str) {
+///
+/// Returns whether one of them asks for a fresh conversation: the caller
+/// starts one before the turn ([`fresh`]).
+pub(in crate::event_loop) fn take_up(hub: &AgentHub, agent: AgentId, text: &str) -> bool {
     let mut state = lock(&hub.inbox.state);
     let Some(owed) = state.owed.get_mut(&agent) else {
-        return;
+        return false;
     };
+    let mut fresh = false;
     for request in owed.iter_mut() {
         if !request.taken && text.contains(&inbox::marker(request.kind, &request.id)) {
             request.taken = true;
+            fresh |= request.fresh;
         }
     }
+    fresh
 }
 
 impl Inbox {
