@@ -78,3 +78,45 @@ fn make_hourly(store: &aura_store_db::workflows::WorkflowStore, id: &WorkflowId,
     };
     store.set_schedule(id, state_row).unwrap();
 }
+
+#[tokio::test]
+async fn a_schedule_in_an_unknown_time_zone_is_refused_when_saved() {
+    use aura_core_workflows::{CatchUp, Ignition, NodeKind};
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    let id = saved_two_steps(&mut state, &links, &mut commands, "Zoned").await;
+    let _ = updates(&mut commands);
+    let store = state.hub.workflows.store.clone().unwrap();
+    let mut graph = store.get(&id).unwrap().unwrap().graph;
+    graph.nodes[0].kind = NodeKind::Ignition(Ignition::Schedule {
+        cron: "0 9 * * *".into(),
+        timezone: Some("Mars/Olympus".into()),
+        catch_up: CatchUp::default(),
+    });
+    let save = R::SaveGraph {
+        id: id.clone(),
+        base_version: WorkflowVersion(2),
+        graph,
+    };
+    ask(&mut state, &links, save).await;
+    let sent = updates(&mut commands);
+    let [U::ActionFailed {
+        id: Some(refused),
+        message,
+    }] = sent.as_slice()
+    else {
+        panic!("expected one ActionFailed, got {sent:?}");
+    };
+    assert_eq!(*refused, id);
+    assert!(
+        message.contains("Mars/Olympus") && message.contains("IANA"),
+        "{message}"
+    );
+    assert_eq!(
+        store.get(&id).unwrap().unwrap().version,
+        WorkflowVersion(2),
+        "nothing stored"
+    );
+}

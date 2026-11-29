@@ -808,6 +808,8 @@ dependencies = [
 name = "aura-core-workflows"
 version = "0.1.0"
 dependencies = [
+ "chrono-tz",
+ "cron",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -8889,6 +8891,7 @@ dependencies = [
  "byteorder",
  "bytes",
  "cc",
+ "chrono",
  "crc32fast",
  "crossbeam-utils",
  "crypto-common",
