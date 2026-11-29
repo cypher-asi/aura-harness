@@ -765,7 +765,7 @@ or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
 0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
 single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
 the lists of the side and Kernel panels) is 1.5 rows tall, and a
-two-line item (a channel's MEMBERS and HISTORY, BENCH) 2.5, each of its
+two-line item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of its
 lines 1.25, so the gap between any two items is the same. Text stays
 centred in its row. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)

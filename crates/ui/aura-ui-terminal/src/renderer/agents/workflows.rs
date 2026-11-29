@@ -14,7 +14,7 @@
 //! `Ok`. Only the visible workflows' rows are built, so a long list costs
 //! no more to draw than a short one.
 
-use super::{draw_list, split_pinned};
+use super::{draw_list, split_pinned_items};
 use crate::app::{HoverTarget, PanelFocus, WORKFLOW_ROWS};
 use crate::components::{
     cell_style, detail_row, list_row, list_row_with_detail, relative_time, CellState, StatusDot,
@@ -37,7 +37,9 @@ pub(super) fn render_workflows(
     theme: &Theme,
 ) {
     let focused = app.focus() == PanelFocus::Swarm;
-    let (rows_area, pinned_row) = split_pinned(app, area, body);
+    // Two rows an item, as BENCH: the desktop draws them at its taller
+    // two-line item pitch.
+    let (rows_area, pinned_row) = split_pinned_items(app, area, body, WORKFLOW_ROWS);
     let visible = usize::from(rows_area.height) / WORKFLOW_ROWS;
     app.set_workflow_areas(rows_area, pinned_row);
     app.sync_workflows_scroll(visible);
