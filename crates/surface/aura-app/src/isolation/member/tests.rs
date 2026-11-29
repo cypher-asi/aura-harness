@@ -74,6 +74,7 @@ fn ship(folder: &Path) -> aura_exec_tools::git_tool::Shipped {
                 timeout: Duration::from_secs(20),
                 push_policy: PushPolicy::single(Duration::from_secs(20)),
                 task: None,
+                credit: None,
             },
         ))
         .unwrap()

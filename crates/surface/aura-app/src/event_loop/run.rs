@@ -54,6 +54,47 @@ impl Arrived {
     }
 }
 
+/// What the loop waits on besides its state and inbox.
+struct Waits {
+    hub: Arc<AgentHub>,
+    cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
+    sweeps: tokio::time::Interval,
+}
+
+/// What reaches the loop next; `None` when the UI quit or went away. A
+/// UI event already waiting goes first: the user waits to see what they
+/// did. Otherwise the first to arrive, picked at random among those
+/// waiting so that none starves, and a startup step when nothing waits.
+async fn next_arrival(
+    state: &mut LoopState<'_>,
+    inbox: &mut Inbox,
+    waits: &mut Waits,
+    startup: &startup::Startup,
+) -> Option<Arrived> {
+    match state.events.try_recv() {
+        Ok(event) => return Some(Arrived::Ui(event)),
+        Err(mpsc::error::TryRecvError::Disconnected) => return None,
+        Err(mpsc::error::TryRecvError::Empty) => {}
+    }
+    let hub = &waits.hub;
+    let arrived = tokio::select! {
+        _ = waits.sweeps.tick() => Arrived::Sweep,
+        Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
+        Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
+        () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
+        Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
+        Some(notice) = inbox.notice_rx.recv() => Arrived::Notice(notice),
+        Some(item) = inbox.mail_rx.recv() => Arrived::Mail(item),
+        Some(outcome) = inbox.link_rx.recv() => Arrived::Link(outcome),
+        () = hub.loop_work.lists.due() => Arrived::ListsDue,
+        () = hub.loop_work.saves.due() => Arrived::SaveDue,
+        () = inbox.quit.cancelled() => return None,
+        event = state.events.recv() => Arrived::Ui(event?),
+        () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
+    };
+    Some(arrived)
+}
+
 /// Handle what arrives until the UI quits or goes away, running
 /// `startup`'s steps while no UI event waits.
 pub(super) async fn run_loop(
@@ -62,27 +103,14 @@ pub(super) async fn run_loop(
     startup: &mut startup::Startup,
 ) {
     let hub = Arc::clone(&state.hub);
-    let mut cloud_ended = state.cloud.take_ended();
-    let mut sweeps = sweep_timer();
+    let mut waits = Waits {
+        hub: Arc::clone(&hub),
+        cloud_ended: state.cloud.take_ended(),
+        sweeps: sweep_timer(),
+    };
     loop {
-        let arrived = tokio::select! {
-            _ = sweeps.tick() => Arrived::Sweep,
-            Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
-            Some(ended) = cloud_ended.recv() => Arrived::CloudEnded(ended),
-            () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
-            Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
-            Some(notice) = inbox.notice_rx.recv() => Arrived::Notice(notice),
-            Some(item) = inbox.mail_rx.recv() => Arrived::Mail(item),
-            Some(outcome) = inbox.link_rx.recv() => Arrived::Link(outcome),
-            () = hub.loop_work.lists.due() => Arrived::ListsDue,
-            () = hub.loop_work.saves.due() => Arrived::SaveDue,
-            () = inbox.quit.cancelled() => break,
-            event = state.events.recv() => match event {
-                Some(event) => Arrived::Ui(event),
-                None => break,
-            },
-            // Only when no UI event waits: the user goes first.
-            () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
+        let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
+            break;
         };
         if matches!(arrived, Arrived::Startup) {
             let started = Instant::now();

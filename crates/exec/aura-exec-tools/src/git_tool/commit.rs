@@ -8,6 +8,7 @@
 //! provided message. Returns the new SHA, or `None` when there is
 //! nothing to commit.
 
+use aura_core_types::commit_credit::CommitCredit;
 use std::time::Duration;
 
 use tracing::{info, instrument};
@@ -28,6 +29,18 @@ pub(crate) const PLANS_DIR: &str = ".aura/plans";
 pub async fn git_commit_impl(
     workspace: &std::path::Path,
     message: &str,
+    timeout: Duration,
+) -> Result<Option<String>, GitToolError> {
+    git_commit_credited(workspace, message, None, timeout).await
+}
+
+/// [`git_commit_impl`] crediting `credit`: its author (`--author`; the
+/// committer stays git's own) and a `Co-authored-by:` trailer for each
+/// co-author the message doesn't already name.
+pub async fn git_commit_credited(
+    workspace: &std::path::Path,
+    message: &str,
+    credit: Option<&CommitCredit>,
     timeout: Duration,
 ) -> Result<Option<String>, GitToolError> {
     if message.trim().is_empty() {
@@ -63,7 +76,13 @@ pub async fn git_commit_impl(
         return Ok(None);
     }
 
-    run_git_expect_ok(workspace, "commit", &["-m", message], timeout, "commit").await?;
+    let message = credit.map_or_else(|| message.to_string(), |credit| credit.message(message));
+    let author = credit
+        .and_then(|credit| credit.author.as_ref())
+        .map(|author| format!("--author={}", author.signature()));
+    let mut args = vec!["-m", message.as_str()];
+    args.extend(author.as_deref());
+    run_git_expect_ok(workspace, "commit", &args, timeout, "commit").await?;
 
     let sha_output =
         run_git_expect_ok(workspace, "rev-parse", &["HEAD"], timeout, "rev-parse HEAD").await?;

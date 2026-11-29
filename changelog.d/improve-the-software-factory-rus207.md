@@ -169,3 +169,27 @@
   running thought no longer streams its text. All of that shows once
   the step itself is opened (a click on it, or `Ctrl+O`). The header
   still shows the spinner, the time and "no output" for a quiet command.
+
+### The hub rebuilds its cloud build when it is older than the hub
+
+##### Changed
+
+- When the cloud build machines get is older than the hub itself, the
+  hub runs `scripts/build-cloud-binary.sh` from its source tree in the
+  background and updates machines once it is installed, instead of only
+  warning. A failed rebuild is tried once per hub build, with its output
+  in `<build>.build.log`.
+
+### An outdated cloud machine is updated as soon as a turn there ends
+
+##### Fixed
+
+- After a rebuild of the cloud build, a machine could keep its commit
+  and ship tools off for many turns: the hub updated it only just
+  before a turn, and only when it could tell nothing ran there. It now
+  also tries right after each turn ends, when it knows the run is over,
+  so the next turn has its tools.
+- A machine too old to say what it runs is no longer stuck outdated
+  for good: with no turn under way, the hub treats it as idle once it
+  has seen a run there end, or after 30 minutes of not knowing, and
+  updates it.

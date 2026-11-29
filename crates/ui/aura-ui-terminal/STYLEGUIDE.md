@@ -15,6 +15,7 @@ for status.
 | Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Errors, danger                         |
 | White      | terminal  | `Color::White`    | `WHITE`       | Titles, what the user typed            |
 | Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Reply text                             |
+| Off-white  | `#e6e6e6` | `(230, 230, 230)` | `OFF_WHITE`   | First lines of list items              |
 | Silver     | `#b3b3b3` | `(179, 179, 179)` | `SILVER`      | Hovered labels, to-do counts           |
 | Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Secondary text, prompts                |
 | Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Borders at rest, markers, separators   |
@@ -45,6 +46,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and tabs                                |
 | `selection`     | Slate      | The selected row and the focused active tab          |
 | `on_selection`  | White      | Text on `selection`                                  |
+| `list_primary`  | Off-white  | The first line of a list item: a name, kind or title (`#e6e6e6`) |
 
 ## Usage Guidelines
 
@@ -208,7 +210,7 @@ participants (`Lead ↔ scout`) and the `HH:MM` of its newest message sit
 on the right. An unfolded thread lists its messages under it, indented:
 an optional `↩` for replies, `from → to`, a preview cut to fit and the
 time. Counts, participants, names and times are `muted`; the subject
-and preview are `foreground`. Rows highlight like MEMBERS rows.
+and preview are `list_primary`. Rows highlight like MEMBERS rows.
 
 ```text
  ● ▾ Review parser changes (3)   Lead ↔ scout  12:04
@@ -246,22 +248,28 @@ their glyphs, and on a bar narrower still `⤢` goes.
 │ SBX │REPO │ PRC │TRACE│TASKS│ 🖥  │ * │ ⤢ │
 ```
 
-The agents panel's bar ends the same way in two icon tabs, each in a
-cell of its own after ARCHIVE: INTEGRATIONS' `🔌`, then BENCH's `🔧`
-against the border. Both light as the labelled tabs do when shown or
-under the pointer. While the pointer is over an icon tab, its name
-(`Integrations`, `Bench`, `Host`) shows on the row under the bar,
-right-aligned under the icon and shaded like a hovered button.
+The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
+then ends the same way in three icon tabs, each in a cell of its own:
+ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
+All light as the labelled tabs do when shown or under the pointer.
+While the pointer is over an icon tab, its name (`Archive`,
+`Integrations`, `Bench`, `Host`) shows on the row under the bar,
+right-aligned under the icon and shaded like a hovered button. Left and
+Right move through the tabs in the order drawn; Alt+1 to Alt+7 keep
+their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4, ARCHIVE 5,
+INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an icon keeps its
+key.
 
 ```text
-│ CHN │ PRJ │AGT │ARC │ 🔌 │ 🔧 │
+│ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
 
 ### BENCH
 
 BENCH lists every benchmark, newest first, with "+ New bench" pinned to
 the bottom. Each item takes two rows, laid out like a channel's MEMBERS:
-the status dot in the icon column, the name (what the benchmark ran), a
+the status dot in the icon column, the name (what the benchmark ran) in
+`list_primary` (`muted` once stopped), a
 `muted` fold arrow (`▸`/`▾`) after it when it has agents to unfold, and
 its number at the right (`#3`); then, in `muted` under the name
 (`components::detail_row`), what it compares, its result and when it
@@ -290,38 +298,62 @@ started (`components::relative_time`), cut with `…`.
 - The whole item is one row of the list: the keys, the wheel, a click or
   the pointer on either of its rows move by item, and the wheel never
   moves the highlight. A click on the icon column folds or unfolds.
-- In the desktop each of an item's two rows is a list row, 1.3 grid
-  rows tall, so BENCH reads looser than MEMBERS, whose rows are the
-  grid's.
+- In the desktop an item is 2.5 grid rows tall, its two lines 1.25
+  each, as MEMBERS' are (see the list spacing at the end).
+
+### Workflows
+
+WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
+the first a `list_row` with the shared `StatusDot` in the icon column
+(`●` `warning` while a run is under way, hollow `○` `muted` disabled,
+`●` `error` enabled with a failed last run, else `●` `success`), the
+name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
+`event · push to main`), and at the right end when it runs next
+(`next 14:00`, `next Nov 29`, `—`); the second a muted `detail_row` with
+how its last run went, through the shared `relative_time`, and how many
+steps it has. `+ New workflow` is pinned to the bottom. Only the visible
+workflows' rows are built.
+
+```text
+●  nightly-build  schedule · every 1h   next 14:00
+   last run ok · 5 minutes ago · 7 nodes
+○  deploy-hook    webhook                        —
+   never run · 3 nodes
++  New workflow
+```
+
+Its keys: Enter or a click opens the workflow in the main area, where
+its canvas is drawn; `n` makes one and `r` renames it, both asking for
+the name on the input line; `c` duplicates, `e` turns it on or off, `g`
+runs it now; `x` or Delete asks `Delete "name"? y/N` on the input line
+and deletes only on `y`.
 
 ### Integrations
 
-INTEGRATIONS lists every integration (`docs/integrations.md`). Each is
-a dot, its icon and name, and its description under it, muted; a blank
-row goes between them. The dot is the shared `components::StatusDot`
+INTEGRATIONS lists every integration (`docs/integrations.md`), one row
+each, as the other lists draw theirs (`list_row`): a dot in the icon
+column, then its name, starting where every list's names start (as in
+MEMBERS). No per-integration glyph is drawn, and nothing else goes on
+the row, no description, status or action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
-`error` failed, `●` in `warning` while a Connect or Test runs. The selected one, its name bold,
-also shows its status (in `success` connected, `error` failed, else
-`muted`), its last action's result, what it provides, and its actions
-in the primary colour, flowing onto more rows in a narrow column:
+`error` failed, `●` in `warning` while a Connect or Test runs. On the
+highlighted row the dot takes the selection's colours, as every list's
+icon does.
 
 ```text
- ● ⑂ GitHub
-     Repositories, pull requests and pushes
-     gh login; GitHub App set for cloud pushes
-     signed in as octocat
-     Provides  pull requests on the REPO tab
-     Connect  Configure  Test
-     Disconnect
-
- ● ☁ boxd
-     Cloud machines for cloud agents
+ ●  GitHub
+ ○  boxd
+ ●  Runpod
 ```
 
-A click on an action runs it, and so do `c` `e` `t` `d`. Connect asks
-for the key in the input, masked like a password; a CLI login says what
-to run instead.
+What can be done with one is in its menu, as for a project: a click or
+a right click opens it at the pointer, Enter under the highlighted
+row's name. It holds `Connect…`, `Settings` with a `›` and a submenu of
+the settings, each with its current value, `Test` and `Disconnect`,
+only those that apply. No letter key runs an action. Connect asks for
+the key in the input, masked like a password; a CLI login says what to
+run instead. What an action said shows once as a notice.
 
 ### Panel Bodies
 
@@ -335,6 +367,14 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.
+- **First lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
+  ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
+  drawer, TASKS and the file lists): the name, kind or title in
+  `list_primary`, a step off white, through `components::list_primary`.
+  A name with a color of its own meaning keeps it (failed red, sign-in
+  `warning`, a stopped or nested item `muted`, a to-do in progress
+  white and bold). Selected rows draw it in `on_selection`, hovered rows
+  keep it on `surface_hover`, and second lines stay `muted`.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -343,7 +383,7 @@ What the rows are depends on what the tab shows:
   like MEMBERS, with no heading and nothing bold. Each message takes two
   rows: a `list_row` with its kind in the `muted` icon column (`#` a
   post to members, `→` typed to the coordinator, `P` a `/plan`
-  request) and the message on one line in `foreground`, line breaks
+  request) and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
   (`components::detail_row`), in `muted` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went
@@ -366,13 +406,17 @@ What the rows are depends on what the tab shows:
   Nothing on it is bold.
 - **A channel's QUEUE** is a `MERGES INTO  main` section with the repo's
   folder under it, then a section per merge, newest first, headed by a
-  marked section: the status dot, the state and the short sha. The
+  marked section: the status dot, the state in `list_primary` and the
+  short sha. The
   branch has its own indented line in `foreground`, underlined while the
   pointer is on it when the repo is on GitHub, as the chat's links are,
   and a click on it opens the branch there
   (`https://github.com/owner/repo/tree/<branch>`); off GitHub it is
   plain. The facts follow (Agent, Queued, Finished, Attempts, Merged,
-  Overlaps) and what happened, in `muted`. Queued and Finished read as
+  PR, Overlaps) and what happened, in `muted`. The PR fact is the one
+  other link (`Info::link_fact`): its value reads `#12`, on one line,
+  plain, underlined while the pointer is on it, and a click opens the
+  PR. Queued and Finished read as
   people say them (`components::relative_time`): `just now` under a
   minute, `2 minutes ago` under an hour, `5 h ago` under a day, then
   `yesterday 14:32`, `Nov 26, 14:32` and `Nov 26 2023, 14:32` from
@@ -500,16 +544,32 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 └──────────────────────────────────────────────┘
 ```
+- **Loading chat**: while a chat waits for its history, on a switch or
+  at startup, local or cloud, the body is blank for the first 150 ms
+  (`LOADING_DELAY`), so a quick load never flickers. After that its first
+  row is a `muted` spinner and `Loading…`. From 1 s
+  (`LOADING_CLEAR_AFTER`) the row says what the chat waits for, in
+  `foreground`, with a `muted` ` · 3s` elapsed time after it:
+  `Reconnecting to cloud machine…` or `Starting cloud machine…` (with
+  ` · <step>` when the agent's row has one), `Restoring after restart…`
+  until the session's startup is done, else `Loading chat history…`. The
+  terminal tab shows the same row above its prompt. The input keeps
+  taking keys meanwhile.
+- **Empty chat**: a loaded chat with nothing in it says
+  `No messages yet. Type below to start.` in `muted` on its first row,
+  except while a turn runs (its working line shows) and in a channel,
+  which shows its welcome instead. An empty terminal tab's prompt is its
+  own first row.
 - **Empty channel**: a channel's own chat with no post and no message
   shows its slug as a banner, a blank row, then its coordinator's
   welcome, flush with where the conversation starts:
 
   ```text
-  │  ██████    ██    ████    ██████                │
-  │      ██  ██  ██  ██  ██  ██                    │
-  │    ██    ██  ██  ██  ██  ████                  │
-  │  ██      ██  ██  ██  ██  ██                    │
-  │  ██████    ██    ████    ██████                │
+  │   ______     ______     _____     ______       │
+  │  /\___  \   /\  __ \   /\  __-.  /\  ___\      │
+  │  \/_/  /__  \ \ \/\ \  \ \ \/\ \ \ \  __\      │
+  │    /\_____\  \ \_____\  \ \____-  \ \_____\    │
+  │    \/_____/   \/_____/   \/____/   \/_____/    │
   │                                                │
   │  Welcome to #zode: Ship it.                    │
   │                                                │
@@ -521,15 +581,23 @@ under a fold arrow, then the timeline, newest first.
   │  directly.                                     │
   ```
 
-  The banner is drawn in `primary` with the built-in 3×5 pixel font
-  (`renderer/channel_welcome/font.rs`, `a-z`, `0-9` and `-`), and takes
-  the biggest form that fits the width and the rows left after the
-  welcome. In order, those forms are large (`██` pixels, 5 rows), small
+  The banner is drawn in `primary` and takes the biggest form that fits
+  the width and the rows left after the welcome. Widest is the figlet
+  "Sub-Zero" style (`renderer/channel_welcome/subzero.rs`): 5 rows of
+  plain ASCII strokes, `/\ \` slanting down to a `\/_/` shadow under an
+  `_` top bar, each letter 7 to 14 columns with its own trailing blanks
+  as figlet's full-width layout spaces them (`zode` takes 42 columns,
+  "wilder world" 123). Below that the built-in 3×5 pixel font
+  (`font.rs`): large (`██` pixels, 5 rows), small
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
-  `muted`. It is drawn, not posted: the first message replaces it, and
-  a member's own chat never shows it.
+  `muted`. Its words are prose, as posts are, so the desktop sets them
+  in its proportional face; the banner stays on the grid, where the
+  Sub-Zero style's `/ \ _ " . ~ -` are set one to a cell like any
+  plain ASCII. It is drawn,
+  not posted: the first message replaces it, and a member's own chat
+  never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
 - **Replies**: `text`, list markers `muted`, inline code `secondary` on
   `surface`; each line of text is a paragraph, a blank row above it
@@ -546,9 +614,10 @@ under a fold arrow, then the timeline, newest first.
   19s`): no numbered steps and no previews of what they thought or
   printed, for a local agent, a cloud one, a spawned one and a turn the
   chat reattached to after a restart. A click on the summary, or
-  `Ctrl+O` for every group, opens it: the numbered steps, and while it
-  runs a short tail of each finished thought and command; the same
-  folds it again. A click is remembered per group while the chat is
+  `Ctrl+O` for every group, opens it as its numbered steps, one header
+  row each; the same folds it again. A step's thought or output (a
+  running command's live lines included) shows only once that step is
+  opened, by a click on it or `Ctrl+O`, which opens every step. A click is remembered per group while the chat is
   open. A cloud machine's boot console (`Waking cloud machine`,
   `Reconnecting…`, `Updating its cloud node`) is a block of its own and
   keeps its own fold.
@@ -573,6 +642,11 @@ under a fold arrow, then the timeline, newest first.
 - **Live tail**: while a turn runs, the working line flush with the
   reply: `⬢` in `success`, the label bold `foreground`, the elapsed time
   `muted`. The to-do list is never part of the conversation.
+- **Wheel gestures**: a burst of wheel notches stays with the panel it
+  started in (the to-do drawer's rows, the input's text, or a panel)
+  until it pauses for 200 ms (`GESTURE_GAP`), even if the layout moves
+  under the pointer meanwhile; a notch whose panel no longer scrolls is
+  dropped, never given to the panel now under the pointer.
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body in the
   same column of borders, above the benchmark and queue panels. In an
@@ -592,10 +666,29 @@ under a fold arrow, then the timeline, newest first.
   `/todos history` opens it (`▾`), listing each with its agent and
   `done` or `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row, with a
-  `muted` `+N more` row for the rest. An opened history starts the rows
-  at its own row instead, so its items show however many are still
-  open, and the wheel over the drawer's rows scrolls them; elsewhere on
-  the chat the wheel scrolls the chat. A click on an item opens the
+  `muted` `+N more` row for the rest. A click on `+N more`, or `Alt+M`,
+  loads the next 20 items still open (`TODO_PAGE`): the drawer then
+  lists them in order from where it was, at most 20 rows tall
+  (`MAX_LOADED_ROWS`), and `+N more` moves to the end of what is loaded,
+  counting the rest, until nothing is left. The wheel over its rows,
+  and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
+  drawn. While its rows scroll the drawer keeps its full height, so
+  scrolling never moves its top edge; it changes height only when it is
+  folded, opened, maximized or its list grows or shrinks, and never in
+  the middle of a wheel gesture over it. Folding the drawer, another agent's list, or a list that fits
+  the first view again brings back the first view. Left of the toggle,
+  a `muted` `⤢` (`foreground` under the pointer, with a ` Maximize `
+  name under it on `surface_hover`, as a header's icon tabs name
+  themselves) grows the drawer to the chat panel's whole height below
+  its header bar, the input still under it; it then shows `⤡` (
+  ` Restore `), and it or Esc puts the drawer back to its height.
+  Maximized, the drawer loads the next page each time its `+N more` row
+  comes into view, so scrolling reaches every item. Folding it while
+  maximized folds it; opening it again maximizes it again. The desktop
+  draws `⤢` and `⤡` as shapes, a diagonal with a head at each end. An opened history
+  starts the rows at its own row instead, so its items show however
+  many are still open, and the wheel over the drawer's rows scrolls
+  them; elsewhere on the chat the wheel scrolls the chat. A click on an item opens the
   agent it was given to, as its MEMBERS row would; an item given to no
   agent opens nothing. The drawer has no highlight, so no key opens an
   item; on TASKS, a click and ⏎ both open the agent a row was given to
@@ -688,10 +781,32 @@ under a fold arrow, then the timeline, newest first.
   past its highlight stays put until the highlight moves or a key is
   pressed, then shows the highlight again. The lists in dialogs (the
   model selector, the folder browser) scroll the same way.
+- **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
+  one shared module (`app::reorder`, its marks in
+  `components::drop_mark`). A press is a click until the pointer leaves
+  its row, then a drag: the item moves live under the pointer, its rows
+  lit as if hovered, and the edge it goes to drawn in the accent, a `─`
+  rule across a gap between projects or an underline along the row
+  above. Held past the list's top or bottom the list scrolls, a row per
+  row past the edge up to three, every 40 ms, carrying the item on. Esc
+  puts the list back as it was and saves nothing. On release the order
+  is saved: projects and agents by the session, CHANNELS in the user's
+  saved selection (`LastSelection::channel_order`), new channels last. A
+  drag never opens or selects anything; a channel opens on a press let
+  go on its row. The desktop shows the grabbing pointer while one is
+  held. No key reorders a list.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
   it; a click opens web and mail links only.
+- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
+  accent (`success`) when they name an agent the user can open (listed,
+  archived, or a member of a listed channel), plain otherwise, and
+  always plain in inline code, code blocks and tool output. The pointer
+  over one underlines it and shows a one-row box under it, shaded as a
+  hovered button (`surface_hover`, `foreground`):
+  `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
+  a TASKS row does; a code two agents share stays plain.
 
 ## Code Examples
 
@@ -748,23 +863,33 @@ Mono has no glyphs for them, and HOST's `🖥` as a square box left of the
 `*` box with a screen on a stand centered in it, across and down, and
 BENCH's `🔧` as a square box at the agents bar's end with an upright
 open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
-just left of it with an upright plug (two prongs, a body and a cord). Hovering either shows its name in a box
-under it, over the grid.
+just left of it with an upright plug (two prongs, a body and a cord),
+and ARCHIVE's `📦` as the same box left of that with an archive box (a
+lid over a narrower body, a handle slot across its front). Hovering any
+of them shows its name in a box under it, over the grid.
 
-Single-line lists (CHANNELS, PROJECTS, AGENTS, ARCHIVE, BENCH and the
-lists of the side and Kernel panels) are drawn 1.3 rows tall each, on
-whole pixels (`theme::list_row_height`). The terminal UI lays every such
-list out through `App::list_rows` (via `Body::list` or `split_pinned`):
-the desktop sets a `ListPitch` of its cell and list-row heights, the
-list draws in the rows that fit at it, and the window paints those rows
-stretched, the panel's borders with them, mapping the pointer back
-through them. What is drawn over a list later, a menu or a notice, is
-painted where the grid has it, unstretched. Two-row items (a channel's
-MEMBERS and HISTORY, the to-do drawer) and documents keep the grid's
-rows; BENCH's two-row items are the exception, each row a list row.
+Lists get room between their items on the desktop: every item, one row
+or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
+0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
+single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
+the lists of the side and Kernel panels) is 1.5 rows tall, and a
+two-line item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of its
+lines 1.25, so the gap between any two items is the same. Text stays
+centred in its row. The terminal UI lays every list out through
+`App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
+or `App::list_items` (several, via `Body::items` or
+`split_pinned_items`): the desktop sets a `ListPitch` of its cell height
+and that gap, the list draws in the whole items that fit at it, and the
+window paints those rows stretched, the panel's borders with them,
+mapping the pointer back through them. What is drawn over a list later,
+a menu or a notice, is painted where the grid has it, unstretched.
+QUEUE, the to-do drawer and the documents keep the grid's rows: their
+entries are already sections a blank row apart, or sit under the chat.
 
-A terminal's rows are whole cells, so there 1.3 rounds to 1 and lists
-keep one cell per row: a blank row under each (+100%) would halve what a
-list of 200 agents shows, and a blank row every third (+33%) makes the
-rhythm uneven and the highlight jump. Only the desktop draws the extra
-height, exactly.
+A terminal's rows are whole cells, so lists there keep one cell per row
+and no spacer: a blank row under each two-line item would show a third
+fewer members, messages or benchmarks, a blank row under each
+single-line row would halve the lists (a channel of 200 agents shows
+half as many), and either would move every row a click, a page key or a
+drag lands on, in panels already tight at 80×24. Only the desktop
+draws the extra room, exactly.

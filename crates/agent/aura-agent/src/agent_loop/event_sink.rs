@@ -25,10 +25,22 @@
 //! channel (the chat / dev-loop forwarder allocates ample headroom
 //! at session start) rather than on backpressure from the loop side.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::Sender;
 
 use crate::events::AgentLoopEvent;
+
+/// Events [`emit`] dropped on a full channel since the process started.
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+/// How many agent loop events were dropped because their channel was
+/// full, since the process started. The load harness reports it; a
+/// forwarder that keeps taking events keeps it at zero.
+#[must_use]
+pub fn dropped_events() -> u64 {
+    DROPPED.load(Ordering::Relaxed)
+}
 
 // Phase 4 intentionally lands only the free-function `emit` policy
 // below. An `AgentEventSink` owning wrapper around `Sender` is a
@@ -58,6 +70,7 @@ pub(crate) fn emit(tx: Option<&Sender<AgentLoopEvent>>, event: AgentLoopEvent) {
     match tx.try_send(event) {
         Ok(()) => {}
         Err(TrySendError::Full(_)) => {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
             tracing::warn!("agent event channel full; dropping event");
         }
         Err(TrySendError::Closed(_)) => {

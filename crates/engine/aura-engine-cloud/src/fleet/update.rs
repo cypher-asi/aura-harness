@@ -87,14 +87,41 @@ impl VmFleet {
         })
     }
 
-    /// Whether `agent`'s node should get `hub_build`: it is outdated and
-    /// that build wasn't installed on it already.
+    /// Whether `agent`'s node may commit and ship. It can't when it lacks
+    /// `git_ship`, or reports no build while the hub has one to compare:
+    /// it is older than #159, and may lack the guards on what a commit
+    /// takes (the hub's seeded files, before #76). A node that reports a
+    /// build has those guards, whichever build it is, so it keeps its
+    /// tools while it waits to be updated to the hub's latest: every
+    /// rebuild of the cloud build would otherwise take every machine's
+    /// tools away until it is next idle.
+    #[must_use]
+    pub fn node_can_commit(&self, agent: &str, hub_build: Option<&str>) -> bool {
+        let machines = self.machines.lock();
+        machines.get(agent).is_none_or(|entry| {
+            let offers_ship = entry.node_tools.iter().any(|tool| tool == SHIP_TOOL);
+            let says_its_build = hub_build.is_none() || entry.node_build.is_some();
+            entry.node_token.is_none() || (offers_ship && says_its_build)
+        })
+    }
+
+    /// Whether `agent`'s node should get `hub_build`: it is outdated, and
+    /// that build wasn't installed on it already, unless the node reports
+    /// a build and it isn't that one. Only a node too old to report its
+    /// build (it speaks a protocol but sends no build) is given a build
+    /// once: it would look outdated after every install. An unreadable
+    /// claim answer (protocol 0) is tried again. A node that reports another build after an install didn't
+    /// take it (it wasn't restarted, or the claim after it failed): it is
+    /// tried again.
     #[must_use]
     pub fn needs_update(&self, agent: &str, hub_build: Option<&str>) -> bool {
-        let installed = self.machines.lock().get(agent).is_some_and(|entry| {
-            hub_build.is_some() && entry.installed_build.as_deref() == hub_build
+        let given_up = self.machines.lock().get(agent).is_some_and(|entry| {
+            hub_build.is_some()
+                && entry.installed_build.as_deref() == hub_build
+                && entry.node_build.is_none()
+                && entry.node_protocol > 0
         });
-        !installed && self.node_outdated(agent, hub_build)
+        !given_up && self.node_outdated(agent, hub_build)
     }
 
     /// The build `agent`'s node reported at its last claim.
@@ -154,9 +181,7 @@ impl VmFleet {
             .machine
             .name;
         self.put_build(&machine, binary, boot).await?;
-        if let Some(entry) = self.machines.lock().get_mut(agent) {
-            entry.installed_build = Some(hub_build.clone());
-        }
+        // Recorded once the claim took: a failed claim retries the update.
         self.claim_reported_as(
             BootStage::Reclaim,
             (agent, &machine),
@@ -165,6 +190,9 @@ impl VmFleet {
             boot,
         )
         .await?;
+        if let Some(entry) = self.machines.lock().get_mut(agent) {
+            entry.installed_build = Some(hub_build.clone());
+        }
         tracing::info!(%agent, %machine, "cloud node updated to the hub's aura");
         Ok(NodeUpdate::Updated)
     }

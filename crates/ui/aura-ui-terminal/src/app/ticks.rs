@@ -14,6 +14,10 @@ pub(crate) struct Ticks {
     /// Whether the screen may look different since the host last drew
     /// it; see [`super::App::take_redraw`]
     pub(crate) redraw: bool,
+    /// How much highlighting was done later
+    /// ([`crate::components::syntax::colored`]) before the last frame,
+    /// when it drew code plain; the screen is drawn again once that moves
+    pub(crate) plain: Option<u64>,
     /// Whether a tool may have changed files since the tree was read; the
     /// next tick reads it again, once however many tools finished
     pub(crate) sandbox_stale: bool,
@@ -25,6 +29,8 @@ pub(crate) struct Ticks {
     pub(crate) alert_settings: AlertSettings,
     /// Whether verbose mode is enabled
     pub(crate) verbose: bool,
+    /// When a drag held past a list's edge last scrolled it
+    pub(crate) reorder_scrolled: Option<Instant>,
 }
 
 impl Default for Ticks {
@@ -34,11 +40,13 @@ impl Default for Ticks {
             animation_frame: 0,
             spinner_wait: 0,
             redraw: true,
+            plain: None,
             sandbox_stale: false,
             processing_since: None,
             alerts: Vec::new(),
             alert_settings: AlertSettings::default(),
             verbose: false,
+            reorder_scrolled: None,
         }
     }
 }

@@ -108,7 +108,7 @@ fn a_benchmark_takes_two_rows_laid_out_like_members() {
     let theme = test_theme();
     let y = u16::try_from(at).unwrap();
     let (_, text) = find_cell(&buffer, y, "passed").unwrap();
-    assert_eq!(text.fg, Some(theme.colors.foreground));
+    assert_eq!(text.fg, Some(theme.colors.list_primary));
     let (_, gray) = find_cell(&buffer, y + 1, "gate vs").unwrap();
     assert_eq!(gray.fg, Some(theme.colors.muted));
     for y in y..y + 2 {

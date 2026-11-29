@@ -111,14 +111,16 @@ pub(super) fn tabs_beside_expand(bar: Rect) -> u16 {
 
 /// Where the buttons at the right end of a tabbed bar fall, and the
 /// columns they leave its tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BarEnd {
     /// Width to lay the tabs out in: their last divider is the one before
     /// the first button
     pub tabs: u16,
     pub icon: Option<Rect>,
-    /// A second icon tab's cell, left of `icon` (see [`bar_end_led`])
-    pub lead: Option<Rect>,
+    /// The cells of more icon tabs, left of `icon`, from left to right
+    /// (see [`bar_end_led`]); as many as asked for, or none on a bar too
+    /// narrow for icons
+    pub leads: Vec<Rect>,
     pub scope: Option<Rect>,
     pub expand: Option<Rect>,
 }
@@ -143,25 +145,27 @@ pub(super) fn bar_end<T: Copy + PartialEq>(
     end: (Option<&str>, bool, bool),
     layout: impl Fn(u16) -> TabLayout<T>,
 ) -> BarEnd {
-    bar_end_led(bar, None, end, layout)
+    bar_end_led(bar, &[], end, layout)
 }
 
-/// [`bar_end`] with a second icon tab, `lead`, in a cell of its own left
-/// of the icon's: the agents panel's Integrations plug before BENCH's
-/// wrench.
+/// [`bar_end`] with more icon tabs, `leads` from left to right, each in a
+/// cell of its own left of the icon's: the agents panel's Archive box and
+/// Integrations plug before BENCH's wrench.
 pub(super) fn bar_end_led<T: Copy + PartialEq>(
     bar: Rect,
-    lead: Option<&str>,
+    leads: &[&str],
     (icon, scope, expand): (Option<&str>, bool, bool),
     layout: impl Fn(u16) -> TabLayout<T>,
 ) -> BarEnd {
     let room = bar.width >= SCOPE_MIN_WIDTH && bar.height > 0;
-    let width_of = |icon: Option<&str>| {
-        icon.filter(|_| room)
-            .map(|icon| u16::try_from(display_width(icon)).unwrap_or(u16::MAX))
+    let width_of = |icon: &str| u16::try_from(display_width(icon)).unwrap_or(u16::MAX);
+    let icon = icon.filter(|_| room).map(width_of);
+    let leads: Vec<u16> = if room {
+        leads.iter().map(|lead| width_of(lead)).collect()
+    } else {
+        Vec::new()
     };
-    let (icon, lead) = (width_of(icon), width_of(lead));
-    let icon = (icon, lead);
+    let icon = (icon, leads.as_slice());
     let scope = scope && room;
     let expand = expand && bar.width >= EXPAND_MIN_WIDTH && bar.height > 0;
     // Padded buttons without the expand button leave the tabs about the
@@ -178,7 +182,7 @@ pub(super) fn bar_end_led<T: Copy + PartialEq>(
 /// `padding` columns wider than its label.
 fn lay_out_end(
     bar: Rect,
-    ((icon, lead), scope, expand): ((Option<u16>, Option<u16>), bool, bool),
+    ((icon, leads), scope, expand): ((Option<u16>, &[u16]), bool, bool),
     padding: u16,
 ) -> BarEnd {
     let row = label_row(bar);
@@ -195,11 +199,17 @@ fn lay_out_end(
     let expand = place(expand.then_some(1));
     let scope = place(scope.then_some(1));
     let icon = place(icon);
-    let lead = place(lead);
+    // Placed from the right, so the rightmost lead first.
+    let mut leads: Vec<Rect> = leads
+        .iter()
+        .rev()
+        .filter_map(|&lead| place(Some(lead)))
+        .collect();
+    leads.reverse();
     BarEnd {
         tabs: (right + 1).saturating_sub(bar.x).min(bar.width),
         icon,
-        lead,
+        leads,
         scope,
         expand,
     }
@@ -292,8 +302,9 @@ pub(super) struct PanelHeader<'a, T> {
     pub scope: Option<ScopeButton>,
     /// A tab drawn as its icon, left of any scope button
     pub icon_tab: Option<IconTab<T>>,
-    /// A second tab drawn as its icon, left of `icon_tab`
-    pub lead_icon: Option<IconTab<T>>,
+    /// More tabs drawn as their icons, left of `icon_tab`, from left to
+    /// right
+    pub lead_icons: Vec<IconTab<T>>,
     pub focused: bool,
     /// Whether the front end draws the bar: the grid keeps only its frame
     pub hosted: bool,
@@ -334,6 +345,13 @@ impl HostTab for SidePanelTab {
     }
 }
 
+impl<T: Copy> PanelHeader<'_, T> {
+    /// Every tab drawn as its icon, from left to right.
+    pub(super) fn icons(&self) -> impl Iterator<Item = IconTab<T>> + '_ {
+        self.lead_icons.iter().copied().chain(self.icon_tab)
+    }
+}
+
 impl<T: HostTab> PanelHeader<'_, T> {
     /// What the front end draws for this bar of `pane`, which covers `area`.
     pub(super) fn chrome(&self, pane: Pane, area: Rect, bar: Rect) -> PaneChrome {
@@ -348,7 +366,11 @@ impl<T: HostTab> PanelHeader<'_, T> {
                 .filter_map(|cell| cell.tab.pane_tab())
                 .collect(),
             icon_tab: self.icon_tab.and_then(|icon| icon.tab.pane_tab()),
-            lead_icon_tab: self.lead_icon.and_then(|icon| icon.tab.pane_tab()),
+            lead_icon_tabs: self
+                .lead_icons
+                .iter()
+                .filter_map(|icon| icon.tab.pane_tab())
+                .collect(),
             active: self.active.and_then(HostTab::pane_tab),
             title: self.title.map(str::to_string),
             info: self.info.as_ref().map(|info| info.text.clone()),

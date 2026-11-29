@@ -10,6 +10,10 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+# Commit credit on the queue's merge commits (`CommitCredit`).
+aura-core-types = { path = "../../core/aura-core-types" }
+# Checks start at the CPU priority of the commands agents run.
+aura-exec-traits = { path = "../aura-exec-traits" }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 # The queue's work folder under the user's cache folder
@@ -24,7 +28,7 @@ tracing = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 # The OS file locks of the queue (`flock`), and killing a timed-out
-# check's whole process group. Already in the tree through aura-app.
+# check's whole process group. Already in the tree through aura-exec-traits.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 

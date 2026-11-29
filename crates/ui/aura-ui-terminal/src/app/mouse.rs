@@ -2,9 +2,7 @@
 //! the pointer.
 
 use super::selection::Selection;
-use super::{
-    contains, tab_at, App, AppState, DetailView, HoverTarget, InputView, PanelFocus, RecordsTab,
-};
+use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, PanelFocus, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
@@ -16,51 +14,6 @@ const WHEEL_ROWS: usize = 3;
 const WHEEL_DELTA: isize = WHEEL_ROWS as isize;
 
 impl App {
-    /// The wheel over the input box scrolls its text a row per notch
-    /// while it has more rows than the box shows. Returns whether it did,
-    /// so the event does not also scroll a panel.
-    fn scroll_input(&mut self, mouse: MouseEvent) -> bool {
-        let up = match mouse.kind {
-            MouseEventKind::ScrollUp => true,
-            MouseEventKind::ScrollDown => false,
-            _ => return false,
-        };
-        if !contains(self.areas.input, mouse.column, mouse.row) {
-            return false;
-        }
-        let Some(rows) = self
-            .areas
-            .input_rows
-            .filter(|rows| rows.total > rows.visible)
-        else {
-            return false;
-        };
-        // Several notches can arrive between frames, so keep counting
-        // from the last one rather than from what was drawn.
-        let scrolled = self.input_scroll_top();
-        let top = scrolled.map_or(rows.top, |top| top.min(rows.max_top()));
-        let top = if up {
-            top.saturating_sub(1)
-        } else {
-            (top + 1).min(rows.max_top())
-        };
-        if let Some(view) = self
-            .input
-            .input_view
-            .as_mut()
-            .filter(|_| scrolled.is_some())
-        {
-            view.top = top;
-        } else {
-            self.input.input_view = Some(InputView {
-                top,
-                input: self.input.text.clone(),
-                cursor: self.input.cursor_pos,
-            });
-        }
-        true
-    }
-
     pub(super) fn panel_at(&self, column: u16, row: u16) -> Option<PanelFocus> {
         if contains(self.areas.swarm, column, row) {
             Some(PanelFocus::Swarm)
@@ -125,7 +78,13 @@ impl App {
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
-        if self.mouse_taken_first(mouse) || self.mouse_on_chrome(mouse) {
+        if self.mouse_taken_first(mouse) {
+            return;
+        }
+        let Some(mouse) = self.route_wheel(mouse) else {
+            return;
+        };
+        if self.mouse_on_chrome(mouse) {
             return;
         }
         match mouse.kind {
@@ -155,6 +114,7 @@ impl App {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
+            self.paste_on_prompt_right_click(mouse);
             self.release_pointer();
             return true;
         }
@@ -224,7 +184,10 @@ impl App {
     /// extends the selection.
     fn drag_left(&mut self, mouse: MouseEvent) {
         self.hover = None;
-        if self.drag_project(mouse.row) || self.drag_flow(mouse.column, mouse.row) {
+        if self.drag_project(mouse.row)
+            || self.drag_channel(mouse.row)
+            || self.drag_flow(mouse.column, mouse.row)
+        {
             return;
         }
         let at = Position::new(mouse.column, mouse.row);
@@ -242,7 +205,7 @@ impl App {
     /// Releasing the left button drops a project or the flow view, or
     /// ends the selection.
     fn release_left(&mut self, mouse: MouseEvent) {
-        if self.release_project() {
+        if self.release_project() || self.release_channel() {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
@@ -353,7 +316,7 @@ impl App {
         self.start_selection(panel, Position::new(column, row));
         match panel {
             PanelFocus::Swarm => {
-                if !self.press_project(column, row) {
+                if !self.press_project(column, row) && !self.press_channel(column, row) {
                     self.click_agents_panel(column, row);
                 }
             }

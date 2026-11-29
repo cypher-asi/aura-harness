@@ -198,3 +198,55 @@ async fn the_agents_commits_come_back_on_its_branch_once_each() {
     };
     assert_eq!(hub.fetch_commits(&hex, &legacy).await, CommitsOutcome::None);
 }
+
+#[tokio::test]
+async fn a_machine_is_told_to_credit_its_agent_and_the_user() {
+    use aura_core_types::commit_credit::{CreditMode, GitHubAccount};
+    let (hub, _fake, dir, _repo) = github_hub();
+    let project = dir.path().join("project");
+    project_repo(&project, Some("git@github.com:acme/proj.git"));
+    let share = hub
+        .share_repo(&request_in(&project), &BootReporter::none())
+        .await
+        .expect("share");
+    let claim_for = |hub: &CloudHub| {
+        let mut git = CloudHub::git_claim(
+            Some("aura/scout-sc01"),
+            share.repo.as_ref(),
+            share.secret.clone(),
+            share.identity.as_ref(),
+        );
+        hub.add_commit_credit(&mut git, Some("SC01"), share.identity.as_ref());
+        git.expect("claim").credit
+    };
+
+    // Before the user's account is known: the agent authors, no co-author.
+    let alone = claim_for(&hub).expect("the bot is known");
+    let author = alone.author.expect("author");
+    assert_eq!(author.name, "SC01 (aura)");
+    assert_eq!(
+        author.email,
+        "41000000+aura-agents[bot]@users.noreply.github.com"
+    );
+    assert!(alone.co_authors.is_empty(), "no email is made up");
+
+    let user = GitHubAccount {
+        login: "real-n3o".into(),
+        id: 4242,
+        name: Some("n3o".into()),
+    };
+    hub.set_commit_user(Some(user), CreditMode::AgentAuthor);
+    let both = claim_for(&hub).expect("credit");
+    assert_eq!(
+        both.co_authors[0].signature(),
+        "n3o <4242+real-n3o@users.noreply.github.com>"
+    );
+    // It goes to the machine with the claim, as JSON.
+    let mut git = CloudHub::git_claim(Some("b"), None, None, share.identity.as_ref());
+    hub.add_commit_credit(&mut git, Some("SC01"), share.identity.as_ref());
+    let json = serde_json::to_string(&git).expect("json");
+    assert!(
+        json.contains("4242+real-n3o@users.noreply.github.com"),
+        "{json}"
+    );
+}

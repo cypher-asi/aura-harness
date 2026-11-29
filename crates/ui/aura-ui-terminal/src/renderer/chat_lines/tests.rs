@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::ToggleTarget;
 use crate::components::MessageRole;
+use std::fmt::Write as _;
 
 /// `turns` prompts, each answered with a tool call, a notice and a
 /// reply that has a list, code and a footer.
@@ -338,4 +339,118 @@ fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
             .any(|line| line.contains("Done is a passing test.")),
         "{lines:#?}"
     );
+}
+
+/// This thread highlights later until dropped, as the hosts' frame loops
+/// have the thread they draw on do.
+struct Later;
+
+impl Later {
+    fn on() -> Self {
+        syntax::highlight_later(true);
+        Self
+    }
+}
+
+impl Drop for Later {
+    fn drop(&mut self) {
+        syntax::highlight_later(false);
+    }
+}
+
+/// A reply with a block of `lines` lines of Rust, `seed`'s own so tests
+/// running at once highlight different code, and a line after it.
+fn code_reply(seed: &str, lines: usize) -> String {
+    let mut text = String::from("Here it is:\n\n```rust\n");
+    for i in 0..lines {
+        let _ = writeln!(text, "let {seed}_{i} = \"{i}\"; /* {seed} */");
+    }
+    text.push_str("```\n\nThat's all.\n");
+    text
+}
+
+/// Update `cache` with `chat` until no block has code drawn plain, at
+/// most a few times.
+fn update_until_highlighted(cache: &mut ChatLineCache, chat: &VecDeque<Message>, live: bool) {
+    let open = HashMap::new();
+    let groups = GroupState {
+        open: &open,
+        expand_all: false,
+        turn_live: live,
+    };
+    let theme = Theme::cyber();
+    for _ in 0..5 {
+        syntax::wait_for_colors();
+        cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
+        if cache.blocks().all(|block| block.plain.is_none()) {
+            return;
+        }
+    }
+    panic!("code is still plain");
+}
+
+/// The lines of `chat` laid out on a thread that highlights before
+/// drawing.
+fn at_once(chat: &VecDeque<Message>) -> Vec<Vec<Line<'static>>> {
+    let mut cache = ChatLineCache::default();
+    update_until_highlighted(&mut cache, chat, false);
+    cache.blocks().map(|block| block.lines.clone()).collect()
+}
+
+#[test]
+fn long_code_is_drawn_plain_then_again_once_another_thread_highlights_it() {
+    let chat: VecDeque<Message> = [
+        Message::new(MessageRole::User, "show me"),
+        Message::new(MessageRole::Assistant, &code_reply("finished", 200)),
+    ]
+    .into();
+    let later = Later::on();
+    let mut cache = ChatLineCache::default();
+    let open = HashMap::new();
+    let groups = GroupState {
+        open: &open,
+        expand_all: false,
+        turn_live: false,
+    };
+    let size = (60, Measure::GRID);
+    cache.update((&chat, &[]), size, &Theme::cyber(), "*", &groups);
+    let plain: Vec<_> = cache.blocks().map(|block| block.lines.clone()).collect();
+    assert!(cache.blocks().any(|block| block.plain.is_some()));
+    update_until_highlighted(&mut cache, &chat, false);
+    drop(later);
+    let highlighted: Vec<_> = cache.blocks().map(|block| block.lines.clone()).collect();
+    assert_eq!(highlighted, at_once(&chat));
+    assert_ne!(highlighted, plain);
+}
+
+#[test]
+fn a_reply_shown_mid_block_is_highlighted_on_another_thread_as_it_goes_on() {
+    let text = code_reply("streamed", 300);
+    let cut = text.find("let streamed_250").expect("the 250th line");
+    let mut reply = Message::new(MessageRole::Assistant, &text[..cut]);
+    reply.set_streaming(true);
+    let mut chat: VecDeque<Message> = [Message::new(MessageRole::User, "show me"), reply].into();
+    let later = Later::on();
+    let mut cache = ChatLineCache::default();
+    let open = HashMap::new();
+    let groups = GroupState {
+        open: &open,
+        expand_all: false,
+        turn_live: true,
+    };
+    let size = (60, Measure::GRID);
+    cache.update((&chat, &[]), size, &Theme::cyber(), "*", &groups);
+    assert!(cache.blocks().any(|block| block.plain.is_some()));
+    // The block closes, perhaps before its lines are highlighted.
+    chat[1].append(&text[cut..]);
+    cache.update((&chat, &[]), size, &Theme::cyber(), "*", &groups);
+    update_until_highlighted(&mut cache, &chat, true);
+    drop(later);
+    let streamed: Vec<_> = cache.blocks().map(|block| block.lines.clone()).collect();
+    let done: VecDeque<Message> = [
+        Message::new(MessageRole::User, "show me"),
+        Message::new(MessageRole::Assistant, &text),
+    ]
+    .into();
+    assert_eq!(streamed, at_once(&done));
 }

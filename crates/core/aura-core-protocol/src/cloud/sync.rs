@@ -129,6 +129,11 @@ pub struct GitClaim {
     /// Its noreply address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_email: Option<String>,
+    /// Who gets credit for the agent's commits: the agent as author and
+    /// the user as co-author, resolved by the hub. `None` from older
+    /// hubs, or when the hub knows neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<aura_core_types::commit_credit::CommitCredit>,
 }
 
 impl std::fmt::Debug for GitClaim {
@@ -139,6 +144,7 @@ impl std::fmt::Debug for GitClaim {
             .field("env", &self.env)
             .field("placeholder", &self.placeholder.is_some())
             .field("author_name", &self.author_name)
+            .field("credit", &self.credit)
             .finish_non_exhaustive()
     }
 }
@@ -293,6 +299,7 @@ mod tests {
                 placeholder: Some("bxds_git-secret-placeholder".into()),
                 author_name: Some("aura-agents[bot]".into()),
                 author_email: Some("1+aura-agents[bot]@users.noreply.github.com".into()),
+                credit: None,
             }),
             public_url: Some("https://aura-re36-3f9c.boxd.sh".into()),
         };

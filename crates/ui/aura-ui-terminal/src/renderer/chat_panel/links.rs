@@ -8,8 +8,15 @@
 //! the pointer finds it.
 
 use super::prose::ColumnMap;
-use crate::app::{HoverTarget, LinkHit};
-use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
+use crate::app::agent_links::agent_link_id;
+use crate::app::{App, HoverTarget, LinkHit};
+use crate::renderer::text::display_width;
+use crate::Theme;
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
 
 /// The rows of `hits` among the `height` from conversation line `start`,
 /// each on a packed row (by its row on screen, in `packed`) moved to the
@@ -70,6 +77,57 @@ pub(super) fn underline_hovered(
             }
         }
     }
+}
+
+/// While the pointer is on an agent code, a one-row box under it (over
+/// it on the chat's last row) saying the agent's code, kind and status,
+/// as of now: `RUS207 · rust-engineer · working`. Drawn on `hits`, the
+/// links on screen, in `padded`, the chat's text from line `start`.
+pub(super) fn agent_tooltip(
+    buffer: &mut Buffer,
+    app: &App,
+    hits: &[LinkHit],
+    (padded, start): (Rect, usize),
+    theme: &Theme,
+) {
+    let Some(HoverTarget::Link(link)) = app.hover() else {
+        return;
+    };
+    let Some(hit) = hits.iter().find(|hit| hit.link == link) else {
+        return;
+    };
+    let Some(label) = agent_link_id(&hit.url).and_then(|id| app.agent_link_label(id)) else {
+        return;
+    };
+    let Some(row) = hit
+        .line
+        .checked_sub(start)
+        .and_then(|row| u16::try_from(row).ok())
+    else {
+        return;
+    };
+    let below = row.saturating_add(1);
+    let y = if below < padded.height {
+        padded.y + below
+    } else if row > 0 {
+        padded.y + row - 1
+    } else {
+        return;
+    };
+    let text = format!(" {label} ");
+    let width = u16::try_from(display_width(&text))
+        .unwrap_or(u16::MAX)
+        .min(padded.width);
+    let x = padded
+        .x
+        .saturating_add(hit.x)
+        .min(padded.right().saturating_sub(width));
+    let tip = Rect::new(x, y, width, 1);
+    let style = Style::default()
+        .bg(theme.colors.surface_hover)
+        .fg(theme.colors.foreground);
+    buffer.set_style(tip, style);
+    buffer.set_stringn(tip.x, tip.y, &text, usize::from(width), style);
 }
 
 #[cfg(test)]

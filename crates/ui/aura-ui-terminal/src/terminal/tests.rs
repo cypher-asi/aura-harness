@@ -1,5 +1,6 @@
 use super::*;
 use crossterm::event::KeyEvent;
+use std::time::Instant;
 
 #[test]
 fn test_key_result() {
@@ -51,4 +52,30 @@ fn kitty_control_letters_map_back_to_their_legacy_keys() {
         );
         assert_eq!(key.kind, KeyEventKind::Press);
     }
+}
+
+#[test]
+fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
+    let now = Instant::now();
+    let ms = Duration::from_millis;
+    let pace = |took| frames::Pace {
+        ticked: now,
+        drawn: Some(now),
+        took,
+    };
+    assert_eq!(pace(ms(1)).next_frame(), now + ms(16));
+    assert_eq!(pace(ms(20)).next_frame(), now + ms(40));
+    assert_eq!(
+        pace(ms(1)).next_tick(),
+        now + ms(50),
+        "animations keep their pace"
+    );
+    let first = frames::Pace {
+        drawn: None,
+        ..pace(ms(1))
+    };
+    assert!(
+        first.next_frame() <= Instant::now(),
+        "the first frame is due at once"
+    );
 }

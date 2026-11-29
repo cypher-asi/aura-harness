@@ -49,6 +49,7 @@ mod tasks;
 mod text;
 mod todo_drawer;
 mod trace_feed;
+mod workflow_canvas;
 
 #[cfg(test)]
 mod bench;
@@ -61,6 +62,7 @@ pub(crate) use chat_panel::format_elapsed;
 
 use columns::{columns, split_right_column};
 
+use crate::components::syntax;
 use crate::mode_command::ApprovalLevel;
 use crate::{app::PanelAreas, App, Theme};
 use ratatui::{
@@ -116,19 +118,23 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 /// the input at the bottom of the Chat panel and the footer under it. The
 /// side columns end level with the input.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
-    let layout = frame_layout(frame.area(), app);
-    app.set_prose_rows(Vec::new());
-    app.clear_chat_scroll();
-    app.clear_list_bands();
-    let panels = (layout.swarm, layout.chat_column[0], layout.right);
-    let chat = render_content_panels(frame, panels, app, theme);
-    app.capture_list_bands(frame.buffer_mut());
-    // After the panels, which start this frame's clickable areas afresh.
-    render_header(frame, layout.header, app, theme);
-    render_chat_overlays(frame, chat, app, theme);
-    render_below_chat(frame, &layout, app, theme);
-    render_popups(frame, chat, app, theme);
-    drop_covered(frame, app);
+    let colored = syntax::colored();
+    let ((), plain) = syntax::noting_plain(|| {
+        let layout = frame_layout(frame.area(), app);
+        app.set_prose_rows(Vec::new());
+        app.clear_chat_scroll();
+        app.clear_list_bands();
+        let panels = (layout.swarm, layout.chat_column[0], layout.right);
+        let chat = render_content_panels(frame, panels, app, theme);
+        app.capture_list_bands(frame.buffer_mut());
+        // After the panels, which start this frame's clickable areas afresh.
+        render_header(frame, layout.header, app, theme);
+        render_chat_overlays(frame, chat, app, theme);
+        render_below_chat(frame, &layout, app, theme);
+        render_popups(frame, chat, app, theme);
+        drop_covered(frame, app);
+    });
+    app.drew_plain_code(plain.then_some(colored));
 }
 
 /// Lay out the header row, the side columns and the Chat column's rows.

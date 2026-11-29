@@ -46,6 +46,7 @@ pub(crate) mod integrations;
 mod projects;
 mod remembered;
 mod roster;
+pub(crate) mod workflows;
 
 pub use agents_tab::AgentsTab;
 pub use archive::ArchiveRow;
@@ -97,38 +98,39 @@ impl App {
     }
 
     /// Record where the agents panel's header bar was drawn this frame,
-    /// up to BENCH's icon.
+    /// up to its first icon.
     pub fn set_agent_tabs_area(&mut self, area: Rect) {
         self.areas.agent_tabs = Some(area);
     }
 
-    /// Record where BENCH's icon was drawn this frame, if it was.
-    pub(crate) fn set_agent_icon_tab_area(&mut self, area: Option<Rect>) {
-        self.areas.agent_icon_tab = area;
-    }
-
-    /// Record where INTEGRATIONS' icon was drawn this frame, if it was.
-    pub(crate) fn set_agent_lead_icon_area(&mut self, area: Option<Rect>) {
-        self.areas.agent_lead_icon = area;
+    /// Record where each of [`AgentsTab::ICON_TABS`] was drawn this frame,
+    /// in its order; `None` for an icon not drawn.
+    pub(crate) fn set_agent_icon_areas(
+        &mut self,
+        areas: [Option<Rect>; AgentsTab::ICON_TABS.len()],
+    ) {
+        self.areas.agent_icons = areas;
     }
 
     /// Whether a screen cell is on the agents panel's header bar, its
-    /// labelled tabs or its icon.
+    /// labelled tabs or an icon.
     pub(super) fn on_agent_tabs(&self, column: u16, row: u16) -> bool {
-        contains(self.areas.agent_tabs, column, row)
-            || contains(self.areas.agent_icon_tab, column, row)
-            || contains(self.areas.agent_lead_icon, column, row)
+        contains(self.areas.agent_tabs, column, row) || self.agent_icon_at(column, row).is_some()
+    }
+
+    /// The icon tab at a screen cell.
+    fn agent_icon_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
+        AgentsTab::ICON_TABS
+            .into_iter()
+            .zip(self.areas.agent_icons)
+            .find(|&(_, area)| contains(area, column, row))
+            .map(|(tab, _)| tab)
     }
 
     /// The tab whose label or icon is at a screen cell.
     pub(super) fn agent_tab_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
-        if contains(self.areas.agent_icon_tab, column, row) {
-            return Some(AgentsTab::ICON_TAB);
-        }
-        if contains(self.areas.agent_lead_icon, column, row) {
-            return Some(AgentsTab::LEAD_ICON_TAB);
-        }
-        tab_at(self.areas.agent_tabs, column, row, AgentsTab::layout)
+        self.agent_icon_at(column, row)
+            .or_else(|| tab_at(self.areas.agent_tabs, column, row, AgentsTab::layout))
     }
 
     /// Left shows the tab before, Right the one after.
@@ -150,7 +152,10 @@ impl App {
             AgentsTab::Roster => self.click_definition_row(column, row),
             AgentsTab::Bench => self.click_bench_row(column, row),
             AgentsTab::Archive => self.click_archived_row(column, row),
-            AgentsTab::Integrations => self.click_integration_row(column, row),
+            AgentsTab::Integrations => {
+                self.open_integration_menu_at(column, row);
+            }
+            AgentsTab::Workflows => self.click_workflow_row(column, row),
         }
     }
 
@@ -167,6 +172,7 @@ impl App {
             AgentsTab::Bench => self.handle_bench_list_key(key),
             AgentsTab::Archive => self.handle_archive_key(key),
             AgentsTab::Integrations => self.handle_integrations_key(key),
+            AgentsTab::Workflows => self.handle_workflows_key(key),
         }
     }
 
@@ -187,6 +193,9 @@ impl App {
             AgentsTab::Integrations => {
                 self.handle_integrations_key(key);
             }
+            AgentsTab::Workflows => {
+                self.handle_workflows_key(key);
+            }
         }
         KeyResult::continue_running()
     }
@@ -203,6 +212,7 @@ impl App {
             AgentsTab::Bench => self.move_bench_highlight(delta),
             AgentsTab::Archive => self.move_archived_by(delta),
             AgentsTab::Integrations => self.move_integration_highlight(delta),
+            AgentsTab::Workflows => self.move_workflow_highlight(delta),
         }
     }
 
@@ -220,7 +230,12 @@ impl App {
             AgentsTab::Archive => self
                 .archived_row_at(column, row)
                 .map(HoverTarget::ArchivedRow),
-            AgentsTab::Integrations => None,
+            AgentsTab::Integrations => self
+                .integration_row_at(column, row)
+                .map(HoverTarget::IntegrationRow),
+            AgentsTab::Workflows => self
+                .workflow_row_at(column, row)
+                .map(HoverTarget::WorkflowRow),
         }
     }
 
@@ -233,7 +248,8 @@ impl App {
             AgentsTab::Projects => self.open_project_menu(column, row),
             AgentsTab::Archive => self.open_archive_menu(column, row),
             AgentsTab::Channels => self.open_channel_menu(column, row),
-            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Integrations => false,
+            AgentsTab::Integrations => self.open_integration_menu_at(column, row),
+            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Workflows => false,
         }
     }
 
@@ -261,6 +277,7 @@ impl App {
             }
             AgentsTab::Bench => self.show_bench_app(),
             AgentsTab::Integrations => self.show_integrations_app(),
+            AgentsTab::Workflows => self.show_workflows_app(),
             AgentsTab::Archive => {
                 if let Some(id) = self.archive_app_agent() {
                     self.switch_on_screen(&id);
@@ -300,7 +317,7 @@ impl App {
     /// only a chat, and BENCH shows benchmarks, but for an agent of one.
     fn has_agent_tabs(&self, tab: AgentsTab) -> bool {
         match tab {
-            AgentsTab::Channels | AgentsTab::Integrations => false,
+            AgentsTab::Channels | AgentsTab::Integrations | AgentsTab::Workflows => false,
             AgentsTab::Bench => self.bench.shown_agent().is_some(),
             AgentsTab::Projects | AgentsTab::Roster | AgentsTab::Archive => true,
         }
@@ -408,7 +425,7 @@ impl App {
             }
             // BENCH gave way to an agent it does not show before its tab
             // came back (`apply_active_agent`).
-            AgentsTab::Bench | AgentsTab::Integrations => return,
+            AgentsTab::Bench | AgentsTab::Integrations | AgentsTab::Workflows => return,
             AgentsTab::Roster => self.roster_shows_instance(),
             AgentsTab::Archive => self.is_archived_agent(&self.active_agent_id),
         };

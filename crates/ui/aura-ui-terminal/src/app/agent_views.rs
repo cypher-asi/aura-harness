@@ -115,9 +115,10 @@ const fn is_busy(state: AppState) -> bool {
 
 /// Whether the input holds a prompt's answer (an email, a password, a
 /// code, a key), not the chat's draft.
-const fn input_is_prompt_answer(state: AppState) -> bool {
+pub(super) const fn input_is_prompt_answer(state: AppState) -> bool {
+    use AppState::WorkflowInput as Name;
     use AppState::{IntegrationInput as Key, LinkCode as Code, LoginEmail, LoginPassword};
-    matches!(state, LoginEmail | LoginPassword | Code | Key)
+    matches!(state, LoginEmail | LoginPassword | Code | Key | Name)
 }
 
 impl App {
@@ -210,16 +211,17 @@ impl App {
         fade_progress(self.switching.chat_revealed_at)
     }
 
-    /// Whether the chat on screen changes from frame to frame: it waits
-    /// for its history, fades in or shows a machine booting, on the CHAT
-    /// tab.
+    /// Whether the chat on screen changes from frame to frame: it loads, or
+    /// on CHAT it fades in, a machine boots or another thread colors code.
     #[must_use]
     pub fn chat_animating(&self) -> bool {
-        self.chat_tab() == ChatTab::Chat
-            && (self.chat_loading()
-                || self.chat_fading().is_some()
-                || self.chat_jumping()
-                || self.messages.iter().rev().any(Message::is_live_boot))
+        // A chat waiting for its history spins on the terminal tab too.
+        self.chat_loading()
+            || self.chat_tab() == ChatTab::Chat
+                && (self.chat_fading().is_some()
+                    || self.chat_jumping()
+                    || self.code_coloring()
+                    || self.messages.iter().rev().any(Message::is_live_boot))
     }
 
     /// Whether the agent with hex id `agent_id` has a turn in flight.

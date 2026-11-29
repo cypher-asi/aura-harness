@@ -1,5 +1,6 @@
 //! Chat lines for each message, kept between frames.
 
+mod codes;
 mod group;
 mod layout;
 mod message;
@@ -12,7 +13,7 @@ use super::activity::{
 use super::text::Measure;
 use super::MoreRows;
 use crate::app::{CodeCopyHit, ImageHit, LinkHit, ToggleRow};
-use crate::components::{Activity, Message};
+use crate::components::{syntax, Activity, Message};
 use crate::events::ChannelPostView;
 use crate::Theme;
 use group::KeptSteps;
@@ -87,6 +88,8 @@ pub struct ChatLineCache {
     width: usize,
     /// Theme the cached lines were styled with
     theme: Option<Theme>,
+    /// Agent codes the cached lines made links of
+    codes: std::sync::Arc<crate::app::agent_links::AgentCodes>,
     /// Lines per block, by the id of its first message
     entries: HashMap<u64, BlockLines>,
     /// Blocks in conversation order, as of the last update
@@ -98,6 +101,10 @@ pub struct ChatLineCache {
 pub(crate) struct BlockLines {
     /// What the block was drawn from
     revision: u64,
+    /// How much highlighting was done later ([`syntax::colored`]) before
+    /// the block was drawn with code plain while it was, so it is drawn
+    /// again once that moves
+    plain: Option<u64>,
     /// Whether the block is a message the user sent
     pub user: bool,
     /// The block's lines
@@ -181,7 +188,7 @@ impl StepLines {
             }
         }
         let shown = Shown::of(member);
-        let (lines, more) = match step {
+        let ((lines, more), plain) = syntax::noting_plain(|| match step {
             Activity::Tool(tool) if keeping && step.is_running() => {
                 let parts = match self.running.take() {
                     Some((drawn_as, parts)) if drawn_as == number => parts,
@@ -192,8 +199,11 @@ impl StepLines {
                 drawn
             }
             _ => activity_lines(step, shown, number, spinner, width, theme),
-        };
-        if keeping && !step.is_running() {
+        });
+        // Code drawn plain is drawn again until it is highlighted.
+        if plain {
+            self.running = None;
+        } else if keeping && !step.is_running() {
             self.lines = Some((number, lines.clone(), more.clone()));
         }
         (lines, more)
@@ -257,6 +267,7 @@ impl ChatLineCache {
             measure,
             theme,
             spinner,
+            codes: &self.codes,
         };
         let mut stale = Vec::new();
         self.order.clear();
@@ -266,7 +277,7 @@ impl ChatLineCache {
             if !block.live && self.is_current(&block) {
                 continue;
             }
-            if layout.streams(&block) || layout.keeps_steps(&block) {
+            if layout.streams(&block, self.entries.get(&block.key)) || layout.keeps_steps(&block) {
                 let before = self.entries.remove(&block.key);
                 self.entries.insert(block.key, layout.block(&block, before));
             } else {
@@ -275,7 +286,24 @@ impl ChatLineCache {
         }
         let laid = layout.blocks(&stale);
         self.store(&stale, laid);
+        // Blocks kept as they were drawn have code plain all the same.
+        if self.entries.values().any(|block| block.plain.is_some()) {
+            syntax::drew_plain();
+        }
         reflowed
+    }
+
+    /// Make links of `codes` from the next [`Self::update`] on. Blocks
+    /// are laid out again only when the codes changed, so a member who
+    /// joins later turns into a link where it is named.
+    pub(crate) fn set_agent_codes(
+        &mut self,
+        codes: &std::sync::Arc<crate::app::agent_links::AgentCodes>,
+    ) {
+        if self.codes.fingerprint() != codes.fingerprint() {
+            self.codes = std::sync::Arc::clone(codes);
+            self.entries.clear();
+        }
     }
 
     /// Forget every block when the `width` or `theme` changed, returning
@@ -307,11 +335,13 @@ impl ChatLineCache {
         }
     }
 
-    /// Whether the lines kept for `block` were drawn from what it is now.
+    /// Whether the lines kept for `block` were drawn from what it is now,
+    /// and highlighted as far as they can be.
     fn is_current(&self, block: &Stale<'_>) -> bool {
-        self.entries
-            .get(&block.key)
-            .is_some_and(|kept| kept.revision == block.revision)
+        self.entries.get(&block.key).is_some_and(|kept| {
+            kept.revision == block.revision
+                && kept.plain.is_none_or(|since| since == syntax::colored())
+        })
     }
 
     /// Keep the `laid` lines of the `stale` blocks, and forget blocks no
@@ -356,6 +386,18 @@ impl ChatLineCache {
 /// Blank rows above and below a user's message: the frame's border, then
 /// a row of padding between it and the text.
 pub(crate) const USER_FRAME_ROWS: usize = 2;
+
+/// Run `f`, and when it drew code plain while highlighted later, keep in
+/// `plain` how much highlighting was done later before it
+/// ([`syntax::colored`]), unless it holds an earlier count.
+fn noting_plain<R>(plain: &mut Option<u64>, f: impl FnOnce() -> R) -> R {
+    let since = syntax::colored();
+    let (result, drew) = syntax::noting_plain(f);
+    if drew {
+        plain.get_or_insert(since);
+    }
+    result
+}
 
 #[cfg(test)]
 mod tests;

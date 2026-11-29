@@ -10,11 +10,13 @@ mod terminal;
 mod text_area;
 mod user_band;
 mod visible;
+mod waiting;
 
 use super::chrome::{render_body_block, render_scrollbar, scrollbar_track, ScrollView};
 use super::detail::detail_header;
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
+use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
@@ -151,7 +153,7 @@ fn render_detail_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused,
         hosted,
     };
@@ -201,7 +203,7 @@ fn render_tab_bar(
         expand,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused: is_focused,
         hosted,
     };
@@ -219,6 +221,10 @@ fn render_other_tab(
 ) -> bool {
     if app.bench_draws_center() {
         super::benchmarks::render_benchmarks(frame, area, app, theme, is_focused);
+        return true;
+    }
+    if app.workflow_draws_center() {
+        super::workflow_canvas::render_workflow(frame, area, app, theme, is_focused);
         return true;
     }
     if matches!(app.chat_tab(), ChatTab::Graph | ChatTab::Time) {
@@ -241,9 +247,10 @@ fn clear_chat_rows(app: &mut App, padded: Rect) {
     app.set_chat_rows(Some((padded, 0)));
 }
 
-/// Draw the loading line while the agent's history is on its way, an
-/// empty channel's welcome, or nothing while there is nothing to show;
-/// returns whether it did.
+/// Draw the loading line while the agent's history is on its way (after a
+/// moment, then saying what for), an empty channel's welcome, or that the
+/// chat is empty, while there is no conversation to show; returns whether
+/// there was none.
 fn render_waiting(
     frame: &mut Frame,
     app: &mut App,
@@ -255,15 +262,25 @@ fn render_waiting(
         // The agent's history is on its way: neither the welcome text nor
         // a partial chat, which would flash before the real one.
         clear_chat_rows(app, padded);
-        if app.chat_loading_shown() {
-            render_chat_loading(frame, padded, theme);
-        }
+        waiting::render_waiting_line(frame, app, padded, false, theme);
         return true;
     }
     if app.pane_is_empty() && tail.lines.is_empty() {
         clear_chat_rows(app, padded);
-        if let Some(welcome) = app.channel_welcome() {
-            super::channel_welcome::render_channel_welcome(frame, padded, &welcome, theme);
+        match app.channel_welcome() {
+            Some(welcome) => {
+                let measure = Measure::prose(app.prose_measure(), theme);
+                let prose = super::channel_welcome::render_channel_welcome(
+                    frame,
+                    padded,
+                    (&welcome, measure),
+                    theme,
+                );
+                app.set_prose_rows(prose);
+            }
+            None => {
+                waiting::render_waiting_line(frame, app, padded, terminal, theme);
+            }
         }
         return true;
     }
@@ -336,15 +353,4 @@ fn render_lines_below_hint(frame: &mut Frame, panel: Rect, below: usize, theme: 
         .alignment(ratatui::layout::Alignment::Right),
         border_row,
     );
-}
-
-/// What the chat says once it has waited a moment for its history.
-const CHAT_LOADING: &str = "Loading chat…";
-
-fn render_chat_loading(frame: &mut Frame, area: Rect, theme: &Theme) {
-    let line = Line::from(Span::styled(
-        CHAT_LOADING,
-        Style::default().fg(theme.colors.faint),
-    ));
-    frame.render_widget(Paragraph::new(line), area);
 }

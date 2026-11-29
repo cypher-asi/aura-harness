@@ -187,8 +187,9 @@ pub fn supported() -> bool {
 }
 
 /// Run `f` on a thread confined to writing beneath
-/// [`writable_roots`]`(workspace, scratch)`; every process `f` starts
-/// inherits the confinement.
+/// [`writable_roots`]`(workspace, scratch)` and at the commands' CPU
+/// priority ([`crate::priority`]); every process `f` starts inherits
+/// both.
 ///
 /// # Errors
 ///
@@ -204,6 +205,7 @@ pub fn run_confined<T: Send>(
         std::thread::Builder::new()
             .name("aura-confined".to_string())
             .spawn_scoped(scope, || {
+                crate::priority::lower_for_commands();
                 imp::restrict(&roots)?;
                 f()
             })

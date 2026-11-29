@@ -66,26 +66,16 @@ impl App {
     pub fn tick(&mut self) {
         let shown = self.notifications.current.is_some();
         self.notifications.expire();
-        if !self.selection_scrolling() {
-            self.select.selection_scrolled = None;
-        } else if self
-            .select
-            .selection_scrolled
-            .is_none_or(|at| at.elapsed() >= SELECTION_SCROLL_EVERY)
-        {
-            self.scroll_selection();
-            self.select.selection_scrolled = Some(Instant::now());
-        }
+        self.scroll_held_selection();
 
         self.receive_commands();
+        self.redraw_highlighted_code();
         if self.ticks.sandbox_stale && self.panels.sandbox_visible {
             self.ticks.sandbox_stale = false;
             self.sandbox.refresh();
             self.ticks.redraw = true;
         }
-        if self.take_channel_queue_time_due() {
-            self.ticks.redraw = true;
-        }
+        self.timed_steps();
         self.ask_sandbox_listings();
         self.refresh_live_log();
         self.refresh_repo_tab();
@@ -118,6 +108,16 @@ impl App {
         }
     }
 
+    /// What time moves on its own between frames: a drag held past a
+    /// list's edge scrolls it, and a QUEUE time that reads differently by
+    /// now draws the screen again.
+    fn timed_steps(&mut self) {
+        self.reorder_tick();
+        if self.take_channel_queue_time_due() {
+            self.ticks.redraw = true;
+        }
+    }
+
     /// Whether the screen may look different since this was last called:
     /// a command changed what it shows, a tick turned a spinner, or
     /// something it shows changed with time. Commands for agents off
@@ -131,6 +131,51 @@ impl App {
     /// Have the next [`Self::take_redraw`] say the screen changed.
     pub fn request_redraw(&mut self) {
         self.ticks.redraw = true;
+    }
+
+    /// Whether the next [`Self::take_redraw`] says the screen changed,
+    /// without taking it.
+    #[must_use]
+    pub const fn redraw_pending(&self) -> bool {
+        self.ticks.redraw
+    }
+
+    /// Note whether the frame just drawn has code drawn plain while
+    /// another thread highlights it: `Some` of how much highlighting was
+    /// done later before the frame.
+    pub(crate) const fn drew_plain_code(&mut self, since: Option<u64>) {
+        self.ticks.plain = since;
+    }
+
+    /// Whether the frame last drawn has code drawn plain that another
+    /// thread is highlighting.
+    pub(crate) fn code_coloring(&self) -> bool {
+        self.ticks.plain.is_some() && crate::components::syntax::coloring()
+    }
+
+    /// Draw again once another thread has highlighted code the last
+    /// frame drew plain.
+    fn redraw_highlighted_code(&mut self) {
+        let colored = crate::components::syntax::colored();
+        if self.ticks.plain.is_some_and(|since| since != colored) {
+            self.ticks.plain = None;
+            self.ticks.redraw = true;
+        }
+    }
+
+    /// Scroll the chat under a selection held past its top or bottom, a
+    /// step every [`SELECTION_SCROLL_EVERY`].
+    fn scroll_held_selection(&mut self) {
+        if !self.selection_scrolling() {
+            self.select.selection_scrolled = None;
+        } else if self
+            .select
+            .selection_scrolled
+            .is_none_or(|at| at.elapsed() >= SELECTION_SCROLL_EVERY)
+        {
+            self.scroll_selection();
+            self.select.selection_scrolled = Some(Instant::now());
+        }
     }
 
     /// Whether the screen changes from tick to tick: a spinner turns for
@@ -180,17 +225,5 @@ impl App {
                 .items
                 .iter()
                 .any(|process| process.status == crate::events::ProcessStatus::Running)
-    }
-
-    /// Apply every command waiting in the command channel. Between frames
-    /// this keeps the channel from filling, which would hold up the agents
-    /// and the event loop sending to it.
-    pub fn receive_commands(&mut self) {
-        if let Some(mut rx) = self.link.command_rx.take() {
-            while let Ok(cmd) = rx.try_recv() {
-                self.process_command(cmd);
-            }
-            self.link.command_rx = Some(rx);
-        }
     }
 }
