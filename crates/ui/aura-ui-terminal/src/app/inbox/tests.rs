@@ -213,8 +213,20 @@ fn the_highlight_stays_on_its_thread_as_mail_arrives() {
     app.show_inbox();
     app.handle_key(key(KeyCode::Down));
     send(&mut app, mail(3, "t3", LEAD, "bb", 300));
+    send(&mut app, mail(4, "t4", LEAD, "bb", 400));
     let selected = &app.inbox_rows()[app.selected_inbox_row()];
     assert_eq!(selected.thread_id(), "t1");
+}
+
+#[test]
+fn mail_lists_the_rows_only_once_they_are_wanted() {
+    let mut app = app_with_lead();
+    for id in 1..=100 {
+        send(&mut app, mail(id, &format!("t{}", id % 7), LEAD, "bb", id));
+    }
+    assert!(app.inbox.listed.get().is_none(), "no mail listed the rows");
+    assert_eq!(threads(&app).len(), 7);
+    assert!(app.inbox.listed.get().is_some(), "listed once wanted");
 }
 
 #[test]

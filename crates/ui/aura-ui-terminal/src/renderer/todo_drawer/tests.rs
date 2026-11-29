@@ -369,3 +369,7 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
     wheel(&mut app, (x, at + 2), MouseEventKind::ScrollDown);
     assert_eq!(rows(&mut app), before, "the drawer did not move");
 }
+
+mod gesture;
+mod maximize;
+mod paging;

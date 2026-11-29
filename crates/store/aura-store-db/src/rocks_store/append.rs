@@ -90,7 +90,7 @@ impl RocksStore {
 
     /// The lock `agent_id`'s appends hold across the head check and the
     /// commit. The batch is serialized and sealed before it is taken.
-    fn append_lock(&self, agent_id: AgentId) -> MutexGuard<'_, ()> {
+    pub(super) fn append_lock(&self, agent_id: AgentId) -> MutexGuard<'_, ()> {
         let mut hasher = DefaultHasher::new();
         agent_id.as_bytes().hash(&mut hasher);
         let shard = usize::try_from(hasher.finish() % APPEND_SHARDS).unwrap_or(0);
@@ -118,6 +118,7 @@ impl RocksStore {
 
         let _append_guard = self.append_lock(agent_id);
         self.assert_next_seq(agent_id, next_seq)?;
+        self.fold_memories_into_batch(&mut batch, agent_id, &[(next_seq, entry)])?;
         self.db
             .write_opt(batch, &self.write_opts())
             .map_err(backend)?;
@@ -159,6 +160,7 @@ impl RocksStore {
 
         let _append_guard = self.append_lock(agent_id);
         self.assert_next_seq(agent_id, next_seq)?;
+        self.fold_memories_into_batch(&mut batch, agent_id, &[(next_seq, entry)])?;
         self.db
             .write_opt(batch, &self.write_opts())
             .map_err(backend)?;
@@ -270,6 +272,8 @@ impl WriteStore for RocksStore {
                 actual: base_seq,
             });
         }
+        let sequenced: Vec<(u64, &RecordEntry)> = (base_seq..).zip(entries).collect();
+        self.fold_memories_into_batch(&mut batch, agent_id, &sequenced)?;
         self.db
             .write_opt(batch, &self.write_opts())
             .map_err(backend)?;

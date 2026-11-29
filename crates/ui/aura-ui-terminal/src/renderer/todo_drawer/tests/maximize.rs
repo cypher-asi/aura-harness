@@ -1,0 +1,177 @@
+//! The maximize button: the drawer fills the chat panel above the input,
+//! loading its to-dos as they come into view, and `⤡` or Esc puts it
+//! back.
+
+use super::super::rows::MAX_LOADED_ROWS;
+use super::*;
+use crate::app::{MAXIMIZE, RESTORE};
+
+/// `count` open to-dos, the first in progress.
+fn open_list(count: usize) -> UiCommand {
+    UiCommand::SetTodos(
+        (0..count)
+            .map(|i| {
+                let state = if i == 0 {
+                    TodoState::InProgress
+                } else {
+                    TodoState::Pending
+                };
+                todo(&format!("Item {i} "), state)
+            })
+            .collect(),
+    )
+}
+
+const HEIGHT: u16 = 60;
+
+fn screen(app: &mut App) -> Vec<String> {
+    rows_of(app, HEIGHT)
+}
+
+/// Where the header's maximize button is on screen.
+fn button(rows: &[String], glyph: char) -> (usize, usize) {
+    let (at, row) = header(rows).expect("header");
+    let x = row.chars().position(|c| c == glyph).expect("the button");
+    (x, at)
+}
+
+fn press(app: &mut App, (column, row): (usize, usize), kind: MouseEventKind) {
+    app.handle_mouse(MouseEvent {
+        kind,
+        column: u16::try_from(column).unwrap(),
+        row: u16::try_from(row).unwrap(),
+        modifiers: KeyModifiers::empty(),
+    });
+}
+
+fn click(app: &mut App, at: (usize, usize)) {
+    press(app, at, MouseEventKind::Down(MouseButton::Left));
+    press(app, at, MouseEventKind::Up(MouseButton::Left));
+}
+
+/// Rows from the drawer's header to the input's border.
+fn drawer_rows(rows: &[String]) -> usize {
+    let (at, _) = header(rows).expect("header");
+    let (input, _) = row_with(rows, "→ ").expect("the input stays on screen");
+    input - at
+}
+
+/// Rows above the drawer's header, under the screen's first row.
+fn rows_above(rows: &[String]) -> usize {
+    header(rows).expect("header").0
+}
+
+#[test]
+fn maximize_fills_the_chat_panel_and_the_input_stays_under_it() {
+    let mut app = App::new();
+    app.process_command(open_list(60));
+    let normal = screen(&mut app);
+    let before = drawer_rows(&normal);
+    assert!(before <= MAX_LOADED_ROWS + 2, "{}", normal.join("\n"));
+
+    click(&mut app, button(&normal, '⤢'));
+    assert!(app.todo_drawer_maximized());
+    let maximized = screen(&mut app);
+    assert!(
+        drawer_rows(&maximized) > MAX_LOADED_ROWS + 2,
+        "{}",
+        maximized.join("\n")
+    );
+    // Only the chat panel's header is left above it.
+    assert!(rows_above(&maximized) <= 6, "{}", maximized.join("\n"));
+    assert!(
+        button(&maximized, '⤡').1 == rows_above(&maximized),
+        "the restore glyph"
+    );
+    assert!(
+        row_with(&maximized, "Item 20 ").is_some(),
+        "a page loaded at once"
+    );
+
+    click(&mut app, button(&maximized, '⤡'));
+    assert!(!app.todo_drawer_maximized());
+    let restored = screen(&mut app);
+    assert_eq!(drawer_rows(&restored), before, "back to its height");
+    assert_eq!(app.todo_loaded(), None, "in its first view");
+}
+
+#[test]
+fn esc_restores_a_maximized_drawer() {
+    let mut app = App::new();
+    app.process_command(open_list(60));
+    let normal = screen(&mut app);
+    click(&mut app, button(&normal, '⤢'));
+    screen(&mut app);
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()));
+    assert!(!app.todo_drawer_maximized());
+    assert_eq!(drawer_rows(&screen(&mut app)), drawer_rows(&normal));
+}
+
+#[test]
+fn folding_a_maximized_drawer_folds_it_and_opening_it_maximizes_it_again() {
+    let mut app = App::new();
+    app.process_command(open_list(60));
+    let normal = screen(&mut app);
+    click(&mut app, button(&normal, '⤢'));
+    let maximized = screen(&mut app);
+    click_on(&mut app, &maximized, "active");
+    assert!(app.todo_drawer_folded());
+    assert!(!app.todo_drawer_maximized(), "folded is folded");
+    let folded = screen(&mut app);
+    assert_eq!(drawer_rows(&folded), 2, "the header and its border");
+    click_on(&mut app, &folded, "active");
+    assert!(app.todo_drawer_maximized(), "the last height comes back");
+}
+
+#[test]
+fn scrolling_a_maximized_drawer_loads_the_rest_as_it_comes_into_view() {
+    let mut app = App::new();
+    app.process_command(open_list(150));
+    let normal = screen(&mut app);
+    click(&mut app, button(&normal, '⤢'));
+    let mut rows = screen(&mut app);
+    let x = rows[header(&rows).unwrap().0]
+        .chars()
+        .position(|c| c == '⬢')
+        .unwrap();
+    for _ in 0..200 {
+        if row_with(&rows, "Item 149 ").is_some() {
+            break;
+        }
+        let at = header(&rows).unwrap().0 + 1;
+        press(&mut app, (x, at), MouseEventKind::ScrollDown);
+        rows = screen(&mut app);
+    }
+    assert!(
+        row_with(&rows, "Item 149 ").is_some(),
+        "{}",
+        rows.join("\n")
+    );
+    assert_eq!(app.todo_loaded(), Some(150));
+    assert!(row_with(&rows, " more").is_none());
+}
+
+#[test]
+fn the_button_names_itself_under_the_pointer() {
+    let mut app = App::new();
+    app.process_command(open_list(60));
+    let normal = screen(&mut app);
+    let at = button(&normal, '⤢');
+    press(&mut app, at, MouseEventKind::Moved);
+    let hovered = screen(&mut app);
+    assert!(
+        hovered[at.1 + 1].contains(MAXIMIZE),
+        "{:?}",
+        hovered[at.1 + 1]
+    );
+    click(&mut app, at);
+    let maximized = screen(&mut app);
+    let at = button(&maximized, '⤡');
+    press(&mut app, at, MouseEventKind::Moved);
+    let hovered = screen(&mut app);
+    assert!(
+        hovered[at.1 + 1].contains(RESTORE),
+        "{:?}",
+        hovered[at.1 + 1]
+    );
+}

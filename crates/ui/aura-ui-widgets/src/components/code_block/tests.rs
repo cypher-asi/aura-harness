@@ -255,6 +255,71 @@ fn selecting_a_copyable_block_copies_just_its_code() {
     assert_eq!(copied, ["echo hi", "ls"]);
 }
 
+/// Lines of every kind a block lays out: a comment that goes on to the
+/// next line, a tab, wide characters, a line long enough to widen the box
+/// or wrap in it, and empty ones.
+const GROWING: [&str; 8] = [
+    "/* a comment that opens",
+    "   and closes */ fn main() {",
+    "\tlet wide = \"日本語のテキスト\";",
+    "",
+    "    let long = compute(&input[..], 42).context(\"a line long enough to wrap\")?;",
+    "}",
+    "x",
+    "  ",
+];
+
+/// The first half of `line`'s characters.
+fn half(line: &str) -> &str {
+    let cut = (line.char_indices())
+        .nth(line.chars().count() / 2)
+        .map_or(line.len(), |(at, _)| at);
+    &line[..cut]
+}
+
+#[test]
+fn a_code_block_grown_a_line_at_a_time_is_drawn_as_at_once() {
+    let theme = Theme::cyber();
+    for language in ["rust", "txt", "no-such-language"] {
+        for (width, copyable) in [(12, true), (30, false), (40, true), (120, true)] {
+            let at_once = |lines: &[&str]| {
+                let block = CodeBlock {
+                    language: language.to_string(),
+                    lines: lines.iter().copied().map(untabbed).collect(),
+                };
+                block.layout(&theme, width, copyable)
+            };
+            let mut block = GrowingCodeBlock::new(language);
+            let mut out = vec![Line::from("above")];
+            let mut drawn_after = 0;
+            for (i, line) in GROWING.iter().enumerate() {
+                let next = GROWING.get(i + 1).map_or("", |next| half(next));
+                for after in [&[half(line)][..], &[line], &[line, next]] {
+                    let button = block.draw(&mut out, 1, (after, copyable), (&theme, width));
+                    drawn_after += after.len();
+                    let whole = at_once(&[&GROWING[..i], after].concat());
+                    assert_eq!(
+                        (&out[1..], button),
+                        (&whole.0[..], whole.1),
+                        "{language} {width}"
+                    );
+                    out.truncate(1 + block.kept());
+                }
+                block.push_line(line, &theme);
+            }
+            let button = block.draw(&mut out, 1, (&[], copyable), (&theme, width));
+            let whole = at_once(&GROWING);
+            assert_eq!(
+                (&out[1..], button),
+                (&whole.0[..], whole.1),
+                "{language} {width}"
+            );
+            assert_eq!(out[0], Line::from("above"));
+            assert_eq!(block.highlighted(), GROWING.len() + drawn_after);
+        }
+    }
+}
+
 #[test]
 fn test_language_labels() {
     assert_eq!(get_language_label("rust"), "Rust");

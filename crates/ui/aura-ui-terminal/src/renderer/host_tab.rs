@@ -168,6 +168,7 @@ pub(super) fn render_host(
     let project = app.side_scope() == SideScope::Project;
     let lines = host_lines(view, project, body.text_width(), theme);
     let first = app.sync_host_scroll(lines.len(), body.visible());
+    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
     body.draw_document(frame, lines, first, theme);
 }
 

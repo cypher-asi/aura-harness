@@ -11,6 +11,7 @@ mod picker_wheel;
 mod support;
 mod view_shedding;
 mod wheel_every_list;
+mod wheel_hover_drag;
 mod wheel_lists;
 use support::*;
 
@@ -32,6 +33,8 @@ mod channel_task_agents;
 mod channel_tasks;
 mod chat_scrollbar;
 mod chat_switching_and_channels_tab;
+mod chat_waiting;
+mod command_intake;
 mod commands_and_shell;
 mod ctrl_g_editor;
 mod drag_and_click;

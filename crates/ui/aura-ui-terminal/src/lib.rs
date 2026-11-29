@@ -69,6 +69,8 @@ pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashMod
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;
+#[doc(hidden)]
+pub use terminal::frames;
 pub use terminal::Terminal;
 pub use themes::Theme;
 

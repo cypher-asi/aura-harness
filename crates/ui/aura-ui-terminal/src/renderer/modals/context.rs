@@ -168,6 +168,7 @@ pub(super) fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
         ContextPart::Mcp => ("█", colors.pending),
         ContextPart::Subagents => ("█", colors.warning),
         ContextPart::Skills => ("█", colors.text),
+        ContextPart::Memory => ("▓", colors.secondary),
         ContextPart::Messages => ("█", colors.success),
         ContextPart::Free => ("░", colors.faint),
     }

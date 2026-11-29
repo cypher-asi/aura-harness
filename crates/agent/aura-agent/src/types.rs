@@ -28,6 +28,8 @@ pub struct AgentContextBreakdown {
     pub system_prompt_tokens: u64,
     pub tools_tokens: u64,
     pub skills_tokens: u64,
+    /// The agent's memory list in the system prompt
+    pub memory_tokens: u64,
     pub mcp_tokens: u64,
     pub subagents_tokens: u64,
     pub conversation_tokens: u64,

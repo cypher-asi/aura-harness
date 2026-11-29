@@ -5,7 +5,7 @@
 //! the agent's last call (`SessionStats::context_tokens`), of the model's
 //! window. The parts are measured from their text by the agent loop
 //! after each turn ([`ContextView`]): the system prompt, the tool, MCP,
-//! subagent and skill definitions. Messages are the rest of the real
+//! subagent and skill definitions, the memory list. Messages are the rest of the real
 //! total, so the parts always add up to it. Before the model has reported
 //! a call, the loop's own estimate stands in, and the panel says so.
 
@@ -25,6 +25,8 @@ pub enum ContextPart {
     Subagents,
     /// Skills
     Skills,
+    /// The agent's memory list
+    Memory,
     /// The conversation: prompts, replies, tool calls and results
     Messages,
     /// What is left of the window
@@ -34,12 +36,13 @@ pub enum ContextPart {
 impl ContextPart {
     /// Every part, in the order the panel lists them.
     #[cfg(test)]
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::System,
         Self::Tools,
         Self::Mcp,
         Self::Subagents,
         Self::Skills,
+        Self::Memory,
         Self::Messages,
         Self::Free,
     ];
@@ -53,6 +56,7 @@ impl ContextPart {
             Self::Mcp => "MCP tools",
             Self::Subagents => "Subagents",
             Self::Skills => "Skills",
+            Self::Memory => "Memory",
             Self::Messages => "Messages",
             Self::Free => "Free space",
         }
@@ -138,6 +142,7 @@ fn fixed_parts(view: &ContextView, used: u64) -> Vec<(ContextPart, u64)> {
         (ContextPart::Mcp, view.mcp_tokens),
         (ContextPart::Subagents, view.subagents_tokens),
         (ContextPart::Skills, view.skills_tokens),
+        (ContextPart::Memory, view.memory_tokens),
     ];
     let total: u64 = measured.iter().map(|(_, tokens)| tokens).sum();
     measured
@@ -186,6 +191,7 @@ mod tests {
             mcp_tokens: 1_000,
             subagents_tokens: 500,
             skills_tokens: 500,
+            memory_tokens: 0,
             conversation_tokens: 20_000,
             total_tokens: 33_000,
             limit_tokens: Some(200_000),

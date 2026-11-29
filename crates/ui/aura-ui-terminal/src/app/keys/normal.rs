@@ -51,7 +51,7 @@ impl App {
         if let Some(result) = self.handle_queue_key(key) {
             return Some(result);
         }
-        if self.esc_closes_member_chat(key) {
+        if self.esc_restores_todo_drawer(key) || self.esc_closes_member_chat(key) {
             return Some(KeyResult::continue_running());
         }
         if self.toggle_terminal_mode(key) {
@@ -106,8 +106,12 @@ impl App {
             KeyCode::Up => self.switch_agent_by(-1),
             KeyCode::Down => self.switch_agent_by(1),
             KeyCode::Char('t') => self.cycle_thinking(),
-            // The to-do drawer's history of closed items.
+            // The to-do drawer's history of closed items, its next page
+            // and its rows.
             KeyCode::Char('h') => return self.toggle_todo_history(),
+            KeyCode::Char('m') => return self.load_more_todos(),
+            KeyCode::PageUp => return self.page_todo_drawer(false),
+            KeyCode::PageDown => return self.page_todo_drawer(true),
             KeyCode::Char(digit) => {
                 let Some(tab) = AgentsTab::numbered(digit) else {
                     return false;

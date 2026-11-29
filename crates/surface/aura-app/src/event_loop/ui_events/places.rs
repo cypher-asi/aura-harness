@@ -23,6 +23,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::Workflow { id, action } => {
             crate::workflows::act(state.commands.clone(), id, action);
         }
+        UiEvent::WorkflowRequest(request) => workflow_not_yet(state, request).await,
         channel_event => channel(state, channel_event).await,
     }
 }
@@ -78,5 +79,42 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         }
         // `domain_of` routes no other event here.
         _ => {}
+    }
+}
+
+/// The workflow API (`WorkflowRequest`) has no engine yet: its list is
+/// empty and anything else is refused, so a UI built against it shows the
+/// right thing until runs land (see `docs/workflows.md`). The WORKFLOWS
+/// tab's interim interface (`UiEvent::Workflow`) is served by
+/// `crate::workflows` meanwhile.
+async fn workflow_not_yet(state: &LoopState<'_>, request: aura_ui::events::WorkflowRequest) {
+    use aura_ui::events::{WorkflowRequest as R, WorkflowUpdate as U};
+    let update = match request {
+        R::List => U::SetList(Vec::new()),
+        other => U::ActionFailed {
+            id: requested_workflow(&other),
+            message: "Workflows can't be created or run yet".to_string(),
+        },
+    };
+    let _ = state
+        .commands
+        .send(aura_ui::UiCommand::WorkflowUpdate(update))
+        .await;
+}
+
+/// The workflow `request` is about, if one.
+fn requested_workflow(
+    request: &aura_ui::events::WorkflowRequest,
+) -> Option<aura_core_workflows::WorkflowId> {
+    use aura_ui::events::WorkflowRequest as R;
+    match request {
+        R::Open(id) | R::Duplicate(id) | R::Delete(id) => Some(id.clone()),
+        R::SaveGraph { id, .. }
+        | R::Rename { id, .. }
+        | R::SetEnabled { id, .. }
+        | R::RunNow { id, .. }
+        | R::History { id, .. }
+        | R::RotateWebhookSecret { id } => Some(id.clone()),
+        R::List | R::Create { .. } | R::CancelRun(_) | R::RunLog(_) => None,
     }
 }

@@ -86,6 +86,7 @@ mod tests_advanced;
 
 pub use config::AgentLoopConfig;
 pub use cx::RunOptions;
+pub use event_sink::dropped_events;
 pub use manual_compaction::{CompactHistoryError, CompactedHistory};
 pub use task::TaskId;
 

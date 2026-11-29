@@ -366,6 +366,35 @@ define_id!(
     truncate = 0
 );
 
+define_id!(
+    /// Identifier of an agent's memory - 16 bytes.
+    MemoryId,
+    16,
+    "crate::serde_helpers::hex_bytes_16",
+    truncate = 0
+);
+
+// Ordered by bytes, so an agent's memories fold and list in one order.
+impl PartialOrd for MemoryId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for MemoryId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
+impl MemoryId {
+    /// Generate a new random `MemoryId`.
+    #[must_use]
+    pub fn generate() -> Self {
+        Self(*uuid::Uuid::new_v4().as_bytes())
+    }
+}
+
 impl FactId {
     /// Generate a new random `FactId`.
     #[must_use]

@@ -34,6 +34,7 @@ pub mod git_tool;
 pub mod http_tool;
 pub mod intent_classifier;
 pub mod jobs;
+pub mod memory;
 mod path_locks;
 pub mod permissions;
 pub mod plan_tools;
@@ -46,7 +47,7 @@ pub mod todo;
 pub(crate) mod tool;
 pub mod web;
 
-pub use aura_exec_traits::RunScratch;
+pub use aura_exec_traits::{priority, RunScratch};
 pub use catalog::ToolCatalog;
 pub use computer_tool::{computer_tool_definition, ComputerTool, COMPUTER_TOOL_NAME};
 pub use error::ToolError;

@@ -58,6 +58,7 @@ mod leave_plan_mode;
 mod live_member_state;
 mod load;
 mod lost_reports;
+mod memories;
 mod messages;
 mod offline_cloud;
 mod open_plan;
@@ -74,6 +75,7 @@ mod subtasks;
 pub(in crate::event_loop) mod support;
 mod typed_tasks;
 mod withdrawn_work;
+mod workflows;
 
 use fixture::{
     borrowed, completed, drain, fixture, fixture_with_gate, lock_registry_agent, loop_state,

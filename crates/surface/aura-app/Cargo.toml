@@ -14,6 +14,7 @@ aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-config = { path = "../../config/aura-config" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-ui = { path = "../../ui/aura-ui" }
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-agent-kernel = { path = "../../agent/aura-agent-kernel" }
 aura-store-db = { path = "../../store/aura-store-db" }
 aura-store-record = { path = "../../store/aura-store-record" }
@@ -69,10 +70,6 @@ which = { workspace = true }
 zeroize = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
-# Lowers the agents' threads below the UI's (`priority`).
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1", default-features = false, features = ["std", "process", "thread"] }
-
 [build-dependencies]
 walkdir = { workspace = true }
 
@@ -90,6 +87,7 @@ aura-node = { path = "../aura-node" }
 tower = { workspace = true }
 # The load harness runs the real terminal UI on a test screen.
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+crossterm = { workspace = true }
 ratatui = { workspace = true }
 
 [lints]

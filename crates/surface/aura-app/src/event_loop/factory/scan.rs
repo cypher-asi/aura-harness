@@ -1,0 +1,104 @@
+//! The hub's scan of each repo's open PRs on GitHub, for pushes its
+//! queue never heard of ([`aura_exec_merge_queue::scan`]): a PR pushed by
+//! hand with plain git or `gh`, or from an old cloud machine whose push
+//! result named no commits. It runs when a repo's queue opens and every
+//! [`SCAN_EVERY`] after, one `gh pr list` per repo each time.
+//!
+//! - Each entry it adds gets the overlap scan a shipped push gets
+//!   ([`super::overlap::scan`]): its files are recorded for the Queue
+//!   tab's "Overlaps" and the overlap notices.
+//! - A PR's owner is the agent whose code ends its branch
+//!   (`aura/<slug>-<code>`), looked up in the registry, the code compared
+//!   without case (`rus199` is `RUS199`). No such agent: the
+//!   PR is skipped with a WARN; an owner is never guessed.
+//! - A refused sign-in (401/403) is logged once per repo, with how to fix
+//!   it; GitHub being unreachable is logged at DEBUG. Neither touches
+//!   the processor, which goes on with what is queued.
+
+use crate::event_loop::subagents::{lock, AgentHub};
+use aura_exec_merge_queue::forge::{Forge, ForgeError};
+use aura_exec_merge_queue::scan::{scan, ScanError};
+use aura_exec_merge_queue::{Enqueued, MergeQueue, Origin};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info, warn};
+
+/// How often each repo's open PRs are scanned.
+pub(super) const SCAN_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// What one repo's scan needs.
+pub(super) struct ScanJob {
+    pub(super) hub: Arc<AgentHub>,
+    pub(super) queue: MergeQueue,
+    pub(super) forge: Arc<dyn Forge>,
+    pub(super) target: String,
+}
+
+/// Scan now, then every [`SCAN_EVERY`] until `quit`.
+pub(super) async fn run(job: ScanJob, quit: CancellationToken) {
+    let mut refused = false;
+    loop {
+        job.once(&mut refused).await;
+        tokio::select! {
+            () = quit.cancelled() => return,
+            () = tokio::time::sleep(SCAN_EVERY) => {}
+        }
+    }
+}
+
+impl ScanJob {
+    /// One scan, logging what it did. `refused` keeps a refused sign-in
+    /// to one WARN until a scan succeeds again.
+    async fn once(&self, refused: &mut bool) {
+        let owner = |code: &str| owner_of(&self.hub, code);
+        match scan(&self.queue, self.forge.as_ref(), &self.target, &owner).await {
+            Ok(report) => {
+                *refused = false;
+                for (pr, enqueued) in &report.queued {
+                    info!(pr = pr.number, entry = %enqueued.id(), "Queued a PR found on GitHub");
+                    // As for a shipped push: record its files and warn
+                    // the owners of work it overlaps.
+                    if !matches!(enqueued, Enqueued::Duplicate(_)) {
+                        super::overlap::scan(&self.hub, &self.queue, &self.target, enqueued.id())
+                            .await;
+                    }
+                }
+                for (pr, why) in &report.skipped {
+                    if why.starts_with("no agent has code") || why.ends_with("names no agent code")
+                    {
+                        warn!(pr = pr.number, %why, "An open PR was not queued: its owner is unknown");
+                    } else {
+                        debug!(pr = pr.number, %why, "An open PR was left alone");
+                    }
+                }
+            }
+            Err(ScanError::Forge(ForgeError::Unavailable(why))) => {
+                debug!(%why, "GitHub's open PRs could not be read; trying again later");
+            }
+            Err(ScanError::Forge(why)) if !*refused => {
+                *refused = true;
+                warn!(%why, "GitHub's open PRs could not be read");
+            }
+            Err(ScanError::Forge(_)) => {}
+            Err(ScanError::Queue(why)) => warn!(%why, "A PR found on GitHub could not be queued"),
+        }
+    }
+}
+
+/// The agent whose code is `code`, as its entries name it; `None` when no
+/// agent has it.
+fn owner_of(hub: &AgentHub, code: &str) -> Option<Origin> {
+    let agent = lock(&hub.registry)
+        .agents()
+        .iter()
+        .filter(|agent| !agent.removed)
+        .find(|agent| {
+            agent
+                .code
+                .as_deref()
+                .is_some_and(|known| known.eq_ignore_ascii_case(code))
+        })
+        .map(|agent| agent.agent_id())?;
+    Some(super::service::origin_of(hub, agent))
+}

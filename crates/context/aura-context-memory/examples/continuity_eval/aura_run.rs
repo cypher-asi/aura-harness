@@ -160,6 +160,7 @@ impl ScenarioRun<'_> {
                     allow_user_scope: scenario.allow_user_scope,
                     allow_project_scope: scenario.allow_project_scope,
                     access: self.access,
+                    agent_facts_in_record: false,
                 },
                 mode,
             )

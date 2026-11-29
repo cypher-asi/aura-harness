@@ -2,9 +2,7 @@
 //! the pointer.
 
 use super::selection::Selection;
-use super::{
-    contains, tab_at, App, AppState, DetailView, HoverTarget, InputView, PanelFocus, RecordsTab,
-};
+use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, PanelFocus, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
@@ -16,51 +14,6 @@ const WHEEL_ROWS: usize = 3;
 const WHEEL_DELTA: isize = WHEEL_ROWS as isize;
 
 impl App {
-    /// The wheel over the input box scrolls its text a row per notch
-    /// while it has more rows than the box shows. Returns whether it did,
-    /// so the event does not also scroll a panel.
-    fn scroll_input(&mut self, mouse: MouseEvent) -> bool {
-        let up = match mouse.kind {
-            MouseEventKind::ScrollUp => true,
-            MouseEventKind::ScrollDown => false,
-            _ => return false,
-        };
-        if !contains(self.areas.input, mouse.column, mouse.row) {
-            return false;
-        }
-        let Some(rows) = self
-            .areas
-            .input_rows
-            .filter(|rows| rows.total > rows.visible)
-        else {
-            return false;
-        };
-        // Several notches can arrive between frames, so keep counting
-        // from the last one rather than from what was drawn.
-        let scrolled = self.input_scroll_top();
-        let top = scrolled.map_or(rows.top, |top| top.min(rows.max_top()));
-        let top = if up {
-            top.saturating_sub(1)
-        } else {
-            (top + 1).min(rows.max_top())
-        };
-        if let Some(view) = self
-            .input
-            .input_view
-            .as_mut()
-            .filter(|_| scrolled.is_some())
-        {
-            view.top = top;
-        } else {
-            self.input.input_view = Some(InputView {
-                top,
-                input: self.input.text.clone(),
-                cursor: self.input.cursor_pos,
-            });
-        }
-        true
-    }
-
     pub(super) fn panel_at(&self, column: u16, row: u16) -> Option<PanelFocus> {
         if contains(self.areas.swarm, column, row) {
             Some(PanelFocus::Swarm)
@@ -125,7 +78,13 @@ impl App {
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
-        if self.mouse_taken_first(mouse) || self.mouse_on_chrome(mouse) {
+        if self.mouse_taken_first(mouse) {
+            return;
+        }
+        let Some(mouse) = self.route_wheel(mouse) else {
+            return;
+        };
+        if self.mouse_on_chrome(mouse) {
             return;
         }
         match mouse.kind {
@@ -242,6 +201,7 @@ impl App {
         {
             selection.extend_to(at);
             self.select.selecting = Some(at);
+            self.drag_selection_to(at);
         }
     }
 
@@ -300,7 +260,9 @@ impl App {
     /// The wheel over the input box or a panel, or a press on the input
     /// box or a panel.
     fn mouse_on_panel(&mut self, mouse: MouseEvent) {
-        if self.scroll_input(mouse) || self.press_input(mouse) {
+        if self.scroll_input(mouse) {
+            return;
+        } else if self.press_input(mouse) {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
@@ -341,7 +303,7 @@ impl App {
             MouseEventKind::ScrollDown => self.wheel_panel_rows(panel, WHEEL_DELTA),
             _ => {}
         }
-        self.hover = self.hover_target(mouse.column, mouse.row);
+        // The hover stays put: rows scrolling under a still pointer don't move it.
     }
 
     /// A left press focuses `panel`, opens an image or copies code in the
@@ -372,15 +334,7 @@ impl App {
 
     /// Start selecting text in `panel` at `at`, if it has selectable text.
     fn start_selection(&mut self, panel: PanelFocus, at: Position) {
-        self.select.selection_scrolls = panel == PanelFocus::Chat && self.areas.chat_rows.is_some();
-        let top = if self.select.selection_scrolls {
-            self.areas.chat_rows_top
-        } else {
-            0
-        };
-        self.select.selection = self
-            .selectable_area(panel)
-            .map(|bounds| Selection::new(bounds, top, at));
+        self.select.selection = self.new_selection(panel, at);
         self.select.selecting = self.select.selection.is_some().then_some(at);
     }
 
@@ -423,7 +377,7 @@ impl App {
     }
 
     /// Clickable item at a screen cell, using the areas from the last frame.
-    fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
+    pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if self.on_agent_tabs(column, row) {
             return self.agent_tab_at(column, row).map(HoverTarget::AgentTab);
         }

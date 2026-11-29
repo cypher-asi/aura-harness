@@ -18,9 +18,10 @@ enum Doing {
     Failed,
     Planning,
     Asleep,
+    Reconnecting,
 }
 
-const EVERY: [Doing; 7] = [
+const EVERY: [Doing; 8] = [
     Doing::Idle,
     Doing::Starting,
     Doing::Working,
@@ -28,6 +29,7 @@ const EVERY: [Doing; 7] = [
     Doing::Failed,
     Doing::Planning,
     Doing::Asleep,
+    Doing::Reconnecting,
 ];
 
 /// `row` as its list is told when the agent does `doing`.
@@ -54,6 +56,10 @@ fn doing(row: AgentSummary, doing: Doing) -> AgentSummary {
         Doing::Planning => AgentSummary {
             running: true,
             plan_mode: true,
+            ..row
+        },
+        Doing::Reconnecting => AgentSummary {
+            reconnecting: true,
             ..row
         },
     }
@@ -165,7 +171,7 @@ fn a_planning_cloud_agent_shows_its_plan_badge_then_its_cloud() {
         .map(|x| &buffer[(x, at)])
         .find(|cell| cell.symbol() == "☁")
         .expect("the cloud after it");
-    assert_eq!(cloud.fg, colors.muted, "the cloud keeps its own gray");
+    assert_eq!(cloud.fg, colors.success, "a planning turn is active: lit");
 }
 
 /// The placement the app sends a cloud agent: from the hub's saved
@@ -250,4 +256,126 @@ fn saved_cloud_agents_show_their_cloud_with_the_hub_down_and_keep_it_when_it_com
             row(&rows, "RUS2")
         );
     }
+}
+
+/// Whether `doing` is a state the cloud is lit in.
+const fn lit(doing: Doing) -> bool {
+    matches!(
+        doing,
+        Doing::Starting | Doing::Working | Doing::Waiting | Doing::Planning | Doing::Reconnecting
+    )
+}
+
+/// The color of the cloud on the screen row holding `name`.
+fn cloud_color(buffer: &ratatui::buffer::Buffer, name: &str) -> Option<ratatui::style::Color> {
+    let at = row_of(buffer, name);
+    let (from, _) = find_cell(buffer, at, name)?;
+    (from..buffer.area.width)
+        .map(|x| &buffer[(x, at)])
+        .find(|cell| cell.symbol() == "☁")
+        .map(|cell| cell.fg)
+}
+
+#[test]
+fn the_cloud_is_lit_while_its_agent_is_active_on_every_row() {
+    let colors = test_theme().colors;
+    for state in EVERY {
+        let want = if lit(state) {
+            colors.success
+        } else {
+            colors.muted
+        };
+        // PROJECTS, an agent and its subagent.
+        let mut app = crate::App::new();
+        let agent = |id: &str, name: &str, depth| AgentSummary {
+            id: id.to_string(),
+            name: name.to_string(),
+            depth,
+            ..AgentSummary::default()
+        };
+        app.process_command(UiCommand::SetAgents(vec![
+            agent("lead", "Lead", 0),
+            doing(agent("rus", "Rustacean", 0), state),
+            doing(agent("sub", "Subtask", 1), state),
+        ]));
+        app.process_command(UiCommand::SetActiveAgent("lead".to_string()));
+        place(&mut app, "rus", state);
+        place(&mut app, "sub", state);
+        let buffer = render_buffer(&mut app, 140);
+        for name in ["Rustacean", "Subtask"] {
+            assert_eq!(cloud_color(&buffer, name), Some(want), "{state:?}: {name}");
+        }
+
+        // A channel's MEMBERS.
+        let mut app = channels_app();
+        let mut channels = app.channels().to_vec();
+        let member = AgentSummary {
+            id: "r1".to_string(),
+            name: "RUS2".to_string(),
+            definition: Some("rust-engineer".to_string()),
+            code: Some("RUS2".to_string()),
+            ..AgentSummary::default()
+        };
+        channels[0].members.push(doing(member, state));
+        app.process_command(UiCommand::SetChannels(channels));
+        app.open_channel_by_id("c1");
+        place(&mut app, "r1", state);
+        let buffer = render_buffer(&mut app, 140);
+        let color = cloud_color(&buffer, "rust-engineer");
+        assert_eq!(color, Some(want), "{state:?}: MEMBERS");
+    }
+}
+
+#[test]
+fn the_cloud_follows_its_agent_live_and_another_users_stays_dim() {
+    let colors = test_theme().colors;
+    let mut app = crate::App::new();
+    let rows = |running| {
+        let agent = |id: &str, name: &str| AgentSummary {
+            id: id.to_string(),
+            name: name.to_string(),
+            running,
+            ..AgentSummary::default()
+        };
+        vec![agent("rus", "Rustacean"), agent("far", "Faraway")]
+    };
+    app.process_command(UiCommand::SetAgents(rows(false)));
+    place(&mut app, "rus", Doing::Idle);
+    app.process_command(UiCommand::SetPlacement {
+        agent_id: "far".to_string(),
+        state: PlacementState {
+            placement: PlacementView::Cloud,
+            owner: Some("Alice".to_string()),
+            ..PlacementState::default()
+        },
+    });
+    let buffer = render_buffer(&mut app, 140);
+    assert_eq!(
+        cloud_color(&buffer, "Rustacean"),
+        Some(colors.muted),
+        "idle"
+    );
+    assert_eq!(cloud_color(&buffer, "Faraway"), Some(colors.faint));
+
+    // Its turn starts: the next list lights it, with nothing else told.
+    app.process_command(UiCommand::SetAgents(rows(true)));
+    let buffer = render_buffer(&mut app, 140);
+    assert_eq!(
+        cloud_color(&buffer, "Rustacean"),
+        Some(colors.success),
+        "working"
+    );
+    assert_eq!(
+        cloud_color(&buffer, "Faraway"),
+        Some(colors.faint),
+        "still dim"
+    );
+
+    app.process_command(UiCommand::SetAgents(rows(false)));
+    let buffer = render_buffer(&mut app, 140);
+    assert_eq!(
+        cloud_color(&buffer, "Rustacean"),
+        Some(colors.muted),
+        "idle again"
+    );
 }
