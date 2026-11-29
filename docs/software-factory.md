@@ -808,7 +808,8 @@ The hub now scans for them (`aura-exec-merge-queue::scan`, run by
   `MergeQueue::enqueue`. One entry at a time and the broken-target
   parking apply as they do to any push.
 - **What it leaves alone:** a PR whose head already has an entry of its
-  branch, whether queued, running, merged or failed. A failed head isn't
+  branch, whether queued, running, merged or failed, including the newest
+  1,000 finished entries archived to the history file. A failed head isn't
   retried until it moves. A head that moved is queued again, as a re-push
   is.
 - **Who owns it:** the agent whose code ends the branch name, looked up
