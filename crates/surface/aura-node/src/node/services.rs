@@ -54,7 +54,8 @@ impl Node {
             &scheduler,
         );
         let skill_manager = self.skill_manager(&store, seal_cipher);
-        let router_url = std::env::var("AURA_ROUTER_URL").ok();
+        let router_url =
+            aura_config::gateway_env::gateway_var(&aura_config::gateway_env::GATEWAY_URL);
         let (secrets_vault, process_store, trigger_registrar) = sealed_stores(&store, seal_cipher);
 
         Ok(RouterState::new(crate::gateway::RouterStateConfig {

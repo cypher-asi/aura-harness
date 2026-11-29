@@ -145,7 +145,7 @@ fn start_generation_request(
             warn!(
                 session_id = %session.session_id,
                 mode = %req.mode,
-                "Generation request rejected because AURA_ROUTER_URL is not configured"
+                "Generation request rejected because AURA_GATEWAY_URL (or AURA_ROUTER_URL) is not configured"
             );
             crate::inbound_console::ws_rejection_line(
                 "framing",
@@ -154,7 +154,8 @@ fn start_generation_request(
             );
             let _ = outbound_tx.try_send(OutboundMessage::Error(ErrorMsg {
                 code: "no_router_url".into(),
-                message: "AURA_ROUTER_URL not configured; generation unavailable".into(),
+                message: "AURA_GATEWAY_URL not configured (AURA_ROUTER_URL also works); generation unavailable"
+                    .into(),
                 recoverable: false,
                 support_id: None,
             }));

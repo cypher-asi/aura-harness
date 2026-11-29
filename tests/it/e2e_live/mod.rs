@@ -13,7 +13,8 @@
 //! when the relevant env vars are missing.
 //!
 //! Required environment (via `.env` or exported):
-//! - `AURA_ROUTER_URL` (defaulted) and a JWT via `AURA_ROUTER_JWT` or `aura login`.
+//! - `AURA_GATEWAY_URL` (defaulted; `AURA_ROUTER_URL` also works) and a JWT via
+//!   `AURA_GATEWAY_JWT` (or `AURA_ROUTER_JWT`) or `aura login`.
 //!
 //! Phase A note: every chat session is bootstrapped via the canonical
 //! `POST /v1/run` + `WS /stream/:run_id` two-step exchange. The old
