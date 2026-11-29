@@ -40,6 +40,8 @@ pub mod hash;
 mod ids;
 mod registry;
 mod serde_helpers;
+#[doc(hidden)]
+pub mod test_support;
 pub mod text;
 pub mod time;
 mod types;
