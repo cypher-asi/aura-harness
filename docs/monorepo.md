@@ -277,3 +277,16 @@ gateway's own `gateway.yml`) wait for the user too: the agents' GitHub
 App has no `workflows` permission, so GitHub refuses any push that
 changes `.github/workflows/`. CI is billing-locked meanwhile, so nothing
 runs differently until then.
+
+### Progress
+
+- PR 1, making room: `.aura/merge-queue.toml` and `scripts/queue-check.sh`,
+  the exclusions. The workflow edits wait for the user (above).
+- PR 2, the import: aura-router `main` (`ebf0f18`) under `gateway/` by
+  filter-repo, merged with `--allow-unrelated-histories`. The gateway
+  history merges #23's branch first. Then the rename (D8) and a rustfmt
+  pass, each in a commit of its own, and `gateway/CHANGELOG.md` with
+  `gateway/changelog.d/`.
+- Still to come: per-project fragments in the tools (step 4), the
+  harness's `AURA_GATEWAY_*` names (step 5), splitting the gateway's large
+  files (step 6). Render switch, archive and rename wait for the user.
