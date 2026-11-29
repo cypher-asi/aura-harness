@@ -159,9 +159,12 @@ impl App {
             ("cloud", "pull") => self.request_host_action(HostAction::Pull),
             ("cloud", "sleep") => self.request_host_action(HostAction::Sleep),
             ("cloud", "wake") => self.request_host_action(HostAction::Wake),
+            ("cloud", "stop-runner") => self.request_host_action(HostAction::StopRunner),
             ("cloud", "host" | "status") => self.show_side_tab(SidePanelTab::Host),
             (_, other) => self.notify(
-                &format!("Unknown /cloud option `{other}`: use setup, pull, sleep or wake"),
+                &format!(
+                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake or stop-runner"
+                ),
                 NotificationType::Warning,
             ),
         }

@@ -232,6 +232,7 @@ fn ack_error(frame: MeshFrame) -> Option<String> {
     (!delivered).then(|| error.unwrap_or_default())
 }
 
+mod after_update;
 mod boundaries;
 mod github;
 pub(super) mod mail;

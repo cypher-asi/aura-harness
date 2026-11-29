@@ -148,7 +148,7 @@ impl CloudHub {
                 request: chat_request(agent, &ask),
                 prompt: ask.prompt,
             };
-            let (run_id, end) = hub.drive_turn(&node, &turn, &tx, &cancel).await;
+            let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
             drop(tx);
@@ -163,7 +163,7 @@ impl CloudHub {
     /// One turn: start its chat run, send the prompt and mark the turn,
     /// then follow the run until the turn ends. Returns the run once it
     /// started, and how the turn ended.
-    async fn drive_turn(
+    pub(super) async fn drive_turn(
         &self,
         node: &NodeClient,
         turn: &TurnPrompt,
@@ -350,8 +350,8 @@ pub(super) type NodeSink = futures_util::stream::SplitSink<NodeSocket, Message>;
 pub(super) type NodeStream = futures_util::stream::SplitStream<NodeSocket>;
 
 /// One prompt for a cloud agent's node, with the chat run that carries it.
-struct TurnPrompt {
-    agent: AgentId,
+pub(super) struct TurnPrompt {
+    pub(super) agent: AgentId,
     prompt: String,
     request: RuntimeRequest,
 }

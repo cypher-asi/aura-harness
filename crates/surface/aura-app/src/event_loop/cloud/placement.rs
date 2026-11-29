@@ -264,6 +264,18 @@ pub(in crate::event_loop) async fn handle_host_action(
     action: HostAction,
 ) {
     let agent = state.agent_or_active(agent_hex);
+    if action == HostAction::StopRunner {
+        let ui = AgentUi::new(state.commands.clone(), agent);
+        tokio::spawn(async move {
+            let note = crate::event_loop::factory::runner::stop_all().await;
+            ui.send(UiCommand::ShowMessage(MessageData::new(
+                MessageRole::System,
+                note,
+            )))
+            .await;
+        });
+        return;
+    }
     let (Some(hub), Some(placed)) = (state.cloud.hub(), state.cloud.machine_of(agent)) else {
         system(
             state,
@@ -323,7 +335,7 @@ async fn host_action_note(
             }
             note
         }
-        HostAction::Flip => return None,
+        HostAction::Flip | HostAction::StopRunner => return None,
     };
     Some(note)
 }

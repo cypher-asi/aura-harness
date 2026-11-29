@@ -148,6 +148,23 @@ impl VmProvider for BoxdProvider {
         .map(|_| ())
     }
 
+    async fn resize(&self, machine: &str, size: aura_config::MachineSize) -> CloudResult<()> {
+        let request = proto::ResizeVmRequest {
+            vm_id: machine.to_string(),
+            vcpu: size.vcpu(),
+            memory_bytes: size.memory_bytes(),
+        };
+        self.unary(
+            "ResizeVm",
+            &self.endpoint_of(machine),
+            request,
+            CREATE_TIMEOUT,
+            |mut c, r| async move { c.resize_vm(r).await },
+        )
+        .await
+        .map(|_| ())
+    }
+
     async fn set_auto_hibernate(&self, machine: &str, secs: u32) -> CloudResult<()> {
         let request = proto::SetAutoHibernateTimeoutRequest {
             vm_id: machine.to_string(),

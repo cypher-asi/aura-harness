@@ -10,7 +10,7 @@ use aura_config::MachineSize;
 use aura_core_types::{VmSource, VmUsage};
 use serde::{Deserialize, Serialize};
 
-use crate::error::CloudResult;
+use crate::error::{CloudError, CloudResult};
 
 /// boxd's fixed disk size per machine (copy-on-write).
 pub const MACHINE_DISK_BYTES: u64 = 100 * 1024 * 1024 * 1024;
@@ -391,6 +391,14 @@ pub trait VmProvider: Send + Sync {
     async fn delete_snapshot(&self, name: &str) -> CloudResult<()>;
     /// The org's machine limit.
     async fn machine_limit(&self) -> CloudResult<MachineLimit>;
+    /// Resize `machine` to `size` (boxd reboots a running one to apply
+    /// it). Providers that can't refuse.
+    async fn resize(&self, machine: &str, size: MachineSize) -> CloudResult<()> {
+        Err(CloudError::InvalidResponse {
+            op: "ResizeVm",
+            message: format!("this provider can't resize {machine} to {size}"),
+        })
+    }
     /// The machine sizes the org may ask for, from its quota; the
     /// platform's when the provider can't say.
     async fn machine_sizes(&self) -> CloudResult<crate::sizes::SizeOffer> {

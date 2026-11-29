@@ -62,6 +62,8 @@ pub mod scan;
 mod state;
 mod store;
 mod target;
+#[doc(hidden)]
+pub mod test_support;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
 pub use checks::BASE_ENV;
