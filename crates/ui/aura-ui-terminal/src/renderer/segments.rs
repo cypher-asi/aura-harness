@@ -1,6 +1,6 @@
 //! Text and code segment rendering for the chat panel.
 
-use super::markdown::{render_markdown_linked, wrap_spans, Breaks};
+use super::markdown::{render_markdown_linked, wrap_spans, Breaks, Rendered};
 use super::text::{display_width, wrap_words, Measure};
 use crate::app::format::{format_partial_cost, format_tokens};
 use crate::app::{CodeCopyHit, CopyText, LinkHit};
@@ -49,6 +49,31 @@ pub(super) fn prefixed_lines(
         line.spans.insert(0, lead);
     }
     lines
+}
+
+/// [`prefixed_lines`] with every web address in `text` a link, as a
+/// reply's are: gray, underlined while the pointer is on it, a click
+/// opening it. A notice, a warning, an error and the harness's longer
+/// system messages (the sign-in URL of `/login`) are drawn so. Hard line
+/// breaks are kept; an address longer than a row breaks across rows and
+/// is one link on every row it spans, its full text the link's target.
+pub(in crate::renderer) fn linked_prefixed_lines(
+    (prefix, prefix_color): (&str, ratatui::style::Color),
+    text: &str,
+    text_color: ratatui::style::Color,
+    width: usize,
+    theme: &Theme,
+) -> (Vec<Line<'static>>, Vec<LinkHit>) {
+    let indent = vec![Span::raw(" ".repeat(display_width(prefix)))];
+    let first = vec![Span::styled(
+        prefix.to_string(),
+        Style::default().fg(prefix_color),
+    )];
+    let style = Style::default().fg(text_color);
+    let link_style = Style::default().fg(theme.colors.muted);
+    let mut rendered = Rendered::default();
+    rendered.plain_with_urls(text, (style, link_style), width, (&first, &indent));
+    (rendered.lines, rendered.links)
 }
 
 /// The longest leading run of `meta` that fits in `room` columns, joined
@@ -188,10 +213,12 @@ pub(super) fn render_text_segment(
             measure,
         );
     }
-    let plain = prefixed_lines((lead, prompt_color), text, msg_color, width, Measure::GRID);
+    // The harness's own messages: plain text, but any web address in them
+    // (the sign-in URL of `/login`) a link.
+    let (plain, links) = linked_prefixed_lines((lead, prompt_color), text, msg_color, width, theme);
     let prose = vec![None; plain.len()];
     lines.extend(plain);
-    (prose, Vec::new())
+    (prose, links)
 }
 
 /// A user message as markdown, `lead` before its first row and later rows
