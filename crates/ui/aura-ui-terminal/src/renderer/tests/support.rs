@@ -30,8 +30,8 @@ pub(super) fn header_bar(rows: &[String], label: &str) -> (usize, Vec<usize>) {
     assert_eq!(grid[tabs + 2][left], '┌', "body right below the bar");
     let mut widths = Vec::new();
     let mut start = left + 1;
-    for x in left + 1..=right {
-        if grid[tabs][x] == '│' {
+    for (x, &cell) in grid[tabs].iter().enumerate().take(right + 1).skip(left + 1) {
+        if cell == '│' {
             if x < right {
                 assert_eq!(grid[tabs - 1][x], '┬', "column {x}");
                 assert_eq!(grid[tabs + 1][x], '┴', "column {x}");

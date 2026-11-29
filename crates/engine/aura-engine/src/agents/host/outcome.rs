@@ -36,7 +36,7 @@ pub(super) fn observe_start(
 pub(super) fn observe_end(
     observer: Option<&Arc<dyn TurnObserver>>,
     agent_id: AgentId,
-    ran: Result<AgentLoopResult, SubagentResult>,
+    ran: Result<AgentLoopResult, Box<SubagentResult>>,
 ) -> (SubagentResult, Option<Vec<Message>>) {
     match ran {
         Ok(loop_result) => {
@@ -50,7 +50,7 @@ pub(super) fn observe_end(
             if let Some(observer) = observer {
                 observer.turn_ended(agent_id, None, &early.exit);
             }
-            (early, None)
+            (*early, None)
         }
     }
 }

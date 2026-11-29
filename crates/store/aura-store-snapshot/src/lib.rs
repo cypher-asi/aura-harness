@@ -138,10 +138,7 @@ impl FsSnapshotStore {
     }
 
     fn is_known(&self, hash: &str) -> bool {
-        self.known
-            .lock()
-            .map(|set| set.contains(hash))
-            .unwrap_or(false)
+        self.known.lock().is_ok_and(|set| set.contains(hash))
     }
 
     fn mark_known(&self, hash: &str) {

@@ -194,7 +194,7 @@ fn test_reply_footer_says_who_paid_for_the_tokens() {
     assert!(
         !rows[footer].contains("27.9k tok"),
         "the sign-ins' shares replace the totals: {:?}",
-        &rows[footer]
+        rows[footer]
     );
     assert!(
         rows.get(footer + 1).is_none_or(|r| !r.contains('[')),

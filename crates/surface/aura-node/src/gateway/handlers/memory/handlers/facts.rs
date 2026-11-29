@@ -30,7 +30,7 @@ pub(in crate::gateway) async fn list_facts(
     for partition in scoped_partitions(agent_id, &params) {
         facts.extend(store.list_facts(partition).map_err(store_err)?);
     }
-    facts.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    facts.sort_by_key(|fact| std::cmp::Reverse(fact.updated_at));
     Ok(Json(facts))
 }
 

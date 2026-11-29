@@ -70,7 +70,7 @@ pub(super) async fn run_prompt(
 ) -> Turned {
     let routed = match route::route(parts, session, prompt).await {
         Ok(routed) => routed,
-        Err(turned) => return turned,
+        Err(turned) => return *turned,
     };
     let mut attempting = Attempting::start(parts, session, routed);
     let ended = attempting.run().await;

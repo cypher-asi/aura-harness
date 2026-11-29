@@ -169,10 +169,8 @@ fn pub_fields(contents: &str) -> Vec<PubField> {
         for ch in line.chars() {
             match ch {
                 '{' => in_pub_fn_or_impl_block += 1,
-                '}' => {
-                    if in_pub_fn_or_impl_block > 0 {
-                        in_pub_fn_or_impl_block -= 1;
-                    }
+                '}' if in_pub_fn_or_impl_block > 0 => {
+                    in_pub_fn_or_impl_block -= 1;
                 }
                 _ => {}
             }

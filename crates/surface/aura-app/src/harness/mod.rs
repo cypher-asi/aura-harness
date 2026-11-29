@@ -17,6 +17,7 @@ use aura_core_types::Transaction;
 use aura_exec_tools::{BackgroundProcessHook, ToolConfig};
 use aura_gate::live::GateLive;
 use aura_model::ModelProvider;
+use aura_store_db::workflows::WorkflowStore;
 use aura_ui::{ApprovalLevel, PermissionMode, UiCommand};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -380,7 +381,7 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
             gate: wiring.gate,
             traces: wiring.traces,
             channels: Some(aura_store_db::ChannelStore::for_store(&setup.store)),
-            workflows: Some(aura_store_db::workflows::WorkflowStore::for_store(&setup.store)),
+            workflows: Some(WorkflowStore::for_store(&setup.store)),
         },
         move |dispatcher| {
             kernels

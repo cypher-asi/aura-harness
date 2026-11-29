@@ -203,7 +203,7 @@ impl Screen for TestScreen {
         }
         // The user scrolls the chat now and then.
         self.rounds += 1;
-        if self.rounds % SCROLL_ROUNDS == 0 {
+        if self.rounds.is_multiple_of(SCROLL_ROUNDS) {
             app.scroll_up(3);
             app.request_redraw();
         } else if self.rounds % SCROLL_ROUNDS == SCROLL_ROUNDS / 2 {

@@ -87,11 +87,9 @@ impl App {
                 self.input.text.insert(self.input.cursor_pos, c);
                 self.input.cursor_pos += 1;
             }
-            KeyCode::Backspace => {
-                if self.input.cursor_pos > 0 {
-                    self.input.cursor_pos -= 1;
-                    self.input.text.remove(self.input.cursor_pos);
-                }
+            KeyCode::Backspace if self.input.cursor_pos > 0 => {
+                self.input.cursor_pos -= 1;
+                self.input.text.remove(self.input.cursor_pos);
             }
             _ => {}
         }

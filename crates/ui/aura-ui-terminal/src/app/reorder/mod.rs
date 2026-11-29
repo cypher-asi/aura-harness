@@ -166,5 +166,5 @@ pub(crate) fn order_by<T>(items: &mut [T], order: &[String], id: impl Fn(&T) -> 
             .position(|known| known == id(item))
             .unwrap_or(usize::MAX)
     };
-    items.sort_by_key(|item| place(item));
+    items.sort_by_key(place);
 }

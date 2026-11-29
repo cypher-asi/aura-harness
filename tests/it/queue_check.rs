@@ -11,6 +11,8 @@
 //! writes (`.members`, `.dependents`) and fails it without them, and has
 //! nextest only when `QUEUE_CHECK_STUB_NEXTEST` is set.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

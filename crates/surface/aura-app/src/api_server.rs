@@ -359,20 +359,16 @@ struct ReadFileQuery {
 }
 
 /// `404` when `target` is missing, `400` when it is not a regular file.
-async fn ensure_file(target: &Path) -> Result<(), Response> {
+async fn ensure_file(target: &Path) -> Result<(), Box<Response>> {
+    let refused = |status: StatusCode, error: &str| {
+        let body = Json(serde_json::json!({ "ok": false, "error": error }));
+        Box::new((status, body).into_response())
+    };
     let Ok(meta) = tokio::fs::metadata(target).await else {
-        return Err((
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "ok": false, "error": "path not found" })),
-        )
-            .into_response());
+        return Err(refused(StatusCode::NOT_FOUND, "path not found"));
     };
     if !meta.is_file() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "ok": false, "error": "path is not a file" })),
-        )
-            .into_response());
+        return Err(refused(StatusCode::BAD_REQUEST, "path is not a file"));
     }
     Ok(())
 }
@@ -393,7 +389,7 @@ async fn api_read_file_handler(
     };
 
     if let Err(response) = ensure_file(&target).await {
-        return response;
+        return *response;
     }
 
     match files_api::read_file_capped(&target, MAX_READ_BYTES).await {
