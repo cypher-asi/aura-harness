@@ -57,6 +57,22 @@ pub enum BootStage {
     PullChanges,
     /// Destroy the machine.
     Destroy,
+    /// See whether the node runs the hub's aura build, and may be
+    /// updated now.
+    CheckVersion,
+    /// Send the hub's cloud build to the machine.
+    UploadBuild,
+    /// Check the new build starts on the machine.
+    CheckBuild,
+    /// Put the new build in place.
+    InstallBuild,
+    /// Restart the node on the new build.
+    RestartNode,
+    /// Give the restarted node the hub's tokens again.
+    Reclaim,
+    /// Attach to the turn its machine runs, or collect the reply of one
+    /// that ended meanwhile.
+    Reattach,
 }
 
 impl BootStage {
@@ -79,6 +95,13 @@ impl BootStage {
             Self::CopyRecord => "copy_record",
             Self::PullChanges => "pull_changes",
             Self::Destroy => "destroy",
+            Self::CheckVersion => "check_version",
+            Self::UploadBuild => "upload_build",
+            Self::CheckBuild => "check_build",
+            Self::InstallBuild => "install_build",
+            Self::RestartNode => "restart_node",
+            Self::Reclaim => "reclaim",
+            Self::Reattach => "reattach",
         }
     }
 
@@ -101,6 +124,13 @@ impl BootStage {
             Self::CopyRecord => "Copying record back",
             Self::PullChanges => "Pulling changes",
             Self::Destroy => "Destroying machine",
+            Self::CheckVersion => "Checking its aura version",
+            Self::UploadBuild => "Uploading build",
+            Self::CheckBuild => "Checking the build starts",
+            Self::InstallBuild => "Installing build",
+            Self::RestartNode => "Restarting node",
+            Self::Reclaim => "Claiming node again",
+            Self::Reattach => "Reattaching to its turn",
         }
     }
 }
@@ -228,6 +258,23 @@ impl BootReporter {
         });
     }
 
+    /// Report `stage` as begun, for one whose end comes some other way
+    /// than [`Self::run`] (a stream that attaches later).
+    pub fn begin(&self, stage: BootStage) {
+        self.send(BootEvent::Stage {
+            stage,
+            state: StageState::Started,
+        });
+    }
+
+    /// Report `stage` as done after `ms`.
+    pub fn finish(&self, stage: BootStage, ms: u64) {
+        self.send(BootEvent::Stage {
+            stage,
+            state: StageState::Done { ms },
+        });
+    }
+
     /// Report how far `stage` has got.
     pub fn progress(&self, stage: BootStage, done: u64, total: u64) {
         self.send(BootEvent::Progress { stage, done, total });
@@ -342,137 +389,8 @@ impl Drop for ClearWait<'_> {
     }
 }
 
-/// Splits a command's stdout and stderr into reported lines.
-#[derive(Debug)]
-pub struct OutputLines {
-    reporter: BootReporter,
-    stage: BootStage,
-    stdout: LineSplitter,
-    stderr: LineSplitter,
-}
-
-impl OutputLines {
-    /// Take the next chunk of output.
-    pub fn chunk(&mut self, stderr: bool, bytes: &[u8]) {
-        let splitter = if stderr {
-            &mut self.stderr
-        } else {
-            &mut self.stdout
-        };
-        for line in splitter.push(bytes) {
-            self.reporter.log(self.stage, stderr, line);
-        }
-    }
-
-    /// Report what is left after the command ended.
-    pub fn finish(&mut self) {
-        for (stderr, splitter) in [(false, &mut self.stdout), (true, &mut self.stderr)] {
-            if let Some(line) = splitter.finish() {
-                self.reporter.log(self.stage, stderr, line);
-            }
-        }
-    }
-}
-
-/// Turns output chunks into clean lines: escapes removed, a line that
-/// redraws itself (`\r`) kept as last drawn, long lines cut, blank lines
-/// dropped.
-#[derive(Debug, Default)]
-pub struct LineSplitter {
-    pending: Vec<u8>,
-}
-
-impl LineSplitter {
-    /// The lines `bytes` completes.
-    pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
-        self.pending.extend_from_slice(bytes);
-        let mut lines = Vec::new();
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-            let raw: Vec<u8> = self.pending.drain(..=end).collect();
-            if let Some(line) = clean_line(&raw[..raw.len() - 1]) {
-                lines.push(line);
-            }
-        }
-        lines
-    }
-
-    /// The unfinished last line, if any.
-    pub fn finish(&mut self) -> Option<String> {
-        let raw = std::mem::take(&mut self.pending);
-        clean_line(&raw)
-    }
-}
-
-/// `raw` as shown: the text after its last carriage return, without
-/// terminal escapes, trimmed and cut to [`MAX_LINE_CHARS`]. `None` when
-/// nothing is left.
-#[must_use]
-pub fn clean_line(raw: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(raw);
-    let text = text.trim_end_matches('\r');
-    let text = text.rsplit('\r').next().unwrap_or_default();
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\u{1b}' => match chars.next() {
-                // CSI: parameters, then one final byte in @..~.
-                Some('[') => {
-                    for next in chars.by_ref() {
-                        if ('@'..='~').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                // OSC: up to BEL or ST (ESC \).
-                Some(']') => {
-                    while let Some(next) = chars.next() {
-                        if next == '\u{7}' {
-                            break;
-                        }
-                        if next == '\u{1b}' {
-                            chars.next_if_eq(&'\\');
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
-            '\t' => out.push_str("    "),
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-    }
-    let trimmed = out.trim_end();
-    if trimmed.trim().is_empty() {
-        return None;
-    }
-    if trimmed.chars().count() > MAX_LINE_CHARS {
-        let mut cut: String = trimmed.chars().take(MAX_LINE_CHARS - 1).collect();
-        cut.push('…');
-        return Some(cut);
-    }
-    Some(trimmed.to_string())
-}
-
-/// `bytes` as `1.5 GiB`, `512 MiB`, `12 KiB` or `80 B`.
-#[must_use]
-pub fn human_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut unit = 0;
-    let mut whole = bytes;
-    let mut rest = 0;
-    while whole >= 1024 && unit < UNITS.len() - 1 {
-        rest = whole % 1024;
-        whole /= 1024;
-        unit += 1;
-    }
-    if unit == 0 || whole >= 10 || rest == 0 {
-        format!("{whole} {}", UNITS[unit])
-    } else {
-        format!("{whole}.{} {}", rest * 10 / 1024, UNITS[unit])
-    }
-}
+mod output;
+pub use output::{clean_line, human_bytes, LineSplitter, OutputLines};
 
 #[cfg(test)]
 mod tests;

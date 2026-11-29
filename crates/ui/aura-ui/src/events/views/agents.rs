@@ -96,15 +96,23 @@ pub struct AgentSummary {
     /// signing in again
     #[serde(default)]
     pub waiting_for_sign_in: bool,
-    /// The step its start on a cloud machine has got to, while
-    /// [`Self::starting`]: the same steps its chat's start panel shows
+    /// The step its start on a cloud machine, its reconnect or its node's
+    /// update has got to: the same steps its chat's console shows
     #[serde(default)]
     pub start_step: Option<StartStep>,
 }
 
-/// The step an agent's start on its cloud machine is at.
+/// The step an agent's start on its cloud machine, its reconnect to it, or
+/// an update of its node is at.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartStep {
+    /// What is under way (`Starting`, `Reconnecting`, `Updating`); none
+    /// reads as a start
+    #[serde(default)]
+    pub title: String,
+    /// How far the step has got, in percent, when it says
+    #[serde(default)]
+    pub percent: Option<u8>,
     /// What the step does (`Preparing project snapshot`)
     pub label: String,
     /// Its place in the start's plan, from 1

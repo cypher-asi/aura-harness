@@ -4,7 +4,7 @@
 
 use super::text::{display_width, wrap_words};
 use crate::app::{App, HoverTarget, PanelFocus, CHANNEL_MEMBER_ROWS};
-use crate::events::AgentSummary;
+use crate::events::{AgentSummary, StartStep};
 use crate::Theme;
 use ratatui::{layout::Rect, style::Style, Frame};
 
@@ -25,13 +25,28 @@ fn pointed_member(app: &App) -> Option<usize> {
 /// start panel is at, its place in the plan and for how long, those first
 /// so a narrow row keeps them; else that it starts.
 pub(super) fn starting_status(member: &AgentSummary) -> String {
-    let Some(step) = &member.start_step else {
-        return super::channel_side::STARTING.to_string();
+    member
+        .start_step
+        .as_ref()
+        .map_or_else(|| super::channel_side::STARTING.to_string(), step_status)
+}
+
+/// `Reconnecting 3/9 · Uploading build 42% · 18s`: what a start, a
+/// reconnect or a node update is at, its place in the plan first, then
+/// the step and how far it has got, then for how long.
+pub(super) fn step_status(step: &StartStep) -> String {
+    let title = if step.title.is_empty() {
+        "Starting"
+    } else {
+        step.title.as_str()
     };
     let since = aura_core_types::time::now_ms().saturating_sub(step.since_ms);
     let elapsed = super::chat_panel::format_elapsed(std::time::Duration::from_millis(since));
+    let percent = step
+        .percent
+        .map_or_else(String::new, |percent| format!(" {percent}%"));
     format!(
-        "Starting {}/{} · {elapsed} · {}",
+        "{title} {}/{} · {}{percent} · {elapsed}",
         step.index, step.total, step.label
     )
 }
@@ -47,7 +62,10 @@ fn full_status(member: &AgentSummary) -> Option<String> {
             super::channel_side::WAITING_FOR_SIGN_IN
         ));
     }
-    member.starting.then(|| starting_status(member))
+    if member.starting {
+        return Some(starting_status(member));
+    }
+    member.start_step.as_ref().map(step_status)
 }
 
 /// Draw the whole reason of the pointed-at member's failure over the

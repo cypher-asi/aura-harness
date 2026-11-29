@@ -86,9 +86,9 @@ mod view;
 
 pub(in crate::event_loop) use blocked_starts::StartCause;
 use blocked_starts::{start_within, StartFailure};
-#[cfg(test)]
-pub(super) use boot::show_start_events;
 use boot::BootConsoleUi;
+#[cfg(test)]
+pub(super) use boot::{show_start_events, show_turn_events};
 pub(super) use ended::handle_ended;
 pub(in crate::event_loop) use machine::node_offers_ship;
 use machine::MachineRows;

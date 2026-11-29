@@ -27,13 +27,16 @@ use std::time::Duration;
 
 use super::claim::Accept;
 use super::VmFleet;
-use crate::boot::BootReporter;
+use crate::boot::{BootReporter, BootStage};
 use crate::error::{CloudError, CloudResult};
 use crate::snapshots::{START_NODE, STOP_NODE};
 use aura_core_protocol::cloud::SHIP_TOOL;
 
 /// Where the new binary waits on the machine before it is installed.
 pub(super) const STAGED_BINARY: &str = "/tmp/aura.update";
+/// Checks the staged binary starts on the machine, before it's installed.
+pub const CHECK_STAGED: &str =
+    "set -e; chmod 0755 /tmp/aura.update; /tmp/aura.update --help >/dev/null";
 /// Installs the staged binary once it starts on the machine.
 pub const INSTALL_BINARY: &str = "set -e; chmod 0755 /tmp/aura.update; \
 /tmp/aura.update --help >/dev/null; \
@@ -177,31 +180,66 @@ impl VmFleet {
             })?
             .machine
             .name;
-        boot.fact("node", "updating to the hub's aura (git_ship, merge queue)");
-        let provider = self.provider();
-        provider.upload(&machine, STAGED_BINARY, binary).await?;
-        for (what, command) in [
-            ("install the new aura", INSTALL_BINARY.to_string()),
-            ("restart the node", format!("{STOP_NODE}; {START_NODE}")),
-        ] {
-            let out = provider
-                .exec(&machine, &command, None, UPDATE_STEP_TIMEOUT)
-                .await?;
-            if !out.success() {
-                return Err(CloudError::ExecFailed {
-                    machine: machine.clone(),
-                    command: what.to_string(),
-                    exit_code: out.exit_code,
-                    stderr: out.stderr_tail(400),
-                });
-            }
-        }
-        self.claim_reported(agent, &machine, &[], Accept::Any, boot)
-            .await?;
+        self.put_build(&machine, binary, boot).await?;
+        // Recorded once the claim took: a failed claim retries the update.
+        self.claim_reported_as(
+            BootStage::Reclaim,
+            (agent, &machine),
+            &[],
+            Accept::Any,
+            boot,
+        )
+        .await?;
         if let Some(entry) = self.machines.lock().get_mut(agent) {
             entry.installed_build = Some(hub_build.clone());
         }
         tracing::info!(%agent, %machine, "cloud node updated to the hub's aura");
         Ok(NodeUpdate::Updated)
+    }
+
+    /// Upload `binary` to `machine`, showing the bytes sent, then check it
+    /// starts there, install it and restart the node on it, each a stage
+    /// on `boot`.
+    async fn put_build(
+        &self,
+        machine: &str,
+        binary: Vec<u8>,
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        let provider = self.provider();
+        let size = binary.len() as u64;
+        boot.run(BootStage::UploadBuild, async {
+            boot.progress(BootStage::UploadBuild, 0, size);
+            let mut on_sent = |sent: u64, total: u64| {
+                boot.progress(BootStage::UploadBuild, sent, total);
+            };
+            provider
+                .upload_reported(machine, STAGED_BINARY, binary, &mut on_sent)
+                .await
+        })
+        .await?;
+        let steps = [
+            (BootStage::CheckBuild, CHECK_STAGED.to_string()),
+            (BootStage::InstallBuild, INSTALL_BINARY.to_string()),
+            (BootStage::RestartNode, format!("{STOP_NODE}; {START_NODE}")),
+        ];
+        for (stage, command) in steps {
+            boot.run(stage, async {
+                let out = provider
+                    .exec(machine, &command, None, UPDATE_STEP_TIMEOUT)
+                    .await?;
+                if out.success() {
+                    return Ok(());
+                }
+                Err(CloudError::ExecFailed {
+                    machine: machine.to_string(),
+                    command: stage.label().to_lowercase(),
+                    exit_code: out.exit_code,
+                    stderr: out.stderr_summary(400),
+                })
+            })
+            .await?;
+        }
+        Ok(())
     }
 }

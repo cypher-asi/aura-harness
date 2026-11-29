@@ -14,6 +14,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use tracing::warn;
 
+/// The steps of a row's percent: an upload's row reads anew this often.
+const PERCENT_STEP: u8 = 5;
+
 /// Longest failure reason a row carries, in characters.
 const MAX_ERROR_CHARS: usize = 600;
 
@@ -35,12 +38,17 @@ pub(crate) struct AgentStatus {
     blocked: Mutex<HashMap<AgentId, (String, u64)>>,
 }
 
-/// A start's plan, by stage key and label, and the step it is at.
+/// A start's, a reconnect's or an update's plan, by stage key, what it
+/// is (its row's title), and the step it is at.
 #[derive(Default)]
 struct StartSteps {
+    title: String,
     plan: Vec<String>,
     at: Option<StartStep>,
 }
+
+/// The row's title of a start.
+pub(crate) const STARTING_TITLE: &str = "Starting";
 
 impl AgentStatus {
     /// Note that `agent`'s work failed because of `why`.
@@ -57,18 +65,74 @@ impl AgentStatus {
     /// is behind it, and its row says it starts from now.
     pub(crate) fn begin_start(&self, agent: AgentId) {
         lock(&self.failed).remove(&agent);
-        lock(&self.steps).remove(&agent);
+        self.track_steps(agent, STARTING_TITLE);
         lock(&self.starting).insert(agent);
+    }
+
+    /// Follow the steps of a console about `agent`, `title` on its rows
+    /// (`Reconnecting`, `Updating`), from its first.
+    pub(crate) fn track_steps(&self, agent: AgentId, title: &str) {
+        let start = StartSteps {
+            title: title.to_string(),
+            ..StartSteps::default()
+        };
+        lock(&self.steps).insert(agent, start);
+    }
+
+    /// The console followed for `agent` ended: its rows show no step.
+    /// Returns whether one was followed. A start's steps go when it does
+    /// ([`Self::set_starting`]).
+    pub(crate) fn end_steps(&self, agent: AgentId) -> bool {
+        if self.is_starting(agent) {
+            return false;
+        }
+        lock(&self.steps).remove(&agent).is_some()
+    }
+
+    /// How far the running step `key` of `agent`'s followed console has
+    /// got, `done` of `total`. Returns whether its row reads otherwise:
+    /// only every [`PERCENT_STEP`] percent, so an upload sends few lists.
+    pub(crate) fn step_progress(
+        &self,
+        agent: AgentId,
+        key: &str,
+        (done, total): (u64, u64),
+    ) -> bool {
+        if total == 0 {
+            return false;
+        }
+        let mut steps = lock(&self.steps);
+        let Some(at) = steps
+            .get_mut(&agent)
+            .filter(|start| {
+                start.plan.iter().position(|k| k == key).map(|i| i + 1)
+                    == start.at.as_ref().map(|at| at.index)
+            })
+            .and_then(|start| start.at.as_mut())
+        else {
+            return false;
+        };
+        let percent = u8::try_from((done.min(total) * 100 / total).min(100)).unwrap_or(100);
+        let shown = percent - percent % PERCENT_STEP;
+        at.percent.replace(shown) != Some(shown)
     }
 
     /// The stages `agent`'s start runs, in order, by key. Returns whether
     /// that changed what its row shows.
     pub(crate) fn plan_start(&self, agent: AgentId, plan: Vec<String>) -> bool {
-        if !self.is_starting(agent) {
-            return false;
-        }
         let mut steps = lock(&self.steps);
-        let start = steps.entry(agent).or_default();
+        let Some(start) = steps.get_mut(&agent) else {
+            return false;
+        };
+        // A plan adds to the stages known: one shown later (an update's)
+        // follows those already planned.
+        let mut known = std::mem::take(&mut start.plan);
+        known.extend(
+            plan.into_iter()
+                .filter(|key| !known.contains(key))
+                .collect::<Vec<_>>(),
+        );
+        let plan = known;
         start.plan = plan;
         let Some(at) = start.at.as_mut() else {
             return false;
@@ -85,11 +149,10 @@ impl AgentStatus {
         (key, label): (&str, &str),
         now_ms: u64,
     ) -> bool {
-        if !self.is_starting(agent) {
-            return false;
-        }
         let mut steps = lock(&self.steps);
-        let start = steps.entry(agent).or_default();
+        let Some(start) = steps.get_mut(&agent) else {
+            return false;
+        };
         if !start.plan.iter().any(|known| known == key) {
             start.plan.push(key.to_string());
         }
@@ -107,6 +170,8 @@ impl AgentStatus {
             return false;
         }
         start.at = Some(StartStep {
+            title: start.title.clone(),
+            percent: None,
             label: label.to_string(),
             index,
             total: start.plan.len(),
@@ -229,9 +294,14 @@ impl AgentHub {
                 row.start_step = step;
             }
             LiveState::Waiting => row.waiting = true,
-            LiveState::Reconnecting => row.reconnecting = true,
+            LiveState::Reconnecting(step) => {
+                row.reconnecting = true;
+                row.start_step = step;
+            }
             LiveState::SignIn(_) => row.waiting_for_sign_in = true,
-            LiveState::Working | LiveState::Queued(_) | LiveState::Idle => {}
+            // A turn whose machine wakes or whose node updates first.
+            LiveState::Working => row.start_step = self.status.start_step(agent_id),
+            LiveState::Queued(_) | LiveState::Idle => {}
         }
     }
 
@@ -244,7 +314,7 @@ impl AgentHub {
             return LiveState::Waiting;
         }
         if status.is_reconnecting(agent) {
-            return LiveState::Reconnecting;
+            return LiveState::Reconnecting(status.start_step(agent));
         }
         if self.is_working(agent) {
             return LiveState::Working;
@@ -271,8 +341,9 @@ impl AgentHub {
 pub(crate) enum LiveState {
     /// Its turn waits for the one already under way on its cloud machine
     Waiting,
-    /// Aura reconnects to the turn running on its cloud machine
-    Reconnecting,
+    /// Aura reconnects to the turn running on its cloud machine, at this
+    /// step if known
+    Reconnecting(Option<StartStep>),
     /// A turn of it runs
     Working,
     /// It starts on a cloud machine of its own, at this step if known

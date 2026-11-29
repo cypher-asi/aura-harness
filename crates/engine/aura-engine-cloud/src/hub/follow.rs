@@ -21,6 +21,8 @@ use aura_core_types::{AgentId, TransactionType};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
+
+use crate::boot::{BootEvent, BootStage, StageState};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
@@ -118,7 +120,16 @@ impl CloudHub {
                 run_id: &mark.run_id,
                 head: mark.head,
             };
-            let end = if watch.copy(Shown::Quiet, &tx).await {
+            let attaching = Instant::now();
+            let caught_up = watch.copy(Shown::Quiet, &tx).await;
+            let ms = u64::try_from(attaching.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let _ = tx
+                .send(RemoteEvent::Boot(BootEvent::Stage {
+                    stage: BootStage::Reattach,
+                    state: StageState::Done { ms },
+                }))
+                .await;
+            let end = if caught_up {
                 let deadline = deadline_from(mark.started_ms);
                 watch
                     .follow(None, Shown::Quiet, &tx, &cancel, deadline)
@@ -283,6 +294,11 @@ impl RunWatch<'_> {
     /// the record, then it replied if an agent message follows the
     /// turn's start.
     async fn ended_unseen(&self, tx: &mpsc::Sender<RemoteEvent>) -> StreamEnd {
+        let note = BootEvent::Fact {
+            key: "turn".into(),
+            value: "it ended while no app watched it; collecting its reply".into(),
+        };
+        let _ = tx.send(RemoteEvent::Boot(note)).await;
         if !self.copy(Shown::Quiet, tx).await {
             return StreamEnd::Left;
         }

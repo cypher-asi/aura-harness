@@ -205,12 +205,15 @@ impl App {
     pub(super) fn spinners_turning(&self) -> bool {
         // A cloud start's row shows its step's time and a spinner, which
         // must move while it starts.
+        let at_a_step = |agent: &crate::events::AgentSummary| {
+            agent.starting || (agent.start_step.is_some() && agent.error.is_none())
+        };
         self.agents
             .iter()
-            .any(|agent| agent.running || agent.starting)
+            .any(|agent| agent.running || at_a_step(agent))
             || self
                 .open_channel()
-                .is_some_and(|channel| channel.members.iter().any(|member| member.starting))
+                .is_some_and(|channel| channel.members.iter().any(at_a_step))
             || self
                 .task_list
                 .tasks()

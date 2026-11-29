@@ -144,3 +144,48 @@ async fn a_start_that_ends_well_goes_to_work() {
     assert_eq!(state_of(&state.hub, member).state, "idle");
     agreeing(&state.hub, member);
 }
+
+#[tokio::test]
+async fn a_reconnecting_member_shows_the_stage_it_is_at_as_its_peers_hear_it() {
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let (hub, member) = (&fixture.hub, fixture.second);
+    hub.status.set_reconnecting(member, true);
+    let plan = vec![BootStage::Claim, BootStage::Reattach];
+    let events = vec![BootEvent::Plan(plan), started(BootStage::Claim)];
+    cloud::show_turn_events(hub, member, ("Reconnecting", false), events).await;
+    let row = agreeing(hub, member);
+    let step = row.start_step.clone().expect("its stage");
+    assert_eq!(
+        (
+            step.title.as_str(),
+            step.label.as_str(),
+            step.index,
+            step.total
+        ),
+        ("Reconnecting", BootStage::Claim.label(), 1, 2)
+    );
+    let told = state_of(hub, member).why.unwrap();
+    assert!(told.contains(BootStage::Claim.label()), "{told}");
+
+    // An update shown on the same console adds its stages, and its
+    // upload's bytes reach the row.
+    let update = vec![
+        BootEvent::Plan(vec![BootStage::CheckVersion, BootStage::UploadBuild]),
+        started(BootStage::UploadBuild),
+        BootEvent::Progress {
+            stage: BootStage::UploadBuild,
+            done: 42,
+            total: 100,
+        },
+    ];
+    cloud::show_turn_events(hub, member, ("Reconnecting", false), update).await;
+    let step = agreeing(hub, member).start_step.expect("its stage");
+    assert_eq!(step.label, BootStage::UploadBuild.label());
+    assert_eq!(step.percent, Some(40), "in steps of five");
+
+    // The console ends: no stage shows any more.
+    hub.status.set_reconnecting(member, false);
+    cloud::show_turn_events(hub, member, ("Reconnecting", true), Vec::new()).await;
+    assert_eq!(agreeing(hub, member).start_step, None);
+}
