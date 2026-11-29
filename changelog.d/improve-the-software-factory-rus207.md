@@ -179,3 +179,13 @@
   background and updates machines once it is installed, instead of only
   warning. A failed rebuild is tried once per hub build, with its output
   in `<build>.build.log`.
+
+### An outdated cloud machine is updated as soon as a turn there ends
+
+##### Fixed
+
+- After a rebuild of the cloud build, a machine could keep its commit
+  and ship tools off for many turns: the hub updated it only just
+  before a turn, and only when it could tell nothing ran there. It now
+  also tries right after each turn ends, when it knows the run is over,
+  so the next turn has its tools.

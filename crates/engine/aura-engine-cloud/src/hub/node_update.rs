@@ -16,6 +16,10 @@
 //!     reported what it runs.
 //! - When any of that can't be told, the node stays as it is until a
 //!   later turn.
+//! - It is tried before each turn and again right after each turn ends
+//!   ([`CloudHub::run_turn`]), when the turn mark is gone and the run is
+//!   known over, so an update a rebuild made due needs no idle moment
+//!   to be caught before a turn.
 
 use std::sync::Arc;
 
