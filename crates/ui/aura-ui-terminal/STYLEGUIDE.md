@@ -242,15 +242,20 @@ their glyphs, and on a bar narrower still `⤢` goes.
 │ SBX │REPO │ PRC │TRACE│TASKS│ 🖥  │ * │ ⤢ │
 ```
 
-The agents panel's bar ends the same way in two icon tabs, each in a
-cell of its own after ARCHIVE: INTEGRATIONS' `🔌`, then BENCH's `🔧`
-against the border. Both light as the labelled tabs do when shown or
-under the pointer. While the pointer is over an icon tab, its name
-(`Integrations`, `Bench`, `Host`) shows on the row under the bar,
-right-aligned under the icon and shaded like a hovered button.
+The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
+then ends the same way in three icon tabs, each in a cell of its own:
+ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
+All light as the labelled tabs do when shown or under the pointer.
+While the pointer is over an icon tab, its name (`Archive`,
+`Integrations`, `Bench`, `Host`) shows on the row under the bar,
+right-aligned under the icon and shaded like a hovered button. Left and
+Right move through the tabs in the order drawn; Alt+1 to Alt+7 keep
+their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4, ARCHIVE 5,
+INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an icon keeps its
+key.
 
 ```text
-│ CHN │ PRJ │AGT │ARC │ 🔌 │ 🔧 │
+│ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
 
 ### BENCH
@@ -289,12 +294,40 @@ started (`components::relative_time`), cut with `…`.
 - In the desktop an item is 2.5 grid rows tall, its two lines 1.25
   each, as MEMBERS' are (see the list spacing at the end).
 
+### Workflows
+
+WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
+the first a `list_row` with the shared `StatusDot` in the icon column
+(`●` `warning` while a run is under way, hollow `○` `muted` disabled,
+`●` `error` enabled with a failed last run, else `●` `success`), the
+name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
+`event · push to main`), and at the right end when it runs next
+(`next 14:00`, `next Nov 29`, `—`); the second a muted `detail_row` with
+how its last run went, through the shared `relative_time`, and how many
+steps it has. `+ New workflow` is pinned to the bottom. Only the visible
+workflows' rows are built.
+
+```text
+●  nightly-build  schedule · every 1h   next 14:00
+   last run ok · 5 minutes ago · 7 nodes
+○  deploy-hook    webhook                        —
+   never run · 3 nodes
++  New workflow
+```
+
+Its keys: Enter or a click opens the workflow in the main area, where
+its canvas is drawn; `n` makes one and `r` renames it, both asking for
+the name on the input line; `c` duplicates, `e` turns it on or off, `g`
+runs it now; `x` or Delete asks `Delete "name"? y/N` on the input line
+and deletes only on `y`.
+
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row
-each, as the other lists draw theirs (`list_row`): a dot, then its icon
-and name. Nothing else goes on the row, no description, status or
-action. The dot is the shared `components::StatusDot`
+each, as the other lists draw theirs (`list_row`): a dot in the icon
+column, then its name, starting where every list's names start (as in
+MEMBERS). No per-integration glyph is drawn, and nothing else goes on
+the row, no description, status or action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
 `error` failed, `●` in `warning` while a Connect or Test runs. On the
@@ -302,14 +335,14 @@ highlighted row the dot takes the selection's colours, as every list's
 icon does.
 
 ```text
- ●  ⑂ GitHub
- ○  ☁ boxd
- ●  ▣ Runpod
+ ●  GitHub
+ ○  boxd
+ ●  Runpod
 ```
 
 What can be done with one is in its menu, as for a project: a click or
 a right click opens it at the pointer, Enter under the highlighted
-row's icon. It holds `Connect…`, `Settings` with a `›` and a submenu of
+row's name. It holds `Connect…`, `Settings` with a `›` and a submenu of
 the settings, each with its current value, `Test` and `Disconnect`,
 only those that apply. No letter key runs an action. Connect asks for
 the key in the input, masked like a password; a CLI login says what to
@@ -667,6 +700,20 @@ under a fold arrow, then the timeline, newest first.
   past its highlight stays put until the highlight moves or a key is
   pressed, then shows the highlight again. The lists in dialogs (the
   model selector, the folder browser) scroll the same way.
+- **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
+  one shared module (`app::reorder`, its marks in
+  `components::drop_mark`). A press is a click until the pointer leaves
+  its row, then a drag: the item moves live under the pointer, its rows
+  lit as if hovered, and the edge it goes to drawn in the accent, a `─`
+  rule across a gap between projects or an underline along the row
+  above. Held past the list's top or bottom the list scrolls, a row per
+  row past the edge up to three, every 40 ms, carrying the item on. Esc
+  puts the list back as it was and saves nothing. On release the order
+  is saved: projects and agents by the session, CHANNELS in the user's
+  saved selection (`LastSelection::channel_order`), new channels last. A
+  drag never opens or selects anything; a channel opens on a press let
+  go on its row. The desktop shows the grabbing pointer while one is
+  held. No key reorders a list.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
@@ -727,15 +774,17 @@ Mono has no glyphs for them, and HOST's `🖥` as a square box left of the
 `*` box with a screen on a stand centered in it, across and down, and
 BENCH's `🔧` as a square box at the agents bar's end with an upright
 open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
-just left of it with an upright plug (two prongs, a body and a cord). Hovering either shows its name in a box
-under it, over the grid.
+just left of it with an upright plug (two prongs, a body and a cord),
+and ARCHIVE's `📦` as the same box left of that with an archive box (a
+lid over a narrower body, a handle slot across its front). Hovering any
+of them shows its name in a box under it, over the grid.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
 0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
 single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
 the lists of the side and Kernel panels) is 1.5 rows tall, and a
-two-line item (a channel's MEMBERS and HISTORY, BENCH) 2.5, each of its
+two-line item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of its
 lines 1.25, so the gap between any two items is the same. Text stays
 centred in its row. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)

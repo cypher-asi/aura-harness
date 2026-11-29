@@ -169,6 +169,7 @@ fn nothing_still_listed_leaves_the_session_s_agent_on_screen() {
         channels_in_front: true,
         channel: Some("gone".to_string()),
         projects: vec![pick("p9", "gone")],
+        ..LastSelection::default()
     };
     let (mut app, mut rx) = app_with(Some(saved));
     open_session(&mut app, vec![zode()], "aa");

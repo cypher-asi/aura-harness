@@ -45,7 +45,7 @@ pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, 
         expand: None,
         scope: None,
         icon_tab: None,
-        lead_icon: None,
+        lead_icons: Vec::new(),
         focused: is_focused,
         hosted,
     };

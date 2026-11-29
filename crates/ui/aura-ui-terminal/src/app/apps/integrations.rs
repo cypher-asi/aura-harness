@@ -1,5 +1,5 @@
 //! The Integrations app: every integration (`docs/integrations.md`), a
-//! row each with its status dot, icon and name.
+//! row each with its status dot and name.
 //!
 //! What can be done with one is in its menu (see `context_menu`), which
 //! a click or a right click on its row opens there, and Enter opens on
@@ -169,6 +169,7 @@ impl App {
         match key.code {
             KeyCode::Up => self.move_integration_highlight(-1),
             KeyCode::Down => self.move_integration_highlight(1),
+            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
             KeyCode::Enter => {
                 let index = self.integrations.selected;
                 return self.open_integration_menu(index, self.integration_menu_anchor(index));
@@ -178,7 +179,7 @@ impl App {
         true
     }
 
-    /// Where row `index`'s menu opens from the keyboard: under its icon,
+    /// Where row `index`'s menu opens from the keyboard: under its name,
     /// on the row the list shows it on once it follows the highlight.
     fn integration_menu_anchor(&self, index: usize) -> Position {
         let Some(rows) = self.areas.integration_rows else {

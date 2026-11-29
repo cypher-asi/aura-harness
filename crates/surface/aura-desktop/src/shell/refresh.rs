@@ -21,6 +21,7 @@ impl Shell {
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();
+        self.tabs.share_channel_order();
         self.selection.keep(self.tabs.last_selection());
     }
 
