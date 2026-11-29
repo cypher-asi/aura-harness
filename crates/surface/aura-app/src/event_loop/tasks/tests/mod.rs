@@ -1,6 +1,7 @@
 use super::*;
 
 mod notices;
+mod superseded;
 
 fn item(content: &str, state: TodoState) -> TodoView {
     TodoView {
