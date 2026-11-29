@@ -151,8 +151,8 @@ fn test_status_line_leads_with_the_mode() {
     let rows = render_rows(&mut app, 160);
     let status = &rows[rows.len() - 1];
     let mode = status.find("read-only mode").expect(status);
-    let ctx = status.find("5% context used").expect(status);
-    assert!(mode < ctx, "{status:?}");
+    let calls = status.find("1 call").expect(status);
+    assert!(mode < calls, "{status:?}");
 }
 
 #[test]

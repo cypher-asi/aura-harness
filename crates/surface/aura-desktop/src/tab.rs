@@ -53,6 +53,7 @@ impl Tab {
             .with_alert_settings(settings.alerts);
         tui.set_host_chrome(true);
         tui.set_host_canvas(true);
+        tui.set_host_rings(true);
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
         if settings.verbose {

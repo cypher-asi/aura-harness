@@ -1,5 +1,6 @@
 //! What fills an agent's context window, part by part, for the CONTEXT
-//! panel and the ring in the footer.
+//! panel, the ring at the right end of the input box and the card the
+//! pointer over the ring opens.
 //!
 //! The total is the real one: the prompt tokens the model reported for
 //! the agent's last call (`SessionStats::context_tokens`), of the model's
@@ -163,14 +164,44 @@ fn fixed_parts(view: &ContextView, used: u64) -> Vec<(ContextPart, u64)> {
 /// The ring for a window `percent` full: an empty circle, a quarter,
 /// half, three quarters, or a full one.
 #[must_use]
-pub const fn ring(percent: u64) -> &'static str {
+pub const fn ring(percent: u64) -> char {
     match percent {
-        0..=12 => "○",
-        13..=37 => "◔",
-        38..=62 => "◑",
-        63..=87 => "◕",
-        _ => "●",
+        0..=12 => '○',
+        13..=37 => '◔',
+        38..=62 => '◑',
+        63..=87 => '◕',
+        _ => '●',
     }
+}
+
+/// The first of the private-use characters that stand for the ring at an
+/// exact share, one for each percent from 0 to 100, for a front end that
+/// draws rings itself (see [`crate::App::set_host_rings`]).
+const EXACT_RING: u32 = 0x10_FF00;
+
+/// The ring for a window `percent` full as drawn: the quarter glyph of
+/// [`ring`], or for a front end that draws rings itself (`hosted`) the
+/// character that stands for the exact share.
+#[must_use]
+pub fn ring_symbol(percent: u64, hosted: bool) -> char {
+    let exact = || {
+        u32::try_from(percent.min(100))
+            .ok()
+            .and_then(|percent| char::from_u32(EXACT_RING + percent))
+    };
+    hosted
+        .then(exact)
+        .flatten()
+        .unwrap_or_else(|| ring(percent))
+}
+
+/// The share of the window a ring character stands for, for a front end
+/// that draws rings itself: `Some(25)` for the exact ring at 25%, `None`
+/// for any other character.
+#[must_use]
+pub fn context_ring_percent(c: char) -> Option<u8> {
+    let offset = u32::from(c).checked_sub(EXACT_RING)?;
+    u8::try_from(offset).ok().filter(|percent| *percent <= 100)
 }
 
 #[cfg(test)]
@@ -256,10 +287,31 @@ mod tests {
 
     #[test]
     fn the_ring_fills_by_quarters() {
-        let rings: Vec<&str> = [0, 12, 13, 37, 50, 63, 87, 88, 100]
+        let rings: Vec<char> = [0, 12, 13, 37, 50, 63, 87, 88, 100]
             .into_iter()
             .map(ring)
             .collect();
-        assert_eq!(rings, ["○", "○", "◔", "◔", "◑", "◕", "◕", "●", "●"]);
+        assert_eq!(rings, ['○', '○', '◔', '◔', '◑', '◕', '◕', '●', '●']);
+    }
+
+    #[test]
+    fn a_hosted_ring_stands_for_its_exact_share_and_a_terminal_gets_quarters() {
+        for percent in 0..=100 {
+            let exact = ring_symbol(percent, true);
+            assert_eq!(
+                context_ring_percent(exact).map(u64::from),
+                Some(percent),
+                "{percent}%"
+            );
+            assert_eq!(ring_symbol(percent, false), ring(percent), "{percent}%");
+        }
+        assert_eq!(
+            context_ring_percent(ring_symbol(250, true)),
+            Some(100),
+            "past full is full"
+        );
+        for other in ['◔', 'a', '\u{10FEFF}', '\u{10FF65}'] {
+            assert_eq!(context_ring_percent(other), None, "{other:?}");
+        }
     }
 }
