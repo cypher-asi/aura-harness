@@ -52,6 +52,24 @@ pub enum LocalStoreError {
     /// The encrypt-in-place migration failed.
     #[error("encrypting the database: {0}")]
     Migration(SealMigrationError),
+    /// A reader that may not encrypt it found the store unencrypted.
+    #[error(
+        "the database at {} is not encrypted yet; start aura once to encrypt it",
+        db.display()
+    )]
+    NotSealed {
+        /// The database.
+        db: PathBuf,
+    },
+    /// A reader that may not finish it found an encryption half done.
+    #[error(
+        "the database at {} is part way through being encrypted; start aura once to finish",
+        db.display()
+    )]
+    Unsettled {
+        /// The database.
+        db: PathBuf,
+    },
     /// RocksDB would not open the database.
     #[error("opening the database at {}: {source}", db.display())]
     Open {
@@ -71,7 +89,11 @@ impl LocalStoreError {
         match self {
             Self::MissingKey { .. } | Self::WrongKey { .. } => true,
             Self::Migration(e) => e.is_fatal(),
-            Self::Key { .. } | Self::Locked { .. } | Self::Open { .. } => false,
+            Self::Key { .. }
+            | Self::Locked { .. }
+            | Self::NotSealed { .. }
+            | Self::Unsettled { .. }
+            | Self::Open { .. } => false,
         }
     }
 }

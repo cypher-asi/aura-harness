@@ -8,7 +8,7 @@ use aura_store_shadow::{ShadowError, ShadowSync};
 use std::sync::Arc;
 
 /// A sealed local store in a temporary folder.
-fn local() -> (tempfile::TempDir, Arc<RocksStore>) {
+pub fn local() -> (tempfile::TempDir, Arc<RocksStore>) {
     let dir = tempfile::tempdir().unwrap();
     let cipher = Arc::new(SealCipher::new(&[7; 32]));
     let store = RocksStore::open_sealed(dir.path().join("db"), false, Some(cipher)).unwrap();
@@ -16,13 +16,13 @@ fn local() -> (tempfile::TempDir, Arc<RocksStore>) {
 }
 
 /// Append `n` chained entries to `agent`'s local record after its head.
-fn commit(store: &RocksStore, agent: AgentId, n: u64) {
+pub fn commit(store: &RocksStore, agent: AgentId, n: u64) {
     commit_saying(store, agent, n, "prompt");
 }
 
 /// [`commit`] with entries saying `what`: equal payloads chain to equal
 /// hashes, so two histories differ only if what they say does.
-fn commit_saying(store: &RocksStore, agent: AgentId, n: u64, what: &str) {
+pub fn commit_saying(store: &RocksStore, agent: AgentId, n: u64, what: &str) {
     let head = store.get_head_seq(agent).unwrap();
     let mut prev = (head > 0).then(|| store.get_record_entry(agent, head).unwrap().tx.hash);
     for seq in head + 1..=head + n {

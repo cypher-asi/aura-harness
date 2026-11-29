@@ -329,3 +329,21 @@ fn db_check_parses() {
         }))
     ));
 }
+
+#[test]
+fn db_verify_parses_with_and_without_a_dir() {
+    let cli = parse(&["db", "verify"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Commands::Db(DbCommand {
+            action: DbSubcommand::Verify { dir: None }
+        }))
+    ));
+    let cli = parse(&["db", "verify", "--dir", "/tmp/data"]).unwrap();
+    match cli.command {
+        Some(Commands::Db(DbCommand {
+            action: DbSubcommand::Verify { dir: Some(dir) },
+        })) => assert_eq!(dir, std::path::PathBuf::from("/tmp/data")),
+        _ => panic!("not db verify --dir"),
+    }
+}

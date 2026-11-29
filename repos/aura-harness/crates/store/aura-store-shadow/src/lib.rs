@@ -8,7 +8,9 @@
 //!   keeps the invariants (one transaction per batch, no gap or
 //!   duplicate, the hash chain, one writer through its lease).
 //! - [`ShadowSync::verify_agent`] is the checker: it compares the two,
-//!   entry by entry, down to the bytes.
+//!   entry by entry, down to the bytes. [`ShadowSync::verify_all`] runs
+//!   it on every agent either side has, for `aura db verify`; neither
+//!   writes anything.
 //! - [`ShadowSync::run`] does both on a timer until told to stop.
 //!
 //! # Invariants
@@ -28,7 +30,7 @@ mod sync;
 mod verify;
 
 pub use sync::{AgentReport, ShadowSync};
-pub use verify::Verification;
+pub use verify::{Finding, Verification, VerifyReport};
 
 use aura_core_types::AgentId;
 use aura_db::DbError;

@@ -4,8 +4,8 @@
 
 use crate::support::TestDb;
 use aura_db::{
-    acquire_writer, append, ensure_personal_org, head, release_writer, scan, AgentKey, DbError,
-    Lease, RecordRow, Tenant, TenantTx, Uuid,
+    acquire_writer, append, ensure_personal_org, head, heads, release_writer, scan, AgentKey,
+    DbError, Lease, RecordRow, Tenant, TenantTx, Uuid,
 };
 use std::time::Duration;
 
@@ -335,5 +335,39 @@ async fn one_org_never_sees_or_moves_another_orgs_record() {
     );
     drop(tx);
     assert_eq!(all(&db, alice, agent).await, rows(1, 3));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn heads_lists_each_agent_of_the_org_and_no_other_org() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let mine = ensure_personal_org(&db.app, "zos-a").await.unwrap();
+    let theirs = ensure_personal_org(&db.app, "zos-b").await.unwrap();
+    let (a, b, c) = (AgentKey([1; 32]), AgentKey([2; 32]), AgentKey([3; 32]));
+    let lease = writer(&db, mine, a).await;
+    commit(&db, mine, lease, &rows(1, 4)).await.unwrap();
+    writer(&db, mine, b).await;
+    let lease = writer(&db, theirs, c).await;
+    commit(&db, theirs, lease, &rows(1, 2)).await.unwrap();
+
+    let mut tx = TenantTx::begin(&db.app, mine).await.unwrap();
+    let found = heads(&mut tx).await.unwrap();
+    assert_eq!(
+        found,
+        [
+            (
+                a,
+                aura_db::Head {
+                    seq: 4,
+                    hash: Some(hash(4))
+                }
+            ),
+            (b, aura_db::Head { seq: 0, hash: None }),
+        ],
+        "both of mine, by id, and none of theirs"
+    );
+    drop(tx);
     db.close().await;
 }

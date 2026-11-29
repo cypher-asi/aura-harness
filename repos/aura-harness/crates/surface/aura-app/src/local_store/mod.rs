@@ -28,11 +28,13 @@
 
 mod error;
 pub mod keys;
+mod secondary;
 #[cfg(test)]
 mod tests;
 
 pub use error::LocalStoreError;
 pub use keys::KeySource;
+pub use secondary::open_secondary;
 
 use anyhow::Context as _;
 use aura_exec_merge_queue::FileLock;

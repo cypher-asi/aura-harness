@@ -206,6 +206,28 @@ pub async fn scan(
         .collect())
 }
 
+/// Every agent of the tenant's org with a head, by agent id. Agents whose
+/// id isn't 32 bytes (the schema refuses those) are left out.
+///
+/// # Errors
+/// [`DbError::Query`] when the statement fails.
+pub async fn heads(tx: &mut TenantTx) -> Result<Vec<(AgentKey, Head)>, DbError> {
+    let org_id = tx.tenant().org_id;
+    let rows: Vec<(Vec<u8>, i64, Option<Vec<u8>>)> = sqlx::query_as(queries::HEADS)
+        .bind(org_id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| failed("read the heads", &e))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(agent, seq, hash)| {
+            let key = AgentKey(<[u8; 32]>::try_from(agent.as_slice()).ok()?);
+            let seq = u64::try_from(seq).unwrap_or(0);
+            Some((key, Head { seq, hash }))
+        })
+        .collect())
+}
+
 /// Refuse a batch that is empty, not contiguous or not chained within
 /// itself, before anything is sent.
 fn check_batch(agent: &str, rows: &[RecordRow]) -> Result<(), DbError> {

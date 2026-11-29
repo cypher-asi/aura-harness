@@ -1,8 +1,13 @@
 //! `aura db check`: connect to `DATABASE_URL`, run `SELECT version()`,
 //! and print it. Only the redacted target is printed, never the user or
-//! password.
+//! password. `aura db migrate` applies the schema; `aura db verify`
+//! compares the copy in Postgres with the local store.
 
 use crate::cli::{DbCommand, DbSubcommand};
+use aura_app::db_verify::{Finding, VerifyReport};
+use aura_core_types::AgentId;
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 /// What `aura db check` says when no database is set.
 pub(crate) const NOT_CONFIGURED: &str = "No database is set: DATABASE_URL is empty.
@@ -27,7 +32,76 @@ pub async fn cmd_db(command: DbCommand) -> anyhow::Result<()> {
     match command.action {
         DbSubcommand::Check => check().await,
         DbSubcommand::Migrate => migrate().await,
+        DbSubcommand::Verify { dir } => verify(dir).await,
     }
+}
+
+/// The data directory: `dir`, else `AURA_DATA_DIR`, else `./aura_data`,
+/// as the app picks it.
+fn data_dir(dir: Option<PathBuf>) -> PathBuf {
+    dir.or_else(|| std::env::var_os("AURA_DATA_DIR").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("./aura_data"))
+}
+
+async fn verify(dir: Option<PathBuf>) -> anyhow::Result<()> {
+    let config = config()?;
+    let data_dir = data_dir(dir);
+    println!("Database: {}", config.url.redacted());
+    println!("Local store: {}", data_dir.join("db").display());
+    let report = aura_app::db_verify::verify(&data_dir, &config).await?;
+    print!("{}", render(&report));
+    if !report.is_clean() {
+        anyhow::bail!("the copy in Postgres doesn't match the local store");
+    }
+    Ok(())
+}
+
+/// One line per agent, by its full id, then a summary.
+fn render(report: &VerifyReport) -> String {
+    let mut out = String::new();
+    let mut counts = [0_usize; 4];
+    for check in &report.checked {
+        let (agent, local, remote) = (check.agent, check.local_head, check.remote_head);
+        let (slot, line) = match check.finding() {
+            Finding::Match => (0, format!("match, {local} entries")),
+            Finding::Behind => (
+                1,
+                format!("behind: Postgres has {remote} of {local} entries (not synced yet)"),
+            ),
+            Finding::Mismatch(seq) => (
+                2,
+                format!(
+                    "MISMATCH at entry {seq} ({} agree before it)",
+                    check.matching
+                ),
+            ),
+            Finding::Ahead => (
+                3,
+                format!("AHEAD: Postgres has {remote} entries, the local store {local}"),
+            ),
+        };
+        counts[slot] += 1;
+        let _ = writeln!(out, "{}  {line}", agent.to_hex());
+    }
+    for (agent, head) in &report.only_in_postgres {
+        let _ = writeln!(out, "{}  ONLY IN POSTGRES: {head} entries", agent.to_hex());
+    }
+    for (agent, err) in &report.failed {
+        let who = agent
+            .as_ref()
+            .map_or_else(|| "the agent list".to_string(), AgentId::to_hex);
+        let _ = writeln!(out, "{who}  COULD NOT READ: {err}");
+    }
+    let [matching, behind, mismatched, ahead] = counts;
+    let _ = writeln!(
+        out,
+        "{} agents: {matching} match, {behind} behind, {mismatched} mismatched, {ahead} ahead, \
+         {} only in Postgres, {} unreadable",
+        report.checked.len() + report.only_in_postgres.len(),
+        report.only_in_postgres.len(),
+        report.failed.len(),
+    );
+    out
 }
 
 /// The database's config, or why there is none.
@@ -66,6 +140,50 @@ async fn check() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aura_app::db_verify::Verification;
+
+    fn check(byte: u8, local_head: u64, remote_head: u64, mismatch: Option<u64>) -> Verification {
+        Verification {
+            agent: AgentId::new([byte; 32]),
+            local_head,
+            remote_head,
+            matching: mismatch.map_or(local_head.min(remote_head), |seq| seq - 1),
+            first_mismatch: mismatch,
+        }
+    }
+
+    #[test]
+    fn the_report_has_a_line_per_agent_and_a_summary() {
+        let report = VerifyReport {
+            checked: vec![
+                check(1, 5, 5, None),
+                check(2, 9, 4, None),
+                check(3, 6, 6, Some(3)),
+                check(4, 2, 7, None),
+            ],
+            only_in_postgres: vec![(AgentId::new([5; 32]), 8)],
+            failed: Vec::new(),
+        };
+        let text = render(&report);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 6, "{text}");
+        assert!(lines[0].starts_with(&"01".repeat(32)), "{text}");
+        assert!(lines[0].ends_with("match, 5 entries"), "{text}");
+        assert!(lines[1].contains("behind: Postgres has 4 of 9"), "{text}");
+        assert!(lines[2].contains("MISMATCH at entry 3 (2 agree"), "{text}");
+        assert!(lines[3].contains("AHEAD: Postgres has 7"), "{text}");
+        assert!(lines[4].contains("ONLY IN POSTGRES: 8 entries"), "{text}");
+        assert_eq!(
+            lines[5],
+            "5 agents: 1 match, 1 behind, 1 mismatched, 1 ahead, 1 only in Postgres, 0 unreadable"
+        );
+    }
+
+    #[test]
+    fn the_data_dir_is_the_flag_first() {
+        let flag = PathBuf::from("/tmp/elsewhere");
+        assert_eq!(data_dir(Some(flag.clone())), flag);
+    }
 
     #[test]
     fn the_unset_message_says_where_the_url_goes_and_both_forms() {

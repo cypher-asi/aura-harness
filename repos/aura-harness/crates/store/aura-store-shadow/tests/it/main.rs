@@ -6,3 +6,4 @@
 
 mod pg;
 mod sync;
+mod verify;

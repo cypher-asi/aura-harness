@@ -103,6 +103,58 @@ impl RocksStore {
         })
     }
 
+    /// Open the store at `primary` as a RocksDB *secondary*: a reader that
+    /// may run beside the process holding `primary` open, which it never
+    /// writes. Its own info log goes to `scratch`, which the caller owns
+    /// (a temporary directory). It sees what the primary had flushed or
+    /// logged when it opened; every write through it fails in RocksDB.
+    ///
+    /// Only the families the database already has are opened, so a store
+    /// made by an older build opens too; a read of a family it lacks
+    /// fails. RocksDB takes no snapshot on a secondary, so the registry's
+    /// load (`AgentStore::load`) fails on one; records and their heads
+    /// read as usual.
+    ///
+    /// # Errors
+    /// No database at `primary`, or RocksDB refuses the open or the
+    /// catch-up.
+    pub fn open_secondary(
+        primary: impl AsRef<Path>,
+        scratch: impl AsRef<Path>,
+        cipher: Option<Arc<SealCipher>>,
+    ) -> Result<Self, StoreError> {
+        let (primary, scratch) = (primary.as_ref(), scratch.as_ref());
+        debug!(?primary, ?scratch, "Opening RocksDB store as a secondary");
+        let mut opts = Options::default();
+        // A secondary must keep every file open: it can't tell which ones
+        // the primary deletes.
+        opts.set_max_open_files(-1);
+        let names = DBWithThreadMode::<MultiThreaded>::list_cf(&opts, primary).map_err(backend)?;
+        let block_cache = Self::shared_block_cache();
+        let descriptors: Vec<_> = names
+            .iter()
+            .filter(|name| name.as_str() != "default")
+            .map(|name| {
+                ColumnFamilyDescriptor::new(name, Self::column_family_options(name, block_cache))
+            })
+            .collect();
+        let db = DBWithThreadMode::<MultiThreaded>::open_cf_descriptors_as_secondary(
+            &opts,
+            primary,
+            scratch,
+            descriptors,
+        )
+        .map_err(backend)?;
+        db.try_catch_up_with_primary().map_err(backend)?;
+        Ok(Self {
+            db: Arc::new(db),
+            sync_writes: false,
+            processing_claim_lock: Mutex::new(()),
+            append_locks: (0..APPEND_SHARDS).map(|_| Mutex::new(())).collect(),
+            cipher,
+        })
+    }
+
     /// Database-wide options.
     fn db_options() -> Options {
         let mut opts = Options::default();

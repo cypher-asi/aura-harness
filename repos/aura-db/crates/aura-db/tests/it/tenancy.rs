@@ -2,7 +2,7 @@
 //! row-level security behind the app's own scoping.
 
 use crate::support::TestDb;
-use aura_db::{ensure_personal_org, members, org, TenantTx, Uuid};
+use aura_db::{ensure_personal_org, find_personal_org, members, org, TenantTx, Uuid};
 
 #[tokio::test]
 async fn a_first_sign_in_makes_a_personal_org_and_the_next_finds_it() {
@@ -138,5 +138,26 @@ async fn the_app_role_does_not_skip_row_level_security() {
     .await
     .expect("role");
     assert!(!bypass);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn finding_a_personal_org_creates_nothing() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let none = find_personal_org(&db.app, "zos-carol").await.expect("find");
+    assert_eq!(none, None);
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&db.admin)
+        .await
+        .expect("count");
+    assert_eq!(users, 0, "a lookup made no user");
+
+    let made = ensure_personal_org(&db.app, "zos-carol")
+        .await
+        .expect("sign in");
+    let found = find_personal_org(&db.app, "zos-carol").await.expect("find");
+    assert_eq!(found, Some(made));
     db.close().await;
 }

@@ -9,4 +9,5 @@ mod inbox;
 mod open;
 mod record_scan;
 mod sealed;
+mod secondary;
 mod support;
