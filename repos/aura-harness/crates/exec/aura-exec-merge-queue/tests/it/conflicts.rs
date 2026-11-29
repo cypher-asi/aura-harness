@@ -317,3 +317,54 @@ async fn a_cargo_lock_conflict_is_regenerated_from_the_merged_manifest() {
     );
     assert!(!lockfile.contains("<<<<<<<"), "{lockfile}");
 }
+
+/// An entry made before main moved its `crates/` under `repos/h/` adds a
+/// file in a folder that is new on it and edits the file beside that
+/// folder, as #278 did across the `repos/` move: the queue lands the new
+/// file in the moved folder, where the edit went, and the build that
+/// needs the two together passes.
+#[tokio::test]
+async fn a_file_added_under_a_folder_main_moved_from_the_top_lands_in_its_new_place() {
+    if !has("git") {
+        return;
+    }
+    let world = world(&[("crates/q/src/link.rs", "a\n"), ("README", "hello\n")]);
+    let config = QueueConfig {
+        build: Some(
+            "test -f repos/h/crates/q/src/link/pause.rs && ! test -e crates \
+             && grep -q pause repos/h/crates/q/src/link.rs"
+                .to_string(),
+        ),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    let entry = agent_pushes(
+        &world,
+        "aura/pause",
+        &[
+            ("crates/q/src/link/pause.rs", "p\n"),
+            ("crates/q/src/link.rs", "a\nmod pause;\n"),
+        ],
+    );
+    // main moves the folder after the entry branched off.
+    git(
+        &world.agent,
+        &["checkout", "-q", "-B", "mover", "origin/main"],
+    );
+    std::fs::create_dir_all(world.agent.join("repos/h")).unwrap();
+    git(&world.agent, &["mv", "crates", "repos/h/crates"]);
+    git(&world.agent, &["commit", "-qm", "move"]);
+    git(&world.agent, &["push", "-q", "origin", "mover:main"]);
+
+    queue.enqueue(entry).await.unwrap();
+    let done = processor.process_next().await.unwrap().unwrap();
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    let detail = done.detail.unwrap_or_default();
+    assert!(detail.contains("moved 1 file(s)"), "{detail}");
+    assert_eq!(on_main(&world, "repos/h/crates/q/src/link/pause.rs"), "p");
+    let files = git(&world.origin, &["ls-tree", "-r", "--name-only", "main"]);
+    assert!(
+        !files.contains("\ncrates/") && !files.starts_with("crates/"),
+        "{files}"
+    );
+}
