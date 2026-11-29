@@ -52,6 +52,11 @@ pub enum GraphError {
     BadRetry { node: NodeId },
     #[error("{node}'s schedule is not a five-field cron")]
     BadCron { node: NodeId },
+    /// A time zone that is not `local`, `UTC` or an IANA name.
+    #[error(
+        "{node}'s time zone {zone:?} is unknown: use an IANA name such as Europe/Paris, or UTC"
+    )]
+    BadTimezone { node: NodeId, zone: String },
     #[error("{node}'s webhook has no id")]
     NoHookId { node: NodeId },
 }
@@ -217,14 +222,40 @@ impl Graph {
 
 fn ignition_problems(node: &NodeId, ignition: &Ignition, problems: &mut Vec<GraphError>) {
     match ignition {
-        Ignition::Schedule { cron, .. } if cron.split_whitespace().count() != 5 => {
-            problems.push(GraphError::BadCron { node: node.clone() });
+        Ignition::Schedule { cron, timezone, .. } => {
+            if !is_cron(cron) {
+                problems.push(GraphError::BadCron { node: node.clone() });
+            }
+            if let Some(zone) = timezone.as_deref().filter(|zone| !is_timezone(zone)) {
+                problems.push(GraphError::BadTimezone {
+                    node: node.clone(),
+                    zone: zone.to_string(),
+                });
+            }
         }
         Ignition::Webhook { hook_id } if hook_id.trim().is_empty() => {
             problems.push(GraphError::NoHookId { node: node.clone() });
         }
         _ => {}
     }
+}
+
+/// Whether `cron` is a five-field cron the scheduler can read.
+fn is_cron(cron: &str) -> bool {
+    use std::str::FromStr;
+    cron.split_whitespace().count() == 5
+        && cron::Schedule::from_str(&format!("0 {}", cron.trim())).is_ok()
+}
+
+/// Whether `zone` names a time zone a schedule can run in: the system's
+/// (`local`, or blank), `UTC`, or an IANA name.
+#[must_use]
+pub fn is_timezone(zone: &str) -> bool {
+    let zone = zone.trim();
+    zone.is_empty()
+        || zone == "local"
+        || zone.eq_ignore_ascii_case("utc")
+        || zone.parse::<chrono_tz::Tz>().is_ok()
 }
 
 fn agent_problems(node: &NodeId, agent: &AgentNode, problems: &mut Vec<GraphError>) {

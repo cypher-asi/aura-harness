@@ -60,6 +60,7 @@ fn place(error: &GraphError) -> (Target, Option<&'static str>) {
         E::BadTimeout { node: id } => (node(id), Some("timeout_ms")),
         E::BadRetry { node: id } => (node(id), Some("retry")),
         E::BadCron { node: id } => (node(id), Some("cron")),
+        E::BadTimezone { node: id, .. } => (node(id), Some("timezone")),
         E::NoHookId { node: id } => (node(id), Some("hook_id")),
     }
 }

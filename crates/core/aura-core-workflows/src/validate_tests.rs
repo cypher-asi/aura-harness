@@ -178,3 +178,42 @@ fn settings_out_of_range_are_refused() {
         assert!(problems.contains(&expected), "{expected:?} in {problems:?}");
     }
 }
+
+#[test]
+fn a_schedule_needs_a_cron_and_a_time_zone_the_scheduler_can_read() {
+    let schedule = |cron: &str, zone: Option<&str>| {
+        let mut graph = sequence();
+        graph.nodes[1].kind = NodeKind::Ignition(Ignition::Schedule {
+            cron: cron.to_string(),
+            timezone: zone.map(str::to_string),
+            catch_up: crate::CatchUp::default(),
+        });
+        graph.validate().err().unwrap_or_default()
+    };
+    for zone in [
+        None,
+        Some(""),
+        Some("local"),
+        Some("utc"),
+        Some("Europe/Paris"),
+    ] {
+        assert!(schedule("0 9 * * 1-5", zone).is_empty(), "{zone:?}");
+    }
+    assert_eq!(
+        schedule("0 9 * * *", Some("Mars/Olympus")),
+        [GraphError::BadTimezone {
+            node: id("start"),
+            zone: "Mars/Olympus".to_string()
+        }]
+    );
+    assert_eq!(
+        schedule("99 * * * *", None),
+        [GraphError::BadCron { node: id("start") }],
+        "five fields, but not a cron"
+    );
+    let placed = crate::GraphProblem::from(GraphError::BadTimezone {
+        node: id("start"),
+        zone: "x".to_string(),
+    });
+    assert_eq!(placed.field.as_deref(), Some("timezone"));
+}
