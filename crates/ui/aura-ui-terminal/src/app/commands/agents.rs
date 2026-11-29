@@ -52,5 +52,6 @@ impl App {
             .retain(|id| foldable.contains(id.as_str()));
         self.select_visible_active();
         self.refresh_side_scope();
+        self.refresh_agent_codes();
     }
 }

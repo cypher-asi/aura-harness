@@ -276,13 +276,13 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
         find_cell(&buffer, row, text).unwrap().1.fg
     };
     let muted = Some(theme.colors.muted);
-    let foreground = Some(theme.colors.foreground);
+    let foreground = Some(theme.colors.list_primary);
     let faint = Some(theme.colors.faint);
     assert_eq!(fg_of("Add session table"), faint, "completed todo");
     assert_eq!(
         fg_of("Write the login handler"),
-        foreground,
-        "todo in progress"
+        Some(theme.colors.foreground),
+        "todo in progress: white and bold, above the lists' off-white"
     );
     let doing_row = row_of(&buffer, "Write the login handler");
     let (_, doing) = find_cell(&buffer, doing_row, "Write the login handler").unwrap();
