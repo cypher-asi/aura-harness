@@ -1391,6 +1391,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-store-shadow"
+version = "0.1.0"
+dependencies = [
+ "aura-core-types",
+ "aura-db",
+ "aura-store-db",
+ "aura-store-record",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
 name = "aura-store-snapshot"
 version = "0.1.0"
 dependencies = [
