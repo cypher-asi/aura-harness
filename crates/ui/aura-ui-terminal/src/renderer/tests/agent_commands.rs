@@ -310,8 +310,7 @@ fn tasks_tab_rows() -> Vec<String> {
         assignee: assignee.map(str::to_string),
         task: None,
         // A completed item here is a proved one, so it reads as done.
-        proof: (state == TodoState::Completed)
-            .then(|| crate::events::TodoProof::Reported { pushed: Vec::new() }),
+        proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Marked),
     };
     let mut app = crate::App::new();
     app.process_command(UiCommand::SetTasks(vec![

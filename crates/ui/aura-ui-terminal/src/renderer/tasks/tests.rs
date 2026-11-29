@@ -337,7 +337,7 @@ fn a_todo_is_done_only_with_proof_and_says_how_it_stands() {
         state,
         assignee: None,
         task: None,
-        proof: proved.then(|| crate::events::TodoProof::Reported { pushed: Vec::new() }),
+        proof: proved.then(|| crate::events::TodoProof::Marked),
     };
     let done = StatusDot::Ok;
     let cases = [
