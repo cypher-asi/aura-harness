@@ -101,13 +101,11 @@ impl aura_agent_kernel::Executor for ForbiddenExecutor {
 
 #[cfg(unix)]
 fn write_block_script(dir: &Path, reason: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("hook-block.sh");
     let body = format!("#!/bin/sh\necho '{reason}' 1>&2\nexit 2\n");
-    std::fs::write(&p, body).unwrap();
-    let mut perm = std::fs::metadata(&p).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&p, perm).unwrap();
+    // From a child process: no "Text file busy" race with other
+    // tests' forks (`write_executable`).
+    aura_core_types::test_support::write_executable(&p, &body).unwrap();
     p
 }
 
