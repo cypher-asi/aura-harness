@@ -90,6 +90,7 @@ aura-node = { path = "../aura-node" }
 tower = { workspace = true }
 # The load harness runs the real terminal UI on a test screen.
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+crossterm = { workspace = true }
 ratatui = { workspace = true }
 
 [lints]

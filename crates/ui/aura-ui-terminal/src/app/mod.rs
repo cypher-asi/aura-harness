@@ -30,6 +30,7 @@ pub mod images;
 mod inbox;
 mod input_editor;
 mod input_state;
+mod intake;
 mod kernel_link;
 mod keys;
 mod last_selection;

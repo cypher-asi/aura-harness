@@ -18,10 +18,10 @@ const LONGEST_EVENT: Duration = Duration::from_millis(100);
 /// At 200 agents a frame is drawn within this, at p99.
 const FRAME_P99: Duration = Duration::from_millis(16);
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[test]
 #[ignore = "a time budget: run it in release with --ignored"]
-async fn the_app_stays_responsive_with_200_agents() {
-    let measured = run(200, Duration::from_secs(10)).await;
+fn the_app_stays_responsive_with_200_agents() {
+    let measured = measure(&app_runtime(), 200, Duration::from_secs(10));
     println!("{}", report(&measured));
     let waits = Spread::of(&measured.waits);
     assert!(waits.count > 0, "probes reached the loop");

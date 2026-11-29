@@ -60,7 +60,8 @@ pub(crate) mod task_context;
 pub(crate) mod task_executor;
 
 pub use agent_loop::{
-    AgentLoop, AgentLoopConfig, CompactHistoryError, CompactedHistory, RunOptions, TaskId,
+    dropped_events, AgentLoop, AgentLoopConfig, CompactHistoryError, CompactedHistory, RunOptions,
+    TaskId,
 };
 pub use aura_config::{tool_result_cache_key, CACHEABLE_TOOLS};
 pub use events::{

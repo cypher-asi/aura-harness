@@ -457,6 +457,7 @@ dependencies = [
  "blake3",
  "bytes",
  "chrono",
+ "crossterm",
  "dhat",
  "dirs",
  "flate2",

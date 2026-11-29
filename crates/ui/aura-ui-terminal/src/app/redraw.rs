@@ -178,16 +178,4 @@ impl App {
                 .iter()
                 .any(|process| process.status == crate::events::ProcessStatus::Running)
     }
-
-    /// Apply every command waiting in the command channel. Between frames
-    /// this keeps the channel from filling, which would hold up the agents
-    /// and the event loop sending to it.
-    pub fn receive_commands(&mut self) {
-        if let Some(mut rx) = self.link.command_rx.take() {
-            while let Ok(cmd) = rx.try_recv() {
-                self.process_command(cmd);
-            }
-            self.link.command_rx = Some(rx);
-        }
-    }
 }

@@ -2,6 +2,7 @@
 //!
 //! Provides a high-level interface for terminal operations using ratatui and crossterm.
 
+pub mod frames;
 mod keyboard;
 
 use crate::{alerts, clipboard, graphics, layout::LayoutMode, renderer, App, Theme};
@@ -22,19 +23,8 @@ use ratatui::{backend::CrosstermBackend, Frame, Terminal as RatatuiTerminal};
 use std::io::{self, Stdout, Write};
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tracing::{error, warn};
-
-/// Most queued input events handled between two frames, so a flood of
-/// input still lets the screen update.
-const MAX_EVENTS_PER_FRAME: usize = 256;
-/// Time between frames without input; spinners advance once a frame.
-const FRAME: Duration = Duration::from_millis(50);
-/// Longest the screen goes undrawn while nothing on it changes, for what
-/// changes with time alone.
-const IDLE_FRAME: Duration = Duration::from_secs(1);
-/// Longest wait for input before taking the agents' commands again.
-const COMMAND_POLL: Duration = Duration::from_millis(5);
 
 /// Terminal wrapper providing high-level UI operations.
 pub struct Terminal {
@@ -136,59 +126,12 @@ impl Terminal {
     ///
     /// Returns error if rendering or event handling fails.
     pub fn run(&mut self, app: &mut App) -> Result<(), crate::TerminalError> {
-        let mut drawn: Option<Instant> = None;
-        loop {
-            // Process any pending updates from the command channel FIRST
-            // This ensures records loaded at startup are displayed on the first frame
-            app.tick();
-            self.raise_alerts(app);
-
-            if let Some(path) = app.take_editor_request() {
-                let result = self.edit_file(&path);
-                app.editor_closed(path, &result);
-                continue;
-            }
-            if app.take_paste_request() {
-                app.paste_clipboard(clipboard::read());
-            }
-
-            // Update size in case of resize
-            let size = (self.width, self.height);
-            self.update_size()?;
-            let resized = size != (self.width, self.height);
-
-            // Draw what changed: what the agents sent, input, a turning
-            // spinner. A screen where nothing moves is drawn now and then
-            // all the same.
-            let stale = drawn.is_none_or(|at| at.elapsed() >= IDLE_FRAME);
-            if app.take_redraw() || resized || stale {
-                self.draw(app)?;
-                drawn = Some(Instant::now());
-            }
-
-            // Wait for input until the next animation frame, then take every
-            // event already queued before drawing again, so a burst of wheel
-            // ticks or key repeats costs one frame instead of one frame each.
-            if !wait_for_input(app)? {
-                continue;
-            }
-            for _ in 0..MAX_EVENTS_PER_FRAME {
-                if self.handle_event(app, &event::read()?) {
-                    return Ok(());
-                }
-                // A copy reads the next frame, so draw it before later input
-                // can clear the selection.
-                if app.copy_pending() || !event::poll(Duration::ZERO)? {
-                    break;
-                }
-            }
-            app.request_redraw();
-        }
+        Ok(frames::run(self, app)?)
     }
 
     /// Draw `app` as it is, copy what it asked to, and lay its images
     /// over the cells.
-    fn draw(&mut self, app: &mut App) -> io::Result<()> {
+    fn draw_app(&mut self, app: &mut App) -> io::Result<()> {
         let theme = self.theme.clone();
         let frame = self.inner.draw(|frame| {
             renderer::render(frame, app, &theme);
@@ -391,19 +334,37 @@ impl Drop for Terminal {
     }
 }
 
-/// Wait up to one [`FRAME`] for input, applying the agents' commands as
-/// they arrive. Returns whether input is waiting.
-fn wait_for_input(app: &mut App) -> io::Result<bool> {
-    let deadline = Instant::now() + FRAME;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Ok(false);
-        }
-        if event::poll(left.min(COMMAND_POLL))? {
+impl frames::Screen for Terminal {
+    fn before_frame(&mut self, app: &mut App) -> io::Result<bool> {
+        self.raise_alerts(app);
+        if let Some(path) = app.take_editor_request() {
+            let result = self.edit_file(&path);
+            app.editor_closed(path, &result);
             return Ok(true);
         }
-        app.receive_commands();
+        if app.take_paste_request() {
+            app.paste_clipboard(clipboard::read());
+        }
+        Ok(false)
+    }
+
+    fn resized(&mut self) -> io::Result<bool> {
+        let size = (self.width, self.height);
+        self.update_size()?;
+        Ok(size != (self.width, self.height))
+    }
+
+    fn draw(&mut self, app: &mut App) -> io::Result<()> {
+        self.draw_app(app)
+    }
+
+    fn poll(&mut self, timeout: Duration) -> io::Result<bool> {
+        event::poll(timeout)
+    }
+
+    fn handle_input(&mut self, app: &mut App) -> io::Result<bool> {
+        let event = event::read()?;
+        Ok(self.handle_event(app, &event))
     }
 }
 
