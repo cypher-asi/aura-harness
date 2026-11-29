@@ -387,6 +387,7 @@ async fn ensure_hub(
 /// checkpoints, the record observer, the trace store, the current owner
 /// and the users' plan credentials.
 fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
+    crate::event_loop::factory::runner::attach_cloud(hub);
     if let Some(agents) = &state.hub.agents {
         hub.attach_host(agents.host());
     }

@@ -17,7 +17,7 @@
 //!   entries, with its queue.
 
 use super::{RunnerApi, RunnerPage};
-use crate::entry::{MergeEntry, MergeRequest, MergeStatus, QueuedPush};
+use crate::entry::{MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush};
 use crate::error::QueueError;
 use crate::lease::RemoteLease;
 use crate::processor::MergeQueue;
@@ -43,6 +43,20 @@ pub enum LinkState {
     Fallback,
 }
 
+/// What one poll found ([`RunnerLink::poll`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Poll {
+    /// Who lands now
+    pub state: LinkState,
+    /// Entries the runner had that the hub's queue lacked (PRs its scan
+    /// found), now in the hub's queue
+    pub added: Vec<crate::entry::EntryId>,
+}
+
+/// Fills in an entry's origin the runner couldn't: the agent behind an
+/// agent code.
+pub type OriginFill = Arc<dyn Fn(&Origin) -> Option<Origin> + Send + Sync>;
+
 /// The hub's link to its runner.
 pub struct RunnerLink {
     api: Arc<dyn RunnerApi>,
@@ -50,6 +64,7 @@ pub struct RunnerLink {
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     misses: AtomicU32,
+    origins: Option<OriginFill>,
 }
 
 impl RunnerLink {
@@ -69,7 +84,22 @@ impl RunnerLink {
             lease,
             gate,
             misses: AtomicU32::new(0),
+            origins: None,
         }
+    }
+
+    /// This link, filling in with `fill` the origin of each entry the
+    /// runner names no agent for (one its PR scan queued).
+    #[must_use]
+    pub fn with_origins(mut self, fill: OriginFill) -> Self {
+        self.origins = Some(fill);
+        self
+    }
+
+    /// The hub's lease: held while the hub lands.
+    #[must_use]
+    pub fn lease(&self) -> &Arc<RemoteLease> {
+        &self.lease
     }
 
     /// Queue `request`: in the hub's queue, then in the runner's. A runner
@@ -90,20 +120,59 @@ impl RunnerLink {
     /// say who lands. Hands the lease back when the hub holds it and the
     /// runner answers again.
     pub async fn sync(&self, finished: usize) -> LinkState {
+        self.poll(finished).await.state
+    }
+
+    /// [`Self::sync`], also saying which entries came from the runner. The
+    /// runner's finishes and holds are announced on the hub's queue
+    /// ([`MergeQueue::mirror`]), so its notices and broken-target reports
+    /// go on as when the hub lands.
+    pub async fn poll(&self, finished: usize) -> Poll {
         let page = match self.api.page(finished).await {
             Ok(page) => page,
-            Err(error) => return self.missed(&error),
+            Err(error) => {
+                return Poll {
+                    state: self.missed(&error),
+                    added: Vec::new(),
+                }
+            }
         };
         self.misses.store(0, Ordering::SeqCst);
         if self.lease.holds().await {
-            return self.hand_back().await;
+            return Poll {
+                state: self.hand_back().await,
+                added: Vec::new(),
+            };
         }
         self.gate.store(false, Ordering::SeqCst);
-        if let Err(error) = self.local.import(page.entries.clone()).await {
-            tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
-        }
+        let entries = self.filled(page.entries.clone());
+        let added = match self.local.mirror(entries, page.hold.clone()).await {
+            Ok(added) => added,
+            Err(error) => {
+                tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
+                Vec::new()
+            }
+        };
         self.resend(&page).await;
-        LinkState::Runner
+        Poll {
+            state: LinkState::Runner,
+            added,
+        }
+    }
+
+    fn filled(&self, mut entries: Vec<MergeEntry>) -> Vec<MergeEntry> {
+        let Some(fill) = &self.origins else {
+            return entries;
+        };
+        for entry in entries
+            .iter_mut()
+            .filter(|entry| entry.origin.agent.is_none())
+        {
+            if let Some(origin) = fill(&entry.origin) {
+                entry.origin = origin;
+            }
+        }
+        entries
     }
 
     fn missed(&self, error: &super::RunnerError) -> LinkState {

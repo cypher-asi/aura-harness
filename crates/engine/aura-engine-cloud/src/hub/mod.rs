@@ -78,6 +78,7 @@ mod persist;
 mod place;
 pub mod plans;
 mod pull;
+pub mod queue_runner;
 mod reach;
 mod recall;
 mod reconnect;

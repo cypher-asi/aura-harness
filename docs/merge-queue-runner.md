@@ -25,9 +25,15 @@ Status:
   hand-back) and the runner machine (`aura_engine_cloud::queue_runner`:
   provisioning, idle policy, cost), all tested against git on a bare
   origin and the fake fleet provider.
-- Not yet: the app starting a real runner. That waits for the user's
-  approval of the cost (§8). Until then `AURA_QUEUE_RUNNER` is off and
-  the hub runs the queue exactly as before.
+- The hub's wiring (`aura-app` `event_loop/factory/runner.rs`): with
+  `AURA_QUEUE_RUNNER=1` the hub starts the runner through its cloud hub
+  (`CloudHub::start_queue_runner`: base snapshot, resize, the hub's build,
+  a claim by machine name, the clone), routes pushes through
+  `RunnerLink`, mirrors the runner's queue with its finishes and holds
+  (`MergeQueue::mirror`), and lands itself only before the runner is up
+  or after it fell back. The PR scan runs on the lease holder
+  (`QueueRunner::scan_github` on the runner; the hub's scan is gated).
+  Off, the hub runs the queue exactly as before.
 
 ## 1. Where the time goes today
 

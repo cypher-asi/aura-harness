@@ -173,7 +173,7 @@ impl VmFleet {
     /// Put the hub's aura `binary` on `machine` and restart its node on it,
     /// before the node is first claimed: the snapshot it was made from has
     /// an older build. Shown under [`BootStage::Configure`].
-    async fn install_before_claim(
+    pub(crate) async fn install_before_claim(
         &self,
         machine: &str,
         binary: &[u8],

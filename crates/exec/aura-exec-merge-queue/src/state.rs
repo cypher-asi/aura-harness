@@ -394,5 +394,6 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
 
 mod batch;
 mod import;
+pub use import::Imported;
 #[cfg(test)]
 mod tests;
