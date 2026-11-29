@@ -144,11 +144,11 @@ themes keep working:
   agent handed out is indented, one level (two columns) under the todo or
   item it does; one doing none sits at the left edge after the items.
   Work goes under the header of the plan it works on, below its todos,
-  or else under a `No Plan` header. A handed-out task's icon says how it
-  ended: `✓` `success` only when done with evidence (every item proved,
-  or its agent reported it finished), `○` `warning` while open, `✗` for
-  failed or stopped, and a `muted` `–` for a task closed with nothing to
-  prove it done (its turn ended, a later message or the startup cleanup
+  or else under a `No Plan` header. A handed-out task's mark says how it
+  stands (the dots of the **TASKS** list below): the `success` dot only
+  when done with evidence (every item proved, or its agent reported it
+  finished), and a `muted` `–` for a task closed with nothing to prove
+  it done (its turn ended, a later message or the startup cleanup
   settled it).
 
 ### Borders and Panels
@@ -417,6 +417,21 @@ What the rows are depends on what the tab shows:
   `warning`, a stopped or nested item `muted`, a to-do in progress
   white and bold). Selected rows draw it in `on_selection`, hovered rows
   keep it on `surface_hover`, and second lines stay `muted`.
+- **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
+  one row each; a task, a to-do and an item take two: its mark (the
+  shared status dot: `●` pending in `muted`, the aura while a task runs
+  and `●` in `warning` while a to-do does, `●` done in `success` only
+  when proved done, `●` failed in `error`, `○` in `muted` for a failure
+  a newer task made up for; then a `muted` `–` closed, settled with
+  nothing to prove it done, and a `muted` `⊘` cancelled), its title in
+  `list_primary` cut with `…`, a task's last move at the right; then,
+  indented under the title in `muted`, who does it and how it stands
+  (`RUS200 · working`, `FEN6 · done`, `closed`, `cancelled`,
+  `failed: <why>`). The row under
+  the pointer or the keyboard fills both its rows. Tasks list newest
+  first by their last update, and the highlight stays on its task when
+  the order changes. A click on either row, or ⏎, opens the agent the
+  row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator

@@ -18,6 +18,28 @@ fn plan(stage: Option<&str>) -> UiCommand {
     }))
 }
 
+/// What the drawer's plan row says on its second row: the bordered cell
+/// under the plan's `▤`. The rest of the screen row is other panels' (the
+/// TASKS panel's two-row items among them).
+fn plan_detail(rows: &[String], title_at: usize) -> String {
+    let title: Vec<char> = rows[title_at].chars().collect();
+    let column = title.iter().position(|&c| c == '▤').expect("the plan row");
+    let detail: Vec<char> = rows[title_at + 1].chars().collect();
+    let start = detail[..column]
+        .iter()
+        .rposition(|&c| c == '│')
+        .map_or(0, |at| at + 1);
+    let end = detail[column..]
+        .iter()
+        .position(|&c| c == '│')
+        .map_or(detail.len(), |at| column + at);
+    detail[start..end]
+        .iter()
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 #[test]
 fn the_plan_heads_the_drawer_on_two_rows_with_its_stage() {
     let mut app = App::new();
@@ -35,7 +57,12 @@ fn the_plan_heads_the_drawer_on_two_rows_with_its_stage() {
         "its progress: {}",
         rows[at + 1]
     );
-    assert!(rows[at + 2].contains("plan · building"), "{}", rows[at + 2]);
+    assert_eq!(
+        plan_detail(&rows, at + 1),
+        "plan · building",
+        "{}",
+        rows[at + 2]
+    );
     let (lexer, _) = row_with(&rows, "Write the lexer").expect("its items follow");
     assert!(lexer > at + 2);
 }
@@ -47,11 +74,7 @@ fn a_plan_the_user_builds_says_plan_and_no_plan_shows_no_row() {
     app.process_command(plan(None));
     let rows = rows_of(&mut app, 40);
     let (at, _) = header(&rows).expect("header");
-    assert!(
-        rows[at + 2].trim_matches(['│', ' ']).ends_with("plan"),
-        "{}",
-        rows[at + 2]
-    );
+    assert_eq!(plan_detail(&rows, at + 1), "plan", "{}", rows[at + 2]);
 
     app.process_command(UiCommand::SetPlan(None));
     let rows = rows_of(&mut app, 40);
