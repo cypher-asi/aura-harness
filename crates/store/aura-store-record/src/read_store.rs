@@ -7,9 +7,10 @@
 //! backend.
 
 use crate::error::StoreError;
+use aura_core_types::memory::{Memory, MemoryBook, MemoryPayload};
 use aura_core_types::{
-    AgentId, AgentStatus, ContextHash, RecordEntry, RuntimeCapabilityInstall, Transaction,
-    UserToolDefaults,
+    AgentId, AgentStatus, ContextHash, MemoryId, RecordEntry, RuntimeCapabilityInstall,
+    Transaction, UserToolDefaults,
 };
 
 /// Opaque token produced by [`ReadStore::dequeue_tx`] and consumed exactly once
@@ -227,4 +228,88 @@ pub trait ReadStore: Send + Sync {
     /// # Errors
     /// Returns error if the read fails.
     fn is_agent_processing(&self, agent_id: AgentId) -> Result<bool, StoreError>;
+
+    /// The memories `agent_id` has now and the imports applied. Folds the
+    /// agent's record by default; a store that keeps an index of them
+    /// reads that.
+    ///
+    /// # Errors
+    /// Returns error if the read fails.
+    fn memory_book(&self, agent_id: AgentId) -> Result<MemoryBook, StoreError> {
+        fold_memory_book(self, agent_id)
+    }
+
+    /// The memories `agent_id` has now, oldest first.
+    ///
+    /// # Errors
+    /// Returns error if the read fails.
+    fn list_memories(&self, agent_id: AgentId) -> Result<Vec<Memory>, StoreError> {
+        let mut memories: Vec<Memory> =
+            self.memory_book(agent_id)?.memories.into_values().collect();
+        memories.sort_by_key(|memory| memory.created_seq);
+        Ok(memories)
+    }
+
+    /// Every memory transaction of `agent_id` about memory `id`, by record
+    /// sequence, oldest first: its history.
+    ///
+    /// # Errors
+    /// Returns error if the scan fails.
+    fn memory_history(
+        &self,
+        agent_id: AgentId,
+        id: MemoryId,
+    ) -> Result<Vec<(u64, MemoryPayload)>, StoreError> {
+        let mut history = Vec::new();
+        for_each_memory_tx(self, agent_id, |seq, payload| {
+            if payload.change.ids().contains(&id) {
+                history.push((seq, payload));
+            }
+        })?;
+        Ok(history)
+    }
+}
+
+/// Entries read per scan when folding a record's memories.
+const MEMORY_SCAN_PAGE: usize = 1_000;
+
+/// Call `each` with every memory transaction in `agent_id`'s record, in
+/// sequence order.
+///
+/// # Errors
+/// When a scan fails.
+pub fn for_each_memory_tx<S: ReadStore + ?Sized>(
+    store: &S,
+    agent_id: AgentId,
+    mut each: impl FnMut(u64, MemoryPayload),
+) -> Result<(), StoreError> {
+    let mut from = 1;
+    loop {
+        let page = store.scan_record(agent_id, from, MEMORY_SCAN_PAGE)?;
+        let Some(last) = page.last().map(|entry| entry.seq) else {
+            return Ok(());
+        };
+        for entry in page {
+            if let Some(payload) = entry.tx.memory_payload() {
+                each(entry.seq, payload);
+            }
+        }
+        from = last + 1;
+    }
+}
+
+/// `agent_id`'s memories, folded from its whole record: what an index of
+/// them must hold.
+///
+/// # Errors
+/// When a scan fails.
+pub fn fold_memory_book<S: ReadStore + ?Sized>(
+    store: &S,
+    agent_id: AgentId,
+) -> Result<MemoryBook, StoreError> {
+    let mut book = MemoryBook::default();
+    for_each_memory_tx(store, agent_id, |seq, payload| {
+        book.apply(seq, &payload);
+    })?;
+    Ok(book)
 }

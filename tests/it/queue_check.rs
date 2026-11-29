@@ -77,23 +77,45 @@ impl Repo {
     /// Make HEAD a `--no-ff` merge of a branch that changes `files`, as
     /// the queue's trial merge of an entry is.
     fn merge_entry_changing(&self, files: &[&str]) {
-        self.git(&["checkout", "-q", "-b", "entry"]);
+        self.merge_named_entry("entry", files);
+    }
+
+    /// [`Self::merge_entry_changing`] with the entry on branch `name`,
+    /// made from `main` as it is now.
+    fn merge_named_entry(&self, name: &str, files: &[&str]) {
+        self.git(&["checkout", "-q", "-b", name]);
         for file in files {
-            self.write(file, "changed\n");
+            self.write(file, &format!("changed by {name}\n"));
         }
-        self.commit("entry");
+        self.commit(name);
         self.git(&["checkout", "-q", "main"]);
-        self.git(&["merge", "-q", "--no-ff", "--no-edit", "entry"]);
+        self.git(&["merge", "-q", "--no-ff", "--no-edit", name]);
+    }
+
+    /// The commit HEAD is at.
+    fn head(&self) -> String {
+        let out = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(self.path())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 
     /// Run the script with `check`; its exit status and the cargo calls.
     fn check(&self, check: &str) -> (bool, Vec<String>) {
+        self.check_with(check, &[])
+    }
+
+    /// [`Self::check`] with `env` set too.
+    fn check_with(&self, check: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
         let bin = self.path().join(".stub-bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
         fs::write(&cargo, STUB_CARGO).unwrap();
         make_executable(&cargo);
         let calls: PathBuf = self.path().join(".cargo-calls");
+        let _ = fs::remove_file(&calls);
         let path = format!(
             "{}:{}",
             bin.display(),
@@ -105,6 +127,8 @@ impl Repo {
             .current_dir(self.path())
             .env("PATH", path)
             .env("CARGO_CALLS", &calls)
+            .env_remove("AURA_QUEUE_BASE")
+            .envs(env.iter().copied())
             .status()
             .unwrap();
         let calls = fs::read_to_string(&calls).unwrap_or_default();
@@ -172,4 +196,31 @@ fn an_unknown_check_is_refused() {
     let (ok, calls) = repo.check("deploy");
     assert!(!ok);
     assert!(calls.is_empty());
+}
+
+#[test]
+fn a_batch_runs_the_checks_of_every_entry_in_it() {
+    // Entry 1 changes the gateway, entry 2 only the harness; the batch is
+    // tested at the merge of entry 2, whose first parent is entry 1's
+    // merge, not the target.
+    let repo = Repo::new(true);
+    let target = repo.head();
+    repo.merge_named_entry("e1", &["gateway/src/main.rs"]);
+    repo.merge_named_entry("e2", &["src/lib.rs"]);
+    let (ok, calls) = repo.check_with("test", &[("AURA_QUEUE_BASE", &target)]);
+    assert!(ok);
+    assert_eq!(calls, [HARNESS_TEST, GATEWAY_TEST]);
+
+    // Without the base, only the last entry's project is seen.
+    let (_, alone) = repo.check("test");
+    assert_eq!(alone, [HARNESS_TEST]);
+}
+
+#[test]
+fn a_base_it_cannot_read_runs_both_checks() {
+    let repo = Repo::new(true);
+    repo.merge_entry_changing(&["src/lib.rs"]);
+    let (ok, calls) = repo.check_with("test", &[("AURA_QUEUE_BASE", "no-such-commit")]);
+    assert!(ok);
+    assert_eq!(calls, [HARNESS_TEST, GATEWAY_TEST]);
 }

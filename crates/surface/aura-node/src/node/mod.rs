@@ -209,6 +209,14 @@ fn build_memory_manager(
         memory_gateway,
         config,
     ));
+    // Agent-scope facts the pipeline finds are the agent's kernel
+    // memories, records in its record, not rows here.
+    let record_store: Arc<dyn aura_store_db::Store> = store.clone();
+    let keeper = aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(
+        record_store,
+        None,
+    ));
+    memory_manager.set_fact_sink(Arc::new(aura_engine::memory::RecordFactSink::new(keeper)));
     info!(
         memory_agent_id = %memory_agent_id,
         memory_model = %memory_model,

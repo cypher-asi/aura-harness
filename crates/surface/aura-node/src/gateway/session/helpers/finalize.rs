@@ -360,6 +360,7 @@ fn wire_context_breakdown(loop_result: &AgentLoopResult) -> ContextBreakdown {
         system_prompt_tokens: breakdown.system_prompt_tokens,
         tools_tokens: breakdown.tools_tokens,
         skills_tokens: breakdown.skills_tokens,
+        memory_tokens: breakdown.memory_tokens,
         mcp_tokens: breakdown.mcp_tokens,
         subagents_tokens: breakdown.subagents_tokens,
         conversation_tokens: breakdown.conversation_tokens,

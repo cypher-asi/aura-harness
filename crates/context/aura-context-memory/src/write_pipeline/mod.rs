@@ -19,6 +19,9 @@ use tracing::{debug, info};
 
 pub struct MemoryWritePipeline {
     store: Arc<dyn MemoryStoreApi>,
+    /// Takes agent-scope facts as the agent's kernel memories instead of
+    /// rows here, once its memories are records
+    fact_sink: std::sync::RwLock<Option<Arc<dyn FactSink>>>,
     extractor: HeuristicExtractor,
     refiner: LlmRefiner,
     config: WriteConfig,
@@ -66,11 +69,44 @@ pub struct WriteReport {
     pub conflicts_pending: usize,
 }
 
+/// Where agent-scope facts the pipeline finds go when the agent's
+/// memories are kernel records: the host records them there.
+pub trait FactSink: Send + Sync {
+    /// Keep fact `key` = `value` for the agent whose memory partition is
+    /// `storage_id`. Returns whether it was taken; when not, the pipeline
+    /// writes it as before.
+    fn keep(&self, storage_id: AgentId, key: &str, value: &serde_json::Value) -> bool;
+
+    /// Facts of memory partition `storage_id` belong to record agent
+    /// `record`, as a session of it says before its turn.
+    fn route(&self, storage_id: AgentId, record: AgentId) {
+        let _ = (storage_id, record);
+    }
+}
+
 impl MemoryWritePipeline {
+    /// Send agent-scope facts to `sink` from now on.
+    pub fn set_fact_sink(&self, sink: Arc<dyn FactSink>) {
+        let mut held = self
+            .fact_sink
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *held = Some(sink);
+    }
+
+    /// The fact sink, if one is set.
+    pub(crate) fn fact_sink(&self) -> Option<Arc<dyn FactSink>> {
+        self.fact_sink
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     #[must_use]
     pub fn new(store: Arc<dyn MemoryStoreApi>, refiner: LlmRefiner, config: WriteConfig) -> Self {
         Self {
             store,
+            fact_sink: std::sync::RwLock::new(None),
             extractor: HeuristicExtractor,
             refiner,
             config,

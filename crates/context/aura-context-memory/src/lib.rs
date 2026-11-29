@@ -56,4 +56,6 @@ pub use types::{
     MemoryContinuity, MemoryPacket, MemoryProvenance, MemoryRetrievalMode, MemoryRetrievalTrace,
     MemoryScope, MemorySelection, MemorySensitivity, MemoryStatus, MemoryWritePolicy, Procedure,
 };
-pub use write_pipeline::{IngestProvenance, MemoryWritePipeline, WriteConfig, WriteReport};
+pub use write_pipeline::{
+    FactSink, IngestProvenance, MemoryWritePipeline, WriteConfig, WriteReport,
+};

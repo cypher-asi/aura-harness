@@ -8,6 +8,7 @@ mod context_hash;
 mod effect;
 mod gate;
 mod identity;
+pub mod memory;
 mod plan_usage;
 mod process;
 mod proposal;
