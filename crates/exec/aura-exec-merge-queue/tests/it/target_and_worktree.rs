@@ -126,3 +126,33 @@ async fn a_worktree_folder_git_forgot_is_made_again() {
     assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
     assert!(repo.worktree().join(".git").exists());
 }
+
+#[tokio::test]
+async fn checks_build_into_the_queues_own_cache_next_to_its_worktree() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let repo = repo(&world).await;
+    let seen = world.root.path().join("target-dir.txt");
+    let config = QueueConfig {
+        test: Some(format!(
+            "echo \"$CARGO_TARGET_DIR\" > \"{}\"",
+            seen.display()
+        )),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    queue
+        .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    let done = processor.process_next().await.unwrap().unwrap();
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    let used = std::fs::read_to_string(&seen).unwrap();
+    let cache = repo.check_cache();
+    assert_eq!(used.trim(), cache.display().to_string());
+    // Beside the worktree, so a worktree made again keeps it.
+    assert_eq!(cache.parent(), repo.worktree().parent());
+    assert!(!cache.starts_with(repo.worktree()));
+}

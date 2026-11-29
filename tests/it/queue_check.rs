@@ -2,15 +2,37 @@
 //! each project an entry changes, the harness at the root and the gateway
 //! in `gateway/`, and both when it can't tell (docs/monorepo.md).
 //!
+//! Within the harness, only the crates an entry changes and those that
+//! depend on them are checked, under nextest when it's installed.
+//!
 //! Each case builds a small repo whose HEAD is a `--no-ff` merge, as the
 //! queue's trial merge is, with a stub `cargo` on `PATH` that records how
-//! it was called.
+//! it was called. The stub answers `cargo tree` from files the case
+//! writes (`.members`, `.dependents`) and fails it without them, and has
+//! nextest only when `QUEUE_CHECK_STUB_NEXTEST` is set.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const STUB_CARGO: &str = "#!/bin/sh\necho \"$@\" >> \"$CARGO_CALLS\"\n";
+const STUB_CARGO: &str = r#"#!/bin/sh
+case "$1" in
+  tree)
+    [ -f .members ] || exit 101
+    case " $* " in *" --depth 0 "*) cat .members; exit 0 ;; esac
+    prev=
+    for a in "$@"; do
+      if [ "$prev" = -i ]; then
+        echo "$a v0.1.0"
+        grep "^$a " .dependents 2>/dev/null | cut -d' ' -f2- | tr ' ' '\n'
+      fi
+      prev=$a
+    done
+    exit 0 ;;
+  nextest) if [ "$2" = --version ]; then [ -n "$QUEUE_CHECK_STUB_NEXTEST" ]; exit $?; fi ;;
+esac
+echo "$@" >> "$CARGO_CALLS"
+"#;
 const HARNESS_TEST: &str = "test --workspace";
 const GATEWAY_TEST: &str = "test --manifest-path gateway/Cargo.toml --workspace";
 
@@ -92,6 +114,36 @@ impl Repo {
         self.git(&["merge", "-q", "--no-ff", "--no-edit", name]);
     }
 
+    /// Make the repo a workspace of `members`, `(name, folder)` with `""`
+    /// for the root package, where each `(crate, dependents)` of
+    /// `dependents` lists who depends on that crate. Untracked, as the
+    /// stub's answers only.
+    fn workspace(&self, members: &[(&str, &str)], dependents: &[(&str, &str)]) {
+        let root = self.path().canonicalize().unwrap();
+        let listed: String = members
+            .iter()
+            .map(|(name, dir)| {
+                let at = if dir.is_empty() {
+                    root.display().to_string()
+                } else {
+                    root.join(dir).display().to_string()
+                };
+                format!("{name} v0.1.0 ({at})\n")
+            })
+            .collect();
+        fs::write(self.path().join(".members"), listed).unwrap();
+        let deps: String = dependents
+            .iter()
+            .map(|(name, by)| format!("{name} {by}\n"))
+            .collect();
+        fs::write(self.path().join(".dependents"), deps).unwrap();
+        fs::write(
+            self.path().join(".git/info/exclude"),
+            ".members\n.dependents\n",
+        )
+        .unwrap();
+    }
+
     /// The commit HEAD is at.
     fn head(&self) -> String {
         let out = Command::new("git")
@@ -127,7 +179,13 @@ impl Repo {
             .current_dir(self.path())
             .env("PATH", path)
             .env("CARGO_CALLS", &calls)
+            // Run under the queue, these tests inherit its variables: the
+            // case decides them.
             .env_remove("AURA_QUEUE_BASE")
+            .env_remove("AURA_QUEUE_SELECT")
+            .env_remove("AURA_QUEUE_BATCH")
+            .env_remove("AURA_QUEUE_NEXTEST")
+            .env_remove("QUEUE_CHECK_STUB_NEXTEST")
             .envs(env.iter().copied())
             .status()
             .unwrap();
@@ -217,10 +275,167 @@ fn a_batch_runs_the_checks_of_every_entry_in_it() {
 }
 
 #[test]
+fn a_batch_runs_every_test_and_a_single_entry_stops_at_the_first_failure() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs", "gateway/src/main.rs"]);
+    let batch = [("AURA_QUEUE_BATCH", "1")];
+    let (_, calls) = repo.check_with("test", &batch);
+    assert_eq!(
+        calls,
+        [
+            "test --no-fail-fast -p app -p aura",
+            "test --no-fail-fast --manifest-path gateway/Cargo.toml --workspace",
+        ]
+    );
+    let nextest = [("AURA_QUEUE_BATCH", "1"), ("QUEUE_CHECK_STUB_NEXTEST", "1")];
+    let (_, calls) = repo.check_with("test", &nextest);
+    assert_eq!(
+        calls[0],
+        "nextest run --no-tests=pass --no-fail-fast -p app -p aura"
+    );
+    // One entry: fail fast, as before; a build never takes the flag.
+    let (_, calls) = repo.check("test");
+    assert_eq!(calls[0], "test -p app -p aura");
+    let (_, calls) = repo.check_with("build", &batch);
+    assert!(
+        calls.iter().all(|call| !call.contains("fail-fast")),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn a_base_it_cannot_read_runs_both_checks() {
     let repo = Repo::new(true);
     repo.merge_entry_changing(&["src/lib.rs"]);
     let (ok, calls) = repo.check_with("test", &[("AURA_QUEUE_BASE", "no-such-commit")]);
     assert!(ok);
     assert_eq!(calls, [HARNESS_TEST, GATEWAY_TEST]);
+}
+
+/// A harness of a core crate, a UI crate on it, an app on both and the
+/// root package on the app; only `ui` keeps doctests.
+fn harness() -> Repo {
+    let repo = Repo::new(true);
+    repo.write("crates/core/src/lib.rs", "//\n");
+    repo.write("crates/core/Cargo.toml", "[lib]\ndoctest = false\n");
+    repo.write("crates/ui/src/lib.rs", "//\n");
+    repo.write("crates/ui/Cargo.toml", "[package]\n");
+    repo.write("crates/app/src/lib.rs", "//\n");
+    repo.write("crates/app/Cargo.toml", "[lib]\ndoctest = false\n");
+    // As the real root package does, its library keeps no doctests.
+    repo.write(
+        "Cargo.toml",
+        "[package]\nname = \"aura\"\n\n[lib]\ndoctest = false\n",
+    );
+    repo.commit("crates");
+    repo.workspace(
+        &[
+            ("aura", ""),
+            ("core", "crates/core"),
+            ("ui", "crates/ui"),
+            ("app", "crates/app"),
+        ],
+        &[("core", "ui app aura"), ("ui", "app aura"), ("app", "aura")],
+    );
+    repo
+}
+
+#[test]
+fn a_crate_change_tests_that_crate_and_what_depends_on_it() {
+    let cases: [(&[&str], &str); 4] = [
+        (&["crates/app/src/lib.rs"], "test -p app -p aura"),
+        (&["crates/ui/src/x.rs"], "test -p app -p aura -p ui"),
+        (&["src/main.rs", "tests/it/x.rs"], "test -p aura"),
+        (&["crates/core/src/lib.rs"], HARNESS_TEST),
+    ];
+    for (files, expected) in cases {
+        let repo = harness();
+        repo.merge_entry_changing(files);
+        let (ok, calls) = repo.check("test");
+        assert!(ok, "{files:?}");
+        assert_eq!(
+            calls,
+            [expected],
+            "{files:?}: every member is {HARNESS_TEST}"
+        );
+    }
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    assert_eq!(repo.check("build").1, ["build -p app -p aura"]);
+}
+
+#[test]
+fn what_every_crate_builds_with_or_a_file_of_none_tests_everything() {
+    for file in [
+        "Cargo.lock",
+        "Cargo.toml",
+        "scripts/x.sh",
+        "rust-toolchain.toml",
+        "evals/x.json",
+    ] {
+        let repo = harness();
+        repo.merge_entry_changing(&[file, "crates/app/src/lib.rs"]);
+        assert_eq!(repo.check("test").1, [HARNESS_TEST], "{file}");
+    }
+}
+
+#[test]
+fn docs_changelogs_and_plans_test_nothing_in_the_harness() {
+    let repo = harness();
+    repo.merge_entry_changing(&[
+        "docs/x.md",
+        "changelog.d/x.md",
+        "README.md",
+        ".aura/plans/x.md",
+    ]);
+    let (ok, calls) = repo.check("test");
+    assert!(ok);
+    assert!(calls.is_empty(), "{calls:?}");
+    // A crate's own README is the crate's.
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/README.md"]);
+    assert_eq!(repo.check("test").1, ["test -p app -p aura"]);
+}
+
+#[test]
+fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
+    let repo = Repo::new(true);
+    repo.merge_entry_changing(&["src/lib.rs"]);
+    assert_eq!(repo.check("test").1, [HARNESS_TEST], "cargo tree failed");
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    let (_, calls) = repo.check_with("test", &[("AURA_QUEUE_SELECT", "0")]);
+    assert_eq!(calls, [HARNESS_TEST]);
+}
+
+#[test]
+fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/ui/src/lib.rs"]);
+    let (ok, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert!(ok);
+    assert_eq!(
+        calls,
+        [
+            "nextest run --no-tests=pass -p app -p aura -p ui",
+            "test --doc -p ui",
+        ],
+        "only ui keeps doctests"
+    );
+    // No doctests among the picked crates: no `cargo test --doc`.
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    let (_, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert_eq!(calls, ["nextest run --no-tests=pass -p app -p aura"]);
+    // Switched off, or a build: cargo alone.
+    let (_, calls) = repo.check_with(
+        "test",
+        &[
+            ("QUEUE_CHECK_STUB_NEXTEST", "1"),
+            ("AURA_QUEUE_NEXTEST", "0"),
+        ],
+    );
+    assert_eq!(calls, ["test -p app -p aura"]);
+    let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert_eq!(calls, ["build -p app -p aura"]);
 }

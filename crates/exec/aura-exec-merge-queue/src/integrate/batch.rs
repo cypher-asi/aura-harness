@@ -95,7 +95,7 @@ impl GitIntegrator {
             return Ok(BatchOutcome::Single);
         }
         tracing::info!(entries = chain.len(), target = %short_sha(&target), "Testing a batch");
-        let checked = match self.check(&target).await {
+        let checked = match self.check_batch(&target).await {
             Ok(checked) => checked,
             Err(Stop::Fail(failure)) => {
                 return Ok(BatchOutcome::Failed {
