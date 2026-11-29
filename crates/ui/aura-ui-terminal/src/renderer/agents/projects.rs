@@ -342,7 +342,7 @@ impl<'s> Swarm<'s> {
             (button, color)
         });
         let buttons: &[_] = if state.pointer_on_row { &buttons } else { &[] };
-        let cloud = app.cloud_badge(&agent.id);
+        let cloud = super::cloud_mark(app, agent);
         let active = app.cloud_agent_active(agent);
         let badge = agent_badge(self.theme, (agent.plan_mode, active), cloud.as_ref());
         let end = AgentRowEnd::agent(ago.as_deref());

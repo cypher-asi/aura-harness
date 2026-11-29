@@ -136,9 +136,31 @@ impl Publisher {
                 changed = true;
             }
         }
+        changed |= self.take_update_notices(cloud).await;
         if changed {
             self.hub.refresh_agent_list().await;
         }
+    }
+
+    /// Take in how `cloud`'s node updates went since the last refresh:
+    /// each agent's row shows a failure until a later update works, and
+    /// its chat says once when it starts failing. Returns whether any
+    /// row changes.
+    async fn take_update_notices(&self, cloud: &CloudHub) -> bool {
+        let notices = cloud.take_update_notices();
+        for notice in &notices {
+            let Ok(agent) = AgentId::from_hex(&notice.agent) else {
+                continue;
+            };
+            let why = notice.failed.clone();
+            if self.hub.status.set_update_failed(agent, why.clone()) {
+                let note =
+                    super::update_note::update_failed_note(why.as_deref().unwrap_or_default());
+                let note = crate::event_loop::handlers::system_message(note);
+                AgentUi::new(self.commands.clone(), agent).send(note).await;
+            }
+        }
+        !notices.is_empty()
     }
 
     /// Show the chat of `agent`, on screen, as its copied record has it
