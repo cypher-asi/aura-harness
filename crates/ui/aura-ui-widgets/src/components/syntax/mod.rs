@@ -49,11 +49,11 @@ mod cache;
 mod later;
 
 pub use cache::HighlightCache;
-#[doc(hidden)]
-pub use later::wait_for_colors;
 #[cfg(test)]
 pub(crate) use later::LaterHere;
 pub use later::{colored, coloring, drew_plain, highlight_later, highlights_later, noting_plain};
+#[doc(hidden)]
+pub use later::{later_counts, wait_for_colors, LaterCounts};
 pub(crate) use later::{roles, run_later, LATER_BYTES};
 
 /// Lines longer than this (in bytes) are shown in plain foreground instead

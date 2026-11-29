@@ -111,6 +111,7 @@ fn hub_parts(
         gate: Default::default(),
         traces,
         channels: Some(aura_store_db::ChannelStore::for_store(store)),
+        workflows: Some(aura_store_db::workflows::WorkflowStore::for_store(store)),
     }
 }
 

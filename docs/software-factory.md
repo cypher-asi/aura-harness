@@ -908,6 +908,30 @@ hub's start is not told. The notes are taken from the queue's entries
 after each queue event, so they work the same when the cloud runner
 lands.
 
+## 12. A member's new task starts on a fresh conversation
+
+When the coordinator gives a member it already has new, other work, the
+member starts it on a fresh conversation, as the user's new session
+does (`inbox/fresh.rs`). It doesn't carry the last task's conversation,
+with its cost and its risk of mixing the two up, into the next.
+
+- **The rule.** `assign`'s `fresh` decides. Unset, work on a subject
+  other than the member's current title (its last assignment's subject,
+  kept between runs) starts fresh; a follow-up on the same subject (case
+  and spacing aside) carries on. A new member's first task has nothing to
+  start over.
+- **When.** The assignment is marked; the turn that takes it up resets
+  the conversation first, so a member that is busy finishes its turn as
+  it was. A queued fresh assignment stays fresh across a restart (saved
+  with what the member owes).
+- **What stays.** The member's memories, plans, workspace and code, and
+  the old conversation itself, saved as a checkpoint it can be resumed
+  from. The chat says "New task: this conversation starts fresh", the
+  todos and plan view clear, and the old task's trace closes.
+- **Cloud members** start a new session on their machine
+  (`POST /v1/sync/session/{agent}/new`), as the user's new session does;
+  if the machine doesn't, the turn carries on and says so in the log.
+
 ## Defaults chosen
 
 | Question | Default |

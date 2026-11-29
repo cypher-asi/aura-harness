@@ -21,6 +21,10 @@ pub(crate) struct AssignArgs {
     /// of giving it more
     #[serde(default)]
     pub withdraw: bool,
+    /// Start the member's work on a fresh conversation (`true`), or carry
+    /// its conversation on (`false`); unset, [`fresh_by_default`] decides
+    #[serde(default)]
+    pub fresh: Option<bool>,
 }
 
 /// `assign`: how a channel's coordinator hands work to the channel's
@@ -106,15 +110,10 @@ async fn assign_now(
     if args.withdraw {
         return take_back(hub, caller, &circle, &args);
     }
-    let brief = args.prompt.trim();
-    if brief.is_empty() {
-        return Err(
-            "assign: the prompt is empty; brief the goal, the context and what done looks like"
-                .to_string(),
-        );
-    }
+    let brief = brief_of(&args)?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
+    let fresh = starts_fresh(hub, peer.agent.agent_id, new, &args, brief);
     let sent = send(
         hub,
         &circle,
@@ -126,6 +125,9 @@ async fn assign_now(
     );
     let mut taken_from = Vec::new();
     if sent.is_ok() {
+        if fresh {
+            super::fresh::mark_last_assignment_fresh(hub, peer.agent.agent_id);
+        }
         title_member(hub, peer.agent.agent_id, subject, brief);
         if let Some(todo) = args.todo_id.as_deref() {
             taken_from = super::withdraw::withdraw_todo(hub, caller, peer.agent.agent_id, todo);
@@ -260,6 +262,43 @@ fn no_member(circle: &Circle, to: &str) -> String {
             members.join(", ")
         )
     }
+}
+
+/// The brief `args` give, refused when empty.
+fn brief_of(args: &AssignArgs) -> Result<&str, String> {
+    let brief = args.prompt.trim();
+    if brief.is_empty() {
+        return Err(
+            "assign: the prompt is empty; brief the goal, the context and what done looks like"
+                .to_string(),
+        );
+    }
+    Ok(brief)
+}
+
+/// Whether the work `args` assign starts member `agent` (`new` when just
+/// started) on a fresh conversation: never a new member's, else as the
+/// coordinator says, else [`fresh_by_default`].
+fn starts_fresh(hub: &AgentHub, agent: AgentId, new: bool, args: &AssignArgs, brief: &str) -> bool {
+    let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
+    !new && args
+        .fresh
+        .unwrap_or_else(|| fresh_by_default(hub, agent, subject, brief))
+}
+
+/// Whether new work on `subject` (else `brief`) starts member `agent` on a
+/// fresh conversation when the coordinator doesn't say: when it names
+/// other work than the member's last assignment. The member's title is
+/// that assignment's ([`title_member`]), and it is kept between runs; an
+/// assignment on the same work is a follow-up and carries on.
+fn fresh_by_default(hub: &AgentHub, agent: AgentId, subject: Option<&str>, brief: &str) -> bool {
+    use aura_agent::titles::{fallback_title, sanitize, MAX_TITLE_CHARS};
+    let wanted = subject
+        .and_then(|subject| sanitize(subject, MAX_TITLE_CHARS))
+        .unwrap_or_else(|| fallback_title(brief));
+    let registry = lock(&hub.registry);
+    let last = registry.find(agent).and_then(|found| found.title.clone());
+    last.is_some_and(|last| !last.trim().eq_ignore_ascii_case(wanted.trim()))
 }
 
 /// Title the member `agent` after the work just assigned to it: `subject`,

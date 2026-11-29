@@ -34,6 +34,8 @@ pub(super) struct Settled {
     /// How much highlighting was done later before code went plain into
     /// the lines laid out for good (see `BlockLines::plain`)
     plain: Option<u64>,
+    /// Code blocks closed in the reply so far, for frame notes
+    closed: usize,
 }
 
 /// Lines, whether each is prose (see `BlockLines::prose`), and the copy
@@ -146,6 +148,7 @@ impl Settled {
                 self.plain = self.plain.or(plain);
                 self.text.push_str(&rest[..end]);
                 self.open = None;
+                self.closed += 1;
                 self.lines = laid.lines.len();
                 continue;
             }
@@ -187,6 +190,11 @@ impl Settled {
     /// moves.
     pub(super) const fn plain(&self) -> Option<u64> {
         self.plain
+    }
+
+    /// Code blocks closed in the reply so far.
+    pub(super) const fn closed(&self) -> usize {
+        self.closed
     }
 
     /// Lines highlighted in the code block the reply ends in.

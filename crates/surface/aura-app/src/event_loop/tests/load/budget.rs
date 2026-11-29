@@ -32,6 +32,7 @@ fn the_app_stays_responsive_with_200_agents() {
     let content = Content::from_env_or("all");
     let measured = measure(&app_runtime(), 200, Duration::from_secs(10), content);
     println!("{}", report(&measured));
+    summary::append(&measured);
     let waits = Spread::of(&measured.waits);
     assert!(waits.count > 0, "probes reached the loop");
     assert!(
