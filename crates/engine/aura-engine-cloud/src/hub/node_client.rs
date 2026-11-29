@@ -109,18 +109,13 @@ impl NodeClient {
         op: &'static str,
         request: reqwest::RequestBuilder,
     ) -> CloudResult<T> {
-        let response = request
-            .bearer_auth(self.token.expose())
-            .send()
-            .await
-            .map_err(|err| self.fail(op, ErrorChain(&err)))?;
+        let response = self
+            .send_through(op, request.bearer_auth(self.token.expose()))
+            .await?;
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            return Err(self.fail(
-                op,
-                format!("{status}: {}", body.chars().take(300).collect::<String>()),
-            ));
+            return Err(self.fail(op, failure_text(&self.node, status, &body)));
         }
         response
             .json::<T>()
@@ -294,20 +289,14 @@ impl NodeClient {
             .get(format!("{}/api/files", self.base))
             .query(&[("path", dir), ("depth", "1")])
             .bearer_auth(self.token.expose());
-        let response = request
-            .send()
-            .await
-            .map_err(|err| self.fail("list files", ErrorChain(&err)))?;
+        let response = self.send_through("list files", request).await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Vec::new());
         }
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            return Err(self.fail(
-                "list files",
-                format!("{status}: {}", body.chars().take(300).collect::<String>()),
-            ));
+            return Err(self.fail("list files", failure_text(&self.node, status, &body)));
         }
         let listing: Listing = response
             .json()
@@ -458,14 +447,12 @@ impl NodeClient {
         &self,
         request: &aura_core_protocol::RuntimeRequest,
     ) -> CloudResult<RunStart> {
-        let response = self
+        let post = self
             .http
             .post(format!("{}/v1/run", self.base))
             .json(request)
-            .bearer_auth(self.token.expose())
-            .send()
-            .await
-            .map_err(|err| self.fail("run", ErrorChain(&err)))?;
+            .bearer_auth(self.token.expose());
+        let response = self.send_through("run", post).await?;
         let status = response.status();
         if status.is_success() {
             let started = response
@@ -480,8 +467,7 @@ impl NodeClient {
             let run = answer["run_id"].as_str().unwrap_or_default().to_string();
             return Ok(RunStart::Busy(run));
         }
-        let body: String = body.chars().take(300).collect();
-        Err(self.fail("run", format!("{status}: {body}")))
+        Err(self.fail("run", failure_text(&self.node, status, &body)))
     }
 }
 
@@ -495,3 +481,6 @@ pub enum RunStart {
 }
 
 mod queue;
+mod unreachable;
+pub(crate) use unreachable::failure_text;
+pub use unreachable::{is_unreachable, READY_TIMEOUT};

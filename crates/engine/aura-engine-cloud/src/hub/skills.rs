@@ -104,8 +104,10 @@ async fn put_skills(
     }
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
-        let body: String = body.chars().take(300).collect();
-        return Err(node.fail(op, format!("{status}: {body}")));
+        return Err(node.fail(
+            op,
+            super::node_client::failure_text(node.node(), status, &body),
+        ));
     }
     response
         .json()
