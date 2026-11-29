@@ -4,8 +4,8 @@
 //!
 //! The repo may hold more than one project, each with its own fragment
 //! folder and changelog (`changelog::Project`): the harness's
-//! `changelog.d/` and `CHANGELOG.md`, the gateway's `gateway/changelog.d/`
-//! and `gateway/CHANGELOG.md`. Only a project whose fragment folder
+//! `repos/aura-harness/changelog.d/` and `CHANGELOG.md`, the gateway's and
+//! aura-db's in their own folders under `repos/`. Only a project whose fragment folder
 //! exists is guarded.
 //!
 //! The guard runs after the pull, so the diff from the fetched target
@@ -113,10 +113,22 @@ mod tests {
     #[test]
     fn only_an_edit_that_is_not_a_release_is_refused() {
         for (listing, expected) in [
-            ("M\tCHANGELOG.md\nA\tsrc/a.rs", vec!["harness"]),
-            ("A\tchangelog.d/fix.md\nM\tsrc/a.rs", vec![]),
-            ("M\tCHANGELOG.md\nD\tchangelog.d/fix.md", vec![]),
-            ("M\tCHANGELOG.md\nD\tchangelog.d/README.md", vec!["harness"]),
+            (
+                "M\trepos/aura-harness/CHANGELOG.md\nA\trepos/aura-harness/src/a.rs",
+                vec!["harness"],
+            ),
+            (
+                "A\trepos/aura-harness/changelog.d/fix.md\nM\trepos/aura-harness/src/a.rs",
+                vec![],
+            ),
+            (
+                "M\trepos/aura-harness/CHANGELOG.md\nD\trepos/aura-harness/changelog.d/fix.md",
+                vec![],
+            ),
+            (
+                "M\trepos/aura-harness/CHANGELOG.md\nD\trepos/aura-harness/changelog.d/README.md",
+                vec!["harness"],
+            ),
             ("M\tdocs/CHANGELOG.md", vec![]),
             ("", vec![]),
         ] {
@@ -129,29 +141,29 @@ mod tests {
         for (listing, expected) in [
             // The gateway's changelog edited by hand.
             (
-                "M\tgateway/CHANGELOG.md\nM\tgateway/src/x.rs",
+                "M\trepos/aura-gateway/CHANGELOG.md\nM\trepos/aura-gateway/src/x.rs",
                 vec!["gateway"],
             ),
             // A gateway release.
             (
-                "M\tgateway/CHANGELOG.md\nD\tgateway/changelog.d/fix.md",
+                "M\trepos/aura-gateway/CHANGELOG.md\nD\trepos/aura-gateway/changelog.d/fix.md",
                 vec![],
             ),
             // A gateway fragment deleted is no harness release.
             (
-                "M\tCHANGELOG.md\nD\tgateway/changelog.d/fix.md",
+                "M\trepos/aura-harness/CHANGELOG.md\nD\trepos/aura-gateway/changelog.d/fix.md",
                 vec!["harness"],
             ),
             // A harness release is no gateway release.
             (
-                "M\tgateway/CHANGELOG.md\nM\tCHANGELOG.md\nD\tchangelog.d/fix.md",
+                "M\trepos/aura-gateway/CHANGELOG.md\nM\trepos/aura-harness/CHANGELOG.md\nD\trepos/aura-harness/changelog.d/fix.md",
                 vec!["gateway"],
             ),
             (
-                "M\tgateway/CHANGELOG.md\nM\tCHANGELOG.md",
+                "M\trepos/aura-gateway/CHANGELOG.md\nM\trepos/aura-harness/CHANGELOG.md",
                 vec!["harness", "gateway"],
             ),
-            ("A\tgateway/changelog.d/fix.md", vec![]),
+            ("A\trepos/aura-gateway/changelog.d/fix.md", vec![]),
         ] {
             assert_eq!(refused(listing), expected, "{listing}");
         }
@@ -160,6 +172,6 @@ mod tests {
     #[test]
     fn a_project_without_its_folder_is_not_guarded() {
         let harness_only = [Project::HARNESS];
-        assert!(edited_directly("M\tgateway/CHANGELOG.md", &harness_only).is_empty());
+        assert!(edited_directly("M\trepos/aura-gateway/CHANGELOG.md", &harness_only).is_empty());
     }
 }

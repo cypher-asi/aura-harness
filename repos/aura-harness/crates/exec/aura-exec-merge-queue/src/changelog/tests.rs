@@ -109,11 +109,19 @@ fn a_branch_names_its_fragment() {
 
 #[test]
 fn fragment_paths_are_markdown_files_in_the_folder() {
-    assert!(is_fragment_path("changelog.d/fix.md"));
-    assert!(!is_fragment_path("changelog.d/README.md"));
-    assert!(!is_fragment_path("changelog.d/sub/fix.md"));
-    assert!(!is_fragment_path("CHANGELOG.md"));
-    assert!(!is_fragment_path("docs/changelog.d/fix.md"));
+    assert!(is_fragment_path("repos/aura-harness/changelog.d/fix.md"));
+    assert!(is_fragment_path("repos/aura-gateway/changelog.d/fix.md"));
+    assert!(!is_fragment_path(
+        "repos/aura-harness/changelog.d/README.md"
+    ));
+    assert!(!is_fragment_path(
+        "repos/aura-harness/changelog.d/sub/fix.md"
+    ));
+    assert!(!is_fragment_path("repos/aura-harness/CHANGELOG.md"));
+    assert!(
+        !is_fragment_path("changelog.d/fix.md"),
+        "the old top-level folder"
+    );
 }
 
 const WITH_RELEASE: &str = "# Changelog\n\n## [Unreleased]\n\n### Already here\n\n- x\n\n\
@@ -151,7 +159,10 @@ fn assembly_and_the_check_refuse_a_duplicate_and_name_it() {
             said.contains("changelog.d/dup.md \"Already here\""),
             "{said}"
         );
-        assert!(said.contains("delete it from CHANGELOG.md"), "{said}");
+        assert!(
+            said.contains("delete it from repos/aura-harness/CHANGELOG.md"),
+            "{said}"
+        );
     }
     let fine = [fragment("new.md", "### Brand new\n")];
     assert!(check(WITH_RELEASE, &fine).is_ok());

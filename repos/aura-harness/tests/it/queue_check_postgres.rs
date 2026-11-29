@@ -1,4 +1,4 @@
-//! `scripts/queue-check.sh` with Postgres (`scripts/queue-postgres.sh`):
+//! `.aura/queue-check.sh` with Postgres (`.aura/queue-postgres.sh`):
 //! a test check that runs aura-db or a crate depending on it directly
 //! gets a throwaway database named by `AURA_DB_TEST_URL`, as a
 //! non-superuser role; any other check, and every build, starts none; and

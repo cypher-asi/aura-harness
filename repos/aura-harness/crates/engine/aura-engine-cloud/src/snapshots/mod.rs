@@ -220,4 +220,6 @@ mod build_once_tests;
 #[cfg(test)]
 mod pending_tests;
 #[cfg(test)]
+mod repos_tests;
+#[cfg(test)]
 mod tests;

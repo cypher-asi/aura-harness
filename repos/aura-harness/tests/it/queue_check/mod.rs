@@ -1,6 +1,11 @@
-//! `scripts/queue-check.sh`: the merge queue runs the build and test of
-//! each project an entry changes, the harness at the root and the gateway
-//! in `gateway/`, and both when it can't tell (docs/monorepo.md).
+//! `.aura/queue-check.sh`: the merge queue runs the build and test of
+//! each project an entry changes, the harness in `repos/aura-harness`, the
+//! gateway in `repos/aura-gateway` and aura-db in `repos/aura-db`, and all
+//! of them when it can't tell (docs/monorepo.md).
+//!
+//! A case names files as before the `repos/` move, `gateway/...` and
+//! `aura-db/...` for those projects and the rest for the harness, and
+//! [`at`] puts them where they are now; `top:` names a file at the top.
 //!
 //! Within the harness, only the crates an entry changes and those that
 //! depend on them are checked, under nextest when it's installed.
@@ -37,7 +42,27 @@ echo "$@" >> "$CARGO_CALLS"
 [ -z "$CARGO_DB_URLS" ] || echo "${AURA_DB_TEST_URL:-unset} ${DATABASE_URL:-unset}" >> "$CARGO_DB_URLS"
 "#;
 const HARNESS_TEST: &str = "test --workspace";
-const GATEWAY_TEST: &str = "test --manifest-path gateway/Cargo.toml --workspace";
+
+/// Where the harness is, from the top.
+const HARNESS: &str = "repos/aura-harness";
+
+/// Where `file`, named as before the `repos/` move, is now: `gateway/`
+/// and `aura-db/` under `repos/`, `top:` and `.aura/` at the top, the rest
+/// in the harness.
+fn at(file: &str) -> String {
+    if let Some(rest) = file.strip_prefix("top:") {
+        rest.to_string()
+    } else if file.starts_with(".aura/") {
+        file.to_string()
+    } else if let Some(rest) = file.strip_prefix("gateway/") {
+        format!("repos/aura-gateway/{rest}")
+    } else if let Some(rest) = file.strip_prefix("aura-db/") {
+        format!("repos/aura-db/{rest}")
+    } else {
+        format!("{HARNESS}/{file}")
+    }
+}
+const GATEWAY_TEST: &str = "test --manifest-path repos/aura-gateway/Cargo.toml --workspace";
 
 /// A repo with `scripts/queue-check.sh`, a harness file and a gateway
 /// manifest when `with_gateway`, on `main`.
@@ -50,14 +75,14 @@ impl Repo {
         let dir = tempfile::tempdir().unwrap();
         let repo = Self { dir };
         repo.git(&["init", "-q", "-b", "main"]);
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/queue-check.sh");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.aura/queue-check.sh");
         repo.write(
-            "scripts/queue-check.sh",
+            "top:.aura/queue-check.sh",
             &fs::read_to_string(script).unwrap(),
         );
-        let postgres = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/queue-postgres.sh");
+        let postgres = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.aura/queue-postgres.sh");
         repo.write(
-            "scripts/queue-postgres.sh",
+            "top:.aura/queue-postgres.sh",
             &fs::read_to_string(postgres).unwrap(),
         );
         repo.write("src/lib.rs", "// harness\n");
@@ -94,7 +119,7 @@ impl Repo {
     }
 
     pub(crate) fn write(&self, file: &str, text: &str) {
-        let path = self.path().join(file);
+        let path = self.path().join(at(file));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
@@ -127,7 +152,7 @@ impl Repo {
     /// `dependents` lists who depends on that crate. Untracked, as the
     /// stub's answers only.
     pub(crate) fn workspace(&self, members: &[(&str, &str)], dependents: &[(&str, &str)]) {
-        let root = self.path().canonicalize().unwrap();
+        let root = self.path().join(HARNESS).canonicalize().unwrap();
         let listed: String = members
             .iter()
             .map(|(name, dir)| {
@@ -139,12 +164,12 @@ impl Repo {
                 format!("{name} v0.1.0 ({at})\n")
             })
             .collect();
-        fs::write(self.path().join(".members"), listed).unwrap();
+        fs::write(root.join(".members"), listed).unwrap();
         let deps: String = dependents
             .iter()
             .map(|(name, by)| format!("{name} {by}\n"))
             .collect();
-        fs::write(self.path().join(".dependents"), deps).unwrap();
+        fs::write(root.join(".dependents"), deps).unwrap();
         fs::write(
             self.path().join(".git/info/exclude"),
             ".members\n.dependents\n",
@@ -192,7 +217,7 @@ impl Repo {
             std::env::var("PATH").unwrap_or_default()
         );
         let out = Command::new("bash")
-            .arg("scripts/queue-check.sh")
+            .arg(".aura/queue-check.sh")
             .arg(check)
             .current_dir(self.path())
             .env("PATH", path)
@@ -258,7 +283,7 @@ fn without_a_merge_to_compare_both_checks_run() {
         calls,
         [
             "build --workspace",
-            "build --manifest-path gateway/Cargo.toml --workspace"
+            "build --manifest-path repos/aura-gateway/Cargo.toml --workspace"
         ]
     );
 }
@@ -308,7 +333,7 @@ fn a_batch_runs_every_test_and_a_single_entry_stops_at_the_first_failure() {
         calls,
         [
             "test --no-fail-fast -p app -p aura",
-            "test --no-fail-fast --manifest-path gateway/Cargo.toml --workspace",
+            "test --no-fail-fast --manifest-path repos/aura-gateway/Cargo.toml --workspace",
         ]
     );
     let nextest = [("AURA_QUEUE_BATCH", "1"), ("QUEUE_CHECK_STUB_NEXTEST", "1")];
@@ -464,37 +489,4 @@ fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
     assert_eq!(calls, ["build -p app -p aura"]);
 }
 
-/// What aura-db's test check runs.
-const DB_TEST: &str = "test --manifest-path aura-db/Cargo.toml --workspace";
-
-#[test]
-fn an_aura_db_change_runs_its_own_check_and_waits_for_it() {
-    let repo = Repo::new(true);
-    repo.merge_entry_changing(&["aura-db/README.md"]);
-    let (ok, calls) = repo.check("test");
-    assert!(ok);
-    assert!(
-        calls.is_empty(),
-        "no aura-db yet, and no harness: {calls:?}"
-    );
-
-    let repo = Repo::new(true);
-    repo.write("aura-db/Cargo.toml", "[workspace]\n");
-    repo.commit("aura-db");
-    repo.merge_entry_changing(&["aura-db/crates/aura-db/src/lib.rs"]);
-    let (ok, calls) = repo.check("test");
-    assert!(ok);
-    assert_eq!(calls, [DB_TEST], "the harness doesn't use it yet");
-}
-
-#[test]
-fn an_aura_db_change_checks_the_harness_once_the_harness_uses_it() {
-    let repo = Repo::new(true);
-    repo.write("aura-db/Cargo.toml", "[workspace]\n");
-    repo.write("Cargo.lock", "[[package]]\nname = \"aura-db\"\n");
-    repo.commit("the harness depends on aura-db");
-    repo.merge_entry_changing(&["aura-db/crates/aura-db/src/lib.rs"]);
-    let (ok, calls) = repo.check("test");
-    assert!(ok);
-    assert_eq!(calls, [HARNESS_TEST, DB_TEST]);
-}
+mod projects;

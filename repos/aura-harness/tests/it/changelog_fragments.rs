@@ -16,7 +16,9 @@ use std::path::Path;
 
 #[test]
 fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
-    let top = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // The project paths are the repo top's; this crate is in
+    // `repos/aura-harness`.
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for project in PROJECTS {
         let dir = top.join(project.fragment_dir);
         if project != Project::HARNESS && !dir.is_dir() {

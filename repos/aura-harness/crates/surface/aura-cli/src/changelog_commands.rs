@@ -1,7 +1,8 @@
 //! `aura changelog`: assemble a project's fragments into its changelog,
-//! newest first, for a release: the harness's `changelog.d/` into
-//! CHANGELOG.md, or with `--project gateway` the gateway's
-//! `gateway/changelog.d/` into gateway/CHANGELOG.md. A release writes one
+//! newest first, for a release: the harness's
+//! `repos/aura-harness/changelog.d/` into its CHANGELOG.md, or with
+//! `--project gateway` (or `aura-db`) that project's, in its own folder
+//! under `repos/`. A release writes one
 //! project's changelog only.
 //!
 //! A fragment's age is when git added it (`git log --diff-filter=A`); one
@@ -176,10 +177,14 @@ mod tests {
         };
         git(&["init", "-q"]);
         for (changelog, fragment, title) in [
-            ("CHANGELOG.md", "changelog.d/h.md", "Harness entry"),
             (
-                "gateway/CHANGELOG.md",
-                "gateway/changelog.d/g.md",
+                "repos/aura-harness/CHANGELOG.md",
+                "repos/aura-harness/changelog.d/h.md",
+                "Harness entry",
+            ),
+            (
+                "repos/aura-gateway/CHANGELOG.md",
+                "repos/aura-gateway/changelog.d/g.md",
                 "Gateway entry",
             ),
         ] {
@@ -207,18 +212,18 @@ mod tests {
         let dir = two_projects();
         let top = dir.path();
         run(&args(top, Some("gateway"), (false, true))).unwrap();
-        let gateway = std::fs::read_to_string(top.join("gateway/CHANGELOG.md")).unwrap();
+        let gateway = std::fs::read_to_string(top.join("repos/aura-gateway/CHANGELOG.md")).unwrap();
         assert!(gateway.contains("### Gateway entry"), "{gateway}");
         assert!(
-            !top.join("gateway/changelog.d/g.md").exists(),
+            !top.join("repos/aura-gateway/changelog.d/g.md").exists(),
             "its fragment is gone"
         );
-        let harness = std::fs::read_to_string(top.join("CHANGELOG.md")).unwrap();
+        let harness = std::fs::read_to_string(top.join("repos/aura-harness/CHANGELOG.md")).unwrap();
         assert!(
             !harness.contains("entry"),
             "the harness's is untouched: {harness}"
         );
-        assert!(top.join("changelog.d/h.md").exists());
+        assert!(top.join("repos/aura-harness/changelog.d/h.md").exists());
     }
 
     #[test]
@@ -230,7 +235,7 @@ mod tests {
         let top = dir.path();
         run(&args(top, None, (true, false))).unwrap();
         std::fs::write(
-            top.join("gateway/CHANGELOG.md"),
+            top.join("repos/aura-gateway/CHANGELOG.md"),
             "# Changelog\n\n## [Unreleased]\n\n### Gateway entry\n",
         )
         .unwrap();

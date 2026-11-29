@@ -11,7 +11,7 @@ doctest = false
 
 [dependencies]
 aura-core-types = { path = "../../core/aura-core-types" }
-aura-db = { path = "../aura-db" }
+aura-db = { path = "../../../../aura-db/crates/aura-db" }
 aura-store-db = { path = "../aura-store-db" }
 aura-store-record = { path = "../aura-store-record" }
 serde_json = { workspace = true }

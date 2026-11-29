@@ -2,17 +2,21 @@
 # queue-check.sh: the merge queue's build and test, run only for what an
 # entry changes.
 #
-# Usage: bash scripts/queue-check.sh build|test
+# Usage: bash .aura/queue-check.sh build|test
 #
-# The repo holds two Cargo workspaces (docs/monorepo.md): the harness at
-# the root and the gateway in `gateway/`. The queue checks an entry on
-# its trial merge, made with `--no-ff`, so `HEAD^1` is the target and
-# `HEAD^1..HEAD` is what the entry brings:
+# The repo holds one Cargo workspace per project under `repos/`
+# (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
+# `repos/aura-gateway`, aura-db in `repos/aura-db`. The queue checks an
+# entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
+# and `HEAD^1..HEAD` is what the entry brings:
 #
-# - a path outside `gateway/` changed: the harness's check runs;
-# - a path under `gateway/` changed: the gateway's check runs;
-# - both, or HEAD is not a merge (run by hand, or a fast-forward): both
-#   run, so the script never skips a check it can't rule out.
+# - a path under a project's folder changed: that project's check runs;
+# - a file at the top every project builds with changed (the queue's
+#   config and scripts, the toolchain pin): every check runs;
+# - any other file at the top but the docs, `.github/`, `.cursor/` and
+#   the plans: the whole harness is checked, as the default;
+# - HEAD is not a merge (run by hand, or a fast-forward): every check
+#   runs, so the script never skips a check it can't rule out.
 #
 # A batch of entries is tested as one commit built on the target by
 # merging each entry in turn, so `HEAD^1` is the batch's previous merge,
@@ -39,7 +43,7 @@
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`.
 #
-# The gateway's check is skipped while `gateway/Cargo.toml` doesn't exist.
+# The gateway's check is skipped while `repos/aura-gateway/Cargo.toml` doesn't exist.
 #
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
@@ -60,10 +64,14 @@ set -euo pipefail
 QUEUE_POSTGRES="$(cd "$(dirname "$0")" && pwd)/queue-postgres.sh"
 cd "$(dirname "$0")/.."
 
-GATEWAY_DIR=gateway
-DB_DIR=aura-db
-# Files of a project of their own, not the harness's.
-OTHER_PROJECTS="^(${GATEWAY_DIR}|${DB_DIR})/"
+HARNESS_DIR=repos/aura-harness
+GATEWAY_DIR=repos/aura-gateway
+DB_DIR=repos/aura-db
+# Files at the top every project builds or is checked with.
+TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
+# Files at the top no project builds or tests with.
+TOP_NO_CRATE='^(docs/|\.github/|\.cursor/|\.aura/plans/|\.aura/tasks/|\.aura/move-to-repos\.sh$|README\.md$|\.gitignore$)'
+
 # Harness files every crate builds with: a change checks the whole workspace.
 EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|scripts/|workspace-hack/|\.aura/merge-queue\.toml)'
 # Harness files no crate builds or tests with.
@@ -237,7 +245,7 @@ run() {
 
 # Whether the harness depends on aura-db, so a change there can break it.
 harness_uses_db() {
-    [[ -f Cargo.lock ]] && grep -qx 'name = "aura-db"' Cargo.lock
+    [[ -f "$HARNESS_DIR/Cargo.lock" ]] && grep -qx 'name = "aura-db"' "$HARNESS_DIR/Cargo.lock"
 }
 
 # Whether the harness crates `$1` picks (`--workspace` or `-p` lines)
@@ -267,17 +275,32 @@ needs_postgres() {
     if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
         return 0
     fi
-    $harness && [[ -n "$selection" ]] && selection_uses_db "$selection"
+    $harness && [[ -n "$selection" ]] && (cd "$HARNESS_DIR" && selection_uses_db "$selection")
 }
 
 harness=false
 gateway=false
 db=false
 if files=$(changed_files); then
-    grep -qvE "$OTHER_PROJECTS" <<<"$files" && harness=true
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
     grep -q "^${DB_DIR}/" <<<"$files" && db=true
-    selection=$(harness_selection "$(grep -vE "$OTHER_PROJECTS" <<<"$files" || true)")
+    # The harness's files relative to its own root, as its checks see them.
+    harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
+    top_files=$(grep -v '^repos/' <<<"$files" || true)
+    top_code=$(grep -vE "$TOP_NO_CRATE" <<<"$top_files" | grep -v '^$' || true)
+    selection=''
+    if grep -qE "$TOP_EVERY" <<<"$top_files"; then
+        harness=true
+        gateway=true
+        db=true
+        selection=--workspace
+    elif [[ -n "$top_code" ]]; then
+        harness=true
+        selection=--workspace
+    elif [[ -n "$harness_files" ]] || [[ -n "$top_files" ]]; then
+        harness=true
+        selection=$(cd "$HARNESS_DIR" && harness_selection "$harness_files")
+    fi
     if $db && harness_uses_db; then
         harness=true
         selection=--workspace
@@ -290,7 +313,7 @@ else
 fi
 
 if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then
-    # shellcheck source=scripts/queue-postgres.sh
+    # shellcheck source=queue-postgres.sh
     . "$QUEUE_POSTGRES"
     queue_postgres_start
 fi
@@ -300,7 +323,7 @@ if $harness; then
         echo "queue-check: harness: only docs, changelog fragments or plans changed; nothing to $check"
     else
         mapfile -t picked <<<"$selection"
-        check_harness "${picked[@]}"
+        (cd "$HARNESS_DIR" && check_harness "${picked[@]}")
     fi
 fi
 

@@ -131,7 +131,7 @@ pub fn setup_script(clone_url: &str, token_env: Option<&str>) -> String {
 pub fn check_script() -> String {
     format!(
         ". \"$HOME/.cargo/env\"; cd {BENCH_DIR}; unset AURA_QUEUE_BASE; \
-         bash scripts/queue-check.sh test"
+         bash .aura/queue-check.sh test"
     )
 }
 
@@ -271,7 +271,7 @@ impl BenchReport {
         let currency = &self.rates.currency;
         let mut out = format!(
             "# Merge queue runner benchmark\n\n\
-             `bash scripts/queue-check.sh test` on a fresh machine of each size, \
+             `bash .aura/queue-check.sh test` on a fresh machine of each size, \
              cold and then warm. Costs at boxd's rates, in {currency}.\n\n\
              | size | vCPU | GiB | setup | cold | warm | {currency}/h testing | {currency}/month idle awake | result |\n\
              |---|---|---|---|---|---|---|---|---|\n"

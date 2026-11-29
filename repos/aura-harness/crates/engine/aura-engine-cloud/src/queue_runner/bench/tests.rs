@@ -130,5 +130,5 @@ fn the_setup_clones_the_repo_and_the_check_runs_every_project() {
     assert!(setup.contains("cargo-nextest"));
     let check = check_script();
     assert!(check.contains("unset AURA_QUEUE_BASE"));
-    assert!(check.contains("bash scripts/queue-check.sh test"));
+    assert!(check.contains("bash .aura/queue-check.sh test"));
 }

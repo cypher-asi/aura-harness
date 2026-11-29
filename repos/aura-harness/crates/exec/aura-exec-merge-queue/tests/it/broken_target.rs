@@ -7,7 +7,7 @@
 //! libtest's lines and fails while the tree has `broken.txt` (the
 //! target's bug), `entry-breaks.txt` (the entry's), or the first time it
 //! runs with `flaky.txt`. `sh ci/cargo nextest run` does the same in
-//! cargo-nextest's output, as `scripts/queue-check.sh` runs it when it's
+//! cargo-nextest's output, as `.aura/queue-check.sh` runs it when it's
 //! installed, and `sh ci/nextest` is a script printing that, as
 //! `queue-check.sh` itself is to the queue.
 

@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # check_file_size.sh: no Rust source file may be longer than 500 lines.
 #
-# Every tracked `.rs` file counts, tests included, except the eval tasks
-# under `evals/`: their workspaces and checks are benchmark files kept
-# exactly as published. The gateway in `gateway/` counts too, now that
-# its large files are split (docs/monorepo.md, section 6).
+# Every tracked `.rs` file of every project in the repo counts, tests
+# included, except the harness's eval tasks under
+# `repos/aura-harness/evals/`: their workspaces and checks are benchmark
+# files kept exactly as published (docs/monorepo.md).
 #
-# Run from anywhere: `bash scripts/check_file_size.sh`.
+# Run from anywhere: `bash repos/aura-harness/scripts/check_file_size.sh`.
 
 set -euo pipefail
 export LC_ALL=C  # one sort order everywhere, so the report reads the same
 
 MAX_LINES=500
-cd "$(dirname "$0")/.."
+# The repo's top, so one run covers every project under `repos/`.
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 over_limit() {
     # Tracked and new (untracked, not ignored) files; skip ones deleted
     # from the working tree but not yet from the index.
-    git ls-files -z --cached --others --exclude-standard -- '*.rs' ':!:evals/' |
+    git ls-files -z --cached --others --exclude-standard -- '*.rs' ':!:repos/aura-harness/evals/' |
         while IFS= read -r -d '' file; do
             [[ -f "$file" ]] && printf '%s\0' "$file"
         done |

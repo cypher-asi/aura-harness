@@ -3,7 +3,7 @@
 //! ----` block: its assertion, or its snapshot diff).
 //!
 //! Pure functions of the text, for libtest's output (`cargo test`) and
-//! cargo-nextest's (`cargo nextest run`, which `scripts/queue-check.sh`
+//! cargo-nextest's (`cargo nextest run`, which `.aura/queue-check.sh`
 //! uses when it's installed). A test is named as libtest names it
 //! (`module::test`) either way, so a test failing under both runners is
 //! the same test. Other output gives no tests and the caller falls back to
@@ -152,7 +152,7 @@ pub fn test_excerpt(output: &str, tests: &[String]) -> Option<String> {
 
 /// The command that runs only `tests` again, for a `cargo test` or
 /// `cargo nextest run` command; `None` for any other command (such as
-/// `scripts/queue-check.sh`), which is run again whole.
+/// `.aura/queue-check.sh`), which is run again whole.
 #[must_use]
 pub fn rerun_command(command: &str, tests: &[String]) -> Option<String> {
     let words: Vec<&str> = command.split_whitespace().collect();

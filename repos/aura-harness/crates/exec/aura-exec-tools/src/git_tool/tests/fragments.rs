@@ -19,15 +19,24 @@ fn request(message: &str) -> ShipRequest<'_> {
 /// and a `changelog.d/` folder when `fragments` is set.
 async fn repo_with_changelog(fragments: bool) -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
     let (parent, repo, origin) = repo_with_bare_origin().await;
+    std::fs::create_dir_all(repo.join("repos/aura-harness")).unwrap();
     std::fs::write(
-        repo.join("CHANGELOG.md"),
+        repo.join("repos/aura-harness/CHANGELOG.md"),
         "# Changelog\n\n## [Unreleased]\n",
     )
     .unwrap();
     if fragments {
-        std::fs::create_dir(repo.join("changelog.d")).unwrap();
-        std::fs::write(repo.join("changelog.d/README.md"), "How\n").unwrap();
-        std::fs::write(repo.join("changelog.d/old.md"), "### Old\n").unwrap();
+        std::fs::create_dir_all(repo.join("repos/aura-harness/changelog.d")).unwrap();
+        std::fs::write(
+            repo.join("repos/aura-harness/changelog.d/README.md"),
+            "How\n",
+        )
+        .unwrap();
+        std::fs::write(
+            repo.join("repos/aura-harness/changelog.d/old.md"),
+            "### Old\n",
+        )
+        .unwrap();
     }
     git(&repo, &["add", "-A"]).await;
     git(&repo, &["commit", "-qm", "changelog"]).await;
@@ -37,7 +46,7 @@ async fn repo_with_changelog(fragments: bool) -> (TempDir, std::path::PathBuf, s
 
 fn edit_changelog(repo: &Path) {
     std::fs::write(
-        repo.join("CHANGELOG.md"),
+        repo.join("repos/aura-harness/CHANGELOG.md"),
         "# Changelog\n\n## [Unreleased]\n\n### Mine\n",
     )
     .unwrap();
@@ -63,11 +72,15 @@ async fn an_edit_to_the_changelog_is_not_pushed_where_fragments_are_kept() {
     let err = git_ship_impl(&repo, request("mine")).await.unwrap_err();
     match &err {
         GitToolError::ChangelogEdited { fragment } => {
-            assert_eq!(fragment, "changelog.d/work.md");
+            assert_eq!(fragment, "repos/aura-harness/changelog.d/work.md");
         }
         other => panic!("expected ChangelogEdited, got {other:?}"),
     }
-    assert!(err.to_string().contains("changelog.d/work.md"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("repos/aura-harness/changelog.d/work.md"),
+        "{err}"
+    );
     assert!(!origin_has_work(&origin).await, "nothing is pushed");
 }
 
@@ -77,7 +90,11 @@ async fn a_fragment_ships() {
         return;
     }
     let (_parent, repo, origin) = repo_with_changelog(true).await;
-    std::fs::write(repo.join("changelog.d/work.md"), "### Mine\n").unwrap();
+    std::fs::write(
+        repo.join("repos/aura-harness/changelog.d/work.md"),
+        "### Mine\n",
+    )
+    .unwrap();
     git_ship_impl(&repo, request("mine")).await.unwrap();
     assert!(origin_has_work(&origin).await);
 }
@@ -89,7 +106,7 @@ async fn a_release_that_deletes_fragments_ships() {
     }
     let (_parent, repo, origin) = repo_with_changelog(true).await;
     edit_changelog(&repo);
-    std::fs::remove_file(repo.join("changelog.d/old.md")).unwrap();
+    std::fs::remove_file(repo.join("repos/aura-harness/changelog.d/old.md")).unwrap();
     git_ship_impl(&repo, request("release")).await.unwrap();
     assert!(origin_has_work(&origin).await);
 }
@@ -107,13 +124,17 @@ async fn a_repo_without_fragments_ships_changelog_edits() {
 
 /// Give the repo a gateway with its own fragments on origin's `main`.
 async fn add_gateway(repo: &Path) {
-    std::fs::create_dir_all(repo.join("gateway/changelog.d")).unwrap();
+    std::fs::create_dir_all(repo.join("repos/aura-gateway/changelog.d")).unwrap();
     std::fs::write(
-        repo.join("gateway/CHANGELOG.md"),
+        repo.join("repos/aura-gateway/CHANGELOG.md"),
         "# Changelog\n\n## [Unreleased]\n",
     )
     .unwrap();
-    std::fs::write(repo.join("gateway/changelog.d/old.md"), "### Old\n").unwrap();
+    std::fs::write(
+        repo.join("repos/aura-gateway/changelog.d/old.md"),
+        "### Old\n",
+    )
+    .unwrap();
     git(repo, &["add", "-A"]).await;
     git(repo, &["commit", "-qm", "gateway"]).await;
     git(repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]).await;
@@ -127,14 +148,14 @@ async fn an_edit_to_the_gateways_changelog_names_its_own_folder() {
     let (_parent, repo, origin) = repo_with_changelog(true).await;
     add_gateway(&repo).await;
     std::fs::write(
-        repo.join("gateway/CHANGELOG.md"),
+        repo.join("repos/aura-gateway/CHANGELOG.md"),
         "# Changelog\n\n## [Unreleased]\n\n### Mine\n",
     )
     .unwrap();
     let err = git_ship_impl(&repo, request("mine")).await.unwrap_err();
     match &err {
         GitToolError::ChangelogEdited { fragment } => {
-            assert_eq!(fragment, "gateway/changelog.d/work.md");
+            assert_eq!(fragment, "repos/aura-gateway/changelog.d/work.md");
         }
         other => panic!("expected ChangelogEdited, got {other:?}"),
     }
@@ -148,13 +169,17 @@ async fn a_gateway_fragment_and_a_gateway_release_ship() {
     }
     let (_parent, repo, origin) = repo_with_changelog(true).await;
     add_gateway(&repo).await;
-    std::fs::write(repo.join("gateway/changelog.d/work.md"), "### Mine\n").unwrap();
     std::fs::write(
-        repo.join("gateway/CHANGELOG.md"),
+        repo.join("repos/aura-gateway/changelog.d/work.md"),
+        "### Mine\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("repos/aura-gateway/CHANGELOG.md"),
         "# Changelog\n\n## [Unreleased]\n\n### Old\n",
     )
     .unwrap();
-    std::fs::remove_file(repo.join("gateway/changelog.d/old.md")).unwrap();
+    std::fs::remove_file(repo.join("repos/aura-gateway/changelog.d/old.md")).unwrap();
     git_ship_impl(&repo, request("gateway release"))
         .await
         .unwrap();

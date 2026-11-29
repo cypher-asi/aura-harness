@@ -19,9 +19,9 @@
 //! ```
 //!
 //! The repo holds two projects, each with its own fragments and
-//! changelog ([`Project`]): the harness's `changelog.d/` and
-//! `CHANGELOG.md`, and the gateway's `gateway/changelog.d/` and
-//! `gateway/CHANGELOG.md`. Everything below works on one project's pair;
+//! changelog ([`Project`]), each in its own folder under `repos/`:
+//! `repos/aura-harness/changelog.d/` and `CHANGELOG.md`, and the same in
+//! `repos/aura-gateway/` and `repos/aura-db/`. Everything below works on one project's pair;
 //! callers run it once per project.
 //!
 //! ## Invariants

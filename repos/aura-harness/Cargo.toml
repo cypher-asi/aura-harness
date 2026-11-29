@@ -43,7 +43,6 @@ members = [
     "crates/store/aura-store-snapshot",
     "crates/store/aura-store-record",
     "crates/store/aura-store-db",
-    "crates/store/aura-db",
     "crates/store/aura-store-shadow",
     "crates/model/aura-model",
     "crates/context/aura-context-prompts",
@@ -228,7 +227,8 @@ rayon = "1.10"
 # Logging
 tracing = "0.1"
 
-# Postgres, the canonical database (aura-db, docs/postgres-migration.md).
+# Postgres, the canonical database (aura-db, in repos/aura-db;
+# docs/postgres-migration.md).
 # One dependency for the pool, TLS and versioned migrations (`migrate!`
 # embeds them, hence `macros`); rustls on ring with the OS roots, the TLS
 # stack reqwest already uses, so no OpenSSL.

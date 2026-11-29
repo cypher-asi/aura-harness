@@ -189,7 +189,7 @@ async fn the_cache_sits_next_to_the_worktree_where_queue_check_keeps_it() {
         .unwrap()
         .with_work_root(&world.root.path().join("runner-work"));
     runner.stop().await;
-    // `scripts/queue-check.sh` honours a CARGO_TARGET_DIR inside the
+    // `.aura/queue-check.sh` honours a CARGO_TARGET_DIR inside the
     // worktree's parent, and replaces any other.
     assert_eq!(runner.cache().parent(), repo.worktree().parent());
 }

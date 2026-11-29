@@ -52,7 +52,7 @@ impl GitIntegrator {
         };
         let output = read_log(&self.repo.check_log()).await;
         let tests = failed_tests(&output);
-        // Named and shown whatever ran them (`scripts/queue-check.sh` too),
+        // Named and shown whatever ran them (`.aura/queue-check.sh` too),
         // libtest or nextest; only a cargo command is rerun by test.
         failure.excerpt = test_excerpt(&output, &tests).or(failure.excerpt.take());
         failure.tests.clone_from(&tests);

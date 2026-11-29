@@ -1,10 +1,11 @@
 //! Which project of the mono-repo a changelog belongs to.
 //!
-//! The repo holds three projects (`docs/monorepo.md`), each with its own
-//! changelog and fragment folder: the harness at the top
-//! (`changelog.d/`, `CHANGELOG.md`), the gateway in `gateway/`
-//! (`gateway/changelog.d/`, `gateway/CHANGELOG.md`) and the Postgres data
-//! layer in `aura-db/` (`aura-db/changelog.d/`, `aura-db/CHANGELOG.md`). A change files its
+//! The repo holds three projects under `repos/` (`docs/monorepo.md`), each
+//! with its own changelog and fragment folder: the harness in
+//! `repos/aura-harness`, the gateway in `repos/aura-gateway` and the
+//! Postgres data layer in `repos/aura-db`, each with a `changelog.d/` and a
+//! `CHANGELOG.md` of its own. A file outside `repos/` (the company docs,
+//! `.github/`, `.aura/`) counts as the harness's. A change files its
 //! entry with the project whose files it changes, and a change to both
 //! writes one fragment in each. Every check that reads fragments runs
 //! once per project, against that project's own changelog.
@@ -22,34 +23,34 @@ pub struct Project {
     pub fragment_dir: &'static str,
     /// Its changelog, relative to the repo's top
     pub changelog: &'static str,
-    /// The folder its files are in, relative to the repo's top; empty for
-    /// the harness, which is everything not in another project's folder
+    /// The folder its files are in, relative to the repo's top
     pub root: &'static str,
 }
 
 impl Project {
-    /// The harness: everything outside `gateway/`.
+    /// The harness, in `repos/aura-harness`, and everything outside
+    /// `repos/`.
     pub const HARNESS: Self = Self {
         name: "harness",
-        fragment_dir: "changelog.d",
-        changelog: "CHANGELOG.md",
-        root: "",
+        fragment_dir: "repos/aura-harness/changelog.d",
+        changelog: "repos/aura-harness/CHANGELOG.md",
+        root: "repos/aura-harness",
     };
 
-    /// The gateway, in `gateway/`.
+    /// The gateway, in `repos/aura-gateway`.
     pub const GATEWAY: Self = Self {
         name: "gateway",
-        fragment_dir: "gateway/changelog.d",
-        changelog: "gateway/CHANGELOG.md",
-        root: "gateway",
+        fragment_dir: "repos/aura-gateway/changelog.d",
+        changelog: "repos/aura-gateway/CHANGELOG.md",
+        root: "repos/aura-gateway",
     };
 
-    /// The Postgres data layer, in `aura-db/`.
+    /// The Postgres data layer, in `repos/aura-db`.
     pub const DB: Self = Self {
         name: "aura-db",
-        fragment_dir: "aura-db/changelog.d",
-        changelog: "aura-db/CHANGELOG.md",
-        root: "aura-db",
+        fragment_dir: "repos/aura-db/changelog.d",
+        changelog: "repos/aura-db/CHANGELOG.md",
+        root: "repos/aura-db",
     };
 
     /// The project called `name`, as `aura changelog --project` takes it.
@@ -64,7 +65,7 @@ impl Project {
         let path = Path::new(path);
         PROJECTS
             .into_iter()
-            .find(|project| !project.root.is_empty() && path.starts_with(project.root))
+            .find(|project| path.starts_with(project.root))
             .unwrap_or(Self::HARNESS)
     }
 
@@ -101,14 +102,17 @@ mod tests {
     #[test]
     fn a_path_belongs_to_the_gateway_only_under_its_folder() {
         for (path, project) in [
-            ("gateway/crates/core/src/lib.rs", Project::GATEWAY),
-            ("gateway/CHANGELOG.md", Project::GATEWAY),
-            ("crates/exec/x.rs", Project::HARNESS),
-            ("gateway-notes.md", Project::HARNESS),
-            ("docs/gateway/x.md", Project::HARNESS),
-            ("CHANGELOG.md", Project::HARNESS),
-            ("aura-db/crates/aura-db/src/lib.rs", Project::DB),
-            ("aura-dbx/x.rs", Project::HARNESS),
+            (
+                "repos/aura-gateway/crates/core/src/lib.rs",
+                Project::GATEWAY,
+            ),
+            ("repos/aura-gateway/CHANGELOG.md", Project::GATEWAY),
+            ("repos/aura-harness/crates/exec/x.rs", Project::HARNESS),
+            ("docs/monorepo.md", Project::HARNESS),
+            (".github/CODEOWNERS", Project::HARNESS),
+            ("repos/aura-gatewayx/y.rs", Project::HARNESS),
+            ("repos/aura-db/crates/aura-db/src/lib.rs", Project::DB),
+            ("aura-db/x.rs", Project::HARNESS),
         ] {
             assert_eq!(Project::of_path(path), project, "{path}");
         }
@@ -117,17 +121,20 @@ mod tests {
     #[test]
     fn each_project_knows_only_its_own_fragments() {
         let (harness, gateway) = (Project::HARNESS, Project::GATEWAY);
-        assert!(harness.is_fragment_path("changelog.d/fix.md"));
-        assert!(!harness.is_fragment_path("gateway/changelog.d/fix.md"));
-        assert!(gateway.is_fragment_path("gateway/changelog.d/fix.md"));
-        assert!(!gateway.is_fragment_path("changelog.d/fix.md"));
-        assert!(!gateway.is_fragment_path("gateway/changelog.d/README.md"));
-        assert!(!gateway.is_fragment_path("gateway/changelog.d/notes.txt"));
-        assert_eq!(gateway.fragment_path("x.md"), "gateway/changelog.d/x.md");
+        assert!(harness.is_fragment_path("repos/aura-harness/changelog.d/fix.md"));
+        assert!(!harness.is_fragment_path("repos/aura-gateway/changelog.d/fix.md"));
+        assert!(gateway.is_fragment_path("repos/aura-gateway/changelog.d/fix.md"));
+        assert!(!gateway.is_fragment_path("repos/aura-harness/changelog.d/fix.md"));
+        assert!(!gateway.is_fragment_path("repos/aura-gateway/changelog.d/README.md"));
+        assert!(!gateway.is_fragment_path("repos/aura-gateway/changelog.d/notes.txt"));
+        assert_eq!(
+            gateway.fragment_path("x.md"),
+            "repos/aura-gateway/changelog.d/x.md"
+        );
         assert_eq!(Project::named("gateway"), Some(gateway));
         assert_eq!(Project::named("router"), None);
         assert_eq!(Project::named("aura-db"), Some(Project::DB));
-        assert!(Project::DB.is_fragment_path("aura-db/changelog.d/x.md"));
-        assert!(!harness.is_fragment_path("aura-db/changelog.d/x.md"));
+        assert!(Project::DB.is_fragment_path("repos/aura-db/changelog.d/x.md"));
+        assert!(!harness.is_fragment_path("repos/aura-db/changelog.d/x.md"));
     }
 }

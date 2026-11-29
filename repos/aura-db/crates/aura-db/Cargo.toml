@@ -15,7 +15,6 @@ uuid = { workspace = true, features = ["v7"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
 sqlx = { workspace = true }

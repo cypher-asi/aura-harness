@@ -1,6 +1,6 @@
-//! The gateway's own changelog: every fragment in `gateway/changelog.d/`
+//! The gateway's own changelog: every fragment in `repos/aura-gateway/changelog.d/`
 //! starts with a `### ` title, and none repeats an entry already under
-//! `[Unreleased]` in `gateway/CHANGELOG.md`, which a release would then
+//! `[Unreleased]` in `repos/aura-gateway/CHANGELOG.md`, which a release would then
 //! list twice.
 //!
 //! The harness checks the same rule for both projects

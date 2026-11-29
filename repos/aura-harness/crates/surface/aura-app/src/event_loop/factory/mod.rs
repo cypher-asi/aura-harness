@@ -50,9 +50,9 @@ branch's PR, tests it merged with the target and merges it, one at a time. Never
 target and never merge a PR yourself. If it fails, the PR stays open with a comment and you are \
 told why: fix it on the same branch and ship again.
 - If the repo has a `changelog.d/` folder, write your changelog entry as a new file there, named \
-after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md. A change \
-under `gateway/` writes its entry in `gateway/changelog.d/` instead, and one under `aura-db/` in \
-`aura-db/changelog.d/`; a change to several, one in each.
+after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md. In a \
+repo of projects under `repos/`, each project has its own: a change under `repos/<project>/` \
+writes its entry in `repos/<project>/changelog.d/`; a change to several, one in each.
 - When the merge queue says another agent's work changes the same files as yours, agree with it \
 (`send_to_agent`) who lands first before you both ship.
 </software_factory>";
@@ -64,7 +64,7 @@ mod tests {
         let rules = super::FACTORY_RULES;
         assert!(rules.contains("changelog.d/"), "{rules}");
         assert!(rules.contains("never edit CHANGELOG.md"), "{rules}");
-        assert!(rules.contains("gateway/changelog.d/"), "{rules}");
+        assert!(rules.contains("repos/<project>/changelog.d/"), "{rules}");
         assert!(rules.contains("send_to_agent"), "{rules}");
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");

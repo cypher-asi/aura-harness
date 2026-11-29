@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # queue-postgres.sh: a throwaway Postgres for one queue check, sourced by
-# scripts/queue-check.sh before it runs tests that use aura-db.
+# .aura/queue-check.sh before it runs tests that use aura-db.
 #
 # `queue_postgres_start` starts `postgres:17` (AURA_QUEUE_PG_IMAGE) in a
 # container of its own, with Docker or podman (AURA_QUEUE_CONTAINER names

@@ -484,8 +484,8 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
          work; every push goes into the merge queue. Never push other agents' branches or the \
          target, and never merge a PR yourself. If the repo has a \
          `changelog.d/` folder, write your changelog entry as a new file there, named after \
-         your branch; never edit CHANGELOG.md. A change under `gateway/` writes its entry in \
-         `gateway/changelog.d/` instead, and one under `aura-db/` in `aura-db/changelog.d/`; \
-         a change to several, one in each.\n</cloud_git>"
+         your branch; never edit CHANGELOG.md. In a repo of projects under `repos/`, a change \
+         under `repos/<project>/` writes its entry in `repos/<project>/changelog.d/`; a change \
+         to several, one in each.\n</cloud_git>"
     )
 }

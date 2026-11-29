@@ -239,7 +239,7 @@ fn the_cloud_git_note_names_the_branch_and_the_tools() {
     assert!(
         note.contains("changelog.d/")
             && note.contains("never edit CHANGELOG.md")
-            && note.contains("gateway/changelog.d/"),
+            && note.contains("repos/<project>/changelog.d/"),
         "entries go in fragments: {note}"
     );
 }
