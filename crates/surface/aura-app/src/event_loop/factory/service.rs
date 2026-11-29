@@ -330,6 +330,10 @@ impl QueueService {
             };
             match event {
                 Ok(QueueEvent::Finished(entry)) => {
+                    self.hub
+                        .workflows
+                        .live
+                        .send_event(crate::event_loop::workflows::AppEvent::merge(&entry));
                     self.send_back(&entry, &repo_queue.target).await;
                     if entry.status == MergeStatus::Merged {
                         // The target moved: re-probe what is queued.

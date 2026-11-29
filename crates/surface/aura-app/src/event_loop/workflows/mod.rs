@@ -27,7 +27,7 @@ use aura_ui::UiCommand;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-pub(crate) use app_events::AppEvent;
+pub(crate) use app_events::{AppEvent, EventSender};
 pub(super) use requests::handle;
 pub(crate) use runs::{LiveRuns, NodeReply};
 #[cfg(test)]
@@ -163,6 +163,11 @@ pub(super) fn start_scheduler(state: &LoopState<'_>) {
     tokio::spawn(async move {
         if session.hub.workflows.live.sweep_due() {
             runs::interrupt_left_over(&session).await;
+        }
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        if session.hub.workflows.live.set_events(tx.clone()) {
+            session.hub.factory.tasks.set_events(tx);
+            app_events::listen(session.clone(), rx);
         }
         webhooks::spawn(session.clone());
         scheduler::spawn(session);

@@ -2,15 +2,6 @@
 
 use super::*;
 
-/// Every agent's current task, kept on disk as it moves on and shown in
-/// the TASKS tab of the agent on screen when it is in that agent's
-/// workspace.
-#[derive(Default)]
-pub struct TaskBoard {
-    pub(super) ui: Option<(mpsc::Sender<UiCommand>, RecordPanelAgent)>,
-    pub(super) board: Mutex<Board>,
-}
-
 /// What a spawned task is.
 pub(crate) struct Spawned<'a> {
     pub parent: AgentId,
@@ -25,16 +16,6 @@ pub(crate) struct Spawned<'a> {
 }
 
 impl TaskBoard {
-    /// A board that shows the tasks through `commands`, in the TASKS tab
-    /// of the agent `shown` says is on screen.
-    #[must_use]
-    pub fn new(commands: mpsc::Sender<UiCommand>, shown: RecordPanelAgent) -> Self {
-        Self {
-            ui: Some((commands, shown)),
-            board: Mutex::default(),
-        }
-    }
-
     /// `agent`, named `name`, was asked `prompt` by the user in
     /// `workspace`, working on the plan at `plan`; `builds` when the
     /// request is the one that builds that plan. Nothing is kept until
@@ -155,6 +136,9 @@ impl TaskBoard {
 
     /// `agent`'s request works on the plan at `plan` now.
     pub(crate) async fn set_plan(&self, agent: AgentId, plan: &str) {
+        self.send_event(crate::event_loop::workflows::AppEvent::plan_written(
+            agent, plan,
+        ));
         self.change(agent, |record| {
             if record.view.parent.is_none() {
                 record.view.plan = Some(plan.to_string());
@@ -291,6 +275,9 @@ impl TaskBoard {
             );
             (current.workspace, current.record.view)
         };
+        self.send_event(crate::event_loop::workflows::AppEvent::task_finished(
+            &shown.1,
+        ));
         self.show(shown).await;
     }
 

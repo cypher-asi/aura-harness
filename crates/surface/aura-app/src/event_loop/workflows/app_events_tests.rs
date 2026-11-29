@@ -102,3 +102,29 @@ fn a_workflow_never_starts_on_its_own_run_ending() {
     assert!(!ignites(&workflow, &ended("wf")));
     assert!(ignites(&workflow, &ended("other")));
 }
+
+#[test]
+fn merges_tasks_and_plans_become_their_app_events() {
+    let task = aura_ui::events::TaskView {
+        id: "t1".into(),
+        title: "Fix the parser".into(),
+        state: aura_ui::events::TaskState::Completed,
+        summary: Some("All escapes round trip".into()),
+        ..aura_ui::events::TaskView::default()
+    };
+    let finished = AppEvent::task_finished(&task);
+    assert_eq!(finished.kind, AppEventKind::TaskFinished);
+    assert!(finished.text.contains("escapes"));
+    assert_eq!(finished.payload["ok"], true);
+    let agent = aura_core_types::AgentId::new([3; 32]);
+    let plan = AppEvent::plan_written(agent, ".aura/plans/x.plan.md");
+    assert_eq!(plan.kind, AppEventKind::PlanWritten);
+    let workflow = on(
+        AppEventKind::PlanWritten,
+        EventFilter {
+            contains: Some("plans/x".into()),
+            ..EventFilter::default()
+        },
+    );
+    assert!(ignites(&workflow, &plan));
+}

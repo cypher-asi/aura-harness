@@ -36,10 +36,12 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 mod board;
+mod events;
 mod stale;
 mod state;
 mod superseded;
-pub use board::*;
+pub(crate) use board::*;
+pub use events::TaskBoard;
 pub(crate) use stale::Landed;
 use state::*;
 pub(crate) use state::{channel_task_views, send_channel, TasksAside};

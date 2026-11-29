@@ -307,11 +307,14 @@ lists every field and so won't compile until it covers this one.
   free of `19851..19854`), `POST /hooks/{hook_id}`, bearer secret (hash
   stored under `h/{hook_id}`), 64 KiB, 10 calls a minute per hook, 10 s
   per call.
-- **App events:** `workflows::app_events`. Fired today: `ChannelPost`
-  (the user's posts), `TurnEnded` (not for workflow node agents) and
-  `WorkflowRunEnded` (never for the workflow itself). Not yet fired:
-  `MergeLanded`, `MergeFailed`, `PlanWritten`, `TaskFinished`; a
-  workflow on those validates but doesn't start yet.
+- **App events:** `workflows::app_events`. All seven fire:
+  `ChannelPost` (the user's posts), `TurnEnded` (not for workflow node
+  agents), `WorkflowRunEnded` (never for the workflow itself),
+  `MergeLanded` / `MergeFailed` (each merge-queue entry that ends, from
+  `factory::service`), `PlanWritten` and `TaskFinished` (from the task
+  board). Off-loop sources send through one channel
+  (`LiveRuns::send_event`, `TaskBoard::set_events`); an event naming an
+  agent gets that agent's project for the `project_id` filter.
 
 ### What is built (Phase 2, engine)
 

@@ -44,6 +44,8 @@ pub(crate) struct LiveRuns {
     /// Every agent a run started for a node, so their turns don't ignite
     /// `TurnEnded` workflows
     node_agents: Mutex<std::collections::HashSet<AgentId>>,
+    /// Where app events go to start workflows, once the loop runs
+    events: std::sync::OnceLock<super::app_events::EventSender>,
     /// The port webhooks listen on, once they do; 0 before
     hook_port: std::sync::atomic::AtomicU16,
 }
@@ -79,6 +81,18 @@ impl LiveRuns {
     }
 
     /// Whether a run waits for `agent`'s turn.
+    /// Hand `event` to the workflows it ignites, from anywhere; dropped
+    /// before the loop runs.
+    pub(crate) fn send_event(&self, event: super::app_events::AppEvent) {
+        if let Some(events) = self.events.get() {
+            let _ = events.send(event);
+        }
+    }
+
+    pub(super) fn set_events(&self, events: super::app_events::EventSender) -> bool {
+        self.events.set(events).is_ok()
+    }
+
     /// Whether a workflow run started `agent` for one of its nodes.
     pub(crate) fn is_node_agent(&self, agent: AgentId) -> bool {
         lock(&self.node_agents).contains(&agent)
