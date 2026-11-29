@@ -161,9 +161,8 @@ async fn spawn_git_times_out() {
         eprintln!("skip: git not available on PATH");
         return;
     }
-    // `git push` to an unreachable URL will block on DNS/TCP for well
-    // over 50 ms. We cap the timeout aggressively to prove the hard
-    // kill path works.
+    // An origin that never answers ([`hanging_origin`]); the timeout is
+    // capped hard to prove the kill path works.
     let dir = TempDir::new().unwrap();
     init_repo(dir.path()).await;
     std::fs::write(dir.path().join("a.txt"), b"a").unwrap();
@@ -171,16 +170,7 @@ async fn spawn_git_times_out() {
     let _ = git_commit_impl(dir.path(), "seed", Duration::from_secs(10))
         .await
         .expect("seed commit");
-    git(
-        dir.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://10.255.255.1/unreachable.git",
-        ],
-    )
-    .await;
+    let _origin = hanging_origin(dir.path()).await;
     let err = git_push_impl(
         dir.path(),
         to_branch("work"),
