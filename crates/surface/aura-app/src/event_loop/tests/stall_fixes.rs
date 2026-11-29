@@ -129,6 +129,7 @@ async fn the_sweep_never_asks_for_work_its_coordinator_took_back() {
         prompt: String::new(),
         todo_id: None,
         withdraw: true,
+        fresh: None,
     };
     assign(&state.hub, coordinator, take_back).await.unwrap();
     assert!(state.hub.inbox.owing().is_empty(), "nothing owed any more");

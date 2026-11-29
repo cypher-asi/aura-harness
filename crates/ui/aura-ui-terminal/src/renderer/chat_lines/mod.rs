@@ -4,6 +4,7 @@ mod codes;
 mod group;
 mod layout;
 mod message;
+mod notes;
 mod stream;
 mod timeline;
 
@@ -17,9 +18,7 @@ use crate::components::{syntax, Activity, Message};
 use crate::events::ChannelPostView;
 use crate::Theme;
 use group::KeptSteps;
-#[cfg(test)]
-use layout::PARALLEL_BLOCKS;
-use layout::{Layout, Stale};
+use layout::{Layout, Stale, PARALLEL_BLOCKS};
 use message::content_lines;
 use ratatui::text::Line;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -94,6 +93,8 @@ pub struct ChatLineCache {
     entries: HashMap<u64, BlockLines>,
     /// Blocks in conversation order, as of the last update
     order: Vec<u64>,
+    /// What the updates laid out since asked, for frame notes
+    notes: crate::app::LayoutNotes,
 }
 
 /// One block of the chat as drawn.
@@ -253,6 +254,7 @@ impl ChatLineCache {
         spinner: &str,
         groups: &GroupState<'_>,
     ) -> bool {
+        let started = std::time::Instant::now();
         let reflowed = self.reflow(width, theme);
         let history = self.history(messages);
         let posts: &[ChannelPostView] = if self.terminal { &[] } else { posts };
@@ -277,20 +279,37 @@ impl ChatLineCache {
             if !block.live && self.is_current(&block) {
                 continue;
             }
-            if layout.streams(&block, self.entries.get(&block.key)) || layout.keeps_steps(&block) {
+            let streams = layout.streams(&block, self.entries.get(&block.key));
+            if streams || layout.keeps_steps(&block) {
                 let before = self.entries.remove(&block.key);
-                self.entries.insert(block.key, layout.block(&block, before));
+                let closed = before.as_ref().and_then(BlockLines::closed_code);
+                let laid = layout.block(&block, before);
+                notes::laid_on(&mut self.notes, streams, closed, &laid);
+                self.entries.insert(block.key, laid);
             } else {
                 stale.push(block);
             }
         }
         let laid = layout.blocks(&stale);
+        notes::laid_afresh(&mut self.notes, &laid, stale.len() >= PARALLEL_BLOCKS);
         self.store(&stale, laid);
+        self.finish_update(reflowed, started);
+        reflowed
+    }
+
+    /// Note that code is drawn plain when a block kept as it was drawn
+    /// has it so, and what this update did.
+    fn finish_update(&mut self, reflowed: bool, started: std::time::Instant) {
         // Blocks kept as they were drawn have code plain all the same.
         if self.entries.values().any(|block| block.plain.is_some()) {
             syntax::drew_plain();
         }
-        reflowed
+        notes::updated(
+            &mut self.notes,
+            reflowed,
+            self.order.len(),
+            started.elapsed(),
+        );
     }
 
     /// Make links of `codes` from the next [`Self::update`] on. Blocks
@@ -399,5 +418,7 @@ fn noting_plain<R>(plain: &mut Option<u64>, f: impl FnOnce() -> R) -> R {
     result
 }
 
+#[cfg(test)]
+mod notes_tests;
 #[cfg(test)]
 mod tests;
