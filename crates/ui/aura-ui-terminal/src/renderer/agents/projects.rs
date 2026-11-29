@@ -1,9 +1,10 @@
 //! The agents panel's PROJECTS tab: projects, each over its agents and
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
-pub(in crate::renderer) use super::drop_marks::DROP_RAIL;
-use super::drop_marks::{drop_line_at, mark_drop};
+use super::drop_marks::drop_line_at;
 use super::{agent_badge, draw_list, split_pinned, working_icon, FAILED_ICON};
+use crate::components::mark_drop;
+pub(in crate::renderer) use crate::components::DROP_RAIL;
 use crate::components::{cell_style, format_ago, list_row, tree_row, CellState, StatusIcon};
 use crate::renderer::chrome::ScrollView;
 use crate::{

@@ -567,6 +567,10 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   and is updated before a turn as below. A build installed once isn't
   installed again, even when the node, too old to report its build,
   still looks outdated after it.
+- The update is tried before each turn and again right after each turn
+  ends. A node too old to say what it runs counts as idle, with no turn
+  mark, once the hub has seen a run there end or after 30 minutes of
+  not knowing.
 - While a node stays outdated (busy, no cloud build, a failed update, or
   a cloud build older than the hub's code), its turns run with
   `git_commit`, `git_commit_push`, `git_ship` and `git_start_task` off
@@ -574,10 +578,15 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   can commit files it must leave out (before #76, the hub's seeded files).
   Its work waits, uncommitted, for the update, and the ship prompt says
   so instead of asking for `git_commit_push`.
-- A cloud build older than the hub's own executable is logged as a
-  warning to rebuild it (`scripts/build-cloud-binary.sh`). Only the file
-  times are compared: a build made from older code can't be told from
-  the file, so rebuilding it after pulling is still the user's step.
+- A cloud build older than the hub's own executable is **rebuilt by the
+  hub** (`hub/cloud_build.rs`): it runs `scripts/build-cloud-binary.sh`
+  from the source tree it was built from, in the background, with a
+  one-hour limit and its output in `<build>.build.log`. One rebuild at a
+  time, and one try per hub executable, so a failing build doesn't loop.
+  The script installs through a rename; the hub's next read sees the new
+  build and updates machines before their next turn. Only file times
+  are compared, so rebuilding the hub after pulling is what triggers it.
+  A hub without its source tree only warns.
 - Without a cloud build to compare (the machines run an installed aura),
   only the `git_ship` rule applies.
 

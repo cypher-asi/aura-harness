@@ -37,7 +37,8 @@ pub struct IntegrationView {
     pub id: String,
     /// Name
     pub name: String,
-    /// One glyph
+    /// One glyph, from the manifest. The panel draws none (the dot and
+    /// the name only); kept for front ends that want one.
     pub icon: String,
     /// One line on what it is
     pub description: String,

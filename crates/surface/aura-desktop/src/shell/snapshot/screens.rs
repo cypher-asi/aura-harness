@@ -49,6 +49,7 @@ fn an_empty_channels_welcome_is_set_in_inter() {
         channels_in_front: true,
         channel: Some("c1".into()),
         projects: Vec::new(),
+        ..LastSelection::default()
     });
     let coordinator = AgentSummary {
         id: "kk".into(),

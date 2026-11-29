@@ -348,7 +348,7 @@ impl Shell {
             _ => None,
         });
         let panning = self.pointer.canvas.is_some_and(|press| press.moved)
-            || self.tabs.front().tui.project_dragging();
+            || self.tabs.front().tui.list_dragging();
         if self.pointer.tab_drag.is_some() || panning {
             CursorIcon::Grabbing
         } else if let Some(edge) = self.pointer.edge {

@@ -12,6 +12,7 @@ fn sample() -> LastSelection {
         channels_in_front: true,
         channel: Some("c1".to_string()),
         projects: vec![pick("p1", "a1"), pick("p2", "b2")],
+        channel_order: vec!["c2".to_string(), "c1".to_string()],
     }
 }
 
@@ -128,4 +129,12 @@ fn picks_are_capped_dropping_the_oldest() {
     assert_eq!(selection.projects.len(), MAX_PICKS);
     assert_eq!(selection.projects[0].project, format!("p{MAX_PICKS}"));
     assert!(selection.projects.iter().all(|pick| pick.project != "p0"));
+}
+
+#[test]
+fn the_channel_order_keeps_each_id_once_and_a_file_without_it_reads() {
+    let parsed = LastSelection::parse(r#"{"channel_order":["c2","","c1","c2"]}"#);
+    assert_eq!(parsed.channel_order, ["c2", "c1"]);
+    let older = LastSelection::parse(r#"{"channel":"c1"}"#);
+    assert!(older.channel_order.is_empty(), "an older file has none");
 }

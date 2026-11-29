@@ -110,3 +110,14 @@ fn an_integrations_name_is_off_white() {
         assert_eq!(name.fg, colors.list_primary);
     }
 }
+
+#[test]
+fn a_workflows_name_is_off_white() {
+    use super::workflows_panel::{views, workflows_app};
+    let mut app = workflows_app(views());
+    let buffer = render_buffer(&mut app, 200);
+    let colors = test_theme().colors;
+    // `deploy` is not the selected row.
+    let name = cell_of(&buffer, "deploy");
+    assert_eq!(name.fg, colors.list_primary);
+}
