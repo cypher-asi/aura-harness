@@ -8,7 +8,7 @@
 use super::git;
 use async_trait::async_trait;
 use aura_exec_merge_queue::forge::{
-    CheckState, Forge, ForgeError, MergeOutcome, PrRequest, PrState, PullRequest,
+    CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PrState, PullRequest,
 };
 use aura_exec_merge_queue::PrRef;
 use std::path::PathBuf;
@@ -27,6 +27,8 @@ pub struct FakePr {
     pub state: PrState,
     pub head: String,
     pub merge_commit: Option<String>,
+    pub draft: bool,
+    pub fork: bool,
 }
 
 type Hook = Box<dyn FnOnce() + Send>;
@@ -68,6 +70,26 @@ impl FakeForge {
         let mut prs = self.prs.lock().unwrap();
         let pr = prs.iter_mut().find(|pr| pr.number == number).unwrap();
         pr.state = PrState::Closed;
+    }
+
+    /// A PR opened by hand on GitHub, for `branch`, which was pushed
+    /// to origin without the queue hearing of it.
+    pub fn open_by_hand(&self, branch: &str, target: &str) -> u64 {
+        let mut prs = self.prs.lock().unwrap();
+        let number = prs.len() as u64 + 1;
+        prs.push(FakePr {
+            number,
+            branch: branch.to_string(),
+            target: target.to_string(),
+            title: branch.to_string(),
+            body: String::new(),
+            state: PrState::Open,
+            head: self.tip(branch).unwrap_or_default(),
+            merge_commit: None,
+            draft: false,
+            fork: false,
+        });
+        number
     }
 
     pub fn pr_of(&self, branch: &str) -> FakePr {
@@ -197,10 +219,31 @@ impl Forge for FakeForge {
             state: PrState::Open,
             head: String::new(),
             merge_commit: None,
+            draft: false,
+            fork: false,
         };
         let view = self.view(&mut pr);
         prs.push(pr);
         Ok(view)
+    }
+
+    async fn open_pulls(&self, target: &str) -> Result<Vec<OpenPull>, ForgeError> {
+        self.up()?;
+        let mut prs = self.prs.lock().unwrap();
+        let mut open = Vec::new();
+        for pr in prs.iter_mut().filter(|pr| pr.target == target) {
+            let view = self.view(pr);
+            if view.state == PrState::Open {
+                open.push(OpenPull {
+                    pr: view.pr,
+                    branch: pr.branch.clone(),
+                    head: view.head,
+                    draft: pr.draft,
+                    fork: pr.fork,
+                });
+            }
+        }
+        Ok(open)
     }
 
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError> {

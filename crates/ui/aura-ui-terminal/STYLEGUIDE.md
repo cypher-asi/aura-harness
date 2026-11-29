@@ -108,10 +108,14 @@ themes keep working:
   panel is at a step, the row reads `Starting 5/9 · 1m 26s · Preparing
   project snapshot`: the step's place and time first, so a narrow row
   keeps them, the whole line under the row when pointed at.
-- **Cloud**: an agent that runs in the cloud has `☁` after its name in
-  `muted` on every row it is on (PROJECTS, a channel's MEMBERS, its
-  subagents), dimmer with the owner's name for another user's, whatever
-  it is doing. Plan mode's `(P)` comes first and the cloud after it.
+- **Cloud**: an agent that runs in the cloud has `☁` after its name on
+  every row it is on (PROJECTS, a channel's MEMBERS, its subagents),
+  whatever it is doing. It is in the accent (`success`) while the agent
+  is active (working, in a turn, starting in the cloud, reconnecting or
+  waiting for its machine) and `muted` while it is idle, asleep or
+  failed (its red marker shows the failure). Another user's agent's
+  cloud is `faint`, with the owner's name, whatever it does. Plan mode's
+  `(P)` comes first and the cloud after it.
 - **Benchmarks** never use `warning` in their detail and progress: a
   stopped or cancelled benchmark, a run that errored and the detail's
   notes read in the accent, and a failed check is an accent `▓` in the

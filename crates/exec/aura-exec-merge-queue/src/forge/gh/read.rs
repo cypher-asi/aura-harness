@@ -1,7 +1,7 @@
 //! Reading what `gh` printed: a PR, a list of PRs, a new PR's number, how
 //! a merge went, and which errors hold the queue.
 
-use super::super::{ForgeError, MergeOutcome, PrState, PullRequest};
+use super::super::{ForgeError, MergeOutcome, OpenPull, PrState, PullRequest};
 use crate::report::PrRef;
 use serde::Deserialize;
 
@@ -112,6 +112,41 @@ pub(crate) fn parse_pr(json: &str) -> Result<PullRequest, ForgeError> {
     serde_json::from_str::<GhPr>(json)
         .map(PullRequest::from)
         .map_err(|e| ForgeError::Failed(format!("gh printed a PR it shouldn't: {e}")))
+}
+
+/// What `gh pr list --json` gives for the scan ([`OPEN_FIELDS`]).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GhOpenPr {
+    number: u64,
+    url: String,
+    head_ref_name: String,
+    head_ref_oid: String,
+    #[serde(default)]
+    is_draft: bool,
+    #[serde(default)]
+    is_cross_repository: bool,
+}
+
+/// The fields the scan lists.
+pub(crate) const OPEN_FIELDS: &str = "number,url,headRefName,headRefOid,isDraft,isCrossRepository";
+
+pub(crate) fn parse_open_pulls(json: &str) -> Result<Vec<OpenPull>, ForgeError> {
+    let prs = serde_json::from_str::<Vec<GhOpenPr>>(json)
+        .map_err(|e| ForgeError::Failed(format!("gh printed open PRs it shouldn't: {e}")))?;
+    Ok(prs
+        .into_iter()
+        .map(|pr| OpenPull {
+            pr: PrRef {
+                number: pr.number,
+                url: pr.url,
+            },
+            branch: pr.head_ref_name,
+            head: pr.head_ref_oid,
+            draft: pr.is_draft,
+            fork: pr.is_cross_repository,
+        })
+        .collect())
 }
 
 pub(crate) fn parse_prs(json: &str) -> Result<Vec<PullRequest>, ForgeError> {

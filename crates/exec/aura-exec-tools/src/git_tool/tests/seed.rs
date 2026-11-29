@@ -121,3 +121,154 @@ async fn a_machine_placed_since_commits_as_before() {
         "{files}"
     );
 }
+
+/// Whether `dir` still has the seed recorded.
+async fn has_seed(dir: &Path) -> bool {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "-q", "--verify", "refs/aura/base"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    out.status.success()
+}
+
+/// Run `git args` in `dir`, as an agent does by hand.
+fn by_hand(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_moved_to_a_newer_main_ships_its_own_files() {
+    if !git_available() {
+        return;
+    }
+    let dir = seeded_repo().await;
+    // Stash the hub's work and take main's newer `a.txt`, as the agents
+    // who moved to clean main did.
+    by_hand(dir.path(), &["stash", "-u"]);
+    std::fs::write(dir.path().join("a.txt"), "main's newer a\n").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "main's b\n").unwrap();
+    by_hand(dir.path(), &["add", "-A"]);
+    by_hand(dir.path(), &["commit", "-qm", "main moved on"]);
+
+    std::fs::write(dir.path().join("mine.txt"), "the agent's work\n").unwrap();
+    let sha = git_commit_impl(dir.path(), "agent work", T).await.unwrap();
+    assert!(sha.is_some());
+    assert_eq!(committed_files(dir.path()).await, "mine.txt");
+}
+
+#[tokio::test]
+async fn a_stashed_seed_does_not_block_the_agents_own_edit_of_a_seeded_file() {
+    if !git_available() {
+        return;
+    }
+    let dir = seeded_repo().await;
+    by_hand(dir.path(), &["stash", "-u"]);
+    // Nothing of the hub's is left; the agent edits `a.txt` itself.
+    std::fs::write(dir.path().join("a.txt"), "first\nthe agent's line\n").unwrap();
+    std::fs::write(dir.path().join("mine.txt"), "the agent's work\n").unwrap();
+    git_commit_impl(dir.path(), "agent work", T).await.unwrap();
+    let files = committed_files(dir.path()).await;
+    assert!(
+        files.contains("a.txt") && files.contains("mine.txt"),
+        "{files}"
+    );
+    assert!(has_seed(dir.path()).await, "still on its base: kept");
+}
+
+#[tokio::test]
+async fn a_seed_still_applied_with_the_agents_edits_on_top_is_refused() {
+    if !git_available() {
+        return;
+    }
+    let dir = seeded_repo().await;
+    // The hub's line stays; the agent adds one under it.
+    std::fs::write(
+        dir.path().join("a.txt"),
+        "hub's half-done edit\nthe agent's line\n",
+    )
+    .unwrap();
+    let err = git_commit_impl(dir.path(), "mixed", T).await.unwrap_err();
+    assert!(
+        matches!(&err, GitToolError::SeededHubChanges { files } if files == &["a.txt"]),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_off_its_seeds_base_retires_the_seed() {
+    if !git_available() {
+        return;
+    }
+    let dir = seeded_repo().await;
+    by_hand(dir.path(), &["stash", "-u"]);
+    // A branch that doesn't descend from the seed's base.
+    by_hand(dir.path(), &["checkout", "-q", "--orphan", "fresh"]);
+    by_hand(dir.path(), &["rm", "-rfq", "."]);
+    std::fs::write(dir.path().join("a.txt"), "elsewhere\n").unwrap();
+    std::fs::write(dir.path().join("wip.txt"), "mine now\n").unwrap();
+    git_commit_impl(dir.path(), "fresh start", T).await.unwrap();
+    let files = committed_files(dir.path()).await;
+    assert!(
+        files.contains("a.txt") && files.contains("wip.txt"),
+        "{files}"
+    );
+    assert!(!has_seed(dir.path()).await, "retired");
+}
+
+#[tokio::test]
+async fn a_workspace_whose_history_changed_every_seeded_file_retires_the_seed() {
+    if !git_available() {
+        return;
+    }
+    let dir = seeded_repo().await;
+    by_hand(dir.path(), &["stash", "-u"]);
+    std::fs::write(dir.path().join("a.txt"), "main's a\n").unwrap();
+    std::fs::write(dir.path().join("wip.txt"), "main's wip\n").unwrap();
+    by_hand(dir.path(), &["add", "-A"]);
+    by_hand(dir.path(), &["commit", "-qm", "main took both"]);
+    std::fs::write(dir.path().join("mine.txt"), "x\n").unwrap();
+    git_commit_impl(dir.path(), "agent work", T).await.unwrap();
+    assert!(!has_seed(dir.path()).await, "nothing of the seed is left");
+}
+
+#[tokio::test]
+async fn an_empty_seed_is_retired_on_the_next_commit() {
+    if !git_available() {
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    init_repo(dir.path()).await;
+    std::fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    git_commit_impl(dir.path(), "first", T).await.unwrap();
+    // As the hub recorded a machine seeded with no uncommitted work.
+    by_hand(
+        dir.path(),
+        &[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "aura: hub working tree",
+        ],
+    );
+    by_hand(dir.path(), &["update-ref", "refs/aura/base", "HEAD"]);
+    by_hand(dir.path(), &["reset", "-q", "--soft", "HEAD^"]);
+    std::fs::write(dir.path().join("mine.txt"), "y\n").unwrap();
+    git_commit_impl(dir.path(), "mine", T).await.unwrap();
+    assert_eq!(committed_files(dir.path()).await, "mine.txt");
+    assert!(!has_seed(dir.path()).await, "an empty seed guards nothing");
+}

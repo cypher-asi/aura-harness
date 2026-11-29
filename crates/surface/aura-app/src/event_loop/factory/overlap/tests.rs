@@ -89,6 +89,7 @@ fn queued(state: &mut QueueState, branch: &str, byte: u8, files: &[&str]) {
             agent: Some(hex(byte)),
             agent_name: Some(format!("RUS{byte}")),
             channel: None,
+            found_on_github: false,
         },
     };
     let id = state.enqueue(request, Utc::now()).id().clone();
