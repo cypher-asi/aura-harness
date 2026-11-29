@@ -82,7 +82,7 @@ fn service_rows(app: &mut App, tab: AgentsTab) {
                     ..crate::events::WorkflowView::default()
                 })
                 .collect();
-            app.process_command(UiCommand::SetWorkflows(workflows));
+            app.show_workflow_rows(workflows);
         }
         _ => {}
     }

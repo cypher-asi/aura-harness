@@ -1,9 +1,10 @@
 //! The WORKFLOWS app: every workflow, two rows each, and create, rename,
 //! duplicate, delete, enable or disable and run now.
 //!
-//! The list comes from the session (`UiCommand::SetWorkflows`), asked for
-//! each time the tab is shown and sent back after every action. Actions go
-//! as `UiEvent::Workflow`; names are asked for on the input line
+//! The list comes from the workflows store (`WorkflowUpdate::SetList`),
+//! asked for each time the tab is shown; the session sends it again after
+//! every change and every run that ends. Actions go to the store as
+//! `UiEvent::WorkflowRequest`; names are asked for on the input line
 //! ([`prompt`]), and a delete goes only once the user answers `y` there.
 //!
 //! Picking a workflow opens it in the main area
@@ -16,7 +17,8 @@ pub(crate) mod tests;
 
 use super::super::{contains, App, NotificationType};
 use crate::app::wheel_views::WheelList;
-use crate::events::{UiEvent, WorkflowAction, WorkflowView};
+use crate::events::{UiEvent, WorkflowRequest, WorkflowSummary, WorkflowView};
+use aura_core_workflows::WorkflowId;
 use crossterm::event::{KeyCode, KeyEvent};
 use prompt::Asking;
 use ratatui::layout::Rect;
@@ -38,6 +40,8 @@ pub(crate) struct WorkflowsState {
     new_row_area: Option<Rect>,
     /// The first workflow shown; the wheel moves it ([`WheelList::Workflows`])
     pub(in crate::app) scroll: usize,
+    /// A workflow just made, highlighted once the list shows it
+    created: Option<String>,
 }
 
 impl App {
@@ -100,6 +104,32 @@ impl App {
         }
     }
 
+    /// Show `rows` as the list, as the store's list would: for tests
+    /// outside this module that draw a list without a store behind it.
+    #[doc(hidden)]
+    pub fn show_workflow_rows(&mut self, rows: Vec<WorkflowView>) {
+        self.set_workflows(rows);
+    }
+
+    /// The store's list arrived: show it.
+    pub(in crate::app) fn set_workflow_summaries(&mut self, list: &[WorkflowSummary]) {
+        self.set_workflows(list.iter().map(WorkflowView::of).collect());
+    }
+
+    /// A run of workflow `id` started (`running`) or ended: its row says so
+    /// before the list that follows a run's end comes.
+    pub(in crate::app) fn mark_workflow_running(&mut self, id: &str, running: bool) {
+        if let Some(row) = self.workflows.rows.iter_mut().find(|row| row.id == id) {
+            row.running = running;
+        }
+    }
+
+    /// A workflow was made: the next list shows it, highlighted.
+    pub(in crate::app) fn workflow_created(&mut self, id: &str) {
+        self.workflows.created = Some(id.to_string());
+        self.show_workflow_notice(Ok("Workflow created".to_string()));
+    }
+
     pub(in crate::app) fn set_workflows(&mut self, rows: Vec<WorkflowView>) {
         let selected_id = self
             .workflows
@@ -109,7 +139,8 @@ impl App {
         self.workflows.rows = rows;
         self.workflows.loaded = true;
         // Keep the highlight on its workflow, wherever the list put it.
-        let at = selected_id.and_then(|id| self.workflows.rows.iter().position(|r| r.id == id));
+        let wanted = self.workflows.created.take().or(selected_id);
+        let at = wanted.and_then(|id| self.workflows.rows.iter().position(|r| r.id == id));
         self.workflows.selected = at
             .unwrap_or(self.workflows.selected)
             .min(self.workflows.rows.len());
@@ -157,7 +188,7 @@ impl App {
 
     /// The tab came to the front: ask for the list again.
     pub(super) fn show_workflows_app(&mut self) {
-        self.send_workflow("", WorkflowAction::Refresh);
+        self.send_workflow_request(WorkflowRequest::List);
     }
 
     /// The workflow row at a screen cell, its two rows either; the list's
@@ -227,25 +258,33 @@ impl App {
             self.notify_workflow("Pick a workflow first, or press n to make one");
             return;
         };
-        let action = match key {
-            'r' => return self.ask_workflow_name(Some(&row)),
-            'c' => WorkflowAction::Duplicate,
-            'e' => WorkflowAction::SetEnabled {
+        if key == 'r' {
+            return self.ask_workflow_name(Some(&row));
+        }
+        let Some(id) = workflow_id(&row.id) else {
+            return;
+        };
+        let request = match key {
+            'c' => WorkflowRequest::Duplicate(id),
+            'e' => WorkflowRequest::SetEnabled {
+                id,
                 enabled: !row.enabled,
             },
-            _ => WorkflowAction::RunNow,
+            _ => WorkflowRequest::RunNow { id, payload: None },
         };
-        self.send_workflow(&row.id, action);
+        self.send_workflow_request(request);
     }
 
     fn notify_workflow(&mut self, text: &str) {
         self.notifications.current = Some((text.to_string(), NotificationType::Warning));
     }
 
-    fn send_workflow(&mut self, id: &str, action: WorkflowAction) {
-        self.try_send_event(UiEvent::Workflow {
-            id: id.to_string(),
-            action,
-        });
+    fn send_workflow_request(&mut self, request: WorkflowRequest) {
+        self.try_send_event(UiEvent::WorkflowRequest(request));
     }
+}
+
+/// `id` as the store names workflows; `None` for one it never would.
+fn workflow_id(id: &str) -> Option<WorkflowId> {
+    WorkflowId::new(id).ok()
 }
