@@ -151,6 +151,11 @@ impl CloudHub {
             let (run_id, end) = hub.drive_turn(&node, &turn, &tx, &cancel).await;
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
+            drop(tx);
+            // Right after a turn the hub knows nothing it started runs
+            // there: the best moment to bring an outdated node up to its
+            // build, so the next turn has its commit tools.
+            hub.update_outdated_node(&hex, &BootReporter::none()).await;
         });
         rx
     }
