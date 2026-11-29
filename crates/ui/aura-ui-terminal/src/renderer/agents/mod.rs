@@ -152,17 +152,23 @@ fn draw_list(
 
 /// What follows an agent's name in every list it is in: `(P)` while it
 /// is in plan mode, then its cloud when it runs in the cloud, from
-/// [`App::cloud_badge`], gray, dimmer with the owner's name for another
-/// user's agent. The cloud shows whatever the agent is doing: a cloud
-/// member plans first, and its `(P)` must not hide where it runs.
+/// [`App::cloud_badge`]. The cloud is in the accent while the agent is
+/// `active` ([`App::cloud_agent_active`]) and gray otherwise; another
+/// user's agent's cloud is dimmer whatever it does. The cloud shows
+/// whatever the agent is doing: a cloud member plans first, and its `(P)`
+/// must not hide where it runs.
 pub(super) fn agent_badge<'b>(
     theme: &Theme,
-    plan_mode: bool,
+    (plan_mode, active): (bool, bool),
     cloud: Option<&'b (String, bool)>,
 ) -> Option<RowBadge<'b>> {
     let colors = &theme.colors;
     let cloud = cloud.map(|(text, foreign)| {
-        let color = if *foreign { colors.faint } else { colors.muted };
+        let color = match (*foreign, active) {
+            (true, _) => colors.faint,
+            (false, true) => colors.success,
+            (false, false) => colors.muted,
+        };
         (text.as_str(), color)
     });
     if plan_mode {
