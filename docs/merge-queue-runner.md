@@ -1,0 +1,401 @@
+# Merge queue runner and batching
+
+The merge queue ([software-factory.md §4](software-factory.md#4-the-merge-queue))
+lands one entry at a time from inside the hub app on the user's machine.
+This document designs two changes and measures what they buy:
+
+1. **A queue runner**: an opt-in, always-on aura node on one boxd machine
+   per repo that owns the queue (entries, landing, the queue file, a warm
+   cargo cache and its own GitHub access). The hub becomes its client.
+2. **Batching**: several waiting entries tested as one combined merge,
+   landed together at exactly the tested commit, and split by bisection
+   when the combination fails.
+
+Neither changes the queue's guarantees. Above all, **the target only ever
+moves to a commit every check passed on**, and no entry is lost or landed
+twice.
+
+Status: design. The runner is off by default (`[cloud.queue_runner]`,
+below); the local queue stays the default until the user turns it on.
+Batching is per repo (`batch` in `.aura/merge-queue.toml`).
+
+## 1. Where the time goes today
+
+From `git log --first-parent origin/main` for 2026-11-28, read with
+`bash scripts/queue-speed.sh "2026-11-28T00:00:00-05:00"`. *Gap* is the
+time since the queue's previous landing; *wait* is the time from the
+branch's last commit (`git_ship` merges main into the branch right before
+it pushes, so this is close to when it was queued) to its landing.
+
+| Measure | Value |
+|---|---|
+| Landings (q37 to q111) | 41 |
+| Entry ids that never landed | 34 of 75 (failed, expired, or updated by a later push) |
+| Gap, median / mean | 7.0 min / 27.9 min |
+| Wait, median / mean / longest | 1.9 min / 4.2 min / 24.4 min (q98) |
+| Busy burst q100 to q109 (9 entries) | 24 min, 2.0 to 3.1 min each; waits grew to 8.2 min |
+| Longest stop | 9.7 h (q58 06:21 to q74 16:03), ids q59 to q73 never landed |
+
+The queue's own `merge-history.jsonl` (exact `enqueued_at`, `started_at`,
+`finished_at` per entry, and every failure) lives in the repo's common
+git dir on the user's machine, which this measurement couldn't read.
+`scripts/queue-speed.sh` gives upper bounds from git alone; the history
+file would split each landing into fetch, merge, checks and push.
+
+Three things stand out:
+
+- **Service time.** Back to back, a landing takes 2 to 3 minutes with a
+  warm cache and up to about 25 minutes cold or after a root-crate change.
+  Almost everything depends on the root crate, so per-crate test selection
+  can't shrink it much (RUS207's finding). Only running fewer test runs
+  can.
+- **Queueing.** In a burst, each entry waits for every entry ahead of it:
+  q104 to q108 each waited 4 to 8 minutes behind the others. Ten waiting
+  entries at 2.5 to 25 minutes each take 25 minutes to 4 hours.
+- **Availability.** Nothing lands while the app is closed. The longest
+  stop was 9.7 hours, and the entries queued then never landed.
+
+## 2. Design overview
+
+```mermaid
+flowchart LR
+  subgraph Hub["Hub app (user's machine)"]
+    O[observe pushes] --> J[local journal<br/>merge-queue.json]
+    J --> C[runner client]
+    C --> T[Queue tab, agent notices]
+    J -. fallback .-> LP[local Processor]
+  end
+  subgraph Runner["Queue runner (boxd machine)"]
+    API["/api/queue/*"] --> Q[MergeQueue + Processor]
+    Q --> W[worktree + warm CARGO_TARGET_DIR]
+  end
+  subgraph GitHub
+    M[refs/heads/main]
+    L[refs/aura-queue/lease]
+    PR[PRs]
+  end
+  C <-->|HTTPS, node token| API
+  Q -->|atomic push: main + lease| M
+  Q --> L
+  Q --> PR
+  LP -->|atomic push: main + lease| M
+```
+
+The runner is the same `MergeQueue` and `Processor` the hub runs today,
+hosted in an aura node with a few queue routes. The hub keeps observing
+pushes, keeps a local copy of every entry it was given, forwards it to
+the runner, and shows the runner's state. Exactly one of them lands at a
+time: whoever holds the **lease** on the repo's remote.
+
+## 3. The runner
+
+**Machine.** One boxd machine per repo, created by the existing fleet code
+from the project snapshot (a finished build and a running node). It is
+labelled `aura.role=queue-runner` so the agent idle sweep and orphan sweep
+leave it alone; its own idle policy is in §8.
+
+**Repo and cache.** The runner works from a clone in its persistent disk
+(`/var/lib/aura/queue/<owner>/<repo>`), with the queue's work folder next
+to it. The checks run with a fixed `CARGO_TARGET_DIR` on that disk, so
+every entry and batch builds incrementally on the last one. Today's
+worktree already keeps `target/` between entries (`git clean -fd` keeps
+ignored files); the runner makes it explicit and keeps it across restarts,
+hibernation and snapshot updates. A cache that fails to build in a
+confusing way can be dropped with one call (`DELETE /api/queue/cache`);
+the next run builds cold.
+
+**GitHub access.** The runner uses the repo's existing GitHub App
+installation token, kept as a boxd host-bound secret
+([`aura-engine-cloud` `repos`](../crates/engine/aura-engine-cloud/src/repos.rs)).
+The machine only ever sees a `bxds_` placeholder, which boxd swaps for the
+token on requests to `github.com` and `api.github.com`. Git and the
+forge client read the placeholder from the environment; nothing logs it.
+That's the same path cloud agents push with today.
+
+**API** (node routes, node token required, every call with a timeout):
+
+| Route | What it does |
+|---|---|
+| `POST /api/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head (returns the existing entry) |
+| `POST /api/queue/files` | Record an entry's changed files (overlap warnings) |
+| `GET /api/queue/page?finished=N` | The `QueuePage` the Queue tab shows, plus the lease and the runner's health |
+| `GET /api/queue/events?after=SEQ` | Finished and held entries since `SEQ`, for agent notices |
+| `POST /api/queue/handoff` | Import entries the hub ran while it held the lease, then take the lease |
+| `POST /api/queue/release` | Finish the running entry, release the lease, stop landing |
+
+Events carry a sequence number kept in the queue file, so a hub that was
+away catches up on every notice it missed, and a notice is delivered once
+per sequence number.
+
+## 4. The hub as a client
+
+With the runner on, the hub:
+
+1. **Journals every push first.** An observed push goes into the hub's
+   local `merge-queue.json` as today (status `queued`), and only then to
+   the runner. An entry the runner hasn't acknowledged is sent again on
+   the next poll. Enqueue is idempotent, so resending never makes a
+   second entry.
+2. **Mirrors the runner.** It polls `page` and `events` (every 15 s while
+   a Queue tab is open or entries are in flight, every 60 s otherwise) and
+   writes what it reads over its local copy. The Queue tab, the agent
+   notices and the overlap warnings read that copy, so they behave the
+   same whether the runner or the hub lands.
+3. **Doesn't land.** Its local `Processor` doesn't start while the runner
+   holds a live lease.
+
+## 5. The lease
+
+The lease is a ref on the repo's remote, `refs/aura-queue/lease`, pointing
+at a commit whose message is a small JSON record:
+
+```json
+{"owner": "runner:aura-queue-cypher-asi-aura-harness", "epoch": 7, "expires_at": "2026-11-29T05:10:00Z"}
+```
+
+It has no file tree and nothing else: no queue state, no logs, nothing
+that could leak from a public repo.
+
+- **Take.** Read the lease. If it is yours, or has expired (plus a
+  2-minute margin for clock skew), push a new lease commit with
+  `--force-with-lease=refs/aura-queue/lease:<sha read>`: a compare and
+  swap on GitHub. Taking a lease from another owner increments `epoch`.
+- **Renew.** The holder pushes the same compare-and-swap every minute; a
+  lease lasts 10 minutes. A renewal that fails because the ref moved means
+  the lease is lost: the holder stops at once and abandons its running
+  entry without landing it.
+- **Land, fenced.** Every push that moves the target is one atomic push
+  that also renews the lease:
+
+  ```text
+  git push --atomic --porcelain origin \
+      --force-with-lease=refs/aura-queue/lease:<my lease sha> \
+      <tested commit>:refs/heads/main <renewed lease>:refs/aura-queue/lease
+  ```
+
+  The target update is not forced (fast-forward only), as today. If anyone
+  took the lease since, GitHub rejects the whole push and the target
+  doesn't move. Safety never depends on clocks: a holder whose clock is
+  wrong, or that was paused for an hour, still can't land after losing the
+  lease. Clocks only decide when a lease may be taken over.
+- **Release.** The holder pushes a lease commit with `expires_at` in the
+  past, again as a compare and swap.
+
+A repo with no remote (a local target) has no runner and no lease; its
+local `ProcessorLock` is enough, as today.
+
+### Why no entry lands twice
+
+An entry has landed when its head is an ancestor of the target. Every run
+already checks that first (`Integrator::landed`, the `on_target` check in
+`pull_request.rs`) and marks the entry merged without pushing. A new
+owner working from a stale copy of the queue can only re-run an entry,
+find it on the target, and record it as merged. It can't land it again.
+
+### Why no entry is lost
+
+Every entry is in the hub's journal before it reaches the runner, and in
+the runner's queue file once acknowledged. Each owner's queue file is
+replaced atomically and recovered at start (`QueueState::recover`). On a
+switch-over, the new owner starts from the union of both (§6).
+
+## 6. Hand-off and fallback
+
+| Situation | What happens |
+|---|---|
+| Runner turned on | The hub finishes its running entry, releases the lease and calls `handoff` with its queue. The runner imports the entries it lacks, takes the lease and starts. |
+| Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
+| Runner unreachable, lease expired (≥ 12 min) | The hub takes the lease (epoch + 1), recovers its local copy (running entries go back in their place) and lands locally, as today. |
+| Runner back while the hub holds the lease | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
+| Runner turned off | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. |
+
+The one stale case: the runner failed an entry after the hub's last
+mirror, then became unreachable. The hub still has the entry as queued,
+so it runs it again. A real failure fails again (the agent may get a
+second notice, saying the same thing); a flaky one may now pass and land,
+tested. Nothing untested lands either way.
+
+## 7. Batching
+
+`batch = N` in `.aura/merge-queue.toml` sets the largest batch: the
+default is 4, at most 8, and `batch = 1` turns batching off.
+
+### Building a batch
+
+The processor claims up to `N` waiting entries, oldest first, that land
+the same way (same remote, through PRs or by push). The integrator builds
+a chain on the latest target `T`, each step a merge commit exactly as a
+single landing makes one (the target first, then the branch, with
+generated files resolved):
+
+```text
+T ── M1 ── M2 ── M3 ── M4        Mi = merge(M(i-1), head of entry i)
+     │     │     │     │
+     e1    e2    e3    e4
+```
+
+An entry that conflicts with the chain, is already on the target, or
+moved since it was claimed **cuts the chain**: only the entries before it
+are tested, and it runs next on its own, exactly as today.
+
+### Testing and landing
+
+The checks run once, on the chain's tip `Mk`, with `AURA_QUEUE_BASE=T` so
+`scripts/queue-check.sh` selects the projects the whole batch changes
+(RUS202). Today the script diffs `HEAD^1..HEAD`, which for `Mk` would see
+only the last entry.
+
+On a pass:
+
+1. Each PR branch `i` fast-forwards to `Mi` (`Mi` has the branch's head as
+   its second parent), so each PR's head is its own commit in the chain.
+2. Each PR is read again; it must be open with head `Mi`. An entry whose
+   PR was closed, merged outside the queue or moved fails or retries on
+   its own, as today, and cuts the batch (below).
+3. The target must still be `T`.
+4. **One** atomic, fenced push moves the target from `T` to `Mk`. GitHub
+   marks every PR merged, since each head is now on the target. The target
+   never points at an untested `Mi`: it goes from `T` straight to the
+   tested `Mk`.
+
+Each entry records `merged = Mi` and a note naming the batch and the
+tested commit (`landed in batch q110 to q113, tested as 3f2a1c9`).
+
+A prefix `M1..Mj` lands only if `Mj` itself was tested. When step 2 cuts
+the batch at entry `i`, the prefix `M(i-1)` wasn't tested on its own, so
+nothing lands from that run: the entries before `i` go back to the front
+of the queue and are tested again as their own batch, rather than landing
+an untested prefix.
+
+### Bisection
+
+A failed batch says only that some prefix fails. The processor keeps `f`,
+the shortest prefix known to fail on the current target, and an
+adaptive size `s` (start at `N`, halve on every failed run, grow by one on
+every pass, between 1 and `N`):
+
+```text
+k = min(s, waiting)            when f is unknown
+k = max(1, f / 2)              when f is known
+k == 1: run the entry alone, exactly as today (full PR report)
+        merged → f = f - 1 (unknown at 0);  failed → f = unknown
+k > 1:  test the prefix of k (the chain commit Mk)
+        passed → land k entries; f = f - k
+        failed → f = k
+```
+
+A broken target, a flaky test and an unreachable forge are decided first,
+exactly as for one entry: a failed batch goes through the existing
+diagnosis (rerun the failing tests on `T`; rerun them on `Mk` once to spot
+flakiness). Only a batch whose failure is its own goes to bisection.
+
+Only an entry that fails **alone** is failed and reported to its agent.
+A failed batch reports nothing to PRs beyond a pending status. So agents
+get the same notices as today, about their own change, and an entry that
+only fails in combination with an earlier one is found exactly. The
+earlier ones land first, then it fails alone on top of them.
+
+### What batching saves
+
+Test runs per entry with a busy queue, simulated over 200,000 entries
+with independent failures at rate `p` (the algorithm above; the last
+column keeps `s` fixed at `N`):
+
+| `p` (test failures) | `N`=1 | `N`=2 | `N`=4 | `N`=8 | `N`=4 without adaptive `s` |
+|---|---|---|---|---|---|
+| 0 | 1.00 | 0.50 | 0.25 | 0.12 | 0.25 |
+| 0.05 | 1.00 | 0.61 | 0.44 | 0.40 | 0.39 |
+| 0.10 | 1.00 | 0.70 | 0.60 | 0.59 | 0.54 |
+| 0.20 | 1.00 | 0.88 | 0.85 | 0.86 | 0.83 |
+| 0.30 | 1.00 | 1.01 | 1.01 | 1.01 | 1.12 |
+| 0.45 | 1.00 | 1.14 | 1.15 | 1.15 | 1.70 |
+
+Without the adaptive size, batching loses badly once more than a quarter
+of entries fail their checks; with it, the worst case stays within 15% of
+one at a time. The default is `N = 4`: nearly all of the gain at low
+failure rates, and small batches keep each bisection short. Conflicts,
+closed PRs and already-landed entries cut the chain before any test, so
+they don't count towards `p`. The history file will tell the real check
+failure rate; until then, 34 of 75 ids not landing today is an upper
+bound that includes all of those.
+
+## 8. Cost
+
+boxd bills active vCPU, memory in use and disk written, per second
+(`PriceRates::boxd_list`: €0.039 per active vCPU-hour, €0.012 per GiB-hour
+of memory in use, €0.00008 per GiB-hour of disk).
+
+**Recommended size: `S8x32`** (8 vCPU, 32 GiB), so `cargo test
+--workspace` builds and tests with 8 jobs. `S4x16` costs about half as
+much while testing and takes roughly twice as long cold.
+
+| State | Estimate |
+|---|---|
+| Testing (8 vCPU busy, 12 to 20 GiB in use) | about €0.45 to €0.55 per hour |
+| Awake and idle (node only, 2 to 4 GiB in use) | about €0.03 to €0.05 per hour, €22 to €36 a month |
+| Hibernated (disk only: repo, cache 30 to 60 GiB) | about €0.003 to €0.005 per hour, €2 to €4 a month |
+| Today's load (41 landings, an estimated 3.5 h of checks) | about €2 a day testing; batching lowers it |
+
+Idle options, for the user to choose:
+
+1. **Always awake.** About €25 to €35 a month idle on top of testing.
+   Lands at once, any time.
+2. **Hibernate after 30 minutes with nothing queued (recommended).** Only
+   the hub's cloud agents push into the queue, and they only work while
+   the hub is open, so an empty queue has nothing to do until the next
+   push. The hub wakes the runner on the next push (seconds; the cache is
+   on disk and survives). Queued entries still land after the app closes.
+   Idle cost is disk only, about €2 to €4 a month.
+3. **Suspend (memory kept) after 5 minutes idle.** Wakes faster than
+   hibernation; memory stays billed while suspended.
+
+No real runner is created until the user approves the size and the idle
+option. Everything is built and tested against the fake fleet provider
+(`aura_engine_cloud::fake::FakeProvider`) first.
+
+## 9. Config
+
+```toml
+# ~/.aura/config.toml (the user's; off by default)
+[cloud.queue_runner]
+enabled = false          # the local queue stays the default
+machine_size = "s8x32"
+idle = "hibernate"       # "awake" | "hibernate" | "suspend"
+idle_minutes = 30
+lease_secs = 600
+```
+
+```toml
+# .aura/merge-queue.toml (the repo's, committed on the target)
+batch = 4                # 1 = one at a time; at most 8
+```
+
+## 10. Failure cases
+
+| Failure | Behaviour |
+|---|---|
+| Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
+| Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
+| Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
+| Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
+| GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |
+| Clock skew | Affects only when an expired lease may be taken (2-minute margin); never safety. |
+| Cache corrupt | A check that fails on `T` alone with build errors is diagnosed as a broken target, which parks the queue; `DELETE /api/queue/cache` and a cold rebuild clear it. |
+| Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
+| Broken target | Detected before bisection; the queue parks as today until the target moves. |
+
+## 11. Work plan
+
+Each step is its own PR through the queue:
+
+1. This document and `scripts/queue-speed.sh`.
+2. Batching in `aura-exec-merge-queue`: `batch` config,
+   `QueueState::claim_batch`, `Integrator::integrate_batch`, the chain and
+   bisection. Works for the local queue on its own.
+3. The lease ref and the fenced, atomic landing push.
+4. The runner: queue routes in the node, `NodeClient` methods, the
+   persistent `CARGO_TARGET_DIR`.
+5. Runner provisioning in the fleet behind `[cloud.queue_runner]`, tested
+   on `FakeProvider`.
+6. The hub as a client: the journal, mirroring for the Queue tab and
+   notices, fallback and hand-back.

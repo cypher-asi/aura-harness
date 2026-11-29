@@ -248,7 +248,8 @@ its own instructions, so the guard isn't built for it.
 
 ## 4. The merge queue
 
-Crate: `crates/exec/aura-exec-merge-queue`.
+Crate: `crates/exec/aura-exec-merge-queue`. The planned cloud runner and
+batching are designed in [merge-queue-runner.md](merge-queue-runner.md).
 
 | Module | Role |
 |---|---|
