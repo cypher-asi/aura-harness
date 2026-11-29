@@ -11,8 +11,12 @@ use std::time::{Duration, Instant};
 /// Most queued input events handled between two frames, so a flood of
 /// input still lets the screen update.
 const MAX_EVENTS_PER_FRAME: usize = 256;
-/// Time between frames without input; spinners advance once a frame.
-const FRAME: Duration = Duration::from_millis(50);
+/// Time between the app's ticks; spinners and other animations step once
+/// a tick.
+const TICK: Duration = Duration::from_millis(50);
+/// Least time between two frames, so what the agents change on screen
+/// shows up to 60 times a second.
+const MIN_FRAME: Duration = Duration::from_millis(16);
 /// Longest the screen goes undrawn while nothing on it changes, for what
 /// changes with time alone.
 const IDLE_FRAME: Duration = Duration::from_secs(1);
@@ -74,12 +78,43 @@ pub fn run(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
     ran
 }
 
+/// When the loop last ticked and drew, and how long that frame took.
+pub(super) struct Pace {
+    pub(super) ticked: Instant,
+    pub(super) drawn: Option<Instant>,
+    pub(super) took: Duration,
+}
+
+impl Pace {
+    pub(super) fn next_tick(&self) -> Instant {
+        self.ticked + TICK
+    }
+
+    /// When the next frame may be drawn: [`MIN_FRAME`] after the last, or
+    /// twice as long as that one took, so drawing takes at most half the
+    /// loop's time however slow frames get.
+    pub(super) fn next_frame(&self) -> Instant {
+        let gap = MIN_FRAME.max(self.took.saturating_mul(2));
+        self.drawn.map_or_else(Instant::now, |at| at + gap)
+    }
+}
+
 fn frames(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
-    let mut drawn: Option<Instant> = None;
+    let mut pace = Pace {
+        ticked: Instant::now(),
+        drawn: None,
+        took: Duration::ZERO,
+    };
+    // The agents' commands go first, so the records loaded at startup
+    // show on the first frame.
+    let mut tick = true;
     loop {
-        // The agents' commands go first, so the records loaded at
-        // startup show on the first frame.
-        app.tick();
+        // The app ticks after input and on the tick, which steps its
+        // animations; frames in between only show what the agents changed.
+        if tick || Instant::now() >= pace.next_tick() {
+            app.tick();
+            pace.ticked = Instant::now();
+        }
         if screen.before_frame(app)? {
             continue;
         }
@@ -88,16 +123,20 @@ fn frames(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
         // Draw what changed: what the agents sent, input, a turning
         // spinner. A screen where nothing moves is drawn now and then
         // all the same.
-        let stale = drawn.is_none_or(|at| at.elapsed() >= IDLE_FRAME);
+        let stale = pace.drawn.is_none_or(|at| at.elapsed() >= IDLE_FRAME);
         if app.take_redraw() || resized || stale {
+            let started = Instant::now();
             screen.draw(app)?;
-            drawn = Some(Instant::now());
+            let drawn = Instant::now();
+            pace.drawn = Some(drawn);
+            pace.took = drawn - started;
         }
 
-        // Wait for input until the next animation frame, then take every
+        // Wait for input until the next tick or frame, then take every
         // event already queued before drawing again, so a burst of wheel
         // ticks or key repeats costs one frame instead of one frame each.
-        if !wait_for_input(screen, app)? {
+        tick = wait_for_input(screen, app, &pace)?;
+        if !tick {
             continue;
         }
         for _ in 0..MAX_EVENTS_PER_FRAME {
@@ -114,12 +153,17 @@ fn frames(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
     }
 }
 
-/// Wait up to one [`FRAME`] for input, applying the agents' commands as
+/// Wait for input until the next tick, or until the next frame once the
+/// agents' commands change what is on screen, applying the commands as
 /// they arrive. Returns whether input is waiting.
-fn wait_for_input(screen: &mut impl Screen, app: &mut App) -> io::Result<bool> {
-    let deadline = Instant::now() + FRAME;
+fn wait_for_input(screen: &mut impl Screen, app: &mut App, pace: &Pace) -> io::Result<bool> {
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let until = if app.redraw_pending() {
+            pace.next_tick().min(pace.next_frame())
+        } else {
+            pace.next_tick()
+        };
+        let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(false);
         }

@@ -2,6 +2,14 @@
 
 ##### Changed
 
+- The terminal shows what changes on screen up to 60 times a second
+  instead of 20, so a reply streaming into the chat moves smoothly.
+  Spinners keep their pace, and frames space out when they take long.
+  With 200 agents streaming code, tool output, mail and long replies,
+  the terminal drew 2.7 times as many frames, each cheaper (half of
+  them under 0.9 ms instead of 1.5 ms), and keys showed as quickly as
+  before.
+
 - The app's own work (the event loop, the agents' turns, reading and
   saving records) now runs 3 nice levels below the UI instead of 10,
   and the commands agents run (`run_command`, build verification, the

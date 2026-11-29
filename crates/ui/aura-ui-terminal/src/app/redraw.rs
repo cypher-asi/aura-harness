@@ -125,6 +125,13 @@ impl App {
         self.ticks.redraw = true;
     }
 
+    /// Whether the next [`Self::take_redraw`] says the screen changed,
+    /// without taking it.
+    #[must_use]
+    pub const fn redraw_pending(&self) -> bool {
+        self.ticks.redraw
+    }
+
     /// Note whether the frame just drawn has code drawn plain while
     /// another thread highlights it: `Some` of how much highlighting was
     /// done later before the frame.
