@@ -237,7 +237,7 @@ impl CloudHub {
             .lock()
             .as_ref()
             .map(|seen| seen.digest.clone());
-        !self.fleet.node_outdated(agent, hub_build.as_deref())
+        self.fleet.node_can_commit(agent, hub_build.as_deref())
     }
 
     /// When `agent`'s node is still older than the hub's cloud build (the
@@ -251,7 +251,7 @@ impl CloudHub {
         let _after_any_update = lock.lock().await;
         let hub_build = self.hub_build().await;
         let node_build = self.fleet.node_build(agent);
-        let outdated = self.fleet.node_outdated(agent, hub_build.as_deref());
+        let outdated = !self.fleet.node_can_commit(agent, hub_build.as_deref());
         tracing::info!(
             %agent,
             node_build = node_build.as_deref().unwrap_or("none"),

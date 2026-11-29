@@ -84,6 +84,24 @@ impl VmFleet {
         })
     }
 
+    /// Whether `agent`'s node may commit and ship. It can't when it lacks
+    /// `git_ship`, or reports no build while the hub has one to compare:
+    /// it is older than #159, and may lack the guards on what a commit
+    /// takes (the hub's seeded files, before #76). A node that reports a
+    /// build has those guards, whichever build it is, so it keeps its
+    /// tools while it waits to be updated to the hub's latest: every
+    /// rebuild of the cloud build would otherwise take every machine's
+    /// tools away until it is next idle.
+    #[must_use]
+    pub fn node_can_commit(&self, agent: &str, hub_build: Option<&str>) -> bool {
+        let machines = self.machines.lock();
+        machines.get(agent).is_none_or(|entry| {
+            let offers_ship = entry.node_tools.iter().any(|tool| tool == SHIP_TOOL);
+            let says_its_build = hub_build.is_none() || entry.node_build.is_some();
+            entry.node_token.is_none() || (offers_ship && says_its_build)
+        })
+    }
+
     /// Whether `agent`'s node should get `hub_build`: it is outdated, and
     /// that build wasn't installed on it already, unless the node reports
     /// a build and it isn't that one. Only a node too old to report its
