@@ -87,6 +87,13 @@ fn machine_sizes_parse_and_print() {
         assert_eq!(size.as_spec().parse::<MachineSize>(), Ok(size));
         assert_eq!(size.to_string(), size.as_spec());
     }
+    assert_eq!("16x64".parse::<MachineSize>(), Ok(MachineSize::S16x64));
+    assert_eq!("32".parse::<MachineSize>(), Ok(MachineSize::S32x128));
+    assert_eq!(MachineSize::S32x128.smaller(), Some(MachineSize::S16x64));
+    assert_eq!(
+        MachineSize::new(12, 48).and_then(MachineSize::smaller),
+        Some(MachineSize::S8x32)
+    );
     assert_eq!("8".parse::<MachineSize>(), Ok(MachineSize::S8x32));
     assert_eq!("4X16G".parse::<MachineSize>(), Ok(MachineSize::S4x16));
     assert_eq!("2x8GiB".parse::<MachineSize>(), Ok(MachineSize::S2x8));

@@ -172,8 +172,8 @@ impl QueueState {
     }
 }
 
-/// The files `entry` changes against `target`, from where they last had
-/// a common commit (`git diff --name-only <target>...<head>`).
+/// The files `entry`'s branch itself changes since it left `target`
+/// ([`own_files`]): not the files of a main merged into it.
 ///
 /// # Errors
 /// The branch or the target can't be fetched or compared.
@@ -185,8 +185,8 @@ pub async fn changed_files(
 ) -> Result<Vec<String>, QueueError> {
     let top = &repo.top;
     let Some(remote) = entry.remote.as_deref() else {
-        let range = format!("refs/heads/{target}...{}", entry.head);
-        return diff_names(top, &[&range], timeout).await;
+        let target = format!("refs/heads/{target}");
+        return own_files(top, &target, &entry.head, timeout).await;
     };
     let scan = format!("refs/aura-queue/scan/{}", entry.id);
     let (target_ref, head_ref) = (format!("{scan}/target"), format!("{scan}/head"));
@@ -201,10 +201,7 @@ pub async fn changed_files(
     .concat();
     let fetched = git::ok(top, &args, timeout).await;
     let files = match fetched {
-        Ok(_) => {
-            let range = format!("{target_ref}...{}", entry.head);
-            diff_names(top, &[&range], timeout).await
-        }
+        Ok(_) => own_files(top, &target_ref, &entry.head, timeout).await,
         Err(error) => Err(error),
     };
     for reference in [&target_ref, &head_ref] {
@@ -242,8 +239,59 @@ pub async fn worktree_work(
     if !base.ok || base.stdout.is_empty() {
         return Ok(None);
     }
-    let files = diff_names(dir, &[&base.stdout], timeout).await?;
+    let mut files = own_files(dir, &base_ref, "HEAD", timeout).await?;
+    // And what it changes but hasn't committed yet.
+    for file in diff_names(dir, &["HEAD"], timeout).await? {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files.sort();
+    files.truncate(MAX_FILES);
     Ok(Some((branch, files)))
+}
+
+/// The files `head`'s branch itself changes since it left `target`:
+/// those its own commits (first parents, from the merge base on) change,
+/// and those a merge of the target into it changes beyond both sides
+/// (a conflict resolved by hand).
+///
+/// Not a plain `target...head` diff: when `target` is older than a main
+/// the branch merged in (a hub whose local `main` lags, a worktree that
+/// pulled), that diff lists main's own files as the branch's, and the
+/// queue warned of overlaps that weren't there.
+async fn own_files(
+    dir: &Path,
+    target: &str,
+    head: &str,
+    timeout: std::time::Duration,
+) -> Result<Vec<String>, QueueError> {
+    let base = git::ok(dir, &["merge-base", target, head], timeout).await?;
+    let range = format!("{base}..{head}");
+    let listed = git::ok(
+        dir,
+        &[
+            "log",
+            "--first-parent",
+            "--cc",
+            "--no-renames",
+            "--format=",
+            "--name-only",
+            &range,
+        ],
+        timeout,
+    )
+    .await?;
+    let files: std::collections::BTreeSet<&str> = listed
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    Ok(files
+        .into_iter()
+        .take(MAX_FILES)
+        .map(str::to_string)
+        .collect())
 }
 
 async fn diff_names(

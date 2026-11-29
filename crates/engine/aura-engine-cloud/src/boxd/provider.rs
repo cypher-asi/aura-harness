@@ -340,6 +340,22 @@ impl VmProvider for BoxdProvider {
         })
     }
 
+    async fn machine_sizes(&self) -> CloudResult<crate::sizes::SizeOffer> {
+        let request = proto::GetOrgMachineDefaultsRequest {
+            org_id: self.org.clone(),
+        };
+        let answer = self
+            .unary(
+                "GetOrgMachineDefaults",
+                &self.create_endpoint(),
+                request,
+                CALL_TIMEOUT,
+                |mut c, r| async move { c.get_org_machine_defaults(r).await },
+            )
+            .await?;
+        Ok(super::wire::size_offer(&answer))
+    }
+
     async fn machine_usage(&self, machine: &str) -> CloudResult<UsageReading> {
         const OP: &str = "GetVmUsage";
         let request = proto::GetVmUsageRequest {

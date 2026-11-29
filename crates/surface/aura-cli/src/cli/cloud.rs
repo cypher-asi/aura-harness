@@ -17,6 +17,17 @@ pub enum CloudSubcommand {
     Setup,
     /// Show the cloud settings, where the key came from and the placed agents.
     Status,
+    /// Time the merge queue's check on a fresh machine of each size boxd
+    /// allows (cold, then warm), destroy each, and write the timings and
+    /// costs to `AURA_HOME/queue-bench.md`. Billed by boxd.
+    QueueBench {
+        /// Sizes to try (`8x32,16x64`); default every size the org may use.
+        #[arg(long, value_delimiter = ',')]
+        sizes: Vec<aura_config::MachineSize>,
+        /// The repository (`owner/name` or URL); default `origin` here.
+        #[arg(long)]
+        repo: Option<String>,
+    },
 }
 
 /// `aura node` parent command.

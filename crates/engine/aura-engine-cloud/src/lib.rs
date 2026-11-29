@@ -73,6 +73,7 @@ pub mod provider;
 pub mod queue_runner;
 pub mod replica;
 pub mod repos;
+pub mod sizes;
 pub mod snapshots;
 pub mod token;
 pub mod workspace;

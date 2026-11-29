@@ -176,3 +176,20 @@ async fn a_runner_cut_off_mid_check_recovers_the_entry_and_lands_it_once() {
     let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
     assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 1);
 }
+
+#[tokio::test]
+async fn the_cache_sits_next_to_the_worktree_where_queue_check_keeps_it() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start(&world).await;
+    let repo = RepoPaths::of(&world.hub)
+        .await
+        .unwrap()
+        .with_work_root(&world.root.path().join("runner-work"));
+    runner.stop().await;
+    // `scripts/queue-check.sh` honours a CARGO_TARGET_DIR inside the
+    // worktree's parent, and replaces any other.
+    assert_eq!(runner.cache().parent(), repo.worktree().parent());
+}
