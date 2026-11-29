@@ -22,8 +22,9 @@
 #
 # Without a container engine, or when Postgres doesn't come up, the live
 # tests skip: both URLs and DATABASE_URL are unset, so they never reach
-# another database, and a `queue-check: note:` line says so; the queue
-# adds it to the entry's result. A check never fails for that.
+# another database. Either way a `queue-check: note:` line says which
+# (ran, or skipped and why); the queue adds it to the entry's result and
+# its PR's status. A check never fails for a missing database.
 
 PG_LABEL=aura.queue-check
 PG_IMAGE=${AURA_QUEUE_PG_IMAGE:-postgres:17}
@@ -115,6 +116,9 @@ queue_postgres_start() {
     export AURA_DB_TEST_URL="postgres://aura_test:${app_pw}@127.0.0.1:${port}/aura_test"
     export AURA_DB_TEST_ADMIN_URL="postgres://aura_admin:${admin_pw}@127.0.0.1:${port}/aura_test"
     echo "queue-check: postgres: $PG_IMAGE with $pg_engine on 127.0.0.1:$port, database aura_test as aura_test"
+    # Said in the entry's result, and so in its PR's status: the live
+    # tests ran, not skipped.
+    echo "queue-check: note: postgres: aura-db's live tests ran on $PG_IMAGE"
 }
 
 # Wait for the server proper: the image's first start runs a temporary
