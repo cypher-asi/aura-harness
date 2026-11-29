@@ -8,7 +8,7 @@ fn plan_mode_status_says_how_to_leave() {
         mode: Some(PermissionMode::Plan),
         ..crate::app::hud::Hud::default()
     };
-    let parts = status_parts(&hud, FooterModel::Model { window: None }, &theme);
+    let parts = status_parts(&hud, FooterModel::Model, &theme);
     assert_eq!(parts[0].0, "plan mode (/plan to leave)");
 }
 
@@ -24,7 +24,7 @@ fn non_agent_modes_are_drawn_in_the_accent_color() {
             mode: Some(mode),
             ..crate::app::hud::Hud::default()
         };
-        let parts = status_parts(&hud, FooterModel::Model { window: None }, &theme);
+        let parts = status_parts(&hud, FooterModel::Model, &theme);
         assert_eq!(parts[0].1, theme.colors.success, "{mode:?}");
     }
 }
@@ -36,7 +36,7 @@ fn agent_mode_is_left_out_of_the_status() {
         mode: Some(PermissionMode::Agent),
         ..crate::app::hud::Hud::default()
     };
-    assert!(status_parts(&hud, FooterModel::Model { window: None }, &theme).is_empty());
+    assert!(status_parts(&hud, FooterModel::Model, &theme).is_empty());
 }
 
 #[test]
