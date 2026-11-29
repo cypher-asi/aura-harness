@@ -10,13 +10,8 @@
 use super::prose::ColumnMap;
 use crate::app::agent_links::agent_link_id;
 use crate::app::{App, HoverTarget, LinkHit};
-use crate::renderer::text::display_width;
 use crate::Theme;
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Modifier, Style},
-};
+use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
 
 /// The rows of `hits` among the `height` from conversation line `start`,
 /// each on a packed row (by its row on screen, in `packed`) moved to the
@@ -106,28 +101,8 @@ pub(super) fn agent_tooltip(
     else {
         return;
     };
-    let below = row.saturating_add(1);
-    let y = if below < padded.height {
-        padded.y + below
-    } else if row > 0 {
-        padded.y + row - 1
-    } else {
-        return;
-    };
-    let text = format!(" {label} ");
-    let width = u16::try_from(display_width(&text))
-        .unwrap_or(u16::MAX)
-        .min(padded.width);
-    let x = padded
-        .x
-        .saturating_add(hit.x)
-        .min(padded.right().saturating_sub(width));
-    let tip = Rect::new(x, y, width, 1);
-    let style = Style::default()
-        .bg(theme.colors.surface_hover)
-        .fg(theme.colors.foreground);
-    buffer.set_style(tip, style);
-    buffer.set_stringn(tip.x, tip.y, &text, usize::from(width), style);
+    let at = (padded.x.saturating_add(hit.x), padded.y.saturating_add(row));
+    super::link_tip::draw_link_tip(buffer, &label, at, padded, theme);
 }
 
 #[cfg(test)]

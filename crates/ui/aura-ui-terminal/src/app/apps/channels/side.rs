@@ -377,12 +377,18 @@ impl App {
         due
     }
 
-    /// A click on a branch of QUEUE opens its page on GitHub; anywhere
+    /// A click on a branch of QUEUE opens its page on GitHub, one on an
+    /// entry's agent opens that agent, one on an action runs it; anywhere
     /// else on the tab does nothing.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
         let Some(url) = self.channel_queue_link_at(column, row).map(str::to_string) else {
             return;
         };
+        // An entry's agent opens it, as an agent code in the chat does.
+        if let Some(agent_id) = crate::app::agent_links::agent_link_id(&url) {
+            self.open_agent_link(agent_id);
+            return;
+        }
         match crate::events::parse_queue_action(&url) {
             Some((action, id)) => {
                 let Some(channel_id) = self.channels.open.clone() else {
