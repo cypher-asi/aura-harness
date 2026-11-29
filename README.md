@@ -1,0 +1,27 @@
+# Aura
+
+This repo holds the Aura projects side by side, each a Cargo workspace of
+its own under `repos/`:
+
+| Project | What it is |
+|---|---|
+| [`repos/aura-harness`](repos/aura-harness/README.md) | The agent harness: the `aura` CLI, the desktop and terminal UI, the node, the swarm and its tools |
+| [`repos/aura-gateway`](repos/aura-gateway/README.md) | The model proxy and billing service the Aura network calls (formerly aura-router) |
+| [`repos/aura-db`](repos/aura-db/README.md) | The Postgres data layer: its crates, schema, migrations and local dev setup |
+
+[`docs/`](docs/README.md) has what is about all of them: how the repo is
+laid out and why ([monorepo.md](docs/monorepo.md)), and how agents plan,
+build and ship in it ([software-factory.md](docs/software-factory.md)).
+
+## Building
+
+There is no workspace at the top: run `cargo` in a project's folder.
+
+```sh
+cd repos/aura-harness && cargo run        # the harness's desktop window
+cd repos/aura-gateway && cargo run         # the gateway, on :3000
+```
+
+One `rust-toolchain.toml` at the top pins the toolchain for every project.
+The merge queue checks each change with `.aura/queue-check.sh`, which runs
+the checks of the projects it touches.

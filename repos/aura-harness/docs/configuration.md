@@ -185,7 +185,7 @@ Put `DATABASE_URL` in `~/.aura/.env` (`chmod 600`), or in the repo's `.env` for 
 DATABASE_URL=postgresql://<user>:<password>@<host>.<region>.psdb.cloud:5432/<database>?sslmode=verify-full
 ```
 
-For a local Postgres, run `docker compose -f scripts/dev-postgres/compose.yaml up -d` and use `DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura` (`scripts/dev-postgres/README.md`).
+For a local Postgres, run `docker compose -f repos/aura-db/dev-postgres/compose.yaml up -d` and use `DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura` (`repos/aura-db/dev-postgres/README.md`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|

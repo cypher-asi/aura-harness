@@ -12,7 +12,7 @@ both are gitignored. For example:
 
   PlanetScale:  DATABASE_URL=postgresql://<user>:<password>@<host>.<region>.psdb.cloud:5432/<database>?sslmode=verify-full
   Local:        DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura
-                (docker compose -f scripts/dev-postgres/compose.yaml up -d)";
+                (docker compose -f repos/aura-db/dev-postgres/compose.yaml up -d)";
 
 /// What `aura db check` warns of a role that skips row-level security.
 pub(crate) const BYPASSES_RLS: &str = "Warning: this role is a superuser or has BYPASSRLS, so \

@@ -10,11 +10,12 @@ The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
 `org_id` and `user_id`. What stays a file is listed in section 1.4. A
 developer can point `DATABASE_URL` at their own Postgres
-(`scripts/dev-postgres`); normally it points at PlanetScale.
+(`repos/aura-db/dev-postgres`); normally it points at PlanetScale.
 
-`aura-db` lives at `crates/store/aura-db`. It depends on no harness
-crate, so the mono-repo cut-over moves it to `repos/aura-db` as its own
-workspace in one `git mv` (`docs/monorepo.md` section 10.7).
+`aura-db` is a project of its own, `repos/aura-db`, with its own
+workspace; it depends on no harness crate, and the harness depends on
+its crate (`repos/aura-db/crates/aura-db`) by path (`docs/monorepo.md`
+section 10.7).
 
 ## 1. What is stored today
 
@@ -233,7 +234,7 @@ them. That keeps `aura-db` free of harness crates.
 
 ### 3.2 Migrations and queries
 
-- `sqlx migrate`, versioned files in `crates/store/aura-db/migrations/`,
+- `sqlx migrate`, versioned files in `repos/aura-db/crates/aura-db/migrations/`,
   embedded with `sqlx::migrate!()` and run by `aura db migrate`. Merged
   files are never edited; a change is a new file. On PlanetScale, migrate
   the `dev` branch first.

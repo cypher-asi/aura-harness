@@ -1,10 +1,11 @@
 # Mono-repo: aura-harness plus aura-gateway
 
-Status: **in progress.** The gateway is in `gateway/`, and steps 1 to 6
-of section 6 are done. Next is the `repos/` layout (section 10): the
-harness moves into `repos/aura-harness/`, the gateway into
-`repos/aura-gateway/`, and the new `aura-db` gets `repos/aura-db/`. Its
-decisions are settled (10.8); nothing has moved yet.
+Status: **the `repos/` layout is in place** (section 10): the harness is
+in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
+`repos/aura-db/`, and the company docs in `docs/`. Sections 1 to 9 tell
+how the gateway came in and still name it `gateway/`; read that as
+`repos/aura-gateway/`. What is left waits for the user (Progress, and
+10.9 to 10.11).
 
 This repo becomes the mono-repo for all of Aura. The harness, which is
 everything here today, stays one project in it. `cypher-asi/aura-router`
@@ -331,8 +332,10 @@ Done, each through the merge queue:
 
 Left, each waiting for the user or for someone with the access:
 
-- **The `repos/` layout** (section 10): planned and decided (10.8); the
-  move PR waits for COO2 to hold the queue.
+- **The `repos/` layout** (section 10): moved, in one PR of three
+  commits (the `git mv`s by `.aura/move-to-repos.sh`, the fixes, the
+  docs). Left from it: the CI workflows (10.10) and the Render switch
+  (10.9), for the user.
 
 - **The Render switch (D4).** Point the gateway's Render service at this
   repo (Root Directory `gateway`, build `cargo build --release -p
@@ -357,7 +360,7 @@ Left, each waiting for the user or for someone with the access:
 
 ## 10. The `repos/` layout (D1 changed)
 
-Status: **plan; nothing has moved.** The user changed D1: the harness
+Status: **moved.** The user changed D1: the harness
 leaves the root too, and the top level holds the projects side by side.
 This section replaces section 2's target layout. Sections 3 to 9 still
 hold, with `gateway/` read as `repos/aura-gateway/`.
@@ -670,40 +673,19 @@ quiet moment:
   - it builds and tests with no running Postgres (`SQLX_OFFLINE=true`;
     tests that need a database run only when `DATABASE_URL` is set), as
     the queue and cloud machines have none.
-- **Until the move** it is a member of the harness's workspace, at
-  `crates/store/aura-db` (#245), where `aura-cli` depends on it (D15, COO2's
-  final call). It follows the rules above already, so the cut-over turns
-  it into a project of its own without changing its code.
-- **At the cut-over** (RUS205's list, in the move's commits):
-  1. `git mv crates/store/aura-db repos/aura-db/crates/aura-db`, with its
-     `migrations/`, `.sqlx/` and `dev-postgres/` inside it;
-  2. a new `repos/aura-db/Cargo.toml` with `[workspace]`, its own
-     `Cargo.lock` and, if needed, a `clippy.toml`;
-  3. the crate's `workspace = true` dependencies written out, at the
-     harness's resolved versions so the harness's lockfile holds one copy;
-  4. the crate leaves the harness's `members` and `workspace-hack`, and
-     `cargo hakari generate && cargo hakari manage-deps` runs once;
-  5. `aura-cli` (and any other user) depends on it by path,
-     `aura-db = { path = "../../../../aura-db/crates/aura-db" }`;
-  6. `repos/aura-db/README.md`, `CHANGELOG.md` and `changelog.d/README.md`
-     from the placeholders already in place;
-  7. `.aura/queue-check.sh`'s `DB_DIR` becomes `repos/aura-db`, and its
-     aura-db case runs the harness's checks too, as the harness uses it;
-  8. CODEOWNERS `/repos/aura-db/`;
-  9. the docs that name `crates/store/aura-db` follow.
-- **Until then a placeholder `aura-db/`** sits at the top with only its
-  README and changelog (#247): the queue's aura-db case skips it (no
-  `Cargo.toml`), and its folder is where the cut-over puts the crate.
-- **Its project plumbing is in place** for the cut-over:
-  `changelog::Project::DB` (`aura-db/changelog.d`, `aura-db/CHANGELOG.md`;
-  `aura changelog --project aura-db`, the ship guard and the repo test),
-  `aura-db/README.md`, an `aura-db/` case in `scripts/queue-check.sh`
-  (its own `cargo` check with `SQLX_OFFLINE=true`, skipped until
-  `aura-db/Cargo.toml` exists, and the whole harness's once the harness's
-  `Cargo.lock` lists `aura-db`), the invariant scan leaving it out as it
-  leaves out the gateway, the size check covering it, the agents' ship
-  rule for its fragments, and the CODEOWNERS line `/aura-db/ @real-n3o`.
-  The move turns each `aura-db/` into `repos/aura-db/`.
+- **It was a harness member** at `crates/store/aura-db` (#245) until the
+  move, which made it its own project (RUS205's list):
+  `repos/aura-db/crates/aura-db` with its `migrations/`, its local
+  Postgres in `repos/aura-db/dev-postgres/`, a `[workspace]` of its own
+  with its own `Cargo.lock` and `clippy.toml`, its dependencies written
+  out at the harness's resolved versions, out of the harness's `members`
+  and `workspace-hack`, and `aura-cli`, `aura-app` and `aura-store-shadow`
+  depending on it by path (`../../../../aura-db/crates/aura-db`).
+- **The queue** runs its own checks in `repos/aura-db` and the harness's
+  with them, as the harness uses it; a check that runs aura-db's tests
+  gets a throwaway Postgres (`.aura/queue-postgres.sh`). Its changelog is
+  `repos/aura-db/changelog.d/`, and CODEOWNERS names
+  `/repos/aura-db/`.
 
 ### 10.8 Decided (COO2, for the user)
 

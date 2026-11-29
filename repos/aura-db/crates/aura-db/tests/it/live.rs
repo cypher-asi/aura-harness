@@ -3,7 +3,7 @@
 //! merge queue, which set neither, skip it.
 //!
 //! ```sh
-//! docker compose -f scripts/dev-postgres/compose.yaml up -d
+//! docker compose -f dev-postgres/compose.yaml up -d
 //! AURA_DB_TEST_URL=postgres://aura:aura@127.0.0.1:5432/aura cargo test -p aura-db
 //! ```
 

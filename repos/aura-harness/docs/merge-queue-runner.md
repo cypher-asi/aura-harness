@@ -1,6 +1,6 @@
 # Merge queue runner and batching
 
-The merge queue ([software-factory.md §4](software-factory.md#4-the-merge-queue))
+The merge queue ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue))
 lands one entry at a time from inside the hub app on the user's machine.
 This document designs two changes and measures what they buy:
 
