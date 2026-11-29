@@ -1,0 +1,397 @@
+//! The landing lease: which one of several queues of a repo (the cloud
+//! runner's, a hub's) may move the target. See
+//! `docs/merge-queue-runner.md` §5.
+//!
+//! The lease is a ref on the repo's remote, [`LEASE_REF`], pointing at a
+//! commit with an empty tree whose message is a [`LeaseRecord`]: owner,
+//! epoch and expiry, nothing else.
+//!
+//! ## Invariants
+//!
+//! - Every change to the lease is a compare-and-swap on the remote
+//!   (`--force-with-lease=<LEASE_REF>:<sha read>`), so two queues can
+//!   never both take it.
+//! - Every push that moves the target also renews the lease, in one
+//!   atomic push fenced on the lease this queue holds
+//!   ([`RemoteLease::push_fenced`]). A queue that lost the lease can't
+//!   move the target, whatever its clock says. The target itself is never
+//!   forced: only the lease ref is.
+//! - Clocks decide only when an expired lease may be taken over (after
+//!   [`LeaseTimes::skew`] more); never whether a push lands.
+//! - Taking, renewing and the fenced push are serialized in this process
+//!   (one async lock), so a renewal never races this queue's own landing.
+
+use crate::error::QueueError;
+use crate::git;
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+/// The lease's ref on the remote.
+pub const LEASE_REF: &str = "refs/aura-queue/lease";
+
+/// What a lease commit's message says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRecord {
+    /// Who holds it (`runner:<machine>`, `hub:<host>`)
+    pub owner: String,
+    /// One more every time it changes hands
+    pub epoch: u64,
+    /// Until when, unless renewed
+    pub expires_at: DateTime<Utc>,
+}
+
+/// How long a lease lasts, and the margin before an expired one of
+/// another owner may be taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeaseTimes {
+    /// How long a lease lasts from its last renewal
+    pub ttl: Duration,
+    /// How much longer an expired lease is left to its owner, for clocks
+    /// that disagree
+    pub skew: Duration,
+}
+
+impl Default for LeaseTimes {
+    fn default() -> Self {
+        Self {
+            ttl: Duration::minutes(10),
+            skew: Duration::minutes(2),
+        }
+    }
+}
+
+/// Who may land now, as [`RemoteLease::claim`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ownership {
+    /// This queue holds the lease
+    Owned,
+    /// Another queue does, until `until` (plus the skew margin)
+    HeldBy {
+        /// Its owner
+        owner: String,
+        /// When it expires unless renewed
+        until: DateTime<Utc>,
+    },
+    /// The remote couldn't be read or written, and why
+    Unknown(String),
+}
+
+/// How a fenced push went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fenced {
+    /// The target moved to the landing and the lease was renewed
+    Pushed,
+    /// The target moved since it was fetched: try again from the fetch
+    Moved,
+    /// This queue doesn't hold the lease (any more): it lands nothing
+    NotOwner,
+}
+
+/// The clock leases are dated by.
+pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+#[derive(Debug, Clone)]
+struct Held {
+    sha: String,
+    record: LeaseRecord,
+}
+
+/// The lease on one repo's remote, as one queue holds it.
+pub struct RemoteLease {
+    top: PathBuf,
+    remote: String,
+    owner: String,
+    times: LeaseTimes,
+    git_timeout: std::time::Duration,
+    clock: Clock,
+    held: Mutex<Option<Held>>,
+}
+
+impl std::fmt::Debug for RemoteLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteLease")
+            .field("remote", &self.remote)
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteLease {
+    /// The lease on `remote` of the repo whose top is `top`, held as
+    /// `owner`, dated by the system clock.
+    #[must_use]
+    pub fn new(top: PathBuf, remote: &str, owner: &str, times: LeaseTimes) -> Self {
+        Self {
+            top,
+            remote: remote.to_string(),
+            owner: owner.to_string(),
+            times,
+            git_timeout: crate::config::GIT_TIMEOUT,
+            clock: Arc::new(Utc::now),
+            held: Mutex::new(None),
+        }
+    }
+
+    /// This lease, dated by `clock` instead.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// Who this queue holds the lease as.
+    #[must_use]
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// Take the lease, or renew it when this queue holds it. Taken from
+    /// another owner only once it expired, plus the skew margin.
+    pub async fn claim(&self) -> Ownership {
+        let mut held = self.held.lock().await;
+        match self.try_claim(&mut held).await {
+            Ok(ownership) => ownership,
+            Err(error) => Ownership::Unknown(error.to_string()),
+        }
+    }
+
+    /// Give the lease up, when this queue holds it: it expires now.
+    ///
+    /// # Errors
+    /// The remote couldn't be written.
+    pub async fn release(&self) -> Result<(), QueueError> {
+        let mut held = self.held.lock().await;
+        let Some(current) = held.take() else {
+            return Ok(());
+        };
+        let record = LeaseRecord {
+            expires_at: (self.clock)(),
+            ..current.record
+        };
+        let sha = self.commit(&record).await?;
+        self.swap(&current.sha, &sha).await.map(|_| ())
+    }
+
+    async fn try_claim(&self, held: &mut Option<Held>) -> Result<Ownership, QueueError> {
+        let now = (self.clock)();
+        let current = self.read().await?;
+        let epoch = match &current {
+            None => 1,
+            Some(found) if found.record.owner == self.owner => found.record.epoch,
+            Some(found) if now < found.record.expires_at + self.times.skew => {
+                *held = None;
+                return Ok(Ownership::HeldBy {
+                    owner: found.record.owner.clone(),
+                    until: found.record.expires_at,
+                });
+            }
+            Some(found) => found.record.epoch + 1,
+        };
+        let record = LeaseRecord {
+            owner: self.owner.clone(),
+            epoch,
+            expires_at: now + self.times.ttl,
+        };
+        let sha = self.commit(&record).await?;
+        let expected = current.as_ref().map_or("", |found| found.sha.as_str());
+        if self.swap(expected, &sha).await? {
+            if epoch > 1 && current.is_some_and(|found| found.record.owner != self.owner) {
+                tracing::info!(owner = %self.owner, epoch, "Took the merge queue's landing lease");
+            }
+            *held = Some(Held { sha, record });
+            return Ok(Ownership::Owned);
+        }
+        // Someone changed it between the read and the swap.
+        *held = None;
+        Ok(match self.read().await? {
+            Some(found) => Ownership::HeldBy {
+                owner: found.record.owner,
+                until: found.record.expires_at,
+            },
+            None => Ownership::Unknown("the lease changed while it was taken".to_string()),
+        })
+    }
+
+    /// Push `landing` to `branch` (`refs/heads/main`) on the remote,
+    /// atomically with a renewal of the lease this queue holds: both, or
+    /// neither. The branch is never forced.
+    ///
+    /// # Errors
+    /// Git failed for another reason than a rejection (the push may have
+    /// landed all the same when it timed out).
+    pub async fn push_fenced(&self, landing: &str, branch: &str) -> Result<Fenced, QueueError> {
+        let mut held = self.held.lock().await;
+        let now = (self.clock)();
+        let expired = held
+            .as_ref()
+            .is_none_or(|current| current.record.expires_at <= now);
+        if expired && self.try_claim(&mut held).await? != Ownership::Owned {
+            return Ok(Fenced::NotOwner);
+        }
+        let Some(current) = held.clone() else {
+            return Ok(Fenced::NotOwner);
+        };
+        let record = LeaseRecord {
+            expires_at: now + self.times.ttl,
+            ..current.record
+        };
+        let sha = self.commit(&record).await?;
+        let lease = format!("--force-with-lease={LEASE_REF}:{}", current.sha);
+        let target_spec = format!("{landing}:{branch}");
+        let lease_spec = format!("{sha}:{LEASE_REF}");
+        let args = [
+            "push",
+            "--atomic",
+            "--porcelain",
+            &lease,
+            &self.remote,
+            &target_spec,
+            &lease_spec,
+        ];
+        let pushed = git::run(&self.top, &args, self.git_timeout).await?;
+        let fenced = fenced_outcome(&pushed);
+        match fenced {
+            Some(Fenced::Pushed) => *held = Some(Held { sha, record }),
+            Some(Fenced::NotOwner) => *held = None,
+            _ => {}
+        }
+        fenced.ok_or_else(|| QueueError::Git {
+            command: "push".to_string(),
+            reason: format!("fenced push to {}: {}", self.remote, pushed.stderr),
+        })
+    }
+
+    /// The lease on the remote now, if any.
+    async fn read(&self) -> Result<Option<Held>, QueueError> {
+        let listed = git::ok(
+            &self.top,
+            &["ls-remote", &self.remote, LEASE_REF],
+            self.git_timeout,
+        )
+        .await?;
+        let Some(sha) = listed.lines().find_map(|line| {
+            let (sha, name) = line.split_once('\t')?;
+            (name == LEASE_REF).then(|| sha.to_string())
+        }) else {
+            return Ok(None);
+        };
+        let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
+        let args = [&git::FETCH_ARGS[..], &[&self.remote, &spec]].concat();
+        git::ok(&self.top, &args, self.git_timeout).await?;
+        let message = git::ok(
+            &self.top,
+            &["log", "-1", "--format=%B", &sha],
+            self.git_timeout,
+        )
+        .await?;
+        let record = serde_json::from_str(&message).map_err(|e| {
+            QueueError::Corrupt(format!(
+                "the lease at {LEASE_REF} ({sha}) is not a lease: {e}"
+            ))
+        })?;
+        Ok(Some(Held { sha, record }))
+    }
+
+    /// A lease commit saying `record`.
+    async fn commit(&self, record: &LeaseRecord) -> Result<String, QueueError> {
+        let message = serde_json::to_string(record)
+            .map_err(|e| QueueError::Corrupt(format!("encoding the lease: {e}")))?;
+        let empty = git::ok(&self.top, &["mktree"], self.git_timeout).await?;
+        git::ok(
+            &self.top,
+            &["commit-tree", &empty, "-m", &message],
+            self.git_timeout,
+        )
+        .await
+    }
+
+    /// Move the remote's lease from `expected` (`""`: none yet) to `sha`;
+    /// `false` when it was no longer `expected`.
+    async fn swap(&self, expected: &str, sha: &str) -> Result<bool, QueueError> {
+        let lease = format!("--force-with-lease={LEASE_REF}:{expected}");
+        let spec = format!("{sha}:{LEASE_REF}");
+        let args = ["push", "--porcelain", &lease, &self.remote, &spec];
+        let pushed = git::run(&self.top, &args, self.git_timeout).await?;
+        if pushed.ok {
+            return Ok(true);
+        }
+        if rejected(&pushed) {
+            return Ok(false);
+        }
+        Err(QueueError::Git {
+            command: "push".to_string(),
+            reason: format!("the lease on {}: {}", self.remote, pushed.stderr),
+        })
+    }
+}
+
+/// Whether a push was turned down by the remote (a ref moved), rather
+/// than failing.
+fn rejected(pushed: &git::GitOutput) -> bool {
+    let said = format!("{}\n{}", pushed.stdout, pushed.stderr);
+    said.contains("[rejected]") || said.contains("stale info") || said.contains("fetch first")
+}
+
+/// How an atomic fenced push went, from its porcelain output; `None`
+/// when it failed for another reason.
+fn fenced_outcome(pushed: &git::GitOutput) -> Option<Fenced> {
+    if pushed.ok {
+        return Some(Fenced::Pushed);
+    }
+    let said = format!("{}\n{}", pushed.stdout, pushed.stderr);
+    let lease_line = said
+        .lines()
+        .find(|line| line.contains(LEASE_REF) && line.starts_with('!'));
+    if lease_line.is_some_and(|line| line.contains("stale info")) {
+        return Some(Fenced::NotOwner);
+    }
+    if said.contains("non-fast-forward") || said.contains("fetch first") {
+        return Some(Fenced::Moved);
+    }
+    rejected(pushed).then_some(Fenced::Moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(ok: bool, stdout: &str) -> git::GitOutput {
+        git::GitOutput {
+            ok,
+            stdout: stdout.to_string(),
+            stderr: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_stale_lease_means_this_queue_no_longer_owns_the_landing() {
+        let said = "To origin\n!\tabc:refs/heads/main\t[rejected] (atomic push failed)\n\
+                    !\tdef:refs/aura-queue/lease\t[rejected] (stale info)\nDone";
+        assert_eq!(fenced_outcome(&output(false, said)), Some(Fenced::NotOwner));
+    }
+
+    #[test]
+    fn a_target_that_moved_is_tried_again() {
+        let said = "To origin\n!\tabc:refs/heads/main\t[rejected] (non-fast-forward)\n\
+                    !\tdef:refs/aura-queue/lease\t[rejected] (atomic push failed)\nDone";
+        assert_eq!(fenced_outcome(&output(false, said)), Some(Fenced::Moved));
+        assert_eq!(fenced_outcome(&output(true, "")), Some(Fenced::Pushed));
+        assert_eq!(fenced_outcome(&output(false, "fatal: no remote")), None);
+    }
+
+    #[test]
+    fn a_lease_record_round_trips_through_its_commit_message() {
+        let record = LeaseRecord {
+            owner: "runner:aura-queue-o-r".to_string(),
+            epoch: 7,
+            expires_at: DateTime::parse_from_rfc3339("2026-11-29T05:10:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        };
+        let text = serde_json::to_string(&record).unwrap();
+        assert_eq!(serde_json::from_str::<LeaseRecord>(&text).unwrap(), record);
+    }
+}

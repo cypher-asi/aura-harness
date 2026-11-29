@@ -1,0 +1,199 @@
+//! The landing lease on a bare origin: two queues of one repo (the cloud
+//! runner's and the hub's) never both hold it, a queue that lost it moves
+//! nothing, and a hub that takes over from an unreachable runner lands
+//! every entry exactly once.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use crate::support;
+
+use aura_exec_merge_queue::lease::{Clock, Fenced, LeaseTimes, Ownership, RemoteLease};
+use aura_exec_merge_queue::Integrator;
+use chrono::{Duration, Utc};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
+use support::*;
+
+const TIMES: LeaseTimes = LeaseTimes {
+    ttl: Duration::minutes(10),
+    skew: Duration::minutes(2),
+};
+
+/// A clock `offset` minutes ahead of the system's.
+fn clock(offset: &Arc<AtomicI64>) -> Clock {
+    let offset = Arc::clone(offset);
+    Arc::new(move || Utc::now() + Duration::minutes(offset.load(Ordering::SeqCst)))
+}
+
+/// A second clone of origin: the other queue's.
+fn second_clone(world: &World, name: &str) -> PathBuf {
+    let path = world.root.path().join(name);
+    git(
+        world.root.path(),
+        &[
+            "clone",
+            "-q",
+            world.origin.to_str().unwrap(),
+            path.to_str().unwrap(),
+        ],
+    );
+    path
+}
+
+/// The agent's commit on `branch`, fetched into `clone` too.
+fn landing(world: &World, clone: &Path, branch: &str, file: &str) -> String {
+    let head = agent_pushes(world, branch, file, "x\n").push.head;
+    git(clone, &["fetch", "-q", "origin", branch]);
+    head
+}
+
+fn main_moves(world: &World, before: &str) -> usize {
+    git(&world.origin, &["reflog", "show", "--format=%H", "main"])
+        .lines()
+        .take_while(|sha| *sha != before)
+        .count()
+}
+
+#[tokio::test]
+async fn only_one_queue_holds_the_lease_and_one_that_lost_it_moves_nothing() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let hub_clone = second_clone(&world, "hub2");
+    let (runner_clock, hub_clock) = (Arc::new(AtomicI64::new(0)), Arc::new(AtomicI64::new(0)));
+    let runner = RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES)
+        .with_clock(clock(&runner_clock));
+    let hub = RemoteLease::new(hub_clone.clone(), "origin", "hub:h1", TIMES)
+        .with_clock(clock(&hub_clock));
+
+    assert_eq!(runner.claim().await, Ownership::Owned);
+    assert!(matches!(hub.claim().await, Ownership::HeldBy { owner, .. } if owner == "runner:r1"));
+    assert_eq!(runner.claim().await, Ownership::Owned, "renewed");
+    // Expired, but within the margin for clocks that disagree.
+    hub_clock.store(11, Ordering::SeqCst);
+    assert!(matches!(hub.claim().await, Ownership::HeldBy { .. }));
+    hub_clock.store(13, Ordering::SeqCst);
+    assert_eq!(hub.claim().await, Ownership::Owned);
+
+    let before = origin_main(&world);
+    let commit = landing(&world, &world.hub, "aura/a", "a.txt");
+    git(&hub_clone, &["fetch", "-q", "origin", "aura/a"]);
+    assert_eq!(
+        runner
+            .push_fenced(&commit, "refs/heads/main")
+            .await
+            .unwrap(),
+        Fenced::NotOwner
+    );
+    assert_eq!(origin_main(&world), before, "a stale owner moves nothing");
+    assert!(matches!(runner.claim().await, Ownership::HeldBy { owner, .. } if owner == "hub:h1"));
+
+    assert_eq!(
+        hub.push_fenced(&commit, "refs/heads/main").await.unwrap(),
+        Fenced::Pushed
+    );
+    assert_eq!(origin_main(&world), commit);
+    // Never forced: a commit that isn't on top of the target is turned down.
+    let off_base = landing(&world, &hub_clone, "aura/b", "b.txt");
+    assert_eq!(
+        hub.push_fenced(&off_base, "refs/heads/main").await.unwrap(),
+        Fenced::Moved
+    );
+    assert_eq!(origin_main(&world), commit);
+}
+
+/// A queue in `clone` landing only while it holds the lease as `owner`.
+async fn leased_queue(
+    world: &World,
+    clone: &Path,
+    owner: &str,
+    offset: &Arc<AtomicI64>,
+) -> (MergeQueue, Processor, Arc<GitIntegrator>) {
+    let work = world
+        .root
+        .path()
+        .join(format!("work-{}", owner.replace(':', "-")));
+    let repo = RepoPaths::of(clone).await.unwrap().with_work_root(&work);
+    let lease =
+        RemoteLease::new(repo.top.clone(), "origin", owner, TIMES).with_clock(clock(offset));
+    let integrator = Arc::new(
+        GitIntegrator::new(repo.clone(), QueueConfig::unchecked("main"))
+            .with_lease(Arc::new(lease)),
+    );
+    let queue = MergeQueue::open(repo, integrator.clone(), Limits::default())
+        .await
+        .unwrap();
+    let processor = queue.processor().await.unwrap().unwrap();
+    (queue, processor, integrator)
+}
+
+async fn status_of(queue: &MergeQueue, branch: &str) -> (MergeStatus, u32) {
+    let entries = queue.entries().await;
+    let entry = entries.iter().find(|entry| entry.branch == branch).unwrap();
+    (entry.status, entry.attempts)
+}
+
+#[tokio::test]
+async fn a_hub_taking_over_from_an_unreachable_runner_lands_each_entry_once() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    git(
+        &world.origin,
+        &["config", "core.logAllRefUpdates", "always"],
+    );
+    let hub_clone = second_clone(&world, "hub2");
+    let (runner_clock, hub_clock) = (Arc::new(AtomicI64::new(0)), Arc::new(AtomicI64::new(0)));
+    let (runner, runner_processor, runner_lands) =
+        leased_queue(&world, &world.hub, "runner:r1", &runner_clock).await;
+    let (hub, hub_processor, hub_lands) =
+        leased_queue(&world, &hub_clone, "hub:h1", &hub_clock).await;
+    let before = origin_main(&world);
+    // The hub keeps every push it forwards to the runner.
+    for (branch, file) in [
+        ("aura/a", "a.txt"),
+        ("aura/b", "b.txt"),
+        ("aura/c", "c.txt"),
+    ] {
+        let request = agent_pushes(&world, branch, file, "x\n");
+        runner.enqueue(request.clone()).await.unwrap();
+        hub.enqueue(request).await.unwrap();
+    }
+
+    assert_eq!(runner_lands.own_landing().await, Ownership::Owned);
+    runner_processor.process_next().await.unwrap();
+    assert_eq!(status_of(&runner, "aura/a").await.0, MergeStatus::Merged);
+
+    // The runner goes quiet. Its lease is live: the hub waits.
+    assert!(matches!(
+        hub_lands.own_landing().await,
+        Ownership::HeldBy { .. }
+    ));
+    hub_clock.store(13, Ordering::SeqCst);
+    assert_eq!(hub_lands.own_landing().await, Ownership::Owned);
+    // `aura/a` landed already: the hub records it, moving nothing.
+    hub_processor.process_next().await.unwrap();
+    assert_eq!(status_of(&hub, "aura/a").await.0, MergeStatus::Merged);
+    assert_eq!(main_moves(&world, &before), 1);
+    hub_processor.process_next().await.unwrap();
+    assert_eq!(status_of(&hub, "aura/b").await.0, MergeStatus::Merged);
+
+    // The runner comes back with a stale lease: `aura/b` is on main, so
+    // it only records it; `aura/c` it can't land.
+    runner_processor.process_next().await.unwrap();
+    assert_eq!(status_of(&runner, "aura/b").await.0, MergeStatus::Merged);
+    let held = runner_processor.process_next().await.unwrap().unwrap();
+    assert_eq!(held.status, MergeStatus::Queued);
+    assert_eq!(held.attempts, 0, "losing the lease costs no attempt");
+    let page = runner.page(10).await;
+    assert!(page.held.unwrap_or_default().contains("landing lease"));
+    assert_eq!(main_moves(&world, &before), 2);
+
+    hub_processor.process_next().await.unwrap();
+    assert_eq!(status_of(&hub, "aura/c").await.0, MergeStatus::Merged);
+    // Three entries, three moves of main, each to a commit one queue
+    // tested.
+    assert_eq!(main_moves(&world, &before), 3);
+}

@@ -1,0 +1,75 @@
+//! Running an entry's checks: the ones the target's config file sets,
+//! else the inferred ones, in the queue's worktree.
+
+use super::{GitIntegrator, Step, Stop};
+use crate::checks::run_check_on;
+use crate::config::QueueConfig;
+use crate::git;
+use crate::report::{Failure, FailureKind};
+use std::path::Path;
+
+impl GitIntegrator {
+    /// Run the checks the target's config file sets (else the inferred
+    /// ones) in the worktree; says which passed.
+    pub(super) async fn check(&self, target: &str) -> Step<String> {
+        let worktree = self.repo.worktree();
+        let config = self.checks_at(target, &worktree).await?;
+        let log = self.repo.check_log();
+        let mut passed = Vec::new();
+        let mut flaky = None;
+        for (name, command) in [("build", &config.build), ("test", &config.test)] {
+            let Some(command) = command.as_deref() else {
+                continue;
+            };
+            if let Err(failure) =
+                run_check_on(&worktree, command, config.check_timeout, &log, Some(target)).await
+            {
+                let stop = check_failed(name, &failure);
+                if name != "test" {
+                    return Err(stop);
+                }
+                flaky = Some(self.diagnose(command, &config, target, stop).await?);
+            }
+            passed.push(name);
+        }
+        let mut said = if passed.is_empty() {
+            "no build or test configured".to_string()
+        } else {
+            format!("{} passed", passed.join(" and "))
+        };
+        if let Some(flaky) = flaky {
+            said.push_str(&format!("; {flaky}"));
+        }
+        Ok(said)
+    }
+
+    /// The config with the checks of the target commit `target`'s config
+    /// file, inferred from `tree` where it sets none.
+    pub(super) async fn checks_at(&self, target: &str, tree: &Path) -> Step<QueueConfig> {
+        let spec = format!("{target}:{}", crate::config::CONFIG_PATH);
+        let shown = git::run(&self.repo.top, &["show", &spec], self.config.git_timeout).await?;
+        let text = shown.ok.then_some(shown.stdout);
+        let tree = tree.to_path_buf();
+        let base = self.config.clone();
+        tokio::task::spawn_blocking(move || base.with_checks(text.as_deref(), &tree))
+            .await
+            .map_err(|e| Stop::fail(FailureKind::Other, format!("reading the checks: {e}")))?
+            .map_err(Stop::from)
+    }
+}
+
+/// The failure of check `name` (`build`, `test`): its reason, and the
+/// output after its first line as the excerpt.
+fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
+    let output = failure
+        .reason
+        .split_once('\n')
+        .map_or("", |(_, output)| output);
+    Stop::Fail(Box::new(Failure {
+        excerpt: (!output.trim().is_empty()).then(|| output.to_string()),
+        ..Failure::new(
+            FailureKind::Check,
+            format!("{name} `{}` {}", failure.command, failure.reason),
+        )
+    }))
+}

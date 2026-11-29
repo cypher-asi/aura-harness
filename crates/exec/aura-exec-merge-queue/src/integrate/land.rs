@@ -4,7 +4,26 @@
 use super::{checkout_of, GitIntegrator, Step, Stop, TARGET_REF};
 use crate::entry::MergeEntry;
 use crate::git;
-use crate::report::FailureKind;
+use crate::lease::{Fenced, RemoteLease};
+use crate::report::{FailureKind, Hold, HoldKind};
+
+/// How long a queue that lost the lease waits before it tries again.
+const LEASE_RETRY: chrono::Duration = chrono::Duration::minutes(1);
+
+/// The hold of a queue that lost the landing lease to another.
+fn lease_lost() -> Hold {
+    let now = chrono::Utc::now();
+    Hold {
+        reason: "another merge queue of this repo holds the landing lease".to_string(),
+        kind: HoldKind::LeaseLost,
+        since: now,
+        retry_at: now + LEASE_RETRY,
+        target_tip: None,
+        tests: Vec::new(),
+        excerpt: None,
+        suspects: Vec::new(),
+    }
+}
 
 impl GitIntegrator {
     /// Move the target branch from `target` to `landing`.
@@ -14,6 +33,9 @@ impl GitIntegrator {
         let Some(remote) = entry.remote.as_deref() else {
             return self.land_local(&branch, landing, target).await;
         };
+        if let Some(lease) = &self.lease {
+            return self.land_fenced(lease, remote, landing, &branch).await;
+        }
         let spec = format!("{landing}:{branch}");
         let pushed = match git::run(
             &self.repo.top,
@@ -45,6 +67,31 @@ impl GitIntegrator {
             FailureKind::Other,
             format!("pushing to {remote}: {}", pushed.stderr),
         ))
+    }
+
+    /// Move the remote's `branch` to `landing` in one push with a renewal
+    /// of `lease` ([`RemoteLease::push_fenced`]): a queue that lost the
+    /// lease moves nothing, and holds until it has it again.
+    async fn land_fenced(
+        &self,
+        lease: &RemoteLease,
+        remote: &str,
+        landing: &str,
+        branch: &str,
+    ) -> Step<()> {
+        match lease.push_fenced(landing, branch).await {
+            Ok(Fenced::Pushed) => Ok(()),
+            Ok(Fenced::Moved) => Err(Stop::Moved),
+            Ok(Fenced::NotOwner) => {
+                tracing::warn!(owner = %lease.owner(), "Lost the landing lease; landing nothing");
+                Err(Stop::Hold(Box::new(lease_lost())))
+            }
+            // A push cut off by its timeout may have landed all the same.
+            Err(error) => match self.remote_holds(remote, landing).await {
+                Some(_) => Ok(()),
+                None => Err(Stop::from(error)),
+            },
+        }
     }
 
     /// Move a local target: fast-forward its checkout when it has one,
