@@ -4,6 +4,7 @@ use crate::renderer::text::Measure;
 use crate::Theme;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 
 const REPLY: &str = "Here's what I found for **the crates**:\n\n\
 ## Layout\n\n\
@@ -62,7 +63,8 @@ fn stream(content: &str, chunks: impl Iterator<Item = usize>, width: usize) {
             end += 1;
         }
         let so_far = &content[..end];
-        settled.extend(so_far, &mut laid, |text| at_once(text, width, &theme));
+        let render = |text: &str| at_once(text, width, &theme);
+        settled.extend(so_far, &mut laid, render, (width, &theme));
         let whole = at_once(so_far, width, &theme);
         assert_eq!(laid.lines, whole.lines, "lines after {so_far:?}");
         assert_eq!(laid.codes, whole.codes, "copy buttons after {so_far:?}");
@@ -87,7 +89,12 @@ impl Dice {
 
 /// A reply of lines of every kind in an order no one would write.
 fn jumble(dice: &mut Dice) -> String {
-    const LINES: [&str; 29] = [
+    const LINES: [&str; 34] = [
+        "\tlet tabbed = compute(1);",
+        "日本語のテキストが続く",
+        "``",
+        "ends in a return\r",
+        "    let value = compute(&input[..], 42).context(\"long enough to widen the box\")?;",
         "plain text that goes on for long enough to wrap in a narrow pane",
         "short",
         "",
@@ -134,8 +141,17 @@ fn jumble(dice: &mut Dice) -> String {
     reply
 }
 
+/// A break `at` a code block's fence, with no gap drawn.
+const fn fence_cut(at: usize) -> Break {
+    Break {
+        before: at,
+        blank: 0,
+        after: at,
+    }
+}
+
 #[test]
-fn a_break_follows_a_gap_in_the_text_or_a_closed_code_block() {
+fn a_break_follows_a_gap_in_the_text() {
     assert_eq!(
         last_break("one\n\n\ntwo\n"),
         Some(Break {
@@ -153,21 +169,27 @@ fn a_break_follows_a_gap_in_the_text_or_a_closed_code_block() {
         })
     );
     assert_eq!(
-        last_break("```\ncode\n\nmore\n```\n\n\nafter\n"),
+        last_break("```\ncode\n```\nafter\n\nmore\n"),
         Some(Break {
             before: 19,
-            blank: 0,
-            after: 21
+            blank: 1,
+            after: 20
         })
     );
-    assert_eq!(
-        last_break("```\ncode\n```\nafter\n"),
-        Some(Break {
-            before: 13,
-            blank: 0,
-            after: 13
-        })
-    );
+}
+
+#[test]
+fn a_break_goes_before_a_code_block_opens_and_after_it_closes() {
+    for (text, at) in [
+        ("one\n\n```\ncode\n\nmore\n", 5),
+        ("one\n```rust\r\ncode", 4),
+        ("one\n\n```rust\ncode\n```\n", 22),
+        ("```\ncode\n```\n\n```\nmore\n```\n", 27),
+        ("```\ncode\n```\n`", 13),
+        ("```\ncode\n\nmore\n```\n\n\nafter\n", 19),
+    ] {
+        assert_eq!(last_break(text), Some(fence_cut(at)), "{text:?}");
+    }
 }
 
 #[test]
@@ -178,10 +200,9 @@ fn nothing_breaks_inside_code_between_lines_or_before_a_line_still_written() {
         "one\n\ntwo",
         "one\n\n",
         "\n\none\n",
-        "one\n\n```\ncode\n\nmore\n",
-        "one\n\n```rust\ncode\n```\n",
-        "```\ncode\n```\n\n```\nmore\n```\n",
-        "```\ncode\n```\n`",
+        "one\n\n```rust",
+        "```\ncode\n\nmore\n",
+        "```rust\ncode\n```",
     ] {
         assert_eq!(last_break(text), None, "{text:?}");
     }
@@ -265,8 +286,10 @@ fn a_reply_that_was_replaced_is_laid_out_again() {
         "ONE\n\ntwo",
         "",
         "other\n\ntext\n\nhere",
+        "```rust\nlet x = 1;\n",
+        "```rust\nlet y = 2;\nlet z",
     ] {
-        settled.extend(content, &mut laid, render);
+        settled.extend(content, &mut laid, render, (60, &theme));
         let whole = render(content);
         assert_eq!(laid.lines, whole.lines, "{content:?}");
         assert_eq!(laid.codes, whole.codes, "{content:?}");
@@ -286,15 +309,55 @@ fn only_what_is_still_being_written_is_laid_out_again() {
     let mut so_far = String::new();
     for chunk in chars.chunks(12) {
         so_far.extend(chunk);
-        settled.extend(&so_far, &mut laid, |text| {
+        let render = |text: &str| {
             seen.borrow_mut().push(text.len());
             at_once(text, 80, &theme)
-        });
+        };
+        settled.extend(&so_far, &mut laid, render, (80, &theme));
     }
     let longest = seen.borrow().iter().copied().max().unwrap_or(0);
     assert!(reply.len() > 20_000, "{}", reply.len());
     assert!(longest < 400, "laid out {longest} bytes at once");
     assert_eq!(laid.lines, at_once(&reply, 80, &theme).lines);
+}
+
+#[test]
+fn a_long_code_block_streamed_highlights_each_line_once() {
+    let theme = Theme::cyber();
+    let longest = RefCell::new(0);
+    let render = |text: &str| {
+        longest.replace_with(|&mut most| most.max(text.len()));
+        at_once(text, 80, &theme)
+    };
+    let mut reply = String::from("Here is the whole module:\n\n```rust\n");
+    let lines = 2_000;
+    for line in 0..lines {
+        let _ = writeln!(
+            reply,
+            "    let value_{line} = compute(&input[{line}..]).context(\"step {line}\")?;"
+        );
+    }
+    let mut settled = Settled::default();
+    let mut laid = Laid::default();
+    let mut frames = 0;
+    for end in (1..=reply.len()).step_by(397).chain([reply.len()]) {
+        frames += 1;
+        settled.extend(&reply[..end], &mut laid, render, (80, &theme));
+    }
+    // Each line once, and the last two of each frame again.
+    let highlighted = settled.highlighted().expect("the block is still open");
+    assert!(
+        highlighted <= lines + 2 * frames,
+        "{highlighted} lines highlighted for {lines} lines in {frames} frames"
+    );
+    assert!(
+        *longest.borrow() < 100,
+        "laid out {} bytes at once",
+        longest.borrow()
+    );
+    let whole = at_once(&reply, 80, &theme);
+    assert_eq!(laid.lines, whole.lines);
+    assert_eq!(laid.codes, whole.codes);
 }
 
 #[test]

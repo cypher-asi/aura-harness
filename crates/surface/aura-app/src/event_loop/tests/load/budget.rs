@@ -17,11 +17,20 @@ const LOOP_BUSY: f64 = 0.40;
 const LONGEST_EVENT: Duration = Duration::from_millis(100);
 /// At 200 agents a frame is drawn within this, at p99.
 const FRAME_P99: Duration = Duration::from_millis(16);
+/// At 200 agents a key shows on screen within this, at p99: a frame at
+/// 60 Hz.
+const KEY_P99: Duration = Duration::from_millis(16);
+/// At 200 agents the UI never goes longer than this without looking for
+/// input.
+const LONGEST_STALL: Duration = Duration::from_millis(50);
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+/// With every kind of content at once, unless `AURA_LOAD_CONTENT` names
+/// others.
+#[test]
 #[ignore = "a time budget: run it in release with --ignored"]
-async fn the_app_stays_responsive_with_200_agents() {
-    let measured = run(200, Duration::from_secs(10)).await;
+fn the_app_stays_responsive_with_200_agents() {
+    let content = Content::from_env_or("all");
+    let measured = measure(&app_runtime(), 200, Duration::from_secs(10), content);
     println!("{}", report(&measured));
     let waits = Spread::of(&measured.waits);
     assert!(waits.count > 0, "probes reached the loop");
@@ -45,6 +54,10 @@ async fn the_app_stays_responsive_with_200_agents() {
     }
     let frames = Spread::of(&measured.ui.frames);
     assert!(frames.p99 <= FRAME_P99, "frame p99 {:?}", frames.p99);
+    let keys = Spread::of(&measured.ui.keys);
+    assert!(keys.p99 <= KEY_P99, "key to frame p99 {:?}", keys.p99);
+    let stall = measured.ui.longest_gap;
+    assert!(stall <= LONGEST_STALL, "the UI stalled for {stall:?}");
 }
 
 #[tokio::test]
@@ -108,6 +121,39 @@ async fn a_list_asked_for_within_the_interval_goes_from_the_loop_once_it_is_over
         .filter(|(_, command)| matches!(command, UiCommand::SetAgents(_)))
         .count();
     assert_eq!(sent, 1, "the last ask is not lost");
+}
+
+#[tokio::test]
+async fn a_waiting_ui_event_goes_before_whatever_else_waits() {
+    let (fixture, _commands) = fixture();
+    let (events_tx, events_rx) = mpsc::channel::<UiEvent>(8);
+    let mut b = borrowed(&fixture);
+    let quit = CancellationToken::new();
+    let mut inbox = loop_inbox(&fixture, &mut b, events_rx, &quit);
+    let mut state = loop_state(&fixture, &mut b);
+    fixture.hub.post_mail(aura_ui::events::MailView {
+        id: crate::event_loop::mail::next_mail_id(),
+        thread_id: "ui-first".to_string(),
+        subject: "Report".to_string(),
+        from_id: AgentId::generate().to_hex(),
+        from_name: "Member".to_string(),
+        to_id: state.active.to_hex(),
+        to_name: "Coordinator".to_string(),
+        reply: false,
+        text: "Done.".to_string(),
+        sent_ms: 1,
+    });
+    events_tx.send(UiEvent::ShowHelp).await.unwrap();
+    quit.cancel();
+    fixture.hub.loop_work.timings.enable();
+    let mut started = startup::Startup::finished();
+    run::run_loop(&mut state, &mut inbox, &mut started).await;
+    let kept = fixture.hub.loop_work.timings.take();
+    assert_eq!(
+        kept.events.first().map(|(kind, _)| *kind),
+        Some("ui event"),
+        "the mail and the quit waited too"
+    );
 }
 
 #[tokio::test]

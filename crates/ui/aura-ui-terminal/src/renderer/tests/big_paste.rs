@@ -79,8 +79,7 @@ fn test_up_through_a_long_draft_stops_at_its_start() {
     }
     assert!(app.input() == paste, "the draft was swapped for history");
     assert_eq!(app.input.cursor_pos, 0);
-    // The box follows the cursor to the top. (Its cursor is hidden while
-    // the sent message is "Thinking", so the drawn rows tell.)
+    // The box follows the cursor to the top.
     let rows = render_rows(&mut app, 120);
     assert!(shows_row(&rows, 1), "{rows:#?}");
     assert_eq!(app.areas.input_rows.map(|r| r.top), Some(0));
