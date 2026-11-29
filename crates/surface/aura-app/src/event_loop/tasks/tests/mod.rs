@@ -131,28 +131,68 @@ fn a_turn_ending_closes_its_task_without_marking_it_done() {
     assert_eq!(request_state(false, false, &[pushed]), TaskState::Closed);
 }
 
-#[tokio::test]
-async fn a_request_whose_turn_ends_with_its_list_marked_done_is_closed() {
-    let dir = tempfile::tempdir().unwrap();
+/// The request `lead` kept in `workspace` after a turn that left `items`
+/// and ended cancelled or failed as given.
+async fn ended_with(
+    workspace: &Path,
+    items: Vec<(String, TodoView)>,
+    (cancelled, failed): (bool, bool),
+) -> TaskView {
     let (tasks, _rx, _shown) = board();
     let lead = agent(1);
-    tasks.begin_request(
-        lead,
-        dir.path().to_path_buf(),
-        "Lead",
-        "Fix it",
-        None,
-        false,
+    let workspace = workspace.to_path_buf();
+    tasks.begin_request(lead, workspace.clone(), "Lead", "Fix it", None, false);
+    tasks.set_items(lead, items).await;
+    tasks
+        .end_request(lead, |items| request_state(cancelled, failed, items), None)
+        .await;
+    load_all(&workspace).remove(0).view
+}
+
+#[tokio::test]
+async fn a_todo_the_coordinator_marked_completed_in_a_turn_that_ended_well_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let answered = vec![todo("a", "answer the question", TodoState::Completed)];
+    let view = ended_with(dir.path(), answered, (false, false)).await;
+    assert_eq!(view.state, TaskState::Completed);
+    assert_eq!(
+        view.items[0].proof,
+        Some(aura_ui::events::TodoProof::Marked)
     );
-    tasks
-        .set_items(lead, vec![todo("a", "fix it", TodoState::Completed)])
-        .await;
-    tasks
-        .end_request(lead, |items| request_state(false, false, items), None)
-        .await;
-    let kept = load_all(dir.path());
-    assert_eq!(kept[0].view.state, TaskState::Closed, "not claimed done");
-    assert!(!kept[0].view.items[0].is_done());
+    assert!(view.items[0].is_done(), "the answer was the work");
+}
+
+#[tokio::test]
+async fn a_todo_marked_completed_in_a_failed_or_stopped_turn_is_not_done() {
+    for (how, wanted) in [
+        ((false, true), TaskState::Failed),
+        ((true, false), TaskState::Cancelled),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let marked = vec![todo("a", "fix it", TodoState::Completed)];
+        let view = ended_with(dir.path(), marked, how).await;
+        assert_eq!(view.state, wanted);
+        assert!(!view.items[0].is_done(), "{wanted:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_todo_reported_with_an_unlanded_push_keeps_its_request_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let shipped = TodoView {
+        proof: Some(aura_ui::events::TodoProof::Reported {
+            pushed: vec!["aura/fix-rus1".into()],
+        }),
+        ..item("ship the fix", TodoState::Completed)
+    };
+    let items = vec![
+        ("a".to_string(), shipped),
+        todo("b", "answer", TodoState::Completed),
+    ];
+    let view = ended_with(dir.path(), items, (false, false)).await;
+    assert_eq!(view.state, TaskState::Closed, "the push hasn't landed");
+    assert!(!view.items[0].is_done());
+    assert!(view.items[1].is_done());
 }
 
 #[tokio::test]

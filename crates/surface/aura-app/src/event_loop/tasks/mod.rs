@@ -176,10 +176,31 @@ pub(crate) fn left_running(items: &[TodoView]) -> TaskState {
     request_state(false, false, items)
 }
 
+/// Whether a request that ended as `state` ended well: neither stopped
+/// nor failed.
+pub(crate) fn ended_well(state: TaskState) -> bool {
+    !matches!(state, TaskState::Cancelled | TaskState::Failed)
+}
+
+/// Prove each of `items` marked completed with no other evidence by its
+/// request's turn having ended well ([`TodoProof::Marked`]); call it only
+/// for such a turn. Returns whether any changed.
+pub(crate) fn prove_marked(items: &mut [TodoView]) -> bool {
+    let mut changed = false;
+    for item in items
+        .iter_mut()
+        .filter(|item| item.state == TodoState::Completed && item.proof.is_none())
+    {
+        item.proof = Some(aura_ui::events::TodoProof::Marked);
+        changed = true;
+    }
+    changed
+}
+
 /// How a request ended, given whether it was cancelled or failed and
-/// what is left on its list: open while an item is, else [`settled`]. A
-/// turn ending is no evidence: it closes its task, and only items proved
-/// done make it done.
+/// what is left on its list: open while an item is, else [`settled`]. The
+/// turn ending alone proves nothing: only items proved done make it done
+/// (the board proves those its well-ended turn marked completed first).
 pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -> TaskState {
     if cancelled {
         TaskState::Cancelled
@@ -192,9 +213,10 @@ pub(crate) fn request_state(cancelled: bool, failed: bool, items: &[TodoView]) -
     }
 }
 
-/// The state of a task no longer tracked, with `items`: done when it has
-/// items and every one is proved done ([`TodoView::is_done`]), else
-/// closed: not claimed done.
+/// The state of a request no longer tracked, with `items`: done when it
+/// has items and every one is proved done ([`TodoView::is_done`]), else
+/// closed: not claimed done. One with no items has nothing to show for it
+/// (it may have handed its work out without a todo), so it is closed.
 pub(crate) fn settled(items: &[TodoView]) -> TaskState {
     if !items.is_empty() && items.iter().all(TodoView::is_done) {
         TaskState::Completed

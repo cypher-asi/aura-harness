@@ -4,10 +4,9 @@
 //! [`TaskBoard::begin_request`]). One that ends open (its turn wrote a
 //! todo list it never finished, or was cut off) stays open in the channel's
 //! drawer after the work moved on, as a stale task. When a later request
-//! of the same agent ends well, the earlier ones it left open are settled,
-//! their unfinished items cancelled: closed, not done, unless every item
-//! is proved done, by its own proof or the same item proved in the newest
-//! list. Only requests the agent's own messages opened are touched; a task
+//! of the same agent ends well, the earlier ones it left open are closed,
+//! never done, their unfinished items closed too (an item dropped on
+//! purpose stays cancelled, one with evidence stays done). Only requests the agent's own messages opened are touched; a task
 //! another agent handed it (a spawn, a handed task) has a parent and
 //! settles with that.
 
@@ -65,12 +64,15 @@ fn superseded(view: &TaskView, agent: &str, keep: &str) -> bool {
         && view.state == TaskState::Open
 }
 
-/// Settle `view` at `now`: done when every item is proved, by its own
-/// proof or the same item's in `newest`, else closed; the unfinished items
-/// are cancelled either way.
-fn settle(view: &mut TaskView, newest: &[TodoView], now: u64) {
+/// Settle `view` at `now`: closed, never done, as a later request took
+/// its place. Its items keep what proves them (their own proof, the same
+/// item's in `newest`, or having been marked completed in its turn, which
+/// ended well as it is open); the unfinished ones are closed, not
+/// cancelled.
+pub(super) fn settle(view: &mut TaskView, newest: &[TodoView], now: u64) {
+    prove_marked(&mut view.items);
     super::stale::prove_from(&mut view.items, newest);
     super::stale::close_unfinished(&mut view.items);
-    view.state = settled(&view.items);
+    view.state = TaskState::Closed;
     view.updated_ms = now;
 }

@@ -145,8 +145,8 @@ fn test_todos_command_folds_the_drawer_and_brings_back_a_finished_list() {
     assert!(screen.contains("▾ Finished to-dos"), "{screen}");
     let done = row_below(&rows, "✓ Read the parser");
     assert!(done.contains("│   Done"), "{done:?}");
-    let dropped = row_below(&rows, "– Drop the old lexer");
-    assert!(dropped.contains("│   Closed"), "{dropped:?}");
+    let dropped = row_below(&rows, "⊘ Drop the old lexer");
+    assert!(dropped.contains("│   Cancelled"), "{dropped:?}");
     run_slash(&mut app, "/todos");
     let rows = render_rows(&mut app, 160);
     assert!(todo_drawer_header(&rows).is_none(), "{}", rows.join("\n"));

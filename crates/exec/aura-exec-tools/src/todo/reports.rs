@@ -29,6 +29,23 @@ pub struct TaskReport {
     pub pushed: Vec<String>,
 }
 
+/// Prove each of `todos` the agent marked completed without other evidence
+/// by its turn having ended well ([`TodoProof::Marked`]): call it only for
+/// a turn whose request was neither failed nor stopped. A todo reported
+/// with a push that hasn't landed keeps waiting for the landing. Returns
+/// whether any changed.
+pub fn prove_marked(todos: &mut [TodoItem]) -> bool {
+    let mut changed = false;
+    for todo in todos
+        .iter_mut()
+        .filter(|todo| todo.status == TodoStatus::Completed && todo.proof.is_none())
+    {
+        todo.proof = Some(TodoProof::Marked);
+        changed = true;
+    }
+    changed
+}
+
 /// `current` with todo `id` done when its agent reported back having
 /// finished (`ok`), proved by the report and the branches `pushed` for
 /// it, else pending again for the lead to plan anew; its assignee stays.
@@ -185,6 +202,28 @@ mod tests {
             assignee: None,
             proof: None,
         }
+    }
+
+    #[test]
+    fn a_todo_marked_completed_in_a_turn_that_ended_well_is_proved() {
+        let unlanded = TodoItem {
+            proof: Some(TodoProof::Reported {
+                pushed: vec!["aura/a".into()],
+            }),
+            ..item("shipped", TodoStatus::Completed)
+        };
+        let mut todos = vec![
+            item("answered", TodoStatus::Completed),
+            item("open", TodoStatus::InProgress),
+            item("dropped", TodoStatus::Cancelled),
+            unlanded.clone(),
+        ];
+        assert!(prove_marked(&mut todos));
+        assert_eq!(todos[0].proof, Some(TodoProof::Marked));
+        assert_eq!(todos[1].proof, None);
+        assert_eq!(todos[2].proof, None);
+        assert_eq!(todos[3], unlanded, "still waits for its landing");
+        assert!(!prove_marked(&mut todos), "once");
     }
 
     #[test]

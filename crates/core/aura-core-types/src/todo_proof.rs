@@ -1,9 +1,11 @@
 //! What proves a todo done, beyond its agent marking it so.
 //!
-//! A todo an agent marks completed is only closed: no longer tracked, not
-//! claimed done. It counts as done once there is evidence ([`TodoProof`]):
-//! the agent it was assigned to reported it finished and the work needed
-//! no code, or a queue entry for the code it pushed landed on the target.
+//! A todo counts as done only with evidence ([`TodoProof`]): a queue entry
+//! for the code pushed for it landed on the target; the agent it was
+//! assigned to reported it finished and the work needed no code; or the
+//! agent whose list it is marked it completed in a turn that ended well
+//! (a todo it did itself, such as a question it answered). Any other
+//! finished todo is only closed: no longer tracked, not claimed done.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,9 @@ pub enum TodoProof {
     /// A queue entry pushed for it landed; `merge` is its merge commit on
     /// the target.
     Landed { merge: String },
+    /// The agent whose list it is marked it completed in a turn whose
+    /// request ended well (not failed, not stopped): the turn was the work.
+    Marked,
 }
 
 impl TodoProof {
@@ -30,7 +35,7 @@ impl TodoProof {
     pub fn is_verified(&self) -> bool {
         match self {
             Self::Reported { pushed } => pushed.is_empty(),
-            Self::Landed { .. } => true,
+            Self::Landed { .. } | Self::Marked => true,
         }
     }
 
@@ -56,6 +61,7 @@ mod tests {
     #[test]
     fn only_a_landing_or_a_report_without_code_is_verified() {
         assert!(TodoProof::Reported { pushed: vec![] }.is_verified());
+        assert!(TodoProof::Marked.is_verified());
         let pushed = TodoProof::Reported {
             pushed: vec!["aura/fix-rus1".into()],
         };
@@ -81,6 +87,7 @@ mod tests {
             TodoProof::Landed {
                 merge: "abc".into(),
             },
+            TodoProof::Marked,
         ] {
             let json = serde_json::to_string(&proof).unwrap();
             assert_eq!(serde_json::from_str::<TodoProof>(&json).unwrap(), proof);

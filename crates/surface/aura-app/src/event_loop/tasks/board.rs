@@ -234,7 +234,7 @@ impl TaskBoard {
     pub(crate) async fn end_request(
         &self,
         agent: AgentId,
-        end: impl FnOnce(&[TodoView]) -> TaskState,
+        end: impl Fn(&[TodoView]) -> TaskState,
         summary: Option<String>,
     ) {
         let settles = lock(&self.board)
@@ -245,14 +245,16 @@ impl TaskBoard {
             return;
         }
         let (id, state) = {
-            let board = lock(&self.board);
-            let Some(current) = board.current.get(&agent) else {
+            let mut board = lock(&self.board);
+            let Some(current) = board.current.get_mut(&agent) else {
                 return;
             };
-            (
-                current.record.view.id.clone(),
-                end(&current.record.view.items),
-            )
+            let items = &mut current.record.view.items;
+            let mut state = end(items);
+            if ended_well(state) && prove_marked(items) {
+                state = end(items);
+            }
+            (current.record.view.id.clone(), state)
         };
         // A request that ended well supersedes the ones the agent's earlier
         // messages left open (see `superseded`).

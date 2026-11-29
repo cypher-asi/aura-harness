@@ -155,8 +155,8 @@ fn a_click_on_the_history_row_opens_and_folds_it() {
     let expected = [
         "│ ✓ Read the parser",
         "│   Done",
-        "│ – Drop the old lexer",
-        "│   Closed",
+        "│ ⊘ Drop the old lexer",
+        "│   Cancelled",
     ];
     for (row, expected) in open[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
@@ -392,19 +392,27 @@ fn finished_to_dos_tell_done_from_closed() {
     app.process_command(UiCommand::SetTodos(vec![
         todo("Read the parser", TodoState::Completed),
         marked,
+        todo("Left open when superseded", TodoState::Closed),
         todo("Drop the old lexer", TodoState::Cancelled),
         todo("Run the tests", TodoState::InProgress),
     ]));
     let folded = rows(&mut app);
     let (_, header_row) = header(&folded).expect("header");
     assert!(
-        header_row.contains("⬢ 1 active · 1 done · 2 closed"),
+        header_row.contains("⬢ 1 active · 1 done · 2 closed · 1 dropped"),
         "{header_row:?}"
     );
     alt_h(&mut app);
     let open = rows(&mut app);
-    assert!(row_with(&open, "│ ✓ Read the parser").is_some());
-    let (at, _) = row_with(&open, "│ – Tidy the docs").expect("marked done, not proved");
-    assert!(open[at + 1].contains("│   Closed"), "{:?}", open[at + 1]);
-    assert!(row_with(&open, "│ – Drop the old lexer").is_some());
+    let below = |needle: &str| {
+        let (at, _) = row_with(&open, needle).unwrap_or_else(|| panic!("no {needle:?}"));
+        open[at + 1].clone()
+    };
+    assert!(below("│ ✓ Read the parser").contains("│   Done"));
+    assert!(
+        below("│ – Tidy the docs").contains("│   Closed"),
+        "unproved"
+    );
+    assert!(below("│ – Left open when superseded").contains("│   Closed"));
+    assert!(below("│ ⊘ Drop the old lexer").contains("│   Cancelled"));
 }

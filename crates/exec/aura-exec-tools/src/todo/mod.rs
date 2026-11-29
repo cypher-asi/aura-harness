@@ -15,8 +15,8 @@ use crate::tool::{Tool, ToolContext};
 
 mod reports;
 pub use reports::{
-    apply_reports, land_branch, queue_landed_line, queue_landings, report_task, task_report_line,
-    task_reports, TaskReport,
+    apply_reports, land_branch, prove_marked, queue_landed_line, queue_landings, report_task,
+    task_report_line, task_reports, TaskReport,
 };
 
 /// Tool name used for dispatch and for spotting calls in a transcript.

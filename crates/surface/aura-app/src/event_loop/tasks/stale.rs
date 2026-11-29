@@ -1,19 +1,24 @@
 //! The startup cleanup: settling, once per run and workspace, the tasks
 //! an earlier run left stale.
 //!
-//! Stale are the tasks left running with their turn gone, and the
-//! requests left open that a newer request of the same agent followed.
-//! Each one's items are checked against the evidence there is:
+//! Stale are the tasks left running with their turn gone, the requests
+//! left open that a newer request of the same agent followed, and the
+//! requests an earlier rule settled as done without evidence. Each one's
+//! items are checked against the evidence there is:
 //!
 //! - the inbox reports, which the items carry as their proof
 //!   ([`TodoProof::Reported`]), and the agent's newest request, whose list
 //!   may have been proved since;
 //! - the merge queue's history: an item reported with a branch that has
-//!   landed since is proved by that landing ([`Landed`]).
+//!   landed since is proved by that landing ([`Landed`]);
+//! - an item marked completed in a request whose turn ended well (it is
+//!   open or was completed, not failed or stopped) is proved by that
+//!   ([`TodoProof::Marked`]); one marked in a turn cut off is not.
 //!
-//! A task whose every item is proved is done; any other is closed, never
-//! done, its unfinished items cancelled. The agent's newest request is no
-//! leftover: it stays open while work is left, as a turn's end leaves it.
+//! A request a newer one followed is closed, never done, its unfinished
+//! items closed (one dropped on purpose stays cancelled). Any other is done
+//! only when it has items and every one is proved, else closed. The
+//! agent's newest open request is no leftover: it stays open.
 
 use super::*;
 use aura_ui::events::TodoProof;
@@ -105,22 +110,12 @@ pub(super) fn clean_up(
             continue;
         }
         let proved = prove_all(&mut record.view.items, landed);
-        let is_request = record.view.parent.is_none();
-        let first = is_request && !newest.contains_key(&record.view.agent_id);
+        let first = record.view.parent.is_none() && !newest.contains_key(&record.view.agent_id);
         if first {
             newest.insert(record.view.agent_id.clone(), record.view.items.clone());
         }
-        let changed = match record.view.state {
-            TaskState::Running if first => {
-                record.view.state = left_running(&record.view.items);
-                true
-            }
-            TaskState::Running => settle(record, newest.get(&record.view.agent_id)),
-            TaskState::Open if !first && is_request => {
-                settle(record, newest.get(&record.view.agent_id))
-            }
-            _ => proved,
-        };
+        let newest_items = newest.get(&record.view.agent_id).map(Vec::as_slice);
+        let changed = settle_stale(record, first, newest_items) || proved;
         if !changed {
             continue;
         }
@@ -152,16 +147,49 @@ fn prove_all(items: &mut [TodoView], landed: &Landed) -> bool {
     proved
 }
 
-/// Settle the stale `record`: an item proved done in `newest`, its agent's
-/// newest request's list, is done here too; the unfinished ones are
-/// cancelled; it is done when every item is proved, else closed.
-fn settle(record: &mut TaskRecord, newest: Option<&Vec<TodoView>>) -> bool {
-    if let Some(newest) = newest {
-        prove_from(&mut record.view.items, newest);
+/// Settle `record` if it is stale; `first` when it is its agent's newest
+/// request, whose list is `newest`. Returns whether it changed.
+fn settle_stale(record: &mut TaskRecord, first: bool, newest: Option<&[TodoView]>) -> bool {
+    let view = &mut record.view;
+    let is_request = view.parent.is_none();
+    let newest = newest.unwrap_or_default();
+    match view.state {
+        // The newest request's turn was cut off: settled as it would have
+        // ended, with nothing its turn marked counting as proof.
+        TaskState::Running if first => {
+            view.state = left_running(&view.items);
+            true
+        }
+        // An older request: a newer one took its place.
+        TaskState::Running if is_request => {
+            prove_from(&mut view.items, newest);
+            close_unfinished(&mut view.items);
+            view.state = TaskState::Closed;
+            true
+        }
+        // A handed task whose turn was cut off: done only if proved.
+        TaskState::Running => {
+            prove_from(&mut view.items, newest);
+            close_unfinished(&mut view.items);
+            view.state = settled(&view.items);
+            true
+        }
+        TaskState::Open if is_request && !first => {
+            super::superseded::settle(view, newest, view.updated_ms);
+            true
+        }
+        // Its turn ended well: what it marked completed counts.
+        TaskState::Open if is_request => prove_marked(&mut view.items),
+        // Settled as done by an earlier rule: done only if proved now.
+        TaskState::Completed if is_request => {
+            let proved = prove_marked(&mut view.items);
+            let state = settled(&view.items);
+            let changed = proved || state != view.state;
+            view.state = state;
+            changed
+        }
+        _ => false,
     }
-    close_unfinished(&mut record.view.items);
-    record.view.state = settled(&record.view.items);
-    true
 }
 
 /// Give each of `items` the proof of the same item (its text and agent)
@@ -178,9 +206,10 @@ pub(super) fn prove_from(items: &mut [TodoView], newer: &[TodoView]) {
     }
 }
 
-/// Cancel each of `items` not closed yet: it is no longer tracked.
+/// Close each of `items` not finished yet: it is no longer tracked, and
+/// was not dropped on purpose.
 pub(super) fn close_unfinished(items: &mut [TodoView]) {
     for item in items.iter_mut().filter(|item| !item.state.is_closed()) {
-        item.state = TodoState::Cancelled;
+        item.state = TodoState::Closed;
     }
 }

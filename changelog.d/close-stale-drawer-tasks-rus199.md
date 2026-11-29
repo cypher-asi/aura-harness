@@ -12,19 +12,23 @@
 ##### Changed
 
 - A to-do or task counts as done only with evidence: its queue entry
-  landed (the merge queue recorded the merge commit on the target), or
-  the agent it was assigned to reported it finished (`ok`) having pushed
-  nothing. Anything else that stops being tracked is **closed**, not done:
-  a to-do the coordinator only marked completed, a task settled by its
-  turn ending, by a later message or by the startup cleanup.
+  landed (the merge queue recorded the merge commit on the target); the
+  agent it was assigned to reported it finished (`ok`) having pushed
+  nothing; or the coordinator marked it completed in a turn whose request
+  ended well (a to-do it answered itself). Anything else that stops being
+  tracked is **closed**, not done. A request a later message supersedes
+  is always closed, its unfinished to-dos closed too (`TodoState::Closed`;
+  one dropped on purpose stays cancelled); a request with no to-dos, or
+  with one dropped or unproved, ends closed.
 - An assigned member's report names the branches it pushed
   (`<task_report … pushed="aura/x"/>`), and the coordinator's "landed"
   queue lines carry `<queue_landed branch=… merge=…/>`; both are applied
   to its to-do list live and when the list is rebuilt from history.
 - The startup cleanup checks each stale task's items against the inbox
-  reports they carry, the agent's newest list and the merge queue's
-  history, marks done only what it can verify, closes the rest, and logs
-  how many went each way.
-- "Finished to-dos" shows `✓` and `done` for a done item and a muted `–`
-  and `closed` for a closed one, and its header counts `N done · N
-  closed`; the TASKS tab marks a closed task with a muted `–`.
+  reports they carry, the agent's newest list, the merge queue's history
+  and whether their turn ended well; it also rechecks requests an earlier
+  rule marked completed. It marks done only what it can verify, closes
+  the rest, and logs how many went each way.
+- "Finished to-dos" shows `✓` and `done` for a done item, a muted `–`
+  and `closed` for a closed one and `⊘` `cancelled` for a dropped one, and
+  its header counts `N done · N closed · N dropped`; the TASKS tab marks a closed task with a muted `–`.

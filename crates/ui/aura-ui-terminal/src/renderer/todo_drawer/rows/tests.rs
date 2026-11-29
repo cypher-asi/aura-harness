@@ -106,7 +106,10 @@ fn a_closed_item_says_how_it_ended() {
     assert_eq!(texts(&done), ["✓ Fix the redirect", "  FEN6 · done"]);
     assert_eq!(done[0].spans[0].style.fg, Some(theme.colors.success));
     let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
-    assert_eq!(texts(&dropped), ["– Fix the redirect", "  Closed"]);
+    assert_eq!(texts(&dropped), ["⊘ Fix the redirect", "  Cancelled"]);
+    let closed = item_lines(&todo(TodoState::Closed), Some(&by), 60, &theme);
+    assert_eq!(texts(&closed), ["– Fix the redirect", "  FEN6 · closed"]);
+    assert_eq!(closed[0].spans[0].style.fg, Some(theme.colors.muted));
 }
 
 #[test]

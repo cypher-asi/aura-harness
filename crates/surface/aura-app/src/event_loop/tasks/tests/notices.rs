@@ -61,8 +61,8 @@ async fn a_notice_after_a_finished_request_reopens_and_settles_it() {
     let view = &kept[0].view;
     assert_eq!(view.id, id);
     assert_eq!(view.title, "Run the slow tests");
-    // Settled by its turn: marked done, not proved, so only closed.
-    assert_eq!(view.state, TaskState::Closed);
+    // Marked completed in a turn that ended well: done.
+    assert_eq!(view.state, TaskState::Completed);
     assert_eq!(view.summary.as_deref(), Some("They pass."));
 
     tasks.resume_request(lead, dir.path()).await;
@@ -70,7 +70,7 @@ async fn a_notice_after_a_finished_request_reopens_and_settles_it() {
         .end_request(lead, |items| request_state(false, false, items), None)
         .await;
     let view = &load_all(dir.path())[0].view;
-    assert_eq!(view.state, TaskState::Closed);
+    assert_eq!(view.state, TaskState::Completed);
     assert_eq!(
         view.summary.as_deref(),
         Some("They pass."),

@@ -18,15 +18,19 @@ pub enum TodoState {
     /// Marked done by its agent; [`TodoView::is_done`] says whether that
     /// is proved
     Completed,
-    /// Dropped
+    /// Dropped on purpose
     Cancelled,
+    /// No longer tracked and not claimed done: it was still open when its
+    /// task was settled (a later request superseded it, or the startup
+    /// cleanup settled it)
+    Closed,
 }
 
 impl TodoState {
-    /// Done or dropped: nothing left to do.
+    /// Done, dropped or closed: nothing left to do.
     #[must_use]
     pub const fn is_closed(self) -> bool {
-        matches!(self, Self::Completed | Self::Cancelled)
+        matches!(self, Self::Completed | Self::Cancelled | Self::Closed)
     }
 }
 

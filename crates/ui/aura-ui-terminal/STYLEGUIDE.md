@@ -134,7 +134,7 @@ themes keep working:
   under way is.
 - **To-dos**: `☐` pending in `muted`, `◐` in progress in bold
   `foreground`, `✓` done in `faint`, `⊘` cancelled in `faint` and struck
-  through. Each state has its own shape, never only a fill, so an item in
+  through, `–` closed (settled with nothing to prove it done) in `faint`. Each state has its own shape, never only a fill, so an item in
   progress can't read as checked: no filled or crossed boxes. Past ten,
   the rest are counted on a `muted` `+N more` row. The TASKS tab
   draws a plan's todos and the agents' todo items the same way, with
@@ -721,8 +721,8 @@ under a fold arrow, then the timeline, newest first.
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` bold `foreground` with `on N
   active` `secondary` during a turn, or `N active` bold `foreground` when
-  idle, then `· N done` and `· N closed` in `muted` when there are
-  any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
+  idle, then `· N done`, `· N closed` and `· N dropped` in `muted` when
+  there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
   items still open (pending and in progress), one row each, each with
@@ -734,11 +734,13 @@ under a fold arrow, then the timeline, newest first.
   `/todos history` opens it (`▾`), listing each with its agent and how
   it ended. There are two end states, never mixed up: **done**, `✓` in
   `success` and `done` (`Done` with no agent), only for an item with
-  evidence (its queue entry landed, or its agent reported it finished
-  with nothing pushed); and **closed**, a `muted` `–` and `closed`
-  (`Closed`), for any other finished item: one its agent only marked
-  completed, one whose push hasn't landed, one dropped. Closed never
-  claims done. Up to ten rows show, starting at the item in
+  evidence (its queue entry landed; its agent reported it finished with
+  nothing pushed; or the coordinator marked it completed in a turn that
+  ended well); and **closed**, a `muted` `–` and `closed` (`Closed`), for
+  any other finished item: one still open when a later request
+  superseded its task, one marked in a turn that failed or was cut off,
+  one whose push hasn't landed. Closed never claims done. An item dropped
+  on purpose keeps `⊘` and `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row; a `muted`
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items

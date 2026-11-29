@@ -54,9 +54,9 @@ async fn a_request_that_ends_well_closes_the_ones_left_open_before_it() {
         [
             ("first ask".to_string(), TaskState::Closed),
             ("second ask".to_string(), TaskState::Closed),
-            ("third ask".to_string(), TaskState::Closed),
+            ("third ask".to_string(), TaskState::Completed),
         ],
-        "marked done by the agent, proved by nothing"
+        "the superseded are closed; the newest, marked done in a turn that ended well, is done"
     );
     let first = load_all(dir.path())
         .into_iter()
@@ -64,8 +64,8 @@ async fn a_request_that_ends_well_closes_the_ones_left_open_before_it() {
         .unwrap();
     assert_eq!(
         first.view.items[0].state,
-        TodoState::Cancelled,
-        "never done"
+        TodoState::Closed,
+        "closed, not cancelled: nobody dropped it"
     );
 }
 
@@ -92,7 +92,7 @@ async fn an_open_request_keeps_the_newest_open_and_closes_the_older() {
 }
 
 #[tokio::test]
-async fn a_superseded_request_whose_item_the_newest_list_proved_is_done() {
+async fn a_superseded_request_is_closed_even_with_its_items_proved() {
     let dir = tempfile::tempdir().unwrap();
     let (tasks, _rx, _) = board();
     let at = (agent(1), dir.path());
@@ -104,10 +104,36 @@ async fn a_superseded_request_whose_item_the_newest_list_proved_is_done() {
     assert_eq!(
         states(dir.path()),
         [
-            ("first ask".to_string(), TaskState::Completed),
+            ("first ask".to_string(), TaskState::Closed),
             ("second ask".to_string(), TaskState::Completed),
         ]
     );
+    let first = load_all(dir.path())
+        .into_iter()
+        .find(|record| record.view.title == "first ask")
+        .unwrap();
+    assert!(first.view.items[0].is_done(), "its item keeps the proof");
+}
+
+#[tokio::test]
+async fn a_superseded_requests_dropped_item_stays_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tasks, _rx, _) = board();
+    let at = (agent(1), dir.path());
+    let items = vec![
+        todo("1", "dropped", TodoState::Cancelled),
+        todo("2", "left", TodoState::Pending),
+    ];
+    request(&tasks, at, "first ask", items, false).await;
+    let next = vec![todo("3", "next", TodoState::Pending)];
+    request(&tasks, at, "second ask", next, false).await;
+    let first = load_all(dir.path())
+        .into_iter()
+        .find(|record| record.view.title == "first ask")
+        .unwrap();
+    let states: Vec<TodoState> = first.view.items.iter().map(|i| i.state).collect();
+    assert_eq!(states, [TodoState::Cancelled, TodoState::Closed]);
+    assert_eq!(first.view.state, TaskState::Closed);
 }
 
 #[tokio::test]
