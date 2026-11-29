@@ -603,6 +603,28 @@ in Aura (build and test commands) get `cd repos/aura-harness && ...`.
 IDE run configurations and links to files on GitHub break: GitHub
 doesn't redirect moved file paths.
 
+### 10.4a Shims at the old paths
+
+The queue and CI call their scripts by path from the repo's top, and
+their commands live in the target branch's config, the project's
+settings in Aura and the workflows, not in the moved tree. So the move
+leaves one-line hand-offs at the old paths, each `exec`ing the moved
+script with the same arguments:
+
+| Old path | Hands on to |
+|---|---|
+| `scripts/queue-check.sh` | `.aura/queue-check.sh` (every project's check) |
+| `scripts/check_file_size.sh` | `repos/aura-harness/scripts/check_file_size.sh` |
+| `scripts/check_invariants.sh` | `repos/aura-harness/scripts/check_invariants.sh` |
+| `scripts/eval-live.sh` | `repos/aura-harness/scripts/eval-live.sh` |
+
+`.aura/queue-check.sh` reads which files changed from git at the top, so
+through the shim it still picks the checks of each of the three
+projects under `repos/`. A change to the shims alone runs no check.
+They can go once `.aura/merge-queue.toml` (which names
+`.aura/queue-check.sh` from the move on), the project's build and test
+commands in Aura and the CI workflows (10.10) name the new paths.
+
 ### 10.5 History
 
 The move PR has three commits, and lands with a merge commit, never

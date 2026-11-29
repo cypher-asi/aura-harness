@@ -70,7 +70,7 @@ DB_DIR=repos/aura-db
 # Files at the top every project builds or is checked with.
 TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
 # Files at the top no project builds or tests with.
-TOP_NO_CRATE='^(docs/|\.github/|\.cursor/|\.aura/plans/|\.aura/tasks/|\.aura/move-to-repos\.sh$|README\.md$|\.gitignore$)'
+TOP_NO_CRATE='^(docs/|\.github/|\.cursor/|\.aura/plans/|\.aura/tasks/|\.aura/move-to-repos\.sh$|scripts/[^/]*\.sh$|README\.md$|\.gitignore$)'
 
 # Harness files every crate builds with: a change checks the whole workspace.
 EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|scripts/|workspace-hack/|\.aura/merge-queue\.toml)'
