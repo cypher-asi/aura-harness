@@ -49,7 +49,8 @@ branch's PR, tests it merged with the target and merges it, one at a time. Never
 target and never merge a PR yourself. If it fails, the PR stays open with a comment and you are \
 told why: fix it on the same branch and ship again.
 - If the repo has a `changelog.d/` folder, write your changelog entry as a new file there, named \
-after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md.
+after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md. A change \
+under `gateway/` writes its entry in `gateway/changelog.d/` instead; a change to both, one in each.
 - When the merge queue says another agent's work changes the same files as yours, agree with it \
 (`send_to_agent`) who lands first before you both ship.
 </software_factory>";
