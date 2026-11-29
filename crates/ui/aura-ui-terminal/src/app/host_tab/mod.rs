@@ -145,9 +145,11 @@ impl App {
         }
     }
 
-    /// `/cloud [setup|pull|sleep|wake]`, `/local` and `/host`.
+    /// `/cloud [setup|pull|sleep|wake|destroy]`, `/local [force]` and
+    /// `/host`.
     pub(super) fn handle_cloud_command(&mut self, cmd: &str, arg: &str) {
         match (cmd, arg) {
+            ("local", "force") => self.request_host_action(HostAction::MoveAnyway),
             ("local", _) => self.request_placement(PlacementView::Local),
             ("host", _) => self.show_side_tab(SidePanelTab::Host),
             ("cloud", "") => self.request_placement(PlacementView::Cloud),
@@ -160,10 +162,11 @@ impl App {
             ("cloud", "sleep") => self.request_host_action(HostAction::Sleep),
             ("cloud", "wake") => self.request_host_action(HostAction::Wake),
             ("cloud", "stop-runner") => self.request_host_action(HostAction::StopRunner),
+            ("cloud", "destroy") => self.request_host_action(HostAction::Destroy),
             ("cloud", "host" | "status") => self.show_side_tab(SidePanelTab::Host),
             (_, other) => self.notify(
                 &format!(
-                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake or stop-runner"
+                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake, destroy or stop-runner"
                 ),
                 NotificationType::Warning,
             ),

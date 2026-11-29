@@ -222,10 +222,12 @@ fn coordinator_turns_only_assign_and_check_in() {
         names,
         [
             "assign",
+            "channel_tasks",
             "edit_memory",
             "forget",
             "get_agent_state",
             "list_agents",
+            "queue_status",
             "recall",
             "remember",
             "send_to_agent",
@@ -233,6 +235,21 @@ fn coordinator_turns_only_assign_and_check_in() {
         ],
         "and its memories, which every agent keeps"
     );
+}
+
+#[test]
+fn only_coordinator_turns_offer_the_queue_and_channel_views() {
+    let fixture = fixture("unused");
+    let workspace = lock(&fixture.hub.registry).data_dir().to_path_buf();
+    for definition in [None, Some("rust-engineer")] {
+        let (_, tools) = fixture.hub.turn(definition, &workspace);
+        assert!(
+            !tools
+                .iter()
+                .any(|t| t.name == "queue_status" || t.name == "channel_tasks"),
+            "{definition:?}"
+        );
+    }
 }
 
 #[test]

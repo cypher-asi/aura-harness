@@ -20,7 +20,9 @@ impl CloudHub {
     /// # Errors
     ///
     /// When the node can't be sealed or its record can't be copied; the
-    /// agent then stays placed.
+    /// agent then stays placed. [`CloudError::Unreachable`] when no route
+    /// reaches the machine at all: [`Self::recall_anyway`] moves it
+    /// without the copy, once the user accepted what that loses.
     pub async fn recall(
         &self,
         agent: AgentId,
@@ -42,8 +44,9 @@ impl CloudHub {
             BootStage::PullChanges,
             BootStage::Destroy,
         ]);
-        let node = self.awake_node(&hex, boot).await?;
-        let sealed = boot.run(BootStage::Seal, node.seal(agent)).await?;
+        let (node, sealed) = boot
+            .run(BootStage::Seal, self.seal_reaching(agent, &placed, boot))
+            .await?;
         boot.fact("sealed at", format!("entry {}", sealed.head_seq));
         boot.run(
             BootStage::CopyRecord,
@@ -78,7 +81,22 @@ impl CloudHub {
         placed: &PlacedAgent,
         boot: &BootReporter,
     ) -> PullOutcome {
-        let outcome = match self.saved_patch(hex) {
+        let why = format!("machine {} no longer exists", placed.machine);
+        let outcome = self.saved_or_lost(hex, placed, &why, boot).await;
+        self.forget_placement(hex, &placed.project);
+        PullOutcome::patch_only(outcome)
+    }
+
+    /// The changes saved at `hex`'s last sleep, applied to the project;
+    /// without any, its unsynced work is lost because of `why`.
+    pub(super) async fn saved_or_lost(
+        &self,
+        hex: &str,
+        placed: &PlacedAgent,
+        why: &str,
+        boot: &BootReporter,
+    ) -> PatchOutcome {
+        match self.saved_patch(hex) {
             Some(saved) => {
                 boot.fact(
                     "changes from",
@@ -97,14 +115,9 @@ impl CloudHub {
             }
             None => PatchOutcome::Saved {
                 path: self.home.join(hex),
-                reason: format!(
-                    "machine {} no longer exists; its unsynced work is lost",
-                    placed.machine
-                ),
+                reason: format!("{why}; its unsynced work is lost"),
             },
-        };
-        self.forget_placement(hex, &placed.project);
-        PullOutcome::patch_only(outcome)
+        }
     }
 
     /// Copy the rest of `agent`'s record from its sealed node, up to
@@ -179,7 +192,7 @@ impl CloudHub {
     }
 
     /// Destroy the recalled agent's machine and settle its usage.
-    async fn destroy_recalled(
+    pub(super) async fn destroy_recalled(
         &self,
         hex: &str,
         placed: &PlacedAgent,
@@ -215,7 +228,7 @@ impl CloudHub {
         Ok(())
     }
 
-    fn forget_placement(&self, hex: &str, project: &str) {
+    pub(super) fn forget_placement(&self, hex: &str, project: &str) {
         self.placements.lock().agents.remove(hex);
         self.save_placements();
         self.forget_saved_patch(hex);

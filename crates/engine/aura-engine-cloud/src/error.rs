@@ -82,6 +82,17 @@ pub enum CloudError {
         /// Its name or id.
         name: String,
     },
+    /// A recall found no way to the agent's machine, through boxd's proxy
+    /// or its exec API; nothing was destroyed and the agent stays placed.
+    #[error("machine {machine} can't be reached ({why}); moving the agent anyway loses {lost}")]
+    Unreachable {
+        /// The machine.
+        machine: String,
+        /// What failed.
+        why: String,
+        /// What a move without its copy loses.
+        lost: String,
+    },
     /// A call to a cloud node's own API failed.
     #[error("node {node} {op} failed: {message}")]
     Node {

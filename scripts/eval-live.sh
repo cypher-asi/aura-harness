@@ -5,7 +5,8 @@
 #   AURA_EVAL_MODEL=<model> bash scripts/eval-live.sh            # compare
 #   AURA_EVAL_MODEL=<model> bash scripts/eval-live.sh --write    # refresh baseline
 #
-# Needs a signed-in `aura` (or AURA_ROUTER_JWT) that can use the model.
+# Needs a signed-in `aura` (or AURA_GATEWAY_JWT; AURA_ROUTER_JWT also
+# works) that can use the model.
 # Runs go to a throwaway AURA_HOME unless AURA_HOME is set. Exits non-zero
 # when a metric or a task's pass rate regresses beyond AURA_EVAL_TOLERANCE.
 set -euo pipefail
