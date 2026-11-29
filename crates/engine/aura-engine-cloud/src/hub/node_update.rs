@@ -244,8 +244,23 @@ impl CloudHub {
     /// update couldn't run), turn its commit and ship tools off for
     /// `ask` and say why in its prompt.
     pub(super) async fn hold_back_commit_tools(&self, agent: &str, ask: &mut TurnAsk) {
+        // An update of this node may be under way (the one right after
+        // its last turn): wait for it, so the decision reads the build
+        // the restarted node reported, not the one from before it.
+        let lock = Arc::clone(self.updates.lock().entry(agent.to_string()).or_default());
+        let _after_any_update = lock.lock().await;
         let hub_build = self.hub_build().await;
-        if !self.fleet.node_outdated(agent, hub_build.as_deref()) {
+        let node_build = self.fleet.node_build(agent);
+        let outdated = self.fleet.node_outdated(agent, hub_build.as_deref());
+        tracing::info!(
+            %agent,
+            node_build = node_build.as_deref().unwrap_or("none"),
+            hub_build = hub_build.as_deref().unwrap_or("none"),
+            offers_ship = self.fleet.node_offers(agent, aura_core_protocol::cloud::SHIP_TOOL),
+            commit_tools = if outdated { "off" } else { "on" },
+            "cloud turn's commit tools"
+        );
+        if !outdated {
             return;
         }
         for tool in COMMIT_TOOLS {

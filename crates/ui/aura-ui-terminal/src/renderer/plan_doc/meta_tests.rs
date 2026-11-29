@@ -157,8 +157,11 @@ fn the_facts_sit_between_the_title_and_the_overview() {
         "{}",
         rows[created]
     );
-    assert!(rows[created].contains("asked by you"), "{}", rows[created]);
     assert!(created < status && status < overview, "{}", rows.join("\n"));
+    // Among the who and when facts: on the created row today, on the next
+    // once the date shows in front of the time and pushes it down.
+    let asked = at("asked by you");
+    assert!(created <= asked && asked < status, "{}", rows.join("\n"));
     assert!(
         rows[status].contains("machine aura-rus199-12b4"),
         "{}",

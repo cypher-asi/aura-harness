@@ -15,6 +15,7 @@ for status.
 | Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Errors, danger                         |
 | White      | terminal  | `Color::White`    | `WHITE`       | Titles, what the user typed            |
 | Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Reply text                             |
+| Off-white  | `#e6e6e6` | `(230, 230, 230)` | `OFF_WHITE`   | First lines of list items              |
 | Silver     | `#b3b3b3` | `(179, 179, 179)` | `SILVER`      | Hovered labels, to-do counts           |
 | Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Secondary text, prompts                |
 | Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Borders at rest, markers, separators   |
@@ -45,6 +46,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and tabs                                |
 | `selection`     | Slate      | The selected row and the focused active tab          |
 | `on_selection`  | White      | Text on `selection`                                  |
+| `list_primary`  | Off-white  | The first line of a list item: a name, kind or title (`#e6e6e6`) |
 
 ## Usage Guidelines
 
@@ -204,7 +206,7 @@ participants (`Lead ↔ scout`) and the `HH:MM` of its newest message sit
 on the right. An unfolded thread lists its messages under it, indented:
 an optional `↩` for replies, `from → to`, a preview cut to fit and the
 time. Counts, participants, names and times are `muted`; the subject
-and preview are `foreground`. Rows highlight like MEMBERS rows.
+and preview are `list_primary`. Rows highlight like MEMBERS rows.
 
 ```text
  ● ▾ Review parser changes (3)   Lead ↔ scout  12:04
@@ -262,7 +264,8 @@ key.
 
 BENCH lists every benchmark, newest first, with "+ New bench" pinned to
 the bottom. Each item takes two rows, laid out like a channel's MEMBERS:
-the status dot in the icon column, the name (what the benchmark ran), a
+the status dot in the icon column, the name (what the benchmark ran) in
+`list_primary` (`muted` once stopped), a
 `muted` fold arrow (`▸`/`▾`) after it when it has agents to unfold, and
 its number at the right (`#3`); then, in `muted` under the name
 (`components::detail_row`), what it compares, its result and when it
@@ -360,6 +363,14 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.
+- **First lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
+  ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
+  drawer, TASKS and the file lists): the name, kind or title in
+  `list_primary`, a step off white, through `components::list_primary`.
+  A name with a color of its own meaning keeps it (failed red, sign-in
+  `warning`, a stopped or nested item `muted`, a to-do in progress
+  white and bold). Selected rows draw it in `on_selection`, hovered rows
+  keep it on `surface_hover`, and second lines stay `muted`.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -368,7 +379,7 @@ What the rows are depends on what the tab shows:
   like MEMBERS, with no heading and nothing bold. Each message takes two
   rows: a `list_row` with its kind in the `muted` icon column (`#` a
   post to members, `→` typed to the coordinator, `P` a `/plan`
-  request) and the message on one line in `foreground`, line breaks
+  request) and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
   (`components::detail_row`), in `muted` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went
@@ -391,7 +402,8 @@ What the rows are depends on what the tab shows:
   Nothing on it is bold.
 - **A channel's QUEUE** is a `MERGES INTO  main` section with the repo's
   folder under it, then a section per merge, newest first, headed by a
-  marked section: the status dot, the state and the short sha. The
+  marked section: the status dot, the state in `list_primary` and the
+  short sha. The
   branch has its own indented line in `foreground`, underlined while the
   pointer is on it when the repo is on GitHub, as the chat's links are,
   and a click on it opens the branch there
@@ -718,6 +730,14 @@ under a fold arrow, then the timeline, newest first.
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
   it; a click opens web and mail links only.
+- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
+  accent (`success`) when they name an agent the user can open (listed,
+  archived, or a member of a listed channel), plain otherwise, and
+  always plain in inline code, code blocks and tool output. The pointer
+  over one underlines it and shows a one-row box under it, shaded as a
+  hovered button (`surface_hover`, `foreground`):
+  `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
+  a TASKS row does; a code two agents share stays plain.
 
 ## Code Examples
 

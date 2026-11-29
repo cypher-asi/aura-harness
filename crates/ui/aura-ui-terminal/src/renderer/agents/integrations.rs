@@ -21,7 +21,7 @@ use crate::events::{IntegrationState, IntegrationView};
 use crate::renderer::chrome::ScrollView;
 use crate::renderer::side_list::empty_line;
 use crate::{App, Theme};
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{layout::Rect, text::Line, Frame};
 
 /// The shared dot for `state`, as MEMBERS and QUEUE draw theirs.
 pub(crate) const fn state_dot(state: IntegrationState) -> StatusDot {
@@ -87,7 +87,7 @@ fn row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let dot = state_dot(view.state);
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
+    let cell = cell_style(theme, state, crate::components::list_primary(theme));
     list_row(
         width,
         0,
