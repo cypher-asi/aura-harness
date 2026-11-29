@@ -148,7 +148,8 @@ impl CloudHub {
                 return Some(seen.digest);
             }
         }
-        warn_if_older_than_hub(&path, modified);
+        self.cloud_build
+            .rebuild_if_stale(super::cloud_build::source_script(), &path, modified);
         let reading = path.clone();
         let digest = tokio::task::spawn_blocking(move || crate::snapshots::binary_digest(&reading))
             .await
@@ -215,22 +216,7 @@ pub fn outdated_note(node: Option<&str>, hub: Option<&str>) -> String {
          and ship tools (git_commit, git_commit_push, git_ship, git_start_task) are off for \
          this turn: an old aura can commit files it must leave out. Keep working and leave your \
          changes uncommitted; don't commit or push by other means. The hub updates this machine \
-         before a turn once nothing runs on it. If it has no newer cloud build, the user \
-         rebuilds it with scripts/build-cloud-binary.sh. Say so in your report.\n</outdated_machine>"
+         before a turn once nothing runs on it. A cloud build older than the hub is \
+         rebuilt by the hub itself (scripts/build-cloud-binary.sh). Say so in your report.\n</outdated_machine>"
     )
-}
-
-/// Warn when the cloud build at `path` is older than the hub itself: it
-/// may lack what the hub's machines need. A heads-up only, since a build
-/// made from older code can't be told from its file.
-fn warn_if_older_than_hub(path: &std::path::Path, modified: std::time::SystemTime) {
-    let hub = std::env::current_exe()
-        .and_then(std::fs::metadata)
-        .and_then(|meta| meta.modified());
-    if hub.is_ok_and(|hub| hub > modified) {
-        tracing::warn!(
-            path = %path.display(),
-            "the cloud build is older than this hub; rebuild it with scripts/build-cloud-binary.sh"
-        );
-    }
 }
