@@ -499,6 +499,7 @@ dependencies = [
  "aura-auth-openrouter",
  "aura-auth-zos",
  "aura-core-auth",
+ "aura-exec-merge-queue",
  "aura-store-db",
  "axum",
  "chrono",

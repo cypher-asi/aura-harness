@@ -1,6 +1,6 @@
 //! Inference credentials for linked plans, refreshing tokens as needed.
 
-use super::{AuthManager, REFRESH_MARGIN_SECS};
+use super::{refresh_lock, AuthManager, REFRESH_MARGIN_SECS};
 use async_trait::async_trait;
 use aura_core_auth::{
     AuthError as ProviderError, CredentialResolver, InferenceCredential, LinkGrant, LinkStatus,
@@ -139,27 +139,79 @@ impl AuthManager {
 
         // Re-read under the lock: another task may have just refreshed.
         let link = self.usable_link(owner, provider)?;
-        let mut tokens = self.stored_tokens(&link)?;
+        let tokens = self.stored_tokens(&link)?;
         let now = Utc::now();
         let early = early && self.may_refresh_early(&link.id);
         let due = |tokens: &OAuthTokens| {
-            tokens.expires_within(now, margin_secs) || (early && tokens.half_used(now))
+            tokens.expires_within(now, margin_secs)
+                || (early && tokens.half_used(now))
+                || self.is_rejected(&link.id, tokens)
         };
-        if due(&tokens) {
-            // Another process may have refreshed them since they were
-            // kept, spending the refresh token held here.
-            self.vault.forget_tokens(&link);
-            tokens = self.stored_tokens(&link)?;
-        }
         if !due(&tokens) {
             return Ok(adapter.credential(&tokens));
         }
-        if tokens.expires_within(now, margin_secs) {
+        // Another process may be refreshing them now, or have refreshed
+        // them since they were kept, spending the refresh token held
+        // here: wait for its refresh, then read what it kept.
+        let path = refresh_lock::lock_path(self.vault.root(), &link.id);
+        let _held = match refresh_lock::lock(path, refresh_lock::REFRESH_LOCK_WAIT).await {
+            Ok(held) => held,
+            Err(why) if !tokens.expires_within(now, 0) => {
+                warn!(provider = %provider, error = %why, "Could not take the refresh lock; using the unexpired token");
+                return Ok(adapter.credential(&tokens));
+            }
+            Err(why) => return Err(ProviderError::Unavailable(why)),
+        };
+        self.vault.forget_tokens(&link);
+        let link = self.usable_link(owner, provider)?;
+        let tokens = self.stored_tokens(&link)?;
+        if !due(&tokens) {
+            return Ok(adapter.credential(&tokens));
+        }
+        if tokens.expires_within(now, margin_secs) || self.is_rejected(&link.id, &tokens) {
             return self
                 .refresh_credential(adapter.as_ref(), link, &tokens, now)
                 .await;
         }
         self.refresh_early(adapter.as_ref(), link, &tokens).await
+    }
+
+    /// The provider refused the access token `owner`'s `provider` link
+    /// holds now, as revoked or invalid (a 401): refresh it on its next
+    /// use instead of sending it again. A refresh that fails for good
+    /// marks the link for a new sign-in, so the user is told plainly.
+    pub fn reject_access_token(&self, owner: &Owner, provider: ProviderKind) {
+        let Some(link) = self.vault.link(owner, provider) else {
+            return;
+        };
+        let Ok(tokens) = self.stored_tokens(&link) else {
+            return;
+        };
+        warn!(provider = %provider, "The provider refused the access token; it is refreshed on its next use");
+        self.rejected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(link.id, token_hash(&tokens));
+    }
+
+    /// [`Self::reject_access_token`] for this manager's own user, on every
+    /// plan they have linked: for a refusal that doesn't say whose plan.
+    pub fn reject_access_tokens(&self) {
+        let owner = self.owner();
+        for provider in [ProviderKind::Claude, ProviderKind::Chatgpt] {
+            if self.vault.link(&owner, provider).is_some() {
+                self.reject_access_token(&owner, provider);
+            }
+        }
+    }
+
+    /// Whether `tokens` hold the access token refused for `link_id`.
+    fn is_rejected(&self, link_id: &str, tokens: &OAuthTokens) -> bool {
+        self.rejected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(link_id)
+            .is_some_and(|&hash| hash == token_hash(tokens))
     }
 
     fn may_refresh_early(&self, link_id: &str) -> bool {
@@ -275,4 +327,12 @@ impl CredentialResolver for AuthManager {
     ) -> Result<InferenceCredential, ProviderError> {
         self.credential_for(provider).await
     }
+}
+
+/// A hash of `tokens`' access token, to know it again without keeping it.
+fn token_hash(tokens: &OAuthTokens) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    tokens.access_token.hash(&mut hasher);
+    hasher.finish()
 }
