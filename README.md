@@ -4,6 +4,8 @@ AURA is a runtime for AI agents. You give an agent a task; it thinks with a lang
 
 You can use AURA from a terminal UI on your machine, or run it as a server that other apps (such as `aura-os`) drive over HTTP and WebSocket.
 
+This repo also holds **aura-gateway** in [`gateway/`](gateway/README.md): the model proxy and billing service the Aura network calls (formerly aura-router), a Cargo workspace of its own. [docs/monorepo.md](docs/monorepo.md) maps the projects.
+
 ## Principles
 
 1. **Every agent keeps its own audit log.** Each agent has one append-only log. Nothing is edited or deleted, so any agent's history can be read back from its log alone.
