@@ -228,9 +228,10 @@ rayon = "1.10"
 tracing = "0.1"
 
 # Postgres, the canonical database (aura-db, docs/postgres-migration.md).
-# One dependency for the pool, TLS and versioned migrations; rustls on ring
-# with the OS roots, the TLS stack reqwest already uses, so no OpenSSL.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "migrate"] }
+# One dependency for the pool, TLS and versioned migrations (`migrate!`
+# embeds them, hence `macros`); rustls on ring with the OS roots, the TLS
+# stack reqwest already uses, so no OpenSSL.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "macros", "migrate", "uuid"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Testing

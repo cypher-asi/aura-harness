@@ -1,6 +1,7 @@
 //! [`connect`] and [`check`]: a pool, and what the server says it is.
 
 use crate::error::describe;
+use crate::queries;
 use crate::{DbConfig, DbError, PgPool};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, Executor};
@@ -13,6 +14,9 @@ pub struct ServerInfo {
     pub version: String,
     /// How long the query took, connection included
     pub round_trip: Duration,
+    /// Whether the connected role skips row-level security (a superuser,
+    /// or `BYPASSRLS`): tenancy then rests on the app's scoping alone
+    pub bypasses_rls: bool,
 }
 
 /// A pool for `config`'s database, with its limits, once one connection
@@ -56,7 +60,7 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
         .idle_timeout(Some(config.idle_timeout))
         .after_connect(move |conn, _meta| {
             Box::pin(async move {
-                conn.execute(format!("SET statement_timeout = {statement_ms}").as_str())
+                conn.execute(format!("{}{statement_ms}", queries::STATEMENT_TIMEOUT).as_str())
                     .await?;
                 Ok(())
             })
@@ -64,6 +68,22 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
         .connect_lazy_with(options);
     tracing::info!(database = %target, "connected to the database");
     Ok(pool)
+}
+
+/// The applied schema: run every migration in `migrations/` that `pool`'s
+/// database doesn't have yet, in order, each in its own transaction.
+/// Returns the latest version.
+///
+/// # Errors
+/// [`DbError::Query`] when a migration fails; the ones before it stay.
+pub async fn migrate(pool: &PgPool) -> Result<i64, DbError> {
+    static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+    MIGRATOR.run(pool).await.map_err(|err| DbError::Query {
+        what: "migrate",
+        target: "the database".to_string(),
+        why: err.to_string(),
+    })?;
+    Ok(MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0))
 }
 
 /// `SELECT version()` on `pool`, under `config`'s statement timeout.
@@ -74,29 +94,40 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
 pub async fn check(pool: &PgPool, config: &DbConfig) -> Result<ServerInfo, DbError> {
     let target = config.url.redacted().to_string();
     let started = Instant::now();
-    let query = sqlx::query_scalar::<_, String>("SELECT version()").fetch_one(pool);
+    let query = sqlx::query_scalar::<_, String>(queries::VERSION).fetch_one(pool);
     // A little past the server's own limit, so its error wins when both fire.
     let limit = config.statement_timeout + Duration::from_secs(1);
     let version = match tokio::time::timeout(limit, query).await {
         Ok(Ok(version)) => version,
         Ok(Err(err)) => {
             return Err(DbError::Query {
-                what: "SELECT version()",
+                what: queries::VERSION,
                 target,
                 why: describe(&err),
             })
         }
         Err(_) => {
             return Err(DbError::Timeout {
-                what: "SELECT version()",
+                what: queries::VERSION,
                 target,
                 after: limit,
             })
         }
     };
+    let round_trip = started.elapsed();
+    let bypasses_rls = sqlx::query_scalar::<_, bool>(queries::BYPASSES_RLS)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| DbError::Query {
+            what: "read the role's attributes",
+            target: config.url.redacted().to_string(),
+            why: describe(&err),
+        })?
+        .unwrap_or(false);
     Ok(ServerInfo {
         version,
-        round_trip: started.elapsed(),
+        round_trip,
+        bypasses_rls,
     })
 }
 
