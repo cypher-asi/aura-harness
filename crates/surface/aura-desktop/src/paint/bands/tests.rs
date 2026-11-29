@@ -101,6 +101,7 @@ fn paint(buffer: &Buffer, bands: &[ListBand]) -> (Vec<Quad>, i32) {
         chrome: &chrome,
         slide: None,
         canvas: None,
+        workflow: None,
     };
     let mut text = TextSystem::new();
     let quads = Painter::default()

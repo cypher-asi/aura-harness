@@ -24,47 +24,7 @@ impl FlowState {
         let Some(area) = self.hosted_area() else {
             return;
         };
-        // Drawn over without being cleared first, a cell keeps its mark.
-        let marked = |cell: &mut Cell| {
-            let blank = cell.skip
-                && cell.symbol() == " "
-                && cell.fg == Color::Reset
-                && cell.bg == Color::Reset
-                && cell.modifier.is_empty();
-            cell.set_skip(false);
-            blank
-        };
-        let mut open: Vec<Rect> = Vec::new();
-        for y in area.top()..area.bottom() {
-            let mut runs: Vec<(u16, u16)> = Vec::new();
-            for x in area.left()..area.right() {
-                if !marked(&mut buffer[(x, y)]) {
-                    continue;
-                }
-                match runs.last_mut() {
-                    Some((start, width)) if *start + *width == x => *width += 1,
-                    _ => runs.push((x, 1)),
-                }
-            }
-            // A run under the same run of the row above makes it taller.
-            let (kept, closed): (Vec<Rect>, Vec<Rect>) = open
-                .into_iter()
-                .partition(|rect| rect.bottom() == y && runs.contains(&(rect.x, rect.width)));
-            self.clip.extend(closed);
-            open = runs
-                .into_iter()
-                .map(|(x, width)| {
-                    kept.iter()
-                        .find(|rect| rect.x == x && rect.width == width)
-                        .map_or(Rect::new(x, y, width, 1), |rect| Rect {
-                            height: rect.height + 1,
-                            ..*rect
-                        })
-                })
-                .collect();
-        }
-        self.clip.extend(open);
-        self.clip.sort_by_key(|rect| (rect.y, rect.x));
+        self.clip = take_marks(buffer, area);
     }
 
     /// The screen cells the front end is to draw the canvas in, when it
@@ -197,4 +157,55 @@ impl FlowState {
         self.detached = true;
         self.move_view();
     }
+}
+
+/// The cells of `area` in `buffer` still marked skipped once the frame is
+/// drawn, nothing having been drawn over them, as rectangles: where a
+/// front end that draws a canvas itself draws it. The marks come off, as
+/// ratatui sends no skipped cell to the backend and the front end's grid
+/// would keep what was there before.
+pub(crate) fn take_marks(buffer: &mut Buffer, area: Rect) -> Vec<Rect> {
+    let mut clip = Vec::new();
+    // Drawn over without being cleared first, a cell keeps its mark.
+    let marked = |cell: &mut Cell| {
+        let blank = cell.skip
+            && cell.symbol() == " "
+            && cell.fg == Color::Reset
+            && cell.bg == Color::Reset
+            && cell.modifier.is_empty();
+        cell.set_skip(false);
+        blank
+    };
+    let mut open: Vec<Rect> = Vec::new();
+    for y in area.top()..area.bottom() {
+        let mut runs: Vec<(u16, u16)> = Vec::new();
+        for x in area.left()..area.right() {
+            if !marked(&mut buffer[(x, y)]) {
+                continue;
+            }
+            match runs.last_mut() {
+                Some((start, width)) if *start + *width == x => *width += 1,
+                _ => runs.push((x, 1)),
+            }
+        }
+        // A run under the same run of the row above makes it taller.
+        let (kept, closed): (Vec<Rect>, Vec<Rect>) = open
+            .into_iter()
+            .partition(|rect| rect.bottom() == y && runs.contains(&(rect.x, rect.width)));
+        clip.extend(closed);
+        open = runs
+            .into_iter()
+            .map(|(x, width)| {
+                kept.iter()
+                    .find(|rect| rect.x == x && rect.width == width)
+                    .map_or(Rect::new(x, y, width, 1), |rect| Rect {
+                        height: rect.height + 1,
+                        ..*rect
+                    })
+            })
+            .collect();
+    }
+    clip.extend(open);
+    clip.sort_by_key(|rect| (rect.y, rect.x));
+    clip
 }

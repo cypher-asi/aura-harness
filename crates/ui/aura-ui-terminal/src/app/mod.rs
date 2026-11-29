@@ -98,7 +98,7 @@ pub(crate) use chat_waiting::{EMPTY_CHAT, LOADING_HISTORY, RECONNECTING, RESTORI
 pub(crate) use todo_drawer::TodoAgent;
 #[cfg(test)]
 pub(crate) use todo_drawer::{MAXIMIZE, RESTORE, TODO_PAGE};
-pub use workflow::{OpenWorkflow, WorkflowGraph, WorkflowPanel};
+pub use workflow::{HostedWorkflow, OpenWorkflow, WorkflowGraph, WorkflowPanel};
 mod tool_view;
 pub mod trace_feed;
 mod trace_json;

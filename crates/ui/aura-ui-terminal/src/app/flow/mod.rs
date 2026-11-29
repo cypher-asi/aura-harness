@@ -25,6 +25,7 @@ mod open;
 mod tests;
 pub mod timeline;
 mod view;
+pub(crate) use view::take_marks;
 
 use super::App;
 use crate::events::{FlowLane, FlowNode, UiEvent};
