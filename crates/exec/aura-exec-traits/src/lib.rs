@@ -4,8 +4,9 @@
 //!
 //! The exec layer's seams: the executor and spawn-hook traits, the hooks
 //! tools call out through (agent control, subagent dispatch, file changes,
-//! background processes, automaton control), and the [`domain::DomainApi`]
-//! the domain tools call.
+//! background processes, automaton control), the [`domain::DomainApi`]
+//! the domain tools call, and the CPU priority the commands agents run
+//! start at ([`priority`]).
 //!
 //! The crate depends only on `aura-core-types` (plus non-aura deps), so the
 //! tool catalog, the kernel, and every hook implementor can depend on it
@@ -16,6 +17,7 @@
 pub mod domain;
 mod executor;
 mod hooks;
+pub mod priority;
 mod router;
 mod scratch;
 mod spawn_hook;

@@ -428,7 +428,7 @@ fn place_cursor(
     let (first, visible) = (shown.top, shown.visible);
     let (row, col) = cursor;
     let cursor_shown = (first..first + visible).contains(&row);
-    if cursor_shown && !app.status().contains("Thinking") && app.modal().is_none() {
+    if cursor_shown && app.modal().is_none() {
         let y = text.y + u16::try_from(row - first).unwrap_or(0);
         let x = text
             .x
