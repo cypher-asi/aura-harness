@@ -244,8 +244,23 @@ impl TaskBoard {
         if !settles {
             return;
         }
+        let (id, state) = {
+            let board = lock(&self.board);
+            let Some(current) = board.current.get(&agent) else {
+                return;
+            };
+            (
+                current.record.view.id.clone(),
+                end(&current.record.view.items),
+            )
+        };
+        // A request that ended well supersedes the ones the agent's earlier
+        // messages left open (see `superseded`).
+        if state != TaskState::Failed {
+            self.close_superseded(agent, &id).await;
+        }
         self.finish(agent, |record| {
-            record.view.state = end(&record.view.items);
+            record.view.state = state;
             // A reopened task that only answered keeps what it said before.
             if summary.is_some() {
                 record.view.summary = summary;
@@ -423,7 +438,7 @@ impl TaskBoard {
 
     /// Show `view`, kept in `workspace`, when the agent on screen works
     /// there, and in the channel on screen when its agent is a member.
-    async fn show(&self, (workspace, view): (PathBuf, TaskView)) {
+    pub(super) async fn show(&self, (workspace, view): (PathBuf, TaskView)) {
         self.refresh_channel(&view.agent_id).await;
         self.send_if_here(&workspace, UiCommand::UpsertTask(view))
             .await;
