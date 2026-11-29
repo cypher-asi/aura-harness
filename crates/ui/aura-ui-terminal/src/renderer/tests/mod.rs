@@ -54,6 +54,7 @@ mod list_rows;
 mod member_live_state;
 mod modals;
 mod model_selector;
+mod notice_links;
 mod notifications;
 mod panel_buttons;
 mod placement_switch;

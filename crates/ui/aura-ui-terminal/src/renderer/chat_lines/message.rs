@@ -9,7 +9,7 @@ use crate::renderer::command::shell_lines;
 use crate::renderer::diff::diff_message_lines;
 use crate::renderer::markdown::{parse_content_segments, ContentSegment};
 use crate::renderer::segments::{
-    message_style, prefixed_lines, render_code_segment, render_text_segment,
+    linked_prefixed_lines, message_style, prefixed_lines, render_code_segment, render_text_segment,
 };
 use crate::renderer::text::Measure;
 use crate::renderer::MoreRows;
@@ -55,17 +55,18 @@ pub(super) fn message_lines(
     }
     let role = message.role();
     if let Some(why) = error_text(message) {
-        return alone(error_lines(why, width, theme));
+        return (linked(error_lines(why, width, theme)), MoreRows::new());
     }
     let (prompt, prompt_color, msg_color) = message_style(role, theme);
     if is_notice(message) {
-        return alone(prefixed_lines(
+        let notice = linked_prefixed_lines(
             (prompt, prompt_color),
             message.content(),
             msg_color,
             width,
-            Measure::GRID,
-        ));
+            theme,
+        );
+        return (linked(notice), MoreRows::new());
     }
     (
         content_lines(message.content(), role, (width, measure), theme),
@@ -123,14 +124,27 @@ pub(super) fn content_lines(
     laid
 }
 
+/// Lines and the links on them, laid out as a block with no prose rows
+/// or copy buttons.
+fn linked((lines, links): (Vec<ratatui::text::Line<'static>>, Vec<crate::app::LinkHit>)) -> Laid {
+    Laid {
+        links,
+        ..Laid::of(lines)
+    }
+}
+
 /// Before an error in the chat, in the Stop button's red.
 pub(in crate::renderer) const ERROR_PROMPT: &str = "✗ ";
 
 /// The lines of an error `why`: `✗ ` then the reason, in the Stop
-/// button's red.
-fn error_lines(why: &str, width: usize, theme: &Theme) -> Vec<ratatui::text::Line<'static>> {
+/// button's red, each web address in it a link.
+fn error_lines(
+    why: &str,
+    width: usize,
+    theme: &Theme,
+) -> (Vec<ratatui::text::Line<'static>>, Vec<crate::app::LinkHit>) {
     let red = crate::renderer::failure_color(theme);
-    prefixed_lines((ERROR_PROMPT, red), why, red, width, Measure::GRID)
+    linked_prefixed_lines((ERROR_PROMPT, red), why, red, width, theme)
 }
 
 /// What an error the harness showed in the chat (a system message made
