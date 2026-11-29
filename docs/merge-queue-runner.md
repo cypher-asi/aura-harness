@@ -373,9 +373,22 @@ is (`aura_config::QueueRunnerConfig`):
 | Variable | Default |
 |---|---|
 | `AURA_QUEUE_RUNNER` | off: the hub runs the queue |
-| `AURA_QUEUE_RUNNER_SIZE` | `8x32` |
+| `AURA_QUEUE_RUNNER_SIZE` | the largest size the org's boxd quota allows |
 | `AURA_QUEUE_RUNNER_IDLE` | `hibernate` (or `suspend`, `awake`) |
-| `AURA_QUEUE_RUNNER_IDLE_SECS` | `1800` |
+| `AURA_QUEUE_RUNNER_IDLE_SECS` | `7200` |
+
+The sizes come from boxd at runtime (`VmProvider::machine_sizes`, from
+`GetOrgMachineDefaults`): the class ladder 1x4, 2x8, 4x16, ... up to the
+org's quota ceiling, plus any sizes granted to the org.
+
+**Choosing a size:** `aura cloud queue-bench [--sizes 8x32,16x64]
+[--repo owner/name]`, run on the hub, makes a fresh machine of each
+allowed size, sets it up (toolchain, a clone of main), times
+`bash scripts/queue-check.sh test` cold and then warm, destroys the
+machine (a 6-hour self-delete is the backstop), and writes the timings
+and costs to `~/.aura/queue-bench.md`, with the smallest size within 10%
+of the fastest warm run as its pick. A size boxd refuses or shrinks shows
+as such.
 
 The lease lasts 10 minutes and is renewed every minute
 (`LeaseTimes::default`).

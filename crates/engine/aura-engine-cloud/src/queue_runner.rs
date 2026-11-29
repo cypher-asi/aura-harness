@@ -47,6 +47,8 @@ const MONTH_HOURS: f64 = 730.0;
 pub struct RunnerPlan {
     /// The runner's settings
     pub config: QueueRunnerConfig,
+    /// Its machine's size ([`choose_size`])
+    pub size: MachineSize,
     /// This install's id, labelled on every machine it makes
     pub install: String,
     /// The repository, `owner/name`
@@ -70,6 +72,22 @@ pub enum Provisioned {
     Woken(MachineInfo),
     /// The repository's machine was running already
     Running(MachineInfo),
+}
+
+/// The runner's size: the one the config names, else the largest `offer`
+/// (the org's boxd quota) allows. A named size the quota doesn't allow is
+/// kept, and logged: boxd refuses or shrinks it, and says so.
+#[must_use]
+pub fn choose_size(offer: &crate::sizes::SizeOffer, config: &QueueRunnerConfig) -> MachineSize {
+    match config.size {
+        Some(size) => {
+            if !offer.allows(size) {
+                tracing::warn!(%size, ceiling = %offer.ceiling, "The merge queue runner's size is above the org's quota");
+            }
+            size
+        }
+        None => offer.largest(),
+    }
 }
 
 /// The name of `repo`'s runner machine: `aura-queue-<repo tag>`.
@@ -104,7 +122,7 @@ pub async fn ensure_runner(
         Some(machine) => Provisioned::Running(machine),
         None => {
             let created = provider.create(&new_machine(plan), &plan.origin).await?;
-            tracing::info!(machine = %created.name, size = %plan.config.size.as_spec(), "Created the merge queue runner");
+            tracing::info!(machine = %created.name, size = %plan.size, "Created the merge queue runner");
             Provisioned::Created(created)
         }
     };
@@ -123,7 +141,7 @@ fn is_asleep(status: &MachineStatus) -> bool {
 
 fn new_machine(plan: &RunnerPlan) -> NewMachine {
     let mut machine = NewMachine::named(runner_name(&plan.repo));
-    machine.size = plan.config.size;
+    machine.size = plan.size;
     machine.labels = BTreeMap::from([
         (LABEL_INSTALL.to_string(), plan.install.clone()),
         (LABEL_ROLE.to_string(), ROLE_QUEUE_RUNNER.to_string()),
@@ -204,5 +222,6 @@ pub fn runner_cost(size: MachineSize, rates: &PriceRates) -> RunnerCost {
     }
 }
 
+pub mod bench;
 #[cfg(test)]
 mod tests;

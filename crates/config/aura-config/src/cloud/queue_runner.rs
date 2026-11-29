@@ -5,9 +5,9 @@
 //! | Env var | Type | Default |
 //! | --- | --- | --- |
 //! | `AURA_QUEUE_RUNNER` | bool | `false`: the hub runs the queue |
-//! | `AURA_QUEUE_RUNNER_SIZE` | machine size | `8x32` |
+//! | `AURA_QUEUE_RUNNER_SIZE` | machine size | the largest the org's boxd quota allows |
 //! | `AURA_QUEUE_RUNNER_IDLE` | `hibernate`, `suspend` or `awake` | `hibernate` |
-//! | `AURA_QUEUE_RUNNER_IDLE_SECS` | u64 | `1800` |
+//! | `AURA_QUEUE_RUNNER_IDLE_SECS` | u64 | `7200` |
 
 use crate::ConfigError;
 
@@ -40,8 +40,9 @@ pub enum RunnerIdle {
 pub struct QueueRunnerConfig {
     /// Whether the runner lands the queue; off, the hub does as always
     pub enabled: bool,
-    /// Its machine's size
-    pub size: MachineSize,
+    /// Its machine's size; `None` takes the largest the org's quota
+    /// allows, as boxd says at runtime
+    pub size: Option<MachineSize>,
     /// What it does when idle
     pub idle: RunnerIdle,
     /// Idle seconds before it does it
@@ -52,9 +53,9 @@ impl Default for QueueRunnerConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            size: MachineSize::S8x32,
+            size: None,
             idle: RunnerIdle::Hibernate,
-            idle_secs: 1800,
+            idle_secs: 7200,
         }
     }
 }
@@ -93,7 +94,7 @@ impl QueueRunnerConfig {
         };
         Ok(Self {
             enabled: parse_switch(&get, AURA_QUEUE_RUNNER, defaults.enabled)?,
-            size: parse_size_named(&get, defaults.size)?,
+            size: parse_size_named(&get)?,
             idle,
             idle_secs: parse_number(&get, AURA_QUEUE_RUNNER_IDLE_SECS)?
                 .unwrap_or(defaults.idle_secs),
@@ -104,18 +105,17 @@ impl QueueRunnerConfig {
 /// `AURA_QUEUE_RUNNER_SIZE`, read as `AURA_CLOUD_SIZE` is.
 fn parse_size_named(
     get: &impl Fn(&str) -> Option<String>,
-    default: MachineSize,
-) -> Result<MachineSize, ConfigError> {
-    match get(AURA_QUEUE_RUNNER_SIZE) {
-        Some(raw) => raw
-            .parse()
-            .map_err(|err: MachineSizeError| ConfigError::InvalidValue {
-                name: AURA_QUEUE_RUNNER_SIZE,
-                raw,
-                message: err.to_string(),
-            }),
-        None => Ok(default),
-    }
+) -> Result<Option<MachineSize>, ConfigError> {
+    get(AURA_QUEUE_RUNNER_SIZE)
+        .map(|raw| {
+            raw.parse()
+                .map_err(|err: MachineSizeError| ConfigError::InvalidValue {
+                    name: AURA_QUEUE_RUNNER_SIZE,
+                    raw,
+                    message: err.to_string(),
+                })
+        })
+        .transpose()
 }
 
 #[cfg(test)]
@@ -134,22 +134,22 @@ mod tests {
     fn the_runner_is_off_unless_turned_on() {
         let config = read(&[]).unwrap();
         assert!(!config.enabled);
-        assert_eq!(config.size, MachineSize::S8x32);
+        assert_eq!(config.size, None, "the largest the quota allows");
         assert_eq!(config.idle, RunnerIdle::Hibernate);
-        assert_eq!(config.idle_secs, 1800);
+        assert_eq!(config.idle_secs, 7200);
     }
 
     #[test]
     fn every_setting_is_read_and_a_bad_one_is_named() {
         let config = read(&[
             (AURA_QUEUE_RUNNER, "on"),
-            (AURA_QUEUE_RUNNER_SIZE, "4x16"),
+            (AURA_QUEUE_RUNNER_SIZE, "16x64"),
             (AURA_QUEUE_RUNNER_IDLE, "awake"),
             (AURA_QUEUE_RUNNER_IDLE_SECS, "60"),
         ])
         .unwrap();
         assert!(config.enabled);
-        assert_eq!(config.size, MachineSize::S4x16);
+        assert_eq!(config.size, Some(MachineSize::S16x64));
         assert_eq!(config.idle, RunnerIdle::Awake);
         assert_eq!(config.idle_secs, 60);
         let bad = read(&[(AURA_QUEUE_RUNNER_IDLE, "nap")]).unwrap_err();

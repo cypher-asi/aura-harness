@@ -27,5 +27,6 @@ pub(crate) mod test_node;
 
 pub use aura_engine_cloud::hub;
 pub use aura_engine_cloud::hub::{node_client, plans, setup, store};
+pub use aura_engine_cloud::queue_runner;
 
 pub use hub::{CloudHub, CommitsOutcome, PatchOutcome, PlaceRequest, PullOutcome, RemoteEvent};

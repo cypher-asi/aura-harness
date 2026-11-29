@@ -1,9 +1,11 @@
-//! `aura cloud setup|status` and the hidden `aura node claim --stdin|protocol`.
+//! `aura cloud setup|status|queue-bench` and the hidden `aura node claim --stdin|protocol`.
 
 use std::io::Read;
 
 use crate::cli::{CloudCommand, CloudSubcommand, NodeCommand, NodeSubcommand};
 use anyhow::Context;
+
+mod queue_bench;
 
 fn aura_home() -> anyhow::Result<std::path::PathBuf> {
     Ok(aura_config::AuraHome::resolve()
@@ -20,6 +22,7 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
     match args.action {
         CloudSubcommand::Setup => cloud_setup().await,
         CloudSubcommand::Status => cloud_status().await,
+        CloudSubcommand::QueueBench { sizes, repo } => queue_bench::queue_bench(sizes, repo).await,
     }
 }
 

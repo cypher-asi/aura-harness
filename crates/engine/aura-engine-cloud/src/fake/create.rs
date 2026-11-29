@@ -72,8 +72,9 @@ impl State {
                 ),
             });
         }
+        let given = self.shrinks.get(&spec.size).copied().unwrap_or(spec.size);
         Ok(Basis {
-            vcpu: spec.size.vcpu(),
+            vcpu: given.vcpu(),
             source: VmSource::Image {
                 image: String::new(),
             },
