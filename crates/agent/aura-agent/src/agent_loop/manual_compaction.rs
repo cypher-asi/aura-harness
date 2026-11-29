@@ -89,6 +89,7 @@ fn compact_error_from_llm(
             CompactHistoryError::Cancelled
         }
         LlmCallError::InsufficientCredits(m)
+        | LlmCallError::LimitReached(m)
         | LlmCallError::Unauthorized(m)
         | LlmCallError::PromptTooLong(m)
         | LlmCallError::RateLimited(m)

@@ -76,6 +76,8 @@ pub enum RemoteEvent {
     Done(Box<SessionUsage>),
     /// The turn failed.
     Failed(String),
+    /// Something went wrong that the turn goes on past.
+    Warning(String),
     /// The turn's conversation could not be copied here, why: what is
     /// here is an earlier turn's, or none. Sent once the turn ended,
     /// before the stream closes.
@@ -420,6 +422,11 @@ pub fn map_outbound(message: OutboundMessage) -> Option<RemoteEvent> {
         OutboundMessage::ChatTitle(title) => RemoteEvent::Title(title.title),
         OutboundMessage::IterationComplete(_) => RemoteEvent::ModelCallEnd,
         OutboundMessage::Error(err) if !err.recoverable => RemoteEvent::Failed(err.message),
+        OutboundMessage::Error(err) => RemoteEvent::Warning(err.message),
+        // What the model's provider waits out before it tries again.
+        OutboundMessage::Progress(progress) if progress.stage == "model_retrying" => {
+            RemoteEvent::Status(progress.message?)
+        }
         _ => return None,
     })
 }

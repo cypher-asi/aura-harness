@@ -66,6 +66,7 @@ pub(super) fn proxy_config(default_model: &str, addr: SocketAddr) -> AnthropicCo
         max_retries: 0,
         backoff_initial_ms: 250,
         backoff_cap_ms: 30_000,
+        max_retry_wait_secs: 300,
         min_request_interval_ms: 0,
         base_url: format!("http://127.0.0.1:{}", addr.port()),
         fallback_model: None,

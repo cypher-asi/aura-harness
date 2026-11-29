@@ -25,7 +25,7 @@ mod state;
 mod trouble;
 
 pub(crate) use state::Recovery;
-pub(crate) use trouble::Trouble;
+pub(crate) use trouble::{names_a_spent_limit, Trouble};
 
 use super::agent_events::AgentUi;
 use super::delivery::deliver;

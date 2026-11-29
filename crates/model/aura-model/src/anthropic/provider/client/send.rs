@@ -225,6 +225,7 @@ impl AnthropicProvider {
                 RequestRoutingContext::from_request(outbound.request_ctx),
                 Some(outbound.content_profile),
                 outbound.wire_body_bytes,
+                Duration::from_secs(self.config.max_retry_wait_secs),
             ),
         )
         .await;

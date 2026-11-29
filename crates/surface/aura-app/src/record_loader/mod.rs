@@ -50,6 +50,7 @@ const MAX_MESSAGE_CHARS: usize = 200;
 const MAX_JSON_MESSAGE_CHARS: usize = 20_000;
 
 mod conversation;
+mod failed_call;
 mod format;
 mod history;
 mod lists;
@@ -57,6 +58,7 @@ mod policy;
 mod summary;
 
 pub use conversation::*;
+pub(crate) use failed_call::*;
 pub use format::*;
 pub use history::*;
 pub use lists::*;

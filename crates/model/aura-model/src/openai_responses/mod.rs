@@ -6,6 +6,7 @@
 
 mod convert;
 mod decode;
+mod errors;
 #[cfg(test)]
 mod tests;
 
@@ -32,7 +33,6 @@ pub(crate) const TOOL_NAMESPACE: &str = "aura";
 
 const REASONING_PREFIX: &str = "openai-responses:";
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
-const ERROR_PREVIEW_CHARS: usize = 500;
 
 /// Whether `block` is replayable OpenAI reasoning (and therefore must
 /// not be sent to other providers).
@@ -115,44 +115,7 @@ impl OpenAiResponsesProvider {
         if response.status().is_success() {
             return Ok(response);
         }
-        Err(http_error(response).await)
-    }
-}
-
-async fn http_error(response: reqwest::Response) -> ReasonerError {
-    let status = response.status().as_u16();
-    let retry_after = response
-        .headers()
-        .get("retry-after")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(Duration::from_secs);
-    let body = tokio::time::timeout(Duration::from_secs(30), response.text())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
-    let detail = serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|v| {
-            v.pointer("/error/message")
-                .or_else(|| v.get("detail"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| body.chars().take(ERROR_PREVIEW_CHARS).collect());
-    let message = format!("ChatGPT: {detail}");
-    match status {
-        429 => ReasonerError::RateLimited {
-            message,
-            retry_after,
-        },
-        500..=599 => ReasonerError::Transient {
-            status,
-            message,
-            retry_after,
-        },
-        _ => ReasonerError::Api { status, message },
+        Err(errors::http_error(response).await)
     }
 }
 

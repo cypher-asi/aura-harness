@@ -8,6 +8,7 @@ use std::time::Duration;
 #[test]
 fn test_api_error_classification() {
     let overloaded: ReasonerError = ApiError::Overloaded {
+        status: 529,
         message: "529 overloaded".into(),
         retry_after: None,
     }
@@ -61,6 +62,7 @@ fn test_api_error_classification() {
 #[test]
 fn test_overloaded_message_appends_retry_after_hint_when_absent() {
     let err: ReasonerError = ApiError::Overloaded {
+        status: 429,
         message: "Model provider API error: 429 Too Many Requests - server busy".into(),
         retry_after: Some(Duration::from_secs(7)),
     }
@@ -75,6 +77,7 @@ fn test_overloaded_message_appends_retry_after_hint_when_absent() {
 #[test]
 fn test_overloaded_message_leaves_existing_retry_after_phrase_alone() {
     let err: ReasonerError = ApiError::Overloaded {
+        status: 429,
         message: "Model provider API error: 429 - \
                   {\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"Too many requests. Retry after 7 seconds.\"}}"
             .into(),
@@ -87,6 +90,83 @@ fn test_overloaded_message_leaves_existing_retry_after_phrase_alone() {
         occurrences, 1,
         "should not double-append the retry-after phrase: {msg}"
     );
+}
+
+/// The error a provider that may retry three times returns for one
+/// `429` carrying `headers`.
+async fn error_for_429(headers: &str) -> ReasonerError {
+    let body = r#"{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit."},"request_id":"req_011"}"#;
+    let response = http_response("429 Too Many Requests", headers, body);
+    let (addr, server) = serve_once(response, 8192).await;
+    let config = crate::AnthropicConfig {
+        max_retries: 3,
+        ..proxy_config("aura-claude-sonnet-4-6", addr)
+    };
+    let request = proxy_request("aura-claude-sonnet-4-6")
+        .request_kind(ModelRequestKind::Chat)
+        .try_build()
+        .unwrap();
+    let err = AnthropicProvider::new(config)
+        .unwrap()
+        .complete(request)
+        .await
+        .unwrap_err();
+    server.await.unwrap();
+    err
+}
+
+#[tokio::test]
+async fn a_refused_plan_fails_at_once_saying_when_it_resets() {
+    let resets_at = crate::limit::now_unix() + 3 * 86_400 + 4 * 3600 + 30;
+    let headers = format!(
+        "Content-Type: application/json\r\n\
+         anthropic-ratelimit-unified-status: rejected\r\n\
+         anthropic-ratelimit-unified-representative-claim: seven_day\r\n\
+         anthropic-ratelimit-unified-reset: {resets_at}\r\n\
+         retry-after: 277000"
+    );
+    let err = error_for_429(&headers).await;
+    let limit = err.limit_reached().expect("a reached limit, not retried");
+    assert_eq!(limit.plan, Some(crate::Plan::Claude));
+    assert_eq!(limit.window.as_deref(), Some("7d"));
+    assert_eq!(limit.resets_at, Some(resets_at));
+    assert_eq!(
+        err.to_string(),
+        "Claude plan limit reached (weekly window); it resets in 3d 4h."
+    );
+    let report = err.report();
+    assert_eq!(report.kind, crate::ErrorKind::LimitReached);
+    assert_eq!(report.provider_type.as_deref(), Some("rate_limit_error"));
+    assert_eq!(report.request_id.as_deref(), Some("req_011"));
+    assert!(!report.retryable);
+}
+
+#[tokio::test]
+async fn a_long_retry_after_is_a_reached_limit_and_a_short_one_a_rate_limit() {
+    let err = error_for_429("Content-Type: application/json\r\nretry-after: 86400").await;
+    let limit = err
+        .limit_reached()
+        .expect("a day's wait is a reached limit");
+    assert_eq!(limit.plan, None, "nothing said a plan refused it");
+    assert_eq!(err.to_string(), "Usage limit reached; it resets in 1d 0h.");
+
+    let max_retries_zero = "Content-Type: application/json\r\nretry-after: 2";
+    let (addr, server) = serve_once(
+        http_response("429 Too Many Requests", max_retries_zero, "{}"),
+        8192,
+    )
+    .await;
+    let request = proxy_request("aura-claude-sonnet-4-6")
+        .request_kind(ModelRequestKind::Chat)
+        .try_build()
+        .unwrap();
+    let err = AnthropicProvider::new(proxy_config("aura-claude-sonnet-4-6", addr))
+        .unwrap()
+        .complete(request)
+        .await
+        .unwrap_err();
+    server.await.unwrap();
+    assert!(matches!(err, ReasonerError::RateLimited { .. }), "{err:?}");
 }
 
 #[test]

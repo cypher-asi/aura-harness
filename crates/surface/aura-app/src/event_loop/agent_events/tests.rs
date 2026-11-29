@@ -6,6 +6,11 @@ use std::sync::Arc;
 
 /// The commands `events` send to the chat of the agent whose turn it is.
 async fn chat_commands(events: Vec<AgentLoopEvent>) -> Vec<UiCommand> {
+    forward(events).await.0
+}
+
+/// The chat commands `events` send, and what the forwarder kept of them.
+async fn forward(events: Vec<AgentLoopEvent>) -> (Vec<UiCommand>, ForwarderState) {
     let agent = AgentId::new([1; 32]);
     let (commands, mut shown) = mpsc::channel(64);
     let (events_tx, events_rx) = mpsc::channel(64);
@@ -21,14 +26,14 @@ async fn chat_commands(events: Vec<AgentLoopEvent>) -> Vec<UiCommand> {
         build: Build::WhenAsked,
     };
     let ui = AgentUi::new(commands, agent);
-    forward_agent_events(events_rx, ui, None, None, plan, None).await;
+    let state = forward_agent_events(events_rx, ui, None, None, plan, None).await;
     let mut out = Vec::new();
     while let Ok(command) = shown.try_recv() {
         if let UiCommand::ForAgent { command, .. } = command {
             out.push(*command);
         }
     }
-    out
+    (out, state)
 }
 
 fn model_call(iteration: usize) -> AgentLoopEvent {
@@ -70,6 +75,39 @@ async fn each_model_call_writes_a_reply_of_its_own() {
         ],
         "the second call's text must not run on from the first's"
     );
+}
+
+#[tokio::test]
+async fn a_spent_limit_shows_as_an_error_saying_what_to_do() {
+    let limit = "Claude plan limit reached (weekly window); it resets in 3d 4h.";
+    let (commands, state) = forward(vec![
+        AgentLoopEvent::Error {
+            code: "stream_error".into(),
+            message: "overloaded_error: Overloaded".into(),
+            recoverable: true,
+        },
+        AgentLoopEvent::Error {
+            code: ERROR_LIMIT_REACHED.into(),
+            message: limit.into(),
+            recoverable: false,
+        },
+    ])
+    .await;
+    let notes: Vec<&UiCommand> = commands
+        .iter()
+        .filter(|c| matches!(c, UiCommand::ShowError(_) | UiCommand::ShowWarning(_)))
+        .collect();
+    assert!(
+        matches!(
+            notes.as_slice(),
+            [UiCommand::ShowWarning(soft), UiCommand::ShowError(shown)]
+                if soft == "overloaded_error: Overloaded"
+                    && shown.starts_with(limit)
+                    && shown.contains("/model")
+        ),
+        "{notes:?}"
+    );
+    assert_eq!(state.error_shown.as_deref(), Some(limit));
 }
 
 #[test]

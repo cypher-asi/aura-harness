@@ -10,6 +10,7 @@
 //!   event stream; the caller finalizes the record when the stream
 //!   drains.
 
+use super::retries::{Failed, Retries};
 use super::seq::Claim;
 use super::{Kernel, ReasonResult, ReasonStreamHandle};
 use crate::context::hash_tx_with_hashes;
@@ -44,7 +45,9 @@ impl Kernel {
         let purpose = request.metadata.purpose;
         let thinking_effort = request.thinking_effort;
         let model = request.model.clone();
-        let response = match tokio::time::timeout(timeout, self.provider.complete(request)).await {
+        let retries = Retries::default();
+        let call = retries.watch(self.provider.complete(request));
+        let response = match tokio::time::timeout(timeout, call).await {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => {
                 // Invariant §3 strict: every LLM call is recorded, even
@@ -60,21 +63,20 @@ impl Kernel {
                     stage: "complete",
                     log_message: "failed to record reasoning failure entry",
                 };
-                self.record_call_failure(&failure, &e.to_string(), (&model, purpose))?;
+                let failed = Failed::with(&e, &retries, started);
+                self.record_call_failure(&failure, &failed, (&model, purpose))?;
                 return Err(crate::KernelError::Reasoner(e));
             }
             Err(_) => {
-                let reason_str = format!(
-                    "model provider did not respond within {}ms",
-                    self.config.proposal_timeout_ms
-                );
                 let failure = CallFailure {
                     kind: "reason_sync",
                     stage: "complete_timeout",
                     log_message: "failed to record reasoning timeout entry",
                 };
-                self.record_call_failure(&failure, &reason_str, (&model, purpose))?;
-                return Err(crate::KernelError::Timeout(reason_str));
+                let timeout_ms = self.config.proposal_timeout_ms;
+                let failed = Failed::timed_out("model provider", timeout_ms, &retries, started);
+                self.record_call_failure(&failure, &failed, (&model, purpose))?;
+                return Err(crate::KernelError::Timeout(failed.error));
             }
         };
 
@@ -177,39 +179,40 @@ impl Kernel {
         let started = std::time::Instant::now();
         let (model, purpose) = (request.model.clone(), request.metadata.purpose);
         let thinking_effort = request.thinking_effort;
-        let stream =
-            match tokio::time::timeout(timeout, self.provider.complete_streaming(request)).await {
-                Ok(Ok(s)) => s,
-                Ok(Err(e)) => {
-                    // A stream never materialized, so there is no
-                    // `ReasonStreamHandle::finalize` seam to catch this.
-                    // Invariant §3 strict: record the handshake failure
-                    // directly. The audit log keeps the formatted message;
-                    // the typed `ReasonerError` is preserved through
-                    // `KernelError::Reasoner` so the agent loop can keep
-                    // its variant-based retry classification.
-                    let failure = CallFailure {
-                        kind: "reason_streaming",
-                        stage: "streaming_handshake",
-                        log_message: "failed to record streaming handshake failure entry",
-                    };
-                    self.record_call_failure(&failure, &e.to_string(), (&model, purpose))?;
-                    return Err(crate::KernelError::Reasoner(e));
-                }
-                Err(_) => {
-                    let reason_str = format!(
-                        "streaming model provider did not respond within {}ms",
-                        self.config.proposal_timeout_ms
-                    );
-                    let failure = CallFailure {
-                        kind: "reason_streaming",
-                        stage: "streaming_handshake_timeout",
-                        log_message: "failed to record streaming handshake timeout entry",
-                    };
-                    self.record_call_failure(&failure, &reason_str, (&model, purpose))?;
-                    return Err(crate::KernelError::Timeout(reason_str));
-                }
-            };
+        let retries = Retries::default();
+        let call = retries.watch(self.provider.complete_streaming(request));
+        let stream = match tokio::time::timeout(timeout, call).await {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => {
+                // A stream never materialized, so there is no
+                // `ReasonStreamHandle::finalize` seam to catch this.
+                // Invariant §3 strict: record the handshake failure
+                // directly. The audit log keeps the formatted message;
+                // the typed `ReasonerError` is preserved through
+                // `KernelError::Reasoner` so the agent loop can keep
+                // its variant-based retry classification.
+                let failure = CallFailure {
+                    kind: "reason_streaming",
+                    stage: "streaming_handshake",
+                    log_message: "failed to record streaming handshake failure entry",
+                };
+                let failed = Failed::with(&e, &retries, started);
+                self.record_call_failure(&failure, &failed, (&model, purpose))?;
+                return Err(crate::KernelError::Reasoner(e));
+            }
+            Err(_) => {
+                let failure = CallFailure {
+                    kind: "reason_streaming",
+                    stage: "streaming_handshake_timeout",
+                    log_message: "failed to record streaming handshake timeout entry",
+                };
+                let provider = "streaming model provider";
+                let timeout_ms = self.config.proposal_timeout_ms;
+                let failed = Failed::timed_out(provider, timeout_ms, &retries, started);
+                self.record_call_failure(&failure, &failed, (&model, purpose))?;
+                return Err(crate::KernelError::Timeout(failed.error));
+            }
+        };
 
         let handle = ReasonStreamHandle {
             kernel_store: self.store.clone(),
@@ -245,16 +248,14 @@ impl Kernel {
     fn record_call_failure(
         &self,
         failure: &CallFailure,
-        reason_str: &str,
+        failed: &Failed,
         call: (&ModelName, Option<ModelCallPurpose>),
     ) -> Result<(), crate::KernelError> {
         let claim = self.claim_seq()?;
-        if let Err(record_err) =
-            self.record_reasoning_failure(claim, failure.stage, reason_str, call)
-        {
+        if let Err(record_err) = self.record_reasoning_failure(claim, failure.stage, failed, call) {
             error!(
                 kind = failure.kind,
-                error = %reason_str,
+                error = %failed.error,
                 record_error = %record_err,
                 "{}",
                 failure.log_message
@@ -272,7 +273,7 @@ impl Kernel {
         &self,
         claim: Claim<'_>,
         stage: &str,
-        error_reason: &str,
+        failed: &Failed,
         (model, purpose): (&ModelName, Option<ModelCallPurpose>),
     ) -> Result<(), crate::KernelError> {
         let mut payload = serde_json::json!({
@@ -280,8 +281,8 @@ impl Kernel {
             "route": model,
             "stop_reason": "Error",
             "stage": stage,
-            "error": error_reason,
         });
+        failed.write_to(&mut payload);
         if let Some(purpose) = purpose {
             payload["purpose"] = serde_json::json!(purpose);
         }
