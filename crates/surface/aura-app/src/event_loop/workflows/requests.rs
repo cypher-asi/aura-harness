@@ -26,6 +26,9 @@ pub(in crate::event_loop) async fn handle(state: &mut LoopState<'_>, request: Wo
             .await;
         return;
     };
+    if session.hub.workflows.live.sweep_due() {
+        super::runs::interrupt_left_over(&session).await;
+    }
     let id = requested(&request);
     if let Err(error) = answer(&session, request).await {
         session.failed(id, format!("{error:#}")).await;
@@ -53,8 +56,13 @@ async fn answer(session: &Session, request: WorkflowRequest) -> anyhow::Result<(
         R::Delete(id) => delete(session, id).await?,
         R::History { id, before, limit } => history(session, id, before, limit).await?,
         R::RunLog(run_id) => run_log(session, run_id).await?,
-        R::RunNow { .. } | R::CancelRun(_) | R::RotateWebhookSecret { .. } => {
-            anyhow::bail!("Runs come with the workflow engine, which is not in this build yet")
+        R::RunNow { id, payload } => run_now(session, id, payload).await?,
+        R::CancelRun(run_id) => {
+            let cancelled = session.hub.workflows.live.cancel(&run_id);
+            anyhow::ensure!(cancelled, "Run {run_id} isn't running");
+        }
+        R::RotateWebhookSecret { .. } => {
+            anyhow::bail!("Webhook ignitions come with the webhook triggers, not in this build yet")
         }
     }
     Ok(())
@@ -252,5 +260,21 @@ async fn run_log(session: &Session, run_id: RunId) -> anyhow::Result<()> {
         .await?
         .ok_or_else(|| anyhow::anyhow!("No run {run_id}"))?;
     session.send(WorkflowUpdate::SetRunLog(log)).await;
+    Ok(())
+}
+
+/// Start a run of `id` now, by hand, with `payload` as its ignition.
+async fn run_now(
+    session: &Session,
+    id: WorkflowId,
+    payload: Option<serde_json::Value>,
+) -> anyhow::Result<()> {
+    let workflow = get(session, &id).await?;
+    if let Some(problem) = problems(&workflow.graph).into_iter().next() {
+        anyhow::bail!("{} can't run yet: {}", workflow.name, problem.message);
+    }
+    let payload = payload.unwrap_or(serde_json::Value::Null);
+    let fired_by = aura_core_workflows::IgnitionFireKind::Manual;
+    super::runs::start(session, &session.hub, workflow, fired_by, payload)?;
     Ok(())
 }

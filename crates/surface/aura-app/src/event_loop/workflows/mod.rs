@@ -12,16 +12,36 @@
 //! * A refused request is always answered with `ActionFailed`.
 
 mod requests;
+mod runs;
 mod summary;
 
+use super::subagents::AgentHub;
 use super::LoopState;
 use aura_core_workflows::WorkflowId;
 use aura_store_db::workflows::WorkflowStore;
 use aura_ui::events::{WorkflowRequest, WorkflowUpdate};
 use aura_ui::UiCommand;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
 pub(super) use requests::handle;
+pub(crate) use runs::LiveRuns;
+
+/// The hub's workflows: where they are stored and the runs under way.
+pub(crate) struct Workflows {
+    /// `None` where there is no database
+    pub(crate) store: Option<WorkflowStore>,
+    pub(crate) live: LiveRuns,
+}
+
+impl Workflows {
+    pub(crate) fn new(store: Option<WorkflowStore>) -> Self {
+        Self {
+            store,
+            live: LiveRuns::default(),
+        }
+    }
+}
 
 /// Where workflow updates go, and the store they are read from.
 #[derive(Clone)]
@@ -30,12 +50,13 @@ pub(super) struct Session {
     pub(super) commands: mpsc::Sender<UiCommand>,
     /// The permanent agents a node can be
     pub(super) definitions: Vec<String>,
+    pub(super) hub: Arc<AgentHub>,
 }
 
 impl Session {
     /// The session of `state`, or `None` where there is no database.
     pub(super) fn of(state: &LoopState<'_>) -> Option<Self> {
-        let store = state.hub.workflows.clone()?;
+        let store = state.hub.workflows.store.clone()?;
         let definitions = super::subagents::lock(&state.hub.definitions)
             .all()
             .iter()
@@ -45,6 +66,7 @@ impl Session {
             store,
             commands: state.commands.clone(),
             definitions,
+            hub: Arc::clone(&state.hub),
         })
     }
 
@@ -83,4 +105,37 @@ pub(super) fn requested(request: &WorkflowRequest) -> Option<WorkflowId> {
         | R::RotateWebhookSecret { id } => Some(id.clone()),
         R::List | R::Create { .. } | R::CancelRun(_) | R::RunLog(_) => None,
     }
+}
+
+/// The turn of `agent_id` ended (with `failure`, when it failed): if a
+/// workflow run waits for it, hand it the agent's final reply.
+pub(super) fn node_turn_ended(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    failure: Option<&str>,
+) {
+    let live = &state.hub.workflows.live;
+    if !live.waits_for(agent_id) {
+        return;
+    }
+    let reply = match failure {
+        Some(why) => Err(why.to_string()),
+        None => Ok(state
+            .idle
+            .get(&agent_id)
+            .map(|session| last_reply(&session.messages))
+            .unwrap_or_default()),
+    };
+    live.turn_ended(agent_id, reply);
+}
+
+/// Text of the newest assistant message in `messages` that says anything.
+fn last_reply(messages: &[aura_model::Message]) -> String {
+    messages
+        .iter()
+        .rev()
+        .filter(|m| m.role == aura_model::Role::Assistant)
+        .map(aura_model::Message::text_content)
+        .find(|text| !text.trim().is_empty())
+        .unwrap_or_default()
 }

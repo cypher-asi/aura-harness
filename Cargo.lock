@@ -278,6 +278,7 @@ dependencies = [
  "aura-core-workflows",
  "aura-desktop",
  "aura-engine-automaton",
+ "aura-engine-workflows",
  "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-model",
@@ -445,6 +446,7 @@ dependencies = [
  "aura-engine-cloud",
  "aura-engine-integrations",
  "aura-engine-registry",
+ "aura-engine-workflows",
  "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-gate",
@@ -973,6 +975,21 @@ dependencies = [
  "thiserror 1.0.69",
  "tracing",
  "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "aura-engine-workflows"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aura-core-workflows",
+ "chrono",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "workspace-hack",
 ]
 

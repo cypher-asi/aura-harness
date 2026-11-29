@@ -298,6 +298,25 @@ Existing spawns are tagged from now on (`Agent`, `Channel`); old rows
 stay `None`. This touches `aura-engine-registry`'s `row_matches`, which
 lists every field and so won't compile until it covers this one.
 
+### What is built (Phase 2, engine)
+
+- `aura-engine-workflows::run_workflow` walks the run against a
+  `NodeRunner` and a `RunSink`, tested against fakes on paused time.
+- The app's runner registers an instance of the node's permanent agent
+  (titled `{workflow} › {node}`), hands it the rendered prompt as a
+  harness notice, and takes the agent's final reply from the turn's
+  `WorkDone` (`workflows::node_turn_ended`). Cancel or timeout stops the
+  agent's turn.
+- **Provenance, for now:** the node's prompt (so its first `UserPrompt`
+  tx) opens with `<workflow name id run node attempt>`, so the agent's
+  record says where the turn came from. The typed
+  `AgentRecord.spawned_by` field above is still to come; it touches every
+  registry row and is its own PR.
+- **Cloud nodes, for now:** refused with that reason, never run locally.
+  Cloud placement through `cloud::member_start` is its own PR.
+- Tool calls, cost and record seqs of a step are left empty until the
+  runner reads them from the agent's record.
+
 ## Triggers
 
 ### Schedule (cron)
