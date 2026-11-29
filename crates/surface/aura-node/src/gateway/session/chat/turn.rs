@@ -132,7 +132,6 @@ async fn prepare_turn_context(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
     cancel_token: &CancellationToken,
 ) -> Result<PreparedTurn, ErrorMsg> {
-    super::disk::guard_disk(ctx).await?;
     let user_msg = build_user_message(&msg).await;
     session.messages.push(user_msg);
 

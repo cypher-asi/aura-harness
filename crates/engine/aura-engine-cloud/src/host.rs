@@ -80,13 +80,6 @@ fn read_manifest(path: &Path) -> Option<SnapshotOrigin> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Used and total bytes of the filesystem `path` is on, `(0, 0)` when
-/// it can't be told: what [`crate::disk::guard`] checks before a turn.
-#[must_use]
-pub fn disk_of(path: &Path) -> (u64, u64) {
-    disk_for(path)
-}
-
 /// Used and total bytes of the filesystem whose mount point is the
 /// longest prefix of `path`.
 fn disk_for(path: &Path) -> (u64, u64) {
