@@ -256,3 +256,24 @@ is merged). Their files are under `crates/`, `changelog.d/` and
 | D6 | Rename `aura-node`'s `gateway` module (for example to `api`)? | No |
 | D7 | Owners for CODEOWNERS (GitHub handles for `/gateway/` and for the harness)? | Needed; there is no default |
 | D8 | Binary name `aura-gateway`, and crates `aura-gateway-{core,auth,proxy,server}`? | Yes |
+
+### Decided (2026-11-29)
+
+The user said "go" and took every default above. Two notes:
+
+- **D3:** PR #23 stays open in aura-router. The import brings its branch
+  (`codex/fix-kimi-thinking-replay`, commit `c1015b34`) into the gateway's
+  history with a normal merge commit, keeping its author. The user closes
+  #23. If it is merged in aura-router before the import, the import just
+  brings `main`.
+- **D7** has no default: CODEOWNERS waits until the owners are named.
+
+The Render switch, archiving aura-router and renaming the repo wait for
+the user.
+
+The workflow edits (`paths-ignore: ['gateway/**']` on the harness's
+`ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, and the
+gateway's own `gateway.yml`) wait for the user too: the agents' GitHub
+App has no `workflows` permission, so GitHub refuses any push that
+changes `.github/workflows/`. CI is billing-locked meanwhile, so nothing
+runs differently until then.
