@@ -380,6 +380,7 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
             gate: wiring.gate,
             traces: wiring.traces,
             channels: Some(aura_store_db::ChannelStore::for_store(&setup.store)),
+            workflows: Some(aura_store_db::workflows::WorkflowStore::for_store(&setup.store)),
         },
         move |dispatcher| {
             kernels

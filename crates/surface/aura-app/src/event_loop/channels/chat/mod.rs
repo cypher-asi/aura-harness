@@ -298,6 +298,17 @@ async fn post_from_user(
         planner: None,
     };
     let post = append(&state.hub, &channel.id, new).await?;
+    crate::event_loop::workflows::fire_event(
+        state,
+        crate::event_loop::workflows::AppEvent {
+            kind: aura_core_workflows::AppEventKind::ChannelPost,
+            channel_id: Some(channel.id.clone()),
+            project_id: channel.project_id.clone(),
+            text: post.text.clone(),
+            workflow_id: None,
+            payload: serde_json::json!({ "channel_id": channel.id, "text": post.text, "seq": post.seq }),
+        },
+    );
     send_post(state.commands, &state.hub, channel.coordinator, &post).await;
     let mine = vec![(post.seq, post.text.clone())];
     super::summaries::spawn_for(state, channel.coordinator, &channel.id, mine);

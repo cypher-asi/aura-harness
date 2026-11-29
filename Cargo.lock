@@ -278,6 +278,7 @@ dependencies = [
  "aura-core-workflows",
  "aura-desktop",
  "aura-engine-automaton",
+ "aura-engine-workflows",
  "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-model",
@@ -445,6 +446,7 @@ dependencies = [
  "aura-engine-cloud",
  "aura-engine-integrations",
  "aura-engine-registry",
+ "aura-engine-workflows",
  "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-gate",
@@ -977,6 +979,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-engine-workflows"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aura-core-workflows",
+ "chrono",
+ "cron",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
 name = "aura-exec-domain-http"
 version = "0.1.0"
 dependencies = [
@@ -1314,6 +1332,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "aura-core-types",
+ "aura-core-workflows",
  "aura-store-record",
  "bytes",
  "chrono",
