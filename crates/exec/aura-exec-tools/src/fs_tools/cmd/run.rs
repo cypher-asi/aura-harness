@@ -123,22 +123,19 @@ async fn run_in_terminal(
         };
         let run =
             || pty::cmd_run_in_pty(&sandbox, &command, cwd.as_deref(), cols, timeout_ms, &tags);
-        if confine {
-            match crate::confine::run_confined(sandbox.root(), scratch.as_ref(), || Ok(run())) {
-                Ok(result) => result,
-                Err(e) => Some(Err(e)),
-            }
-        } else {
-            run()
+        match confined_if(confine, &sandbox, scratch.as_ref(), || Ok(run())) {
+            Ok(result) => result,
+            Err(e) => Some(Err(e)),
         }
     })
     .await
     .map_err(|e| ToolError::CommandFailed(format!("terminal task failed: {e}")))
 }
 
-/// Run `f`, on a thread confined to writing in the sandbox (and `scratch`
-/// in place of the shared temp and cache folders) when `confine` is set
-/// (see [`crate::confine`]).
+/// Run `f`, which starts the command, on a thread at the commands' CPU
+/// priority ([`crate::priority`]), confined to writing in the sandbox
+/// (and `scratch` in place of the shared temp and cache folders) when
+/// `confine` is set (see [`crate::confine`]).
 pub(super) fn confined_if<T: Send>(
     confine: bool,
     sandbox: &Sandbox,
@@ -148,6 +145,7 @@ pub(super) fn confined_if<T: Send>(
     if confine {
         crate::confine::run_confined(sandbox.root(), scratch, f)
     } else {
-        f()
+        crate::priority::lowered(f)
+            .map_err(|e| ToolError::CommandFailed(format!("starting the command's thread: {e}")))?
     }
 }

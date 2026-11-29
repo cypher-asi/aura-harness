@@ -78,6 +78,15 @@ Ctrl+G in the input, and editing a permanent agent, open the user's editor.
 | `EDITOR` | — | Editor command used when `VISUAL` is unset or empty. With neither set, the terminal runs `vi`. |
 | `TMPDIR` | system temp folder | Where Ctrl+G writes the input for the editor (on Unix, readable only by you). The file is removed when the editor exits. |
 
+## CPU priority
+
+The terminal and desktop apps keep the UI ahead of everything else for the CPU. The UI runs at normal priority; the app's own work (the event loop, the agents' turns, reading and saving records) runs a few nice levels below it; and the commands agents run (`run_command`, build verification, the merge queue's checks), and everything those start, run further below, as do the compute pool's threads. A machine kept busy by builds and tests still leaves the UI and the app what they need to keep up with you. Only Linux keeps a nice level per thread, so elsewhere these do nothing. `aura -p` lowers nothing.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AURA_AGENT_NICE` | `10` | How many nice levels (0 to 19) below the UI the commands agents run start. `0` lowers nothing, the app's own work included. |
+| `AURA_RUNTIME_NICE` | `3` | How many nice levels (0 to 19) below the UI the app's own work runs. Never more than `AURA_AGENT_NICE`. Hooks and MCP servers start at this level too. |
+
 ## `aura -p` runs
 
 [`aura -p`](cli.md#aura--p-one-prompt-without-the-terminal) reads the variables above too. There, `AURA_TUI_TURN_TIMEOUT` and `AURA_TUI_MAX_TURN_COST_USD` are the defaults for `--max-time` and `--max-cost-usd` and limit the whole run rather than each turn.

@@ -278,7 +278,16 @@ pub(super) fn render_code_segment(
     };
     lines.extend(rendered);
     lines.push(Line::from(""));
-    let button = button?;
+    code_copy_hit(top, button?, code)
+}
+
+/// The hit of the copy button on a code block's top border, line `top`,
+/// at the columns `button`, copying `code`.
+pub(super) fn code_copy_hit(
+    top: usize,
+    button: std::ops::Range<usize>,
+    code: &str,
+) -> Option<CodeCopyHit> {
     Some(CodeCopyHit {
         line: top,
         x: u16::try_from(button.start).ok()?,
