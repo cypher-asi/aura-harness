@@ -87,8 +87,9 @@ impl VmFleet {
     /// Whether `agent`'s node should get `hub_build`: it is outdated, and
     /// that build wasn't installed on it already, unless the node reports
     /// a build and it isn't that one. Only a node too old to report its
-    /// build is given a build once: it would look outdated after every
-    /// install. A node that reports another build after an install didn't
+    /// build (it speaks a protocol but sends no build) is given a build
+    /// once: it would look outdated after every install. An unreadable
+    /// claim answer (protocol 0) is tried again. A node that reports another build after an install didn't
     /// take it (it wasn't restarted, or the claim after it failed): it is
     /// tried again.
     #[must_use]
@@ -97,6 +98,7 @@ impl VmFleet {
             hub_build.is_some()
                 && entry.installed_build.as_deref() == hub_build
                 && entry.node_build.is_none()
+                && entry.node_protocol > 0
         });
         !given_up && self.node_outdated(agent, hub_build)
     }
