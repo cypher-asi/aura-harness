@@ -222,7 +222,10 @@ impl QueueService {
     fn scan_overlaps(&self, repo_queue: &RepoQueue, id: &aura_exec_merge_queue::EntryId) {
         let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());
         let (target, id) = (repo_queue.target.clone(), id.clone());
-        tokio::spawn(async move { super::overlap::scan(&hub, &queue, &target, &id).await });
+        tokio::spawn(async move {
+            super::overlap::scan(&hub, &queue, &target, &id).await;
+            super::conflicts::probe_entry(&hub, &queue, &target, &id).await;
+        });
     }
 
     /// The queue of `repo`, opened (and its processor started) the first
@@ -328,6 +331,11 @@ impl QueueService {
             match event {
                 Ok(QueueEvent::Finished(entry)) => {
                     self.send_back(&entry, &repo_queue.target).await;
+                    if entry.status == MergeStatus::Merged {
+                        // The target moved: re-probe what is queued.
+                        let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());
+                        super::conflicts::spawn_probe(hub, queue, repo_queue.target.clone());
+                    }
                 }
                 Ok(QueueEvent::Held { entry, hold }) => {
                     self.tell_held(&entry, &hold).await;

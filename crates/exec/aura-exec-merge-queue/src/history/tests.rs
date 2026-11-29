@@ -23,6 +23,7 @@ fn entry(seq: u64) -> MergeEntry {
         pr: None,
         failure: None,
         parked_at: None,
+        superseded_by: None,
     }
 }
 

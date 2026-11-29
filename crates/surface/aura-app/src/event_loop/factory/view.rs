@@ -41,7 +41,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         branch: entry.branch.clone(),
         head: entry.short_head().to_string(),
         agent: entry.origin.agent_name.clone(),
-        state: state_view(entry.status),
+        state: state_view(entry),
         queued_at: entry.enqueued_at.to_rfc3339(),
         finished_at: entry.finished_at.map(|at| at.to_rfc3339()),
         attempts: entry.attempts,
@@ -71,8 +71,13 @@ fn failure_excerpt(failure: &aura_exec_merge_queue::Failure) -> Option<String> {
     })
 }
 
-const fn state_view(status: MergeStatus) -> MergeStateView {
-    match status {
+/// `entry`'s state as the QUEUE tab shows it: a failure a later merge of
+/// its branch superseded shows as such, not as a failure to fix.
+fn state_view(entry: &MergeEntry) -> MergeStateView {
+    if entry.status == MergeStatus::Failed && !entry.is_open_failure() {
+        return MergeStateView::Superseded;
+    }
+    match entry.status {
         MergeStatus::Queued => MergeStateView::Queued,
         MergeStatus::Running => MergeStateView::Running,
         MergeStatus::Merged => MergeStateView::Merged,
@@ -160,5 +165,50 @@ mod tests {
             view.entries[1].overlaps,
             ["q2 aura/b (RUS2): src/shared.rs"]
         );
+    }
+
+    #[test]
+    fn a_failure_a_later_merge_superseded_shows_as_superseded() {
+        let mut state = QueueState::default();
+        let push = |state: &mut QueueState, head: &str| {
+            state.enqueue(
+                MergeRequest {
+                    push: QueuedPush {
+                        branch: "aura/x-rus1".to_string(),
+                        head: head.to_string(),
+                        remote: Some("origin".to_string()),
+                    },
+                    origin: Origin::default(),
+                },
+                chrono::Utc::now(),
+            );
+            let claimed = state.claim_next(chrono::Utc::now()).unwrap();
+            claimed.id
+        };
+        let first = push(&mut state, "h1");
+        state.finish(
+            &first,
+            aura_exec_merge_queue::RunOutcome::Failed("conflicts with main".into()),
+            chrono::Utc::now(),
+        );
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        assert_eq!(
+            view.entries[0].state,
+            MergeStateView::Failed,
+            "open until fixed"
+        );
+        let second = push(&mut state, "h2");
+        state.finish(
+            &second,
+            aura_exec_merge_queue::RunOutcome::Merged {
+                merged: "m".to_string(),
+                note: String::new(),
+                pr: None,
+            },
+            chrono::Utc::now(),
+        );
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        assert_eq!(view.entries[0].state, MergeStateView::Merged);
+        assert_eq!(view.entries[1].state, MergeStateView::Superseded);
     }
 }

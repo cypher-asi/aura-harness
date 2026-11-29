@@ -22,7 +22,7 @@ pub(crate) struct QueueQuery {
     /// Only entries that changed at or after this
     pub since: Option<DateTime<Utc>>,
     /// Only entries in this state (`queued`, `testing`, `landed`,
-    /// `failed`, `parked`)
+    /// `failed`, `superseded`, `parked`)
     pub state: Option<String>,
     /// Most entries listed
     pub limit: usize,
@@ -36,6 +36,8 @@ pub(crate) fn state_of(entry: &MergeEntry) -> &'static str {
         MergeStatus::Queued => "queued",
         MergeStatus::Running => "testing",
         MergeStatus::Merged => "landed",
+        // A later merge of its branch fixed or replaced it: nothing to do.
+        MergeStatus::Failed if !entry.is_open_failure() => "superseded",
         MergeStatus::Failed => "failed",
     }
 }

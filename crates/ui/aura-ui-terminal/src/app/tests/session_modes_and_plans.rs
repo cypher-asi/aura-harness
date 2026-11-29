@@ -22,6 +22,7 @@ fn sample_plan() -> crate::events::PlanView {
             proof: None,
         }],
         changed_ms: None,
+        stage: None,
     }
 }
 

@@ -150,6 +150,7 @@ fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
             ..item("Write the handler", None)
         }],
         changed_ms: None,
+        stage: None,
     }]));
     app.process_command(UiCommand::SetTasks(vec![TaskView {
         id: "tr".to_string(),

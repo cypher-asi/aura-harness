@@ -240,6 +240,7 @@ fn plan_rows(app: &mut App) {
         name: "big".to_string(),
         todos,
         changed_ms: None,
+        stage: None,
     }]));
     app.process_command(UiCommand::SetTasks(vec![TaskView {
         id: "t1".to_string(),

@@ -16,6 +16,11 @@ pub struct PlanView {
     /// not known, as for a plan read on a cloud agent's machine
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_ms: Option<u64>,
+    /// Where the software factory stands with it (`Planning`, `Building`,
+    /// `Shipping`), while it builds the agent's work on its own; `None`
+    /// for a plan the user builds
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
 }
 
 impl PlanView {

@@ -49,6 +49,7 @@ fn plan(path: &str, todo_task: Option<&str>) -> PlanView {
             proof: None,
         }],
         changed_ms: None,
+        stage: None,
     }
 }
 

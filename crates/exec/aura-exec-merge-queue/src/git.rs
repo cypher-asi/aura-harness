@@ -24,7 +24,8 @@ use tokio::process::Command;
 /// of the queue's own that conflicted in generated files
 /// ([`crate::resolve`]). `mktree` and `commit-tree` make the landing
 /// lease's commits, which `push` moves `refs/aura-queue/lease` to with a
-/// compare-and-swap ([`crate::lease`]).
+/// compare-and-swap ([`crate::lease`]). `merge-tree` dry-runs an entry's
+/// merge to warn of a conflict early ([`crate::conflict_probe`]).
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",
     "worktree",
@@ -45,6 +46,7 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "merge",
     "checkout-index",
     "merge-file",
+    "merge-tree",
     "add",
     "commit",
     "mktree",

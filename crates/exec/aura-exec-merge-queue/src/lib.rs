@@ -43,6 +43,7 @@ mod batch;
 pub mod changelog;
 mod checks;
 mod config;
+pub mod conflict_probe;
 mod entry;
 mod error;
 pub mod failure;
