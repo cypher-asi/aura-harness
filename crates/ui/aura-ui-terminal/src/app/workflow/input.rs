@@ -45,6 +45,7 @@ impl App {
             _ => {}
         }
         workflow.follow_selection();
+        self.save_workflow_edits();
         true
     }
 
@@ -83,9 +84,7 @@ impl App {
                 if workflow.panel == WorkflowPanel::History {
                     let run = workflow.panel_scroll + usize::from(row - rows.y) / 2;
                     if run < workflow.runs.len() {
-                        workflow.selected_run = run;
-                        workflow.panel = WorkflowPanel::Log { run };
-                        workflow.panel_scroll = 0;
+                        self.open_run_log(run);
                     }
                 }
             }
@@ -119,9 +118,8 @@ impl App {
                 };
             }
             (KeyCode::Enter, PanelFocus::Sandbox) if !workflow.runs.is_empty() => {
-                workflow.panel = WorkflowPanel::Log {
-                    run: workflow.selected_run,
-                };
+                let run = workflow.selected_run;
+                self.open_run_log(run);
             }
             (KeyCode::Delete | KeyCode::Backspace, PanelFocus::Chat) => {
                 let _ = editor.remove_selected();
@@ -144,7 +142,26 @@ impl App {
             }
             _ => return false,
         }
+        self.save_workflow_edits();
         true
+    }
+
+    /// Show run `run`'s log, asking the core for its steps if they haven't
+    /// come yet.
+    fn open_run_log(&mut self, run: usize) {
+        let Some(workflow) = self.workflow.as_mut() else {
+            return;
+        };
+        workflow.selected_run = run;
+        workflow.panel = WorkflowPanel::Log { run };
+        workflow.panel_scroll = 0;
+        let wanted = workflow
+            .runs
+            .get(run)
+            .filter(|r| r.needs_log() && workflow.base.is_some());
+        if let Some(id) = wanted.map(|r| r.id.clone()) {
+            self.request_run_log(&id);
+        }
     }
 }
 

@@ -1378,6 +1378,7 @@ name = "aura-ui-terminal"
 version = "0.1.0"
 dependencies = [
  "aura-core-types",
+ "aura-core-workflows",
  "aura-ui",
  "aura-ui-widgets",
  "base64",

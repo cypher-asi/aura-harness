@@ -10,6 +10,7 @@
 //! - [`run`]: a workflow's runs and their steps
 //! - [`term`]: the canvas in a terminal
 
+pub mod core;
 pub mod editor;
 pub mod graph;
 pub mod index;

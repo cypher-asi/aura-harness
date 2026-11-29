@@ -12,7 +12,7 @@
 
 mod prompt;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use super::super::{contains, App, NotificationType};
 use crate::app::wheel_views::WheelList;
@@ -33,7 +33,7 @@ pub(crate) struct WorkflowsState {
     loaded: bool,
     asking: Option<Asking>,
     /// The workflow open in the main area
-    open: Option<String>,
+    pub(in crate::app) open: Option<String>,
     rows_area: Option<Rect>,
     new_row_area: Option<Rect>,
     /// The first workflow shown; the wheel moves it ([`WheelList::Workflows`])
@@ -95,6 +95,8 @@ impl App {
         if let Some(index) = self.workflows.rows.iter().position(|row| row.id == id) {
             self.workflows.selected = index;
             self.workflows.open = Some(id.to_string());
+            // Its graph and runs, for the canvas (`app::workflow`).
+            self.request_workflow(id);
         }
     }
 
