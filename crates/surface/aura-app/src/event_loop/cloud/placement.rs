@@ -73,7 +73,7 @@ async fn turned_down(state: &LoopState<'_>, agent: AgentId) -> bool {
 }
 
 /// Make `placement` the default of `agent`'s project, if it has one.
-fn set_project_default(
+pub(super) fn set_project_default(
     state: &LoopState<'_>,
     hub: &CloudHub,
     agent: AgentId,
@@ -203,10 +203,20 @@ fn recall(
                     format!("Back on this machine: {}.", outcome.describe()),
                 )
             }
-            Err(err) => (
-                false,
-                format!("Could not bring the agent back (it keeps running in the cloud): {err}"),
-            ),
+            Err(err) => match move_anyway::unreachable_note(&err) {
+                Some(note) => {
+                    shared
+                        .confirms
+                        .warned(agent, move_anyway::Confirm::MoveAnyway);
+                    (false, note)
+                }
+                None => (
+                    false,
+                    format!(
+                        "Could not bring the agent back (it keeps running in the cloud): {err}"
+                    ),
+                ),
+            },
         };
         console.end(ok, note).await;
         drop(mark);
@@ -289,6 +299,13 @@ pub(in crate::event_loop) async fn handle_host_action(
         system(state, agent, refusal).await;
         return;
     }
+    if matches!(action, HostAction::MoveAnyway | HostAction::Destroy) {
+        if turned_down(state, placed).await {
+            return;
+        }
+        move_anyway::handle(state, hub, placed, action).await;
+        return;
+    }
     let ui = AgentUi::new(state.commands.clone(), agent);
     tokio::spawn(async move {
         let Some(note) = host_action_note(&hub, placed, action, &ui).await else {
@@ -335,7 +352,10 @@ async fn host_action_note(
             }
             note
         }
-        HostAction::Flip | HostAction::StopRunner => return None,
+        HostAction::Flip
+        | HostAction::StopRunner
+        | HostAction::MoveAnyway
+        | HostAction::Destroy => return None,
     };
     Some(note)
 }

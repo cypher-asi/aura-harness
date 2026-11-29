@@ -28,6 +28,8 @@ pub struct NodeClient {
     base: String,
     token: BoxdToken,
     http: reqwest::Client,
+    /// Set when calls go over boxd's exec API ([`Self::over_exec`])
+    exec: Option<over_exec::ExecRoute>,
 }
 
 impl std::fmt::Debug for NodeClient {
@@ -75,6 +77,7 @@ impl NodeClient {
                 .timeout(NODE_TIMEOUT)
                 .build()
                 .unwrap_or_default(),
+            exec: None,
         }
     }
 
@@ -109,6 +112,9 @@ impl NodeClient {
         op: &'static str,
         request: reqwest::RequestBuilder,
     ) -> CloudResult<T> {
+        if let Some(route) = &self.exec {
+            return self.read_over_exec(route, op, request).await;
+        }
         let response = self
             .send_through(op, request.bearer_auth(self.token.expose()))
             .await?;
@@ -130,6 +136,9 @@ impl NodeClient {
 
     /// Whether the node answers `/health`.
     pub async fn healthy(&self) -> bool {
+        if let Some(route) = &self.exec {
+            return self.healthy_over_exec(route).await;
+        }
         self.http
             .get(format!("{}/health", self.base))
             .timeout(Duration::from_secs(5))
@@ -480,6 +489,7 @@ pub enum RunStart {
     Busy(String),
 }
 
+mod over_exec;
 mod queue;
 mod unreachable;
 pub(crate) use unreachable::failure_text;

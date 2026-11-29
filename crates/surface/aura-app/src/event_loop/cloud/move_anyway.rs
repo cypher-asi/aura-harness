@@ -1,0 +1,194 @@
+//! `/local force` and `/cloud destroy`: moving an agent off a machine no
+//! route reaches, and killing a stuck machine, only once the user saw
+//! what that loses and asked again.
+//!
+//! # Invariant
+//!
+//! A machine is destroyed without its copy only on a second ask within
+//! [`CONFIRM_WITHIN`] of the warning that named its loss: `/local force`
+//! after a `/local` that couldn't reach the machine, `/cloud destroy`
+//! after a first `/cloud destroy`. The agent itself (its id, record,
+//! owed reports and project) is kept; `/cloud` places it again.
+
+use super::placement::set_project_default;
+use super::*;
+use aura_engine_cloud::CloudError;
+use std::collections::HashMap;
+use std::time::Instant;
+
+/// How long after its warning a move or destroy can be confirmed.
+const CONFIRM_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// What the user was warned of, for an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Confirm {
+    /// `/local` couldn't reach the machine: `/local force` moves it.
+    MoveAnyway,
+    /// `/cloud destroy` named its loss: asking again destroys it.
+    Destroy,
+}
+
+/// The warnings shown, waiting for their second ask.
+#[derive(Default)]
+pub(super) struct Confirms(Mutex<HashMap<AgentId, (Confirm, Instant)>>);
+
+impl Confirms {
+    /// `agent` was warned of `what` now.
+    pub(super) fn warned(&self, agent: AgentId, what: Confirm) {
+        self.0.lock().insert(agent, (what, Instant::now()));
+    }
+
+    /// Take `agent`'s warning of `what`, if it is recent enough to
+    /// confirm.
+    pub(super) fn take(&self, agent: AgentId, what: Confirm) -> bool {
+        let mut warned = self.0.lock();
+        let due = warned
+            .get(&agent)
+            .is_some_and(|&(kind, at)| kind == what && at.elapsed() <= CONFIRM_WITHIN);
+        if due {
+            warned.remove(&agent);
+        }
+        due
+    }
+}
+
+/// The note for a recall that no route got through, warning of what
+/// `/local force` loses.
+pub(super) fn unreachable_note(err: &CloudError) -> Option<String> {
+    let CloudError::Unreachable { machine, why, lost } = err else {
+        return None;
+    };
+    Some(format!(
+        "Could not bring the agent back: machine {machine} can't be reached ({why}). It keeps \
+         its place in the cloud and nothing was destroyed.\n\nMoving it anyway destroys the \
+         machine and loses {lost}. To do that, run `/local force`."
+    ))
+}
+
+/// `/local force` or `/cloud destroy` for placed `agent`.
+pub(super) async fn handle(
+    state: &mut LoopState<'_>,
+    hub: Arc<CloudHub>,
+    agent: AgentId,
+    action: HostAction,
+) {
+    let what = match action {
+        HostAction::MoveAnyway => Confirm::MoveAnyway,
+        _ => Confirm::Destroy,
+    };
+    if !state.cloud.shared.confirms.take(agent, what) {
+        match what {
+            // Nothing warned yet: try the move, which warns if it can't.
+            Confirm::MoveAnyway => {
+                handle_set_placement(state, &agent.to_hex(), PlacementView::Local).await;
+            }
+            Confirm::Destroy => warn_destroy(state, &hub, agent).await,
+        }
+        return;
+    }
+    if what == Confirm::MoveAnyway {
+        set_project_default(state, &hub, agent, Placement::Local);
+    }
+    run(state, hub, agent, what);
+}
+
+/// Move `agent` without its copy and destroy its machine, as confirmed,
+/// on its console.
+fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm) {
+    let mark = MoveMark::take(&state.cloud.shared, agent);
+    let shared = Arc::clone(&state.cloud.shared);
+    let ui = AgentUi::new(state.commands.clone(), agent);
+    let title = match what {
+        Confirm::MoveAnyway => "Moving the agent back anyway",
+        Confirm::Destroy => "Destroying the cloud machine",
+    };
+    let console = BootConsoleUi::new(ui.clone(), title);
+    let workspace = lock(&state.hub.registry).project_folder(agent);
+    tokio::spawn(async move {
+        console.begin().await;
+        let (boot, events) = BootReporter::channel();
+        let shown = console.pump(events);
+        let result = hub
+            .recall_anyway(agent, "destroyed at the user's word", &boot)
+            .await;
+        drop(boot);
+        let _ = shown.await;
+        let (ok, note) = match result {
+            Ok(outcome) => {
+                shared.stale.lock().insert(agent);
+                shared.plans.lock().remove(&agent);
+                if let Some(workspace) = workspace {
+                    ui.send(UiCommand::SetSandboxRoot(workspace)).await;
+                }
+                (true, done_note(what, &outcome.describe()))
+            }
+            Err(err) => (
+                false,
+                format!("Could not destroy the machine (the agent keeps it): {err}"),
+            ),
+        };
+        console.end(ok, note).await;
+        drop(mark);
+    });
+}
+
+/// What a confirmed move or destroy says once done.
+fn done_note(what: Confirm, outcome: &str) -> String {
+    let next = match what {
+        Confirm::MoveAnyway => "It runs on this machine now.",
+        Confirm::Destroy => "It runs here until `/cloud` places it on a fresh machine.",
+    };
+    format!("Machine destroyed: {outcome}. {next}")
+}
+
+/// The first `/cloud destroy`: say what it loses, and how to confirm.
+async fn warn_destroy(state: &LoopState<'_>, hub: &CloudHub, agent: AgentId) {
+    let Some((machine, lost)) = hub.loss_without_copy(agent) else {
+        return;
+    };
+    state.cloud.shared.confirms.warned(agent, Confirm::Destroy);
+    system(
+        state,
+        agent,
+        format!(
+            "This destroys machine {machine} without copying from it, and loses {lost}. The \
+             agent keeps its identity, records and owed reports, and `/cloud` places it on a \
+             fresh machine. Run `/cloud destroy` again to confirm; `/local` first copies its \
+             work home if the machine can be reached."
+        ),
+    )
+    .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_warning_is_confirmed_once_and_only_for_its_kind() {
+        let confirms = Confirms::default();
+        let agent = AgentId::new([3; 32]);
+        assert!(!confirms.take(agent, Confirm::Destroy), "nothing warned");
+        confirms.warned(agent, Confirm::MoveAnyway);
+        assert!(!confirms.take(agent, Confirm::Destroy), "another kind");
+        assert!(confirms.take(agent, Confirm::MoveAnyway));
+        assert!(!confirms.take(agent, Confirm::MoveAnyway), "used up");
+    }
+
+    #[test]
+    fn only_an_unreachable_recall_warns() {
+        let err = CloudError::Unreachable {
+            machine: "aura-rus202-fa59".into(),
+            why: "boxd proxy returned 502".into(),
+            lost: "the uncommitted work on that machine".into(),
+        };
+        let note = unreachable_note(&err).expect("a warning");
+        assert!(
+            note.contains("aura-rus202-fa59") && note.contains("`/local force`"),
+            "{note}"
+        );
+        assert!(note.contains("nothing was destroyed"));
+        let other = CloudError::NotConfigured;
+        assert!(unreachable_note(&other).is_none());
+    }
+}
