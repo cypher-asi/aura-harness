@@ -222,6 +222,7 @@ impl App {
             RecordsTab::Members => self.scroll_members(delta),
             RecordsTab::Policies => self.scroll_policies(delta),
             RecordsTab::Inbox => self.scroll_inbox(delta),
+            RecordsTab::Memory => self.wheel_memory(delta),
         }
     }
 

@@ -1364,6 +1364,7 @@ name = "aura-ui"
 version = "0.1.0"
 dependencies = [
  "aura-core-modes",
+ "aura-core-types",
  "aura-core-workflows",
  "serde",
  "serde_json",

@@ -27,7 +27,7 @@ use tracing::{debug, warn};
 impl LoopState<'_> {
     /// Fill the side panels of `agent_id`, now on screen, in a job of its
     /// own.
-    pub(super) fn fill_side_panels(&mut self, agent_id: AgentId) {
+    pub(in crate::event_loop) fn fill_side_panels(&mut self, agent_id: AgentId) {
         self.stop_side_panels();
         let machine_plans = MachinePlans::of(self, agent_id);
         let panels = SidePanels {
@@ -87,7 +87,9 @@ impl SidePanels {
         let started = Instant::now();
         let (plans_ms, records_ms, tasks_ms, trace_ms) = tokio::join!(
             done_ms(started, self.send_plans()),
-            done_ms(started, self.send_records()),
+            done_ms(started, async {
+                tokio::join!(self.send_records(), self.send_memories());
+            }),
             done_ms(started, self.send_tasks()),
             done_ms(started, self.send_trace()),
         );
@@ -157,6 +159,34 @@ impl SidePanels {
                 )))
                 .await;
         }
+    }
+
+    /// The MEMORY tab: every memory transaction in the agent's record,
+    /// which it folds into the memories and their histories.
+    async fn send_memories(&self) {
+        let (store, agent_id) = (Arc::clone(&self.hub.factory.store), self.agent_id);
+        let read = blocking(move || {
+            let mut txs = Vec::new();
+            aura_store_record::for_each_memory_tx(store.as_ref(), agent_id, |seq, payload| {
+                txs.push((seq, payload));
+            })
+            .map(|()| txs)
+        })
+        .await;
+        let txs = match read {
+            Some(Ok(txs)) => txs,
+            Some(Err(error)) => {
+                tracing::warn!(%agent_id, %error, "Could not read the agent's memories");
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        let command = UiCommand::Memories(aura_ui::events::MemoryLog {
+            agent_id: agent_id.to_hex(),
+            txs,
+            all: true,
+        });
+        let _ = self.commands.send(command).await;
     }
 
     async fn send_tasks(&self) {

@@ -10,6 +10,12 @@ impl App {
             UiCommand::NewRecord(record) => self.cmd_new_record(record),
             UiCommand::ClearRecords => self.cmd_clear_records(),
             UiCommand::SetRecords(records) => self.cmd_set_records(records),
+            UiCommand::Memories(log) if log.all => self.set_memories(log.agent_id, log.txs),
+            UiCommand::Memories(log) => {
+                for (seq, payload) in log.txs {
+                    self.add_memory_tx(&log.agent_id, seq, payload);
+                }
+            }
             other => return Some(other),
         }
         None

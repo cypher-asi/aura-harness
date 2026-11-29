@@ -123,6 +123,13 @@ impl UiRecordObserver {
 
 impl RecordObserver for UiRecordObserver {
     fn on_entry(&self, entry: &RecordEntry) {
+        if let Some(payload) = entry.tx.memory_payload() {
+            self.send(UiCommand::Memories(aura_ui::events::MemoryLog {
+                agent_id: entry.tx.agent_id.to_hex(),
+                txs: vec![(entry.seq, payload)],
+                all: false,
+            }));
+        }
         if self.panel.shows(entry.tx.agent_id) {
             let timestamp = format_local_time(entry.tx.ts_ms);
             self.send(UiCommand::NewRecord(build_record_summary(

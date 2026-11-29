@@ -373,6 +373,17 @@ impl App {
         true
     }
 
+    /// A row of the INBOX or MEMORY tab under the pointer.
+    fn hovered_inbox_or_memory(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if let Some(index) = self.inbox_row_at(column, row) {
+            return Some(HoverTarget::InboxRow(index));
+        }
+        if self.records.tab == RecordsTab::Memory {
+            return self.memory_hover_at(column, row);
+        }
+        None
+    }
+
     /// Clickable item at a screen cell, using the areas from the last frame.
     pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if self.on_agent_tabs(column, row) {
@@ -409,8 +420,8 @@ impl App {
         if let Some(index) = self.member_row_at(column, row) {
             return Some(HoverTarget::MemberRow(index));
         }
-        if let Some(index) = self.inbox_row_at(column, row) {
-            return Some(HoverTarget::InboxRow(index));
+        if let Some(target) = self.hovered_inbox_or_memory(column, row) {
+            return Some(target);
         }
         if let Some(target) = self.hovered_side_panel(column, row) {
             return Some(target);

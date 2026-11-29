@@ -56,6 +56,8 @@ pub(crate) enum HoverTarget {
     MemberRow(usize),
     /// A row in the Record panel's INBOX tab.
     InboxRow(usize),
+    /// A memory in the Record panel's MEMORY tab.
+    MemoryRow(usize),
     /// A label or icon in the side panel's tab bar.
     SideTab(SidePanelTab),
     /// The `*` button at the right end of the side panel's tab bar.

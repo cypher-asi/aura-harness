@@ -36,10 +36,18 @@ pub enum RecordsTab {
     Policies,
     /// The messages the agents of that run sent each other, by thread.
     Inbox,
+    /// The memories of the agent on screen, and each one's history.
+    Memory,
 }
 
 impl RecordsTab {
-    pub const ALL: [Self; 4] = [Self::Kernel, Self::Members, Self::Policies, Self::Inbox];
+    pub const ALL: [Self; 5] = [
+        Self::Kernel,
+        Self::Members,
+        Self::Policies,
+        Self::Inbox,
+        Self::Memory,
+    ];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -48,6 +56,7 @@ impl RecordsTab {
             Self::Members => "MEMBERS",
             Self::Policies => "POLICIES",
             Self::Inbox => "INBOX",
+            Self::Memory => "MEMORY",
         }
     }
 
@@ -59,6 +68,7 @@ impl RecordsTab {
             Self::Members => "MEM",
             Self::Policies => "POL",
             Self::Inbox => "INB",
+            Self::Memory => "MMR",
         }
     }
 
@@ -68,17 +78,19 @@ impl RecordsTab {
             Self::Kernel => Self::Members,
             Self::Members => Self::Policies,
             Self::Policies => Self::Inbox,
-            Self::Inbox => Self::Kernel,
+            Self::Inbox => Self::Memory,
+            Self::Memory => Self::Kernel,
         }
     }
 
     /// The tab before this one, wrapping around, as Shift+Left goes.
     const fn prev(self) -> Self {
         match self {
-            Self::Kernel => Self::Inbox,
+            Self::Kernel => Self::Memory,
             Self::Members => Self::Kernel,
             Self::Policies => Self::Members,
             Self::Inbox => Self::Policies,
+            Self::Memory => Self::Inbox,
         }
     }
 
@@ -87,7 +99,7 @@ impl RecordsTab {
     /// and clicks are mapped back through it.
     #[must_use]
     pub fn layout(width: u16) -> TabLayout<Self> {
-        TabLayout::with_info(Self::ALL, Self::label, Self::short_label, width)
+        TabLayout::with_info_kept(Self::ALL, Self::label, Self::short_label, width)
     }
 }
 
@@ -291,6 +303,7 @@ impl App {
                     self.click_inbox_row(index);
                 }
             }
+            RecordsTab::Memory => self.click_memory(column, row),
         }
     }
 

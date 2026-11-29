@@ -1,5 +1,6 @@
 //! The Kernel panel: the kernel's records, the run's members, the policy
-//! and the inbox, under a KERNEL | MEMBERS | POLICIES | INBOX header bar.
+//! the inbox and the memories, under a KERNEL | MEMBERS | POLICIES | INBOX
+//! | MEMORY header bar.
 
 use super::chrome::{render_body_block, Body, ScrollView};
 use super::header::{self, HeaderInfo, PanelHeader};
@@ -66,6 +67,10 @@ pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, 
         super::inbox::render_inbox(frame, area, inner, app, theme);
         return;
     }
+    if tab == RecordsTab::Memory {
+        super::memory::render_memory(frame, area, inner, app, theme);
+        return;
+    }
 
     render_records(frame, area, inner, app, theme);
 }
@@ -92,6 +97,11 @@ fn header_info(app: &App, tab: RecordsTab, theme: &Theme) -> Option<HeaderInfo> 
                 let unit = if threads == 1 { "THREAD" } else { "THREADS" };
                 HeaderInfo::count(threads, unit, theme.colors.muted)
             })
+        }
+        RecordsTab::Memory => {
+            let count = app.memories().len();
+            let unit = if count == 1 { "MEMORY" } else { "MEMORIES" };
+            Some(HeaderInfo::count(count, unit, theme.colors.muted))
         }
     }
 }

@@ -35,6 +35,7 @@ impl App {
                 RecordsTab::Kernel => vec![(areas.record_rows, self.records_scroll())],
                 RecordsTab::Members => vec![(areas.member_rows, areas.members_scroll)],
                 RecordsTab::Inbox => vec![(areas.inbox_rows, areas.inbox_scroll)],
+                RecordsTab::Memory => vec![self.memory_view()],
                 RecordsTab::Policies => vec![document(areas.records_document)],
             },
             PanelFocus::Sandbox => match self.side.tab {

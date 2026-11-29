@@ -24,6 +24,7 @@ impl App {
             records: RecordList::default(),
             members: members::Members::default(),
             inbox: inbox::Inbox::default(),
+            memory: memory::MemoryTab::default(),
             detail: DetailState::default(),
             agents: Vec::new(),
             project_list: ProjectList::default(),
