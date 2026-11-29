@@ -377,3 +377,4 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
 mod gesture;
 mod maximize;
 mod paging;
+mod plan_row;

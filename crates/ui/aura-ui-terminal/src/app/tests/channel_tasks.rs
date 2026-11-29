@@ -19,6 +19,7 @@ fn plan(path: &str, todos: &[&str]) -> PlanView {
             })
             .collect(),
         changed_ms: None,
+        stage: None,
     }
 }
 
