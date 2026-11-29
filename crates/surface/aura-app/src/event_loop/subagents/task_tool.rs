@@ -250,6 +250,10 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
                 "type": "string",
                 "description": "Id of the todo this work does. The todo shows the agent and goes in progress now; the agent's report marks it done, or pending again when the work failed. Giving a todo to another member takes it back from the one that had it, if it hadn't started."
             },
+            "fresh": {
+                "type": "boolean",
+                "description": "Start the member on a fresh conversation (true) or carry its conversation on (false). Unset: work on a new subject starts fresh, a follow-up on the member's current subject carries on. Its memories, plans and workspace stay either way."
+            },
             "withdraw": {
                 "type": "boolean",
                 "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. `subject` and `prompt` may then say why."

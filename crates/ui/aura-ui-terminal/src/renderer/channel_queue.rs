@@ -47,7 +47,9 @@
 //! last one shown, `N older merges` says how many more there are, and
 //! scrolling to it asks for the next page.
 
+use super::chat_panel::link_tip::draw_link_tip;
 use super::chrome::{pad_sides, Body};
+use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{HoverTarget, PanelFocus};
 use crate::components::{
     exact_time, parse_time, relative_time, relative_time_changes, truncate_line, Info, StatusDot,
@@ -57,7 +59,11 @@ use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeState
 use crate::{App, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+#[path = "channel_queue_agents.rs"]
+mod queue_agents;
 
 /// What QUEUE says while no merge has been queued into `target`, the
 /// queue's target branch; the branch goes unnamed while unknown.
@@ -79,19 +85,23 @@ pub(super) fn no_merges(target: Option<&str>) -> String {
 /// link and the time under the pointer, each by its place in the
 /// document.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct QueueLook {
+pub(super) struct QueueLook<'a> {
     pub now: DateTime<Local>,
     pub hovered_link: Option<usize>,
     pub hovered_time: Option<usize>,
+    /// The agent each entry's agent label opens, by id; an entry whose
+    /// label isn't here shows it plain
+    pub agents: Option<&'a HashMap<String, String>>,
 }
 
-impl QueueLook {
-    /// Drawn at `now` with nothing under the pointer.
+impl QueueLook<'_> {
+    /// Drawn at `now` with nothing under the pointer and no agent links.
     pub(super) const fn at(now: DateTime<Local>) -> Self {
         Self {
             now,
             hovered_link: None,
             hovered_time: None,
+            agents: None,
         }
     }
 }
@@ -107,8 +117,8 @@ pub(super) struct QueueDoc {
 }
 
 /// What the entries add to the document as it is built.
-struct Marks {
-    look: QueueLook,
+struct Marks<'a> {
+    look: QueueLook<'a>,
     links: Vec<(usize, String)>,
     times: Vec<usize>,
     due: Option<Duration>,
@@ -130,17 +140,8 @@ pub(super) fn render_channel_queue(
         return;
     }
     let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
-    let look = QueueLook {
-        hovered_link: match app.hover() {
-            Some(HoverTarget::ChannelQueueLink(at)) => Some(at),
-            _ => None,
-        },
-        hovered_time: match app.hover() {
-            Some(HoverTarget::ChannelQueueTime(at)) => Some(at),
-            _ => None,
-        },
-        ..QueueLook::at(Local::now())
-    };
+    let agents = queue_agents::targets(app);
+    let look = look_now(app, &agents);
     let doc = queue_doc(app.open_channel_queue(), body.text_width(), theme, look);
     let (total, visible) = (doc.lines.len(), body.visible());
     let first = app.sync_channel_queue_scroll(total, visible);
@@ -150,18 +151,46 @@ pub(super) fn render_channel_queue(
         .links
         .iter()
         .enumerate()
-        .filter_map(|(at, (line, url))| Some((at, line_area(*line, rows, first)?, url.clone())))
-        .collect();
+        .filter_map(|(at, (line, url))| {
+            let area = line_area(*line, rows, first)?;
+            Some((
+                at,
+                queue_agents::on_value(&doc.lines, *line, url, area),
+                url.clone(),
+            ))
+        })
+        .collect::<Vec<_>>();
     let times = doc
         .times
         .iter()
         .enumerate()
         .filter_map(|(at, line)| Some((at, line_area(*line, rows, first)?)))
         .collect();
+    let tip = queue_agents::hovered_tip(app, &links);
     app.set_channel_queue_marks(links, times, doc.due.map(|due| Instant::now() + due));
     body.draw_document(frame, doc.lines, first, theme);
+    if let Some((label, at)) = tip {
+        draw_link_tip(frame.buffer_mut(), &label, at, rows, theme);
+    }
     if first + visible >= total {
         app.queue_end_reached();
+    }
+}
+
+/// What QUEUE is drawn for now: the pointer's link or time, and the
+/// agents its entries' agent names open.
+fn look_now<'a>(app: &App, agents: &'a HashMap<String, String>) -> QueueLook<'a> {
+    QueueLook {
+        hovered_link: match app.hover() {
+            Some(HoverTarget::ChannelQueueLink(at)) => Some(at),
+            _ => None,
+        },
+        hovered_time: match app.hover() {
+            Some(HoverTarget::ChannelQueueTime(at)) => Some(at),
+            _ => None,
+        },
+        agents: Some(agents),
+        ..QueueLook::at(Local::now())
     }
 }
 
@@ -191,7 +220,7 @@ pub(super) fn queue_doc(
     queue: Option<&MergeQueueView>,
     width: usize,
     theme: &Theme,
-    look: QueueLook,
+    look: QueueLook<'_>,
 ) -> QueueDoc {
     let mut marks = Marks {
         look,
@@ -287,7 +316,7 @@ fn entry_lines(
 
 /// What can be done to `entry` by hand, each a link of its own line
 /// (`aura-queue:` links, which the tab sends as actions, not pages).
-fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
+fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
     let id = entry.id.trim();
     if id.is_empty() {
         return;
@@ -311,7 +340,7 @@ fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) 
 
 /// The queue's hold by hand, if one, and the link that holds or resumes
 /// it.
-fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks) {
+fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks<'_>) {
     if queue.target.trim().is_empty() {
         return;
     }
@@ -351,6 +380,18 @@ fn failure_first(info: &mut Info<'_>, entry: &MergeEntryView, theme: &Theme) {
     }
 }
 
+/// The `Agent` fact: a link to the agent that pushed the entry when the
+/// app can open it, plain text otherwise.
+fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
+    let Some(id) = marks.look.agents.and_then(|ids| ids.get(agent)) else {
+        info.fact("Agent", agent, Value::Plain);
+        return;
+    };
+    let hovered = marks.look.hovered_link == Some(marks.links.len());
+    let line = info.agent_link_fact("Agent", agent, hovered);
+    marks.links.push((line, format!("{AGENT_LINK_SCHEME}{id}")));
+}
+
 /// Most lines of a failure's output a QUEUE block shows.
 const EXCERPT_LINES: usize = 24;
 
@@ -358,9 +399,9 @@ const EXCERPT_LINES: usize = 24;
 /// and finished, its attempts when it ran more than once, what the
 /// target moved to, the other work that changes the same files, and what
 /// happened. None of it is colored.
-fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
+fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
     if let Some(agent) = entry.agent.as_deref().filter(|agent| !agent.is_empty()) {
-        info.fact("Agent", agent, Value::Plain);
+        agent_fact(info, agent, marks);
     }
     if entry.found_on_github {
         info.fact("Found", "on GitHub", Value::Quiet);
@@ -417,7 +458,7 @@ pub(super) const fn state_dot(state: MergeStateView) -> StatusDot {
 /// is on it. Its line goes in `marks`, and when it next reads
 /// differently. A time that does not parse is shown as sent, cut to its
 /// minutes.
-fn time_fact(info: &mut Info<'_>, label: &str, at: &str, marks: &mut Marks) {
+fn time_fact(info: &mut Info<'_>, label: &str, at: &str, marks: &mut Marks<'_>) {
     let index = marks.times.len();
     marks.times.push(info.line_count());
     let Some(time) = parse_time(at) else {

@@ -182,6 +182,7 @@ async fn work_taken_back_stays_taken_back_across_a_restart() {
         prompt: String::new(),
         todo_id: None,
         withdraw: true,
+        fresh: None,
     };
     assign(&state.hub, coordinator, withdraw).await.unwrap();
 

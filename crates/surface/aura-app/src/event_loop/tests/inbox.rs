@@ -109,6 +109,7 @@ pub(super) async fn assign_footer_asking(
             prompt: prompt.to_string(),
             todo_id: Some("3".to_string()),
             withdraw: false,
+            fresh: None,
         },
     )
     .await

@@ -3,7 +3,7 @@
 use super::*;
 
 /// A tool call with its result, as a turn leaves them in the history.
-fn tool_exchange(id: &str) -> [aura_model::Message; 2] {
+pub(super) fn tool_exchange(id: &str) -> [aura_model::Message; 2] {
     use aura_model::{ContentBlock, Message, Role, ToolResultContent};
     [
         Message::new(
