@@ -100,6 +100,13 @@ pub(crate) async fn spawn_git(
     ensure_allowed(subcmd)?;
 
     let mut cmd = git_in(workspace);
+    // Merges carry a folder moved on one side, files and all, as the
+    // queue's do (`aura_exec_merge_queue::MERGE_ACROSS_MOVES`).
+    if subcmd == "merge" {
+        for (key, value) in aura_exec_merge_queue::MERGE_ACROSS_MOVES {
+            cmd.arg("-c").arg(format!("{key}={value}"));
+        }
+    }
     cmd.arg(subcmd).args(args);
 
     debug!(?workspace, "spawning git");
