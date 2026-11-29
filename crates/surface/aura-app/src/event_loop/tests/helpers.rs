@@ -13,6 +13,7 @@ pub(super) fn todo(content: &str) -> aura_exec_tools::todo::TodoItem {
         content: content.to_string(),
         status: aura_exec_tools::todo::TodoStatus::InProgress,
         assignee: None,
+        proof: None,
     }
 }
 

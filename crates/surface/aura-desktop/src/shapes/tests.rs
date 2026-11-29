@@ -94,6 +94,64 @@ fn the_cloud_is_an_outline_hollow_inside() {
 }
 
 #[test]
+fn the_exact_context_rings_are_sketched_and_the_characters_past_them_are_not() {
+    let mut text = TextSystem::new();
+    let mut quads = Vec::new();
+    for percent in [0, 1, 25, 50, 99, 100] {
+        let c = aura_ui_terminal::ring_symbol(percent, true);
+        quads.clear();
+        assert!(
+            draw(&mut quads, text.atlas_mut(), c, cell(16.8, 36.0), WHITE),
+            "{percent}% falls back to the font"
+        );
+        assert!(!quads.is_empty(), "{percent}% draws nothing");
+    }
+    let past = char::from_u32(u32::from(aura_ui_terminal::ring_symbol(100, true)) + 1);
+    let past = past.expect("a character");
+    assert!(!draw(
+        &mut quads,
+        text.atlas_mut(),
+        past,
+        cell(0.0, 0.0),
+        WHITE
+    ));
+}
+
+#[test]
+fn the_context_ring_fills_clockwise_from_the_top_over_a_faint_track() {
+    // At 8.4 × 18 the ring is centered on the right edge of the cell,
+    // (25.2, 45), its stroke 3.4 to 5.4 px out: pixels wholly on it up to
+    // the right, down to the left, down to the right and up to the left.
+    let quadrants = [(27, 41), (22, 48), (27, 48), (22, 41)];
+    let ring = |percent| {
+        let (quads, text) = drawn(
+            aura_ui_terminal::ring_symbol(percent, true),
+            cell(16.8, 36.0),
+        );
+        let at = |(x, y)| coverage(&quads, text.atlas(), x, y);
+        (quadrants.map(at), at((25, 45)))
+    };
+    let filled = |coverage: u8| coverage > 200;
+    let faint = |coverage: u8| (40..=120).contains(&coverage);
+
+    let ([arc, track, ..], middle) = ring(25);
+    assert!(filled(arc), "a quarter round from the top: {arc}");
+    assert!(faint(track), "the rest is the track: {track}");
+    assert_eq!(middle, 0, "hollow");
+
+    let (empty, _) = ring(0);
+    assert!(empty.into_iter().all(faint), "only the track: {empty:?}");
+    let (full, _) = ring(100);
+    assert!(full.into_iter().all(filled), "all the way round: {full:?}");
+    let (half, _) = ring(50);
+    assert!(
+        filled(half[0]) && filled(half[2]),
+        "the right half: {half:?}"
+    );
+    assert!(faint(half[1]) && faint(half[3]), "{half:?}");
+}
+
+#[test]
 fn a_light_line_is_one_pixel_through_the_middle_joined_to_its_neighbors() {
     let (quads, text) = drawn('─', cell(8.4, 18.0));
     assert!(quads.iter().all(|q| q.fill == Fill::Solid));

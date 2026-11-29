@@ -105,6 +105,9 @@ pub async fn run_as(
         });
     }
     let mut command = Command::new("git");
+    for (key, value) in crate::MERGE_ACROSS_MOVES {
+        command.arg("-c").arg(format!("{key}={value}"));
+    }
     command
         .args(args)
         .current_dir(dir)
