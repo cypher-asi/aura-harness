@@ -228,6 +228,7 @@ mod tests {
                     system_prompt_tokens: 7,
                     tools_tokens: 11,
                     skills_tokens: 13,
+                    memory_tokens: 0,
                     mcp_tokens: 0,
                     subagents_tokens: 17,
                     conversation_tokens: 102,

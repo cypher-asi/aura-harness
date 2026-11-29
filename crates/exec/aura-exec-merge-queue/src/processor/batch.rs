@@ -1,0 +1,178 @@
+//! The processor's batches: claim several waiting entries, land them as
+//! one tested merge ([`Integrator::integrate_batch`]), and narrow down
+//! when the combination fails ([`Planner`]).
+//!
+//! ## Invariants
+//!
+//! - What lands is only what the integrator says landed, each entry as
+//!   its own [`RunOutcome`]; every other entry of the batch goes back to
+//!   its place uncharged ([`QueueState::release`]), so a batch never
+//!   costs an entry one of its attempts.
+//! - Only an entry run on its own is failed. A failed batch is narrowed
+//!   down until its culprit runs alone and fails with its own report.
+//! - A batch that runs past [`Limits::entry_timeout`] lands nothing more:
+//!   its entries go back and the next runs on its own, whose own run
+//!   finds it on the target if the batch landed after all.
+//!
+//! [`Integrator::integrate_batch`]: crate::Integrator::integrate_batch
+//! [`QueueState::release`]: crate::QueueState::release
+//! [`Limits::entry_timeout`]: super::Limits::entry_timeout
+
+use super::{Processor, QueueEvent};
+use crate::batch::{BatchOutcome, Planner};
+use crate::entry::{EntryId, MergeEntry, MergeStatus};
+use crate::error::QueueError;
+use crate::state::RunOutcome;
+use chrono::Utc;
+
+impl Processor {
+    /// Run what the queue should run next: a batch of the oldest waiting
+    /// entries, or the oldest alone when batches are off or narrowing
+    /// down a failure. Returns the entries that finished (or were held);
+    /// `None` when nothing waits.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn process_step(&self) -> Result<Option<Vec<MergeEntry>>, QueueError> {
+        let limit = self.queue.inner.integrator.batch_limit().await;
+        let size = self.planner().next(limit);
+        let claimed = if size <= 1 {
+            self.queue
+                .change(|state| state.claim_next(Utc::now()))
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            self.queue
+                .change(move |state| state.claim_batch(size, Utc::now()))
+                .await?
+        };
+        match claimed.len() {
+            0 => Ok(None),
+            1 => self.step_one(claimed).await.map(Some),
+            _ => self.run_batch(claimed).await.map(Some),
+        }
+    }
+
+    fn planner(&self) -> std::sync::MutexGuard<'_, Planner> {
+        self.plan
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Run the one claimed entry on its own, and tell the planner.
+    async fn step_one(&self, claimed: Vec<MergeEntry>) -> Result<Vec<MergeEntry>, QueueError> {
+        let Some(entry) = claimed.into_iter().next() else {
+            return Ok(Vec::new());
+        };
+        let finished = self.run_one(entry).await?;
+        match finished.as_ref().map(|entry| entry.status) {
+            Some(MergeStatus::Merged) => self.planner().landed(1),
+            Some(MergeStatus::Failed) => self.planner().single_failed(),
+            _ => {}
+        }
+        Ok(finished.into_iter().collect())
+    }
+
+    /// Run the claimed `entries` as one batch and record how it ended.
+    async fn run_batch(&self, entries: Vec<MergeEntry>) -> Result<Vec<MergeEntry>, QueueError> {
+        let queue = &self.queue;
+        queue.announce(QueueEvent::Changed);
+        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        tracing::info!(entries = %ids.join(", "), "Merging a batch");
+        let limit = queue.inner.limits.entry_timeout;
+        let integrating = queue.inner.integrator.integrate_batch(&entries);
+        let outcome = match tokio::time::timeout(limit, integrating).await {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                tracing::warn!(minutes = limit.as_secs() / 60, "A batch ran past its limit");
+                BatchOutcome::Single
+            }
+        };
+        let ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
+        match outcome {
+            BatchOutcome::Landed(outcomes) => self.batch_landed(ids, outcomes).await,
+            BatchOutcome::Failed { tried, failure } => {
+                tracing::info!(tried, reason = %failure.reason.lines().next().unwrap_or_default(), "A batch failed; testing fewer together");
+                self.planner().failed(tried);
+                let why = format!("its batch of {tried} failed; testing fewer together");
+                self.put_back(ids, why).await
+            }
+            BatchOutcome::Held(hold) => self.batch_held(ids, hold).await,
+            BatchOutcome::Single => {
+                self.planner().run_single();
+                self.put_back(ids, "queued again; the next runs on its own".to_string())
+                    .await
+            }
+        }
+    }
+
+    /// The first `outcomes.len()` entries of `ids` landed: finish them and
+    /// put the rest back.
+    async fn batch_landed(
+        &self,
+        ids: Vec<EntryId>,
+        outcomes: Vec<RunOutcome>,
+    ) -> Result<Vec<MergeEntry>, QueueError> {
+        let landed = outcomes.len();
+        if landed == 0 {
+            self.planner().run_single();
+        } else {
+            self.planner().landed(landed);
+        }
+        let finished = self
+            .queue
+            .change(move |state| {
+                let now = Utc::now();
+                let rest = ids.get(landed..).unwrap_or_default().to_vec();
+                let finished: Vec<MergeEntry> = ids
+                    .iter()
+                    .zip(outcomes)
+                    .filter_map(|(id, outcome)| state.finish(id, outcome, now))
+                    .collect();
+                state.release(&rest, "queued again; not in the batch that landed", now);
+                finished
+            })
+            .await?;
+        tracing::info!(landed = finished.len(), "Batch merged");
+        self.queue.announce_finished(finished.clone());
+        self.queue.announce(QueueEvent::Changed);
+        Ok(finished)
+    }
+
+    /// The batch ran into `hold`: every entry of it waits, as one entry
+    /// that ran into it would.
+    async fn batch_held(
+        &self,
+        ids: Vec<EntryId>,
+        hold: crate::report::Hold,
+    ) -> Result<Vec<MergeEntry>, QueueError> {
+        let holding = hold.clone();
+        let held = self
+            .queue
+            .change(move |state| {
+                let now = Utc::now();
+                ids.iter()
+                    .filter_map(|id| state.finish(id, RunOutcome::Held(holding.clone()), now))
+                    .collect::<Vec<_>>()
+            })
+            .await?;
+        for entry in &held {
+            self.announce_held(entry, hold.clone());
+        }
+        Ok(held)
+    }
+
+    /// Put the running entries `ids` back, uncharged, saying `why`.
+    async fn put_back(
+        &self,
+        ids: Vec<EntryId>,
+        why: String,
+    ) -> Result<Vec<MergeEntry>, QueueError> {
+        self.queue
+            .change(move |state| state.release(&ids, &why, Utc::now()))
+            .await?;
+        self.queue.announce(QueueEvent::Changed);
+        Ok(Vec::new())
+    }
+}

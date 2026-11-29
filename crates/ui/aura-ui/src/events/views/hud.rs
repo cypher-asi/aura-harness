@@ -80,6 +80,8 @@ pub struct ContextView {
     pub subagents_tokens: u64,
     /// Skills
     pub skills_tokens: u64,
+    /// The agent's memory list
+    pub memory_tokens: u64,
     /// The conversation so far
     pub conversation_tokens: u64,
     /// Everything together

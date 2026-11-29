@@ -80,6 +80,16 @@ impl App {
         self.channels.unfolded_members.extend(ids);
     }
 
+    /// MEMBERS' rows as drawn last frame and the row of the list on its
+    /// top row: each member takes [`CHANNEL_MEMBER_ROWS`] rows.
+    pub(in crate::app) const fn channel_members_view(&self) -> (Option<Rect>, usize) {
+        let state = &self.channels;
+        (
+            state.member_rows_area,
+            state.member_scroll * CHANNEL_MEMBER_ROWS,
+        )
+    }
+
     /// Keep the highlighted member among the `visible_members` that fit,
     /// returning the first shown row to draw.
     pub(crate) fn sync_channel_members_scroll(&mut self, visible_members: usize) -> usize {

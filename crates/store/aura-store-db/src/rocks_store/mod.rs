@@ -42,6 +42,7 @@
 //!   agent status, runtime capabilities, tool defaults, processing claims).
 //! * `append`: record appends and the [`crate::WriteStore`] impl.
 //! * `fault`: fault-injection hooks for the atomicity tests.
+//! * `memories`: the `agent_memories` index, folded in each append.
 
 #[cfg(doc)]
 use aura_core_types::RecordEntry;
@@ -55,6 +56,7 @@ use std::sync::{Arc, Mutex};
 
 mod append;
 mod fault;
+mod memories;
 mod memory;
 mod open;
 mod read_store;

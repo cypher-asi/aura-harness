@@ -130,6 +130,10 @@ pub struct AgentLoopConfig {
     /// when the harness is run without skills wired in (e.g. unit
     /// tests, dev loop), in which case the bucket reads as zero.
     pub skills_chars: usize,
+    /// Character count of the agent's memory list in
+    /// [`Self::system_prompt`], for the "Memory" bucket; the system
+    /// prompt bucket is reported net of it, as of [`Self::skills_chars`].
+    pub memory_chars: usize,
     /// Character count of the static subagent registry for this
     /// session, used by the per-turn context breakdown to estimate the
     /// "Subagents" bucket. Computed once at session start by the
@@ -350,6 +354,7 @@ impl AgentLoopConfig {
             intent_classifier: None,
             intent_classifier_manifest: Vec::new(),
             skills_chars: 0,
+            memory_chars: 0,
             subagents_chars: 0,
             skills_segments: Vec::new(),
             subagents_segments: Vec::new(),

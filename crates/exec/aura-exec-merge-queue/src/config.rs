@@ -8,6 +8,7 @@
 //! test = "cargo test --workspace"    # "" turns the test check off
 //! check_timeout_secs = 3600          # per check
 //! land = "pull_request"              # or "push"; see [`Landing`]
+//! batch = 4                          # entries tested together; 1 = one at a time
 //! ```
 //!
 //! Without a file, the checks are inferred from the repo's files
@@ -18,6 +19,7 @@
 //! a working folder agents edit: a push can't turn off the checks that
 //! gate it. The target is read where the queue opens ([`QueueConfig::load`]).
 
+use crate::batch::{batch_size, DEFAULT_BATCH};
 use crate::error::QueueError;
 use serde::Deserialize;
 use std::path::Path;
@@ -47,6 +49,9 @@ pub struct QueueConfig {
     pub git_timeout: Duration,
     /// How an entry lands on the target
     pub land: Landing,
+    /// Most entries tested together as one merge ([`crate::batch`]); 1
+    /// lands one at a time
+    pub batch: usize,
 }
 
 /// How the queue lands an entry it checked.
@@ -74,6 +79,7 @@ impl QueueConfig {
             check_timeout: DEFAULT_CHECK_TIMEOUT,
             git_timeout: GIT_TIMEOUT,
             land: Landing::Auto,
+            batch: DEFAULT_BATCH,
         }
     }
 
@@ -147,6 +153,7 @@ struct ConfigFile {
     test: Option<String>,
     check_timeout_secs: Option<u64>,
     land: Option<Landing>,
+    batch: Option<usize>,
 }
 
 impl ConfigFile {
@@ -176,6 +183,7 @@ impl ConfigFile {
                 .map_or(DEFAULT_CHECK_TIMEOUT, Duration::from_secs),
             git_timeout: GIT_TIMEOUT,
             land: self.land.unwrap_or_default(),
+            batch: batch_size(self.batch),
         }
     }
 }
@@ -278,5 +286,16 @@ mod tests {
             QueueConfig::load(dir.path()),
             Err(QueueError::Config { .. })
         ));
+    }
+
+    #[test]
+    fn the_target_sets_the_batch_size_within_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = QueueConfig::unchecked("main");
+        let batch = |text: Option<&str>| base.with_checks(text, dir.path()).unwrap().batch;
+        assert_eq!(batch(None), crate::batch::DEFAULT_BATCH);
+        assert_eq!(batch(Some("batch = 1")), 1);
+        assert_eq!(batch(Some("batch = 3")), 3);
+        assert_eq!(batch(Some("batch = 99")), crate::batch::MAX_BATCH);
     }
 }
