@@ -160,9 +160,14 @@ impl App {
         false
     }
 
-    /// A right click opens the agents panel's or the side panel's menu,
-    /// or pastes in the input box. Returns whether it did any of them.
+    /// A right click on a link in the chat copies its address; elsewhere
+    /// it opens the agents panel's or the side panel's menu, or pastes in
+    /// the input box. Returns whether it did any of them.
     fn right_click(&mut self, column: u16, row: u16) -> bool {
+        if self.copy_link_at(column, row) {
+            self.clear_selection();
+            return true;
+        }
         let menu = (self.panel_at(column, row) == Some(PanelFocus::Swarm)
             && self.open_context_menu(column, row))
             || (self.panel_at(column, row) == Some(PanelFocus::Sandbox)
