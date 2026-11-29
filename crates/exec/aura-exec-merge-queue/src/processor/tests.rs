@@ -55,6 +55,7 @@ fn request(branch: &str) -> MergeRequest {
             agent: Some("ab12".to_string()),
             agent_name: Some("RUS1".to_string()),
             channel: Some("c1".to_string()),
+            found_on_github: false,
         },
     }
 }

@@ -162,11 +162,13 @@ fn recompute_breakdown(
     let system_prompt_chars = config
         .system_prompt
         .len()
-        .saturating_sub(config.skills_chars);
+        .saturating_sub(config.skills_chars)
+        .saturating_sub(config.memory_chars);
     state.result.context_breakdown = AgentContextBreakdown {
         system_prompt_tokens: chars_to_tokens(system_prompt_chars),
         tools_tokens: chars_to_tokens(compaction::tools_chars(effective_tools)),
         skills_tokens: chars_to_tokens(config.skills_chars),
+        memory_tokens: chars_to_tokens(config.memory_chars),
         mcp_tokens: 0,
         subagents_tokens: chars_to_tokens(config.subagents_chars),
         conversation_tokens: heuristic_context_tokens(&state.messages),

@@ -10,6 +10,7 @@
  * - `tools_tokens` — serialized tool definitions (name + description +
  *   JSON schema for each tool the request would carry).
  * - `skills_tokens` — installed skill metadata (name + description).
+ * - `memory_tokens` — the agent's memory list.
  * - `mcp_tokens` — reserved for MCP server context once aura-harness
  *   gains MCP support; today this is always `0`.
  * - `subagents_tokens` — registered subagent kind specs.
@@ -17,7 +18,12 @@
  *   tool results and assistant turns. This is the same number as
  *   `estimated_context_tokens` minus the static buckets above.
  */
-export type ContextBreakdown = { system_prompt_tokens: bigint, tools_tokens: bigint, skills_tokens: bigint, mcp_tokens: bigint, subagents_tokens: bigint, conversation_tokens: bigint, 
+export type ContextBreakdown = { system_prompt_tokens: bigint, tools_tokens: bigint, skills_tokens: bigint, 
+/**
+ * The agent's memory list in the system prompt. Absent from a node
+ * built before memories were records.
+ */
+memory_tokens: bigint, mcp_tokens: bigint, subagents_tokens: bigint, conversation_tokens: bigint, 
 /**
  * Tokens served from the upstream provider's prompt cache during
  * the most recent turn (Anthropic's `cache_read_input_tokens` or

@@ -89,6 +89,13 @@ impl RocksStore {
 // the agent lists are rebuilt, and an info span (enabled by the apps'
 // default `aura=info` filter) formats its fields on every call.
 impl ReadStore for RocksStore {
+    fn memory_book(
+        &self,
+        agent_id: AgentId,
+    ) -> Result<aura_core_types::memory::MemoryBook, StoreError> {
+        self.indexed_memory_book(agent_id)
+    }
+
     #[instrument(skip(self, tx), fields(agent_id = %tx.agent_id, hash = %tx.hash))]
     fn enqueue_tx(&self, tx: &Transaction) -> Result<(), StoreError> {
         let cf_inbox = self.cf(cf::INBOX)?;

@@ -34,6 +34,7 @@ pub mod git_tool;
 pub mod http_tool;
 pub mod intent_classifier;
 pub mod jobs;
+pub mod memory;
 mod path_locks;
 pub mod permissions;
 pub mod plan_tools;
