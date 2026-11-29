@@ -571,13 +571,14 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   ends. A node too old to say what it runs counts as idle, with no turn
   mark, once the hub has seen a run there end or after 30 minutes of
   not knowing.
-- While a node stays outdated (busy, no cloud build, a failed update, or
-  a cloud build older than the hub's code), its turns run with
+- **Commit tools follow what the node can do, not the exact build.** A
+  node that lacks `git_ship`, or reports no build (older than #159, so
+  possibly without the seeded-file guard of #76), runs its turns with
   `git_commit`, `git_commit_push`, `git_ship` and `git_start_task` off
-  (`hub::COMMIT_TOOLS`), and the agent's prompt says why: an old aura
-  can commit files it must leave out (before #76, the hub's seeded files).
-  Its work waits, uncommitted, for the update, and the ship prompt says
-  so instead of asking for `git_commit_push`.
+  (`hub::COMMIT_TOOLS`), and its prompt says why. A node that reports a
+  build keeps its tools even when the hub's cloud build is newer: it is
+  updated when next idle. Each turn logs `cloud turn's commit tools` with
+  both builds and the decision.
 - A cloud build older than the hub's own executable is **rebuilt by the
   hub** (`hub/cloud_build.rs`): it runs `scripts/build-cloud-binary.sh`
   from the source tree it was built from, in the background, with a
