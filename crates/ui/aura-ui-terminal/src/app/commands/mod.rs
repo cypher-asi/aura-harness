@@ -121,6 +121,7 @@ impl App {
             UiCommand::SetIntegrations(integrations) => self.set_integrations(integrations),
             UiCommand::SetWorkflows(workflows) => self.set_workflows(workflows),
             UiCommand::WorkflowNotice(said) => self.show_workflow_notice(said),
+            UiCommand::WorkflowUpdate(update) => self.workflow_update(update),
             UiCommand::BenchUpsert(view) => self.cmd_bench_upsert(*view),
             UiCommand::BenchSessions {
                 agent_id,

@@ -128,9 +128,7 @@ fn an_open_workflow_takes_the_main_area() {
         .any(|row| row.contains("Pick a workflow on the left")));
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
     let rows = render_rows(&mut app, 200);
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("The workflow canvas is coming here.")));
+    assert!(rows.iter().any(|row| row.contains("Opening its canvas…")));
     assert!(rows.iter().filter(|row| row.contains("nightly")).count() >= 2);
 }
 

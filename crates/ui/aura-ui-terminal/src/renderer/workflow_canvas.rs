@@ -56,7 +56,7 @@ pub(super) fn render_workflow(
         ),
         Line::styled(last_run_text(row, &now), muted),
         Line::default(),
-        Line::styled("The workflow canvas is coming here.", muted),
+        Line::styled("Opening its canvas…", muted),
     ];
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), padded);
 }

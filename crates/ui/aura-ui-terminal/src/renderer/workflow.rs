@@ -70,6 +70,16 @@ pub(super) fn render_workflow_canvas(
     let run = workflow.shown_run().cloned();
     let status = move |node: &Node| run.as_ref().and_then(|run| run.status_of(&node.id));
     term::draw(frame.buffer_mut(), &workflow.editor, &status, theme);
+    if let Some(notice) = &workflow.notice {
+        // On the canvas's top row, over whatever is there: it matters more.
+        let style = Style::default()
+            .fg(theme.colors.warning)
+            .bg(theme.colors.background);
+        let text = format!(" {notice} ");
+        frame
+            .buffer_mut()
+            .set_stringn(body.x, body.y, &text, usize::from(body.width), style);
+    }
     true
 }
 
@@ -301,5 +311,6 @@ const fn setting_label(trigger: &crate::canvas::Trigger) -> &'static str {
         crate::canvas::Trigger::Schedule { .. } => "schedule",
         crate::canvas::Trigger::Webhook { .. } => "path",
         crate::canvas::Trigger::Event { .. } => "stream",
+        crate::canvas::Trigger::Manual => "starts",
     }
 }
