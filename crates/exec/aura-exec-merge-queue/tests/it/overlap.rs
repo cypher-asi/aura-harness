@@ -146,3 +146,90 @@ async fn a_worktree_off_the_target_changes_its_commits_and_its_edits() {
     assert_eq!(branch, "aura/a");
     assert_eq!(files, ["README", "docs/a.md", "src/a.rs"]);
 }
+
+/// [`repo`] with `aura/a` having merged a `main` newer than the hub's own
+/// `main`: `main` moved on with `n.rs` on another clone, and the branch
+/// pulled it, while the hub's `refs/heads/main` stayed at `m.rs`.
+fn branch_merged_a_newer_main() -> (tempfile::TempDir, String) {
+    let (dir, _) = repo();
+    git(dir.path(), &["checkout", "-q", "-b", "newer-main", "main"]);
+    commit(dir.path(), "n.rs", "n\n");
+    git(dir.path(), &["checkout", "-q", "aura/a"]);
+    git(dir.path(), &["merge", "-q", "--no-edit", "newer-main"]);
+    let head = git(dir.path(), &["rev-parse", "HEAD"]);
+    git(dir.path(), &["branch", "-q", "-D", "newer-main"]);
+    git(dir.path(), &["checkout", "-q", "main"]);
+    (dir, head)
+}
+
+#[tokio::test]
+async fn a_branch_that_merged_main_does_not_change_mains_files() {
+    if !has_git() {
+        return;
+    }
+    let (dir, head) = branch_merged_a_newer_main();
+    let paths = RepoPaths::of(dir.path()).await.unwrap();
+    let files = changed_files(&paths, "main", &entry("aura/a", &head, None), TIMEOUT)
+        .await
+        .unwrap();
+    assert_eq!(
+        files,
+        ["docs/a.md", "src/a.rs"],
+        "not m.rs or n.rs from main"
+    );
+}
+
+#[tokio::test]
+async fn a_real_overlap_is_still_reported_after_merging_main() {
+    if !has_git() {
+        return;
+    }
+    use aura_exec_merge_queue::overlap::{find, Work};
+    let (dir, _) = branch_merged_a_newer_main();
+    // The branch also changes a file main changed, after merging it.
+    git(dir.path(), &["checkout", "-q", "aura/a"]);
+    let head = commit(dir.path(), "n.rs", "mine\n");
+    git(dir.path(), &["checkout", "-q", "main"]);
+    let paths = RepoPaths::of(dir.path()).await.unwrap();
+    let files = changed_files(&paths, "main", &entry("aura/a", &head, None), TIMEOUT)
+        .await
+        .unwrap();
+    assert_eq!(files, ["docs/a.md", "n.rs", "src/a.rs"]);
+    let work = |branch: &str, agent: &str, files: &[&str]| Work {
+        entry: None,
+        branch: branch.to_string(),
+        agent: Some(agent.to_string()),
+        agent_name: None,
+        files: files.iter().map(|f| (*f).to_string()).collect(),
+    };
+    let ours = work(
+        "aura/a",
+        "a",
+        &files.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let found = find(
+        &ours,
+        &[
+            work("aura/b", "b", &["src/a.rs"]),
+            work("aura/c", "c", &["m.rs"]),
+        ],
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].with.branch, "aura/b");
+    assert_eq!(found[0].files, ["src/a.rs"]);
+}
+
+#[tokio::test]
+async fn a_worktree_that_merged_main_does_not_change_mains_files() {
+    if !has_git() {
+        return;
+    }
+    let (dir, _) = branch_merged_a_newer_main();
+    git(dir.path(), &["checkout", "-q", "aura/a"]);
+    let (branch, files) = worktree_work(dir.path(), "main", TIMEOUT)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(branch, "aura/a");
+    assert_eq!(files, ["docs/a.md", "src/a.rs"]);
+}

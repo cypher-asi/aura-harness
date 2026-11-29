@@ -24,7 +24,7 @@ use crate::lease::{LeaseTimes, RemoteLease};
 use crate::processor::{Limits, MergeQueue};
 use crate::state::Enqueued;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -34,7 +34,8 @@ mod link;
 
 pub use link::{LinkState, RunnerLink, FALLBACK_MISSES};
 
-/// The cache folder under a runner's work folder: every check's
+/// The cache folder in a runner's repo work folder (next to its
+/// worktree, where `scripts/queue-check.sh` honours it): every check's
 /// `CARGO_TARGET_DIR`.
 pub const CACHE_DIR: &str = "cargo-target";
 /// Finished entries a released runner hands back.
@@ -169,6 +170,7 @@ impl RunnerApi for QueueRunner {
 /// One repo's queue, run with the landing lease and a lasting cache.
 pub struct QueueRunner {
     spec: RunnerSpec,
+    cache: PathBuf,
     queue: MergeQueue,
     lease: Arc<RemoteLease>,
     cancel: CancellationToken,
@@ -195,7 +197,7 @@ impl QueueRunner {
         times: LeaseTimes,
     ) -> Result<Self, QueueError> {
         let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
-        let cache = spec.work.join(CACHE_DIR);
+        let cache = repo.work().join(CACHE_DIR);
         tokio::fs::create_dir_all(&cache)
             .await
             .map_err(|e| QueueError::io(&cache, e))?;
@@ -207,9 +209,10 @@ impl QueueRunner {
             times,
         ));
         let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
+        let cache_env = vec![cache_env];
         let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
             .with_lease(Arc::clone(&lease))
-            .with_check_env(vec![cache_env]);
+            .with_check_env(cache_env);
         if let Some(forge) = forge {
             integrator = integrator.with_forge(forge);
         }
@@ -220,6 +223,7 @@ impl QueueRunner {
         tracing::info!(repo = %spec.repo.display(), owner = %spec.owner, %target, "Merge queue runner started");
         Ok(Self {
             spec,
+            cache,
             queue,
             lease,
             cancel,
@@ -242,7 +246,7 @@ impl QueueRunner {
     /// Its build cache.
     #[must_use]
     pub fn cache(&self) -> PathBuf {
-        cache_of(&self.spec.work)
+        self.cache.clone()
     }
 
     /// Queue `request`.
@@ -285,10 +289,4 @@ impl QueueRunner {
         self.stop().await;
         self.lease.release().await
     }
-}
-
-/// The cache folder of a runner working in `work`.
-#[must_use]
-pub fn cache_of(work: &Path) -> PathBuf {
-    work.join(CACHE_DIR)
 }
