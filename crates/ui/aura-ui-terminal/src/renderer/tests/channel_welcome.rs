@@ -13,11 +13,15 @@ fn empty_channel() -> crate::App {
     app
 }
 
-/// Whether `rows` show the banner: the half-block or full-block pixels
-/// the font draws.
+/// Whether `row` is a banner row: the Sub-Zero style's slanted strokes,
+/// or the block font's half-block or full-block pixels.
+fn is_banner_row(row: &str) -> bool {
+    row.contains("\\/_") || row.contains("/\\ ") || row.contains("██") || row.contains('▀')
+}
+
+/// Whether `rows` show the banner.
 fn shows_banner(rows: &[String]) -> bool {
-    rows.iter()
-        .any(|row| row.contains("██") || row.contains('▀'))
+    rows.iter().any(|row| is_banner_row(row))
 }
 
 #[test]
@@ -34,7 +38,10 @@ fn an_empty_channel_shows_its_slug_as_a_banner_over_the_welcome() {
     let welcome = row_with("Welcome to #zode: Ship it.");
     let start = row_with("I'm Coordinator, the coordinator.");
     let hint = row_with("Mention a member with @CODE");
-    let art = rows.iter().position(|row| row.contains("██")).unwrap();
+    let art = rows.iter().position(|row| is_banner_row(row)).unwrap();
+    // A wide chat draws the Sub-Zero style: the first stroked row is its
+    // row 1, which `zode`'s `z` opens.
+    assert!(rows[art].contains("/\\___  \\"), "{screen}");
     assert!(art < welcome && welcome < start && start < hint, "{screen}");
 }
 

@@ -144,6 +144,6 @@ fn channel_row<'a>(
     } else {
         StatusIcon::new("#", theme.colors.muted)
     };
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
+    let cell = cell_style(theme, state, crate::components::list_primary(theme));
     list_row(width, 0, icon, &channel.slug, cell, None)
 }

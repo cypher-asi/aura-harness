@@ -41,6 +41,8 @@ pub(crate) struct ChatView {
     pub(crate) code_copy_hits: Vec<CodeCopyHit>,
     /// Links in the chat's text on screen in the last frame
     pub(crate) link_hits: Vec<super::chat_links::ShownLink>,
+    /// The agent codes the chat's text makes links of
+    pub(crate) agent_codes: std::sync::Arc<super::agent_links::AgentCodes>,
     /// Links a click opened, which tests read instead of starting a browser
     #[cfg(test)]
     pub(crate) opened_links: Vec<String>,
@@ -88,6 +90,7 @@ impl Default for ChatView {
             image_hits: Vec::new(),
             code_copy_hits: Vec::new(),
             link_hits: Vec::new(),
+            agent_codes: std::sync::Arc::default(),
             #[cfg(test)]
             opened_links: Vec::new(),
             pending_image_areas: Vec::new(),

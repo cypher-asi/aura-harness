@@ -70,7 +70,11 @@ fn an_empty_channels_welcome_is_set_in_inter() {
         UiCommand::SetActiveAgent("kk".into()),
     ]);
     let text = h.screen();
-    assert!(text.contains("██"), "the banner: {text}");
+    // The Sub-Zero style, its strokes plain ASCII cells: `zode`'s row 1.
+    assert!(
+        text.contains(r"/\___  \   /\  __ \   /\  __-."),
+        "the banner: {text}"
+    );
     assert!(text.contains("Welcome to #zode: Ship it."), "{text}");
     assert!(!h.shell.prose.is_empty(), "the welcome's words are prose");
     snapshot("channel_welcome", &mut h);

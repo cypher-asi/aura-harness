@@ -250,6 +250,7 @@ impl App {
             None => self.archived.items.iter().position(|agent| agent.is_active),
         };
         self.select_archived_row(index.unwrap_or(self.archived.selected));
+        self.refresh_agent_codes();
     }
 
     /// Highlight archived agent `index`, clamped to the Archive; when it

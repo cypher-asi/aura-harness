@@ -2,11 +2,13 @@
 //! coordinator's welcome ([`ChannelWelcome`]).
 //!
 //! The banner takes the biggest form that fits the chat's text area,
-//! after room for the welcome: [`Size::Large`] on one line, then
+//! after room for the welcome: the figlet Sub-Zero style ([`subzero`])
+//! on one line, then the block font's [`Size::Large`], then
 //! [`Size::Small`], then small lines broken after the slug's hyphens,
 //! then the plain `#slug` in bold. It never draws past the area.
 
 mod font;
+mod subzero;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +44,14 @@ enum Banner {
 /// The banner of `slug` that fits `width` cells across and `height`
 /// rows down.
 fn fit_banner(slug: &str, width: usize, height: usize) -> Banner {
+    if subzero::draws(slug)
+        && subzero::ROWS <= height
+        && subzero::width(slug).is_some_and(|wide| wide <= width)
+    {
+        if let Some(rows) = subzero::render(slug) {
+            return Banner::Art(rows);
+        }
+    }
     if font::draws(slug) {
         for size in [Size::Large, Size::Small] {
             if size.width(slug) <= width && size.rows() <= height {

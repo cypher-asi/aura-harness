@@ -90,6 +90,7 @@ impl App {
         self.channels.list = list;
         let order = &self.channels.saved_order;
         crate::app::reorder::order_by(&mut self.channels.list, order, |channel| &channel.id);
+        self.refresh_agent_codes();
         let gone = self
             .channels
             .open

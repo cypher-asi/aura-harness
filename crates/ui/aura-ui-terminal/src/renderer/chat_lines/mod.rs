@@ -1,5 +1,6 @@
 //! Chat lines for each message, kept between frames.
 
+mod codes;
 mod group;
 mod layout;
 mod message;
@@ -87,6 +88,8 @@ pub struct ChatLineCache {
     width: usize,
     /// Theme the cached lines were styled with
     theme: Option<Theme>,
+    /// Agent codes the cached lines made links of
+    codes: std::sync::Arc<crate::app::agent_links::AgentCodes>,
     /// Lines per block, by the id of its first message
     entries: HashMap<u64, BlockLines>,
     /// Blocks in conversation order, as of the last update
@@ -257,6 +260,7 @@ impl ChatLineCache {
             measure,
             theme,
             spinner,
+            codes: &self.codes,
         };
         let mut stale = Vec::new();
         self.order.clear();
@@ -276,6 +280,19 @@ impl ChatLineCache {
         let laid = layout.blocks(&stale);
         self.store(&stale, laid);
         reflowed
+    }
+
+    /// Make links of `codes` from the next [`Self::update`] on. Blocks
+    /// are laid out again only when the codes changed, so a member who
+    /// joins later turns into a link where it is named.
+    pub(crate) fn set_agent_codes(
+        &mut self,
+        codes: &std::sync::Arc<crate::app::agent_links::AgentCodes>,
+    ) {
+        if self.codes.fingerprint() != codes.fingerprint() {
+            self.codes = std::sync::Arc::clone(codes);
+            self.entries.clear();
+        }
     }
 
     /// Forget every block when the `width` or `theme` changed, returning

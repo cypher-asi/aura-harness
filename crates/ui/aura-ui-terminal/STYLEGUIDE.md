@@ -15,6 +15,7 @@ for status.
 | Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Errors, danger                         |
 | White      | terminal  | `Color::White`    | `WHITE`       | Titles, what the user typed            |
 | Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Reply text                             |
+| Off-white  | `#e6e6e6` | `(230, 230, 230)` | `OFF_WHITE`   | First lines of list items              |
 | Silver     | `#b3b3b3` | `(179, 179, 179)` | `SILVER`      | Hovered labels, to-do counts           |
 | Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Secondary text, prompts                |
 | Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Borders at rest, markers, separators   |
@@ -45,6 +46,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and tabs                                |
 | `selection`     | Slate      | The selected row and the focused active tab          |
 | `on_selection`  | White      | Text on `selection`                                  |
+| `list_primary`  | Off-white  | The first line of a list item: a name, kind or title (`#e6e6e6`) |
 
 ## Usage Guidelines
 
@@ -204,7 +206,7 @@ participants (`Lead ↔ scout`) and the `HH:MM` of its newest message sit
 on the right. An unfolded thread lists its messages under it, indented:
 an optional `↩` for replies, `from → to`, a preview cut to fit and the
 time. Counts, participants, names and times are `muted`; the subject
-and preview are `foreground`. Rows highlight like MEMBERS rows.
+and preview are `list_primary`. Rows highlight like MEMBERS rows.
 
 ```text
  ● ▾ Review parser changes (3)   Lead ↔ scout  12:04
@@ -262,7 +264,8 @@ key.
 
 BENCH lists every benchmark, newest first, with "+ New bench" pinned to
 the bottom. Each item takes two rows, laid out like a channel's MEMBERS:
-the status dot in the icon column, the name (what the benchmark ran), a
+the status dot in the icon column, the name (what the benchmark ran) in
+`list_primary` (`muted` once stopped), a
 `muted` fold arrow (`▸`/`▾`) after it when it has agents to unfold, and
 its number at the right (`#3`); then, in `muted` under the name
 (`components::detail_row`), what it compares, its result and when it
@@ -360,6 +363,14 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.
+- **First lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
+  ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
+  drawer, TASKS and the file lists): the name, kind or title in
+  `list_primary`, a step off white, through `components::list_primary`.
+  A name with a color of its own meaning keeps it (failed red, sign-in
+  `warning`, a stopped or nested item `muted`, a to-do in progress
+  white and bold). Selected rows draw it in `on_selection`, hovered rows
+  keep it on `surface_hover`, and second lines stay `muted`.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -368,7 +379,7 @@ What the rows are depends on what the tab shows:
   like MEMBERS, with no heading and nothing bold. Each message takes two
   rows: a `list_row` with its kind in the `muted` icon column (`#` a
   post to members, `→` typed to the coordinator, `P` a `/plan`
-  request) and the message on one line in `foreground`, line breaks
+  request) and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
   (`components::detail_row`), in `muted` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went
@@ -391,13 +402,17 @@ What the rows are depends on what the tab shows:
   Nothing on it is bold.
 - **A channel's QUEUE** is a `MERGES INTO  main` section with the repo's
   folder under it, then a section per merge, newest first, headed by a
-  marked section: the status dot, the state and the short sha. The
+  marked section: the status dot, the state in `list_primary` and the
+  short sha. The
   branch has its own indented line in `foreground`, underlined while the
   pointer is on it when the repo is on GitHub, as the chat's links are,
   and a click on it opens the branch there
   (`https://github.com/owner/repo/tree/<branch>`); off GitHub it is
   plain. The facts follow (Agent, Queued, Finished, Attempts, Merged,
-  Overlaps) and what happened, in `muted`. Queued and Finished read as
+  PR, Overlaps) and what happened, in `muted`. The PR fact is the one
+  other link (`Info::link_fact`): its value reads `#12`, on one line,
+  plain, underlined while the pointer is on it, and a click opens the
+  PR. Queued and Finished read as
   people say them (`components::relative_time`): `just now` under a
   minute, `2 minutes ago` under an hour, `5 h ago` under a day, then
   `yesterday 14:32`, `Nov 26, 14:32` and `Nov 26 2023, 14:32` from
@@ -530,11 +545,11 @@ under a fold arrow, then the timeline, newest first.
   welcome, flush with where the conversation starts:
 
   ```text
-  │  ██████    ██    ████    ██████                │
-  │      ██  ██  ██  ██  ██  ██                    │
-  │    ██    ██  ██  ██  ██  ████                  │
-  │  ██      ██  ██  ██  ██  ██                    │
-  │  ██████    ██    ████    ██████                │
+  │   ______     ______     _____     ______       │
+  │  /\___  \   /\  __ \   /\  __-.  /\  ___\      │
+  │  \/_/  /__  \ \ \/\ \  \ \ \/\ \ \ \  __\      │
+  │    /\_____\  \ \_____\  \ \____-  \ \_____\    │
+  │    \/_____/   \/_____/   \/____/   \/_____/    │
   │                                                │
   │  Welcome to #zode: Ship it.                    │
   │                                                │
@@ -546,15 +561,21 @@ under a fold arrow, then the timeline, newest first.
   │  directly.                                     │
   ```
 
-  The banner is drawn in `primary` with the built-in 3×5 pixel font
-  (`renderer/channel_welcome/font.rs`, `a-z`, `0-9` and `-`), and takes
-  the biggest form that fits the width and the rows left after the
-  welcome. In order, those forms are large (`██` pixels, 5 rows), small
+  The banner is drawn in `primary` and takes the biggest form that fits
+  the width and the rows left after the welcome. Widest is the figlet
+  "Sub-Zero" style (`renderer/channel_welcome/subzero.rs`): 5 rows of
+  plain ASCII strokes, `/\ \` slanting down to a `\/_/` shadow under an
+  `_` top bar, each letter 7 to 14 columns with its own trailing blanks
+  as figlet's full-width layout spaces them (`zode` takes 42 columns,
+  "wilder world" 123). Below that the built-in 3×5 pixel font
+  (`font.rs`): large (`██` pixels, 5 rows), small
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
   `muted`. Its words are prose, as posts are, so the desktop sets them
-  in its proportional face; the banner stays on the grid. It is drawn,
+  in its proportional face; the banner stays on the grid, where the
+  Sub-Zero style's `/ \ _ " . ~ -` are set one to a cell like any
+  plain ASCII. It is drawn,
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
@@ -573,9 +594,10 @@ under a fold arrow, then the timeline, newest first.
   19s`): no numbered steps and no previews of what they thought or
   printed, for a local agent, a cloud one, a spawned one and a turn the
   chat reattached to after a restart. A click on the summary, or
-  `Ctrl+O` for every group, opens it: the numbered steps, and while it
-  runs a short tail of each finished thought and command; the same
-  folds it again. A click is remembered per group while the chat is
+  `Ctrl+O` for every group, opens it as its numbered steps, one header
+  row each; the same folds it again. A step's thought or output (a
+  running command's live lines included) shows only once that step is
+  opened, by a click on it or `Ctrl+O`, which opens every step. A click is remembered per group while the chat is
   open. A cloud machine's boot console (`Waking cloud machine`) is a
   block of its own and keeps its own fold.
 - **Live tail**: while a turn runs, the working line flush with the
@@ -714,6 +736,14 @@ under a fold arrow, then the timeline, newest first.
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
   it; a click opens web and mail links only.
+- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
+  accent (`success`) when they name an agent the user can open (listed,
+  archived, or a member of a listed channel), plain otherwise, and
+  always plain in inline code, code blocks and tool output. The pointer
+  over one underlines it and shows a one-row box under it, shaded as a
+  hovered button (`surface_hover`, `foreground`):
+  `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
+  a TASKS row does; a code two agents share stays plain.
 
 ## Code Examples
 
