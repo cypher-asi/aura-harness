@@ -17,6 +17,12 @@ This document defines how we write, format, test, lint, and ship Rust code in th
 
 ## 1) Project setup (local + CI)
 
+The repo holds several projects, each a Cargo workspace of its own under
+`repos/` (`docs/monorepo.md`): `repos/aura-harness`, `repos/aura-gateway`
+and `repos/aura-db`. Run every `cargo`, `cargo hakari` and `scripts/`
+command below from the project's folder (`cd repos/aura-harness`); there
+is no workspace at the top.
+
 ### 1.1 Required installs
 
 Install Rust via rustup, then ensure these are available:
@@ -155,7 +161,7 @@ Avoid:
 
 ### 2.5 Size limits
 
-- No `.rs` file over 500 lines, tests included (`bash scripts/check_file_size.sh`). Split a long file into a module directory: `foo/mod.rs` plus one file per concern, with its tests in `tests.rs` or `tests/`.
+- No `.rs` file over 500 lines, tests included (`bash repos/aura-harness/scripts/check_file_size.sh`, which covers every project). Split a long file into a module directory: `foo/mod.rs` plus one file per concern, with its tests in `tests.rs` or `tests/`.
 - No function over 50 lines (`clippy::too_many_lines`, threshold in `clippy.toml`). Split a long function into named steps; pass a struct instead of allowing `clippy::too_many_arguments`.
 
 ---

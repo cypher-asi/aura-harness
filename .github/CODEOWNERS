@@ -4,11 +4,12 @@
 # Owners are the user's choice (docs/monorepo.md, D7) and easy to change:
 # edit the handle on a line, or add a line for a narrower path below it.
 
-# The harness: everything not owned below.
-*           @real-n3o
+# The harness (repos/aura-harness) and everything at the top not owned
+# below.
+*                     @real-n3o
 
 # The gateway (formerly aura-router).
-/gateway/   @real-n3o
+/repos/aura-gateway/   @real-n3o
 
 # aura-db, the Postgres data layer.
-/aura-db/   @real-n3o
+/repos/aura-db/        @real-n3o

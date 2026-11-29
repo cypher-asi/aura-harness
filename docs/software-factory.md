@@ -249,7 +249,7 @@ its own instructions, so the guard isn't built for it.
 ## 4. The merge queue
 
 Crate: `crates/exec/aura-exec-merge-queue`. The planned cloud runner and
-batching are designed in [merge-queue-runner.md](merge-queue-runner.md).
+batching are designed in [merge-queue-runner.md](../repos/aura-harness/docs/merge-queue-runner.md).
 
 | Module | Role |
 |---|---|
@@ -455,7 +455,7 @@ one combined merge, lands them together at exactly the tested commit, and
 narrows a failing batch down until its culprit fails on its own, so only
 that entry is failed and reported. Checks get the target commit the merge
 is onto as `AURA_QUEUE_BASE`. See
-[merge-queue-runner.md §7](merge-queue-runner.md#7-batching). Hubs from
+[merge-queue-runner.md §7](../repos/aura-harness/docs/merge-queue-runner.md#7-batching). Hubs from
 before batching reject a `batch` key, so set it only once every hub that
 runs the queue is updated.
 
@@ -685,7 +685,7 @@ at the top of `[Unreleased]`. Three things now keep that churn down.
 - A change adds its entry as its own file,
   `changelog.d/<last segment of its branch>.md`, and never edits
   `CHANGELOG.md`. No other branch writes that file, so entries can't
-  conflict. The format is in [`changelog.d/README.md`](../changelog.d/README.md).
+  conflict. The format is in [`changelog.d/README.md`](../repos/aura-harness/changelog.d/README.md).
 - The fragments are put into `CHANGELOG.md` at release time, not by the
   queue: `aura changelog` shows the entries they make, newest first by
   when git added them, and `aura changelog --write` writes them under

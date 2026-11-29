@@ -1,0 +1,45 @@
+# aura-db: the Postgres data layer, a project of its own (docs/monorepo.md,
+# section 10.7). Its own workspace and lockfile; the harness depends on its
+# crate by path, never the other way round.
+[workspace]
+resolver = "2"
+members = ["crates/aura-db"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88.0"
+license = "MIT"
+
+# Versions as the harness resolves them, so the harness's lockfile holds
+# one copy of each.
+[workspace.dependencies]
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "macros", "migrate", "uuid"] }
+thiserror = "1.0"
+tokio = { version = "1.35", features = ["full", "test-util"] }
+tracing = "0.1"
+uuid = { version = "1.7", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# The harness's lint set, so the crate is held to what it was held to.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "allow", priority = -1 }
+nursery = { level = "allow", priority = -1 }
+needless_pass_by_value = "warn"
+ref_option = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+map_unwrap_or = "warn"
+unnecessary_wraps = "warn"
+if_not_else = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+too_many_lines = "warn"
