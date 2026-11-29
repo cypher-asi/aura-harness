@@ -49,6 +49,7 @@ mod tasks;
 mod text;
 mod todo_drawer;
 mod trace_feed;
+mod workflow;
 mod workflow_canvas;
 
 #[cfg(test)]
@@ -290,6 +291,9 @@ fn render_content_panels(
 ) -> Rect {
     app.clear_pane_chrome();
     app.flow_mut().set_view(None, false);
+    if app.open_workflow_state().is_some() {
+        return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);
+    }
     let (records, sandbox) = split_right_column(right, app);
     let areas = PanelAreas {
         swarm,

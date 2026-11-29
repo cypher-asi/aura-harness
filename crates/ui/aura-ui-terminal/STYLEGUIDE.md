@@ -753,6 +753,45 @@ under a fold arrow, then the timeline, newest first.
 - Opening at a todo scrolls it near the top once. `s` shows the source in
   the file view, on that todo's checklist item.
 
+### Workflow Canvas
+
+An open workflow fills the chat column with its canvas and the right
+column with its panel; the agents panel stays.
+
+```text
+ ╔═ ⚡ schedule ═════════╗        ╭─ ◆ rust-engineer ────╮
+ ║ 0 9 * * *            ║        │ ☁  cloud             │
+ ║                      ║───────▶│                      │
+ ║ ● done               ║        │ ● running            │
+ ╚══════════════════════╝        ╰──────────────────────╯
+```
+
+- **Nodes** are cards 24 by 5 canvas cells. The ignition has a double
+  border in `success`, `⚡` and its trigger's kind, with its setting
+  under it. An agent node has a rounded `muted` border, `◆` and its
+  permanent agent, and `☁ cloud` or `local` under it. The last row is the
+  shared status dot of the run shown, with its word. A hovered node's
+  border is `foreground`, a selected one's `primary`.
+- **Edges** are right-angled, in `muted` (`primary` when selected), from
+  a node's port (its right border's middle row) round the gutter to the
+  next node's left border, ending in `▶`.
+- **Zoom** in a terminal goes through three levels: the whole card (1),
+  a row per node with its mark, name and dot (0.5), and a cell per node,
+  its dot (0.25). The desktop window zooms smoothly between 0.25 and 2.
+- **The pointer**: a press on a node selects it and drags it, on its port
+  draws an edge to the node it is let go on, on an edge selects it, and
+  on nothing pans. Delete removes what is selected (never the ignition),
+  arrows pan, Alt+arrows move the selected node a cell, `+` and `-`
+  zoom. **The wheel** pans (Shift sideways, Ctrl zooms about the
+  pointer) and never selects; the hover waits for the pointer to move.
+- **The panel**: the runs, newest first, each a status dot, its
+  ignition and how long it took, with when it started on a `detail_row`
+  in `muted` (`relative_time`). A run opens its log: each step in the
+  order it ran, its dot, agent code, kind and duration, then when and
+  what it was given and gave, then `open chat`, underlined, which opens
+  the agent. A selected node shows its settings as `label  value` rows.
+  Esc goes back to the runs, then closes the workflow.
+
 ### Interactive Elements
 
 - **Selected item**: `selection` fill, `on_selection` text

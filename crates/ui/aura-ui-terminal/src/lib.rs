@@ -34,6 +34,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alerts;
+pub mod canvas;
 pub use aura_ui::events;
 pub use aura_ui::host;
 pub use aura_ui::inbox;
@@ -59,8 +60,9 @@ pub use app::flow::{
 };
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, InboxRow, LastSelection, ListBand,
-    ListPitch, MemberRow, Pane, PaneChrome, PaneSplits, PaneTab, ProjectPick, ProseMeasure,
-    ProseRow, RecordsTab, SidePanelTab, SideScope, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, ProjectPick,
+    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, WorkflowGraph, WorkflowPanel,
+    WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 pub use events::{UiCommand, UiEvent};
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
