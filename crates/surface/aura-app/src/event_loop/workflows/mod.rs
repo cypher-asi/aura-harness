@@ -13,6 +13,7 @@
 
 mod requests;
 mod runs;
+mod scheduler;
 mod summary;
 
 use super::subagents::AgentHub;
@@ -138,4 +139,30 @@ fn last_reply(messages: &[aura_model::Message]) -> String {
         .map(aura_model::Message::text_content)
         .find(|text| !text.trim().is_empty())
         .unwrap_or_default()
+}
+
+/// Start ticking the workflow schedules, once, as the loop starts. Runs
+/// the app stopped in are marked failed first.
+pub(super) fn start_scheduler(state: &LoopState<'_>) {
+    let Some(session) = Session::of(state) else {
+        return;
+    };
+    tokio::spawn(async move {
+        if session.hub.workflows.live.sweep_due() {
+            runs::interrupt_left_over(&session).await;
+        }
+        scheduler::spawn(session);
+    });
+}
+
+/// The session of `state`, for tests.
+#[cfg(test)]
+pub(super) fn test_session(state: &LoopState<'_>) -> Session {
+    Session::of(state).unwrap_or_else(|| unreachable!("tests have a store"))
+}
+
+/// One scheduler tick at `now_ms`, for tests.
+#[cfg(test)]
+pub(super) async fn test_tick(session: &Session, now_ms: u64) -> anyhow::Result<()> {
+    scheduler::tick(session, now_ms).await
 }

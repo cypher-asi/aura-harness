@@ -985,6 +985,7 @@ dependencies = [
  "async-trait",
  "aura-core-workflows",
  "chrono",
+ "cron",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",

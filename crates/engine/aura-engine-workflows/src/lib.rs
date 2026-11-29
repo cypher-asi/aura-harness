@@ -25,9 +25,11 @@
 
 mod run;
 mod runner;
+mod schedule;
 
 pub use run::{run_workflow, RunError, RunRequest};
 pub use runner::{NodeJob, NodeOutcome, NodeOutput, NodeRunner, RunSink};
+pub use schedule::{FireKind, Schedule, Tick, ON_TIME_MS};
 
 #[cfg(test)]
 mod tests;
