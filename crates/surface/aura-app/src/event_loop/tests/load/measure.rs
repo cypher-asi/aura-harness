@@ -34,6 +34,17 @@ impl Spread {
             max: sorted[sorted.len() - 1],
         }
     }
+
+    /// How many of `samples` in 1,000 took longer than `limit`. It moves
+    /// less from run to run than the longest sample does.
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn per_mille_over(samples: &[Duration], limit: Duration) -> f64 {
+        if samples.is_empty() {
+            return 0.0;
+        }
+        let over = samples.iter().filter(|took| **took > limit).count();
+        1000.0 * over as f64 / samples.len() as f64
+    }
 }
 
 /// Durations by kind.
@@ -83,6 +94,20 @@ pub(super) fn header(out: &mut String, title: &str) {
         "  {:<28} {:>8} {:>10} {:>8} {:>8} {:>8} {:>9}",
         "", "count", "total ms", "p50", "p95", "p99", "max"
     );
+}
+
+#[test]
+fn the_share_over_a_limit_is_per_1000_samples() {
+    let ms = Duration::from_millis;
+    let samples: Vec<Duration> = (1..=1000)
+        .map(|at| ms(if at > 990 { 20 } else { 4 }))
+        .collect();
+    assert!((Spread::per_mille_over(&samples, ms(16)) - 10.0).abs() < 1e-9);
+    assert!(
+        (Spread::per_mille_over(&samples, ms(20))).abs() < 1e-9,
+        "only longer counts"
+    );
+    assert!((Spread::per_mille_over(&[], ms(1))).abs() < 1e-9);
 }
 
 /// The resident memory of this process, in MiB, where `/proc` says it.

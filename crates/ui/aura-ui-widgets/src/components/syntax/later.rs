@@ -48,6 +48,10 @@ thread_local! {
 
 /// Highlighting done later so far.
 static COLORED: AtomicU64 = AtomicU64::new(0);
+/// Highlighting handed to a thread so far.
+static HANDED: AtomicU64 = AtomicU64::new(0);
+/// Highlighting dropped unrun so far, for want of a thread.
+static DROPPED: AtomicU64 = AtomicU64::new(0);
 /// Highlighting waiting for a thread or under way on one.
 static UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
 /// Highlighting waiting for a thread, the newest taken first, as the
@@ -96,6 +100,40 @@ pub fn colored() -> u64 {
     COLORED.load(Ordering::Acquire)
 }
 
+/// How much highlighting has been handed to threads, finished and
+/// dropped so far, for a frame recorder to say what happened between two
+/// frames.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LaterCounts {
+    pub handed: u64,
+    pub colored: u64,
+    pub dropped: u64,
+}
+
+impl LaterCounts {
+    /// What happened from `before` to these counts.
+    #[must_use]
+    pub const fn since(self, before: Self) -> Self {
+        Self {
+            handed: self.handed.saturating_sub(before.handed),
+            colored: self.colored.saturating_sub(before.colored),
+            dropped: self.dropped.saturating_sub(before.dropped),
+        }
+    }
+}
+
+/// The counts of highlighting done later so far.
+#[doc(hidden)]
+#[must_use]
+pub fn later_counts() -> LaterCounts {
+    LaterCounts {
+        handed: HANDED.load(Ordering::Acquire),
+        colored: COLORED.load(Ordering::Acquire),
+        dropped: DROPPED.load(Ordering::Acquire),
+    }
+}
+
 /// Whether highlighting waits for a thread or is under way on one.
 #[must_use]
 pub fn coloring() -> bool {
@@ -128,6 +166,7 @@ pub(crate) fn run_later(job: Job) {
         return;
     }
     UNDER_WAY.fetch_add(1, Ordering::AcqRel);
+    HANDED.fetch_add(1, Ordering::AcqRel);
     let dropped = {
         let mut waiting = lock(&WAITING);
         waiting.push(job);
@@ -137,6 +176,7 @@ pub(crate) fn run_later(job: Job) {
     if let Some(dropped) = dropped {
         drop(dropped);
         UNDER_WAY.fetch_sub(1, Ordering::AcqRel);
+        DROPPED.fetch_add(1, Ordering::AcqRel);
     }
 }
 
