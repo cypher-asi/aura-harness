@@ -45,7 +45,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
     use ToolModeClass as C;
     let class = match tool {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
-        | "get_agent_state" | "list_agents" | "todo_write" | "job_output" => C::Read,
+        | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall" => C::Read,
 
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 
@@ -85,6 +85,11 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "get_task_context"
         | "task_done"
         | "submit_plan"
+        // The agent's own memories, kernel records: they change no file,
+        // so planning keeps them.
+        | "remember"
+        | "edit_memory"
+        | "forget"
         // Read-only lookups on the public web: Plan and Ask may research,
         // Debug stays offline.
         | "web_search"

@@ -251,3 +251,26 @@ async fn a_gh_that_ends_without_reading_its_input_is_judged_by_its_exit() {
     let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
     assert!(calls.contains("comment"), "{calls}");
 }
+
+#[test]
+fn the_scans_list_reads_drafts_and_forks() {
+    let json = r#"[
+        {"number":172,"url":"https://github.com/o/r/pull/172","headRefName":"aura/x-rus1",
+         "headRefOid":"abc","isDraft":false,"isCrossRepository":false},
+        {"number":9,"url":"https://github.com/o/r/pull/9","headRefName":"aura/y-rus2",
+         "headRefOid":"def","isDraft":true,"isCrossRepository":true}
+    ]"#;
+    let pulls = super::parse_open_pulls(json).unwrap();
+    assert_eq!(pulls.len(), 2);
+    assert_eq!(
+        (
+            pulls[0].pr.number,
+            pulls[0].branch.as_str(),
+            pulls[0].head.as_str()
+        ),
+        (172, "aura/x-rus1", "abc")
+    );
+    assert!(!pulls[0].draft && !pulls[0].fork);
+    assert!(pulls[1].draft && pulls[1].fork);
+    assert!(super::parse_open_pulls("not json").is_err());
+}

@@ -259,3 +259,39 @@ fn typed_prompts_leave_out_empty_text_and_inbox_mail() {
         "RE36: Parser done\n(inbox reply 7 from RE36, Parser)\nAll green."
     ));
 }
+
+#[test]
+fn workflow_messages_round_trip_as_json() {
+    use crate::events::WorkflowUpdate;
+    use crate::events::{IgnitionKind, IgnitionSummary, WorkflowRequest, WorkflowSummary};
+    use aura_core_workflows::{Graph, WorkflowId, WorkflowVersion};
+    let id = WorkflowId::new("wf-1").unwrap();
+    let request = WorkflowRequest::SaveGraph {
+        id: id.clone(),
+        base_version: WorkflowVersion(2),
+        graph: Graph::default(),
+    };
+    let json = serde_json::to_string(&request).unwrap();
+    assert_eq!(
+        serde_json::from_str::<WorkflowRequest>(&json).unwrap(),
+        request
+    );
+    let update = WorkflowUpdate::SetList(vec![WorkflowSummary {
+        id,
+        name: "Nightly review".to_string(),
+        description: String::new(),
+        enabled: false,
+        ignition: IgnitionSummary {
+            kind: IgnitionKind::of(&aura_core_workflows::Ignition::Manual),
+            label: "Run by hand".to_string(),
+        },
+        nodes: 2,
+        last_run: None,
+        next_fire_at_ms: None,
+    }]);
+    let json = serde_json::to_string(&update).unwrap();
+    assert_eq!(
+        serde_json::from_str::<WorkflowUpdate>(&json).unwrap(),
+        update
+    );
+}

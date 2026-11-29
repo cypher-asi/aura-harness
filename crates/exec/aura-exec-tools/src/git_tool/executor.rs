@@ -37,6 +37,8 @@ use crate::sandbox::strip_unc_prefix;
 /// `reset` only ever runs as `reset -q HEAD -- <paths>`, to leave out of
 /// a commit the hub's uncommitted work a cloud machine was seeded with
 /// ([`super::seed`]); it never moves a branch or touches the worktree.
+/// `update-ref` only ever runs as `update-ref -d refs/aura/base`, to
+/// retire that seed once the workspace moved off it.
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "add",
     "commit",
@@ -52,6 +54,7 @@ pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "rev-list",
     "ls-remote",
     "merge-base",
+    "update-ref",
 ];
 
 fn ensure_allowed(subcmd: &str) -> Result<(), GitToolError> {

@@ -40,6 +40,7 @@ pub use aura_exec_traits::{
 pub use aura_exec_traits::{ChildAgentSpec, NoopSpawnHook, SpawnError, SpawnHook, SpawnOutcome};
 pub use billing::walk_parent_chain;
 pub use context::{hash_tx_with_window, Context, ContextBuilder};
+pub use kernel::memory::{record_memory, MemoryError, MemoryRecorded, MemoryWriter};
 pub use kernel::{
     write_system_entry, write_system_record, ApprovalRequiredInfo, Kernel, KernelConfig,
     PendingToolPrompt, PolicyDecisionRef, PresetToolResult, ProcessResult, ReasonResult,

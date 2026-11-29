@@ -288,3 +288,38 @@ fn the_pointer_is_a_hand_over_a_link_in_the_chat() {
     stage.shell.pointer_moved(at(x, y));
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Default);
 }
+
+#[test]
+fn the_pointer_is_a_hand_over_a_url_in_a_warning() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.commands([UiCommand::ShowWarning(
+        "rate limited, see https://example.com/limits".to_string(),
+    )]);
+    stage.draw();
+    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
+    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
+    let bar = tab_bar::height(&stage.shell.metrics);
+    let at = |col: u16, row: u16| {
+        Point::new(
+            origin.x + (f32::from(col) + 0.5) * cell.width,
+            origin.y + (f32::from(row) + 0.5) * cell.height + bar,
+        )
+    };
+    let (cols, rows) = (stage.shell.cols, stage.shell.rows);
+    let mut over_link = None;
+    'find: for y in 0..rows {
+        for x in 0..cols {
+            stage.shell.pointer_moved(at(x, y));
+            if stage.shell.tabs.front().tui.hovers_link() {
+                over_link = Some((x, y));
+                break 'find;
+            }
+        }
+    }
+    let (x, y) = over_link.expect("the warning's URL is a link somewhere");
+    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
+    // Its row's start, the warning's own words, is no link.
+    stage.shell.pointer_moved(at(x.saturating_sub(12), y));
+    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Default);
+}

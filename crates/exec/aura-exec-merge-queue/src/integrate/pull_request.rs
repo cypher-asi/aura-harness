@@ -115,7 +115,7 @@ impl GitIntegrator {
     }
 
     /// Whether `head` is on the target's tip `target` already.
-    async fn on_target(&self, head: &str, target: &str) -> Step<bool> {
+    pub(super) async fn on_target(&self, head: &str, target: &str) -> Step<bool> {
         let landed = crate::git::run(
             &self.repo.worktree(),
             &["merge-base", "--is-ancestor", head, target],
@@ -247,7 +247,7 @@ impl GitIntegrator {
 
     /// Put the queue's merge commit `landing` on the entry's branch, as a
     /// fast-forward: rejected (the branch moved) means try again.
-    async fn push_to_branch(&self, entry: &MergeEntry, landing: &str) -> Step<()> {
+    pub(super) async fn push_to_branch(&self, entry: &MergeEntry, landing: &str) -> Step<()> {
         let Some(remote) = entry.remote.as_deref() else {
             return Ok(());
         };
@@ -278,7 +278,7 @@ impl GitIntegrator {
     }
 
     /// The remote's target is still `target`; else try again.
-    async fn target_unchanged(&self, entry: &MergeEntry, target: &str) -> Step<()> {
+    pub(super) async fn target_unchanged(&self, entry: &MergeEntry, target: &str) -> Step<()> {
         match self.tip_of_target(entry.remote.as_deref()).await {
             Some(tip) if tip == target => Ok(()),
             Some(_) => Err(Stop::Moved),
@@ -291,7 +291,7 @@ impl GitIntegrator {
 
     /// Delete the entry's branch on its remote, only while it is at
     /// `expected`. A failure is logged: the merge stands either way.
-    async fn delete_branch(&self, entry: &MergeEntry, expected: &str) {
+    pub(super) async fn delete_branch(&self, entry: &MergeEntry, expected: &str) {
         let Some(remote) = entry.remote.as_deref() else {
             return;
         };
@@ -319,7 +319,7 @@ impl GitIntegrator {
 
     /// The title and description of a PR the queue opens for `entry`:
     /// its first own commit's subject, and every subject.
-    async fn pr_text(
+    pub(super) async fn pr_text(
         &self,
         entry: &MergeEntry,
         target: &str,
@@ -380,7 +380,7 @@ impl GitIntegrator {
 }
 
 /// Set the queue's status; logged when it can't be.
-async fn status(forge: &dyn Forge, sha: &str, state: CheckState, text: &str) {
+pub(super) async fn status(forge: &dyn Forge, sha: &str, state: CheckState, text: &str) {
     if let Err(error) = forge.set_status(sha, state, text).await {
         tracing::warn!(%error, sha = %short_sha(sha), "Could not set the merge queue's status");
     }
@@ -388,7 +388,7 @@ async fn status(forge: &dyn Forge, sha: &str, state: CheckState, text: &str) {
 
 /// How a forge error stops an entry: an unreachable forge holds the
 /// queue, any other error fails it.
-fn forge_stop(error: ForgeError) -> Stop {
+pub(super) fn forge_stop(error: ForgeError) -> Stop {
     match error {
         ForgeError::Unavailable(why) => {
             let now = Utc::now();

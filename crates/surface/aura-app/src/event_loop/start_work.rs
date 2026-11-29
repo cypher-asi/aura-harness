@@ -295,6 +295,12 @@ async fn prepare_turn(
         .hub
         .register_root(agent_id, &session.identity.name, workspace, &config);
     config.initial_todos.clone_from(&session.todos);
+    let memories = aura_engine::memory::push_memory_index(
+        state.hub.factory.store.as_ref(),
+        agent_id,
+        &mut config.system_prompt,
+    );
+    config.memory_chars = memories.len();
     if let Some(ref mm) = state.memory_manager {
         mm.prepare_context(agent_id, &mut config.system_prompt)
             .await;

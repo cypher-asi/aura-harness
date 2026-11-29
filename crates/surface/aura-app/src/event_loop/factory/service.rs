@@ -226,8 +226,9 @@ impl QueueService {
         let target = aura_exec_merge_queue::resolve_target(&repo.top).await;
         let config = QueueConfig::unchecked(&target);
         let mut integrator = GitIntegrator::new(repo.clone(), config.clone());
-        if let Some(forge) = forge_of(&repo.top).await {
-            integrator = integrator.with_forge(forge);
+        let forge = forge_of(&repo.top).await;
+        if let Some(forge) = &forge {
+            integrator = integrator.with_forge(Arc::clone(forge));
         }
         // Each merge commit credits its agent and the user, as local
         // agents' own commits do.
@@ -247,8 +248,27 @@ impl QueueService {
         drop(queues);
         // Recovery's failures come back as events once it holds the lock.
         self.spawn_processor(&repo_queue);
+        if let Some(forge) = forge {
+            self.spawn_scan(&repo_queue, forge);
+        }
         self.publish(&repo_queue).await;
         Ok(repo_queue)
+    }
+
+    /// Scan the repo's open PRs on GitHub for pushes its queue never heard
+    /// of, now and every few minutes ([`super::scan`]).
+    fn spawn_scan(
+        &self,
+        repo_queue: &RepoQueue,
+        forge: Arc<dyn aura_exec_merge_queue::forge::Forge>,
+    ) {
+        let job = super::scan::ScanJob {
+            hub: Arc::clone(&self.hub),
+            queue: repo_queue.queue.clone(),
+            forge,
+            target: repo_queue.target.clone(),
+        };
+        tokio::spawn(super::scan::run(job, self.quit.child_token()));
     }
 
     fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
@@ -416,7 +436,7 @@ fn named_suspects<'a>(hold: &'a Hold, origins: &[Option<Origin>]) -> Vec<Named<'
 }
 
 /// Who `agent` is, for its queue entries.
-fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
+pub(super) fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
     let agent_name = lock(&hub.registry)
         .find(agent)
         .map(|found| found.name.clone());
@@ -428,5 +448,6 @@ fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
         agent: Some(agent.to_hex()),
         agent_name,
         channel,
+        found_on_github: false,
     }
 }

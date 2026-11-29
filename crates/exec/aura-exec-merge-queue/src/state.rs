@@ -6,8 +6,9 @@
 //!
 //! - Entries keep the order they were queued in; [`QueueState::claim_next`]
 //!   takes the oldest queued one (FIFO).
-//! - At most one entry is [`MergeStatus::Running`]: `claim_next` returns
-//!   `None` while one is.
+//! - At most one run is in flight: one entry, or one batch of entries
+//!   claimed together ([`QueueState::claim_batch`]). Neither claim starts
+//!   anything while an entry is [`MergeStatus::Running`].
 //! - A finished entry never changes again.
 //! - A branch has at most one queued entry: a new push of a queued branch
 //!   updates its head and keeps its place.
@@ -176,25 +177,30 @@ impl QueueState {
     /// Start the oldest queued entry at `now` and return it; `None` while
     /// one runs or none waits.
     pub fn claim_next(&mut self, now: DateTime<Utc>) -> Option<MergeEntry> {
-        if self.running().is_some() {
+        if !self.may_start(now) {
             return None;
-        }
-        if let Some(hold) = &self.hold {
-            if now < hold.retry_at || !self.has_queued() {
-                return None;
-            }
-            self.hold = None;
         }
         let entry = self
             .entries
             .iter_mut()
             .find(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none())?;
-        entry.status = MergeStatus::Running;
-        entry.started_at = Some(now);
-        entry.updated_at = Some(now);
-        entry.attempts += 1;
-        entry.detail = None;
+        start(entry, now);
         Some(entry.clone())
+    }
+
+    /// Whether an entry may start at `now`: none runs, and no hold waits
+    /// (a hold whose time came ends here).
+    fn may_start(&mut self, now: DateTime<Utc>) -> bool {
+        if self.running().is_some() {
+            return false;
+        }
+        if let Some(hold) = &self.hold {
+            if now < hold.retry_at || !self.has_queued() {
+                return false;
+            }
+            self.hold = None;
+        }
+        true
     }
 
     /// End the running entry `id` as `outcome` says, at `now`. Returns the
@@ -377,5 +383,15 @@ impl QueueState {
     }
 }
 
+/// Start `entry` at `now`: running, one attempt more.
+fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
+    entry.status = MergeStatus::Running;
+    entry.started_at = Some(now);
+    entry.updated_at = Some(now);
+    entry.attempts += 1;
+    entry.detail = None;
+}
+
+mod batch;
 #[cfg(test)]
 mod tests;

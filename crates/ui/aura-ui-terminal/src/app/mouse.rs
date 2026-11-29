@@ -160,9 +160,14 @@ impl App {
         false
     }
 
-    /// A right click opens the agents panel's or the side panel's menu,
-    /// or pastes in the input box. Returns whether it did any of them.
+    /// A right click on a link in the chat copies its address; elsewhere
+    /// it opens the agents panel's or the side panel's menu, or pastes in
+    /// the input box. Returns whether it did any of them.
     fn right_click(&mut self, column: u16, row: u16) -> bool {
+        if self.copy_link_at(column, row) {
+            self.clear_selection();
+            return true;
+        }
         let menu = (self.panel_at(column, row) == Some(PanelFocus::Swarm)
             && self.open_context_menu(column, row))
             || (self.panel_at(column, row) == Some(PanelFocus::Sandbox)
@@ -199,6 +204,7 @@ impl App {
         {
             selection.extend_to(at);
             self.select.selecting = Some(at);
+            self.drag_selection_to(at);
         }
     }
 
@@ -257,7 +263,9 @@ impl App {
     /// The wheel over the input box or a panel, or a press on the input
     /// box or a panel.
     fn mouse_on_panel(&mut self, mouse: MouseEvent) {
-        if self.scroll_input(mouse) || self.press_input(mouse) {
+        if self.scroll_input(mouse) {
+            return;
+        } else if self.press_input(mouse) {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
@@ -298,7 +306,7 @@ impl App {
             MouseEventKind::ScrollDown => self.wheel_panel_rows(panel, WHEEL_DELTA),
             _ => {}
         }
-        self.hover = self.hover_target(mouse.column, mouse.row);
+        // The hover stays put: rows scrolling under a still pointer don't move it.
     }
 
     /// A left press focuses `panel`, opens an image or copies code in the
@@ -329,15 +337,7 @@ impl App {
 
     /// Start selecting text in `panel` at `at`, if it has selectable text.
     fn start_selection(&mut self, panel: PanelFocus, at: Position) {
-        self.select.selection_scrolls = panel == PanelFocus::Chat && self.areas.chat_rows.is_some();
-        let top = if self.select.selection_scrolls {
-            self.areas.chat_rows_top
-        } else {
-            0
-        };
-        self.select.selection = self
-            .selectable_area(panel)
-            .map(|bounds| Selection::new(bounds, top, at));
+        self.select.selection = self.new_selection(panel, at);
         self.select.selecting = self.select.selection.is_some().then_some(at);
     }
 
@@ -380,7 +380,7 @@ impl App {
     }
 
     /// Clickable item at a screen cell, using the areas from the last frame.
-    fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
+    pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if self.on_agent_tabs(column, row) {
             return self.agent_tab_at(column, row).map(HoverTarget::AgentTab);
         }

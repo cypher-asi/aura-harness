@@ -108,10 +108,14 @@ themes keep working:
   panel is at a step, the row reads `Starting 5/9 · 1m 26s · Preparing
   project snapshot`: the step's place and time first, so a narrow row
   keeps them, the whole line under the row when pointed at.
-- **Cloud**: an agent that runs in the cloud has `☁` after its name in
-  `muted` on every row it is on (PROJECTS, a channel's MEMBERS, its
-  subagents), dimmer with the owner's name for another user's, whatever
-  it is doing. Plan mode's `(P)` comes first and the cloud after it.
+- **Cloud**: an agent that runs in the cloud has `☁` after its name on
+  every row it is on (PROJECTS, a channel's MEMBERS, its subagents),
+  whatever it is doing. It is in the accent (`success`) while the agent
+  is active (working, in a turn, starting in the cloud, reconnecting or
+  waiting for its machine) and `muted` while it is idle, asleep or
+  failed (its red marker shows the failure). Another user's agent's
+  cloud is `faint`, with the owner's name, whatever it does. Plan mode's
+  `(P)` comes first and the cloud after it.
 - **Benchmarks** never use `warning` in their detail and progress: a
   stopped or cancelled benchmark, a run that errored and the detail's
   notes read in the accent, and a failed check is an accent `▓` in the
@@ -758,6 +762,16 @@ under a fold arrow, then the timeline, newest first.
   past its highlight stays put until the highlight moves or a key is
   pressed, then shows the highlight again. The lists in dialogs (the
   model selector, the folder browser) scroll the same way.
+  The hover stays on what it was on while the wheel scrolls rows under
+  a still pointer, and so do the hover's underline and tooltip; the
+  pointer's next move updates it.
+- **Selecting past an edge**: a selection dragged to or past the top or
+  bottom of a panel's scrolling rows (the chat, the terminal, a list or
+  a document of the Record or side panel) scrolls them that way and
+  keeps extending, a row a step per row the pointer is past the edge, up
+  to 8, every 40 ms. It stops when the pointer comes back inside, the
+  button is let go, or the rows can't scroll further; rows that fit
+  never scroll.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
@@ -775,7 +789,12 @@ under a fold arrow, then the timeline, newest first.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
-  it; a click opens web and mail links only.
+  it; a click opens web and mail links only. Web addresses in the
+  harness's own lines are links too: notices, warnings, errors and longer
+  system messages such as `/login`'s sign-in URL, shown in full (it may
+  be used on another machine) and one link on every row it wraps over;
+  the rest of the line keeps its color. A right click on a web link
+  copies its full address, with no line breaks.
 - **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
   accent (`success`) when they name an agent the user can open (listed,
   archived, or a member of a listed channel), plain otherwise, and

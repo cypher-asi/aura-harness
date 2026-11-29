@@ -106,6 +106,9 @@ pub struct AuthManager {
     refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// When each link's last early refresh failed.
     early_failed: Mutex<HashMap<String, Instant>>,
+    /// The access token a provider refused (as revoked) for each link, by
+    /// hash: refreshed on its next use rather than sent again.
+    rejected: Mutex<HashMap<String, u64>>,
 }
 
 impl AuthManager {
@@ -138,6 +141,7 @@ impl AuthManager {
             subscriptions: BTreeMap::new(),
             refresh_locks: Mutex::new(HashMap::new()),
             early_failed: Mutex::new(HashMap::new()),
+            rejected: Mutex::new(HashMap::new()),
         }
     }
 
@@ -246,6 +250,7 @@ impl AuthManager {
 
 mod credentials;
 mod linking;
+mod refresh_lock;
 
 #[cfg(test)]
 mod tests;

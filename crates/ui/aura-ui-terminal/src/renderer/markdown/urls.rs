@@ -1,6 +1,9 @@
 //! Web addresses written out in prose, without markdown around them.
 
-use crate::app::chat_links::{is_url_char, strip_prefix_ignore_case};
+use super::inline::Linked;
+use crate::app::chat_links::{is_openable_url, is_url_char, strip_prefix_ignore_case};
+use ratatui::{style::Style, text::Span};
+use std::sync::Arc;
 
 /// Characters that end a sentence or a quote rather than a URL, when a
 /// URL ends with them.
@@ -28,6 +31,42 @@ pub(super) fn bare_url(text: &str, i: usize) -> Option<(&str, usize)> {
     let len = rest.find(|c: char| !is_url_char(c)).unwrap_or(rest.len());
     let url = trim_trailing(&rest[..len]);
     (url.len() > scheme && !url[scheme..].starts_with(['/', '.'])).then(|| (url, i + url.len()))
+}
+
+/// `text`, one line of plain text, in `style` with each web address in it
+/// a link in `link_style`: no markdown is read, so a notice's `*` or `_`
+/// stays as it is.
+pub(super) fn linked_plain(text: &str, style: Style, link_style: Style) -> Linked {
+    let mut linked = Linked::plain(Vec::new());
+    let (mut plain_from, mut i) = (0, 0);
+    while i < text.len() {
+        let found = text[i..]
+            .starts_with(['h', 'H'])
+            .then(|| bare_url(text, i))
+            .flatten()
+            .filter(|(url, _)| is_openable_url(url));
+        let Some((url, end)) = found else {
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        if plain_from < i {
+            linked
+                .spans
+                .push(Span::styled(text[plain_from..i].to_string(), style));
+            linked.links.push(None);
+        }
+        linked.spans.push(Span::styled(url.to_string(), link_style));
+        linked.links.push(Some(linked.urls.len()));
+        linked.urls.push(Arc::from(url));
+        (plain_from, i) = (end, end);
+    }
+    if plain_from < text.len() {
+        linked
+            .spans
+            .push(Span::styled(text[plain_from..].to_string(), style));
+        linked.links.push(None);
+    }
+    linked
 }
 
 /// `url` without the punctuation of the sentence it ends.

@@ -379,6 +379,7 @@ mod wire {
                 system_prompt_tokens: 1,
                 tools_tokens: 2,
                 skills_tokens: 3,
+                memory_tokens: 0,
                 mcp_tokens: 0,
                 subagents_tokens: 4,
                 conversation_tokens: 10,

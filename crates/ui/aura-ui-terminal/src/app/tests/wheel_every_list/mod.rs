@@ -17,10 +17,10 @@ mod agents;
 use agents::fill_agents;
 
 /// Rows of each list: more than any panel shows on the screen drawn.
-const ROWS: usize = 40;
+pub(super) const ROWS: usize = 40;
 
 /// Draw `app` on a screen 140 columns by 30 rows, as a front end does.
-fn draw(app: &mut App) {
+pub(super) fn draw(app: &mut App) {
     let backend = ratatui::backend::TestBackend::new(140, 30);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
@@ -29,17 +29,17 @@ fn draw(app: &mut App) {
 }
 
 /// A panel's list: which panel it is in and how its highlight reads.
-struct List {
-    name: String,
-    area: fn(&App) -> Option<Rect>,
+pub(super) struct List {
+    pub(super) name: String,
+    pub(super) area: fn(&App) -> Option<Rect>,
     /// Its highlight, for a list that has one; `None` for a document
     /// that only scrolls (INFO, QUEUE, HOST, POLICIES)
-    highlight: fn(&App) -> Option<usize>,
+    pub(super) highlight: fn(&App) -> Option<usize>,
 }
 
 /// The app with the agents `aa` and `bb`, `aa` on screen, and `#zode`
 /// coordinated by `aa` listed; open when `channel` is.
-fn app(channel: bool) -> (App, mpsc::Receiver<UiEvent>) {
+pub(super) fn app(channel: bool) -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(4096);
     let mut app = App::new().with_event_sender(tx);
     let agents = (0..ROWS)
@@ -70,7 +70,7 @@ fn app(channel: bool) -> (App, mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
-fn process(n: usize, kind: ProcessKind) -> ProcessSummary {
+pub(super) fn process(n: usize, kind: ProcessKind) -> ProcessSummary {
     ProcessSummary {
         id: format!(
             "{}:p{n:02}",
@@ -91,7 +91,7 @@ fn process(n: usize, kind: ProcessKind) -> ProcessSummary {
 }
 
 /// Fill what the Record panel's `tab` lists and show it.
-fn fill_records(app: &mut App, tab: RecordsTab) -> List {
+pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
     match tab {
         RecordsTab::Kernel => {
             let records = (0..ROWS as u64)
@@ -244,7 +244,7 @@ fn history_posts(app: &mut App) {
 }
 
 /// Fill what the side panel's `tab` lists and show it.
-fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) -> List {
+pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) -> List {
     side_rows(app, tab, dir);
     app.show_side_tab(tab);
     app.focus = PanelFocus::Sandbox;

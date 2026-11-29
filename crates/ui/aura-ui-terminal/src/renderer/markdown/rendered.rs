@@ -4,6 +4,7 @@ use super::inline::Linked;
 use super::wrap::wrap_linked;
 use crate::app::LinkHit;
 use crate::renderer::text::Measure;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 /// Lines rendered from markdown and the rows of its links, `line`
@@ -37,6 +38,24 @@ impl Rendered {
             })
         }));
         self.lines.extend(lines);
+    }
+
+    /// Plain text with the web addresses in it links, wrapped to `width`:
+    /// each of its hard lines after these, `first` before the text's first
+    /// row and `rest` before every other row, as notices are drawn. A long
+    /// address breaks across rows and stays one link on each of them.
+    pub(crate) fn plain_with_urls(
+        &mut self,
+        text: &str,
+        (style, link_style): (Style, Style),
+        width: usize,
+        (first, rest): (&[Span<'static>], &[Span<'static>]),
+    ) {
+        for (at, line) in text.split('\n').enumerate() {
+            let linked = super::urls::linked_plain(line, style, link_style);
+            let lead = if at == 0 { first } else { rest };
+            self.wrap(linked, width, (lead, rest), Measure::GRID);
+        }
     }
 
     /// Put `inner`'s lines after these, each behind `bar`.

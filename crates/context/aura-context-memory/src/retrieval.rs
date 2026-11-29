@@ -22,6 +22,9 @@ pub struct MemoryQueryContext {
     pub allow_user_scope: bool,
     pub allow_project_scope: bool,
     pub access: MemoryAccessContext,
+    /// The agent's own facts are kernel records listed elsewhere in the
+    /// prompt: leave agent-scope facts out so none shows twice
+    pub agent_facts_in_record: bool,
 }
 
 /// Retrieves and ranks agent memory for system-prompt injection.
@@ -138,7 +141,8 @@ impl MemorySet {
     /// this query, or unsafe to put in a prompt.
     fn retain_eligible(&mut self, config: &RetrievalConfig, query: &MemoryQueryContext) {
         self.facts.retain(|fact| {
-            fact.confidence >= config.min_confidence
+            !(query.agent_facts_in_record && fact.continuity.scope == MemoryScope::Agent)
+                && fact.confidence >= config.min_confidence
                 && eligible(&fact.continuity, query)
                 && !unsafe_for_prompt(&fact_text(fact))
         });
