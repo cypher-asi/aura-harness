@@ -63,6 +63,22 @@ pub trait Screen {
     fn handle_input(&mut self, app: &mut App) -> io::Result<bool>;
 }
 
+/// How the frame loop paces its frames, for a load test to try others.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct Pacing {
+    /// Least time between two frames
+    pub min_frame: Duration,
+}
+
+impl Default for Pacing {
+    fn default() -> Self {
+        Self {
+            min_frame: MIN_FRAME,
+        }
+    }
+}
+
 /// Run `app` on `screen` until the user quits.
 ///
 /// # Errors
@@ -70,19 +86,32 @@ pub trait Screen {
 /// The screen's error when drawing or reading input fails.
 #[doc(hidden)]
 pub fn run(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
+    run_with(screen, app, Pacing::default())
+}
+
+/// Run `app` on `screen` until the user quits, its frames paced by
+/// `pacing`.
+///
+/// # Errors
+///
+/// The screen's error when drawing or reading input fails.
+#[doc(hidden)]
+pub fn run_with(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result<()> {
     // Long code is drawn plain while another thread highlights it, so a
     // frame never waits for highlighting.
     syntax::highlight_later(true);
-    let ran = frames(screen, app);
+    let ran = frames(screen, app, pacing);
     syntax::highlight_later(false);
     ran
 }
 
-/// When the loop last ticked and drew, and how long that frame took.
+/// When the loop last ticked and drew, how long that frame took, and the
+/// least time between frames.
 pub(super) struct Pace {
     pub(super) ticked: Instant,
     pub(super) drawn: Option<Instant>,
     pub(super) took: Duration,
+    pub(super) min_frame: Duration,
 }
 
 impl Pace {
@@ -90,20 +119,21 @@ impl Pace {
         self.ticked + TICK
     }
 
-    /// When the next frame may be drawn: [`MIN_FRAME`] after the last, or
+    /// When the next frame may be drawn: `min_frame` after the last, or
     /// twice as long as that one took, so drawing takes at most half the
     /// loop's time however slow frames get.
     pub(super) fn next_frame(&self) -> Instant {
-        let gap = MIN_FRAME.max(self.took.saturating_mul(2));
+        let gap = self.min_frame.max(self.took.saturating_mul(2));
         self.drawn.map_or_else(Instant::now, |at| at + gap)
     }
 }
 
-fn frames(screen: &mut impl Screen, app: &mut App) -> io::Result<()> {
+fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result<()> {
     let mut pace = Pace {
         ticked: Instant::now(),
         drawn: None,
         took: Duration::ZERO,
+        min_frame: pacing.min_frame,
     };
     // The agents' commands go first, so the records loaded at startup
     // show on the first frame.

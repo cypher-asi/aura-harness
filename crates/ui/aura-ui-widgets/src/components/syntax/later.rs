@@ -61,8 +61,18 @@ static WAITING: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 static READY: Condvar = Condvar::new();
 /// Code highlighted so far.
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+/// What each thread highlighting later runs as it starts.
+static THREAD_START: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 pub(crate) type Job = Box<dyn FnOnce() + Send>;
+
+/// Have each thread highlighting later run `start` as it starts, as a
+/// tokio runtime's `on_thread_start` does: hosts lower those threads
+/// below the UI, since no frame waits for them. Only the first call
+/// counts, and only for threads not yet started.
+pub fn on_thread_start(start: impl Fn() + Send + Sync + 'static) {
+    let _ = THREAD_START.set(Box::new(start));
+}
 
 /// Have long code laid out on this thread from now on drawn plain while
 /// another thread highlights it (`later`), or highlighted before it is
@@ -182,6 +192,9 @@ pub(crate) fn run_later(job: Job) {
 
 /// A thread highlighting later.
 fn work() {
+    if let Some(start) = THREAD_START.get() {
+        start();
+    }
     loop {
         let job = {
             let mut waiting = lock(&WAITING);

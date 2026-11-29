@@ -62,9 +62,27 @@ fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
         ticked: now,
         drawn: Some(now),
         took,
+        min_frame: frames::Pacing::default().min_frame,
     };
     assert_eq!(pace(ms(1)).next_frame(), now + ms(16));
     assert_eq!(pace(ms(20)).next_frame(), now + ms(40));
+    let capped = frames::Pace {
+        min_frame: ms(50),
+        ..pace(ms(1))
+    };
+    assert_eq!(
+        capped.next_frame(),
+        now + ms(50),
+        "no sooner than the least given"
+    );
+    assert_eq!(
+        frames::Pace {
+            took: ms(30),
+            ..capped
+        }
+        .next_frame(),
+        now + ms(60)
+    );
     assert_eq!(
         pace(ms(1)).next_tick(),
         now + ms(50),
