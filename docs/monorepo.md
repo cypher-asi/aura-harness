@@ -175,6 +175,8 @@ cargo hakari manage-deps` leaves no diff in every PR.
   lines, up to 2,660 (`server/src/handlers/proxy.rs`).
 - Default: exempt `gateway/` at import, the way `evals/` is exempt, then
   split those 8 files in follow-up PRs and drop the exemption.
+- Done (step 6): the gateway's 9 files over 500 lines are module folders
+  now, moved without changing code, and the size check covers `gateway/`.
 
 **`scripts/check_invariants.sh`.** It scans the whole repo
 (`rg ... --type rust .`) for harness rules: who may write the store, who
