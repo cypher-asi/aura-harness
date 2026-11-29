@@ -24,7 +24,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             crate::workflows::act(state.commands.clone(), id, action);
         }
         UiEvent::WorkflowRequest(request) => {
-            crate::event_loop::workflows::handle(state, request).await
+            crate::event_loop::workflows::handle(state, request).await;
         }
         channel_event => channel(state, channel_event).await,
     }

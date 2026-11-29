@@ -220,11 +220,22 @@ fn a_run_log_round_trips_and_summaries_are_cut_at_a_character() {
     assert_eq!(summary("short"), "short");
 }
 
-#[test]
-fn a_runs_events_fold_into_its_log_the_same_way_every_time() {
-    use crate::{fold, IgnitionFireKind, RunEvent, RunStatus, StepStatus};
+/// A run whose first node fails twice, so the second is skipped.
+fn failing_run() -> Vec<crate::RunEvent> {
+    use crate::{IgnitionFireKind, RunEvent, RunStatus, StepStatus};
     let node = |n: &str| NodeId::new(n).unwrap();
-    let events = vec![
+    let failed = |attempt, cost, at_ms| RunEvent::NodeFinished {
+        node: node("a"),
+        attempt,
+        status: StepStatus::Failed,
+        output_summary: String::new(),
+        error: Some("model down".into()),
+        tool_calls: 0,
+        cost_usd: Some(cost),
+        record_seqs: None,
+        at_ms,
+    };
+    vec![
         RunEvent::Started {
             run_id: RunId::new("r-1").unwrap(),
             workflow_id: WorkflowId::new("wf-1").unwrap(),
@@ -241,34 +252,20 @@ fn a_runs_events_fold_into_its_log_the_same_way_every_time() {
             label: "Review".into(),
         },
         RunEvent::node_started(node("a"), 1, None, "do it", 2),
-        RunEvent::NodeFinished {
-            node: node("a"),
-            attempt: 1,
-            status: StepStatus::Failed,
-            output_summary: String::new(),
-            error: Some("model down".into()),
-            tool_calls: 0,
-            cost_usd: Some(0.5),
-            record_seqs: None,
-            at_ms: 3,
-        },
+        failed(1, 0.5, 3),
         RunEvent::node_started(node("a"), 2, None, "do it", 4),
-        RunEvent::NodeFinished {
-            node: node("a"),
-            attempt: 2,
-            status: StepStatus::Failed,
-            output_summary: String::new(),
-            error: Some("model down".into()),
-            tool_calls: 0,
-            cost_usd: Some(0.25),
-            record_seqs: None,
-            at_ms: 5,
-        },
+        failed(2, 0.25, 5),
         RunEvent::Finished {
             status: RunStatus::Failed,
             at_ms: 6,
         },
-    ];
+    ]
+}
+
+#[test]
+fn a_runs_events_fold_into_its_log_the_same_way_every_time() {
+    use crate::{fold, RunStatus, StepStatus};
+    let events = failing_run();
     let log = fold(&events).unwrap();
     assert_eq!(fold(&events).unwrap(), log, "replay is deterministic");
     let shape: Vec<(&str, u8, StepStatus)> = log

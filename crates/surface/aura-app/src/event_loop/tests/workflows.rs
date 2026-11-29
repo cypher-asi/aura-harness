@@ -88,7 +88,7 @@ async fn a_new_workflow_is_stored_disabled_and_every_change_resends_the_list() {
 }
 
 #[tokio::test]
-async fn a_stale_save_is_rejected_with_the_stored_graph_and_a_bad_one_cant_be_enabled() {
+async fn a_stale_save_is_rejected_with_the_stored_graph() {
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
@@ -136,7 +136,23 @@ async fn a_stale_save_is_rejected_with_the_stored_graph_and_a_bad_one_cant_be_en
     assert!(
         matches!(&sent[1], U::SetWorkflow(stored) if stored.workflow.version == WorkflowVersion(2))
     );
+}
 
+#[tokio::test]
+async fn a_workflow_that_cant_run_cant_be_enabled_and_runs_wait_for_the_engine() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    ask(
+        &mut state,
+        &links,
+        R::Create {
+            name: "Flow".into(),
+        },
+    )
+    .await;
+    let id = created(&updates(&mut commands));
     ask(
         &mut state,
         &links,

@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 type Db = DBWithThreadMode<MultiThreaded>;
 type Result<T> = std::result::Result<T, WorkflowStoreError>;
+/// A raw `(key, value)` row.
+pub(super) type Row = (Box<[u8]>, Box<[u8]>);
 
 /// Runs kept per workflow.
 pub const MAX_RUNS_KEPT: usize = 200;
@@ -110,7 +112,7 @@ impl WorkflowStore {
             .iter()
             .map(|(_, value)| self.decode::<Workflow>(value, "a workflow"))
             .collect::<Result<Vec<_>>>()?;
-        workflows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        workflows.sort_by_key(|workflow| workflow.name.to_lowercase());
         Ok(workflows)
     }
 
@@ -285,7 +287,7 @@ impl WorkflowStore {
         family: &'static str,
         prefix: &[u8],
         start: &[u8],
-    ) -> Result<Vec<(Box<[u8]>, Box<[u8]>)>> {
+    ) -> Result<Vec<Row>> {
         let family_handle = self.cf(family)?;
         let mut rows = Vec::new();
         let mode = IteratorMode::From(start, Direction::Forward);
