@@ -250,29 +250,28 @@ impl CloudHub {
         let lock = Arc::clone(self.updates.lock().entry(agent.to_string()).or_default());
         let _after_any_update = lock.lock().await;
         let hub_build = self.hub_build().await;
-        let node_build = self.fleet.node_build(agent);
-        let outdated = !self.fleet.node_can_commit(agent, hub_build.as_deref());
-        tracing::info!(
-            %agent,
-            node_build = node_build.as_deref().unwrap_or("none"),
-            hub_build = hub_build.as_deref().unwrap_or("none"),
-            offers_ship = self.fleet.node_offers(agent, aura_core_protocol::cloud::SHIP_TOOL),
-            commit_tools = if outdated { "off" } else { "on" },
-            "cloud turn's commit tools"
-        );
-        if !outdated {
-            return;
-        }
-        for tool in COMMIT_TOOLS {
-            if !ask.tools_off.iter().any(|off| off == tool) {
-                ask.tools_off.push((*tool).to_string());
+        let decision = ToolsDecision {
+            node_build: self.fleet.node_build(agent),
+            hub_build: hub_build.clone(),
+            offers_ship: self
+                .fleet
+                .node_offers(agent, aura_core_protocol::cloud::SHIP_TOOL),
+            on: self.fleet.node_can_commit(agent, hub_build.as_deref()),
+        };
+        tracing::info!(%agent, decision = %decision.line(), "cloud turn's commit tools");
+        let mut note = decision.note();
+        if !decision.on {
+            for tool in COMMIT_TOOLS {
+                if !ask.tools_off.iter().any(|off| off == tool) {
+                    ask.tools_off.push((*tool).to_string());
+                }
             }
+            note.push_str("\n\n");
+            note.push_str(&outdated_note(
+                decision.node_build.as_deref(),
+                hub_build.as_deref(),
+            ));
         }
-        let note = outdated_note(
-            self.fleet.node_build(agent).as_deref(),
-            hub_build.as_deref(),
-        );
-        tracing::warn!(%agent, "an outdated cloud node runs a turn without its commit tools");
         ask.system_prompt = Some(match ask.system_prompt.take() {
             Some(prompt) => format!("{prompt}\n\n{note}"),
             None => note,
@@ -296,4 +295,55 @@ pub fn outdated_note(node: Option<&str>, hub: Option<&str>) -> String {
          before a turn once nothing runs on it. A cloud build older than the hub is \
          rebuilt by the hub itself (scripts/build-cloud-binary.sh). Say so in your report.\n</outdated_machine>"
     )
+}
+
+/// How a cloud turn's commit tools were decided, as the hub logs it and
+/// the agent's prompt shows it, so a stuck agent can say why itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolsDecision {
+    /// The build the node reported at its last claim
+    pub node_build: Option<String>,
+    /// The hub's cloud build
+    pub hub_build: Option<String>,
+    /// Whether the node offered `git_ship` at its last claim
+    pub offers_ship: bool,
+    /// Whether the commit tools are on
+    pub on: bool,
+}
+
+impl ToolsDecision {
+    /// Why the tools are on or off.
+    #[must_use]
+    pub fn reason(&self) -> &'static str {
+        match (self.on, self.offers_ship, self.node_build.is_some()) {
+            (true, _, _) if self.node_build == self.hub_build => "the node runs the hub's build",
+            (true, _, true) => "the node reports a build, so it has the commit guards; it updates when idle",
+            (true, _, false) => "the hub has no cloud build to compare",
+            (false, false, _) => "the node's last claim offered no git_ship (an old node, or an unreadable claim answer)",
+            (false, true, _) => "the node's last claim reported no build (older than the build check)",
+        }
+    }
+
+    /// One line: both builds, git_ship, on or off, and why.
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!(
+            "node build {}, hub build {}, git_ship offered: {}, commit tools {}: {}",
+            self.node_build.as_deref().unwrap_or("none"),
+            self.hub_build.as_deref().unwrap_or("none"),
+            if self.offers_ship { "yes" } else { "no" },
+            if self.on { "on" } else { "off" },
+            self.reason()
+        )
+    }
+
+    /// The `<commit_tools>` note the turn's prompt carries.
+    #[must_use]
+    pub fn note(&self) -> String {
+        format!(
+            "<commit_tools>\nThe hub decided this turn's commit tools: {}. If they are off \
+             and you were asked why, quote this line.\n</commit_tools>",
+            self.line()
+        )
+    }
 }
