@@ -4,7 +4,9 @@
 //! - A report (`<task_report todo_id="t1" ok="true" pushed="aura/x"/>`)
 //!   arrives when the agent a todo was handed to finishes: done (`ok`)
 //!   closes the todo with a [`TodoProof::Reported`] naming the branches it
-//!   pushed for it, else it is pending again.
+//!   pushed for it, else it is pending again. `pushed=""` says it pushed
+//!   nothing; a report without `pushed` could not read what it pushed,
+//!   and proves nothing on its own.
 //! - A landing (`<queue_landed branch="aura/x" merge="abc"/>`) arrives
 //!   when the merge queue lands a branch: a todo reported with that
 //!   branch gets a [`TodoProof::Landed`].
@@ -25,8 +27,9 @@ pub struct TaskReport {
     pub id: String,
     /// Whether the agent finished the work
     pub ok: bool,
-    /// The branches the agent pushed for it
-    pub pushed: Vec<String>,
+    /// The branches the agent pushed for it; `None` when they could not
+    /// be read
+    pub pushed: Option<Vec<String>>,
 }
 
 /// Prove each of `todos` the agent marked completed without other evidence
@@ -47,8 +50,9 @@ pub fn prove_marked(todos: &mut [TodoItem]) -> bool {
 }
 
 /// `current` with todo `id` done when its agent reported back having
-/// finished (`ok`), proved by the report and the branches `pushed` for
-/// it, else pending again for the lead to plan anew; its assignee stays.
+/// finished (`ok`), with the report and the branches `pushed` for it as
+/// its proof (`None`: not known, so the report alone proves nothing), else
+/// pending again for the lead to plan anew; its assignee stays.
 /// A todo the lead closed already only takes the proof of a done report.
 /// `None` when nothing changes.
 #[must_use]
@@ -56,12 +60,12 @@ pub fn report_task(
     current: &[TodoItem],
     id: &str,
     ok: bool,
-    pushed: &[String],
+    pushed: Option<&[String]>,
 ) -> Option<Vec<TodoItem>> {
     let mut next = current.to_vec();
     let item = next.iter_mut().find(|item| item.id == id)?;
     let proof = TodoProof::Reported {
-        pushed: pushed.to_vec(),
+        pushed: pushed.map(<[String]>::to_vec),
     };
     if item.status.is_open() {
         item.status = if ok {
@@ -103,7 +107,7 @@ pub fn apply_reports(current: &[TodoItem], text: &str) -> Option<Vec<TodoItem>> 
     for line in text.lines() {
         let list = next.as_deref().unwrap_or(current);
         let changed = if let Some(report) = report_in(line) {
-            report_task(list, &report.id, report.ok, &report.pushed)
+            report_task(list, &report.id, report.ok, report.pushed.as_deref())
         } else if let Some((branch, merge)) = landing_in(line) {
             land_branch(list, &branch, &merge)
         } else {
@@ -117,28 +121,40 @@ pub fn apply_reports(current: &[TodoItem], text: &str) -> Option<Vec<TodoItem>> 
 }
 
 /// The line a report carries so its todo is updated when the report
-/// arrives: `<task_report todo_id="t1" ok="true"/>`, naming the branches
-/// `pushed` for it when there are any (`pushed="aura/a aura/b"`).
+/// arrives: `<task_report todo_id="t1" ok="true" pushed=""/>`, naming the
+/// branches `pushed` for it (`pushed="aura/a aura/b"`), or without
+/// `pushed` when they could not be read (`None`).
 #[must_use]
-pub fn task_report_line(id: &str, ok: bool, pushed: &[String]) -> String {
+pub fn task_report_line(id: &str, ok: bool, pushed: Option<&[String]>) -> String {
     let id = unquoted(id);
+    let Some(pushed) = pushed else {
+        return format!("{TASK_REPORT_OPEN}{id}\" ok=\"{ok}\"/>");
+    };
     let pushed: Vec<String> = pushed
         .iter()
         .map(|branch| unquoted(branch).replace(char::is_whitespace, ""))
         .filter(|branch| !branch.is_empty())
         .collect();
-    if pushed.is_empty() {
-        format!("{TASK_REPORT_OPEN}{id}\" ok=\"{ok}\"/>")
-    } else {
-        let pushed = pushed.join(" ");
-        format!("{TASK_REPORT_OPEN}{id}\" ok=\"{ok}\" pushed=\"{pushed}\"/>")
-    }
+    let pushed = pushed.join(" ");
+    format!("{TASK_REPORT_OPEN}{id}\" ok=\"{ok}\" pushed=\"{pushed}\"/>")
 }
 
 /// The reports of the [`task_report_line`]s in `text`.
 #[must_use]
 pub fn task_reports(text: &str) -> Vec<TaskReport> {
     text.lines().filter_map(report_in).collect()
+}
+
+/// What the report line for todo `id` in `text`, a `task` call's result,
+/// says was pushed for it: `None` when there is no such line or it could
+/// not tell, so the result alone proves nothing.
+#[must_use]
+pub fn reported_pushes(text: &str, id: &str) -> Option<Vec<String>> {
+    task_reports(text)
+        .into_iter()
+        .rev()
+        .find(|report| report.id == id)
+        .and_then(|report| report.pushed)
 }
 
 /// The line that tells an agent branch `branch` landed as `merge`.
@@ -162,8 +178,7 @@ fn report_in(line: &str) -> Option<TaskReport> {
     let (id, rest) = rest.split_once('"')?;
     let ok = rest.trim_start().strip_prefix("ok=\"")?.starts_with("true");
     let pushed = attribute(rest, "pushed")
-        .map(|pushed| pushed.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default();
+        .map(|pushed| pushed.split_whitespace().map(str::to_string).collect());
     Some(TaskReport {
         id: id.to_string(),
         ok,
@@ -208,7 +223,7 @@ mod tests {
     fn a_todo_marked_completed_in_a_turn_that_ended_well_is_proved() {
         let unlanded = TodoItem {
             proof: Some(TodoProof::Reported {
-                pushed: vec!["aura/a".into()],
+                pushed: Some(vec!["aura/a".into()]),
             }),
             ..item("shipped", TodoStatus::Completed)
         };
@@ -229,7 +244,7 @@ mod tests {
     #[test]
     fn a_report_line_round_trips_with_its_pushes() {
         let pushed = vec!["aura/a-rus1".to_string(), "aura/b \"x\"".to_string()];
-        let line = task_report_line("t\"1", true, &pushed);
+        let line = task_report_line("t\"1", true, Some(&pushed));
         assert_eq!(
             line,
             r#"<task_report todo_id="t1" ok="true" pushed="aura/a-rus1 aura/bx"/>"#
@@ -239,34 +254,53 @@ mod tests {
             [TaskReport {
                 id: "t1".into(),
                 ok: true,
-                pushed: vec!["aura/a-rus1".into(), "aura/bx".into()],
+                pushed: Some(vec!["aura/a-rus1".into(), "aura/bx".into()]),
             }]
         );
-        let bare = task_report_line("t2", false, &[]);
-        assert_eq!(bare, r#"<task_report todo_id="t2" ok="false"/>"#);
-        assert_eq!(task_reports(&bare)[0].pushed, Vec::<String>::new());
+        let none = task_report_line("t2", true, Some(&[]));
+        assert_eq!(none, r#"<task_report todo_id="t2" ok="true" pushed=""/>"#);
+        assert_eq!(task_reports(&none)[0].pushed, Some(Vec::new()));
+        let unread = task_report_line("t3", true, None);
+        assert_eq!(unread, r#"<task_report todo_id="t3" ok="true"/>"#);
+        assert_eq!(task_reports(&unread)[0].pushed, None);
     }
 
     #[test]
     fn a_done_report_without_code_proves_its_todo() {
         let list = [item("1", TodoStatus::InProgress)];
-        let done = report_task(&list, "1", true, &[]).unwrap();
+        let done = report_task(&list, "1", true, Some(&[])).unwrap();
         assert_eq!(done[0].status, TodoStatus::Completed);
         assert!(done[0].proof.as_ref().is_some_and(TodoProof::is_verified));
 
-        let failed = report_task(&list, "1", false, &[]).unwrap();
+        let failed = report_task(&list, "1", false, Some(&[])).unwrap();
         assert_eq!(failed[0].status, TodoStatus::Pending);
         assert_eq!(failed[0].proof, None);
     }
 
     #[test]
+    fn an_ok_report_whose_pushes_could_not_be_read_proves_nothing() {
+        let list = [item("1", TodoStatus::InProgress)];
+        let mut after = apply_reports(&list, &task_report_line("1", true, None)).unwrap();
+        assert_eq!(after[0].status, TodoStatus::Completed);
+        assert_eq!(after[0].proof, Some(TodoProof::Reported { pushed: None }));
+        assert!(!after[0].proof.as_ref().is_some_and(TodoProof::is_verified));
+        assert!(
+            !prove_marked(&mut after),
+            "its turn ending proves it no more"
+        );
+        let landed = apply_reports(&after, &queue_landed_line("aura/x", "m"));
+        assert!(landed.is_none(), "no branch to land");
+    }
+
+    #[test]
     fn a_todo_the_lead_closed_takes_a_later_reports_proof_only() {
         let closed = [item("1", TodoStatus::Completed)];
-        let proved = report_task(&closed, "1", true, &[]).unwrap();
+        let none = Some(&[][..]);
+        let proved = report_task(&closed, "1", true, none).unwrap();
         assert!(proved[0].proof.is_some());
-        assert!(report_task(&proved, "1", true, &[]).is_none());
-        assert!(report_task(&closed, "1", false, &[]).is_none());
-        assert!(report_task(&[item("2", TodoStatus::Cancelled)], "2", true, &[]).is_none());
+        assert!(report_task(&proved, "1", true, none).is_none());
+        assert!(report_task(&closed, "1", false, none).is_none());
+        assert!(report_task(&[item("2", TodoStatus::Cancelled)], "2", true, none).is_none());
     }
 
     #[test]
@@ -277,7 +311,7 @@ mod tests {
         ];
         let text = format!(
             "{}\nMerge queue: q1 landed\n{}",
-            task_report_line("1", true, &["aura/fix-rus1".into()]),
+            task_report_line("1", true, Some(&["aura/fix-rus1".into()])),
             queue_landed_line("aura/fix-rus1", "abc123")
         );
         let after = apply_reports(&list, &text).unwrap();
@@ -298,7 +332,7 @@ mod tests {
     #[test]
     fn a_pushed_report_proves_nothing_until_it_lands() {
         let list = [item("1", TodoStatus::InProgress)];
-        let line = task_report_line("1", true, &["aura/fix-rus1".into()]);
+        let line = task_report_line("1", true, Some(&["aura/fix-rus1".into()]));
         let after = apply_reports(&list, &line).unwrap();
         assert_eq!(after[0].status, TodoStatus::Completed);
         assert!(!after[0].proof.as_ref().is_some_and(TodoProof::is_verified));

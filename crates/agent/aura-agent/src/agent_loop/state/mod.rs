@@ -222,7 +222,7 @@ impl LoopState {
         results: &[crate::types::ToolCallResult],
         event_tx: Option<&tokio::sync::mpsc::Sender<crate::events::AgentLoopEvent>>,
     ) {
-        use aura_exec_tools::todo::{report_task, task_todo};
+        use aura_exec_tools::todo::{report_task, reported_pushes, task_todo};
         let mut changed = false;
         for result in results {
             let Some(call) = calls.iter().find(|call| call.id == result.tool_use_id) else {
@@ -231,7 +231,11 @@ impl LoopState {
             let Some((id, true)) = task_todo(&call.name, &call.input) else {
                 continue;
             };
-            if let Some(next) = report_task(&self.result.todos, id, !result.is_error, &[]) {
+            // What the subagent pushed, as its result's report line says;
+            // without one, the result alone proves nothing.
+            let pushed = reported_pushes(&result.content, id);
+            let ok = !result.is_error;
+            if let Some(next) = report_task(&self.result.todos, id, ok, pushed.as_deref()) {
                 self.result.todos = next;
                 changed = true;
             }

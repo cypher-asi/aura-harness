@@ -53,7 +53,9 @@ fn assert_reported(
     owed::delivered(hub, report.to, &report.prompt);
     assert_eq!(report.to, to);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", ok, &[])),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", ok, Some(&[]))),
         "{}",
         report.prompt
     );

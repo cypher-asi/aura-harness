@@ -71,7 +71,10 @@ impl Landed {
     /// Prove `item` by the landing of a branch it was reported with.
     /// Returns whether it changed.
     fn prove(&self, item: &mut TodoView) -> bool {
-        let Some(TodoProof::Reported { pushed }) = &item.proof else {
+        let Some(TodoProof::Reported {
+            pushed: Some(pushed),
+        }) = &item.proof
+        else {
             return false;
         };
         let Some(merge) = pushed.iter().find_map(|branch| self.0.get(branch)) else {
