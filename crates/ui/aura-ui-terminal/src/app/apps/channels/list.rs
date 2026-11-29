@@ -88,6 +88,8 @@ impl App {
     pub(in crate::app) fn set_channels(&mut self, list: Vec<ChannelSummary>) {
         let member_chat_was_open = self.member_chat().is_some();
         self.channels.list = list;
+        let order = &self.channels.saved_order;
+        crate::app::reorder::order_by(&mut self.channels.list, order, |channel| &channel.id);
         let gone = self
             .channels
             .open
@@ -261,7 +263,7 @@ impl App {
     }
 
     /// Act on the highlighted row: open its channel, or start a new one.
-    fn activate_channel_row(&mut self) {
+    pub(super) fn activate_channel_row(&mut self) {
         let selected = self.channels.list.get(self.channels.selected);
         match selected.map(|channel| channel.id.clone()) {
             Some(id) => self.open_channel_by_id(&id),

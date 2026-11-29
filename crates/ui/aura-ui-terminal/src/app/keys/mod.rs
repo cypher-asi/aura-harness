@@ -21,6 +21,10 @@ fn is_paste_key(key: KeyEvent) -> bool {
 impl App {
     /// Handle a key event.
     pub fn handle_key(&mut self, key: KeyEvent) -> KeyResult {
+        // Esc during a drag puts the list back and is used up.
+        if key.code == KeyCode::Esc && self.cancel_reorder() {
+            return KeyResult::continue_running();
+        }
         self.notifications.current = None;
         self.clear_selection();
         // A key brings each list scrolled by the wheel back to its

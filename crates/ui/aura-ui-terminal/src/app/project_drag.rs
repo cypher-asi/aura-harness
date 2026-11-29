@@ -31,12 +31,13 @@
 
 use std::ops::Range;
 
+use super::reorder::ReorderPress;
 use super::{App, ProjectListRow};
 use crate::events::{starts_project, AgentSummary, UiEvent};
 
 /// What the left button went down on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Pressed {
+pub(crate) enum Pressed {
     /// A project's header, by project key
     Project(String),
     /// A top-level agent, by id
@@ -44,37 +45,11 @@ enum Pressed {
 }
 
 /// The left button is down on a project's header or a top-level agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProjectPress {
-    pressed: Pressed,
-    /// Screen row it went down on
-    row: u16,
-    /// Screen row the pointer is on now
-    pointer: u16,
-    /// The pointer has left that row
-    moved: bool,
-    /// Which way the pressed rows last moved: `Some(true)` down past the
-    /// block below them, `Some(false)` up; `None` before any move.
-    swapped_down: Option<bool>,
-}
+pub(crate) type ProjectPress = ReorderPress<Pressed>;
 
-/// Where a drag stands, for drawing it: list rows, as indexes into
-/// [`App::project_rows`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProjectDragHit {
-    /// Rows of the project or agent being dragged
-    pub(crate) dragged: Range<usize>,
-    /// Rows of the block the pointer is over, the one the dragged rows
-    /// take the place of; the dragged rows themselves once they landed
-    /// there. `None` over nothing they may move to, such as another
-    /// project for an agent.
-    pub(crate) target: Option<Range<usize>>,
-    /// Where the dragged rows go, as the edge just above this list row:
-    /// below the target when it is below the dragged rows, above it when
-    /// above. Once they landed, the edge between them and the block they
-    /// passed. `None` with no target, or before they moved at all.
-    pub(crate) edge: Option<usize>,
-}
+/// Where a project or agent drag stands, for drawing it: list rows, as
+/// indexes into [`App::project_rows`].
+pub(crate) use super::reorder::ReorderHit as ProjectDragHit;
 
 impl App {
     /// Take a press on a project's header, leaving what a click does for
@@ -105,13 +80,8 @@ impl App {
             _ => return false,
         };
         let header = matches!(pressed, Pressed::Project(_));
-        self.project_list.project_press = Some(ProjectPress {
-            pressed,
-            row,
-            pointer: row,
-            moved: false,
-            swapped_down: None,
-        });
+        let before = self.agents.iter().map(|agent| agent.id.clone()).collect();
+        self.project_list.project_press = Some(ReorderPress::new(pressed, row, before));
         header
     }
 
@@ -122,15 +92,13 @@ impl App {
         let Some(press) = self.project_list.project_press.as_mut() else {
             return false;
         };
-        press.moved |= row != press.row;
-        press.pointer = row;
-        if press.moved {
-            let swapped = match press.pressed.clone() {
+        if press.step(row) {
+            let swapped = match press.key.clone() {
                 Pressed::Project(key) => self.move_project_under(&key, row),
                 Pressed::Agent(id) => self.move_agent_under(&id, row),
             };
-            if let (Some(down), Some(press)) = (swapped, self.project_list.project_press.as_mut()) {
-                press.swapped_down = Some(down);
+            if let Some(press) = self.project_list.project_press.as_mut() {
+                press.swapped(swapped);
             }
         }
         true
@@ -141,7 +109,7 @@ impl App {
         let Some(press) = self.project_list.project_press.take() else {
             return false;
         };
-        match press.pressed {
+        match press.key {
             Pressed::Project(key) if !press.moved => {
                 if let Some(root) = self.project_root_of_key(&key) {
                     self.toggle_project(root);
@@ -186,12 +154,7 @@ impl App {
             .as_ref()
             .filter(|press| press.moved)?;
         let (dragged, target) = self.drag_rows(press)?;
-        let edge = drop_edge(press, &dragged, target.as_ref());
-        Some(ProjectDragHit {
-            dragged,
-            target,
-            edge,
-        })
+        Some(ProjectDragHit::new(dragged, target, press.swapped_down))
     }
 
     /// The rows being dragged, and the rows of the block under the pointer
@@ -199,7 +162,7 @@ impl App {
     fn drag_rows(&self, press: &ProjectPress) -> Option<(Range<usize>, Option<Range<usize>>)> {
         let rows = self.project_rows();
         let at = self.list_row_at(press.pointer);
-        match &press.pressed {
+        match &press.key {
             Pressed::Project(key) => {
                 let from = self.project_root_of_key(key)?;
                 let dragged = block_rows(&rows, from, self.project_end(from), true)?;
@@ -406,23 +369,4 @@ fn block_rows(
     let first = rows.iter().position(within)?;
     let len = rows[first..].iter().take_while(|row| within(row)).count();
     Some(first..first + len)
-}
-
-/// The edge the dragged rows go to: below a target below them, above one
-/// above; once they landed, the edge between them and the block they
-/// passed.
-fn drop_edge(
-    press: &ProjectPress,
-    dragged: &Range<usize>,
-    target: Option<&Range<usize>>,
-) -> Option<usize> {
-    target.and_then(|target| match target.start.cmp(&dragged.start) {
-        std::cmp::Ordering::Greater => Some(target.end),
-        std::cmp::Ordering::Less => Some(target.start),
-        std::cmp::Ordering::Equal => {
-            press
-                .swapped_down
-                .map(|down| if down { dragged.start } else { dragged.end })
-        }
-    })
 }
