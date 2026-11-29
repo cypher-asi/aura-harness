@@ -47,8 +47,6 @@ pub(super) enum Entry<'a> {
     History(bool),
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
-    /// `+N more`, after the open to-dos loaded so far: the N still hidden
-    More(usize),
 }
 
 impl Entry<'_> {
@@ -56,7 +54,7 @@ impl Entry<'_> {
     pub(super) const fn rows(self) -> usize {
         match self {
             Self::Open(_) | Self::Closed(_) => ITEM_ROWS,
-            Self::History(_) | Self::More(_) => 1,
+            Self::History(_) => 1,
         }
     }
 }
@@ -72,10 +70,9 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         .filter(|todo| !todo.state.is_closed())
         .map(Entry::Open)
         .collect();
-    if let Some(loaded) = app.todo_loaded().filter(|&loaded| loaded < rows.len()) {
-        let hidden = rows.len() - loaded;
+    // Those past the pages loaded are counted in the header instead.
+    if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
-        rows.push(Entry::More(hidden));
     }
     let closed: Vec<&TodoView> = todos.iter().filter(|t| t.state.is_closed()).collect();
     // A finished list `/todos` brought back has only its history to show.
@@ -93,8 +90,8 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
 pub(super) struct Fitted {
     /// The entries on screen, by index
     pub(super) shown: Vec<usize>,
-    /// Whether a `+N more` row follows them (the default view's)
-    pub(super) more_row: bool,
+    /// Open items left out, which the header's `+N more` counts
+    pub(super) hidden: usize,
     /// Whether they are a window the wheel and `Alt+PgUp`/`PgDn` scroll
     pub(super) scrolls: bool,
     /// Rows the drawer takes for them: all of `room` while they scroll,
@@ -105,35 +102,14 @@ pub(super) struct Fitted {
 
 /// What the drawer shows of `entries` in at most `room` rows. With more
 /// to-dos loaded ([`App::todo_loaded`]) it is a window of at most
-/// [`MAX_LOADED_ROWS`] from where it was scrolled, the `+N more` entry
-/// among them; else the default view ([`fit`]) in [`MAX_TODO_ROWS`].
+/// [`MAX_LOADED_ROWS`] from where it was scrolled; else the default view
+/// ([`fit`]) in [`MAX_TODO_ROWS`]. Either way the items left out are
+/// counted for the header's `+N more`, not given a row.
 ///
 /// [`MAX_TODO_ROWS`]: super::super::hud::MAX_TODO_ROWS
 pub(super) fn fit_drawer(app: &App, entries: &[Entry<'_>], room: usize) -> Fitted {
-    if app.todo_loaded().is_some() {
-        // Maximized, the drawer takes the rows the chat panel leaves it.
-        let room = if app.todo_drawer_maximized() {
-            room
-        } else {
-            room.min(MAX_LOADED_ROWS)
-        };
-        let all: Vec<usize> = (0..entries.len()).collect();
-        let total = rows_of(entries, &all);
-        if total <= room {
-            return Fitted {
-                shown: all,
-                more_row: false,
-                scrolls: false,
-                rows: total,
-            };
-        }
-        let shown = scrolled(entries, app.todo_history_scroll(), room);
-        return Fitted {
-            shown,
-            more_row: false,
-            scrolls: true,
-            rows: room,
-        };
+    if let Some(loaded) = app.todo_loaded() {
+        return fit_loaded(app, entries, room, loaded);
     }
     let start = history_start(app, entries);
     let room = room.min(super::super::hud::MAX_TODO_ROWS);
@@ -142,13 +118,56 @@ pub(super) fn fit_drawer(app: &App, entries: &[Entry<'_>], room: usize) -> Fitte
     let rows = if scrolls {
         room
     } else {
-        rows_of(entries, &shown) + usize::from(more)
+        rows_of(entries, &shown)
+    };
+    // An opened history scrolls; else the open items left out are counted.
+    let hidden = if scrolls {
+        0
+    } else {
+        (0..entries.len())
+            .filter(|at| matches!(entries[*at], Entry::Open(_)) && !shown.contains(at))
+            .count()
     };
     Fitted {
         shown,
-        more_row: more,
+        hidden,
         scrolls,
         rows,
+    }
+}
+
+/// [`fit_drawer`] once `loaded` open items were loaded: all of them in
+/// `room` (at most [`MAX_LOADED_ROWS`] unless maximized), else a window
+/// from where the wheel left it.
+fn fit_loaded(app: &App, entries: &[Entry<'_>], room: usize, loaded: usize) -> Fitted {
+    let open = app
+        .hud()
+        .todos
+        .iter()
+        .filter(|t| !t.state.is_closed())
+        .count();
+    let hidden = open.saturating_sub(loaded);
+    // Maximized, the drawer takes the rows the chat panel leaves it.
+    let room = if app.todo_drawer_maximized() {
+        room
+    } else {
+        room.min(MAX_LOADED_ROWS)
+    };
+    let all: Vec<usize> = (0..entries.len()).collect();
+    let total = rows_of(entries, &all);
+    if total <= room {
+        return Fitted {
+            shown: all,
+            hidden,
+            scrolls: false,
+            rows: total,
+        };
+    }
+    Fitted {
+        shown: scrolled(entries, app.todo_history_scroll(), room),
+        hidden,
+        scrolls: true,
+        rows: room,
     }
 }
 
@@ -157,8 +176,8 @@ pub(super) fn rows_of(entries: &[Entry<'_>], shown: &[usize]) -> usize {
     shown.iter().map(|&at| entries[at].rows()).sum()
 }
 
-/// Which of `entries` fit in `room` rows, and whether a `+N more` row
-/// takes the last one. With the history open the entries start at
+/// Which of `entries` fit in `room` rows, and whether some are left out
+/// (the header counts them). With the history open the entries start at
 /// `start`, where the wheel left them, moved up so the last page is full.
 /// Otherwise they start at the item in progress, so it stays in view,
 /// and keep the history row; the item in progress shows even in fewer
@@ -168,7 +187,6 @@ pub(super) fn fit(entries: &[Entry<'_>], room: usize, start: Option<usize>) -> (
     if rows_of(entries, &all) <= room {
         return (all, false);
     }
-    let room = room.saturating_sub(1);
     if let Some(start) = start {
         return (scrolled(entries, start, room), true);
     }
@@ -298,16 +316,7 @@ pub(super) fn entry_lines(
             item_lines(todo, app.todo_agent(todo).as_ref(), room, theme).into()
         }
         Entry::History(open) => vec![history_line(app, open, theme)],
-        Entry::More(hidden) => vec![more_line(hidden, theme)],
     }
-}
-
-/// `+N more`, in `muted`: a click on it loads the next page.
-pub(super) fn more_line(hidden: usize, theme: &Theme) -> Line<'static> {
-    Line::from(Span::styled(
-        format!("+{hidden} more"),
-        Style::default().fg(theme.colors.muted),
-    ))
 }
 
 /// An item's two rows: `◐ Fix the redirect`, then under its text and in

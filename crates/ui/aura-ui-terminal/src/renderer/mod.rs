@@ -27,6 +27,7 @@ mod hud;
 mod images;
 mod inbox;
 mod input;
+mod list_drawer;
 mod markdown;
 mod member_tooltip;
 mod members;

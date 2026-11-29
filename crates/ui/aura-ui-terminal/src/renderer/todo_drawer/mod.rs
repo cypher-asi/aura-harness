@@ -43,6 +43,7 @@ mod rows;
 use super::chrome::{border_color, PAD_SIDE};
 use super::hud::truncate;
 use super::input::join_divider;
+use super::list_drawer::{self, HeaderCells};
 use super::text::display_width;
 use crate::app::{AppState, PanelFocus};
 use crate::events::TodoState;
@@ -127,21 +128,26 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     join_divider(frame, area);
 
     let header = Rect { height: 1, ..inner };
-    let (line, maximize) = header_line(app, inner.width, theme);
+    let room = usize::from(inner.height.saturating_sub(1));
+    load_while_maximized(app, false);
+    let hidden = rows::fit_drawer(app, &rows::entries(app), room).hidden;
+    let (line, cells) = header_line(app, inner.width, hidden, theme);
     frame.render_widget(Paragraph::new(line), header);
     app.set_todo_drawer_header(Some(header));
-    app.set_todo_maximize_cell(Some(Rect {
-        x: header.x + maximize,
-        width: 1,
-        ..header
-    }));
+    let more = cells.more.map(|cell| list_drawer::cell_at(header, cell));
+    let maximize = cells
+        .buttons
+        .first()
+        .map(|&x| list_drawer::cell_at(header, (x, 1)));
+    app.set_todo_maximize_cell(maximize);
 
-    let room = usize::from(inner.height.saturating_sub(1));
     if app.todo_drawer_folded() || room == 0 {
         forget_rows(app);
+        app.note_todo_more(None);
         return;
     }
     draw_rows(frame, app, (header, inner.bottom(), room), theme);
+    app.note_todo_more(more);
     draw_maximize_tooltip(frame, app, area, theme);
 }
 
@@ -177,30 +183,27 @@ fn forget_rows(app: &mut App) {
 }
 
 /// Draw the rows under `header`, down to `bottom`, at most `room` of
-/// them, and record where the history row, the `+N more` row, each item
-/// and the rows the wheel scrolls went. Only the entries on screen are
-/// laid out, however many the list has.
+/// them, and record where the history row, each item and the rows the
+/// wheel scrolls went. Only the entries on screen are laid out, however
+/// many the list has. The item under the pointer fills both its rows.
 fn draw_rows(
     frame: &mut Frame,
     app: &mut App,
     (header, bottom, room): (Rect, u16, usize),
     theme: &Theme,
 ) {
-    load_while_maximized(app, false);
     let entries = rows::entries(app);
-    let rows::Fitted {
-        shown,
-        more_row,
-        scrolls,
-        ..
-    } = rows::fit_drawer(app, &entries, room);
+    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, room);
     // A column clear of each border.
     let text_room = usize::from(header.width.saturating_sub(2));
+    let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
     for &index in &shown {
         let entry = entries[index];
+        let lit = matches!(entry, rows::Entry::Open(_) | rows::Entry::Closed(_))
+            && hovered == Some(drawn.hits.len());
         let lines = rows::entry_lines(app, entry, text_room, theme);
-        let area = drawn.entry(frame, lines, bottom);
+        let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
         drawn.note(entry, area);
     }
     // Every row under the header, so the wheel over a blank last row still
@@ -218,26 +221,21 @@ fn draw_rows(
     } else {
         app.todo_history_scroll()
     };
-    let hidden = entries.len() - shown.len();
-    if more_row && hidden > 0 && drawn.y < bottom {
-        let line = rows::more_line(hidden, theme);
-        drawn.more = drawn.entry(frame, vec![line], bottom);
-    }
-    let open = shown
-        .iter()
-        .filter(|&&at| matches!(entries[at], rows::Entry::Open(_)))
-        .count();
+    let is_open = |at: &usize| matches!(entries[*at], rows::Entry::Open(_));
+    let open = shown.iter().filter(|at| is_open(at)).count();
+    // The last open item loaded is on screen: the next page is due.
+    let at_end = shown.iter().rev().find(|at| is_open(at))
+        == (0..entries.len()).rev().find(is_open).as_ref();
     let window_first = shown.first().copied().unwrap_or(0);
     app.set_todo_history_scroll(first, scroll_rows);
-    app.note_todo_window((window_first, open, shown.len()), drawn.more);
-    let more_shown = drawn.more.is_some();
+    app.note_todo_window((window_first, open, shown.len()), None);
     app.set_todo_item_hits(drawn.hits);
     app.set_todo_history_row(drawn.history);
-    load_while_maximized(app, more_shown);
+    load_while_maximized(app, at_end);
 }
 
 /// Maximized, the whole list is reached by scrolling: a first page loads
-/// at once, and the next each time the `+N more` row is on screen
+/// at once, and the next each time the last item loaded is on screen
 /// (`more_shown`), drawn from the next frame on.
 fn load_while_maximized(app: &mut App, more_shown: bool) {
     if !app.todo_drawer_maximized() {
@@ -255,7 +253,6 @@ struct Drawn {
     /// The next row to draw on
     y: u16,
     history: Option<Rect>,
-    more: Option<Rect>,
     hits: Vec<(Rect, Option<String>)>,
 }
 
@@ -265,16 +262,14 @@ impl Drawn {
             header,
             y: header.y + 1,
             history: None,
-            more: None,
             hits: Vec::new(),
         }
     }
 
-    /// Note where `entry` went: the history row, `+N more` or an item.
+    /// Note where `entry` went: the history row or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
             rows::Entry::History(_) => self.history = area,
-            rows::Entry::More(_) => self.more = area,
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {
                     self.hits.push((area, todo.assignee.clone()));
@@ -286,21 +281,32 @@ impl Drawn {
     /// Draw an entry's `lines`, each after a space, those that fit above
     /// `bottom` (past it are the border and the input): an entry the
     /// screen cuts short keeps its first rows. Returns where it went,
-    /// `None` when nothing of it fit.
-    fn entry(&mut self, frame: &mut Frame, lines: Vec<Line<'static>>, bottom: u16) -> Option<Rect> {
+    /// `None` when nothing of it fit. With `lit`'s theme the pointer is on
+    /// it: every row of it takes the hover color, as on MEMBERS.
+    fn entry(
+        &mut self,
+        frame: &mut Frame,
+        lines: Vec<Line<'static>>,
+        bottom: u16,
+        lit: Option<&Theme>,
+    ) -> Option<Rect> {
         let top = self.y;
+        let bg = lit.map(|theme| Style::default().bg(theme.colors.surface_hover));
         for mut line in lines {
             if self.y >= bottom {
                 break;
             }
             line.spans.insert(0, Span::raw(" "));
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect {
-                    y: self.y,
-                    ..self.header
-                },
-            );
+            let paragraph = Paragraph::new(line);
+            let paragraph = match bg {
+                Some(bg) => paragraph.style(bg),
+                None => paragraph,
+            };
+            let row = Rect {
+                y: self.y,
+                ..self.header
+            };
+            frame.render_widget(paragraph, row);
             self.y += 1;
         }
         (self.y > top).then(|| Rect {
@@ -312,16 +318,20 @@ impl Drawn {
 }
 
 /// `  ⬢ Working on 2 active · 5 done` at the left, with the item in
-/// progress when folded, and at the right the maximize button (`⤢`, `⤡`
-/// while maximized) and the fold toggle. Also returns the button's column.
-fn header_line(app: &App, width: u16, theme: &Theme) -> (Line<'static>, u16) {
-    let hud = app.hud();
+/// progress when folded; at the right `+N more` while items are left out,
+/// then the maximize button (`⤢`, `⤡` while maximized) and the fold
+/// toggle ([`list_drawer::Header`]). Also returns where those went.
+fn header_line(
+    app: &App,
+    width: u16,
+    hidden: usize,
+    theme: &Theme,
+) -> (Line<'static>, HeaderCells) {
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
     let pad = " ".repeat(usize::from(PAD_SIDE));
-    let mut spans = vec![Span::raw(pad.clone())];
-    spans.extend(rows::count_spans(app, theme, working, shimmer));
-
+    let mut lead = vec![Span::raw(pad)];
+    lead.extend(rows::count_spans(app, theme, working, shimmer));
     let folded = app.todo_drawer_folded();
     let toggle = if folded { "+" } else { "—" };
     let toggle_color = if app.todo_drawer_hovered() {
@@ -329,37 +339,37 @@ fn header_line(app: &App, width: u16, theme: &Theme) -> (Line<'static>, u16) {
     } else {
         theme.colors.muted
     };
-    let width = usize::from(width);
-    let used =
-        |spans: &[Span<'_>]| -> usize { spans.iter().map(|s| display_width(&s.content)).sum() };
     let (maximize, maximize_color) = maximize_button(app, theme);
-    // The buttons, a space before each and the closing pad.
-    let tail = display_width(toggle) + display_width(maximize) + 2 + pad.len();
-    let current = hud
+    let buttons = [(maximize, maximize_color), (toggle, toggle_color)];
+    let more = (!folded && hidden > 0)
+        .then_some(hidden)
+        .map(|hidden| (hidden, app.todo_more_hovered()));
+    // The buttons, a space each, the pad, and `+N more` with its gap.
+    let tail = buttons.len() * 2
+        + usize::from(PAD_SIDE)
+        + more.map_or(0, |(hidden, _)| list_drawer::more_label(hidden).len() + 2);
+    let current = app
+        .hud()
         .todos
         .iter()
         .find(|todo| todo.state == TodoState::InProgress)
         .filter(|_| folded);
     if let Some(todo) = current {
-        let room = width.saturating_sub(used(&spans) + 2 + tail);
+        let room = usize::from(width).saturating_sub(list_drawer::used(&lead) + 2 + tail);
         if room >= MIN_FOLDED_TEXT {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
+            lead.push(Span::raw("  "));
+            lead.push(Span::styled(
                 truncate(&todo.content.replace('\n', " "), room),
-                Style::default().fg(theme.colors.foreground),
+                Style::default().fg(theme.colors.muted),
             ));
         }
     }
-    let fill = width.saturating_sub(used(&spans) + tail - 1);
-    spans.push(Span::raw(" ".repeat(fill)));
-    let column = u16::try_from(used(&spans)).unwrap_or(u16::MAX);
-    spans.extend([
-        Span::styled(maximize, Style::default().fg(maximize_color)),
-        Span::raw(" "),
-        Span::styled(toggle, Style::default().fg(toggle_color)),
-        Span::raw(pad),
-    ]);
-    (Line::from(spans), column)
+    let header = list_drawer::Header {
+        lead,
+        more,
+        buttons: &buttons,
+    };
+    header.line(width, theme)
 }
 
 #[cfg(test)]

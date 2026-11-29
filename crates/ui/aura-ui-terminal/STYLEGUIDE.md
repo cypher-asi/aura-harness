@@ -406,7 +406,7 @@ What the rows are depends on what the tab shows:
   selection and ⏎ opens it.
 - **First lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
   ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
-  drawer, TASKS and the file lists): the name, kind or title in
+  drawer, the queued-messages panel, TASKS and the file lists): the name, kind or title in
   `list_primary`, a step off white, through `components::list_primary`.
   A name with a color of its own meaning keeps it (failed red, sign-in
   `warning`, a stopped or nested item `muted`, a to-do in progress
@@ -684,6 +684,28 @@ under a fold arrow, then the timeline, newest first.
   until it pauses for 200 ms (`GESTURE_GAP`), even if the layout moves
   under the pointer meanwhile; a notch whose panel no longer scrolls is
   dropped, never given to the panel now under the pointer.
+- **List drawers**: the to-do drawer and the queued-messages panel above
+  the input share one look (`renderer::list_drawer`): a header row with a
+  `faint` mark and a `foreground` count at the left, `muted` counts after
+  ` · `, and at the right a `muted` `+N more` (`foreground` under the
+  pointer) while items are left out, then the panel's buttons; under it
+  two rows per item, the first in `list_primary` (or its state's own
+  color), the second a `muted` detail indented under the text. The item
+  under the pointer, or the keyboard's, fills both rows.
+- **Queued panel**: while the agent on screen has queued work, a
+  `⏵ N queued` header, then `· N from agents` and `· N commands` when
+  there are any, and its `—`/`+` toggle. Each entry's first row is a
+  `faint` `›` and its headline: an inbox message's folded summary
+  (`RE36 replied: Parser done`), the first line of the user's message,
+  or the label of other work (`muted`). Its second row says what it is
+  and who sent it: `reply from RE36, Reviewer`, `assignment from …`,
+  `message from …`, `your message` (` · N lines` when longer), or
+  `command`/`work`. `Send Now ⏎`, `✎` and `✕` show on the first row of
+  the entry under the pointer or the keyboard; dragging either row
+  moves the entry, and a drop rail runs down both rows. Up to five
+  entries show; `+N more` in the header, or the wheel over them, shows
+  the next ones. A click on an entry's text opens it in full: its thread
+  when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body in the
   same column of borders, above the benchmark and queue panels. In an
@@ -702,12 +724,13 @@ under a fold arrow, then the timeline, newest first.
   `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
   `/todos history` opens it (`▾`), listing each with its agent and
   `done` or `cancelled`. Up to ten rows show, starting at the item in
-  progress so it stays in view and keeping the history row, with a
-  `muted` `+N more` row for the rest. A click on `+N more`, or `Alt+M`,
-  loads the next 20 items still open (`TODO_PAGE`): the drawer then
-  lists them in order from where it was, at most 20 rows tall
-  (`MAX_LOADED_ROWS`), and `+N more` moves to the end of what is loaded,
-  counting the rest, until nothing is left. The wheel over its rows,
+  progress so it stays in view and keeping the history row; a `muted`
+  `+N more` in the header, right-aligned before its buttons, counts the
+  items left out. A click on it, or `Alt+M`, loads the next 20 items
+  still open (`TODO_PAGE`): the drawer then lists them in order from
+  where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
+  counts the rest until nothing is left. The item under the pointer
+  fills both its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so
   scrolling never moves its top edge; it changes height only when it is
@@ -719,8 +742,8 @@ under a fold arrow, then the timeline, newest first.
   themselves) grows the drawer to the chat panel's whole height below
   its header bar, the input still under it; it then shows `⤡` (
   ` Restore `), and it or Esc puts the drawer back to its height.
-  Maximized, the drawer loads the next page each time its `+N more` row
-  comes into view, so scrolling reaches every item. Folding it while
+  Maximized, the drawer loads the next page each time its last loaded
+  item comes into view, so scrolling reaches every item. Folding it while
   maximized folds it; opening it again maximizes it again. The desktop
   draws `⤢` and `⤡` as shapes, a diagonal with a head at each end. An opened history
   starts the rows at its own row instead, so its items show however

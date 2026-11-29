@@ -77,6 +77,15 @@ impl FileView {
         matches!(&self.body, FileBody::Note(note) if note == READING_NOTE)
     }
 
+    /// `text` shown as a document titled `title`, read only: what a queued
+    /// entry says in full.
+    #[must_use]
+    pub(crate) fn document(path: &Path, title: String, text: String) -> Self {
+        let mut view = Self::titled(path, None, FileBody::Text(text));
+        view.title = title;
+        view
+    }
+
     fn titled(path: &Path, root: Option<&Path>, body: FileBody) -> Self {
         let title = root
             .and_then(|root| path.strip_prefix(root).ok())

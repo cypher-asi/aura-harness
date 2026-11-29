@@ -1,0 +1,370 @@
+//! The queued-messages panel, between the Chat body and the input, in
+//! the same column of borders: the Chat body's bottom border is the line
+//! above it, its own bottom border the line above the input. It is a
+//! list drawer, drawn as the to-do drawer is (`super::list_drawer`).
+//!
+//! ```text
+//! ├──────────────────────────────────────────────┤
+//! │  ⏵ 3 queued · 2 from agents          +1 more  —  │
+//! │ › RE36 replied: Parser done                   │
+//! │   reply from RE36, Reviewer                    │
+//! │ › Fix the footer   Send Now ⏎  ✎  ✕          │
+//! │   your message                                 │
+//! ├──────────────────────────────────────────────┤
+//! ```
+//!
+//! The header gives the count, from agents and commands after it, and at
+//! the right `+N more` while entries are off screen and the toggle, `—`
+//! to fold the panel to the header, `+` to open it. Each entry takes two
+//! rows ([`rows`]): its headline, then what it is and who sent it. The
+//! entry under the pointer, or the one the keyboard is on, fills both
+//! rows and shows its actions on the first. Only messages have `✎`. Past
+//! [`MAX_VISIBLE_ROWS`] entries the rows on screen follow the keyboard.
+//! While an entry is dragged it stays lit and a rail marks where it
+//! lands, down both rows.
+//!
+//! The panel records where it drew its header, entries and actions on
+//! the [`App`] for the mouse.
+
+mod rows;
+
+use super::agents::projects::DROP_RAIL;
+use super::chrome::{border_color, PAD_SIDE};
+use super::hud::truncate;
+use super::input::join_divider;
+use super::list_drawer::{self, ITEM_ROWS};
+use super::text::display_width;
+use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
+use crate::app::PanelFocus;
+use crate::{App, Theme};
+use ratatui::{
+    layout::Rect,
+    style::{Color, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Clear, Paragraph},
+    Frame,
+};
+
+/// Rows the border adds: only the bottom one, since the Chat body's
+/// bottom border sits on top.
+const BORDER_ROWS: u16 = 1;
+/// The send-now action's label.
+const SEND_NOW: &str = "Send Now ⏎";
+/// The edit action's glyph.
+const EDIT: &str = "✎";
+/// The remove action's glyph.
+const REMOVE: &str = "✕";
+/// Columns from the send-now label's start to the row's end: the label,
+/// two spaces, `✎`, two spaces, `✕` and the closing pad.
+const ACTIONS_WIDTH: u16 = 17;
+/// Narrowest text the row keeps beside its actions; narrower rows leave
+/// the actions to the keyboard.
+const MIN_TEXT_WIDTH: u16 = 8;
+
+/// Rows the panel wants: none for an empty queue, the header alone when
+/// folded, else the header and two rows per entry on screen (the header
+/// counts the rest).
+#[must_use]
+pub(super) fn height(app: &App) -> u16 {
+    let len = app.queue().len();
+    // With no agent on screen there is no agent's queue to show.
+    if len == 0 || app.no_agent_on_screen() {
+        return 0;
+    }
+    if app.queue_collapsed() {
+        return BORDER_ROWS + 1;
+    }
+    let shown = len.min(MAX_VISIBLE_ROWS);
+    u16::try_from(shown * ITEM_ROWS)
+        .unwrap_or(u16::MAX)
+        .saturating_add(BORDER_ROWS + 1)
+}
+
+/// How the entry at one row is drawn.
+#[derive(Clone, Copy)]
+struct RowLook {
+    selected: bool,
+    lit: bool,
+    drop_target: bool,
+    hovered_part: Option<QueuePart>,
+}
+
+/// Render the panel into `area`, which [`height`] sized, and record where
+/// its parts went.
+pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let len = app.queue().len();
+    if len == 0 || app.no_agent_on_screen() || area.height < BORDER_ROWS + 1 || area.width < 6 {
+        app.set_queue_areas(QueueAreas::default());
+        return;
+    }
+    let block = Block::default()
+        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
+        .border_style(Style::default().fg(border_color(app.focus() == PanelFocus::Chat, theme)));
+    let inner = block.inner(area);
+    frame.render_widget(Clear, area);
+    frame.render_widget(block, area);
+    join_divider(frame, area);
+
+    let header = Rect { height: 1, ..inner };
+    let room = usize::from(inner.height.saturating_sub(1)) / ITEM_ROWS;
+    let shown = if app.queue_collapsed() {
+        0
+    } else {
+        len.min(MAX_VISIBLE_ROWS).min(room.max(1))
+    };
+    let hidden = if app.queue_collapsed() {
+        0
+    } else {
+        len - shown
+    };
+    let (line, cells) = header_line(app, inner.width, hidden, theme);
+    frame.render_widget(Paragraph::new(line), header);
+    let areas = QueueAreas {
+        header: Some(header),
+        more: cells.more.map(|cell| list_drawer::cell_at(header, cell)),
+        rows: render_entries(frame, app, (header, inner.bottom(), shown), theme),
+    };
+    app.set_queue_areas(areas);
+}
+
+/// Draw the `shown` entries on screen under `header`, down to `bottom`,
+/// two rows each, and return where each went.
+fn render_entries(
+    frame: &mut Frame,
+    app: &App,
+    (header, bottom, shown): (Rect, u16, usize),
+    theme: &Theme,
+) -> Vec<QueueRowArea> {
+    if shown == 0 {
+        return Vec::new();
+    }
+    let first = app.queue_first_visible(shown);
+    let mut drawn = Vec::new();
+    let mut y = header.y + 1;
+    for index in first..(first + shown).min(app.queue().len()) {
+        let height = u16::try_from(ITEM_ROWS)
+            .unwrap_or(2)
+            .min(bottom.saturating_sub(y));
+        if height == 0 {
+            break;
+        }
+        let row = Rect {
+            y,
+            height,
+            ..header
+        };
+        drawn.extend(render_entry(frame, row, index, app, theme));
+        y += height;
+    }
+    drawn
+}
+
+/// `  ⏵ 3 queued · 2 from agents` at the left; at the right `+N more`
+/// while `hidden` entries are off screen, then the toggle. Also returns
+/// where `+N more` went.
+fn header_line(
+    app: &App,
+    width: u16,
+    hidden: usize,
+    theme: &Theme,
+) -> (Line<'static>, list_drawer::HeaderCells) {
+    let pad = " ".repeat(usize::from(PAD_SIDE));
+    let colors = &theme.colors;
+    let mut lead = vec![
+        Span::raw(pad),
+        Span::styled("⏵ ", Style::default().fg(colors.faint)),
+        Span::styled(
+            format!("{} queued", app.queue().len()),
+            Style::default().fg(colors.foreground),
+        ),
+    ];
+    for count in rows::counts(app.queue()) {
+        lead.push(Span::styled(
+            format!(" · {count}"),
+            Style::default().fg(colors.muted),
+        ));
+    }
+    let toggle = if app.queue_collapsed() { "+" } else { "—" };
+    let toggle_color = if app.queue_hover() == Some(QueueSpot::Header) {
+        colors.foreground
+    } else {
+        colors.muted
+    };
+    let more_hovered = app.queue_hover() == Some(QueueSpot::More);
+    let header = list_drawer::Header {
+        lead,
+        more: (hidden > 0).then_some((hidden, more_hovered)),
+        buttons: &[(toggle, toggle_color)],
+    };
+    header.line(width, theme)
+}
+
+fn row_look(app: &App, index: usize, id: u64) -> RowLook {
+    let drag = app.queue_drag();
+    let hovered_part = match app.queue_hover() {
+        Some(QueueSpot::Row { id: at, part }) if at == id => Some(part),
+        _ => None,
+    };
+    RowLook {
+        selected: app.queue_selected() == Some(index) || app.queue_editing_index() == Some(index),
+        lit: hovered_part.is_some() || drag.is_some_and(|d| d.from == index),
+        drop_target: drag.is_some_and(|d| d.to == index && d.from != index),
+        hovered_part,
+    }
+}
+
+/// Draw entry `index` on `area`, its two rows, and return where its parts
+/// went: the actions, on its first row, only when they are drawn, so a
+/// press where they would be is a press on the entry. `None` when there
+/// is no such entry.
+fn render_entry(
+    frame: &mut Frame,
+    area: Rect,
+    index: usize,
+    app: &App,
+    theme: &Theme,
+) -> Option<QueueRowArea> {
+    let item = app.queue().get(index)?;
+    let look = row_look(app, index, item.id);
+    let colors = &theme.colors;
+    let (bg, text_fg) = row_colors(look, item.editable, theme);
+    let base = bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
+    let first_row = Rect { height: 1, ..area };
+
+    let has_actions = area.width >= ACTIONS_WIDTH + MIN_TEXT_WIDTH + 2;
+    let show_actions = has_actions && (look.selected || look.lit);
+    let (send_now, edit, remove) = action_rects(first_row, show_actions, item.editable);
+    let drawn = QueueRowArea {
+        id: item.id,
+        row: area,
+        send_now,
+        edit,
+        remove,
+    };
+
+    let lead = |base: Style| {
+        if look.drop_target {
+            Span::styled(DROP_RAIL, base.fg(colors.success))
+        } else {
+            Span::styled(" ", base)
+        }
+    };
+    let tail = if show_actions { ACTIONS_WIDTH + 1 } else { 1 };
+    let text_width =
+        usize::from(area.width.saturating_sub(1 + tail)).saturating_sub(display_width(rows::MARK));
+    let text = truncate(&rows::headline(item), text_width);
+    let pad = text_width.saturating_sub(display_width(&text));
+    let mut first = vec![
+        lead(base),
+        Span::styled(rows::MARK, base.fg(colors.faint)),
+        Span::styled(text, base.fg(text_fg)),
+        Span::styled(" ".repeat(pad), base),
+    ];
+    if show_actions {
+        first.extend(action_spans(look, base, item.editable, theme));
+    }
+    first.push(Span::styled(" ", base));
+
+    let detail = detail_line(item, look, (base, lead(base)), area.width, theme);
+    list_drawer::draw_item(frame, area, (Line::from(first), detail), bg, area.bottom());
+    Some(drawn)
+}
+
+/// An entry's second row: what it is and who sent it, indented under its
+/// headline, after the same `lead` (the drop rail or a space) on `base`.
+fn detail_line(
+    item: &crate::events::QueuedItemView,
+    look: RowLook,
+    (base, lead): (Style, Span<'static>),
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    let fg = if look.selected {
+        theme.colors.on_selection
+    } else {
+        theme.colors.muted
+    };
+    let indent = display_width(rows::MARK);
+    let room = usize::from(width).saturating_sub(1 + indent + 1);
+    Line::from(vec![
+        lead,
+        Span::styled(" ".repeat(indent), base),
+        Span::styled(truncate(&rows::detail(item), room), base.fg(fg)),
+    ])
+}
+
+/// The row's background, if any, and its text color.
+fn row_colors(look: RowLook, editable: bool, theme: &Theme) -> (Option<Color>, Color) {
+    let colors = &theme.colors;
+    if look.selected {
+        (Some(colors.selection), colors.on_selection)
+    } else if look.lit {
+        (Some(colors.surface_hover), colors.foreground)
+    } else if editable {
+        (None, colors.list_primary)
+    } else {
+        (None, colors.muted)
+    }
+}
+
+/// Where the send-now, edit and remove actions of `row` go, when drawn.
+fn action_rects(
+    row: Rect,
+    show_actions: bool,
+    editable: bool,
+) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
+    let right = row.x + row.width;
+    (
+        show_actions.then(|| Rect {
+            x: right - ACTIONS_WIDTH,
+            width: 10,
+            ..row
+        }),
+        (show_actions && editable).then(|| Rect {
+            x: right - 6,
+            width: 3,
+            ..row
+        }),
+        show_actions.then(|| Rect {
+            x: right - 3,
+            width: 3,
+            ..row
+        }),
+    )
+}
+
+/// The send-now, edit and remove actions after the row's text.
+fn action_spans<'a>(look: RowLook, base: Style, editable: bool, theme: &Theme) -> [Span<'a>; 6] {
+    let colors = &theme.colors;
+    let action = |part: QueuePart| {
+        let color = if look.hovered_part == Some(part) {
+            colors.foreground
+        } else if look.selected {
+            colors.on_selection
+        } else {
+            colors.muted
+        };
+        base.fg(color)
+    };
+    let edit = if editable { EDIT } else { " " };
+    [
+        Span::styled(" ", base),
+        Span::styled(SEND_NOW, action(QueuePart::SendNow)),
+        Span::styled("  ", base),
+        Span::styled(edit, action(QueuePart::Edit)),
+        Span::styled("  ", base),
+        Span::styled(REMOVE, action(QueuePart::Remove)),
+    ]
+}
+
+/// The input box's title while it holds a queued message being edited.
+#[must_use]
+pub(super) fn editing_title(color: Color) -> Line<'static> {
+    Line::from(Span::styled(
+        " Editing queued message ",
+        Style::default().fg(color),
+    ))
+}
+
+#[cfg(test)]
+mod tests;

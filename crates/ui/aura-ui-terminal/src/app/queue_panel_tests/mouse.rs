@@ -103,6 +103,10 @@ fn a_click_on_a_row_leaves_the_keys_in_the_input() {
     assert!(events(&mut rx).is_empty());
     assert_eq!(texts(&app), ["first", "second", "/compact"]);
     assert_eq!(app.queue_selected(), None, "a click does not take the keys");
+    // It opened the entry in full; Esc puts the chat back.
+    assert!(app.detail_view().is_some(), "the entry is open in full");
+    key(&mut app, KeyCode::Esc, KeyModifiers::empty());
+    assert!(app.detail_view().is_none());
 
     // Letters that are shortcuts in the panel are typed into the input.
     type_text(&mut app, "send e");
