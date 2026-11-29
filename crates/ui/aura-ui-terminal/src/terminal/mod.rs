@@ -12,8 +12,11 @@ use crossterm::{
         self, DisableBracketedPaste, DisableMouseCapture, EnableMouseCapture, Event, KeyCode,
         KeyEventKind, KeyModifiers, PopKeyboardEnhancementFlags,
     },
-    execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    execute, queue,
+    terminal::{
+        disable_raw_mode, enable_raw_mode, BeginSynchronizedUpdate, EndSynchronizedUpdate,
+        EnterAlternateScreen, LeaveAlternateScreen,
+    },
 };
 use keyboard::{
     enable_bracketed_paste, enable_keyboard_enhancement, keyboard_enhancement_supported,
@@ -129,9 +132,20 @@ impl Terminal {
         Ok(frames::run(self, app)?)
     }
 
-    /// Draw `app` as it is, copy what it asked to, and lay its images
-    /// over the cells.
+    /// Draw `app` as it is, as one update of the screen.
     fn draw_app(&mut self, app: &mut App) -> io::Result<()> {
+        // Drawing moves the terminal's cursor from cell to cell; shown
+        // half drawn, the input's cursor would jump about and blink anew
+        // with every frame while anything on screen streams.
+        queue!(self.inner.backend_mut(), BeginSynchronizedUpdate)?;
+        let drawn = self.draw_cells(app);
+        let ended = execute!(self.inner.backend_mut(), EndSynchronizedUpdate);
+        drawn.and(ended)
+    }
+
+    /// Draw `app`'s cells, copy what it asked to, and lay its images over
+    /// the cells.
+    fn draw_cells(&mut self, app: &mut App) -> io::Result<()> {
         let theme = self.theme.clone();
         let frame = self.inner.draw(|frame| {
             renderer::render(frame, app, &theme);
