@@ -49,6 +49,17 @@ mod error;
 pub mod failure;
 pub mod forge;
 mod git;
+
+/// How every merge the queue and `git_ship` make treats a folder one side
+/// moved: a file the other side added in the old folder goes into the new
+/// one, and the rename limit is high enough for a move of thousands of
+/// files (the `repos/` move, `docs/monorepo.md` 10.6). Git's default
+/// leaves such a file for a person to confirm, which would park every
+/// entry that adds a changelog fragment across a move.
+pub const MERGE_ACROSS_MOVES: [(&str, &str); 2] = [
+    ("merge.directoryRenames", "true"),
+    ("merge.renameLimit", "20000"),
+];
 mod history;
 mod integrate;
 pub mod lease;
