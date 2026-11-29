@@ -103,7 +103,24 @@ fn refusing_gh(dir: &std::path::Path) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    wait_until_runnable(&gh);
     gh
+}
+
+/// Wait until `program`, just written, can run. A test forking a process
+/// on another thread while it was being written holds a copy of its
+/// write handle until that child execs, and running it meanwhile fails
+/// with "Text file busy" (ETXTBSY), which made this test flaky.
+fn wait_until_runnable(program: &std::path::Path) {
+    const ETXTBSY: i32 = 26;
+    for _ in 0..200 {
+        match std::process::Command::new(program).output() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
 }
 
 #[cfg(unix)]
