@@ -171,51 +171,9 @@ impl GhForge {
 
     /// Run `gh <args>` with `stdin`; its standard output.
     async fn gh(&self, args: &[&str], stdin: Option<&str>) -> Result<String, ForgeError> {
-        let mut command = Command::new(&self.gh);
-        command
-            .args(args)
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GH_NO_UPDATE_NOTIFIER", "1")
-            .env("NO_COLOR", "1")
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let asked = || self.token_source.as_ref().and_then(|source| source());
-        let token = self.token.clone().or_else(asked);
-        if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
-            command.env("GH_TOKEN", token);
-        }
+        let mut command = self.command(args, stdin.is_some());
         let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-        let run = async {
-            let mut child = command.spawn().map_err(|e| {
-                ForgeError::Unavailable(format!("could not run {}: {e}", self.gh.display()))
-            })?;
-            if let (Some(text), Some(mut input)) = (stdin, child.stdin.take()) {
-                match input.write_all(text.as_bytes()).await {
-                    // `gh` ended without reading all of it (it failed
-                    // early, or didn't need it): its exit status says
-                    // which, below.
-                    Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
-                    Err(e) => {
-                        return Err(ForgeError::Failed(format!(
-                            "gh {what}: writing its input: {e}"
-                        )))
-                    }
-                    Ok(()) => {}
-                }
-                // Closed, so `gh` sees the input end.
-                drop(input);
-            }
-            child
-                .wait_with_output()
-                .await
-                .map_err(|e| ForgeError::Failed(format!("gh {what}: {e}")))
-        };
+        let run = self.spawn(&mut command, stdin, &what);
         let output = tokio::time::timeout(self.timeout, run)
             .await
             .map_err(|_| {
@@ -230,6 +188,62 @@ impl GhForge {
         }
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(classify(&format!("gh {what}"), &stderr))
+    }
+
+    /// `gh <args>`, never prompting, with the token when there is one and
+    /// a pipe for its input when it takes one.
+    fn command(&self, args: &[&str], takes_input: bool) -> Command {
+        let mut command = Command::new(&self.gh);
+        command
+            .args(args)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .env("NO_COLOR", "1")
+            .stdin(if takes_input {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let asked = || self.token_source.as_ref().and_then(|source| source());
+        let token = self.token.clone().or_else(asked);
+        if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
+            command.env("GH_TOKEN", token);
+        }
+        command
+    }
+
+    /// Start `command`, give it `stdin`, and wait for it to end.
+    async fn spawn(
+        &self,
+        command: &mut Command,
+        stdin: Option<&str>,
+        what: &str,
+    ) -> Result<std::process::Output, ForgeError> {
+        let mut child = command.spawn().map_err(|e| {
+            ForgeError::Unavailable(format!("could not run {}: {e}", self.gh.display()))
+        })?;
+        if let (Some(text), Some(mut input)) = (stdin, child.stdin.take()) {
+            match input.write_all(text.as_bytes()).await {
+                // `gh` ended without reading all of it (it failed early,
+                // or didn't need it): its exit status says which, below.
+                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+                Err(e) => {
+                    return Err(ForgeError::Failed(format!(
+                        "gh {what}: writing its input: {e}"
+                    )))
+                }
+                Ok(()) => {}
+            }
+            // Closed, so `gh` sees the input end.
+            drop(input);
+        }
+        child
+            .wait_with_output()
+            .await
+            .map_err(|e| ForgeError::Failed(format!("gh {what}: {e}")))
     }
 
     async fn list_open(&self, request: &PrRequest<'_>) -> Result<Option<PullRequest>, ForgeError> {
