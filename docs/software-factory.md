@@ -266,8 +266,19 @@ batching are designed in [merge-queue-runner.md](merge-queue-runner.md).
   runs at a time.
   - A new push of a branch that is still queued updates that entry's head
     and keeps its place.
-  - The same push again, while it is queued, running or merged, is a
-    duplicate.
+  - The same push again (the same branch and head) is a duplicate in any
+    state: queued, running, merged, failed or cancelled. Only a new head,
+    or `queue_requeue` by hand, runs it again. A cloud turn re-read or
+    an agent shipping an unchanged branch can't loop.
+  - A branch that failed twice or more in a row since it last merged
+    waits before its next entry starts: 1 minute, doubling with each
+    failure more, at most 30 minutes (`state/throttle.rs`). Its entry
+    keeps its place and takes its pushes; other branches pass it.
+  - A branch with no commits beyond the target (its head is on the
+    target already) lands as a no-op: the queue checks that before any
+    PR call, closes its open PR if it has one, deletes the branch and
+    marks the entry merged. It never runs `gh pr create`, which GitHub
+    refuses with "No commits between".
 - **One queue per repo:**
   - A repo's queue is keyed by its common git dir. Every worktree and
     clone path of the repo inside the hub therefore shares one queue and

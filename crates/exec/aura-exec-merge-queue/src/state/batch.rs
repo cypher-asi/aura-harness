@@ -9,8 +9,9 @@ impl QueueState {
     /// Start up to `max` queued entries at `now`, oldest first, for one
     /// batch, and return them. They are the oldest waiting entry and the
     /// ones after it that push to the same remote, stopping at the first
-    /// that doesn't: entries never land out of order. Parked entries are
-    /// skipped, as by [`Self::claim_next`]. Empty while one runs, a hold
+    /// that doesn't: entries never land out of order. Parked entries and
+    /// those of a throttled branch ([`Self::retry_at`]) are skipped, as by
+    /// [`Self::claim_next`]. Empty while one runs, a hold
     /// waits or none waits.
     pub fn claim_batch(&mut self, max: usize, now: DateTime<Utc>) -> Vec<MergeEntry> {
         if !self.may_start(now) {
@@ -18,10 +19,12 @@ impl QueueState {
         }
         let mut remote = None;
         let mut claimed = Vec::new();
-        let waiting = self
-            .entries
-            .iter_mut()
-            .filter(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none());
+        let throttled = self.throttled_branches(now);
+        let waiting = self.entries.iter_mut().filter(|entry| {
+            entry.status == MergeStatus::Queued
+                && entry.parked_at.is_none()
+                && !throttled.contains(&entry.branch)
+        });
         for entry in waiting {
             if claimed.len() >= max.max(1) {
                 break;

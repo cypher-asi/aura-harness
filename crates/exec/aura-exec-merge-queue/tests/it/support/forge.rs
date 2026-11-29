@@ -13,7 +13,7 @@ use aura_exec_merge_queue::forge::{
 use aura_exec_merge_queue::PrRef;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// One PR of the fake forge.
@@ -47,6 +47,10 @@ pub struct FakeForge {
     /// Runs once, just before the next merge: someone pushes, or closes
     /// the PR, between the test and the merge
     before_merge: Mutex<Option<Hook>>,
+    /// PRs opened through `open_or_find`
+    created: AtomicUsize,
+    /// PR creations refused: no commits between the branch and its base
+    refused: AtomicUsize,
 }
 
 impl FakeForge {
@@ -59,6 +63,8 @@ impl FakeForge {
             unavailable: AtomicBool::new(false),
             auto_merges: AtomicBool::new(true),
             before_merge: Mutex::default(),
+            created: AtomicUsize::new(0),
+            refused: AtomicUsize::new(0),
         }
     }
 
@@ -130,6 +136,22 @@ impl FakeForge {
         out.status
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// Whether commit `sha` is on `branch` of origin.
+    fn on(&self, sha: &str, branch: &str) -> bool {
+        Command::new("git")
+            .args(["merge-base", "--is-ancestor", sha])
+            .arg(format!("refs/heads/{branch}"))
+            .current_dir(&self.origin)
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    /// How many PRs the queue asked to open (`gh pr create`), refused
+    /// ones included.
+    pub fn create_calls(&self) -> usize {
+        self.created.load(Ordering::SeqCst) + self.refused.load(Ordering::SeqCst)
     }
 
     fn up(&self) -> Result<(), ForgeError> {
@@ -210,6 +232,16 @@ impl Forge for FakeForge {
         {
             return Ok(self.view(open));
         }
+        if let Some(tip) = self.tip(request.branch) {
+            if self.on(&tip, request.target) {
+                self.refused.fetch_add(1, Ordering::SeqCst);
+                return Err(ForgeError::Failed(format!(
+                    "gh pr create: pull request create failed: GraphQL: No commits between {} and {}",
+                    request.target, request.branch
+                )));
+            }
+        }
+        self.created.fetch_add(1, Ordering::SeqCst);
         let mut pr = FakePr {
             number: prs.len() as u64 + 1,
             branch: request.branch.to_string(),
@@ -225,6 +257,19 @@ impl Forge for FakeForge {
         let view = self.view(&mut pr);
         prs.push(pr);
         Ok(view)
+    }
+
+    async fn find_open(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        self.up()?;
+        let mut prs = self.prs.lock().unwrap();
+        let open = prs
+            .iter_mut()
+            .find(|pr| pr.branch == branch && pr.target == target && pr.state == PrState::Open);
+        Ok(open.map(|pr| self.view(pr)))
     }
 
     async fn open_pulls(&self, target: &str) -> Result<Vec<OpenPull>, ForgeError> {

@@ -315,6 +315,20 @@ impl Forge for GhForge {
         }
     }
 
+    async fn find_open(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        let request = PrRequest {
+            branch,
+            target,
+            title: "",
+            body: "",
+        };
+        self.list_open(&request).await
+    }
+
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError> {
         let repo = self.slug.to_string();
         let shown = self

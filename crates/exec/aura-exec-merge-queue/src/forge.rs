@@ -143,6 +143,18 @@ pub trait Forge: Send + Sync {
     /// there is none.
     async fn open_or_find(&self, request: &PrRequest<'_>) -> Result<PullRequest, ForgeError>;
 
+    /// The open PR of `branch` into `target`, if any. A read only: it
+    /// never opens one, so it is safe for a branch with no commits
+    /// beyond the target. The default finds none.
+    async fn find_open(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        let _ = (branch, target);
+        Ok(None)
+    }
+
     /// PR `number` as it is now.
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError>;
 

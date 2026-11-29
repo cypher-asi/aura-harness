@@ -2,7 +2,9 @@
 //!
 //! 1. The branch's tip is the head that gets tested: a push since the
 //!    entry was queued is tested too, a force-push that dropped the
-//!    queued commit fails the entry.
+//!    queued commit fails the entry. A tip already on the target landed
+//!    already: its open PR is closed (only looked up, never opened) and
+//!    the entry is merged with nothing to merge.
 //! 2. The queue finds or opens the PR and sets its status to pending.
 //! 3. It merges the latest target in its own worktree (resolving
 //!    generated files as for a push) and runs the checks there.
@@ -51,6 +53,12 @@ impl GitIntegrator {
         target: &str,
     ) -> Step<RunOutcome> {
         let head = self.branch_tip(entry).await?;
+        // Before any PR call: a branch with no commits beyond the target
+        // can't have a PR opened (GitHub refuses with "No commits
+        // between"), and has nothing left to land.
+        if self.on_target(&head, target).await? {
+            return Ok(self.already_landed(forge, entry, &head, target).await);
+        }
         let (title, body) = self.pr_text(entry, target, &head).await?;
         let request = PrRequest {
             branch: &entry.branch,
@@ -92,9 +100,6 @@ impl GitIntegrator {
             head: head.to_string(),
             ..entry.clone()
         };
-        if self.on_target(head, target).await? {
-            return self.already_landed(forge, entry, pr, head, target).await;
-        }
         // Always a merge commit, the target first, even for a branch based
         // on the target: it is what the checks run on, what the PR's
         // branch moves to, and what the target moves to, unchanged.
@@ -176,22 +181,30 @@ impl GitIntegrator {
         })
     }
 
-    /// The entry's head is already on the target: done, through the PR
-    /// when GitHub saw it merge.
+    /// The entry's head `head` is already on the target's tip `target`:
+    /// landed, with nothing to merge. Its open PR, if it has one, is
+    /// closed (looked up only: no PR is ever opened for it) and its
+    /// branch deleted. A forge that can't be asked is logged; the entry
+    /// landed either way.
     async fn already_landed(
         &self,
         forge: &dyn Forge,
         entry: &MergeEntry,
-        pr: &PullRequest,
         head: &str,
         target: &str,
-    ) -> Step<RunOutcome> {
-        let number = pr.pr.number;
-        let now = forge.pr(number).await.ok();
-        if now.as_ref().is_some_and(|now| now.state == PrState::Open) {
+    ) -> RunOutcome {
+        let name = &self.config.target;
+        let pr = match forge.find_open(&entry.branch, name).await {
+            Ok(pr) => pr,
+            Err(error) => {
+                tracing::warn!(%error, branch = %entry.branch, "Could not look up the PR of a branch that landed already");
+                None
+            }
+        };
+        if let Some(open) = pr.as_ref().filter(|pr| pr.state == PrState::Open) {
+            let number = open.pr.number;
             let said = format!(
-                "Already on {} at {}: nothing is left to merge, so the merge queue closes this PR.",
-                self.config.target,
+                "Already on {name} at {}: nothing is left to merge, so the merge queue closes this PR.",
                 short_sha(target)
             );
             if let Err(error) = forge.close(number, &said).await {
@@ -199,14 +212,21 @@ impl GitIntegrator {
             }
         }
         self.delete_branch(entry, head).await;
-        let merged = now.filter(|now| now.state == PrState::Merged);
-        Ok(RunOutcome::Merged {
-            merged: merged
-                .and_then(|now| now.merge_commit)
-                .unwrap_or_else(|| target.to_string()),
-            note: "already on the target branch; nothing to merge".to_string(),
-            pr: Some(pr.pr.clone()),
-        })
+        let merged = pr
+            .as_ref()
+            .filter(|pr| pr.state == PrState::Merged)
+            .and_then(|pr| pr.merge_commit.clone())
+            .unwrap_or_else(|| target.to_string());
+        let via = if pr.is_some() { "" } else { ", no PR opened" };
+        RunOutcome::Merged {
+            merged,
+            note: format!(
+                "landed already: {} is on {name} at {}; nothing to merge{via}",
+                short_sha(head),
+                short_sha(target)
+            ),
+            pr: pr.map(|pr| pr.pr),
+        }
     }
 
     /// The branch's tip as fetched: the head to test. It must still hold

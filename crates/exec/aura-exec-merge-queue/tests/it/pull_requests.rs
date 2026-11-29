@@ -334,6 +334,7 @@ async fn a_pr_already_on_main_is_closed_and_its_branch_deleted() {
     let head = request.push.head.clone();
     // Someone put it on main by hand, and GitHub didn't mark the PR.
     git(&world.origin, &["update-ref", "refs/heads/main", &head]);
+    forge.open_by_hand("aura/a-rus1", "main");
     queue.enqueue(request).await.unwrap();
 
     let done = processor.process_next().await.unwrap().unwrap();
