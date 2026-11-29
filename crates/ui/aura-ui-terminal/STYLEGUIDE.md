@@ -520,8 +520,10 @@ under a fold arrow, then the timeline, newest first.
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
   (at most 3 lines, a blank row apart), and the plain `#slug` in bold
   `foreground`, cut with `…`. The welcome is `text` and its last line
-  `muted`. It is drawn, not posted: the first message replaces it, and
-  a member's own chat never shows it.
+  `muted`. Its words are prose, as posts are, so the desktop sets them
+  in its proportional face; the banner stays on the grid. It is drawn,
+  not posted: the first message replaces it, and a member's own chat
+  never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
 - **Replies**: `text`, list markers `muted`, inline code `secondary` on
   `surface`; each line of text is a paragraph, a blank row above it

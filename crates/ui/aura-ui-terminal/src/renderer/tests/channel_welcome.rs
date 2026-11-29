@@ -39,6 +39,48 @@ fn an_empty_channel_shows_its_slug_as_a_banner_over_the_welcome() {
 }
 
 #[test]
+fn the_welcome_is_prose_and_its_banner_stays_on_the_grid() {
+    #[allow(clippy::cast_precision_loss)]
+    fn half(text: &str, _: ratatui::style::Modifier) -> f32 {
+        text.chars().count() as f32 / 2.0
+    }
+
+    let mut app = empty_channel();
+    app.set_prose_measure(half);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+    let frame = terminal
+        .draw(|frame| super::super::render(frame, &mut app, &test_theme()))
+        .unwrap();
+    let rows = app.prose_rows();
+    let texts: Vec<String> = rows
+        .iter()
+        .map(|row| {
+            (row.x..row.x + row.width)
+                .map(|x| frame.buffer[(x, row.y)].symbol())
+                .collect()
+        })
+        .collect();
+    assert_eq!(texts[0], "Welcome to #zode: Ship it.", "{texts:#?}");
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.starts_with("Mention a member")),
+        "the hint too: {texts:#?}"
+    );
+    for (row, text) in rows.iter().zip(&texts) {
+        assert!(
+            text.chars().count() > usize::from(row.width) * 3 / 2,
+            "packed into the cells the face covers: {text:?}"
+        );
+    }
+    assert!(!shows_banner(&texts), "{texts:#?}");
+    let screen: Vec<String> = (0..40)
+        .map(|y| (0..140).map(|x| frame.buffer[(x, y)].symbol()).collect())
+        .collect();
+    assert!(shows_banner(&screen), "{}", screen.join("\n"));
+}
+
+#[test]
 fn a_channel_with_a_post_shows_its_chat_instead() {
     let mut app = empty_channel();
     app.process_command(UiCommand::SetChannelPosts {
