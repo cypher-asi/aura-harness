@@ -182,16 +182,18 @@ fn draw_list(
 pub(super) fn agent_badge<'b>(
     theme: &Theme,
     (plan_mode, active): (bool, bool),
-    cloud: Option<&'b (String, bool)>,
+    cloud: Option<&'b CloudMark>,
 ) -> Option<RowBadge<'b>> {
     let colors = &theme.colors;
-    let cloud = cloud.map(|(text, foreign)| {
-        let color = match (*foreign, active) {
-            (true, _) => colors.faint,
-            (false, true) => colors.success,
-            (false, false) => colors.muted,
+    let cloud = cloud.map(|mark| {
+        let color = match (mark.update_failed, mark.foreign, active) {
+            // Its node is older than the hub's, and couldn't be updated.
+            (true, _, _) => crate::renderer::failure_color(theme),
+            (false, true, _) => colors.faint,
+            (false, false, true) => colors.success,
+            (false, false, false) => colors.muted,
         };
-        (text.as_str(), color)
+        (mark.text.as_str(), color)
     });
     if plan_mode {
         return Some(RowBadge {
@@ -201,6 +203,36 @@ pub(super) fn agent_badge<'b>(
     }
     cloud.map(|(text, color)| RowBadge::new(text, color))
 }
+
+/// A cloud agent's mark after its name: the cloud (with its owner when
+/// another user's), then `!` while the hub couldn't update its node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::renderer) struct CloudMark {
+    text: String,
+    foreign: bool,
+    update_failed: bool,
+}
+
+/// [`CloudMark`] of `agent`, when it runs in the cloud.
+pub(in crate::renderer) fn cloud_mark(
+    app: &App,
+    agent: &crate::events::AgentSummary,
+) -> Option<CloudMark> {
+    let (mut text, foreign) = app.cloud_badge(&agent.id)?;
+    let update_failed = agent.update_failed.is_some();
+    if update_failed {
+        text.push_str(UPDATE_FAILED_MARK);
+    }
+    Some(CloudMark {
+        text,
+        foreign,
+        update_failed,
+    })
+}
+
+/// What follows a cloud agent's cloud while the hub couldn't update its
+/// node, in the failure color with it.
+pub(in crate::renderer) const UPDATE_FAILED_MARK: &str = "!";
 
 pub(super) fn aura_icon(app: &App) -> StatusIcon {
     let (glyph, color) = app.aura_frame();

@@ -100,6 +100,12 @@ impl FakeProvider {
         *self.exec.lock() = Some(handler);
     }
 
+    /// The handler `exec` answers with now, if one was set.
+    #[must_use]
+    pub fn exec_handler(&self) -> Option<ExecHandler> {
+        self.exec.lock().clone()
+    }
+
     /// Allow at most `max` machines.
     /// Make machines created from now on stay `Creating` (boxd's
     /// `pending`) for `gets` reads of their state, as a fresh machine can;

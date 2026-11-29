@@ -26,6 +26,7 @@
 
 use std::sync::Arc;
 
+use super::update_outcome::Outcome;
 use super::{CloudHub, TurnAsk};
 use crate::boot::{BootReporter, BootStage};
 
@@ -66,6 +67,8 @@ impl CloudHub {
         let _one_at_a_time = lock.lock().await;
         let hub_build = self.hub_build().await;
         if !self.fleet.needs_update(agent, hub_build.as_deref()) {
+            // Current: an earlier failure no longer holds.
+            self.record_update(agent, Outcome::Done);
             return false;
         }
         // Only an update that may happen shows: every turn of a current
@@ -173,39 +176,56 @@ impl CloudHub {
     /// Put the hub's cloud build on `agent`'s machine and restart its
     /// node, as [`crate::fleet::VmFleet::update_node`] does.
     async fn install_build(&self, agent: &str, boot: &BootReporter) -> bool {
+        let (restarted, outcome) = self.try_install(agent, boot).await;
+        if let Some(outcome) = outcome {
+            self.record_update(agent, outcome);
+        }
+        restarted
+    }
+
+    /// [`Self::install_build`]'s try, each step shown on `boot`: whether
+    /// the node was restarted, and how it went: done, failed (the old node
+    /// kept), or neither (`None`: its machine works right now).
+    async fn try_install(&self, agent: &str, boot: &BootReporter) -> (bool, Option<Outcome>) {
         // Still old: its turn runs without the commit tools.
-        let skip_rest = |why: String| {
-            let why = format!("{why}; {TOOLS_OFF}");
+        let skip_rest = |why: String, failed: bool| {
+            let shown = format!("{why}; {TOOLS_OFF}");
             for stage in &UPDATE_STAGES[1..] {
-                boot.skip(*stage, why.clone());
+                boot.skip(*stage, shown.clone());
             }
-            false
+            (false, failed.then_some(Outcome::Failed(why)))
         };
         let binary = match self.snapshots.local_binary().await {
             Ok(Some(binary)) => binary,
-            Ok(None) => return skip_rest("the hub has no cloud build to give it".into()),
+            Ok(None) => return skip_rest("the hub has no cloud build to give it".into(), true),
             Err(err) => {
                 tracing::warn!(%agent, error = %err, "no aura build to update an old cloud node with");
-                return skip_rest(format!("the hub's cloud build can't be read: {err}"));
+                return skip_rest(format!("the hub's cloud build can't be read: {err}"), true);
             }
         };
         if let Err(err) = binary.ensure_loads_on_machines(&self.home) {
             tracing::warn!(%agent, error = %err, "the hub's aura build can't run on the machines");
-            return skip_rest(format!("the hub's cloud build can't run there: {err}"));
+            return skip_rest(
+                format!("the hub's cloud build can't run there: {err}"),
+                true,
+            );
         }
         match self.fleet.update_node(agent, binary.bytes, boot).await {
-            Ok(NodeUpdate::Updated) => true,
+            Ok(NodeUpdate::Updated) => (true, Some(Outcome::Done)),
             Ok(NodeUpdate::Current) => {
                 for stage in &UPDATE_STAGES[1..] {
                     boot.skip(*stage, "it runs the hub's build already".to_string());
                 }
-                false
+                (false, Some(Outcome::Done))
             }
-            Ok(NodeUpdate::Busy) => skip_rest("its machine works right now".into()),
+            Ok(NodeUpdate::Busy) => skip_rest("its machine works right now".into(), false),
             Err(err) => {
                 tracing::warn!(%agent, error = %err, "could not update an old cloud node");
                 boot.fact("node", format!("update failed, kept the old node: {err}"));
-                false
+                (
+                    false,
+                    Some(Outcome::Failed(format!("the update failed: {err}"))),
+                )
             }
         }
     }
