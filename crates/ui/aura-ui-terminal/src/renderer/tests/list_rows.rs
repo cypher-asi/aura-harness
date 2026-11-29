@@ -3,7 +3,7 @@ use crate::events::{AgentSummary, BenchArm, BenchStatus, BenchTaskRow, BenchView
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Bring the app numbered `digit` to the front of the agents panel.
-fn show_app(app: &mut crate::App, digit: char) {
+pub(super) fn show_app(app: &mut crate::App, digit: char) {
     app.handle_key(KeyEvent::new(KeyCode::Char(digit), KeyModifiers::ALT));
 }
 
@@ -100,7 +100,7 @@ fn a_stopped_benchmark_is_muted() {
     let color = |label: &str| find_cell(&buffer, row_of(&buffer, label), label).map(|(_, s)| s.fg);
     let colors = test_theme().colors;
     assert_eq!(color("swe-pro"), Some(Some(colors.muted)), "stopped");
-    assert_eq!(color("coding"), Some(Some(colors.foreground)), "done");
+    assert_eq!(color("coding"), Some(Some(colors.list_primary)), "done");
 }
 
 #[test]

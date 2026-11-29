@@ -199,7 +199,7 @@ fn a_marked_section_colors_only_its_dot() {
     assert_eq!(text(&lines[2]), "● FAILED  a1b2c3d");
     assert_eq!(span(&lines[2], "●").style.fg, Some(theme.colors.error));
     let title = span(&lines[2], "FAILED");
-    assert_eq!(title.style.fg, Some(theme.colors.secondary));
+    assert_eq!(title.style.fg, Some(theme.colors.list_primary));
     assert!(lines[2]
         .spans
         .iter()

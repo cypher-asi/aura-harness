@@ -232,7 +232,7 @@ mod tests {
     fn dot_entries_are_muted_and_the_rest_foreground() {
         let theme = Theme::cyber();
         let normal = CellState::Normal;
-        let fg = Some(theme.colors.foreground);
+        let fg = Some(theme.colors.list_primary);
         let muted = Some(theme.colors.muted);
         assert_eq!(
             name_fg(&row("src", SandboxEntryKind::Dir), normal, &theme),

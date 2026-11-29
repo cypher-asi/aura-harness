@@ -179,7 +179,7 @@ fn member_rows<'a>(
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
     let name = if member.depth == 0 {
-        theme.colors.foreground
+        theme.colors.list_primary
     } else {
         theme.colors.muted
     };

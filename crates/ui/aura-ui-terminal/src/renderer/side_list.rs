@@ -47,10 +47,11 @@ impl Tone {
     }
 }
 
-/// The name style of a row with `tone`.
+/// The name style of a row with `tone`: an active item's first line in
+/// the lists' off-white `list_primary`, a settled one muted.
 pub(super) fn name_style(tone: Tone, theme: &Theme) -> Style {
     Style::default().fg(match tone {
-        Tone::Active => theme.colors.foreground,
+        Tone::Active => theme.colors.list_primary,
         Tone::Settled => theme.colors.muted,
     })
 }
@@ -96,7 +97,7 @@ mod tests {
         let theme = Theme::cyber();
         assert_eq!(
             name_style(Tone::Active, &theme).fg,
-            Some(theme.colors.foreground)
+            Some(theme.colors.list_primary)
         );
         assert_eq!(
             name_style(Tone::Settled, &theme).fg,

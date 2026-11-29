@@ -127,7 +127,7 @@ fn workflow_rows(
 ) -> [Line<'static>; 2] {
     let dot = workflow_dot(row);
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
+    let cell = cell_style(theme, state, crate::components::list_primary(theme));
     let ignition = ignition_text(row);
     let next = next_run_text(row, now);
     let name_row = list_row_with_detail(
