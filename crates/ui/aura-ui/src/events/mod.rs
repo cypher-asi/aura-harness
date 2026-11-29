@@ -41,7 +41,7 @@ pub use views::hud::{
     TodoView,
 };
 pub use views::integrations::{
-    IntegrationAction, IntegrationFieldView, IntegrationState, IntegrationView,
+    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
 };
 pub use views::mail::MailView;
 pub use views::merge_queue::{MergeEntryView, MergeQueueView, MergeStateView};
@@ -55,7 +55,10 @@ pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::records::{PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
+pub use views::workflow_api::{
+    IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
+    WorkflowUpdate,
+};
 pub use views::workflows::{
-    IgnitionKind, IgnitionSummary, SaveRejection, WorkflowRequest, WorkflowSummary, WorkflowUpdate,
-    WorkflowView,
+    WorkflowAction, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView,
 };

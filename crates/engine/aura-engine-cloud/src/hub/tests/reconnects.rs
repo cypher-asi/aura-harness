@@ -77,6 +77,7 @@ async fn place_on(
     let placed = PlacedAgent {
         zns: "0://scout".into(),
         name: "scout".into(),
+        code: None,
         project: "p1".into(),
         project_dir: std::env::temp_dir(),
         machine: name.into(),

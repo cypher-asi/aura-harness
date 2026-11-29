@@ -55,6 +55,7 @@ impl App {
             flow: flow::FlowState::default(),
             bench: BenchState::default(),
             integrations: crate::app::apps::integrations::IntegrationsState::default(),
+            workflows: crate::app::apps::workflows::WorkflowsState::default(),
             log: run_log::LogState::default(),
         }
     }

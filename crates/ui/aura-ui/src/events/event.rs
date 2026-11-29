@@ -1,7 +1,6 @@
 //! Events the UI sends to the application logic.
 
-use super::RewindScope;
-use super::{BenchRequest, ImageAttachment, LogRequest};
+use super::{BenchRequest, ImageAttachment, LogRequest, RewindScope};
 #[cfg(doc)]
 use super::{ProcessSummary, QueuedItemView, UiCommand};
 use crate::mode_command::{ApprovalLevel, PermissionMode};
@@ -410,6 +409,15 @@ pub enum UiEvent {
         action: crate::events::IntegrationAction,
     },
 
+    /// The user asked something of a workflow in the WORKFLOWS app;
+    /// `Refresh` and `Create` take any id
+    Workflow {
+        /// Workflow id
+        id: String,
+        /// What was asked
+        action: crate::events::WorkflowAction,
+    },
+
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
     LoadOlderMerges {
@@ -449,5 +457,5 @@ pub enum UiEvent {
         images: Vec<ImageAttachment>,
     },
     /// Something about workflows; see [`crate::events::WorkflowRequest`]
-    Workflow(crate::events::WorkflowRequest),
+    WorkflowRequest(crate::events::WorkflowRequest),
 }

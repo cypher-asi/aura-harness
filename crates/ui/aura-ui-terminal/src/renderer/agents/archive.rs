@@ -142,7 +142,7 @@ impl Archive<'_> {
             (true, false) => "▾",
         };
         let name = if agent.depth == 0 {
-            theme.colors.foreground
+            theme.colors.list_primary
         } else {
             theme.colors.muted
         };

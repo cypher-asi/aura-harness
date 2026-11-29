@@ -1,14 +1,6 @@
 //! Commands the application logic sends to the UI.
 
-use super::{
-    AgentDefinitionSummary, AgentSummary, BenchExample, BenchSession, BenchView, BootUpdate,
-    CallStats, CallUsage, ChannelPostView, ChannelSummary, ContextView, FileDiffData, FlowLane,
-    FlowNode, InstructionFileView, JobView, LogView, MailView, MessageData, ModelOptionView,
-    PlanView, PolicyView, ProcessSummary, ProjectSummary, QueuedItemView, RecordSummary,
-    SessionTotals, SourceUsage, TaskView, TodoView, ToolData, TraceNode,
-};
-#[cfg(doc)]
-use super::{UiEvent, MAX_RECORDS};
+use super::*;
 use crate::mode_command::{ApprovalLevel, PermissionMode};
 use std::path::PathBuf;
 
@@ -489,11 +481,15 @@ pub enum UiCommand {
     },
     /// Every integration, in the Integrations panel's order
     SetIntegrations(Vec<crate::events::IntegrationView>),
+    /// Every workflow, in the WORKFLOWS list's order
+    SetWorkflows(Vec<crate::events::WorkflowView>),
+    /// What a workflow action said, for the WORKFLOWS panel's notice
+    WorkflowNotice(Result<String, String>),
     /// The merge queue of a channel's repo, for its QUEUE tab
     SetMergeQueue {
         channel_id: String,
         queue: crate::events::MergeQueueView,
     },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
-    Workflow(crate::events::WorkflowUpdate),
+    WorkflowUpdate(crate::events::WorkflowUpdate),
 }

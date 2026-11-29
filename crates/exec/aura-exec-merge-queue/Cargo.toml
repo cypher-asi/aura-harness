@@ -10,6 +10,8 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+# Commit credit on the queue's merge commits (`CommitCredit`).
+aura-core-types = { path = "../../core/aura-core-types" }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 # The queue's work folder under the user's cache folder

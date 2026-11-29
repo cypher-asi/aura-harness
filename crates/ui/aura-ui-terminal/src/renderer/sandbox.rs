@@ -34,7 +34,7 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
     let icon = icon_tab.and_then(SidePanelTab::icon);
     let end = header::bar_end(bar, (icon, !channel_open, !channel_open), layout);
     if !hosted {
-        set_bar_areas(app, bar, end);
+        set_bar_areas(app, bar, &end);
     }
     let hovered = match app.hover() {
         Some(HoverTarget::SideTab(tab)) => Some(tab),
@@ -57,7 +57,7 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
             hovered: app.hover() == Some(HoverTarget::SideScope),
             cell: end.scope,
         }),
-        lead_icon: None,
+        lead_icons: Vec::new(),
         icon_tab: icon_tab.zip(icon).map(|(tab, icon)| header::IconTab {
             tab,
             icon,
@@ -77,7 +77,7 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
 
 /// Record where `bar`'s tabs and the buttons at its `end` fell, for the
 /// pointer.
-fn set_bar_areas(app: &mut App, bar: Rect, end: header::BarEnd) {
+fn set_bar_areas(app: &mut App, bar: Rect, end: &header::BarEnd) {
     app.set_side_tabs_area(Rect {
         width: end.tabs,
         ..bar
@@ -232,7 +232,7 @@ mod tests {
     fn dot_entries_are_muted_and_the_rest_foreground() {
         let theme = Theme::cyber();
         let normal = CellState::Normal;
-        let fg = Some(theme.colors.foreground);
+        let fg = Some(theme.colors.list_primary);
         let muted = Some(theme.colors.muted);
         assert_eq!(
             name_fg(&row("src", SandboxEntryKind::Dir), normal, &theme),

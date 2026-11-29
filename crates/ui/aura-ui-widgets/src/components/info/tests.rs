@@ -199,7 +199,7 @@ fn a_marked_section_colors_only_its_dot() {
     assert_eq!(text(&lines[2]), "● FAILED  a1b2c3d");
     assert_eq!(span(&lines[2], "●").style.fg, Some(theme.colors.error));
     let title = span(&lines[2], "FAILED");
-    assert_eq!(title.style.fg, Some(theme.colors.secondary));
+    assert_eq!(title.style.fg, Some(theme.colors.list_primary));
     assert!(lines[2]
         .spans
         .iter()
@@ -233,4 +233,37 @@ fn a_link_is_an_indented_plain_line_whose_index_comes_back() {
     assert_eq!(link.style.fg, Some(theme.colors.foreground));
     assert!(link.style.add_modifier.contains(Modifier::UNDERLINED));
     assert!(!link.style.add_modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_link_fact_is_one_plain_line_underlined_on_hover_whose_index_comes_back() {
+    let theme = Theme::cyber();
+    let mut info = Info::new(18, &theme).wrap_values();
+    info.section("MERGE", None);
+    let at = info.link_fact("PR", "https://github.com/owner/repo/pull/12", true);
+    let plain = info.link_fact("PR", "#12", false);
+    assert_eq!(
+        info.line_count(),
+        3,
+        "one line each, even under wrap_values"
+    );
+    let lines = info.into_lines();
+    assert_eq!(at, 1);
+    let underlined = |line: &ratatui::text::Line<'_>| {
+        line.spans
+            .last()
+            .is_some_and(|span| span.style.add_modifier.contains(Modifier::UNDERLINED))
+    };
+    assert!(underlined(&lines[at]));
+    assert!(!underlined(&lines[plain]));
+    assert!(
+        text(&lines[plain]).starts_with("  PR"),
+        "{:?}",
+        text(&lines[plain])
+    );
+    assert!(
+        text(&lines[at]).chars().count() <= 18,
+        "cut to fit: {:?}",
+        text(&lines[at])
+    );
 }

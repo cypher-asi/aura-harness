@@ -124,14 +124,21 @@ fn test_arrows_toggle_agents_tabs_without_switching_agent() {
     assert_eq!(app.agents_tab(), AgentsTab::Projects);
     app.handle_key(key(KeyCode::Left));
     assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    // Left of CHANNELS wraps to the bar's last icon, BENCH's wrench.
     app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    assert_eq!(app.agents_tab(), AgentsTab::Bench);
     app.handle_key(key(KeyCode::Right));
     assert_eq!(app.agents_tab(), AgentsTab::Channels);
     app.handle_key(key(KeyCode::Right));
     assert_eq!(app.agents_tab(), AgentsTab::Projects);
 
-    assert!(rx.try_recv().is_err());
+    // BENCH asks for its list on the way; no agent is switched to.
+    while let Ok(event) = rx.try_recv() {
+        assert!(
+            matches!(event, UiEvent::Bench { .. }),
+            "only BENCH's list was asked for: {event:?}"
+        );
+    }
 }
 
 #[test]

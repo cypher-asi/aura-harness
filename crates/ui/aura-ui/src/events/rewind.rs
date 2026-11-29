@@ -1,4 +1,4 @@
-//! What `/rewind` puts back.
+//! How far `/rewind` goes back.
 
 /// What `/rewind` puts back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

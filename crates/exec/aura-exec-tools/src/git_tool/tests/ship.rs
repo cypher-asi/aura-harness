@@ -12,6 +12,7 @@ fn request(message: &str) -> ShipRequest<'_> {
         timeout: Duration::from_secs(20),
         push_policy: PushPolicy::single(Duration::from_secs(20)),
         task: None,
+        credit: None,
     }
 }
 

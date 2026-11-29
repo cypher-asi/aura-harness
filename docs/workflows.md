@@ -416,11 +416,14 @@ Full inputs and outputs stay in the agent's record; the log links to it.
 
 `command.rs` and `event.rs` are at the 500-line limit, so workflows get
 one nested variant each and their own modules
-(`aura-ui/src/events/workflows.rs`, `views/workflows.rs`):
+(`aura-ui/src/events/views/workflow_api.rs`). The WORKFLOWS tab's
+interim interface (`UiEvent::Workflow { id, action }`, `SetWorkflows`,
+`views/workflows.rs`, served by `aura-app`'s in-memory `workflows`)
+stays until runs land, then the tab moves to this API and it goes:
 
 ```rust
 // UI -> session
-UiEvent::Workflow(WorkflowRequest)
+UiEvent::WorkflowRequest(WorkflowRequest)
 pub enum WorkflowRequest {
     List,
     Open(WorkflowId),                       // asks for SetWorkflow
@@ -440,12 +443,12 @@ pub enum WorkflowRequest {
 }
 
 // session -> UI
-UiCommand::Workflow(WorkflowUpdate)
+UiCommand::WorkflowUpdate(WorkflowUpdate)
 pub enum WorkflowUpdate {
     SetList(Vec<WorkflowSummary>),
     Created { id: WorkflowId },             // after Create or Duplicate, before SetList
     ActionFailed { id: Option<WorkflowId>, message: String }, // any refused request
-    SetWorkflow(WorkflowView),              // graph + validation problems
+    SetWorkflow(WorkflowDetail),            // graph + validation problems
     Saved { id: WorkflowId, version: WorkflowVersion },
     SaveRejected { id: WorkflowId, reason: SaveRejection, current: WorkflowVersion },
                                             // stale base: followed by SetWorkflow
@@ -465,7 +468,7 @@ pub struct WorkflowSummary {
     pub next_fire_at_ms: Option<u64>,
 }
 
-pub struct WorkflowView {
+pub struct WorkflowDetail {
     pub workflow: Workflow,
     pub problems: Vec<GraphProblem>,        // { target: Node | Edge | Workflow,
                                             //   field: Option<String>, message, error }

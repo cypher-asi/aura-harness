@@ -6,8 +6,8 @@ use ratatui::style::Color;
 use ratatui::Terminal;
 use std::ops::Range;
 
-/// The pitch of a 14 px font: 18 px cells, list rows 1.3 as tall.
-const DESKTOP: ListPitch = ListPitch { cell: 18, tall: 23 };
+/// The pitch of a 14 px font: 18 px cells, half a row more an item.
+const DESKTOP: ListPitch = ListPitch { cell: 18, gap: 9 };
 
 fn draw(app: &mut App, height: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(120, height)).expect("backend");
@@ -44,19 +44,34 @@ fn the_default_pitch_leaves_every_list_as_it_was() {
 
 #[test]
 fn a_taller_pitch_fits_fewer_rows_from_the_top() {
-    assert_eq!(DESKTOP.fit(20), 15);
-    assert_eq!(DESKTOP.fit(1), 1, "a row is never lost");
-    assert_eq!(DESKTOP.fit(0), 0);
-    assert_eq!(ListPitch::default().fit(20), 20);
+    assert_eq!(DESKTOP.tall(1), 27, "a single-line row: 1.5 rows");
+    assert_eq!(
+        DESKTOP.tall(2),
+        23,
+        "each line of a two-line item: 2.5 rows an item"
+    );
+    assert_eq!(DESKTOP.fit(20, 1), 13);
+    assert_eq!(DESKTOP.fit(20, 2), 14, "seven whole two-line items");
+    assert_eq!(DESKTOP.fit(15, 2), 10, "never half an item");
+    assert_eq!(DESKTOP.fit(1, 1), 1, "a row is never lost");
+    assert_eq!(DESKTOP.fit(1, 2), 1);
+    assert_eq!(DESKTOP.fit(0, 1), 0);
+    assert_eq!(ListPitch::default().fit(20, 2), 20);
 
     let mut app = App::new();
     app.set_list_pitch(DESKTOP);
     let panel = Rect::new(1, 3, 32, 22);
     let shrunk = app.list_rows(panel, Rect::new(2, 4, 30, 20));
-    assert_eq!(shrunk, Rect::new(2, 4, 30, 15));
+    assert_eq!(shrunk, Rect::new(2, 4, 30, 13));
     let band = &app.list_bands()[0];
     assert_eq!((band.columns.clone(), band.rows.clone()), (1..33, 4..24));
-    assert_eq!(band.shown, 15);
+    assert_eq!((band.shown, band.tall), (13, 27));
+    let items = app.list_items(panel, Rect::new(2, 4, 30, 20), 2);
+    assert_eq!(items.height, 14);
+    assert_eq!(
+        (app.list_bands()[1].shown, app.list_bands()[1].tall),
+        (14, 23)
+    );
 }
 
 #[test]
@@ -96,13 +111,7 @@ fn channels_keep_their_highlight_in_the_rows_they_keep() {
 fn what_is_drawn_over_a_band_is_recorded_as_covered() {
     let area = Rect::new(0, 0, 10, 4);
     let mut buffer = Buffer::empty(area);
-    let mut band = ListBand {
-        columns: 2..8,
-        rows: 1..3,
-        shown: 1,
-        cells: Vec::new(),
-        covered: Vec::new(),
-    };
+    let mut band = ListBand::new(2..8, 1..3, (1, 27));
     band.capture(&buffer);
     band.cover(&buffer);
     assert!(band.covered(1).next().is_none(), "nothing drawn over it");

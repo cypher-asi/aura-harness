@@ -1,5 +1,5 @@
-//! UI events for channels, where agents run, cloud machines' files and
-//! workflows.
+//! UI events for channels, where agents run, cloud machines' files,
+//! integrations and workflows.
 
 use crate::event_loop::{channels, cloud, LoopState};
 use aura_ui::UiEvent;
@@ -20,7 +20,10 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::Integration { id, action } => {
             crate::integrations::act(state.commands.clone(), id, action);
         }
-        UiEvent::Workflow(request) => workflow_not_yet(state, request).await,
+        UiEvent::Workflow { id, action } => {
+            crate::workflows::act(state.commands.clone(), id, action);
+        }
+        UiEvent::WorkflowRequest(request) => workflow_not_yet(state, request).await,
         channel_event => channel(state, channel_event).await,
     }
 }
@@ -79,9 +82,11 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     }
 }
 
-/// Workflows have their types and API but no engine yet: the list is
-/// empty and anything else is refused, so a UI built against the API
-/// shows the right thing until runs land (see `docs/workflows.md`).
+/// The workflow API (`WorkflowRequest`) has no engine yet: its list is
+/// empty and anything else is refused, so a UI built against it shows the
+/// right thing until runs land (see `docs/workflows.md`). The WORKFLOWS
+/// tab's interim interface (`UiEvent::Workflow`) is served by
+/// `crate::workflows` meanwhile.
 async fn workflow_not_yet(state: &LoopState<'_>, request: aura_ui::events::WorkflowRequest) {
     use aura_ui::events::{WorkflowRequest as R, WorkflowUpdate as U};
     let update = match request {
@@ -93,7 +98,7 @@ async fn workflow_not_yet(state: &LoopState<'_>, request: aura_ui::events::Workf
     };
     let _ = state
         .commands
-        .send(aura_ui::UiCommand::Workflow(update))
+        .send(aura_ui::UiCommand::WorkflowUpdate(update))
         .await;
 }
 
