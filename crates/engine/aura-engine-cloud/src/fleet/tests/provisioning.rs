@@ -190,3 +190,43 @@ async fn waking_shows_only_when_the_machine_sleeps() {
     );
     assert_eq!(fact(&events, "woke from"), Some("asleep"));
 }
+
+#[tokio::test]
+async fn a_new_machine_boxd_still_has_pending_is_waited_for_before_it_is_configured() {
+    let (fleet, fake, _) = fleet(Duration::from_secs(300));
+    fake.boot_slowly(4);
+    let (boot, mut rx) = BootReporter::channel();
+    let view = fleet
+        .provision_reported(request("aa", MachineOrigin::Fresh), &boot)
+        .await
+        .expect("provisioned once it was up");
+    assert_eq!(view.state, VmState::Ready);
+    let events = drain(&mut rx);
+    assert_eq!(
+        stage_trail(&events)[..4],
+        [
+            (BootStage::Quota, "started"),
+            (BootStage::Quota, "done"),
+            (BootStage::Create, "started"),
+            (BootStage::Create, "done"),
+        ],
+        "the wait is part of creating it"
+    );
+    assert!(
+        format!("{events:?}").contains("still pending; waiting for it to run"),
+        "{events:?}"
+    );
+    let calls = fake.calls();
+    let first_exec = calls
+        .iter()
+        .position(|c| c.starts_with("Exec("))
+        .expect("configured");
+    let last_get = calls
+        .iter()
+        .rposition(|c| c.starts_with("Get(aura-re36-aa)"))
+        .expect("read");
+    assert!(
+        last_get < first_exec,
+        "nothing runs on it before it is up: {calls:?}"
+    );
+}

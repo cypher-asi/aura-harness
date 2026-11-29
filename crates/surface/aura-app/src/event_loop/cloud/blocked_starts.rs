@@ -131,6 +131,21 @@ mod tests {
                 ..
             })
         ));
+        // A builder boxd couldn't bring up is the machine's doing, not the
+        // project's: the fast retry, not a 10-minute block.
+        let pending = aura_engine_cloud::CloudError::Rpc {
+            op: "Exec",
+            code: "FailedPrecondition".into(),
+            message: "wake timed out: VM d36b1950 still pending".into(),
+        };
+        let pending = start_within(START_TIMEOUT, async { Err::<(), _>(pending) }).await;
+        assert!(matches!(
+            pending,
+            Err(StartFailure {
+                transient: true,
+                ..
+            })
+        ));
         let started = start_within(START_TIMEOUT, async { Ok(7) }).await;
         assert_eq!(started, Ok(7));
     }

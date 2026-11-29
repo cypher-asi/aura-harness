@@ -216,4 +216,6 @@ impl SnapshotBuilder {
 #[cfg(test)]
 mod build_once_tests;
 #[cfg(test)]
+mod pending_tests;
+#[cfg(test)]
 mod tests;
