@@ -24,9 +24,13 @@ use crate::error::chain;
 pub use crate::error::AgentDefinitionError;
 use files::{create_dir, read_definition, read_seeded, refresh_retired, write_file};
 
+mod bundled_skills;
 mod files;
 mod skills;
 
+pub use bundled_skills::{
+    bundled_skill_files, bundled_skill_names, write_bundled_skills, BUNDLED_SKILLS_DIR,
+};
 pub use skills::SkillsIn;
 
 const DEFINITIONS_DIR: &str = "agent_defs";
@@ -74,6 +78,11 @@ const SEED_DEFINITIONS: &[(&str, &str)] = &[
         "product-manager",
         include_str!("definitions/product-manager.md"),
     ),
+    ("3d-artist", include_str!("definitions/3d-artist.md")),
+    ("tech-artist", include_str!("definitions/tech-artist.md")),
+    ("rigger", include_str!("definitions/rigger.md")),
+    ("unreal-dev", include_str!("definitions/unreal-dev.md")),
+    ("render", include_str!("definitions/render.md")),
     (
         COORDINATOR_DEFINITION,
         include_str!("definitions/coordinator.md"),

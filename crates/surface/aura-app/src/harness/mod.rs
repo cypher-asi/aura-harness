@@ -329,6 +329,18 @@ fn wire_agents(setup: &mut HubSetup, gate: Arc<GateLive>, kernel_config: KernelC
     }
 }
 
+/// The hub's skill loader: the workspace's and the user's skills, then the
+/// built-in agents' skills, written to the data directory first. A
+/// failed write is logged: the hub runs without the built-in skills.
+fn hub_skills(data_dir: &std::path::Path, workspace_root: std::path::PathBuf) -> SkillLoader {
+    let mut skills = SkillLoader::with_defaults(Some(workspace_root), None);
+    match aura_engine_registry::definitions::write_bundled_skills(data_dir) {
+        Ok(dir) => skills.config_mut().bundled_dir = Some(dir),
+        Err(error) => tracing::warn!(%error, "Could not write the built-in skills"),
+    }
+    skills
+}
+
 /// The hub over `setup` and `wiring`, with its kernel factory.
 fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
     let background = wiring.background;
@@ -349,7 +361,7 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
         hub: hub_link.clone(),
     };
     let check_commands = setup.commands.clone();
-    let skills = SkillLoader::with_defaults(Some(setup.workspace_root), None);
+    let skills = hub_skills(&setup.data_dir, setup.workspace_root);
     let hub = event_loop::AgentHub::new(
         event_loop::AgentHubParts {
             registry: setup.registry,
@@ -420,4 +432,23 @@ fn unrestricted_full_access_from_env() -> bool {
         let value = value.trim();
         value == "1" || value.eq_ignore_ascii_case("true")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_hubs_skills_include_the_3d_agents_built_in_ones() {
+        let data = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let loader = super::hub_skills(data.path(), workspace.path().to_path_buf());
+        let skills = aura_context_skills::SkillManager::new(loader);
+        for name in [
+            "modeling-basics",
+            "rig-export-unreal",
+            "ue-cpp-module",
+            "batch-renders",
+        ] {
+            assert!(skills.get(name).is_ok(), "{name} is installed");
+        }
+    }
 }
