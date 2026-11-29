@@ -8,7 +8,10 @@ pub fn create_router() -> Router<AppState> {
     Router::new()
         .route("/health", get(handlers::health))
         .route("/v1/messages", post(handlers::proxy::messages))
-        .route("/v1/generate-image", post(handlers::image_gen::generate_image))
+        .route(
+            "/v1/generate-image",
+            post(handlers::image_gen::generate_image),
+        )
         .route(
             "/v1/generate-image/stream",
             post(handlers::image_gen::generate_image_stream),
@@ -34,8 +37,5 @@ pub fn create_router() -> Router<AppState> {
             "/v1/generate-video/config",
             get(handlers::generate_video::generate_video_config),
         )
-        .route(
-            "/v1/upload/presign",
-            post(handlers::upload::presign_upload),
-        )
+        .route("/v1/upload/presign", post(handlers::upload::presign_upload))
 }

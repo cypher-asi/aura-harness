@@ -295,8 +295,7 @@ mod tests {
     #[test]
     fn from_headers_threads_prompt_cache_key() {
         let h = header_map(&[("x-aura-prompt-cache-key", "instance:abc-123")]);
-        let ctx =
-            SessionContext::from_headers(&h).expect("cache key alone should yield Some");
+        let ctx = SessionContext::from_headers(&h).expect("cache key alone should yield Some");
         assert_eq!(ctx.prompt_cache_key.as_deref(), Some("instance:abc-123"));
         assert!(ctx.session_id.is_none());
     }

@@ -8,8 +8,8 @@ use axum::Json;
 
 use aura_gateway_auth::{AuthUser, AuthUserOrGuest};
 use aura_gateway_core::AppError;
-use aura_gateway_proxy::{billing, seedance, storage, veo};
 use aura_gateway_proxy::video_types::{VideoGenConfig, VideoMeta, VideoStreamEvent};
+use aura_gateway_proxy::{billing, seedance, storage, veo};
 
 use crate::state::AppState;
 
@@ -49,19 +49,28 @@ pub async fn generate_video_stream(
         state
             .ark_api_key
             .as_ref()
-            .ok_or_else(|| AppError::Internal("Video generation not configured (ARK API key)".into()))?
+            .ok_or_else(|| {
+                AppError::Internal("Video generation not configured (ARK API key)".into())
+            })?
             .clone()
     } else {
         state
             .google_api_key
             .as_ref()
-            .ok_or_else(|| AppError::Internal("Video generation not configured (Google API key)".into()))?
+            .ok_or_else(|| {
+                AppError::Internal("Video generation not configured (Google API key)".into())
+            })?
             .clone()
     };
 
     // Calculate cost (provider-specific pricing)
     let cost_cents = if is_seedance {
-        seedance::cost_cents(&input.model, &input.resolution, &input.aspect_ratio, input.duration_seconds)
+        seedance::cost_cents(
+            &input.model,
+            &input.resolution,
+            &input.aspect_ratio,
+            input.duration_seconds,
+        )
     } else {
         veo::cost_cents(&input.model, &input.resolution, input.duration_seconds)
     };
@@ -147,25 +156,21 @@ pub async fn generate_video_stream(
             };
 
             // Poll for completion
-            let video_url_temp = match seedance::poll_task(
-                &gen_state.http_client,
-                &api_key,
-                &task_id,
-                &event_tx,
-            )
-            .await
-            {
-                Ok(url) => url,
-                Err(e) => {
-                    let _ = event_tx
-                        .send(VideoStreamEvent::Error {
-                            code: "GENERATION_FAILED".to_string(),
-                            message: e,
-                        })
-                        .await;
-                    return;
-                }
-            };
+            let video_url_temp =
+                match seedance::poll_task(&gen_state.http_client, &api_key, &task_id, &event_tx)
+                    .await
+                {
+                    Ok(url) => url,
+                    Err(e) => {
+                        let _ = event_tx
+                            .send(VideoStreamEvent::Error {
+                                code: "GENERATION_FAILED".to_string(),
+                                message: e,
+                            })
+                            .await;
+                        return;
+                    }
+                };
 
             let _ = event_tx
                 .send(VideoStreamEvent::Progress {
@@ -175,23 +180,19 @@ pub async fn generate_video_stream(
                 .await;
 
             // Download from temporary URL (expires in 24h)
-            let video_bytes = match seedance::download_video(
-                &gen_state.http_client,
-                &video_url_temp,
-            )
-            .await
-            {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    let _ = event_tx
-                        .send(VideoStreamEvent::Error {
-                            code: "DOWNLOAD_FAILED".to_string(),
-                            message: e,
-                        })
-                        .await;
-                    return;
-                }
-            };
+            let video_bytes =
+                match seedance::download_video(&gen_state.http_client, &video_url_temp).await {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let _ = event_tx
+                            .send(VideoStreamEvent::Error {
+                                code: "DOWNLOAD_FAILED".to_string(),
+                                message: e,
+                            })
+                            .await;
+                        return;
+                    }
+                };
 
             let _ = event_tx
                 .send(VideoStreamEvent::Progress {
@@ -342,24 +343,19 @@ pub async fn generate_video_stream(
                 .await;
 
             // Download the video from Veo
-            let video_bytes = match veo::download_video(
-                &gen_state.http_client,
-                &api_key,
-                &video_uri,
-            )
-            .await
-            {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    let _ = event_tx
-                        .send(VideoStreamEvent::Error {
-                            code: "DOWNLOAD_FAILED".to_string(),
-                            message: e,
-                        })
-                        .await;
-                    return;
-                }
-            };
+            let video_bytes =
+                match veo::download_video(&gen_state.http_client, &api_key, &video_uri).await {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let _ = event_tx
+                            .send(VideoStreamEvent::Error {
+                                code: "DOWNLOAD_FAILED".to_string(),
+                                message: e,
+                            })
+                            .await;
+                        return;
+                    }
+                };
 
             let _ = event_tx
                 .send(VideoStreamEvent::Progress {
@@ -453,7 +449,10 @@ pub async fn generate_video_stream(
     Ok((
         StatusCode::OK,
         [
-            (axum::http::header::CONTENT_TYPE, "text/event-stream".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/event-stream".to_string(),
+            ),
             (axum::http::header::CACHE_CONTROL, "no-cache".to_string()),
             (
                 axum::http::header::HeaderName::from_static("x-accel-buffering"),
@@ -466,9 +465,7 @@ pub async fn generate_video_stream(
 }
 
 /// GET /v1/generate-video/config — Available models from all providers.
-pub async fn generate_video_config(
-    _auth: AuthUser,
-) -> Json<VideoGenConfig> {
+pub async fn generate_video_config(_auth: AuthUser) -> Json<VideoGenConfig> {
     let mut config = veo::get_config();
     config.models.extend(seedance::get_config());
     Json(config)

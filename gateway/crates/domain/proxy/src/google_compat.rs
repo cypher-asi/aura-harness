@@ -264,7 +264,10 @@ fn append_user_contents(
     for block in blocks {
         match block.get("type").and_then(Value::as_str) {
             Some("text") => {
-                let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+                let text = block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 user_parts.push(json!({ "text": text }));
             }
             Some("image") => {
@@ -273,7 +276,10 @@ fn append_user_contents(
                     .get("media_type")
                     .and_then(Value::as_str)
                     .unwrap_or("image/png");
-                let data = source.get("data").and_then(Value::as_str).unwrap_or_default();
+                let data = source
+                    .get("data")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 user_parts.push(json!({
                     "inlineData": { "mimeType": media_type, "data": data },
                 }));
@@ -474,7 +480,10 @@ mod tests {
         assert_eq!(body["contents"][1]["parts"][0]["text"], "Hi there");
         assert_eq!(body["generationConfig"]["maxOutputTokens"], 1024);
         assert_eq!(body["generationConfig"]["temperature"], 0.5);
-        assert_eq!(body["generationConfig"]["thinkingConfig"]["thinkingBudget"], 16_384);
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            16_384
+        );
         // Streaming is encoded in the URL, never the body.
         assert!(body.get("stream").is_none());
     }
@@ -516,10 +525,7 @@ mod tests {
         assert!(decl["parameters"].get("additionalProperties").is_none());
         assert_eq!(decl["parameters"]["properties"]["query"]["type"], "string");
 
-        assert_eq!(
-            body["toolConfig"]["functionCallingConfig"]["mode"],
-            "AUTO"
-        );
+        assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "AUTO");
 
         // Assistant tool_use -> functionCall; tool_result -> functionResponse
         // with the name resolved from the prior tool_use.
@@ -586,8 +592,7 @@ mod tests {
             }
         });
 
-        let normalized =
-            response_from_gemini("aura-gemini-2-5-pro", &response).expect("normalize");
+        let normalized = response_from_gemini("aura-gemini-2-5-pro", &response).expect("normalize");
 
         assert_eq!(normalized["model"], "aura-gemini-2-5-pro");
         assert_eq!(normalized["stop_reason"], "tool_use");

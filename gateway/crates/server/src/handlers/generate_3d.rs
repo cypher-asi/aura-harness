@@ -131,26 +131,55 @@ pub async fn generate_3d(
                                 let mut result = None;
                                 for attempt in 1..=3u8 {
                                     match async {
-                                        let resp = client.get(raw_glb_url)
-                                            .header("User-Agent", "Mozilla/5.0 (compatible; AuraBot/1.0)")
+                                        let resp = client
+                                            .get(raw_glb_url)
+                                            .header(
+                                                "User-Agent",
+                                                "Mozilla/5.0 (compatible; AuraBot/1.0)",
+                                            )
                                             .timeout(std::time::Duration::from_secs(10))
-                                            .send().await
+                                            .send()
+                                            .await
                                             .map_err(|e| format!("download: {e}"))?;
                                         if !resp.status().is_success() {
-                                            return Err(format!("download returned {}", resp.status()));
+                                            return Err(format!(
+                                                "download returned {}",
+                                                resp.status()
+                                            ));
                                         }
-                                        let bytes = resp.bytes().await
+                                        let bytes = resp
+                                            .bytes()
+                                            .await
                                             .map_err(|e| format!("bytes: {e}"))?;
                                         if bytes.len() > 50 * 1024 * 1024 {
-                                            return Err(format!("GLB too large: {}MB", bytes.len() / 1024 / 1024));
+                                            return Err(format!(
+                                                "GLB too large: {}MB",
+                                                bytes.len() / 1024 / 1024
+                                            ));
                                         }
-                                        s3.upload_bytes(bytes.to_vec(), &uid, "model/gltf-binary", "glb")
-                                            .await.map_err(|e| format!("S3: {e}"))
-                                    }.await {
-                                        Ok(url) => { result = Some(url); break; }
+                                        s3.upload_bytes(
+                                            bytes.to_vec(),
+                                            &uid,
+                                            "model/gltf-binary",
+                                            "glb",
+                                        )
+                                        .await
+                                        .map_err(|e| format!("S3: {e}"))
+                                    }
+                                    .await
+                                    {
+                                        Ok(url) => {
+                                            result = Some(url);
+                                            break;
+                                        }
                                         Err(e) => {
                                             tracing::warn!(attempt, error = %e, "GLB S3 re-upload attempt failed");
-                                            if attempt < 3 { tokio::time::sleep(std::time::Duration::from_secs(2)).await; }
+                                            if attempt < 3 {
+                                                tokio::time::sleep(std::time::Duration::from_secs(
+                                                    2,
+                                                ))
+                                                .await;
+                                            }
                                         }
                                     }
                                 }
@@ -284,22 +313,23 @@ pub async fn generate_3d_stream(
             .send(serde_json::json!({"type": "start", "ts": chrono::Utc::now().to_rfc3339()}))
             .await;
 
-        let task_id = match tripo::create_task(&gen_state.http_client, &tripo_api_key, &image_url)
-            .await
-        {
-            Ok(tid) => {
-                let _ = event_tx
-                    .send(serde_json::json!({"type": "submitted", "taskId": tid}))
+        let task_id =
+            match tripo::create_task(&gen_state.http_client, &tripo_api_key, &image_url).await {
+                Ok(tid) => {
+                    let _ = event_tx
+                        .send(serde_json::json!({"type": "submitted", "taskId": tid}))
+                        .await;
+                    tid
+                }
+                Err(e) => {
+                    let _ = event_tx
+                    .send(
+                        serde_json::json!({"type": "error", "code": "SUBMIT_FAILED", "message": e}),
+                    )
                     .await;
-                tid
-            }
-            Err(e) => {
-                let _ = event_tx
-                    .send(serde_json::json!({"type": "error", "code": "SUBMIT_FAILED", "message": e}))
-                    .await;
-                return;
-            }
-        };
+                    return;
+                }
+            };
 
         // Debit credits
         let _ = billing::report_image_usage(
@@ -324,11 +354,14 @@ pub async fn generate_3d_stream(
                 // Re-upload GLB to S3 so the browser can load it (Tripo CDN lacks CORS headers).
                 // Uses User-Agent header (required by Tripo CDN), 10s timeout, and 50MB size limit
                 // matching old AURA's proven approach. Retry up to 3 times.
-                let final_glb_url = if let (Some(ref raw_url), Some(ref s3)) = (&status.glb_url, &gen_state.s3_config) {
+                let final_glb_url = if let (Some(ref raw_url), Some(ref s3)) =
+                    (&status.glb_url, &gen_state.s3_config)
+                {
                     let mut s3_url = None;
                     for attempt in 1..=3u8 {
                         match async {
-                            let resp = gen_state.http_client
+                            let resp = gen_state
+                                .http_client
                                 .get(raw_url)
                                 .header("User-Agent", "Mozilla/5.0 (compatible; AuraBot/1.0)")
                                 .timeout(std::time::Duration::from_secs(10))
@@ -338,16 +371,28 @@ pub async fn generate_3d_stream(
                             if !resp.status().is_success() {
                                 return Err(format!("download returned {}", resp.status()));
                             }
-                            let bytes = resp.bytes().await
+                            let bytes = resp
+                                .bytes()
+                                .await
                                 .map_err(|e| format!("read bytes failed: {e}"))?;
                             // 50MB limit for GLB files (matching old AURA)
                             if bytes.len() > 50 * 1024 * 1024 {
-                                return Err(format!("GLB too large: {}MB", bytes.len() / 1024 / 1024));
+                                return Err(format!(
+                                    "GLB too large: {}MB",
+                                    bytes.len() / 1024 / 1024
+                                ));
                             }
-                            s3.upload_bytes(bytes.to_vec(), &gen_user_id, "model/gltf-binary", "glb")
-                                .await
-                                .map_err(|e| format!("S3 upload failed: {e}"))
-                        }.await {
+                            s3.upload_bytes(
+                                bytes.to_vec(),
+                                &gen_user_id,
+                                "model/gltf-binary",
+                                "glb",
+                            )
+                            .await
+                            .map_err(|e| format!("S3 upload failed: {e}"))
+                        }
+                        .await
+                        {
                             Ok(url) => {
                                 s3_url = Some(url);
                                 break;
@@ -441,7 +486,10 @@ pub async fn generate_3d_stream(
     Ok((
         StatusCode::OK,
         [
-            (axum::http::header::CONTENT_TYPE, "text/event-stream".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/event-stream".to_string(),
+            ),
             (axum::http::header::CACHE_CONTROL, "no-cache".to_string()),
             (
                 axum::http::header::HeaderName::from_static("x-accel-buffering"),
