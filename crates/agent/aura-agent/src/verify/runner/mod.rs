@@ -233,6 +233,12 @@ fn build_child_command(
     for (key, dir) in scratch.iter().flat_map(|scratch| scratch.vars()) {
         command.env(key, dir);
     }
+    // On a cloud node, builds don't fill its disk with incremental files.
+    command.envs(
+        aura_exec_tools::build_env::cloud_build_env()
+            .iter()
+            .copied(),
+    );
     command
 }
 
