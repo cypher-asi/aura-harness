@@ -94,10 +94,10 @@ async fn a_moved_head_is_queued_again_and_an_unknown_owner_is_skipped() {
 /// that no other test's fork can hold it open ("Text file busy").
 fn refusing_gh(dir: &std::path::Path) -> std::path::PathBuf {
     let gh = dir.join("gh");
-    aura_exec_merge_queue::test_support::write_executable(
+    aura_core_types::test_support::write_executable(
         &gh,
         "#!/bin/sh\necho 'HTTP 401: Bad credentials (https://api.github.com/graphql)' >&2\nexit 1\n",
-    );
+    ).unwrap();
     gh
 }
 

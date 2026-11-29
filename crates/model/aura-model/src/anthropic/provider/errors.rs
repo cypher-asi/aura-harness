@@ -1,7 +1,8 @@
 use super::RequestRoutingContext;
 use crate::anthropic::ApiError;
 use crate::error::ReasonerError;
-use crate::ModelContentProfile;
+use crate::plan_usage::{claude_limit, ClaudeLimit};
+use crate::{LimitReached, ModelContentProfile, Plan};
 use aura_core_types::ErrorChain;
 use std::time::Duration;
 use tracing::error;
@@ -22,11 +23,14 @@ pub(super) struct FailureMeta {
     pub body_preview: String,
 }
 
+/// Classify a failed response. A 429 that asks to wait longer than
+/// `max_wait` is a reached limit, not a rate limit to retry through.
 pub(super) async fn classify_api_error(
     response: reqwest::Response,
     routing: RequestRoutingContext,
     content_profile: Option<&ModelContentProfile>,
     wire_body_bytes: usize,
+    max_wait: Duration,
 ) -> (ApiError, FailureMeta) {
     let failure = FailedResponse::read(response).await;
     failure.log(routing);
@@ -36,7 +40,7 @@ pub(super) async fn classify_api_error(
         return failure.into_cloudflare_block(routing, content_profile, wire_body_bytes);
     }
 
-    failure.into_status_error()
+    failure.into_status_error(max_wait, crate::limit::now_unix())
 }
 
 /// A non-success response with its body buffered and its retry /
@@ -45,6 +49,8 @@ struct FailedResponse {
     status: reqwest::StatusCode,
     header_retry_after: Option<Duration>,
     request_id: Option<String>,
+    /// What a Claude plan's headers said of the refusal
+    claude_limit: Option<ClaudeLimit>,
     body: String,
     body_preview: String,
 }
@@ -53,6 +59,7 @@ impl FailedResponse {
     async fn read(response: reqwest::Response) -> Self {
         let status = response.status();
         let header_retry_after = parse_retry_after_header(response.headers());
+        let claude_limit = claude_limit(response.headers());
         // Pull any quota / request-id headers before consuming the response body so
         // 429/529 failures are easier to correlate with proxy-side logs.
         let header_request_id = response
@@ -68,6 +75,7 @@ impl FailedResponse {
             status,
             header_retry_after,
             request_id,
+            claude_limit,
             body,
             body_preview,
         }
@@ -139,13 +147,55 @@ impl FailedResponse {
         (err, self.into_meta("cloudflare_block", retry_after_s))
     }
 
-    fn into_status_error(self) -> (ApiError, FailureMeta) {
-        let (err, class) = status_error(self.status, &self.body, self.header_retry_after);
+    fn into_status_error(self, max_wait: Duration, now: u64) -> (ApiError, FailureMeta) {
+        let (mut err, mut class) = status_error(self.status, &self.body, self.header_retry_after);
+        if let ApiError::Overloaded {
+            status: 429,
+            message,
+            retry_after,
+        } = &err
+        {
+            if let Some(limit) = self.reached_limit(message, *retry_after, max_wait, now) {
+                (err, class) = (ApiError::LimitReached(Box::new(limit)), "limit_reached");
+            }
+        }
         let retry_after_s = match &err {
             ApiError::Overloaded { retry_after, .. } => retry_after.map(|d| d.as_secs()),
+            ApiError::LimitReached(limit) => limit.wait.map(|d| d.as_secs()),
             _ => self.header_retry_after_s(),
         };
         (err, self.into_meta(class, retry_after_s))
+    }
+
+    /// The limit this 429 says ran out, when it lasts longer than
+    /// `max_wait`: until the plan window's reset, else for as long as
+    /// the provider asked to wait (`retry_after`). A plan that refused
+    /// the call without saying until when has reached its limit too.
+    fn reached_limit(
+        &self,
+        message: &str,
+        retry_after: Option<Duration>,
+        max_wait: Duration,
+        now: u64,
+    ) -> Option<LimitReached> {
+        let plan = self.claude_limit.as_ref().filter(|limit| limit.rejected);
+        let resets_at = plan.and_then(|limit| limit.resets_at);
+        let wait = resets_at
+            .filter(|at| *at > now)
+            .map(|at| Duration::from_secs(at - now))
+            .or(retry_after);
+        if !wait.map_or(plan.is_some(), |wait| wait > max_wait) {
+            return None;
+        }
+        Some(LimitReached {
+            plan: plan.map(|_| Plan::Claude),
+            status: 429,
+            window: plan.and_then(|limit| limit.window.clone()),
+            resets_at: resets_at.or_else(|| wait.map(|wait| now + wait.as_secs())),
+            wait,
+            message: message.to_string(),
+            request_id: self.request_id.clone(),
+        })
     }
 
     fn into_meta(self, class: &'static str, retry_after_s: Option<u64>) -> FailureMeta {
@@ -180,10 +230,15 @@ pub(super) fn status_error(
             let retry_after = header_retry_after.or(body_retry_after);
             (
                 ApiError::Overloaded {
+                    status: status_code,
                     message: provider_api_error_message(status, body),
                     retry_after,
                 },
-                "rate_limited_429",
+                if status_code == 429 {
+                    "rate_limited_429"
+                } else {
+                    "overloaded_529"
+                },
             )
         }
         // Axis 2: generic 5xx from the upstream LLM / proxy. Routed

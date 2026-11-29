@@ -211,6 +211,19 @@ fn completed_write_tool_events() -> [Result<StreamEvent, ReasonerError>; 3] {
     ]
 }
 
+/// A call refused on a spent weekly Claude plan limit.
+fn limit_reached_error() -> ReasonerError {
+    ReasonerError::LimitReached(Box::new(aura_model::LimitReached {
+        plan: Some(aura_model::Plan::Claude),
+        status: 429,
+        window: Some("7d".into()),
+        resets_at: None,
+        wait: None,
+        message: "429 Too Many Requests".into(),
+        request_id: None,
+    }))
+}
+
 /// Shared lock so the retry-budget tests can swap
 /// `aura_config::reasoner().llm_retry` without racing each other or
 /// the config tests in `aura-reasoner`.
@@ -228,6 +241,7 @@ fn install_retry(max_retries: u32, initial_ms: u64, cap_ms: u64) -> aura_config:
 enum DisconnectKind {
     BodyReset,
     OpenRequest,
+    LimitReached,
     InvalidEvent,
     AfterTool,
     PartialAfterTool,
@@ -275,6 +289,9 @@ impl ModelProvider for DisconnectProvider {
             return Err(ReasonerError::Request(
                 "connection reset before headers".into(),
             ));
+        }
+        if matches!(self.kind, DisconnectKind::LimitReached) {
+            return Err(limit_reached_error());
         }
         let mut events = vec![
             Ok(StreamEvent::ContentBlockStart {

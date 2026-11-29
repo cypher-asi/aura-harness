@@ -1,5 +1,5 @@
-//! `aura changelog`: the changelog fragments of `changelog.d/`, put
-//! together.
+//! `aura changelog`: a project's changelog fragments (`changelog.d/`, or
+//! the gateway's `gateway/changelog.d/`), put together.
 
 use clap::Args;
 use std::path::PathBuf;
@@ -16,8 +16,14 @@ pub struct ChangelogArgs {
     pub write: bool,
     /// Only check: fail when a fragment is malformed or its entry is
     /// already under `[Unreleased]` in CHANGELOG.md. Changes nothing.
+    /// Without `--project`, checks every project that keeps fragments.
     #[arg(long)]
     pub check: bool,
+    /// The project whose changelog to work on: `harness` (`changelog.d/`
+    /// and CHANGELOG.md, the default) or `gateway`
+    /// (`gateway/changelog.d/` and gateway/CHANGELOG.md).
+    #[arg(long, value_name = "PROJECT", value_parser = ["harness", "gateway"])]
+    pub project: Option<String>,
     /// Folder in the repo (default: this one).
     #[arg(long, value_name = "DIR")]
     pub repo: Option<PathBuf>,

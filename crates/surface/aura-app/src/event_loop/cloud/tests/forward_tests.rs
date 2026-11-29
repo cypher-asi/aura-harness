@@ -147,6 +147,42 @@ async fn a_failed_cloud_turn_completes_the_chat() {
     )));
 }
 
+/// A cloud turn the model's plan limit ended says when it resets and
+/// what to do; a warning on the way shows as one.
+#[tokio::test]
+async fn a_cloud_turn_on_a_spent_limit_says_what_to_do() {
+    let (ui, mut rx) = chat();
+    let (tx, mut events) = mpsc::channel(8);
+    let limit =
+        "node n1 turn failed: Claude plan limit reached (weekly window); it resets in 3d 4h.";
+    tx.send(RemoteEvent::Warning("overloaded_error: Overloaded".into()))
+        .await
+        .unwrap();
+    tx.send(RemoteEvent::Failed(limit.into())).await.unwrap();
+    drop(tx);
+
+    let cancel = CancellationToken::new();
+    let end = forward(&ui, &mut events, &mut TurnExtras::default(), &cancel).await;
+
+    assert_eq!(end, TurnEnd::Failed(limit.into()));
+    let sent = commands(&mut rx);
+    ends_the_turn(&sent);
+    assert!(
+        sent.iter().any(|command| matches!(
+            command,
+            UiCommand::ShowWarning(message) if message == "overloaded_error: Overloaded"
+        )),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter().any(|command| matches!(
+            command,
+            UiCommand::ShowError(message) if message.contains("resets in 3d 4h") && message.contains("/model")
+        )),
+        "{sent:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_stopped_cloud_turn_says_so_without_an_error() {
     let (ui, mut rx) = chat();

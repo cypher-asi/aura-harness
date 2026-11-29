@@ -24,12 +24,10 @@ use aura_plugin_hooks::sandbox::{scrubbed_env, InjectedEnv, ENV_TEST_LOCK};
 
 #[cfg(unix)]
 fn dump_env_script(dir: &std::path::Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("dump-env.sh");
-    std::fs::write(&p, "#!/bin/sh\nenv\n").unwrap();
-    let mut perm = std::fs::metadata(&p).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&p, perm).unwrap();
+    // From a child process: no "Text file busy" race with other
+    // tests' forks (`write_executable`).
+    aura_core_types::test_support::write_executable(&p, "#!/bin/sh\nenv\n").unwrap();
     p
 }
 

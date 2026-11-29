@@ -300,11 +300,21 @@ impl TurnEventSink for UiCommandSink {
         self.ui.send(UiCommand::ShowWarning(message)).await;
     }
 
-    async fn on_error(&mut self, code: String, message: String, _recoverable: bool) {
+    async fn on_error(&mut self, code: String, message: String, recoverable: bool) {
         if code == ERROR_UNAUTHORIZED || code == ERROR_INSUFFICIENT_CREDITS {
             self.state.credentials_rejected = true;
         }
-        self.ui.send(UiCommand::ShowWarning(message)).await;
+        let command = if code == ERROR_LIMIT_REACHED {
+            UiCommand::ShowError(format!(
+                "{message} Pick another model with /model, or wait for the limit to reset."
+            ))
+        } else {
+            UiCommand::ShowWarning(message.clone())
+        };
+        if !recoverable {
+            self.state.error_shown = Some(message);
+        }
+        self.ui.send(command).await;
     }
 
     async fn on_debug(&mut self, event: DebugEvent) {

@@ -33,5 +33,12 @@ preview and `--write` refuse it too. Fix it by deleting the entry from
 repo with this folder, unless the same branch deletes fragments (a
 release). See `docs/development.md`.
 
+This folder is the harness's. The gateway keeps its own fragments in
+`gateway/changelog.d/` and its changelog in `gateway/CHANGELOG.md`: a
+change under `gateway/` writes its fragment there, and a change to both
+projects writes one in each. `aura changelog --project gateway` does for
+the gateway what `aura changelog` does here; `aura changelog --check`
+checks both.
+
 This README is not a fragment; neither is any file that doesn't end in
 `.md`.

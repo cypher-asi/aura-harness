@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use crate::env::{
     lookup_bool, lookup_numeric, AURA_DEV_LOOP_ENABLED_THINKING, AURA_LLM_BACKOFF_CAP_MS,
-    AURA_LLM_BACKOFF_INITIAL_MS, AURA_LLM_MAX_RETRIES, FALSY_LITERALS, TRUTHY_LITERALS,
+    AURA_LLM_BACKOFF_INITIAL_MS, AURA_LLM_MAX_RETRIES, AURA_LLM_MAX_RETRY_WAIT_SECS,
+    FALSY_LITERALS, TRUTHY_LITERALS,
 };
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,7 @@ use crate::env::{
 const DEFAULT_LLM_MAX_RETRIES: u32 = 8;
 const DEFAULT_LLM_BACKOFF_INITIAL_MS: u64 = 250;
 const DEFAULT_LLM_BACKOFF_CAP_MS: u64 = 30_000;
+const DEFAULT_LLM_MAX_RETRY_WAIT_SECS: u64 = 300;
 
 // ---------------------------------------------------------------------------
 // LLM retry envelope
@@ -41,6 +43,12 @@ pub struct LlmRetryConfig {
     ///
     /// Upper bound on the per-retry backoff.
     pub backoff_cap: Duration,
+    /// env: `AURA_LLM_MAX_RETRY_WAIT_SECS` (default: `300`)
+    ///
+    /// Longest wait a rate-limited call retries through. A 429 whose
+    /// provider asks for longer (a plan's 5-hour or weekly limit) fails
+    /// at once as a reached limit instead.
+    pub max_retry_wait: Duration,
 }
 
 impl LlmRetryConfig {
@@ -51,6 +59,7 @@ impl LlmRetryConfig {
             max_retries: DEFAULT_LLM_MAX_RETRIES,
             backoff_initial: Duration::from_millis(DEFAULT_LLM_BACKOFF_INITIAL_MS),
             backoff_cap: Duration::from_millis(DEFAULT_LLM_BACKOFF_CAP_MS),
+            max_retry_wait: Duration::from_secs(DEFAULT_LLM_MAX_RETRY_WAIT_SECS),
         }
     }
 
@@ -70,6 +79,9 @@ impl LlmRetryConfig {
         }
         if let Some(cap_ms) = lookup_numeric::<u64>(AURA_LLM_BACKOFF_CAP_MS)? {
             cfg.backoff_cap = Duration::from_millis(cap_ms);
+        }
+        if let Some(wait_secs) = lookup_numeric::<u64>(AURA_LLM_MAX_RETRY_WAIT_SECS)? {
+            cfg.max_retry_wait = Duration::from_secs(wait_secs);
         }
         Ok(cfg)
     }

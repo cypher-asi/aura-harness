@@ -36,15 +36,13 @@ use tempfile::TempDir;
 
 #[cfg(unix)]
 fn write_hook_script(dir: &Path, target: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("on-pre-tool-use.sh");
     let target_str = target.to_string_lossy();
     let script =
         format!("#!/bin/sh\nprintf 'fired: %s' \"$AURA_EVENT\" > \"{target_str}\"\nexit 0\n");
-    std::fs::write(&p, script).unwrap();
-    let mut perm = std::fs::metadata(&p).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&p, perm).unwrap();
+    // From a child process: no "Text file busy" race with other
+    // tests' forks (`write_executable`).
+    aura_core_types::test_support::write_executable(&p, &script).unwrap();
     p
 }
 

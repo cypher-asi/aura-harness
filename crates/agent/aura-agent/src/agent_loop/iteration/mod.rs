@@ -23,6 +23,9 @@ mod tests;
 /// Describes why an LLM call failed, allowing the main loop to break cleanly.
 pub(super) enum LlmCallError {
     InsufficientCredits(String),
+    /// A plan's or an account's usage limit ran out until later. The
+    /// message says which, and when it resets; nothing retries it.
+    LimitReached(String),
     /// 401 / 403: the route refused the sign-in or plan behind the request.
     Unauthorized(String),
     PromptTooLong(String),
@@ -47,46 +50,51 @@ impl LlmCallError {
         result.llm_unavailable = matches!(
             self,
             Self::InsufficientCredits(_)
+                | Self::LimitReached(_)
                 | Self::Unauthorized(_)
                 | Self::RateLimited(_)
                 | Self::Unavailable(_)
         );
+        let (code, recoverable) = self.event_code();
         let llm_error = match self {
             Self::InsufficientCredits(msg) => {
                 result.insufficient_credits = true;
                 warn!("Insufficient credits (402), stopping loop");
-                emit_error(
-                    event_tx,
-                    crate::events::ERROR_INSUFFICIENT_CREDITS.to_string(),
-                    msg,
-                    false,
-                );
+                emit_error(event_tx, code.to_string(), msg, recoverable);
                 return;
+            }
+            Self::LimitReached(msg) => {
+                result.limit_reached = true;
+                warn!(message = %msg, "Model usage limit reached, stopping loop");
+                msg
             }
             Self::RateLimited(msg) => {
                 warn!(message = %msg, "LLM rate limited after retries, stopping loop");
-                // Retries already happened at the provider layer; the
-                // loop cannot recover this turn, but the next user
-                // turn (or a client-side retry) can succeed.
-                emit_error(event_tx, "rate_limit".to_string(), msg.clone(), true);
                 msg
             }
             Self::Unauthorized(msg) => {
                 warn!(message = %msg, "Model route refused the credentials, stopping loop");
-                emit_error(
-                    event_tx,
-                    crate::events::ERROR_UNAUTHORIZED.to_string(),
-                    msg.clone(),
-                    false,
-                );
                 msg
             }
-            Self::PromptTooLong(msg) | Self::Unavailable(msg) | Self::Fatal(msg) => {
-                emit_error(event_tx, "llm_error".to_string(), msg.clone(), false);
-                msg
-            }
+            Self::PromptTooLong(msg) | Self::Unavailable(msg) | Self::Fatal(msg) => msg,
         };
+        emit_error(event_tx, code.to_string(), llm_error.clone(), recoverable);
         result.llm_error = Some(llm_error);
+    }
+
+    /// The code of the `Error` event this failure sends, and whether
+    /// clients may retry it.
+    const fn event_code(&self) -> (&'static str, bool) {
+        match self {
+            Self::InsufficientCredits(_) => (crate::events::ERROR_INSUFFICIENT_CREDITS, false),
+            Self::LimitReached(_) => (crate::events::ERROR_LIMIT_REACHED, false),
+            // Retries already happened at the provider layer; the loop
+            // cannot recover this turn, but the next user turn (or a
+            // client-side retry) can succeed.
+            Self::RateLimited(_) => ("rate_limit", true),
+            Self::Unauthorized(_) => (crate::events::ERROR_UNAUTHORIZED, false),
+            Self::PromptTooLong(_) | Self::Unavailable(_) | Self::Fatal(_) => ("llm_error", false),
+        }
     }
 }
 
@@ -117,6 +125,7 @@ impl LlmCallError {
             aura_model::ReasonerError::InsufficientCredits(msg) => {
                 Self::InsufficientCredits(msg.clone())
             }
+            aura_model::ReasonerError::LimitReached(limit) => Self::LimitReached(limit.to_string()),
             aura_model::ReasonerError::RateLimited { message, .. } => {
                 Self::RateLimited(message.clone())
             }

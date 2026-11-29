@@ -65,6 +65,7 @@ impl FaultServer {
             max_retries,
             backoff_initial_ms: 1,
             backoff_cap_ms: 2,
+            max_retry_wait_secs: 300,
             min_request_interval_ms: 0,
             base_url: self.url.clone(),
             fallback_model: None,

@@ -4,7 +4,9 @@
 //! trouble a pause or a retry fixes, and fails as before.
 //!
 //! A refused sign-in is a 401 or a 403 that is not Cloudflare's. No
-//! credits left (402) is not: signing in again does not fix it.
+//! credits left (402) is not: signing in again does not fix it. Nor is
+//! trouble a plan's usage limit that ran out: retrying before it resets,
+//! hours or days off, cannot work.
 
 use aura_agent::{AgentError, AgentLoopResult};
 
@@ -26,7 +28,7 @@ impl Trouble {
         credentials_rejected: bool,
     ) -> Option<Self> {
         match result {
-            Ok(result) if result.insufficient_credits => None,
+            Ok(result) if result.insufficient_credits || result.limit_reached => None,
             Ok(result) => {
                 let why = result.llm_error.clone()?;
                 if credentials_rejected {
@@ -37,7 +39,11 @@ impl Trouble {
                     None
                 }
             }
-            Err(AgentError::Reason(error)) if error.is_insufficient_credits() => None,
+            Err(AgentError::Reason(error))
+                if error.is_insufficient_credits() || error.limit_reached().is_some() =>
+            {
+                None
+            }
             Err(AgentError::Reason(error)) if error.rejects_credentials() => {
                 Some(Self::SignIn(error.to_string()))
             }
@@ -51,7 +57,9 @@ impl Trouble {
     pub(crate) fn of_message(message: &str) -> Option<Self> {
         let lower = message.to_ascii_lowercase();
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-        if has(&["402", "insufficient credits", "insufficient_credits"]) {
+        if names_a_spent_limit(&lower)
+            || has(&["402", "insufficient credits", "insufficient_credits"])
+        {
             return None;
         }
         let cloudflare = lower.contains("cloudflare");
@@ -80,6 +88,14 @@ impl Trouble {
         ]) || cloudflare;
         unreachable.then(|| Self::Transient(message.to_string()))
     }
+}
+
+/// Whether the lowercase error text `lower` says a plan's or an
+/// account's usage limit ran out, as [`aura_model::LimitReached`] and
+/// ChatGPT word it. Not a rate limit ("Rate limit reached for ...") or a
+/// machine limit.
+pub(crate) fn names_a_spent_limit(lower: &str) -> bool {
+    lower.contains("plan limit reached") || lower.contains("usage limit reached")
 }
 
 #[cfg(test)]
@@ -138,6 +154,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_cloud_turns_rate_limit_is_held_but_its_spent_limit_is_not() {
+        let rate = "Rate limit reached for gpt-5 on tokens per min. Please try again in 2s.";
+        assert_eq!(
+            Trouble::of_message(rate),
+            Some(Trouble::Transient(rate.to_string()))
+        );
+        for spent in [
+            "node n1 turn failed: Claude plan limit reached (weekly window); it resets in 3d 4h.",
+            "Usage limit reached; it resets in 1d 0h.",
+        ] {
+            assert_eq!(Trouble::of_message(spent), None, "{spent}");
+        }
+    }
+
     /// A turn that ran to its end on the model error `error`.
     fn ended_with(error: &str, unavailable: bool) -> AgentLoopResult {
         AgentLoopResult {
@@ -188,5 +219,29 @@ mod tests {
         ));
         let parse = Err(AgentError::Reason(ReasonerError::Parse("x".to_string())));
         assert_eq!(Trouble::of_turn(&parse, false), None);
+    }
+
+    /// A spent plan limit is out of reach for days, so nothing holds the
+    /// turn to retry it, whichever way the turn ended on it.
+    #[test]
+    fn a_spent_limit_is_not_held() {
+        let limit = aura_model::LimitReached {
+            plan: Some(aura_model::Plan::Claude),
+            status: 429,
+            window: Some("7d".to_string()),
+            resets_at: None,
+            wait: None,
+            message: "429 Too Many Requests".to_string(),
+            request_id: None,
+        };
+        let ended = Ok(AgentLoopResult {
+            limit_reached: true,
+            ..ended_with(&limit.to_string(), true)
+        });
+        assert_eq!(Trouble::of_turn(&ended, false), None);
+        let failed = Err(AgentError::Reason(ReasonerError::LimitReached(Box::new(
+            limit,
+        ))));
+        assert_eq!(Trouble::of_turn(&failed, false), None);
     }
 }

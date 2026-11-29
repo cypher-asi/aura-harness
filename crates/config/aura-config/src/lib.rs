@@ -52,6 +52,7 @@
 //! | `AURA_LLM_MAX_RETRIES` | u32 | `8` | [`LlmRetryConfig::max_retries`] |
 //! | `AURA_LLM_BACKOFF_INITIAL_MS` | u64 | `250` | [`LlmRetryConfig::backoff_initial`] (millis) |
 //! | `AURA_LLM_BACKOFF_CAP_MS` | u64 | `30_000` | [`LlmRetryConfig::backoff_cap`] (millis) |
+//! | `AURA_LLM_MAX_RETRY_WAIT_SECS` | u64 | `300` | [`LlmRetryConfig::max_retry_wait`] (seconds) |
 //! | `AURA_DEV_LOOP_ENABLED_THINKING` | bool | `false` | [`ReasonerThinkingConfig::dev_loop_enabled_thinking`] |
 //!
 //! ### Session mode / subagent / conflict / aura-home env vars

@@ -83,7 +83,7 @@ pub fn build_record_summary(
 
     let message = record_message(&tx.payload);
     let (effect_status, status) = effect_status(entry);
-    let error_details = error_details(entry);
+    let error_details = error_details(tx, entry);
 
     let full_hash = entry.context_hash.as_hex();
     let hash_suffix = full_hash[full_hash.len().saturating_sub(4)..].to_string();
@@ -145,8 +145,16 @@ fn effect_status(entry: &RecordEntry) -> (String, RecordStatus) {
     (effect_status, status)
 }
 
-/// The payloads of `entry`'s failed effects, joined with "; ".
-fn error_details(entry: &RecordEntry) -> String {
+/// What went wrong in `tx`'s entry: the facts of a failed model call, or
+/// the payloads of `entry`'s failed effects, joined with "; ".
+fn error_details(tx: &Transaction, entry: &RecordEntry) -> String {
+    let failed_call = (tx.tx_type == TransactionType::Reasoning)
+        .then(|| json_payload(tx))
+        .flatten()
+        .and_then(|payload| failed_call_facts(&payload));
+    if let Some(facts) = failed_call {
+        return facts;
+    }
     entry
         .effects
         .iter()
@@ -315,7 +323,7 @@ fn action_result_columns(tx: &Transaction) -> Option<RecordColumns> {
 /// of error when the call failed.
 pub(super) fn reasoning_columns(payload: &Value) -> RecordColumns {
     if let Some(error) = reasoning_error(payload) {
-        return RecordColumns::new("error", llm_error_class(error), error);
+        return RecordColumns::new("error", error_class(payload, error), error);
     }
     let stop = payload
         .get("stop_reason")
@@ -334,42 +342,6 @@ pub(super) fn reasoning_columns(payload: &Value) -> RecordColumns {
         .flatten()
         .collect();
     RecordColumns::new(stop, family, detail.join(" · "))
-}
-
-/// The error of a failed model call; `None` when the call succeeded. A
-/// stream that broke says `status: failed`; a call that got no answer at
-/// all (an error or timeout before any stream) says `stop_reason: Error`,
-/// which no answer has.
-pub(crate) fn reasoning_error(payload: &Value) -> Option<&str> {
-    let text = |key: &str| payload.get(key).and_then(Value::as_str);
-    (text("status") == Some("failed") || text("stop_reason") == Some("Error"))
-        .then(|| text("error").unwrap_or(""))
-}
-
-/// Short class of a model call error, at most 7 characters.
-pub(super) fn llm_error_class(error: &str) -> &'static str {
-    let error = error.to_ascii_lowercase();
-    let mentions = |needles: &[&str]| needles.iter().any(|needle| error.contains(needle));
-    if mentions(&["429", "rate limit", "rate_limit"]) {
-        "rate"
-    } else if mentions(&["529", "overloaded"]) {
-        "busy"
-    } else if mentions(&["timeout", "timed out"]) {
-        "timeout"
-    } else if mentions(&[
-        "401",
-        "403",
-        "unauthorized",
-        "forbidden",
-        "api key",
-        "authentication",
-    ]) {
-        "auth"
-    } else if mentions(&["stream"]) {
-        "stream"
-    } else {
-        "other"
-    }
 }
 
 /// Model family shown in the group column, e.g. `claude-sonnet-4-5` -> `sonnet`.

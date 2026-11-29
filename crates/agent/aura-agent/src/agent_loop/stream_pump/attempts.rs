@@ -30,6 +30,15 @@ pub(super) enum Opened {
     Failed(ReasonerError),
 }
 
+/// What the connection failure `err` was, as the retry notice says it.
+fn what_failed(err: &AgentError) -> &'static str {
+    match err {
+        AgentError::Reason(ReasonerError::Timeout) => "The model did not answer in time",
+        AgentError::Reason(_) => "Could not reach the model",
+        _ => "Connection interrupted",
+    }
+}
+
 /// State carried between the attempts of one sampling request.
 pub(super) struct Attempts {
     pub(super) max_retries: u32,
@@ -131,7 +140,8 @@ impl Attempts {
                     tool_name: None,
                     elapsed_ms: None,
                     message: Some(format!(
-                        "Connection interrupted; retrying ({attempt}/{max_retries})"
+                        "{}; retrying ({attempt}/{max_retries})",
+                        what_failed(err)
                     )),
                 },
             );
@@ -306,5 +316,22 @@ impl Attempts {
                 partial_tool_use: None,
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_says_what_failed() {
+        let timed_out = AgentError::Reason(ReasonerError::Timeout);
+        let unreachable = AgentError::Reason(ReasonerError::Request("connect refused".into()));
+        let cut = AgentError::Stream(aura_model::StreamError::TransportClosed {
+            context: "missing message_stop".into(),
+        });
+        assert_eq!(what_failed(&timed_out), "The model did not answer in time");
+        assert_eq!(what_failed(&unreachable), "Could not reach the model");
+        assert_eq!(what_failed(&cut), "Connection interrupted");
     }
 }

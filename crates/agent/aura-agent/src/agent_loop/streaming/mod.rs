@@ -189,6 +189,7 @@ impl AgentLoop {
 ///
 /// We deliberately do NOT retry:
 ///   - `InsufficientCredits` (402): permanent.
+///   - `LimitReached`: the plan's limit is spent until it resets.
 ///   - `RateLimited` (429/529): the provider has already retried with
 ///     backoff; the non-streaming path would just hit the same limit.
 ///   - `Parse` / `Request`: structural issues with the request; re-issuing
@@ -199,6 +200,7 @@ fn stream_error_is_retryable(err: &ReasonerError) -> bool {
     }
     match err {
         ReasonerError::InsufficientCredits(_)
+        | ReasonerError::LimitReached(_)
         | ReasonerError::RateLimited { .. }
         | ReasonerError::Timeout
         | ReasonerError::Parse(_)

@@ -21,6 +21,7 @@ Cloud LLM traffic billed to the zOS account goes through the AURA router (proxy)
 | `AURA_MODEL_TIMEOUT_MS` | `300000` | LLM request timeout. |
 | `AURA_GENERATION_STREAM_IDLE_TIMEOUT_SECS` | `300` | Maximum quiet window while proxying generation SSE from the router before emitting `STREAM_IDLE_TIMEOUT`. |
 | `AURA_LLM_MAX_RETRIES` | `8` | Per-model retry budget before falling back. |
+| `AURA_LLM_MAX_RETRY_WAIT_SECS` | `300` | Longest wait a rate-limited (429) model call retries through. A provider asking to wait longer, like a Claude or ChatGPT plan's 5-hour or weekly limit, ends the turn at once with the limit and when it resets. |
 | `AURA_DISABLE_PROMPT_CACHING` | — | `1` / `true` / `yes` disables prompt-caching directives. |
 | `AURA_PROMPT_CACHE_TTL` | `5m` | `1h` keeps Anthropic prompt-cache entries for an hour instead of five minutes, so a session that pauses between turns still gets cache hits. Writes cost more than with the 5-minute cache. Read once at startup. |
 
