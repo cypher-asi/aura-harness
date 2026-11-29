@@ -13,6 +13,7 @@ use super::agent_events::AgentUi;
 use super::cloud::MachinePlans;
 use super::plan_mode::{plan_view_among, plan_views};
 use super::subagents::AgentHub;
+use super::tasks::Landed;
 use super::LoopState;
 use crate::record_loader::{recent_record_summaries, ByHead};
 use aura_core_types::AgentId;
@@ -193,8 +194,13 @@ impl SidePanels {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
+        let landed = if self.hub.factory.tasks.cleans_up(&workspace) {
+            Landed::in_repo_of(&workspace).await
+        } else {
+            Landed::default()
+        };
         let (hub, agent_id) = (Arc::clone(&self.hub), self.agent_id);
-        let views = blocking(move || hub.factory.tasks.all_in(agent_id, &workspace)).await;
+        let views = blocking(move || hub.factory.tasks.all_in(agent_id, &workspace, &landed)).await;
         if let Some(views) = views {
             self.hub
                 .factory

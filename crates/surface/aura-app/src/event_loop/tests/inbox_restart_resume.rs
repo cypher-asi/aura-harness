@@ -28,7 +28,7 @@ fn assert_report(notices: &mut UnboundedReceiver<notices::Notice>, to: AgentId, 
     let report = notices.try_recv().unwrap();
     assert_eq!(report.to, to, "{}", report.prompt);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", ok)),
+        report.prompt.ends_with(&task_report_line("3", ok, &[])),
         "{}",
         report.prompt
     );
@@ -355,7 +355,7 @@ async fn a_cloud_turn_followed_after_a_restart_reports_when_it_ends() {
     let [report] = sent.try_into().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(report.prompt.contains("Footer fixed."));
-    assert!(report.prompt.ends_with(&task_report_line("3", true)));
+    assert!(report.prompt.ends_with(&task_report_line("3", true, &[])));
 }
 
 /// How the cloud hub's follow ends a turn that ended while no app
@@ -372,7 +372,7 @@ async fn a_cloud_turn_that_ended_unseen_reports_if_it_replied_else_carries_on() 
     let [report] = sent.try_into().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
+        report.prompt.ends_with(&task_report_line("3", true, &[])),
         "{}",
         report.prompt
     );
@@ -454,7 +454,7 @@ async fn a_cloud_turn_whose_stream_dropped_is_followed_once_and_reports_once_aft
     let [report] = sent.try_into().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true)),
+        report.prompt.ends_with(&task_report_line("3", true, &[])),
         "{}",
         report.prompt
     );

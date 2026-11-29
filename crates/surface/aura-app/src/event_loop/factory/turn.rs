@@ -52,7 +52,12 @@ fn turn_start(messages: &[Message], prompt: Option<&str>) -> usize {
 /// started with `prompt` when known ([`turn_start`]): its tool's name and
 /// its result.
 pub(crate) fn turn_calls(messages: &[Message], prompt: Option<&str>) -> Vec<(String, String)> {
-    let start = turn_start(messages, prompt);
+    calls_from(messages, turn_start(messages, prompt))
+}
+
+/// Each successful tool call in `messages` from `start` on: its tool's
+/// name and its result.
+fn calls_from(messages: &[Message], start: usize) -> Vec<(String, String)> {
     let blocks = messages
         .get(start..)
         .unwrap_or_default()
@@ -115,7 +120,12 @@ pub(crate) fn asked(messages: &[Message], prompt: Option<&str>) -> bool {
 /// The pushes the last turn in `messages`, started with `prompt`, made
 /// with the push tools.
 pub(crate) fn pushes(messages: &[Message], prompt: Option<&str>) -> Vec<QueuedPush> {
-    let pushes = turn_calls(messages, prompt)
+    pushes_from(messages, turn_start(messages, prompt))
+}
+
+/// The pushes made with the push tools in `messages` from `start` on.
+pub(crate) fn pushes_from(messages: &[Message], start: usize) -> Vec<QueuedPush> {
+    let pushes = calls_from(messages, start)
         .into_iter()
         .filter(|(name, _)| is_push_tool(name))
         .filter_map(|(_, text)| super::observe::push_of(&text))

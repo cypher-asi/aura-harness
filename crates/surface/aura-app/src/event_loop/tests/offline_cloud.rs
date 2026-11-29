@@ -62,7 +62,7 @@ async fn a_cloud_agents_work_while_the_hub_is_down_fails_instead_of_running_here
         "{}",
         report.prompt
     );
-    assert!(report.prompt.ends_with(&task_report_line("3", false)));
+    assert!(report.prompt.ends_with(&task_report_line("3", false, &[])));
     let failure = state.hub.status.failure(member).unwrap();
     assert!(failure.contains("runs on a cloud machine"), "{failure}");
     assert!(errors_shown(&mut commands, member)

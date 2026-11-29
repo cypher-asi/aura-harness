@@ -25,6 +25,7 @@
 //! Everything here is blocking file IO; async callers run it on a
 //! blocking thread.
 
+use crate::entry::{MergeEntry, MergeStatus};
 use crate::error::QueueError;
 use crate::history::History;
 use crate::lock::FileLock;
@@ -120,6 +121,20 @@ impl QueueStore {
         History::new(&self.dir)
     }
 
+    /// The entries that landed, newest first: those still in the queue
+    /// file, then up to `history` of the newest in its history. Blocking
+    /// file IO.
+    ///
+    /// # Errors
+    /// The queue file or its history exists but can't be read.
+    pub fn landed(&self, history: usize) -> Result<Vec<MergeEntry>, QueueError> {
+        let (state, _) = self.load()?;
+        let mut entries: Vec<MergeEntry> = state.entries.iter().rev().cloned().collect();
+        entries.extend(self.history().newest(state.history, 0, history)?);
+        entries.retain(|entry| entry.status == MergeStatus::Merged && entry.merged.is_some());
+        Ok(entries)
+    }
+
     /// Apply `edit` to the stored queue, move the finished entries past
     /// the newest `keep` to the history file, and save the queue when it
     /// changed, all under the state lock. Returns the queue after the edit
@@ -198,6 +213,27 @@ mod tests {
             chrono::Utc::now(),
         );
         state
+    }
+
+    #[test]
+    fn only_entries_merged_with_a_merge_commit_landed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = QueueStore::new(dir.path().join("q"));
+        let mut state = one_entry();
+        let mut second = one_entry().entries.remove(0);
+        second.branch = "aura/b".into();
+        state.entries.push(second);
+        state.entries[0].status = MergeStatus::Merged;
+        state.entries[0].merged = Some("m1".into());
+        state.entries[1].status = MergeStatus::Failed;
+        store.save(&state).unwrap();
+        let landed = store.landed(10).unwrap();
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].branch, "aura/a");
+        assert_eq!(
+            QueueStore::new(dir.path().join("none")).landed(10).unwrap(),
+            []
+        );
     }
 
     #[test]

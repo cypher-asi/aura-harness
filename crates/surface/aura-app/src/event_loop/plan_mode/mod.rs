@@ -184,6 +184,7 @@ fn view_of(path: &str, plan: PlanFile, tasks: &PlanTasks, changed: Option<System
                 state: todo_state(todo.status),
                 assignee: todo.assignee,
                 task: tasks.task(path, &todo.id).map(str::to_string),
+                proof: None,
             })
             .collect(),
     }
