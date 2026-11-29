@@ -202,6 +202,7 @@ impl Hud {
                 ("system prompt", context.system_tokens),
                 ("tools", context.tools_tokens),
                 ("skills", context.skills_tokens),
+                ("memory", context.memory_tokens),
                 ("conversation", context.conversation_tokens),
             ] {
                 if tokens > 0 {

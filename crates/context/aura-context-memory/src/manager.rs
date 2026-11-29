@@ -427,6 +427,25 @@ impl MemoryManager {
     }
 
     /// Get a reference to the underlying memory store.
+    /// Send the agent-scope facts the write pipeline finds to `sink`.
+    pub fn set_fact_sink(&self, sink: Arc<dyn crate::write_pipeline::FactSink>) {
+        self.pipeline.set_fact_sink(sink);
+    }
+
+    /// Facts the pipeline finds for memory partition `storage_id` go to
+    /// record agent `record`'s memories, when a fact sink is set.
+    pub fn route_facts(&self, storage_id: AgentId, record: AgentId) {
+        if let Some(sink) = self.pipeline.fact_sink() {
+            sink.route(storage_id, record);
+        }
+    }
+
+    /// Whether agent-scope facts go to a fact sink.
+    #[must_use]
+    pub fn has_fact_sink(&self) -> bool {
+        self.pipeline.fact_sink().is_some()
+    }
+
     #[must_use]
     pub fn store(&self) -> &Arc<dyn MemoryStoreApi> {
         &self.store

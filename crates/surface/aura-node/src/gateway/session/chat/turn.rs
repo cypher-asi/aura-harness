@@ -166,8 +166,22 @@ async fn prepare_turn_context(
     let active_skill_names =
         crate::gateway::session::skills::inject_skills(session, ctx, &mut config);
     let has_skills = !active_skill_names.is_empty();
+    // The agent's memories, kernel records in its record on this node.
+    let memories = aura_engine::memory::push_memory_index(
+        ctx.store.as_ref(),
+        session.agent_id,
+        &mut config.system_prompt,
+    );
+    config.memory_chars = memories.len();
     if let Some(ref mm) = ctx.memory_manager {
-        attach_memory(mm, session, &mut config, &msg.content, active_skill_names).await;
+        attach_memory(
+            mm,
+            (session, ctx),
+            &mut config,
+            &msg.content,
+            active_skill_names,
+        )
+        .await;
     }
 
     let tools = turn_tools(session, has_skills);
@@ -191,10 +205,16 @@ async fn prepare_turn_context(
     })
 }
 
-/// The tools a turn of `session` is offered: the session's, and
-/// `load_skill` when its skills are listed rather than pasted in.
+/// The tools a turn of `session` is offered: the session's, the memory
+/// tools, and `load_skill` when its skills are listed rather than pasted
+/// in.
 fn turn_tools(session: &Session, has_skills: bool) -> Vec<aura_model::ToolDefinition> {
     let mut tools = session.tool_definitions.clone();
+    for tool in aura_exec_tools::memory::memory_tool_definitions() {
+        if !tools.iter().any(|t| t.name == tool.name) {
+            tools.push(tool);
+        }
+    }
     let name = aura_exec_tools::skills::LOAD_SKILL_TOOL_NAME;
     if has_skills && !tools.iter().any(|t| t.name == name) {
         tools.push(aura_exec_tools::skills::load_skill_definition());
@@ -310,16 +330,39 @@ fn apply_subagent_surface(config: &mut AgentLoopConfig) {
         aura_agent_subagent::registry::registry_segments(&subagent_registry);
 }
 
+/// Bring the session agent's legacy agent-scope facts into its record,
+/// once (`aura_engine::memory::migrate_legacy_facts`).
+fn bring_legacy_facts(mm: &aura_context_memory::MemoryManager, session: &Session, ctx: &WsContext) {
+    let keeper = aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(
+        ctx.store.clone(),
+        None,
+    ));
+    if let Err(error) = aura_engine::memory::migrate_legacy_facts(
+        &keeper,
+        ctx.store.as_ref(),
+        mm.store().as_ref(),
+        session.memory_agent_id(),
+        session.agent_id,
+    ) {
+        tracing::warn!(agent = %session.agent_id, %error, "Could not bring the legacy facts in");
+    }
+}
+
 /// Inject recalled memory into the system prompt and register the
 /// memory turn observer.
 async fn attach_memory(
     mm: &Arc<aura_context_memory::MemoryManager>,
-    session: &Session,
+    (session, ctx): (&Session, &WsContext),
     config: &mut AgentLoopConfig,
     content: &str,
     active_skill_names: Vec<String>,
 ) {
     let mem_id = session.memory_agent_id();
+    let records = mm.has_fact_sink();
+    if records {
+        bring_legacy_facts(mm, session, ctx);
+        mm.route_facts(mem_id, session.agent_id);
+    }
     mm.prepare_context_with_query(
         mem_id,
         &mut config.system_prompt,
@@ -331,6 +374,7 @@ async fn attach_memory(
                 user_id: (!session.user_id.trim().is_empty()).then(|| session.user_id.clone()),
                 include_legacy: false,
             },
+            agent_facts_in_record: records,
             ..Default::default()
         },
     )

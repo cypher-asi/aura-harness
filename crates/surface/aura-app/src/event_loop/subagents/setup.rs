@@ -428,22 +428,28 @@ impl AgentHub {
                 tools.extend(host_tool_definitions());
             }
         }
-        let Some(name) = definition else {
-            return (config, tools);
-        };
-        let Some(definition) = definitions.get(name) else {
-            warn!(
-                definition = name,
-                "Permanent agent no longer exists; using defaults"
-            );
-            return (config, tools);
-        };
-        if !coordinator {
-            tools = definition_tools(definition, &tools, top_level);
+        if let Some(name) = definition {
+            match definitions.get(name) {
+                Some(definition) => {
+                    if !coordinator {
+                        tools = definition_tools(definition, &tools, top_level);
+                    }
+                    self.push_definition_skills(definition, &mut config.system_prompt, &mut tools);
+                    if let Some(model) = &definition.model {
+                        base.limits.configure(&mut config, model);
+                    }
+                }
+                None => warn!(
+                    definition = name,
+                    "Permanent agent no longer exists; using defaults"
+                ),
+            }
         }
-        self.push_definition_skills(definition, &mut config.system_prompt, &mut tools);
-        if let Some(model) = &definition.model {
-            base.limits.configure(&mut config, model);
+        // Every agent keeps its memories, whatever its `tools:` list says.
+        for tool in aura_exec_tools::memory::memory_tool_definitions() {
+            if !tools.iter().any(|t| t.name == tool.name) {
+                tools.push(tool);
+            }
         }
         (config, tools)
     }
