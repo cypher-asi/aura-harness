@@ -109,6 +109,7 @@ pub(super) fn start(
     };
     let runner = HubRunner {
         hub: Arc::clone(hub),
+        cloud: session.cloud.clone(),
     };
     let sink = StoreSink {
         session: session.clone(),
@@ -180,30 +181,37 @@ fn changed_step(log: &RunLog, new: &[RunEvent]) -> Option<aura_core_workflows::R
 /// Runs each node as a new agent of the hub.
 struct HubRunner {
     hub: Arc<AgentHub>,
+    cloud: crate::event_loop::cloud::CloudCanceller,
 }
 
 #[async_trait::async_trait]
 impl NodeRunner for HubRunner {
     async fn start(&self, job: &NodeJob) -> Result<Option<AgentRef>, String> {
-        if job.placement == Placement::Cloud {
-            return Err(
-                "Cloud placement for workflow nodes isn't available yet: set this node to run on this computer"
-                    .to_string(),
-            );
-        }
         let hub = Arc::clone(&self.hub);
-        let (definition, title) = (
+        let (definition, title, project) = (
             job.definition.clone(),
             format!("{} › {}", job.workflow_name, job.label),
+            job.project_id.clone(),
         );
+        let cloud = job.placement == Placement::Cloud;
         let agent = tokio::task::spawn_blocking(move || {
             let mut registry = lock(&hub.registry);
-            let agent = registry
-                .create_instance(&definition, None)
-                .map_err(|error| format!("Could not start a {definition}: {error}"))?;
-            let _ = registry.set_title(agent.agent_id(), &title);
+            let agent = match project.as_deref() {
+                Some(project) => registry.add_instance_to_project(&definition, project),
+                None => registry.create_instance(&definition, None),
+            }
+            .map_err(|error| format!("Could not start a {definition}: {error}"))?;
+            let agent_id = agent.agent_id();
+            let _ = registry.set_title(agent_id, &title);
+            drop(registry);
+            // A cloud node starts on a machine of its own before its turn,
+            // as a member of a cloud channel does, and never runs here.
+            if cloud {
+                lock(&hub.cloud_starts).insert(agent_id);
+                lock(&hub.cloud_members).insert(agent_id);
+            }
             Ok::<_, String>(AgentRef {
-                id: agent.agent_id().to_hex(),
+                id: agent_id.to_hex(),
                 code: agent.code.clone(),
             })
         })
@@ -243,7 +251,11 @@ impl NodeRunner for HubRunner {
             reply = rx => reply.unwrap_or_else(|_| Err("The agent's turn was dropped".to_string())),
             () = cancel.cancelled() => {
                 lock(&self.hub.workflows.live.waits).remove(&agent_id);
-                self.hub.cancel(agent_id);
+                // Here or on its machine; a cloud start not begun yet won't be.
+                lock(&self.hub.cloud_starts).remove(&agent_id);
+                if !self.cloud.cancel(agent_id) {
+                    self.hub.cancel(agent_id);
+                }
                 Err("Stopped".to_string())
             }
         };

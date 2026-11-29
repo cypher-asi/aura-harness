@@ -327,8 +327,15 @@ lists every field and so won't compile until it covers this one.
   record says where the turn came from. The typed
   `AgentRecord.spawned_by` field above is still to come; it touches every
   registry row and is its own PR.
-- **Cloud nodes, for now:** refused with that reason, never run locally.
-  Cloud placement through `cloud::member_start` is its own PR.
+- **Cloud nodes:** a node placed in the cloud (the default) registers its
+  agent as a cloud member (`cloud_starts`, `cloud_members`), in the
+  workflow's project or the launch project, so its prompt starts it on a
+  machine of its own first, as a cloud channel's member is. Its reply
+  comes back from the cloud turn's end (`workflows::cloud_turn_ended`,
+  from `cloud::handle_ended`); a start that fails fails the node with
+  that reason (`workflows::node_failed`, from `fail_cloud_start`). It
+  never runs on this computer instead. Cancel and timeout stop the turn
+  on its machine.
 - Tool calls, cost and record seqs of a step are left empty until the
   runner reads them from the agent's record.
 

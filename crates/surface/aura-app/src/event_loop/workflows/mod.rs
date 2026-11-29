@@ -59,6 +59,8 @@ pub(super) struct Session {
     /// The permanent agents a node can be
     pub(super) definitions: Vec<String>,
     pub(super) hub: Arc<AgentHub>,
+    /// Stops a cloud node's turn
+    pub(super) cloud: super::cloud::CloudCanceller,
 }
 
 impl Session {
@@ -75,6 +77,7 @@ impl Session {
             commands: state.commands.clone(),
             definitions,
             hub: Arc::clone(&state.hub),
+            cloud: state.cloud.canceller(),
         })
     }
 
@@ -208,5 +211,36 @@ fn turn_ended_event(
 pub(super) fn fire_event(state: &LoopState<'_>, event: AppEvent) {
     if let Some(session) = Session::of(state) {
         app_events::fire(session, event);
+    }
+}
+
+/// A cloud turn of `agent` ended, with `failure` when it failed and the
+/// conversation as it now stands: hand its final reply to the run waiting
+/// for it, as [`node_turn_ended`] does for a turn here.
+pub(in crate::event_loop) fn cloud_turn_ended(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    failure: Option<&str>,
+    messages: &[aura_model::Message],
+) {
+    let live = &state.hub.workflows.live;
+    if !live.is_node_agent(agent_id) {
+        turn_ended_event(state, agent_id, failure);
+    }
+    if live.waits_for(agent_id) {
+        let reply = failure.map_or_else(|| Ok(last_reply(messages)), |why| Err(why.to_string()));
+        live.turn_ended(agent_id, reply);
+    }
+}
+
+/// `agent` can't run its node, `why`: fail the attempt waiting for it.
+pub(in crate::event_loop) fn node_failed(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    why: &str,
+) {
+    let live = &state.hub.workflows.live;
+    if live.waits_for(agent_id) {
+        live.turn_ended(agent_id, Err(why.to_string()));
     }
 }
