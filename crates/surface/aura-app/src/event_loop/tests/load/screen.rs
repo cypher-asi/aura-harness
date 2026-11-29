@@ -107,9 +107,19 @@ fn run(start: UiStart) -> UiStats {
         span_started: None,
     };
     aura_ui_terminal::components::syntax::on_thread_start(crate::priority::helper_thread_start());
-    frames::run(&mut screen, &mut app).unwrap();
+    frames::run_with(&mut screen, &mut app, pacing_from_env()).unwrap();
     beside.join().unwrap();
     screen.stats
+}
+
+/// The frame loop's pacing, with the least time between frames from
+/// `AURA_LOAD_MIN_FRAME_MS` if it is set.
+fn pacing_from_env() -> frames::Pacing {
+    let ms = std::env::var("AURA_LOAD_MIN_FRAME_MS").ok();
+    ms.and_then(|ms| ms.parse().ok())
+        .map_or_else(frames::Pacing::default, |ms| frames::Pacing {
+            min_frame: Duration::from_millis(ms),
+        })
 }
 
 /// A test screen the user types into.

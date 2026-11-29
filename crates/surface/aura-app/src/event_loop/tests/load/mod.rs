@@ -30,7 +30,12 @@
 //! With `AURA_LOAD_SUMMARY=<file>` each run also adds one line to that
 //! file ([`summary`]); `scripts/load-runs.sh` runs builds against each
 //! other that way, interleaved. `AURA_LOAD_UI_CPUS=0-3` keeps the UI on
-//! those CPUs ([`cpus`]).
+//! those CPUs ([`cpus`]). The frame recorder ([`frames`]) says why the
+//! slowest frames were slow; `AURA_LOAD_TRACE=<file>` writes every frame
+//! to a CSV file and `AURA_LOAD_RECORD=0` turns it off.
+//! `AURA_LOAD_MIN_FRAME_MS` sets the least time between frames (16 ms
+//! in the app), and `AURA_LOAD_COMMANDS` how many kinds of the UI's
+//! commands the report lists (12).
 
 use super::*;
 use crate::event_loop::inbox as owed;
@@ -352,8 +357,13 @@ fn ui_lines(out: &mut String, measured: &Measured) {
         over(&measured.ui.frames, 16),
         over(&measured.ui.keys, 16)
     );
-    header(out, "ui: time per command, by kind (top 12), ms");
-    for (kind, spread) in measured.ui.commands.spreads().into_iter().take(12) {
+    let kinds = std::env::var("AURA_LOAD_COMMANDS").ok();
+    let kinds = kinds.and_then(|kinds| kinds.parse().ok()).unwrap_or(12);
+    header(
+        out,
+        &format!("ui: time per command, by kind (top {kinds}), ms"),
+    );
+    for (kind, spread) in measured.ui.commands.spreads().into_iter().take(kinds) {
         row(out, kind, &spread);
     }
     let mut sorted = measured.ui.depths.clone();
