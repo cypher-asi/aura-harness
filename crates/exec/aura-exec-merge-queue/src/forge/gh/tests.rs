@@ -130,12 +130,12 @@ fn network_errors_hold_the_queue_refused_credentials_fail_clearly() {
 
 /// A `gh` that records its arguments and prints a merged PR. Written
 /// from a child process, so no fork here can hold it open
-/// ([`crate::test_support::write_executable`]).
+/// ([`aura_core_types::test_support::write_executable`]).
 #[cfg(unix)]
 fn fake_gh(dir: &std::path::Path) -> PathBuf {
     let script = dir.join("gh");
     let log = dir.join("calls");
-    crate::test_support::write_executable(
+    aura_core_types::test_support::write_executable(
         &script,
         &format!(
             "#!/bin/sh\necho \"$GH_TOKEN|$*\" >> '{}'\ncase \"$2\" in view) \
@@ -143,7 +143,8 @@ fn fake_gh(dir: &std::path::Path) -> PathBuf {
              \"mergeCommit\":{{\"oid\":\"m3\"}}}}';; esac\n",
             log.display()
         ),
-    );
+    )
+    .unwrap();
     script
 }
 
@@ -213,10 +214,11 @@ async fn a_token_source_is_asked_on_each_call_and_a_fixed_token_wins() {
 fn deaf_gh(dir: &std::path::Path) -> PathBuf {
     let script = dir.join("gh-deaf");
     let log = dir.join("calls");
-    crate::test_support::write_executable(
+    aura_core_types::test_support::write_executable(
         &script,
         &format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", log.display()),
-    );
+    )
+    .unwrap();
     script
 }
 

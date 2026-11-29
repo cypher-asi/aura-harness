@@ -96,16 +96,14 @@ impl ToolApprovalPrompter for TrackingPrompter {
 
 #[cfg(unix)]
 fn write_exit_script(dir: &Path, code: i32, stderr_msg: Option<&str>) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join(format!("hook-exit-{code}.sh"));
     let body = match stderr_msg {
         Some(msg) => format!("#!/bin/sh\necho '{msg}' 1>&2\nexit {code}\n"),
         None => format!("#!/bin/sh\nexit {code}\n"),
     };
-    std::fs::write(&p, body).unwrap();
-    let mut perm = std::fs::metadata(&p).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&p, perm).unwrap();
+    // From a child process: no "Text file busy" race with other
+    // tests' forks (`write_executable`).
+    aura_core_types::test_support::write_executable(&p, &body).unwrap();
     p
 }
 
