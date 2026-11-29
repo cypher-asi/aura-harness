@@ -300,8 +300,9 @@ lists every field and so won't compile until it covers this one.
 
 ### What is built (Phase 2, triggers)
 
-- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron,
-  system time or UTC; other zones are refused for now) and the app's
+- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron, in
+  the system's time, UTC or any IANA zone through `chrono-tz`, following
+  the zone's wall clock across DST) and the app's
   30 s ticker (`workflows::scheduler`), with the catch-up rule above.
 - **Webhooks:** `workflows::webhooks`, on `127.0.0.1:19850` (or the next
   free of `19851..19854`), `POST /hooks/{hook_id}`, bearer secret (hash
