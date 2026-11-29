@@ -15,6 +15,7 @@ use super::chrome::{render_body_block, render_scrollbar, scrollbar_track, Scroll
 use super::detail::detail_header;
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
+use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
@@ -263,7 +264,14 @@ fn render_waiting(
     if app.pane_is_empty() && tail.lines.is_empty() {
         clear_chat_rows(app, padded);
         if let Some(welcome) = app.channel_welcome() {
-            super::channel_welcome::render_channel_welcome(frame, padded, &welcome, theme);
+            let measure = Measure::prose(app.prose_measure(), theme);
+            let prose = super::channel_welcome::render_channel_welcome(
+                frame,
+                padded,
+                (&welcome, measure),
+                theme,
+            );
+            app.set_prose_rows(prose);
         }
         return true;
     }
