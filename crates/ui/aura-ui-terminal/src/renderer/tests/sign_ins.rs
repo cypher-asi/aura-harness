@@ -169,7 +169,7 @@ fn test_status_line_under_gate_counts_models_instead_of_context() {
 }
 
 #[test]
-fn test_status_line_on_one_model_measures_context_against_its_window() {
+fn test_on_one_model_the_ring_measures_context_against_its_window() {
     use crate::events::{CallStats, ModelOptionView, UiCommand};
 
     let mut app = app_with_model(None);
@@ -197,9 +197,11 @@ fn test_status_line_on_one_model_measures_context_against_its_window() {
         thinking: None,
     });
     let rows = render_rows(&mut app, 160);
+    let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
+    assert!(input.contains("◔ 20%  │"), "{input:?}");
     let status = &rows[rows.len() - 1];
     assert!(
-        status.contains("Claude Haiku 4.5 · auto thinking · ◔ 20% context used"),
+        status.contains("Claude Haiku 4.5 · auto thinking"),
         "{status:?}"
     );
     assert!(!status.contains("model"), "{status:?}");

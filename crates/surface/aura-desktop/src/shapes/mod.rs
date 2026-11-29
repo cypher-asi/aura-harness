@@ -78,7 +78,8 @@ pub fn phase(at: f32) -> u8 {
     ((at - at.floor()) * 256.0) as u8
 }
 
-/// Whether `c` is a shape drawn into the atlas by [`sketch`].
+/// Whether `c` is a shape drawn into the atlas by [`sketch`]: the
+/// symbols below, and the context ring at its exact share.
 fn is_sketched(c: char) -> bool {
     matches!(
         c,
@@ -129,13 +130,13 @@ fn is_sketched(c: char) -> bool {
                 | '☐'
                 | '☒'
                 | '▣'
-    )
+    ) || aura_ui_terminal::context_ring_percent(c).is_some()
 }
 
 fn stamp_char(out: &mut Vec<Quad>, atlas: &mut Atlas, c: char, cell: Rectangle, color: [u8; 4]) {
     let (left, top) = (cell.x.floor(), cell.y.floor());
     // Room around the cell: strokes are centered on its edges, and the
-    // folders and the cloud are two cells wide.
+    // folders, the cloud and the progress ring are two cells wide.
     let margin = (cell.width / 2.0).ceil().max(4.0);
     let local = Rectangle {
         x: margin + (cell.x - left),

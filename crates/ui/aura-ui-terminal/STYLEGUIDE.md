@@ -538,18 +538,46 @@ under a fold arrow, then the timeline, newest first.
 │ ◐ Fix the redirect     → FEN6 · working 4m   │
 │ ▸ Finished to-dos  1                            │
 ├──────────────────────────────────────────────┤
-│  →  Add a follow-up                          │
+│  →  Add a follow-up                   ◔ 23%  │
 └──────────────────────────────────────────────┘
- qwen3:4b · ◔ 23% context used · 2 calls  ● Ready
+ qwen3:4b · 96% cached · 2 calls  ● Ready
 ```
 
-- **Context ring**: with the model's window known, the footer's context
-  share leads with a ring that fills clockwise by quarters: `○` up to
-  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`. It takes the share's
-  colour: `muted`, `warning` from 75%, `error` from 90%. A click on it,
-  or `/context`, opens the **CONTEXT** panel, a modal whose meta line
-  repeats the ring and share (`◔ 25% of 200k`). The panel has three
-  sections:
+- **Context ring**: how full the agent's context window is sits at the
+  right end of the input box's first row, two columns left of `■ Stop`
+  while a turn runs: a ring that fills clockwise by quarters (`○` up to
+  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`) and the share,
+  `◔ 25%`. With no window known it is the tokens alone (`50.0k`); under
+  `gate` it is left out. It takes the share's colour: `muted`, `warning`
+  from 75%, `error` from 90%, on `surface_hover` while the pointer is on
+  it. The typed text wraps before it, and a box too narrow to leave
+  eight columns for typing drops the ring before the stop button.
+- **Context card**: the pointer on the ring opens a card above the input
+  box, right-aligned with it and standing on its divider. Like the `/`
+  menu it has a `CONTEXT` title and a hint, `click for details`, in its
+  bottom border. Inside are `25% full`, in `foreground` until the share
+  warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
+  an estimate), then the stacked bar and a row per part with tokens,
+  the part's `■` in its colour beside its name, its tokens at the right.
+  Free space has no row; the bar shows it. A short chat drops part rows
+  from the end, and with no room for the share and the bar there is no
+  card. The menus and modals draw over it.
+
+```text
+         ┌ CONTEXT ───────────────────────────────┐
+         │ 25% full           50.0k / 200k tokens │
+         │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+         │ ■ System prompt                   3.0k │
+         │ ■ Tools                           8.0k │
+         │ ■ Messages                       37.5k │
+         └───────────────────── click for details ┘
+├─────────────────────────────────────────────────┤
+│  →  Add a follow-up                      ◔ 25%  │
+```
+
+- **CONTEXT panel**: a click on the ring, or `/context`, opens the
+  panel, a modal whose meta line repeats the ring and share (`◔ 25% of
+  200k`). The panel has three sections:
   - **USED**: the model's own count of the last call, with a stacked bar
     as wide as the body.
   - **PARTS**: one row per part with any tokens: system prompt, tools,
@@ -994,6 +1022,14 @@ just left of it with an upright plug (two prongs, a body and a cord),
 and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
+
+The context ring is exact on the desktop (`App::set_host_rings`): in
+place of the quarter glyph the terminal UI writes a private-use
+character for each percent, which the window draws as Cursor's progress
+ring, a faint track in the ring's colour with the arc in full colour
+over it, clockwise from the top. It is as tall as the text's capitals,
+centred across its cell and the blank one after it. The pointer leaving
+the window ends any hover, so the context card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

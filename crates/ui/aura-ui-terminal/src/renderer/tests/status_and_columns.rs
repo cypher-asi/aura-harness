@@ -71,14 +71,11 @@ fn test_thinking_level_outlasts_the_stats_after_a_turn() {
         narrow.contains("ASK · qwen3:4b · auto thinking"),
         "{narrow:?}"
     );
-    assert!(
-        !narrow.contains("context"),
-        "the stats give way: {narrow:?}"
-    );
+    assert!(!narrow.contains("cached"), "the stats give way: {narrow:?}");
 
     let wider = footer(&mut app, 160);
     assert!(
-        wider.contains("ASK · qwen3:4b · auto thinking · ◑ 62% context used"),
+        wider.contains("ASK · qwen3:4b · auto thinking · 96% cached"),
         "{wider:?}"
     );
     assert!(
