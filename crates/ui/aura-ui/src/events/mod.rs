@@ -37,8 +37,8 @@ pub use views::channels::{
     PROMPT_KEY_BIT,
 };
 pub use views::hud::{
-    ContextView, InstructionFileView, InstructionStatus, JobView, QueuedItemView, TodoState,
-    TodoView,
+    ContextView, InstructionFileView, InstructionStatus, JobView, QueuedItemView, TodoProof,
+    TodoState, TodoView,
 };
 pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
