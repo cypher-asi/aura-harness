@@ -56,7 +56,8 @@ pub(super) fn render_channel_history(
         render_empty(frame, inner, NO_MESSAGES, theme);
         return;
     }
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let focused = app.focus() == PanelFocus::Sandbox;
+    let body = Body::items(app, (area, inner), HISTORY_ROWS, focused);
     app.set_channel_history_rows(Some(body.rows()));
     // A panel too short for an item's two rows still shows its text.
     let visible = (body.visible() / HISTORY_ROWS).max(1);

@@ -65,6 +65,7 @@ impl CloudHub {
             observer: Mutex::new(None),
             copied: AtomicBool::new(false),
             trace_store: Mutex::new(None),
+            commit_user: Mutex::new(super::credit::CommitUser::default()),
             run_marks: Mutex::new(HashMap::new()),
             traces_copied: Mutex::new(HashSet::new()),
             sync: Mutex::new(HashMap::new()),
@@ -176,12 +177,13 @@ impl CloudHub {
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
             .unwrap_or_default();
-        let git = Self::git_claim(
+        let mut git = Self::git_claim(
             agent.branch.as_deref(),
             agent.repo.as_ref(),
             agent.repo.as_ref().map(|repo| repos.secret_name(repo)),
             identity,
         );
+        self.add_commit_credit(&mut git, agent.code.as_deref(), identity);
         let adopted = boot
             .wait(
                 BootStage::Connect,

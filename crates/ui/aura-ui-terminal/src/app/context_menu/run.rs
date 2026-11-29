@@ -6,24 +6,30 @@ use crate::app::App;
 impl App {
     /// Close the menu and run the highlighted entry of its submenu: ask
     /// the host to move the project it was opened on (or its agent's
-    /// project) to that workspace.
+    /// project) to that workspace, or ask for the integration's setting.
     pub(super) fn run_submenu_entry(&mut self) {
         let Some(menu) = self.context_menu.take() else {
             return;
         };
-        let Some(SubmenuEntry::Workspace(to)) = menu
+        let Some(entry) = menu
             .submenu
             .and_then(|submenu| submenu.entries.into_iter().nth(submenu.selected))
         else {
             return;
         };
-        let project = match menu.target {
-            MenuTarget::Project(key) => Some(key),
-            MenuTarget::Agent(id) => self.project_key_of_agent(&id),
-            MenuTarget::Archived(_) | MenuTarget::Channel(_) => None,
-        };
-        if let Some(project) = project {
-            self.pending.workspace_move = Some(WorkspaceMove { project, to });
+        match (entry, menu.target) {
+            (SubmenuEntry::Setting(key), MenuTarget::Integration(id)) => {
+                self.ask_integration_setting(&id, &key);
+            }
+            (SubmenuEntry::Workspace(to), MenuTarget::Project(project)) => {
+                self.pending.workspace_move = Some(WorkspaceMove { project, to });
+            }
+            (SubmenuEntry::Workspace(to), MenuTarget::Agent(id)) => {
+                if let Some(project) = self.project_key_of_agent(&id) {
+                    self.pending.workspace_move = Some(WorkspaceMove { project, to });
+                }
+            }
+            _ => {}
         }
     }
 
@@ -44,6 +50,7 @@ impl App {
             MenuTarget::Channel(id) => self.run_channel_item(item, id),
             MenuTarget::Project(key) => self.run_project_item(item, key),
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
+            MenuTarget::Integration(id) => self.run_integration_item(item, &id),
         }
     }
 
@@ -58,7 +65,11 @@ impl App {
             | MenuItem::Archive
             | MenuItem::MoveToWorkspace
             | MenuItem::RemoveProject
-            | MenuItem::Restore => {}
+            | MenuItem::Restore
+            | MenuItem::Connect
+            | MenuItem::Settings
+            | MenuItem::Test
+            | MenuItem::Disconnect => {}
         }
     }
 
@@ -78,7 +89,11 @@ impl App {
             | MenuItem::MoveToWorkspace
             | MenuItem::Restore
             | MenuItem::EditChannel
-            | MenuItem::ArchiveChannel => {}
+            | MenuItem::ArchiveChannel
+            | MenuItem::Connect
+            | MenuItem::Settings
+            | MenuItem::Test
+            | MenuItem::Disconnect => {}
         }
     }
 
@@ -96,7 +111,11 @@ impl App {
             | MenuItem::Info
             | MenuItem::MoveToWorkspace
             | MenuItem::EditChannel
-            | MenuItem::ArchiveChannel => {}
+            | MenuItem::ArchiveChannel
+            | MenuItem::Connect
+            | MenuItem::Settings
+            | MenuItem::Test
+            | MenuItem::Disconnect => {}
         }
     }
 }

@@ -240,25 +240,34 @@ The plug icon `🔌` in the agents panel's header, just left of BENCH's
 wrench, opens INTEGRATIONS in the terminal and in the desktop app. It
 uses the same icon cell, tooltip and active state as BENCH.
 
-- **Each row:** the shared `StatusDot` (`aura-ui-widgets`, as MEMBERS and
-  QUEUE draw it) for its state, `Ok` connected, `Off` not connected,
-  `Failed`, or `Busy` while a Connect or Test runs, then its icon, name
-  and description.
-- **The selected row** adds its status, its last action's result, what it
-  provides, and its actions: **Connect**, **Configure**, **Test** and
-  **Disconnect**. Click one, or press `c` `e` `t` `d`.
-  - Connect asks for the key in the input, masked. A CLI login says what
-    to run instead.
-  - Configure asks for a setting's value (`key=value` when there are
-    several).
+- **Each row** is one line: the shared `StatusDot` (`aura-ui-widgets`, as
+  MEMBERS and QUEUE draw it) for its state, `Ok` connected, `Off` not
+  connected, `Failed`, or `Busy` while a Connect or Test runs, then its
+  icon and name. ↑/↓ move the highlight.
+- **Its menu** opens with Enter, a click or a right click on the row, as
+  a project's or an agent's does. It offers only what applies:
+  **Connect…** for an integration with a key or a CLI login, **Settings**
+  when it has settings, **Test**, and **Disconnect** once it is connected
+  or holds a stored key.
+  - Connect asks for the key in the input, masked. Ctrl+V, or a right
+    click in the input box, pastes it from the clipboard on one line. A
+    CLI login says what to run instead.
+  - Settings opens a submenu of the settings, each with its current
+    value. Picking one asks for its new value in the input.
+  - What an action said (`signed in as octocat`, `401: Bad credentials`)
+    shows once as a notice, an error when it failed, in the window or tab
+    that ran it.
 - **The wiring:** `UiCommand::SetIntegrations` carries `IntegrationView`s
   (`aura-ui` `events/views/integrations.rs`), and `UiEvent::Integration
   { id, action }` carries the action. `IntegrationAction`'s `Debug` hides
   a Connect's key. aura-app runs each action off the event loop
   (`integrations/ui.rs`), refreshes the connected snapshot, and sends the
-  list back.
+  list back. Each view carries the note its last action left: what it
+  said, whether it worked, and a `seq` counting the actions finished in
+  the session, so a front end tells a new note from one it has shown.
 - **Code:** terminal `app/apps/integrations.rs`,
-  `renderer/agents/integrations.rs`; desktop `chrome/glyphs.rs` `plug`.
+  `renderer/agents/integrations.rs`, the menu in `app/context_menu/`;
+  desktop `chrome/glyphs.rs` `plug`.
 
 ## How to add an integration
 

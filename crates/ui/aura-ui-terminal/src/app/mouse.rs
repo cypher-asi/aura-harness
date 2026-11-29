@@ -155,6 +155,7 @@ impl App {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
+            self.paste_on_prompt_right_click(mouse);
             self.release_pointer();
             return true;
         }

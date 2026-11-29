@@ -5,9 +5,18 @@ mod modal;
 mod normal;
 mod panels;
 
+use super::agent_views::input_is_prompt_answer;
 use super::{App, AppState, Dialog, ModalKind, NotificationType, PanelFocus};
 use crate::{events::UiEvent, input::InputHistory, terminal::KeyResult};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// Ctrl+V, or Cmd+V (Super) for terminals that report it: paste into the
+/// input, the chat's draft or a prompt's answer.
+fn is_paste_key(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)
+        && key.code == KeyCode::Char('v')
+}
 
 impl App {
     /// Handle a key event.
@@ -73,6 +82,10 @@ impl App {
     }
 
     fn dispatch_key(&mut self, key: KeyEvent) -> KeyResult {
+        if input_is_prompt_answer(self.chat_state) && is_paste_key(key) {
+            self.request_paste();
+            return KeyResult::continue_running();
+        }
         match self.chat_state {
             AppState::LoginEmail | AppState::LoginPassword | AppState::LinkCode => {
                 self.handle_login_key(key)

@@ -57,6 +57,8 @@ pub struct PanelAreas {
     pub new_agent_row: Option<Rect>,
     /// Rows of the Archive inside the agents panel
     pub archived_rows: Option<Rect>,
+    /// Rows of the INTEGRATIONS list inside the agents panel
+    pub integration_rows: Option<Rect>,
     /// Chat panel (including border)
     pub chat: Option<Rect>,
     /// Header bar of the chat panel

@@ -41,7 +41,7 @@ pub use views::hud::{
     TodoView,
 };
 pub use views::integrations::{
-    IntegrationAction, IntegrationFieldView, IntegrationState, IntegrationView,
+    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
 };
 pub use views::mail::MailView;
 pub use views::merge_queue::{MergeEntryView, MergeQueueView, MergeStateView};
