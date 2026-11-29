@@ -322,11 +322,16 @@ lists every field and so won't compile until it covers this one.
   harness notice, and takes the agent's final reply from the turn's
   `WorkDone` (`workflows::node_turn_ended`). Cancel or timeout stops the
   agent's turn.
-- **Provenance, for now:** the node's prompt (so its first `UserPrompt`
-  tx) opens with `<workflow name id run node attempt>`, so the agent's
-  record says where the turn came from. The typed
-  `AgentRecord.spawned_by` field above is still to come; it touches every
-  registry row and is its own PR.
+- **Provenance:** each node's agent is registered with
+  `spawned_by: SpawnedBy::Workflow { workflow_id, run_id, node_id }` on its
+  registry row (`AgentRecord` / `RegisteredAgent`, `#[serde(default)]`, so
+  older rows load as `None`), set once by
+  `AgentRegistry::create_spawned_instance`, and titled
+  `{workflow} › {node}`. Its agent row carries it as
+  `AgentSummary.spawned_by` (`SpawnedByView`), and the title names the
+  workflow and node in the list. The prompt is the rendered template
+  alone; the `<workflow>` marker is gone. Only workflow spawns are tagged
+  so far (`User`, `Agent` and `Channel` can follow).
 - **Cloud nodes:** a node placed in the cloud (the default) registers its
   agent as a cloud member (`cloud_starts`, `cloud_members`), in the
   workflow's project or the launch project, so its prompt starts it on a

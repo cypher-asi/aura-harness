@@ -55,6 +55,7 @@ mod format;
 mod history;
 mod lists;
 mod policy;
+mod spawned;
 mod summary;
 
 pub use conversation::*;

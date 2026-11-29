@@ -86,6 +86,7 @@ fn agent_row(
         code: agent.code.clone(),
         subtitle: agent.subtitle.clone(),
         archived_at: agent.archived_at,
+        spawned_by: agent.spawned_by.clone(),
     }
 }
 
@@ -154,6 +155,7 @@ pub(super) fn from_snapshot(snapshot: RegistrySnapshot) -> RegistryFile {
             code: record.code,
             subtitle: record.subtitle,
             archived_at: record.archived_at,
+            spawned_by: record.spawned_by,
             legacy_member_of: None,
             id: IdCache::default(),
         })
@@ -226,6 +228,7 @@ fn row_matches(
         code,
         subtitle,
         archived_at,
+        spawned_by,
     } = stored;
     *agent_id == agent.agent_id()
         && *zns_id == agent.zns_id
@@ -242,6 +245,7 @@ fn row_matches(
         && *code == agent.code
         && *subtitle == agent.subtitle
         && *archived_at == agent.archived_at
+        && *spawned_by == agent.spawned_by
 }
 
 /// `file`'s projects and meta as rows.

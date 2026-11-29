@@ -26,17 +26,11 @@ async fn a_run_starts_each_node_as_a_real_agent_and_feeds_it_the_last_output() {
     for _ in 0..2 {
         prompts.push(run_next_node(&fixture, &mut state, &mut notices, &mut done).await);
     }
-    assert!(
-        prompts[0].contains("<workflow name=\"Notes\""),
-        "{}",
-        prompts[0]
+    assert_eq!(
+        prompts[0], "Write the parser notes",
+        "no marker in the prompt"
     );
-    assert!(
-        prompts[0].ends_with("Write the parser notes"),
-        "{}",
-        prompts[0]
-    );
-    assert!(prompts[1].ends_with("Review this: Done."), "{}", prompts[1]);
+    assert_eq!(prompts[1], "Review this: Done.");
 
     let log = run_end(&state, &id).await;
     assert_eq!(log.run.status, aura_core_workflows::RunStatus::Succeeded);
@@ -44,6 +38,7 @@ async fn a_run_starts_each_node_as_a_real_agent_and_feeds_it_the_last_output() {
         .steps
         .iter()
         .all(|s| s.agent.is_some() && s.output_summary == "Done."));
+    assert_provenance(&state, &log);
     let sent = updates(&mut commands);
     assert!(
         sent.iter().any(|u| matches!(u, U::StepChanged { .. })),
@@ -134,4 +129,33 @@ async fn a_cloud_nodes_reply_comes_back_from_its_cloud_turn() {
         .map(|s| s.output_summary.as_str())
         .collect();
     assert_eq!(outputs, ["Notes written in the cloud.", "Reviewed."]);
+}
+
+/// Each step's agent says, on its registry row and its agent row, which
+/// workflow, run and node started it.
+fn assert_provenance(state: &LoopState<'_>, log: &aura_core_workflows::RunLog) {
+    for step in &log.steps {
+        let agent = AgentId::from_hex(&step.agent.as_ref().unwrap().id).unwrap();
+        let expected = aura_store_db::SpawnedBy::Workflow {
+            workflow_id: log.run.workflow_id.clone(),
+            run_id: log.run.run_id.clone(),
+            node_id: step.node.clone(),
+        };
+        let registered = subagents::lock(&state.hub.registry)
+            .find(agent)
+            .cloned()
+            .unwrap();
+        assert_eq!(registered.spawned_by, Some(expected));
+        let rows = crate::record_loader::agent_summaries(
+            &subagents::lock(&state.hub.registry),
+            state.hub.factory.store.as_ref(),
+            state.active,
+            &std::collections::HashSet::new(),
+        );
+        let row = rows.iter().find(|r| r.id == agent.to_hex()).unwrap();
+        assert!(matches!(
+            &row.spawned_by,
+            Some(aura_ui::events::SpawnedByView::Workflow { node_id, .. }) if *node_id == step.node.to_string()
+        ));
+    }
 }

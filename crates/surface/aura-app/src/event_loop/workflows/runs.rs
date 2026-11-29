@@ -194,15 +194,17 @@ impl NodeRunner for HubRunner {
             job.project_id.clone(),
         );
         let cloud = job.placement == Placement::Cloud;
+        let spawned_by = aura_store_db::SpawnedBy::Workflow {
+            workflow_id: job.workflow_id.clone(),
+            run_id: job.run_id.clone(),
+            node_id: job.node.clone(),
+        };
         let agent = tokio::task::spawn_blocking(move || {
             let mut registry = lock(&hub.registry);
-            let agent = match project.as_deref() {
-                Some(project) => registry.add_instance_to_project(&definition, project),
-                None => registry.create_instance(&definition, None),
-            }
-            .map_err(|error| format!("Could not start a {definition}: {error}"))?;
+            let agent = registry
+                .create_spawned_instance(&definition, project.as_deref(), &title, spawned_by)
+                .map_err(|error| format!("Could not start a {definition}: {error}"))?;
             let agent_id = agent.agent_id();
-            let _ = registry.set_title(agent_id, &title);
             drop(registry);
             // A cloud node starts on a machine of its own before its turn,
             // as a member of a cloud channel does, and never runs here.
@@ -240,7 +242,7 @@ impl NodeRunner for HubRunner {
         let notice = Notice {
             to: agent_id,
             shown: format!("Workflow {}: {}", job.workflow_name, job.label),
-            prompt: with_provenance(job),
+            prompt: job.prompt.clone(),
             inbox: None,
         };
         if self.hub.notices.send(notice).is_err() {
@@ -269,17 +271,6 @@ impl NodeRunner for HubRunner {
             }),
         }
     }
-}
-
-/// `job`'s prompt with where it came from, so the agent's record says.
-fn with_provenance(job: &NodeJob) -> String {
-    format!(
-        "<workflow name=\"{}\" id=\"{}\" run=\"{}\" node=\"{}\" attempt=\"{}\">\n\
-         You are one step of an automated workflow. Do the step below and end \
-         your turn with its result: your final reply is passed to the next step.\n\
-         </workflow>\n\n{}",
-        job.workflow_name, job.workflow_id, job.run_id, job.node, job.attempt, job.prompt
-    )
 }
 
 /// `text` cut to [`MAX_OUTPUT_BYTES`] at a character boundary.

@@ -984,6 +984,7 @@ dependencies = [
  "aura-context-skills",
  "aura-core-protocol",
  "aura-core-types",
+ "aura-core-workflows",
  "aura-exec-tools",
  "aura-model",
  "aura-store-db",
