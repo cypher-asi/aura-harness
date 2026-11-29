@@ -72,6 +72,10 @@ pub struct MergeEntryView {
     /// The PR it lands through
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<String>,
+    /// Queued by the hub's scan of GitHub's open PRs, not by the agent's
+    /// own push
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found_on_github: bool,
 }
 
 /// A repo's merge queue.

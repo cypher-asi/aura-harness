@@ -317,6 +317,9 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks) {
     if let Some(agent) = entry.agent.as_deref().filter(|agent| !agent.is_empty()) {
         info.fact("Agent", agent, Value::Plain);
     }
+    if entry.found_on_github {
+        info.fact("Found", "on GitHub", Value::Quiet);
+    }
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(finished) = entry.finished_at.as_deref() {
         time_fact(info, "Finished", finished, marks);

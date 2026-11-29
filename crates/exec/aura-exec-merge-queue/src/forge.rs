@@ -20,6 +20,9 @@ mod gh;
 
 pub use gh::{origin_slug, GhForge, RepoSlug, TokenSource};
 
+/// Most open PRs one scan reads: one `gh pr list` call, a single page.
+pub const SCAN_LIMIT: usize = 100;
+
 /// How long one forge call may take.
 pub const FORGE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -50,6 +53,22 @@ pub struct PullRequest {
     pub head: String,
     /// The commit its merge made, once merged
     pub merge_commit: Option<String>,
+}
+
+/// An open PR as the forge lists it, for the scan of PRs the queue never
+/// heard of ([`crate::scan`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenPull {
+    /// Its number and page
+    pub pr: PrRef,
+    /// The branch it merges
+    pub branch: String,
+    /// The commit that branch points at
+    pub head: String,
+    /// Whether it is a draft
+    pub draft: bool,
+    /// Whether its branch is in another repository (a fork)
+    pub fork: bool,
 }
 
 /// The PR a branch should land through.
@@ -139,4 +158,12 @@ pub trait Forge: Send + Sync {
     /// Merge PR `number` with a merge commit, only while its head is
     /// `head`.
     async fn merge(&self, number: u64, head: &str) -> Result<MergeOutcome, ForgeError>;
+
+    /// The open PRs into `target`, at most [`SCAN_LIMIT`] of them, newest
+    /// first. A read: the scan never writes through it. The default lists
+    /// none, for forges without a listing.
+    async fn open_pulls(&self, target: &str) -> Result<Vec<OpenPull>, ForgeError> {
+        let _ = target;
+        Ok(Vec::new())
+    }
 }
