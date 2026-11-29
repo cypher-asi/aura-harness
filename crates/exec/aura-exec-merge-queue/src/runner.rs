@@ -146,6 +146,11 @@ pub struct ActRequest {
     pub action: crate::QueueAction,
     /// Who asked
     pub by: String,
+    /// The branch and head of the entry it changes: ids differ between
+    /// the hub's queue and the runner's, so the runner finds the entry
+    /// by these
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<(String, String)>,
 }
 
 /// What a runner made of a change by hand.
@@ -174,8 +179,25 @@ impl RunnerApi for QueueRunner {
     }
 
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        let mut action = request.action.clone();
+        if let Some((branch, head)) = &request.entry {
+            let entries = self.queue.entries().await;
+            let found = entries
+                .iter()
+                .rev()
+                .find(|entry| &entry.branch == branch && &entry.head == head);
+            match found {
+                Some(entry) => action = action.on(entry.id.clone()),
+                None => {
+                    return Ok(Err(crate::Refused(format!(
+                        "the runner has no entry for {branch} at {}",
+                        crate::short_sha(head)
+                    ))))
+                }
+            }
+        }
         self.queue
-            .act(request.action.clone(), &request.by)
+            .act(action, &request.by)
             .await
             .map_err(|e| RunnerError(e.to_string()))
     }

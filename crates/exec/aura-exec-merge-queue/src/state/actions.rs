@@ -51,6 +51,32 @@ pub enum QueueAction {
     Resume,
 }
 
+impl QueueAction {
+    /// The entry it changes, if one.
+    #[must_use]
+    pub const fn id(&self) -> Option<&EntryId> {
+        match self {
+            Self::Requeue { id }
+            | Self::Cancel { id }
+            | Self::Prioritize { id }
+            | Self::Unpark { id } => Some(id),
+            Self::Hold { .. } | Self::Resume => None,
+        }
+    }
+
+    /// This action on entry `to` instead.
+    #[must_use]
+    pub fn on(self, to: EntryId) -> Self {
+        match self {
+            Self::Requeue { .. } => Self::Requeue { id: to },
+            Self::Cancel { .. } => Self::Cancel { id: to },
+            Self::Prioritize { .. } => Self::Prioritize { id: to },
+            Self::Unpark { .. } => Self::Unpark { id: to },
+            other => other,
+        }
+    }
+}
+
 /// A hold made by hand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Paused {

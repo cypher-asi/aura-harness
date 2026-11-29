@@ -889,11 +889,15 @@ run** when parked, on a waiting one) and under MERGES INTO (**Hold the
 queue**, or **Resume the queue** with who held it and why). They go to
 the same `QueueState` changes, as "the user".
 
-With the cloud runner on, a change is made on the hub's queue (so the
-tab shows it at once) and sent to the runner (`POST /v1/queue/act`,
-`RunnerLink::act`), whose queue lands. A requeued entry the runner lands
-shows as failed on the hub until the mirror brings the landing back,
-since a finished record wins a mirror over a waiting one.
+With the cloud runner landing, a change goes to the runner first
+(`POST /v1/queue/act`, `RunnerLink::act`). The runner finds the entry by
+its branch and head, since ids differ between the two queues. Only once
+it is made there is it made on the hub's queue too, so the tab shows it
+before the next mirror, and both queues keep the same order and hold. A
+runner that refuses, or can't be reached, refuses the change: made on the
+hub alone it would be undone by the next mirror or hand-back. While the
+hub lands (the runner off or stopped, or the hub holding the lease), a
+change is made on the hub's queue alone.
 
 **Notices.** When an entry lands, fails or parks, the coordinators of
 the channels on its repo get one line for it (`q160 landed: #226 RUS209
