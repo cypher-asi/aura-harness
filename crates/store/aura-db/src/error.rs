@@ -33,6 +33,28 @@ pub enum DbError {
     #[error("could not connect to {target}: {why}")]
     Connect { target: String, why: String },
 
+    /// The writer doesn't hold the agent's lease: another device or hub
+    /// is writing it, or this writer's lease lapsed.
+    #[error("agent {agent} is open elsewhere: another writer holds its lease")]
+    NotWriter { agent: String },
+
+    /// An append that doesn't run on from the head: it would leave a gap.
+    #[error("agent {agent}: the batch starts at {got}, the head is at {head}")]
+    OutOfOrder { agent: String, head: u64, got: u64 },
+
+    /// An append whose first entry doesn't chain to the head's hash, or a
+    /// batch that doesn't chain within itself.
+    #[error("agent {agent}: entry {seq} doesn't chain to the one before it")]
+    ChainBroken { agent: String, seq: u64 },
+
+    /// An entry already there with another hash: two writers diverged.
+    #[error("agent {agent}: entry {seq} is already there with another hash (split brain)")]
+    SplitBrain { agent: String, seq: u64 },
+
+    /// A batch that can't be stored as given.
+    #[error("agent {agent}: {why}")]
+    InvalidBatch { agent: String, why: String },
+
     /// A statement failed.
     #[error("{what} on {target} failed: {why}")]
     Query {

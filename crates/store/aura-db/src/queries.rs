@@ -7,7 +7,7 @@
 /// Tables whose rows belong to one org: a statement on one must filter or
 /// bind `org_id`.
 #[cfg(test)]
-pub(crate) const TENANT_TABLES: &[&str] = &["orgs", "org_members"];
+pub(crate) const TENANT_TABLES: &[&str] = &["orgs", "org_members", "agent_heads", "record_entries"];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
 pub(crate) const SET_TENANT: &str = "SELECT set_config('app.org_id', $1, true), \
@@ -42,6 +42,53 @@ pub(crate) const ORG: &str = "SELECT org_id, name, personal FROM orgs WHERE org_
 pub(crate) const MEMBERS: &str =
     "SELECT user_id, role FROM org_members WHERE org_id = $1 ORDER BY created_at, user_id";
 
+/// An agent's head row, made empty the first time.
+pub(crate) const ENSURE_HEAD: &str = "INSERT INTO agent_heads (org_id, user_id, agent_id) \
+     VALUES ($1, $2, $3) ON CONFLICT (org_id, agent_id) DO NOTHING";
+
+/// Take or renew the writer lease for `$4` seconds: free, already this
+/// writer's, or lapsed. Returns the head when taken.
+pub(crate) const ACQUIRE_WRITER: &str = "UPDATE agent_heads \
+     SET writer_id = $3, lease_until = now() + make_interval(secs => $4), updated_at = now() \
+     WHERE org_id = $1 AND agent_id = $2 \
+       AND (writer_id IS NULL OR writer_id = $3 OR lease_until <= now()) \
+     RETURNING head_seq";
+
+/// Give the lease back, if this writer holds it.
+pub(crate) const RELEASE_WRITER: &str = "UPDATE agent_heads \
+     SET writer_id = NULL, lease_until = NULL, updated_at = now() \
+     WHERE org_id = $1 AND agent_id = $2 AND writer_id = $3";
+
+/// The head, locked until the transaction ends, and whether `$3` holds a
+/// live lease on it.
+pub(crate) const LOCK_HEAD: &str = "SELECT head_seq, head_hash, \
+     (writer_id = $3 AND lease_until > now()) AS writing \
+     FROM agent_heads WHERE org_id = $1 AND agent_id = $2 FOR UPDATE";
+
+/// The hashes of the entries already in `$3..=$4`.
+pub(crate) const ENTRY_HASHES: &str = "SELECT seq, tx_hash FROM record_entries \
+     WHERE org_id = $1 AND agent_id = $2 AND seq BETWEEN $3 AND $4 ORDER BY seq";
+
+/// A batch of entries, in one statement.
+pub(crate) const INSERT_ENTRIES: &str = "INSERT INTO record_entries \
+     (org_id, user_id, agent_id, seq, tx_hash, prev_hash, kind, body) \
+     SELECT $1, $2, $3, t.seq, t.tx_hash, t.prev_hash, t.kind, t.body \
+     FROM UNNEST($4::bigint[], $5::bytea[], $6::bytea[], $7::smallint[], $8::bytea[]) \
+       AS t(seq, tx_hash, prev_hash, kind, body)";
+
+/// Move the head to the batch's last entry.
+pub(crate) const MOVE_HEAD: &str = "UPDATE agent_heads \
+     SET head_seq = $3, head_hash = $4, updated_at = now() \
+     WHERE org_id = $1 AND agent_id = $2";
+
+/// The head.
+pub(crate) const HEAD: &str =
+    "SELECT head_seq, head_hash FROM agent_heads WHERE org_id = $1 AND agent_id = $2";
+
+/// Up to `$4` entries from `$3`, in seq order.
+pub(crate) const SCAN: &str = "SELECT seq, tx_hash, prev_hash, kind, body FROM record_entries \
+     WHERE org_id = $1 AND agent_id = $2 AND seq >= $3 ORDER BY seq LIMIT $4";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -65,6 +112,15 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("ORG", ORG),
     ("MEMBERS", MEMBERS),
     ("BYPASSES_RLS", BYPASSES_RLS),
+    ("ENSURE_HEAD", ENSURE_HEAD),
+    ("ACQUIRE_WRITER", ACQUIRE_WRITER),
+    ("RELEASE_WRITER", RELEASE_WRITER),
+    ("LOCK_HEAD", LOCK_HEAD),
+    ("ENTRY_HASHES", ENTRY_HASHES),
+    ("INSERT_ENTRIES", INSERT_ENTRIES),
+    ("MOVE_HEAD", MOVE_HEAD),
+    ("HEAD", HEAD),
+    ("SCAN", SCAN),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];
