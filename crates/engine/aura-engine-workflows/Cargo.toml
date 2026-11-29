@@ -13,6 +13,7 @@ doctest = false
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 async-trait = { workspace = true }
 chrono = { workspace = true }
+chrono-tz = { workspace = true }
 cron = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
