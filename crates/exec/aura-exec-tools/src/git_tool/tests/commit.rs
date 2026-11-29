@@ -161,9 +161,8 @@ async fn spawn_git_times_out() {
         eprintln!("skip: git not available on PATH");
         return;
     }
-    // `git push` to an unreachable URL will block on DNS/TCP for well
-    // over 50 ms. We cap the timeout aggressively to prove the hard
-    // kill path works.
+    // An origin that never answers ([`hanging_origin`]); the timeout is
+    // capped hard to prove the kill path works.
     let dir = TempDir::new().unwrap();
     init_repo(dir.path()).await;
     std::fs::write(dir.path().join("a.txt"), b"a").unwrap();
@@ -171,16 +170,7 @@ async fn spawn_git_times_out() {
     let _ = git_commit_impl(dir.path(), "seed", Duration::from_secs(10))
         .await
         .expect("seed commit");
-    git(
-        dir.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://10.255.255.1/unreachable.git",
-        ],
-    )
-    .await;
+    let _origin = hanging_origin(dir.path()).await;
     let err = git_push_impl(
         dir.path(),
         to_branch("work"),
@@ -258,4 +248,44 @@ async fn plans_stay_out_of_every_commit_and_other_files_still_commit() {
         .await
         .unwrap();
     assert_eq!(none, None);
+}
+
+#[tokio::test]
+async fn plans_the_repo_ignores_never_fail_a_commit_or_a_ship() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = repo_with_bare_origin().await;
+    let plans = repo.join(".aura/plans");
+    std::fs::create_dir_all(&plans).unwrap();
+    std::fs::write(plans.join("mine.plan.md"), "plan").unwrap();
+    // As on a machine whose clone lists the plans in its own exclude file.
+    let exclude = repo.join(".git/info/exclude");
+    let mut listed = std::fs::read_to_string(&exclude).unwrap_or_default();
+    listed.push_str("\n.aura/plans/\n");
+    std::fs::write(&exclude, listed).unwrap();
+
+    std::fs::write(repo.join("code.rs"), "fn main() {}").unwrap();
+    let sha = git_commit_impl(&repo, "code", Duration::from_secs(10))
+        .await
+        .expect("an ignored plans folder doesn't fail the commit");
+    assert!(sha.is_some());
+    let files = git(&repo, &["show", "--name-only", "--format=", "HEAD"]).await;
+    assert_eq!(files.trim(), "code.rs");
+
+    std::fs::write(repo.join("more.rs"), "fn more() {}").unwrap();
+    let request = crate::git_tool::ShipRequest {
+        message: "more",
+        target: "main",
+        push: PushTarget::default(),
+        timeout: Duration::from_secs(20),
+        push_policy: PushPolicy::single(Duration::from_secs(20)),
+        task: None,
+        credit: None,
+    };
+    let shipped = crate::git_tool::git_ship_impl(&repo, request)
+        .await
+        .expect("nor the ship");
+    assert!(shipped.commit.is_some());
+    assert!(plans.join("mine.plan.md").exists(), "the plan stays");
 }

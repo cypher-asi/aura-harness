@@ -82,6 +82,7 @@ mod submit;
 #[cfg(test)]
 mod tests;
 mod turn_marks;
+mod update_note;
 mod view;
 
 pub(in crate::event_loop) use blocked_starts::StartCause;

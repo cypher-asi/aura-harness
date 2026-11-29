@@ -488,6 +488,7 @@ pub(super) fn rows(
                 reconnecting: false,
                 waiting_for_sign_in: false,
                 start_step: None,
+                update_failed: None,
             };
             (agent_id, row)
         })

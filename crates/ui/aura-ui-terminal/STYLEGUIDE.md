@@ -119,7 +119,13 @@ themes keep working:
   waiting for its machine) and `muted` while it is idle, asleep or
   failed (its red marker shows the failure). Another user's agent's
   cloud is `faint`, with the owner's name, whatever it does. Plan mode's
-  `(P)` comes first and the cloud after it.
+  `(P)` comes first and the cloud after it. While the hub couldn't
+  bring the agent's cloud node up to its build, the cloud and a `!`
+  after it are in the failure red (`☁!`), whatever it does: its turns
+  run on the old node without the commit tools. A channel member's second
+  row says `Node not updated: <why>; tools stay off until it's updated`
+  while nothing else takes that row, and the chat gets one note when it
+  starts failing. The next update that works clears both.
 - **Benchmarks** never use `warning` in their detail and progress: a
   stopped or cancelled benchmark, a run that errored and the detail's
   notes read in the accent, and a failed check is an accent `▓` in the

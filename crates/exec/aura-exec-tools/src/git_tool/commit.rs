@@ -50,15 +50,11 @@ pub async fn git_commit_credited(
         });
     }
 
-    let exclude_plans = format!(":(exclude){PLANS_DIR}");
-    run_git_expect_ok(
-        workspace,
-        "add",
-        &["-A", "--", ".", &exclude_plans],
-        timeout,
-        "add",
-    )
-    .await?;
+    // No `:(exclude)` pathspec for the plans: git refuses one naming a
+    // path the repo ignores ("paths are ignored", exit 1), and plans are
+    // often in `.git/info/exclude`. `add -A` skips ignored files on its
+    // own; plans it did stage are unstaged right after.
+    run_git_expect_ok(workspace, "add", &["-A", "--", "."], timeout, "add").await?;
     unstage_plans(workspace, timeout).await?;
     // A machine seeded with the hub's uncommitted work never commits it.
     super::seed::unstage_hub_seed(workspace, timeout).await?;

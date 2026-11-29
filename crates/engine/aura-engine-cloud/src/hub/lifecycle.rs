@@ -76,6 +76,7 @@ impl CloudHub {
             work: Mutex::new(HashMap::new()),
             streaming: Mutex::new(HashMap::new()),
             skills_sent: Mutex::new(HashMap::new()),
+            update_outcomes: super::update_outcome::UpdateOutcomes::default(),
             reconnects: Arc::new(tokio::sync::Semaphore::new(super::RECONNECTS_AT_ONCE)),
             reconnect_delays: Mutex::new(super::RECONNECT_DELAYS.to_vec()),
             updates: Mutex::new(HashMap::new()),

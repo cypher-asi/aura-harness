@@ -186,7 +186,7 @@ fn member_rows<'a>(
     let cell = cell_style(theme, state, Style::default().fg(name));
     let end = AgentRowEnd::definition(width, (member_code(app, member), code_width));
     let guides = spawn_guides(members, index);
-    let cloud = app.cloud_badge(&member.id);
+    let cloud = super::agents::cloud_mark(app, member);
     let name_row = tree_row(
         width,
         (&guides, theme.colors.muted),
@@ -276,6 +276,9 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
     if let Some(step) = &member.start_step {
         return (super::member_tooltip::step_status(step), theme.colors.muted);
     }
+    if let Some(said) = update_failed_line(app, member, theme) {
+        return said;
+    }
     let said = member
         .title
         .as_deref()
@@ -295,6 +298,28 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
         );
     (said, theme.colors.muted)
 }
+
+/// [`update_failed_status`] in red, for a member whose node the hub
+/// couldn't update and that isn't working now.
+fn update_failed_line(app: &App, member: &AgentSummary, theme: &Theme) -> Option<(String, Color)> {
+    let why = member.update_failed.as_deref()?;
+    (!app.agent_thinking(member)).then(|| {
+        (
+            update_failed_status(why),
+            crate::renderer::failure_color(theme),
+        )
+    })
+}
+
+/// What a member's second row says while the hub couldn't update its
+/// cloud node.
+pub(super) fn update_failed_status(why: &str) -> String {
+    let why = why.trim().trim_end_matches('.');
+    format!("{UPDATE_FAILED}: {why}; tools stay off until it's updated")
+}
+
+/// How [`update_failed_status`] starts.
+pub(super) const UPDATE_FAILED: &str = "Node not updated";
 
 /// The member's own code (`RE36`), or, for an agent without one, the
 /// abbreviation of the permanent agent it is an instance of.

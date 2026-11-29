@@ -100,6 +100,11 @@ pub struct AgentSummary {
     /// update has got to: the same steps its chat's console shows
     #[serde(default)]
     pub start_step: Option<StartStep>,
+    /// Why the hub couldn't bring its cloud node up to the hub's build:
+    /// its turns run without the commit tools until a later update works,
+    /// and its row says so in red
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_failed: Option<String>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

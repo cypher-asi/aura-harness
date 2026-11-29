@@ -303,3 +303,36 @@ async fn stop_command_ends_a_running_command_and_reports_it() {
         .expect("command finished");
     assert!(output.contains("[STOPPED]"), "{output:?}");
 }
+
+/// A node update that failed shows on its agent's row until a later one
+/// works; only a new failure counts as new.
+#[tokio::test]
+async fn a_failed_node_update_is_on_its_row_until_one_works() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let state = loop_state(&fixture, &mut b);
+    let first = fixture.first;
+    let why = "the update failed: disk full".to_string();
+    assert!(state.hub.status.set_update_failed(first, Some(why.clone())));
+    assert!(
+        !state.hub.status.set_update_failed(first, Some(why.clone())),
+        "not new again"
+    );
+    let row = |commands: &mut mpsc::Receiver<UiCommand>| {
+        drain(commands)
+            .into_iter()
+            .rev()
+            .find_map(|(_, c)| match c {
+                UiCommand::SetAgents(agents) => agents.into_iter().find(|a| a.id == first.to_hex()),
+                _ => None,
+            })
+    };
+    let _ = drain(&mut commands);
+    crate::event_loop::agents::send_agent_list(&state).await;
+    let shown = row(&mut commands).expect("its row");
+    assert_eq!(shown.update_failed.as_deref(), Some(why.as_str()));
+
+    assert!(!state.hub.status.set_update_failed(first, None));
+    crate::event_loop::agents::send_agent_list(&state).await;
+    assert_eq!(row(&mut commands).expect("its row").update_failed, None);
+}

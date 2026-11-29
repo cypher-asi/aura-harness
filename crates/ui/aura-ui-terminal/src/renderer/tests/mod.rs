@@ -74,4 +74,5 @@ mod terminal_pane;
 mod text_layout;
 mod todos;
 mod turn_activity;
+mod update_failed;
 mod workflows_panel;
