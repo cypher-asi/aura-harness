@@ -155,7 +155,7 @@ async fn a_finished_assignment_reports_back_and_closes_the_coordinators_todo() {
     assert!(
         report.prompt.ends_with(&format!(
             "Fixed: the links were relative.\n{}",
-            task_report_line("4", true, &[])
+            task_report_line("4", true, Some(&[]))
         )),
         "{}",
         report.prompt
@@ -264,7 +264,7 @@ async fn work_that_stops_tells_its_senders_no_answer_is_coming() {
     assert!(
         stopped.prompt.ends_with(&format!(
             "Stopped before finishing: cancelled\n{}",
-            task_report_line("7", false, &[])
+            task_report_line("7", false, Some(&[]))
         )),
         "{}",
         stopped.prompt

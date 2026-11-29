@@ -66,7 +66,7 @@ async fn an_assignment_runs_as_the_members_task_and_its_report_reaches_the_coord
         told.starts_with(&format!("{worker} replied: Footer\n(inbox reply ")),
         "{told}"
     );
-    let report_line = task_report_line("3", true, &[]);
+    let report_line = task_report_line("3", true, Some(&[]));
     assert!(
         told.ends_with(&format!("\n\nDone.\n{report_line}")),
         "{told}"
@@ -167,7 +167,7 @@ async fn a_cloud_members_turn_answers_its_assignment_when_the_loop_hears_it_ende
     assert!(
         done.ends_with(&format!(
             "\n\nFooter links fixed.\n{}",
-            task_report_line("3", true, &[])
+            task_report_line("3", true, Some(&[]))
         )),
         "{done}"
     );
@@ -179,7 +179,7 @@ async fn a_cloud_members_turn_answers_its_assignment_when_the_loop_hears_it_ende
         "{failed}"
     );
     assert!(
-        failed.ends_with(&task_report_line("3", false, &[])),
+        failed.ends_with(&task_report_line("3", false, Some(&[]))),
         "{failed}"
     );
 }
@@ -277,7 +277,7 @@ async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent, queued: bool) -> S
 
 #[tokio::test]
 async fn a_turn_the_user_stops_leaves_its_report_to_the_next_turn() {
-    let finished = format!("\n\nDone.\n{}", task_report_line("3", true, &[]));
+    let finished = format!("\n\nDone.\n{}", task_report_line("3", true, Some(&[])));
     let send_now = |agent: AgentId| UiEvent::SendQueuedNow(agent.to_hex());
     let report = report_after_user_stop(send_now, true).await;
     assert!(report.ends_with(&finished), "sent now: {report}");
@@ -313,7 +313,7 @@ async fn archiving_a_member_mid_turn_gives_up_on_its_assignment() {
     assert!(
         report.prompt.ends_with(&format!(
             "\n\nStopped before finishing: it was stopped\n{}",
-            task_report_line("3", false, &[])
+            task_report_line("3", false, Some(&[]))
         )),
         "{}",
         report.prompt
@@ -368,7 +368,7 @@ async fn a_cloud_turn_the_user_stops_leaves_its_report_to_the_next_turn() {
     assert!(
         report.prompt.ends_with(&format!(
             "\n\nFooter links fixed.\n{}",
-            task_report_line("3", true, &[])
+            task_report_line("3", true, Some(&[]))
         )),
         "{}",
         report.prompt

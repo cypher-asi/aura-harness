@@ -316,6 +316,26 @@ impl TaskReport {
         task_check::compact(&self.last().attempted(), retried)
     }
 
+    /// What the subtask pushed, for its report: nothing when its file
+    /// tools changed no file; `None` when they changed some, as work it
+    /// left unshipped (or shipped where its report can't see) proves
+    /// nothing done.
+    pub(super) fn pushes(&self) -> Option<Vec<String>> {
+        self.last().files.is_empty().then(Vec::new)
+    }
+
+    /// The result of the `task` call, its reply ending with the report
+    /// line for the todo `todo` it does, if any ([`Self::pushes`]).
+    pub(super) fn result_for(self, todo: Option<&str>) -> SubagentResult {
+        let pushes = self.pushes();
+        let mut result = self.result();
+        if let (Some(todo), SubagentExit::Completed) = (todo, &result.exit) {
+            let line = task_report_line(todo, true, pushes.as_deref());
+            result.final_message.push_str(&format!("\n\n{line}"));
+        }
+        result
+    }
+
     /// The reply, or why there is none, for a background task's notice.
     pub(super) fn outcome(&self) -> Result<String, String> {
         match &self.last().reply {

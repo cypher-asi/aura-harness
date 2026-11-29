@@ -824,6 +824,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
+ "uuid",
  "workspace-hack",
 ]
 
@@ -6632,6 +6633,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -6664,7 +6666,9 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx-core",
+ "sqlx-mysql",
  "sqlx-postgres",
+ "sqlx-sqlite",
  "syn 2.0.114",
  "tokio",
  "url",
@@ -6701,6 +6705,7 @@ dependencies = [
  "percent-encoding",
  "rand 0.8.6",
  "rsa",
+ "serde",
  "sha1",
  "sha2",
  "smallvec",
@@ -6708,6 +6713,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.18",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -6745,6 +6751,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.18",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -6764,11 +6771,13 @@ dependencies = [
  "libsqlite3-sys",
  "log",
  "percent-encoding",
+ "serde",
  "serde_urlencoded",
  "sqlx-core",
  "thiserror 2.0.18",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -8889,7 +8898,6 @@ dependencies = [
  "bitflags 2.10.0",
  "bytemuck",
  "byteorder",
- "bytes",
  "cc",
  "chrono",
  "crc32fast",
@@ -8941,6 +8949,8 @@ dependencies = [
  "simd-adler32",
  "similar",
  "smallvec",
+ "sqlx-core",
+ "sqlx-postgres",
  "syn 2.0.114",
  "syn 3.0.10",
  "time",
@@ -8955,6 +8965,7 @@ dependencies = [
  "tracing-core",
  "tungstenite",
  "unicode-bidi",
+ "uuid",
  "winapi",
  "windows-sys 0.48.0",
  "windows-sys 0.59.0",

@@ -189,36 +189,43 @@ prepare() {
   done
 }
 
-if [ $# -eq 0 ]; then
-  sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
-  exit 2
-fi
-if [ "$1" = --compare ]; then
-  prepare
-  compare "$(realpath "$2")"
-  exit
-fi
+# Bash reads a script as it runs it, so a batch run from the top level
+# breaks when this file is edited during it. Bash reads all of main before
+# calling it, and the exit beside the call keeps it from reading on.
+main() {
+  if [ $# -eq 0 ]; then
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 2
+  fi
+  if [ "$1" = --compare ]; then
+    prepare
+    compare "$(realpath "$2")"
+    exit
+  fi
 
-specs=("$@")
-prepare "${specs[@]}"
-out=${LOAD_OUT:-$CARGO_TARGET_DIR/load/runs-$(date +%Y%m%d-%H%M%S)}
-runs=$out/runs.tsv
-mkdir -p "$out"
-header=$(IFS=$'\t' && echo "${fields[*]}")
-for when in before after; do
-  for name in "${machine_fields[@]}"; do header+=$'\t'"${name}_$when"; done
-done
-echo "$header" >"$runs"
-
-total=$((rounds * ${#specs[@]}))
-echo "== $total runs of $secs s, $pause s apart, about $((total * (secs + pause + 15) / 60)) minutes; logs in $out" >&2
-at=0
-for round in $(seq 1 "$rounds"); do
-  for spec in "${specs[@]}"; do
-    [ "$at" -gt 0 ] && sleep "$pause"
-    at=$((at + 1))
-    echo "== run $at of $total: $spec, round $round" >&2
-    run "$spec" "$round"
+  specs=("$@")
+  prepare "${specs[@]}"
+  out=${LOAD_OUT:-$CARGO_TARGET_DIR/load/runs-$(date +%Y%m%d-%H%M%S)}
+  runs=$out/runs.tsv
+  mkdir -p "$out"
+  header=$(IFS=$'\t' && echo "${fields[*]}")
+  for when in before after; do
+    for name in "${machine_fields[@]}"; do header+=$'\t'"${name}_$when"; done
   done
-done
-compare "$runs" | tee "$out/compared.txt"
+  echo "$header" >"$runs"
+
+  total=$((rounds * ${#specs[@]}))
+  echo "== $total runs of $secs s, $pause s apart, about $((total * (secs + pause + 15) / 60)) minutes; logs in $out" >&2
+  at=0
+  for round in $(seq 1 "$rounds"); do
+    for spec in "${specs[@]}"; do
+      [ "$at" -gt 0 ] && sleep "$pause"
+      at=$((at + 1))
+      echo "== run $at of $total: $spec, round $round" >&2
+      run "$spec" "$round"
+    done
+  done
+  compare "$runs" | tee "$out/compared.txt"
+}
+
+main "$@"; exit
