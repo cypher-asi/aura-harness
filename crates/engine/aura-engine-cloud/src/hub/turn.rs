@@ -148,7 +148,7 @@ impl CloudHub {
                 request: chat_request(agent, &ask),
                 prompt: ask.prompt,
             };
-            let (run_id, end) = hub.drive_turn(&node, &turn, &tx, &cancel).await;
+            let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
             drop(tx);
@@ -158,6 +158,36 @@ impl CloudHub {
             hub.update_after_turn(&hex).await;
         });
         rx
+    }
+
+    /// [`Self::drive_turn`] on `node`; when boxd's proxy couldn't reach the
+    /// node to start the run, even after its retries, wait for the node
+    /// once more and start it on the node as the hub knows it now (its
+    /// tokens may have changed with a restart). The run never started, so
+    /// its prompt never went out: the turn runs once. Returns the node it
+    /// ran on, the run and how the turn ended.
+    async fn drive_reaching(
+        &self,
+        node: NodeClient,
+        turn: &TurnPrompt,
+        tx: &mpsc::Sender<RemoteEvent>,
+        cancel: &CancellationToken,
+    ) -> (NodeClient, Option<String>, StreamEnd) {
+        let (run_id, end) = self.drive_turn(&node, turn, tx, cancel).await;
+        let unreached = matches!(&end, StreamEnd::Seen(Err(err)) if run_id.is_none() && super::node_client::is_unreachable(err));
+        if !unreached {
+            return (node, run_id, end);
+        }
+        let hex = turn.agent.to_hex();
+        let Ok(again) = self.node(&hex) else {
+            return (node, run_id, end);
+        };
+        tracing::info!(agent = %hex, "boxd couldn't reach the node to start the turn; waiting for it once more");
+        if !again.wait_ready(super::node_client::READY_TIMEOUT).await {
+            return (node, run_id, end);
+        }
+        let (run_id, end) = self.drive_turn(&again, turn, tx, cancel).await;
+        (again, run_id, end)
     }
 
     /// One turn: start its chat run, send the prompt and mark the turn,
