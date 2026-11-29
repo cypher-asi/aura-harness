@@ -24,13 +24,13 @@ fn a_task_assigns_its_todo_and_the_report_closes_it() {
     assert_eq!(assigned[0].status, TodoStatus::InProgress);
     assert_eq!(assigned[0].assignee.as_deref(), Some("explorer"));
 
-    let done = report_task(&assigned, "1", true, &[]).unwrap();
+    let done = report_task(&assigned, "1", true, Some(&[])).unwrap();
     assert_eq!(done[0].status, TodoStatus::Completed);
     assert!(
-        report_task(&done, "1", false, &[]).is_none(),
+        report_task(&done, "1", false, Some(&[])).is_none(),
         "a closed todo stays closed"
     );
-    let failed = report_task(&assigned, "1", false, &[]).unwrap();
+    let failed = report_task(&assigned, "1", false, Some(&[])).unwrap();
     assert_eq!(failed[0].status, TodoStatus::Pending);
     assert_eq!(failed[0].assignee.as_deref(), Some("explorer"));
 
@@ -59,8 +59,8 @@ fn a_detached_task_reports_in_a_line_of_its_notice() {
     assert_eq!(task_todo("task", &args), Some(("t", false)));
     let text = format!(
         "tests finished.\n{}\n{}",
-        task_report_line("t", true, &[]),
-        task_report_line("u", false, &[])
+        task_report_line("t", true, Some(&[])),
+        task_report_line("u", false, Some(&[]))
     );
     let reports: Vec<(String, bool)> = task_reports(&text)
         .into_iter()

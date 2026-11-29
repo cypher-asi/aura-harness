@@ -52,6 +52,22 @@ pub struct AgentRecord {
     /// was recorded; the Archive lists the latest first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<DateTime<Utc>>,
+    /// What started the agent, when not the user or its parent; rows
+    /// written before this field load as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_by: Option<SpawnedBy>,
+}
+
+/// What started an agent, set once when it is registered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SpawnedBy {
+    /// A step of a workflow's run.
+    Workflow {
+        workflow_id: aura_core_workflows::WorkflowId,
+        run_id: aura_core_workflows::RunId,
+        node_id: aura_core_workflows::NodeId,
+    },
 }
 
 /// One project of the registry, the value of a [`crate::cf::PROJECTS`]

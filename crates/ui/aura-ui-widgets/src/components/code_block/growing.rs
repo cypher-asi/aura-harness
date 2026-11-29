@@ -230,6 +230,10 @@ impl GrowingCodeBlock {
             done,
         });
         run_later(Box::new(move || {
+            // The block holds the other reference while anything can draw it.
+            if Arc::strong_count(&slot.0) == 1 {
+                return;
+            }
             let roles = (lines.iter())
                 .map(|line| roles_of(&highlighter.tokens(line)))
                 .collect();

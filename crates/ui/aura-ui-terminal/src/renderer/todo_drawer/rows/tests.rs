@@ -8,8 +8,9 @@ fn todo(state: TodoState) -> TodoView {
         assignee: Some("FEN6".to_string()),
         task: None,
         // A completed item here is a proved one; a test of a closed one clears it.
-        proof: (state == TodoState::Completed)
-            .then(|| crate::events::TodoProof::Reported { pushed: Vec::new() }),
+        proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
+            pushed: Some(Vec::new()),
+        }),
     }
 }
 
@@ -127,7 +128,7 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
     assert_eq!(texts(&alone), ["– Fix the redirect", "  Closed"]);
     let unlanded = TodoView {
         proof: Some(crate::events::TodoProof::Reported {
-            pushed: vec!["aura/fix-fen6".into()],
+            pushed: Some(vec!["aura/fix-fen6".into()]),
         }),
         ..todo(TodoState::Completed)
     };

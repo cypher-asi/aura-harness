@@ -38,12 +38,14 @@ pub(crate) struct LiveRuns {
     /// Each run under way, to cancel it
     runs: Mutex<HashMap<RunId, CancellationToken>>,
     /// Each node agent whose turn a run waits for
-    waits: Mutex<HashMap<AgentId, oneshot::Sender<Result<String, String>>>>,
+    waits: Mutex<HashMap<AgentId, oneshot::Sender<Result<NodeReply, String>>>>,
     /// Whether runs left over from the last time the app ran were marked
     swept: std::sync::atomic::AtomicBool,
     /// Every agent a run started for a node, so their turns don't ignite
     /// `TurnEnded` workflows
     node_agents: Mutex<std::collections::HashSet<AgentId>>,
+    /// Where app events go to start workflows, once the loop runs
+    events: std::sync::OnceLock<super::app_events::EventSender>,
     /// The port webhooks listen on, once they do; 0 before
     hook_port: std::sync::atomic::AtomicU16,
 }
@@ -58,7 +60,7 @@ impl LiveRuns {
     }
 
     /// The turn of `agent` ended with `reply`: give it to the run waiting.
-    pub(crate) fn turn_ended(&self, agent: AgentId, reply: Result<String, String>) {
+    pub(crate) fn turn_ended(&self, agent: AgentId, reply: Result<NodeReply, String>) {
         if let Some(waiting) = lock(&self.waits).remove(&agent) {
             let _ = waiting.send(reply);
         }
@@ -79,6 +81,18 @@ impl LiveRuns {
     }
 
     /// Whether a run waits for `agent`'s turn.
+    /// Hand `event` to the workflows it ignites, from anywhere; dropped
+    /// before the loop runs.
+    pub(crate) fn send_event(&self, event: super::app_events::AppEvent) {
+        if let Some(events) = self.events.get() {
+            let _ = events.send(event);
+        }
+    }
+
+    pub(super) fn set_events(&self, events: super::app_events::EventSender) -> bool {
+        self.events.set(events).is_ok()
+    }
+
     /// Whether a workflow run started `agent` for one of its nodes.
     pub(crate) fn is_node_agent(&self, agent: AgentId) -> bool {
         lock(&self.node_agents).contains(&agent)
@@ -109,6 +123,7 @@ pub(super) fn start(
     };
     let runner = HubRunner {
         hub: Arc::clone(hub),
+        cloud: session.cloud.clone(),
     };
     let sink = StoreSink {
         session: session.clone(),
@@ -177,33 +192,84 @@ fn changed_step(log: &RunLog, new: &[RunEvent]) -> Option<aura_core_workflows::R
         .cloned()
 }
 
+/// What a node's agent answered at the end of its turn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NodeReply {
+    /// Its final reply
+    pub(crate) text: String,
+    /// Tools it called on the way
+    pub(crate) tool_calls: u32,
+}
+
+impl NodeReply {
+    /// The reply ending `messages`, the node agent's whole conversation.
+    pub(crate) fn of(messages: &[aura_model::Message]) -> Self {
+        let tool_calls = messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter(|block| block.is_tool_use())
+            .count();
+        Self {
+            text: super::last_reply(messages),
+            tool_calls: u32::try_from(tool_calls).unwrap_or(u32::MAX),
+        }
+    }
+}
+
 /// Runs each node as a new agent of the hub.
 struct HubRunner {
     hub: Arc<AgentHub>,
+    cloud: crate::event_loop::cloud::canceller::CloudCanceller,
+}
+
+impl HubRunner {
+    /// The output of `agent`'s step that ended with `reply`: with what it
+    /// cost and where its turn is in its record, read off the loop.
+    async fn output(&self, agent: AgentId, reply: NodeReply) -> NodeOutput {
+        let hub = Arc::clone(&self.hub);
+        let (cost_usd, record_seqs) =
+            tokio::task::spawn_blocking(move || hub.record_cost_and_span(agent))
+                .await
+                .unwrap_or_default();
+        NodeOutput {
+            text: cut(reply.text),
+            tool_calls: reply.tool_calls,
+            cost_usd,
+            record_seqs,
+        }
+    }
 }
 
 #[async_trait::async_trait]
 impl NodeRunner for HubRunner {
     async fn start(&self, job: &NodeJob) -> Result<Option<AgentRef>, String> {
-        if job.placement == Placement::Cloud {
-            return Err(
-                "Cloud placement for workflow nodes isn't available yet: set this node to run on this computer"
-                    .to_string(),
-            );
-        }
         let hub = Arc::clone(&self.hub);
-        let (definition, title) = (
+        let (definition, title, project) = (
             job.definition.clone(),
             format!("{} › {}", job.workflow_name, job.label),
+            job.project_id.clone(),
         );
+        let cloud = job.placement == Placement::Cloud;
+        let spawned_by = aura_store_db::SpawnedBy::Workflow {
+            workflow_id: job.workflow_id.clone(),
+            run_id: job.run_id.clone(),
+            node_id: job.node.clone(),
+        };
         let agent = tokio::task::spawn_blocking(move || {
             let mut registry = lock(&hub.registry);
             let agent = registry
-                .create_instance(&definition, None)
+                .create_spawned_instance(&definition, project.as_deref(), &title, spawned_by)
                 .map_err(|error| format!("Could not start a {definition}: {error}"))?;
-            let _ = registry.set_title(agent.agent_id(), &title);
+            let agent_id = agent.agent_id();
+            drop(registry);
+            // A cloud node starts on a machine of its own before its turn,
+            // as a member of a cloud channel does, and never runs here.
+            if cloud {
+                lock(&hub.cloud_starts).insert(agent_id);
+                lock(&hub.cloud_members).insert(agent_id);
+            }
             Ok::<_, String>(AgentRef {
-                id: agent.agent_id().to_hex(),
+                id: agent_id.to_hex(),
                 code: agent.code.clone(),
             })
         })
@@ -232,7 +298,7 @@ impl NodeRunner for HubRunner {
         let notice = Notice {
             to: agent_id,
             shown: format!("Workflow {}: {}", job.workflow_name, job.label),
-            prompt: with_provenance(job),
+            prompt: job.prompt.clone(),
             inbox: None,
         };
         if self.hub.notices.send(notice).is_err() {
@@ -243,31 +309,23 @@ impl NodeRunner for HubRunner {
             reply = rx => reply.unwrap_or_else(|_| Err("The agent's turn was dropped".to_string())),
             () = cancel.cancelled() => {
                 lock(&self.hub.workflows.live.waits).remove(&agent_id);
-                self.hub.cancel(agent_id);
+                // Here or on its machine; a cloud start not begun yet won't be.
+                lock(&self.hub.cloud_starts).remove(&agent_id);
+                if !self.cloud.cancel(agent_id) {
+                    self.hub.cancel(agent_id);
+                }
                 Err("Stopped".to_string())
             }
         };
+        let result = match reply {
+            Ok(reply) => Ok(self.output(agent_id, reply).await),
+            Err(why) => Err(why),
+        };
         NodeOutcome {
             agent: agent.cloned(),
-            result: reply.map(|text| NodeOutput {
-                text: cut(text),
-                tool_calls: 0,
-                cost_usd: None,
-                record_seqs: None,
-            }),
+            result,
         }
     }
-}
-
-/// `job`'s prompt with where it came from, so the agent's record says.
-fn with_provenance(job: &NodeJob) -> String {
-    format!(
-        "<workflow name=\"{}\" id=\"{}\" run=\"{}\" node=\"{}\" attempt=\"{}\">\n\
-         You are one step of an automated workflow. Do the step below and end \
-         your turn with its result: your final reply is passed to the next step.\n\
-         </workflow>\n\n{}",
-        job.workflow_name, job.workflow_id, job.run_id, job.node, job.attempt, job.prompt
-    )
 }
 
 /// `text` cut to [`MAX_OUTPUT_BYTES`] at a character boundary.

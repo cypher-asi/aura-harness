@@ -24,7 +24,7 @@ fn record(id: &str, created_ms: u64, state: TaskState, items: Vec<TodoView>) -> 
 fn shipped(content: &str, branch: &str) -> TodoView {
     TodoView {
         proof: Some(TodoProof::Reported {
-            pushed: vec![branch.to_string()],
+            pushed: Some(vec![branch.to_string()]),
         }),
         ..item(content, TodoState::Completed)
     }

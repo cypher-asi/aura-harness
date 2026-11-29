@@ -31,6 +31,96 @@ pub(crate) struct AppEvent {
     pub(crate) payload: serde_json::Value,
 }
 
+/// Where events are sent to start workflows from off the loop.
+pub(crate) type EventSender = tokio::sync::mpsc::UnboundedSender<AppEvent>;
+
+/// Take events from `rx` and start what each ignites, for as long as the
+/// app runs; set up once, as the loop starts.
+pub(super) fn listen(session: Session, mut rx: tokio::sync::mpsc::UnboundedReceiver<AppEvent>) {
+    tokio::spawn(async move {
+        while let Some(mut event) = rx.recv().await {
+            if event.project_id.is_none() {
+                event.project_id = project_of_agent(&session, &event.payload);
+            }
+            fire(session.clone(), event);
+        }
+    });
+}
+
+/// The project of the agent `payload` names (`agent_id`), if any.
+fn project_of_agent(session: &Session, payload: &serde_json::Value) -> Option<String> {
+    let agent = payload
+        .get("agent_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|hex| aura_core_types::AgentId::from_hex(hex).ok())?;
+    crate::event_loop::subagents::lock(&session.hub.registry)
+        .find(agent)
+        .and_then(|found| found.project_id.clone())
+}
+
+impl AppEvent {
+    /// `MergeLanded` or `MergeFailed`, for the merge queue's `entry`, which ended.
+    pub(crate) fn merge(entry: &aura_exec_merge_queue::MergeEntry) -> Self {
+        let kind = if entry.status == aura_exec_merge_queue::MergeStatus::Merged {
+            AppEventKind::MergeLanded
+        } else {
+            AppEventKind::MergeFailed
+        };
+        Self {
+            kind,
+            channel_id: entry.origin.channel.clone(),
+            project_id: None,
+            text: format!(
+                "{} {}",
+                entry.branch,
+                entry.detail.as_deref().unwrap_or_default()
+            ),
+            workflow_id: None,
+            payload: serde_json::json!({
+                "branch": entry.branch,
+                "head": entry.head,
+                "merged": entry.merged,
+                "agent_id": entry.origin.agent,
+                "detail": entry.detail,
+            }),
+        }
+    }
+
+    /// `TaskFinished`, for `task`.
+    pub(crate) fn task_finished(task: &aura_ui::events::TaskView) -> Self {
+        Self {
+            kind: AppEventKind::TaskFinished,
+            channel_id: None,
+            project_id: None,
+            text: format!(
+                "{} {}",
+                task.title,
+                task.summary.as_deref().unwrap_or_default()
+            ),
+            workflow_id: None,
+            payload: serde_json::json!({
+                "task_id": task.id,
+                "title": task.title,
+                "agent_id": task.agent_id,
+                "ok": crate::event_loop::tasks::ended_well(task.state),
+                "summary": task.summary,
+            }),
+        }
+    }
+
+    /// `PlanWritten`, for the plan at `plan` that `agent` wrote.
+    pub(crate) fn plan_written(agent: aura_core_types::AgentId, plan: &str) -> Self {
+        Self {
+            kind: AppEventKind::PlanWritten,
+            channel_id: None,
+            project_id: None,
+            text: plan.to_string(),
+            workflow_id: None,
+            payload: serde_json::json!({ "agent_id": agent.to_hex(), "plan": plan }),
+        }
+    }
+}
+
 /// Start, off the loop, every workflow `event` ignites.
 pub(super) fn fire(session: Session, event: AppEvent) {
     tokio::spawn(async move {

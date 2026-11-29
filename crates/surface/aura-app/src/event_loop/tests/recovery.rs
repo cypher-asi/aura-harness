@@ -107,7 +107,9 @@ async fn a_revoked_sign_in_pauses_agents_and_a_call_that_works_resumes_them_all(
     let report = notices.try_recv().unwrap();
     assert_eq!(report.to, coordinator);
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true, &[])),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", true, Some(&[]))),
         "{}",
         report.prompt
     );
@@ -188,7 +190,9 @@ async fn a_turn_that_timed_out_while_owing_a_report_is_retried_until_done() {
     assert_eq!(state.hub.inbox.owed_by(member), 0);
     let report = notices.try_recv().unwrap();
     assert!(
-        report.prompt.ends_with(&task_report_line("3", true, &[])),
+        report
+            .prompt
+            .ends_with(&task_report_line("3", true, Some(&[]))),
         "{}",
         report.prompt
     );
@@ -231,7 +235,9 @@ async fn past_three_retries_a_turn_that_keeps_timing_out_fails_in_red() {
         "{}",
         report.prompt
     );
-    assert!(report.prompt.ends_with(&task_report_line("3", false, &[])));
+    assert!(report
+        .prompt
+        .ends_with(&task_report_line("3", false, Some(&[]))));
 }
 
 #[tokio::test]

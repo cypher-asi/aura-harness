@@ -34,18 +34,19 @@ case "$1" in
   nextest) if [ "$2" = --version ]; then [ -n "$QUEUE_CHECK_STUB_NEXTEST" ]; exit $?; fi ;;
 esac
 echo "$@" >> "$CARGO_CALLS"
+[ -z "$CARGO_DB_URLS" ] || echo "${AURA_DB_TEST_URL:-unset} ${DATABASE_URL:-unset}" >> "$CARGO_DB_URLS"
 "#;
 const HARNESS_TEST: &str = "test --workspace";
 const GATEWAY_TEST: &str = "test --manifest-path gateway/Cargo.toml --workspace";
 
 /// A repo with `scripts/queue-check.sh`, a harness file and a gateway
 /// manifest when `with_gateway`, on `main`.
-struct Repo {
+pub(crate) struct Repo {
     dir: tempfile::TempDir,
 }
 
 impl Repo {
-    fn new(with_gateway: bool) -> Self {
+    pub(crate) fn new(with_gateway: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let repo = Self { dir };
         repo.git(&["init", "-q", "-b", "main"]);
@@ -53,6 +54,11 @@ impl Repo {
         repo.write(
             "scripts/queue-check.sh",
             &fs::read_to_string(script).unwrap(),
+        );
+        let postgres = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/queue-postgres.sh");
+        repo.write(
+            "scripts/queue-postgres.sh",
+            &fs::read_to_string(postgres).unwrap(),
         );
         repo.write("src/lib.rs", "// harness\n");
         if with_gateway {
@@ -62,7 +68,7 @@ impl Repo {
         repo
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.dir.path()
     }
 
@@ -87,20 +93,20 @@ impl Repo {
         );
     }
 
-    fn write(&self, file: &str, text: &str) {
+    pub(crate) fn write(&self, file: &str, text: &str) {
         let path = self.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn commit(&self, message: &str) {
+    pub(crate) fn commit(&self, message: &str) {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "-m", message]);
     }
 
     /// Make HEAD a `--no-ff` merge of a branch that changes `files`, as
     /// the queue's trial merge of an entry is.
-    fn merge_entry_changing(&self, files: &[&str]) {
+    pub(crate) fn merge_entry_changing(&self, files: &[&str]) {
         self.merge_named_entry("entry", files);
     }
 
@@ -120,7 +126,7 @@ impl Repo {
     /// for the root package, where each `(crate, dependents)` of
     /// `dependents` lists who depends on that crate. Untracked, as the
     /// stub's answers only.
-    fn workspace(&self, members: &[(&str, &str)], dependents: &[(&str, &str)]) {
+    pub(crate) fn workspace(&self, members: &[(&str, &str)], dependents: &[(&str, &str)]) {
         let root = self.path().canonicalize().unwrap();
         let listed: String = members
             .iter()
@@ -162,7 +168,17 @@ impl Repo {
     }
 
     /// [`Self::check`] with `env` set too.
-    fn check_with(&self, check: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
+    pub(crate) fn check_with(&self, check: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
+        let (ok, calls, _) = self.check_output(check, env);
+        (ok, calls)
+    }
+
+    /// [`Self::check_with`], also returning what the script printed.
+    pub(crate) fn check_output(
+        &self,
+        check: &str,
+        env: &[(&str, &str)],
+    ) -> (bool, Vec<String>, String) {
         let bin = self.path().join(".stub-bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
@@ -175,7 +191,7 @@ impl Repo {
             bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let status = Command::new("bash")
+        let out = Command::new("bash")
             .arg("scripts/queue-check.sh")
             .arg(check)
             .current_dir(self.path())
@@ -188,25 +204,31 @@ impl Repo {
             .env_remove("AURA_QUEUE_BATCH")
             .env_remove("AURA_QUEUE_NEXTEST")
             .env_remove("QUEUE_CHECK_STUB_NEXTEST")
+            .env_remove("CARGO_DB_URLS")
+            .env_remove("AURA_DB_TEST_URL")
+            .env_remove("DATABASE_URL")
+            // No real container engine: a case that wants one stubs it.
+            .env("AURA_QUEUE_CONTAINER", "none")
             .envs(env.iter().copied())
-            .status()
+            .output()
             .unwrap();
         let calls = fs::read_to_string(&calls).unwrap_or_default();
         (
-            status.success(),
+            out.status.success(),
             calls.lines().map(str::to_string).collect(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
         )
     }
 }
 
 #[cfg(unix)]
-fn make_executable(path: &Path) {
+pub(crate) fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[cfg(not(unix))]
-fn make_executable(_: &Path) {}
+pub(crate) fn make_executable(_: &Path) {}
 
 #[test]
 fn an_entry_runs_the_checks_of_the_projects_it_changes() {

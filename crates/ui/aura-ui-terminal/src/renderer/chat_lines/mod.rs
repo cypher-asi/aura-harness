@@ -422,3 +422,5 @@ fn noting_plain<R>(plain: &mut Option<u64>, f: impl FnOnce() -> R) -> R {
 mod notes_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timings;
