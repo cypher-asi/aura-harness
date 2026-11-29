@@ -44,6 +44,7 @@ mod budget;
 mod cast;
 mod content;
 mod cpus;
+mod frames;
 #[cfg(feature = "dhat-heap")]
 mod heap;
 // The `aura` binary's allocator, so resident memory reads as it would
@@ -331,12 +332,17 @@ fn report(measured: &Measured) -> String {
     for (kind, spread) in measured.loop_events.spreads() {
         row(&mut out, kind, &spread);
     }
-    header(
-        &mut out,
-        "ui: frames, and keys until a frame shows them, ms",
-    );
-    row(&mut out, "render", &Spread::of(&measured.ui.frames));
-    row(&mut out, "key to frame", &Spread::of(&measured.ui.keys));
+    ui_lines(&mut out, measured);
+    memory_lines(&mut out, measured);
+    out
+}
+
+/// The UI's lines of `measured`'s report: frames and keys, commands, and
+/// what the frame recorder saw.
+fn ui_lines(out: &mut String, measured: &Measured) {
+    header(out, "ui: frames, and keys until a frame shows them, ms");
+    row(out, "render", &Spread::of(&measured.ui.frames));
+    row(out, "key to frame", &Spread::of(&measured.ui.keys));
     let over =
         |samples: &[Duration], ms| Spread::per_mille_over(samples, Duration::from_millis(ms));
     let _ = writeln!(
@@ -346,12 +352,11 @@ fn report(measured: &Measured) -> String {
         over(&measured.ui.frames, 16),
         over(&measured.ui.keys, 16)
     );
-    header(&mut out, "ui: time per command, by kind (top 12), ms");
+    header(out, "ui: time per command, by kind (top 12), ms");
     for (kind, spread) in measured.ui.commands.spreads().into_iter().take(12) {
-        row(&mut out, kind, &spread);
+        row(out, kind, &spread);
     }
-    let depths = &measured.ui.depths;
-    let mut sorted = depths.clone();
+    let mut sorted = measured.ui.depths.clone();
     sorted.sort_unstable();
     let p99 = sorted.get(sorted.len() * 99 / 100).copied().unwrap_or(0);
     let _ = writeln!(
@@ -361,8 +366,7 @@ fn report(measured: &Measured) -> String {
         measured.ui.longest_gap.as_secs_f64() * 1000.0,
         measured.dropped
     );
-    memory_lines(&mut out, measured);
-    out
+    frames::report(out, &measured.ui.log);
 }
 
 /// The memory lines of `measured`'s report: resident, and what RocksDB

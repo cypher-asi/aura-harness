@@ -10,9 +10,10 @@ use std::io::Write as _;
 use std::time::Duration;
 
 /// The names of a summary line's fields, in order. Times are in ms, the
-/// loop's busy share in percent, the counts over a limit per 1,000 and
-/// memory in MiB. `scripts/load-runs.sh` writes the same names.
-pub(super) const FIELDS: [&str; 21] = [
+/// loop's busy share and the frames the UI ended on an efficiency core in
+/// percent, the counts over a limit per 1,000 and memory in MiB.
+/// `scripts/load-runs.sh` writes the same names.
+pub(super) const FIELDS: [&str; 22] = [
     "build",
     "agents",
     "content",
@@ -34,6 +35,7 @@ pub(super) const FIELDS: [&str; 21] = [
     "frames_over_16ms",
     "keys_over_16ms",
     "rss_mib",
+    "ui_ecore_pct",
 ];
 
 /// The fields a lower number is better in, which a comparison judges.
@@ -96,6 +98,11 @@ pub(super) fn line(build: &str, measured: &Measured) -> String {
             .rss
             .1
             .map_or_else(|| "-".to_string(), |mib| format!("{mib:.0}")),
+        if measured.ui.log.frames == 0 {
+            "-".to_string()
+        } else {
+            format!("{:.0}", measured.ui.log.efficiency_share())
+        },
     ];
     fields.join("\t")
 }

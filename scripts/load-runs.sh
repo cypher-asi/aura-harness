@@ -44,7 +44,7 @@ harness=crates/surface/aura-app
 # The fields of a run's line, as the harness writes them (FIELDS in
 # crates/surface/aura-app/src/event_loop/tests/load/summary.rs, whose tests
 # check this line).
-fields=(build agents content burn nice secs probe_p50 probe_p99 probe_max loop_busy frames frame_p99 frame_max key_p50 key_p99 key_max stall frames_over_8ms frames_over_16ms keys_over_16ms rss_mib)
+fields=(build agents content burn nice secs probe_p50 probe_p99 probe_max loop_busy frames frame_p99 frame_max key_p50 key_p99 key_max stall frames_over_8ms frames_over_16ms keys_over_16ms rss_mib ui_ecore_pct)
 machine_fields=(profile mains pcore_mhz ecore_mhz temp_c load1)
 
 # checkout COMMIT: print the folder of a detached worktree of COMMIT, made
@@ -127,7 +127,7 @@ from_table() {
     /longest UI stall/ { stall = $0; sub(/.*longest UI stall /, "", stall); sub(/ ms.*/, "", stall) }
     /^memory: resident/ { rss = $6 }
     END {
-      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t-\t-\t-\t%s\n",
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t-\t-\t-\t%s\t-\n",
         build, agents, content, burn, nice, secs, p50, p99, pmax, busy, frames, f99, fmax,
         k50, k99, kmax, stall, rss
     }' "$3"
