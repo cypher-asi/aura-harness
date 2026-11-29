@@ -29,9 +29,9 @@ pub(in crate::gateway) async fn snapshot(
         events.extend(store.list_events(partition, 1000).map_err(store_err)?);
         procedures.extend(store.list_procedures(partition).map_err(store_err)?);
     }
-    facts.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
-    events.sort_by(|left, right| right.timestamp.cmp(&left.timestamp));
-    procedures.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    facts.sort_by_key(|fact| std::cmp::Reverse(fact.updated_at));
+    events.sort_by_key(|event| std::cmp::Reverse(event.timestamp));
+    procedures.sort_by_key(|procedure| std::cmp::Reverse(procedure.updated_at));
     Ok(Json(aura_context_memory::MemoryPacket {
         facts,
         events,

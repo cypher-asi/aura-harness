@@ -135,7 +135,7 @@ pub fn spawn_publisher(
         let mut publishes: u32 = 0;
         loop {
             tick.tick().await;
-            let scan = publishes % OS_SCAN_EVERY == 0;
+            let scan = publishes.is_multiple_of(OS_SCAN_EVERY);
             publishes = publishes.wrapping_add(1);
             let table = Arc::clone(&table);
             let snapshot = move || {

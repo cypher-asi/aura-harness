@@ -25,7 +25,6 @@ use crate::StreamEventStream;
 /// at the point they arrive. Invalid completed tool JSON produces an
 /// [`OutputItem::InvalidToolUse`], allowing a paired error result without
 /// executing malformed arguments or discarding the terminal stop reason.
-#[must_use]
 pub fn response_stream_from_event_stream(stream: StreamEventStream) -> ResponseEventStream {
     let state = AdapterState {
         stream,

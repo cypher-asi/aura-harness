@@ -227,7 +227,6 @@ pub type ResponseEventStream =
 /// terminal [`ResponseEvent::Completed`]. Used as the fallback path
 /// inside the default `complete_response_stream` trait impl for
 /// providers that have not been wired to emit incremental events yet.
-#[must_use]
 pub fn response_stream_from_response(response: ModelResponse) -> ResponseEventStream {
     let mut events: Vec<Result<ResponseEvent, StreamError>> = Vec::new();
     for block in response.message.content {

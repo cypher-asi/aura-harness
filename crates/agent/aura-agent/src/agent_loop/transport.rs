@@ -201,7 +201,7 @@ impl ModelTransport for PumpTransport {
                 response,
                 tool_results,
             } => Ok(TransportOutcome::Streamed(Box::new(StreamedOutcome {
-                response,
+                response: *response,
                 pre_executed: tool_results,
             }))),
             StreamPumpOutcome::Cancelled => Ok(TransportOutcome::Cancelled),

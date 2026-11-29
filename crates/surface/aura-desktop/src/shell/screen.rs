@@ -202,7 +202,7 @@ fn pack_rows(rgba: &[u8], out: &mut [u32], width: usize) {
 /// RGBA bytes as the words a window's pixels are: red, green and blue
 /// from the high end down, under a byte that is left empty.
 fn pack(rgba: &[u8], out: &mut [u32]) {
-    for (out, pixel) in out.iter_mut().zip(rgba.chunks_exact(4)) {
+    for (out, pixel) in out.iter_mut().zip(rgba.as_chunks::<4>().0) {
         *out = u32::from(pixel[0]) << 16 | u32::from(pixel[1]) << 8 | u32::from(pixel[2]);
     }
 }

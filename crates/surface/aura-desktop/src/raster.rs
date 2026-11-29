@@ -52,7 +52,7 @@ pub fn bands(height: usize) -> usize {
 /// holds.
 fn paint_band(scene: &Scene, atlas: &Atlas, band: &mut [u8], top: usize) {
     let [red, green, blue, _] = scene.background;
-    for pixel in band.chunks_exact_mut(4) {
+    for pixel in band.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&[red, green, blue, 255]);
     }
     let rows = band.len() / (scene.width as usize * 4);
@@ -138,7 +138,12 @@ impl Clip {
         }
         let from = ((v * atlas_width + u) * 4) as usize;
         let texels = &atlas.pixels()[from..from + row.len()];
-        for (pixel, texel) in row.chunks_exact_mut(4).zip(texels.chunks_exact(4)) {
+        for (pixel, texel) in row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(texels.as_chunks::<4>().0)
+        {
             let coverage = u32::from(texel[3]) * u32::from(alpha);
             if coverage == 0 {
                 continue;
@@ -156,11 +161,11 @@ impl Clip {
 #[inline]
 fn paint_solid(row: &mut [u8], [red, green, blue, alpha]: [u8; 4]) {
     if alpha == 255 {
-        for pixel in row.chunks_exact_mut(4) {
+        for pixel in row.as_chunks_mut::<4>().0 {
             pixel[..3].copy_from_slice(&[red, green, blue]);
         }
     } else {
-        for pixel in row.chunks_exact_mut(4) {
+        for pixel in row.as_chunks_mut::<4>().0 {
             blend(pixel, [red, green, blue], u32::from(alpha) * 255);
         }
     }

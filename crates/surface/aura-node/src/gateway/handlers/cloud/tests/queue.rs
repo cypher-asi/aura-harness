@@ -3,8 +3,9 @@
 //! shows them, and a release hands the lease back.
 
 use super::support::{call, claim, cloud_state, NODE_TOKEN};
+use crate::gateway::RouterState;
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
@@ -59,12 +60,34 @@ fn repo(root: &Path) -> (std::path::PathBuf, String) {
     (clone, head)
 }
 
+/// `call` with the node's token, the way the hub sends it.
+async fn node(
+    state: &RouterState,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    call(state, method, uri, Some(NODE_TOKEN), body).await
+}
+
+/// Whether the runner's page shows its first entry merged within 30 s.
+async fn landed(state: &RouterState) -> bool {
+    for _ in 0..600 {
+        let (_, page) = node(state, "GET", "/v1/queue/page?finished=10", None).await;
+        if page["entries"][0]["status"] == "merged" {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
+}
+
 #[tokio::test]
 async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = cloud_state(dir.path());
     claim(&state);
-    let (status, _) = call(&state, "GET", "/v1/queue/page", Some(NODE_TOKEN), None).await;
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
     assert_eq!(
         status,
         StatusCode::CONFLICT,
@@ -80,24 +103,10 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
         "remote": "origin",
         "owner": "runner:test",
     });
-    let (status, body) = call(
-        &state,
-        "POST",
-        "/v1/queue/start",
-        Some(NODE_TOKEN),
-        Some(spec.clone()),
-    )
-    .await;
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["owner"], "runner:test");
-    let (status, _) = call(
-        &state,
-        "POST",
-        "/v1/queue/start",
-        Some(NODE_TOKEN),
-        Some(spec),
-    )
-    .await;
+    let (status, _) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
     assert_eq!(
         status,
         StatusCode::OK,
@@ -108,37 +117,13 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
         "push": {"branch": "aura/a", "head": head, "remote": "origin"},
         "origin": {},
     });
-    let (status, body) = call(
-        &state,
-        "POST",
-        "/v1/queue/entries",
-        Some(NODE_TOKEN),
-        Some(push),
-    )
-    .await;
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "added");
+    assert!(landed(&state).await, "the runner landed the push");
 
-    let mut merged = false;
-    for _ in 0..600 {
-        let (_, page) = call(
-            &state,
-            "GET",
-            "/v1/queue/page?finished=10",
-            Some(NODE_TOKEN),
-            None,
-        )
-        .await;
-        if page["entries"][0]["status"] == "merged" {
-            merged = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(merged, "the runner landed the push");
-
-    let (status, body) = call(&state, "POST", "/v1/queue/release", Some(NODE_TOKEN), None).await;
+    let (status, body) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _) = call(&state, "GET", "/v1/queue/page", Some(NODE_TOKEN), None).await;
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
     assert_eq!(status, StatusCode::CONFLICT, "released: nothing runs");
 }

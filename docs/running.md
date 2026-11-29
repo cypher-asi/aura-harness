@@ -35,7 +35,7 @@ cargo run -p aura-node --bin aura-node
 
 ## Desktop app
 
-`aura` with no subcommand opens the desktop window, `aura-desktop`: the terminal UI in a native window: the same agent session, the same screen and the same keys, drawn on the GPU ([wgpu](https://wgpu.rs)) on a cell grid instead of through a terminal emulator, and on the CPU when no GPU is available. Box-drawing lines, block characters, braille spinners and status symbols are drawn as shapes, so borders join without gaps and symbols missing from the font still render. It needs Rust 1.88 or later. `aura --terminal` (or `aura run`) runs in the terminal instead, and so does `aura` when there's no display to open a window on, such as over SSH. Builds with `--no-default-features` leave the desktop app out; the Docker images do.
+`aura` with no subcommand opens the desktop window, `aura-desktop`: the terminal UI in a native window: the same agent session, the same screen and the same keys, drawn on the GPU ([wgpu](https://wgpu.rs)) on a cell grid instead of through a terminal emulator, and on the CPU when no GPU is available. Box-drawing lines, block characters, braille spinners and status symbols are drawn as shapes, so borders join without gaps and symbols missing from the font still render. `aura --terminal` (or `aura run`) runs in the terminal instead, and so does `aura` when there's no display to open a window on, such as over SSH. Builds with `--no-default-features` leave the desktop app out; the Docker images do.
 
 ```sh
 cargo run --release                                          # agent in the current directory
