@@ -56,9 +56,20 @@ fn short(sha: &str) -> String {
     sha.chars().take(8).collect()
 }
 
-/// `entry` as `queue_status` lists it.
+/// Since when `entry` has been under test, and for how many whole minutes
+/// at `now`; `None` unless it is.
+fn testing_for(entry: &MergeEntry, now: DateTime<Utc>) -> Option<(DateTime<Utc>, i64)> {
+    if entry.status != MergeStatus::Running {
+        return None;
+    }
+    let since = entry.started_at?;
+    Some((since, (now - since).num_minutes().max(0)))
+}
+
+/// `entry` as `queue_status` lists it at `now`.
 #[must_use]
-pub(crate) fn entry_json(entry: &MergeEntry) -> Value {
+pub(crate) fn entry_json(entry: &MergeEntry, now: DateTime<Utc>) -> Value {
+    let testing = testing_for(entry, now);
     let failure = entry.failure.as_ref().map(|failure| {
         json!({
             "reason": failure.reason,
@@ -78,6 +89,8 @@ pub(crate) fn entry_json(entry: &MergeEntry) -> Value {
         "state": state_of(entry),
         "queued_at": entry.enqueued_at.to_rfc3339(),
         "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
+        "testing_since": testing.map(|(since, _)| since.to_rfc3339()),
+        "testing_minutes": testing.map(|(_, minutes)| minutes),
         "merged": entry.merged.as_deref().map(short),
         "detail": entry.detail,
         "failure": failure,
@@ -86,13 +99,15 @@ pub(crate) fn entry_json(entry: &MergeEntry) -> Value {
 
 /// The queue of `target` in the repo folder `repo` as `page` holds it,
 /// filtered and cut by `query`: newest first, with the entries under
-/// test, the broken target and the recent landings.
+/// test and how long they have been, the broken target and the recent
+/// landings, at `now`.
 #[must_use]
 pub(crate) fn queue_status(
     target: &str,
     repo: &str,
     page: &QueuePage,
     query: &QueueQuery,
+    now: DateTime<Utc>,
 ) -> Value {
     let mut newest: Vec<&MergeEntry> = page.entries.iter().collect();
     newest.sort_by_key(|entry| std::cmp::Reverse(changed_at(entry)));
@@ -108,12 +123,6 @@ pub(crate) fn queue_status(
         })
         .collect();
     let limit = query.limit.clamp(1, MAX_LIMIT);
-    let testing: Vec<String> = page
-        .entries
-        .iter()
-        .filter(|entry| entry.status == MergeStatus::Running)
-        .map(|entry| entry.id.to_string())
-        .collect();
     let recent: Vec<Value> = newest
         .iter()
         .filter(|entry| entry.status == MergeStatus::Merged)
@@ -133,11 +142,33 @@ pub(crate) fn queue_status(
         "repo": repo,
         "broken": broken_json(page),
         "held": page.hold.as_ref().filter(|hold| hold.kind != HoldKind::TargetBroken).map(|hold| hold.reason.clone()),
-        "testing": {"entries": testing, "batch": testing.len() > 1},
-        "entries": matching.iter().take(limit).map(|entry| entry_json(entry)).collect::<Vec<_>>(),
+        "testing": testing_json(page, now),
+        "entries": matching.iter().take(limit).map(|entry| entry_json(entry, now)).collect::<Vec<_>>(),
         "more": matching.len().saturating_sub(limit),
         "older_archived": page.older,
         "recent_landings": recent,
+    })
+}
+
+/// The entries under test in `page`, whether they are a batch, and since
+/// when and for how many minutes the oldest has been tested at `now`.
+fn testing_json(page: &QueuePage, now: DateTime<Utc>) -> Value {
+    let testing: Vec<String> = page
+        .entries
+        .iter()
+        .filter(|entry| entry.status == MergeStatus::Running)
+        .map(|entry| entry.id.to_string())
+        .collect();
+    let oldest = page
+        .entries
+        .iter()
+        .filter_map(|entry| testing_for(entry, now))
+        .min_by_key(|(since, _)| *since);
+    json!({
+        "entries": testing,
+        "batch": testing.len() > 1,
+        "since": oldest.map(|(since, _)| since.to_rfc3339()),
+        "minutes": oldest.map(|(_, minutes)| minutes),
     })
 }
 
