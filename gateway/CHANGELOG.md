@@ -16,6 +16,10 @@ tracked here. The format follows
   `aura-gateway-{core,auth,proxy,server}` and the binary is
   `aura-gateway`. The live service still deploys from aura-router until
   Render is switched over.
+- The gateway builds with Rust 1.90, what the merge queue and cloud
+  machines use: its crates declare `rust-version = "1.90"`, the AWS SDK
+  crates are pinned to their last releases that support it, and
+  `cargo update` keeps to such releases (`.cargo/config.toml`).
 
 ##### Fixed
 

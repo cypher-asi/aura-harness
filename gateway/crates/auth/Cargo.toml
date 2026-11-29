@@ -2,6 +2,8 @@
 name = "aura-gateway-auth"
 version = "0.1.0"
 edition = "2021"
+# The oldest Rust the merge queue and cloud machines build with.
+rust-version = "1.90"
 
 [dependencies]
 async-trait = "0.1"

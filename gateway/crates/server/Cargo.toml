@@ -2,6 +2,8 @@
 name = "aura-gateway-server"
 version = "0.1.0"
 edition = "2021"
+# The oldest Rust the merge queue and cloud machines build with.
+rust-version = "1.90"
 
 [[bin]]
 name = "aura-gateway"
