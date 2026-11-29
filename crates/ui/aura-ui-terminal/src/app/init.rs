@@ -42,6 +42,7 @@ impl App {
             definitions: ListState::default(),
             archived: ListState::default(),
             channel_form: None,
+            workflow: None,
             context_menu: None,
             hud: Hud::default(),
             queue_panel: queue_panel::QueuePanel::default(),

@@ -146,6 +146,9 @@ impl App {
             self.modal_mouse(modal, mouse);
             return true;
         }
+        if self.workflow_mouse(mouse) {
+            return true;
+        }
         // An open context menu takes the click instead, as it may cover
         // the button.
         if self.context_menu.is_none() && self.click_stop_button(mouse) {
