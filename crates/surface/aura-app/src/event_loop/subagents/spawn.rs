@@ -134,10 +134,11 @@ impl AgentHub {
                 .await;
             let last = report.last();
             hub.post_mail(mail.reply(last.child, &last.name, report.outcome()));
+            let pushes = report.pushes();
             let _ = hub.notices.send(task_notice(
                 parent,
                 &shown,
-                todo.as_deref(),
+                (todo.as_deref(), pushes.as_deref()),
                 report.outcome(),
             ));
         });
@@ -156,6 +157,7 @@ impl AgentHub {
             subtask,
             mail,
             child_id,
+            todo,
             ..
         } = started;
         let report = self.run_subtask(subtask).await;
@@ -168,7 +170,7 @@ impl AgentHub {
         if let Err(reason) = &last.reply {
             warn!(child = %last.name, %reason, "Permanent agent failed");
         }
-        report.result()
+        report.result_for(todo.as_deref())
     }
 
     /// The INBOX thread of the `task` `parent` gave `child`, shown as

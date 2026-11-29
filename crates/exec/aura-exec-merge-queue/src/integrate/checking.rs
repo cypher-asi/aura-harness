@@ -8,6 +8,10 @@ use crate::git;
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
+/// How a check marks a line for the entry's result.
+const NOTE_PREFIX: &str = "queue-check: note:";
+/// Bytes of a passing check's log read for its notes.
+const NOTES_BYTES: u64 = 64 * 1024;
 /// The variable a check's build cache is passed in.
 const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 
@@ -53,6 +57,7 @@ impl GitIntegrator {
         let log = self.repo.check_log();
         let mut passed = Vec::new();
         let mut flaky = None;
+        let mut notes = Vec::new();
         for (name, command) in [("build", &config.build), ("test", &config.test)] {
             let Some(command) = command.as_deref() else {
                 continue;
@@ -75,6 +80,7 @@ impl GitIntegrator {
                 }
                 flaky = Some(self.diagnose(command, &config, target, stop).await?);
             }
+            notes.extend(check_notes(&log).await);
             passed.push(name);
         }
         let mut said = if passed.is_empty() {
@@ -84,6 +90,9 @@ impl GitIntegrator {
         };
         if let Some(flaky) = flaky {
             said.push_str(&format!("; {flaky}"));
+        }
+        for note in notes {
+            said.push_str(&format!("; {note}"));
         }
         Ok(said)
     }
@@ -103,6 +112,31 @@ impl GitIntegrator {
     }
 }
 
+/// What a check says for the entry's result: its `queue-check: note: `
+/// lines (a database it couldn't start, say), from the start of its log,
+/// where a check prints them before its tests.
+async fn check_notes(log: &Path) -> Vec<String> {
+    use tokio::io::AsyncReadExt;
+    let Ok(file) = tokio::fs::File::open(log).await else {
+        return Vec::new();
+    };
+    let mut head = Vec::new();
+    if file.take(NOTES_BYTES).read_to_end(&mut head).await.is_err() {
+        return Vec::new();
+    }
+    notes_in(&String::from_utf8_lossy(&head))
+}
+
+/// The `queue-check: note: ` lines of `output`, without the prefix.
+fn notes_in(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(NOTE_PREFIX))
+        .map(|note| note.trim().to_string())
+        .filter(|note| !note.is_empty())
+        .collect()
+}
+
 /// The failure of check `name` (`build`, `test`): its reason, and the
 /// output after its first line as the excerpt.
 fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
@@ -117,4 +151,21 @@ fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
             format!("{name} `{}` {}", failure.command, failure.reason),
         )
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_checks_notes_are_its_marked_lines() {
+        let output = "queue-check: harness: cargo test\n\
+                      queue-check: note: postgres: no Docker or podman here; aura-db's live tests skipped\n\
+                      running 3 tests\nqueue-check: note:   \n";
+        assert_eq!(
+            notes_in(output),
+            ["postgres: no Docker or podman here; aura-db's live tests skipped"]
+        );
+        assert!(notes_in("test result: ok").is_empty());
+    }
 }

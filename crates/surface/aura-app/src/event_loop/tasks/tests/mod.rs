@@ -18,7 +18,9 @@ fn item(content: &str, state: TodoState) -> TodoView {
 /// pushed nothing.
 fn done_item(content: &str) -> TodoView {
     TodoView {
-        proof: Some(aura_ui::events::TodoProof::Reported { pushed: Vec::new() }),
+        proof: Some(aura_ui::events::TodoProof::Reported {
+            pushed: Some(Vec::new()),
+        }),
         ..item(content, TodoState::Completed)
     }
 }
@@ -123,7 +125,7 @@ fn a_turn_ending_closes_its_task_without_marking_it_done() {
     assert_eq!(request_state(false, false, &half), TaskState::Closed);
     let pushed = TodoView {
         proof: Some(aura_ui::events::TodoProof::Reported {
-            pushed: vec!["aura/fix-rus1".into()],
+            pushed: Some(vec!["aura/fix-rus1".into()]),
         }),
         ..item("a", TodoState::Completed)
     };
@@ -181,7 +183,7 @@ async fn a_todo_reported_with_an_unlanded_push_keeps_its_request_closed() {
     let dir = tempfile::tempdir().unwrap();
     let shipped = TodoView {
         proof: Some(aura_ui::events::TodoProof::Reported {
-            pushed: vec!["aura/fix-rus1".into()],
+            pushed: Some(vec!["aura/fix-rus1".into()]),
         }),
         ..item("ship the fix", TodoState::Completed)
     };

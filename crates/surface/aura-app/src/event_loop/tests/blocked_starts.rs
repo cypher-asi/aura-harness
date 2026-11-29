@@ -47,7 +47,9 @@ async fn work_for_a_member_whose_project_does_not_build_is_turned_away_without_a
             "{}",
             report.prompt
         );
-        assert!(report.prompt.ends_with(&task_report_line("3", false, &[])));
+        assert!(report
+            .prompt
+            .ends_with(&task_report_line("3", false, Some(&[]))));
     }
     // Still failed for its own reason: no new start replaced it with
     // another (the fixture has no boxd, so a start would fail otherwise).
