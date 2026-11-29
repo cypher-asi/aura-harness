@@ -1,8 +1,8 @@
-//! Single-line lists drawn at their taller pitch.
+//! Lists drawn at their taller pitch.
 //!
 //! The terminal UI lays each such list out in the rows that fit at
-//! [`Metrics::list_row`] and records it as a [`ListBand`]. Here a band's
-//! drawn rows are painted [`Metrics::list_row`] pixels tall each, from
+//! [`ListBand::tall`] and records it as a [`ListBand`]. Here a band's
+//! drawn rows are painted [`ListBand::tall`] pixels tall each, from
 //! its top, and the blank rows it left under them follow at their own
 //! height, cut at the band's bottom. The band's columns include its
 //! panel's borders, so they stretch with the rows.
@@ -24,6 +24,7 @@ use crate::scene::{Layers, RowCache};
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// Add to `cuts` the edges of the bands crossing screen row `y` and of
@@ -72,10 +73,84 @@ fn as_drawn(cells: &[Cell], band: &ListBand, y: u16) -> Vec<Cell> {
     row
 }
 
-/// The pixel heights a band is painted at: a grid row and a list row.
-#[allow(clippy::cast_possible_truncation)]
-fn heights(metrics: Metrics) -> (i32, i32) {
-    (metrics.cell.height as i32, metrics.list_row() as i32)
+/// Where a band's lines go, the one place every part of a list row is
+/// placed by: its drawn rows are `line` pixels each from the band's top,
+/// the rows it left blank `grid` pixels each under them. Text, glyphs,
+/// spinners, badges and highlights are all drawn by one brush whose cell
+/// is a line tall ([`Self::metrics`]), so each is centred in its line the
+/// same way; the pointer is mapped back through the same lines
+/// ([`cell_in_bands`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RowPitch {
+    /// A grid row's height
+    grid: f32,
+    /// A drawn row's height: a line of a list item
+    line: f32,
+    /// How many of the band's rows are drawn at `line`
+    shown: u16,
+}
+
+impl RowPitch {
+    fn of(metrics: Metrics, band: &ListBand) -> Self {
+        Self {
+            grid: metrics.cell.height,
+            line: f32::from(band.tall),
+            shown: band.shown,
+        }
+    }
+
+    /// The top of the band's row `k`, below the band's top.
+    fn top(self, k: u16) -> f32 {
+        if k < self.shown {
+            f32::from(k) * self.line
+        } else {
+            f32::from(self.shown) * self.line + f32::from(k - self.shown) * self.grid
+        }
+    }
+
+    /// The band's row at `into` pixels below its top.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn row_at(self, into: f32) -> u16 {
+        let stretched = f32::from(self.shown) * self.line;
+        if into < stretched {
+            (into / self.line).floor() as u16
+        } else {
+            self.shown + ((into - stretched) / self.grid).floor() as u16
+        }
+    }
+
+    /// The metrics of the brush that paints a drawn row: a cell a line
+    /// tall, so its text, glyphs and background fill the line, centred.
+    fn metrics(self, metrics: Metrics) -> Metrics {
+        Metrics {
+            cell: Size::new(metrics.cell.width, self.line),
+            ..metrics
+        }
+    }
+}
+
+/// The pieces of stretched rows already painted, one cache for each line
+/// height: a piece is only reused at the height it was built for, so a
+/// row a single-line list painted is never placed in a two-line item's
+/// shorter line, or the other way round.
+#[derive(Default)]
+pub(super) struct TallRows {
+    by_line: BTreeMap<u16, RowCache>,
+}
+
+impl TallRows {
+    fn at(&mut self, line: u16) -> &mut RowCache {
+        self.by_line.entry(line).or_default()
+    }
+
+    /// End the frame in every cache; how many pieces they built.
+    pub(super) fn finish_frame(&mut self) -> usize {
+        self.by_line.values_mut().map(RowCache::finish_frame).sum()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.by_line.clear();
+    }
 }
 
 impl Painter {
@@ -83,6 +158,7 @@ impl Painter {
     /// the list drew in its row, else under the stretched rows, cut at
     /// the band's bottom; then, where something was drawn over the band,
     /// that, unstretched, on top.
+    #[allow(clippy::cast_possible_truncation)]
     pub(super) fn paint_band_piece(
         &mut self,
         brush: &mut Brush<'_>,
@@ -90,28 +166,27 @@ impl Painter {
         band: &ListBand,
         columns: &Range<usize>,
     ) {
-        let (height, tall) = heights(brush.metrics);
-        let k = i32::from(row.y - band.rows.start);
-        let band_top = row.top - k * height;
-        let clip = band_top..band_top + i32::from(band.rows.end - band.rows.start) * height;
+        let pitch = RowPitch::of(brush.metrics, band);
+        let k = row.y - band.rows.start;
+        let pixels = |at: f32| at.round() as i32;
+        let band_top = row.top - pixels(f32::from(k) * pitch.grid);
+        let rows = band.rows.end - band.rows.start;
+        let clip = band_top..band_top + pixels(f32::from(rows) * pitch.grid);
         let covered = band.covered(row.y).next().is_some();
         let drawn = covered.then(|| as_drawn(row.cells, band, row.y));
         let cells = drawn.as_deref().unwrap_or(row.cells);
-        let shown = i32::from(band.shown);
-        if k < shown {
+        let at = band_top + pixels(pitch.top(k));
+        if k < band.shown {
             let mut stretched = Brush {
                 text: &mut *brush.text,
-                metrics: Metrics {
-                    cell: Size::new(brush.metrics.cell.width, tall as f32),
-                    ..brush.metrics
-                },
+                metrics: pitch.metrics(brush.metrics),
                 palette: brush.palette,
                 origin: brush.origin,
             };
-            let quads = piece_quads(&mut self.tall_rows, &mut stretched, cells, columns);
-            self.frame.extend_clipped(quads, band_top + k * tall, clip);
+            let cache = self.tall_rows.at(band.tall);
+            let quads = piece_quads(cache, &mut stretched, cells, columns);
+            self.frame.extend_clipped(quads, at, clip);
         } else {
-            let at = band_top + shown * tall + (k - shown) * height;
             let quads = piece_quads(&mut self.rows, brush, cells, columns);
             self.frame.extend_clipped(quads, at, clip);
         }
@@ -144,7 +219,6 @@ fn piece_quads<'c>(
 /// where the point is on the plain grid, `offset` how far below the top
 /// of the grid's first row the point is, in pixels. Outside a band, or
 /// on what was drawn over one, it is `cell` itself.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn cell_in_bands(
     bands: &[ListBand],
     metrics: Metrics,
@@ -158,14 +232,9 @@ pub fn cell_in_bands(
     }) else {
         return cell;
     };
-    let (height, tall) = (metrics.cell.height, metrics.list_row());
-    let into = (offset - f32::from(band.rows.start) * height).max(0.0);
-    let stretched = f32::from(band.shown) * tall;
-    let row = if into < stretched {
-        (into / tall).floor() as u16
-    } else {
-        band.shown + ((into - stretched) / height).floor() as u16
-    };
+    let pitch = RowPitch::of(metrics, band);
+    let into = (offset - f32::from(band.rows.start) * pitch.grid).max(0.0);
+    let row = pitch.row_at(into);
     let last = band.rows.end.saturating_sub(1);
     Position::new(cell.x, (band.rows.start + row).min(last))
 }

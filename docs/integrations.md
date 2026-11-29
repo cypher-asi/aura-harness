@@ -40,7 +40,9 @@ An integration is two things:
   - `id: IntegrationId`: `[a-z0-9-]{1,32}`, starting with a letter. It
     names the stored secret, the settings and the tools' prefix.
   - `name`, `icon` (one glyph), `description` (one line), and `provides`
-    (short phrases for the panel).
+    (short phrases for the panel). The Integrations panel no longer draws
+    `icon`: a row is the status dot and the name. The field stays for
+    front ends that want a glyph; nothing in aura reads it.
   - `auth: AuthKind`, one of:
     - `None`;
     - `ApiKey(KeyAuth { label, env, hint })`, a key the user pastes and
@@ -243,7 +245,7 @@ uses the same icon cell, tooltip and active state as BENCH.
 - **Each row** is one line: the shared `StatusDot` (`aura-ui-widgets`, as
   MEMBERS and QUEUE draw it) for its state, `Ok` connected, `Off` not
   connected, `Failed`, or `Busy` while a Connect or Test runs, then its
-  icon and name. ↑/↓ move the highlight.
+  name, lined up with the names of the other lists. No glyph of its own. ↑/↓ move the highlight.
 - **Its menu** opens with Enter, a click or a right click on the row, as
   a project's or an agent's does. It offers only what applies:
   **Connect…** for an integration with a key or a CLI login, **Settings**

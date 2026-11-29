@@ -292,6 +292,18 @@ pub struct CellStyle {
     pub time: Color,
 }
 
+/// The style of a list item's first line: its name, kind or title, in
+/// the theme's off-white [`ThemeColors::list_primary`]. Pass it to
+/// [`cell_style`] for a row whose name has no color of its own meaning,
+/// so every list's first lines read the same and are tuned in one place.
+/// A selected row still draws it in `on_selection`.
+///
+/// [`ThemeColors::list_primary`]: crate::themes::ThemeColors::list_primary
+#[must_use]
+pub fn list_primary(theme: &Theme) -> Style {
+    Style::default().fg(theme.colors.list_primary)
+}
+
 /// Rows sit on the panel background, turn a subtle gray under the pointer,
 /// and turn the selection color with dark text when selected. `text` is the row's name style when nothing else applies.
 pub fn cell_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {

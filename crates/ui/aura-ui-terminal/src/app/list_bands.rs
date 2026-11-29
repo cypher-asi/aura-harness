@@ -1,20 +1,22 @@
-//! Taller rows for single-line lists, for a front end that can draw rows
-//! taller than its cells.
+//! Room between list items, for a front end that can draw rows taller
+//! than its cells.
 //!
 //! The cell grid has whole rows, so a terminal draws every list row one
 //! cell tall. A front end that paints the grid itself (`aura-desktop`)
-//! sets a [`ListPitch`]: how tall a cell is and how tall a list row
-//! should be, in its pixels. Each single-line list then asks for its rows
-//! area through [`App::list_rows`], which cuts the area to the rows that
-//! fit at the taller pitch. The list draws, scrolls and hit-tests those
-//! rows as it always does; it simply has fewer of them. The area is
+//! sets a [`ListPitch`]: how tall a cell is and how many pixels more each
+//! list *item* gets, one gap per item whatever its rows. Each list then
+//! asks for its rows area through [`App::list_rows`] (one row an item) or
+//! [`App::list_items`] (several), which cuts the area to the whole items
+//! that fit at the taller pitch. The list draws, scrolls and hit-tests
+//! those rows as it always does; it simply has fewer of them. The area is
 //! recorded as a [`ListBand`] for the front end, which paints the band's
-//! rows `tall` pixels each and maps the pointer back through them.
+//! rows [`ListBand::tall`] pixels each and maps the pointer back through
+//! them.
 //!
 //! Invariants:
-//! - With the default pitch (cell and row the same height), `list_rows`
-//!   returns its area unchanged and records nothing, so a terminal draws
-//!   exactly as before.
+//! - With the default pitch (no gap), `list_rows` and `list_items` return
+//!   their area unchanged and record nothing, so a terminal draws exactly
+//!   as before.
 //! - A band's rows below [`ListBand::shown`] are left blank by the list
 //!   (apart from its borders); the front end paints the first of them in
 //!   the pixels the taller rows leave at the band's bottom.
@@ -28,37 +30,57 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use std::ops::Range;
 
-/// How tall a cell and a list row are, in a front end's pixels.
+/// How tall a cell is, and how much taller each list item is drawn, in a
+/// front end's pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListPitch {
     /// A cell's height
     pub cell: u16,
-    /// A list row's height, at least `cell`
-    pub tall: u16,
+    /// Pixels each list item gets beyond its rows' cells, shared among
+    /// its rows
+    pub gap: u16,
 }
 
 impl Default for ListPitch {
     fn default() -> Self {
-        Self { cell: 1, tall: 1 }
+        Self { cell: 1, gap: 0 }
     }
 }
 
 impl ListPitch {
-    /// Whether list rows are taller than cells.
+    /// Whether list items are drawn taller than their cells.
     #[must_use]
     pub const fn is_tall(self) -> bool {
-        self.tall > self.cell && self.cell > 0
+        self.gap > 0 && self.cell > 0
     }
 
-    /// Rows of `rows` cells that fit at this pitch: at least one for a
-    /// non-empty area.
+    /// The height of one row of an item `item_rows` rows tall: its share
+    /// of the item's cells and gap, on whole pixels.
     #[must_use]
-    pub fn fit(self, rows: u16) -> u16 {
+    pub fn tall(self, item_rows: u16) -> u16 {
+        let rows = u32::from(item_rows.max(1));
+        let item = rows * u32::from(self.cell) + u32::from(self.gap);
+        u16::try_from((item + rows / 2) / rows).unwrap_or(u16::MAX)
+    }
+
+    /// Rows of `rows` cells taken by the whole items of `item_rows` rows
+    /// that fit at this pitch: at least one item for an area that holds
+    /// one at the grid's pitch, and never part of an item.
+    #[must_use]
+    pub fn fit(self, rows: u16, item_rows: u16) -> u16 {
+        let item_rows = item_rows.max(1);
         if !self.is_tall() || rows == 0 {
             return rows;
         }
-        let fit = u32::from(rows) * u32::from(self.cell) / u32::from(self.tall);
-        u16::try_from(fit).unwrap_or(rows).clamp(1, rows)
+        let pixels = u32::from(rows) * u32::from(self.cell);
+        let item = u32::from(self.tall(item_rows)) * u32::from(item_rows);
+        let items = u16::try_from(pixels / item.max(1)).unwrap_or(u16::MAX);
+        let fit = items.max(1).saturating_mul(item_rows);
+        if fit > rows {
+            rows
+        } else {
+            fit
+        }
     }
 }
 
@@ -72,6 +94,8 @@ pub struct ListBand {
     pub rows: Range<u16>,
     /// How many of those rows the list drew in, from the top
     pub shown: u16,
+    /// Pixels each of those rows is painted
+    pub tall: u16,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -80,13 +104,15 @@ pub struct ListBand {
 
 impl ListBand {
     /// A band over grid `columns` and `rows`, the list drawn in the first
-    /// `shown` of them, with no copy of its cells yet ([`Self::capture`]).
+    /// `shown` of them, each painted `tall` pixels, with no copy of its
+    /// cells yet ([`Self::capture`]).
     #[must_use]
-    pub const fn new(columns: Range<u16>, rows: Range<u16>, shown: u16) -> Self {
+    pub const fn new(columns: Range<u16>, rows: Range<u16>, (shown, tall): (u16, u16)) -> Self {
         Self {
             columns,
             rows,
             shown,
+            tall,
             cells: Vec::new(),
             covered: Vec::new(),
         }
@@ -175,17 +201,27 @@ impl App {
     /// was given: as many as fit at the list pitch, from the top. At a
     /// taller pitch the area is recorded as a band.
     pub(crate) fn list_rows(&mut self, panel: Rect, rows: Rect) -> Rect {
+        self.list_items(panel, rows, 1)
+    }
+
+    /// The rows a list of items `item_rows` rows tall each, in `panel`,
+    /// draws in, of the `rows` it was given: the whole items that fit at
+    /// the list pitch, from the top. At a taller pitch the area is
+    /// recorded as a band.
+    pub(crate) fn list_items(&mut self, panel: Rect, rows: Rect, item_rows: u16) -> Rect {
         let pitch = self.panels.list_bands.pitch;
         if !pitch.is_tall() || rows.height == 0 {
             return rows;
         }
-        let shown = pitch.fit(rows.height);
+        let shown = pitch.fit(rows.height, item_rows);
+        let tall = pitch.tall(item_rows);
         let left = panel.x.min(rows.x);
         let right = panel.right().max(rows.right());
-        self.panels
-            .list_bands
-            .bands
-            .push(ListBand::new(left..right, rows.y..rows.bottom(), shown));
+        self.panels.list_bands.bands.push(ListBand::new(
+            left..right,
+            rows.y..rows.bottom(),
+            (shown, tall),
+        ));
         Rect {
             height: shown,
             ..rows

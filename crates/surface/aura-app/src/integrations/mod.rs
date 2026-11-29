@@ -30,6 +30,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use tracing::{info, warn};
 
 pub mod cloud;
+mod credit;
 mod ui;
 pub(crate) use ui::act;
 
@@ -51,6 +52,10 @@ pub struct Integrations {
     /// Whether boxd had a stored key at the last refresh, for the cloud
     /// views ([`cloud::cloud_configured`])
     boxd_stored: std::sync::atomic::AtomicBool,
+    /// The user's GitHub account and credit choice ([`credit`])
+    credit: RwLock<credit::CreditState>,
+    /// The cloud hub credit is handed to, once attached
+    cloud_hub: RwLock<Option<std::sync::Weak<aura_engine_cloud::hub::CloudHub>>>,
 }
 
 /// Open this process's integrations under `data_dir`, once; later calls
@@ -124,6 +129,8 @@ impl Integrations {
             github_token: RwLock::default(),
             notes: RwLock::default(),
             boxd_stored: std::sync::atomic::AtomicBool::new(false),
+            credit: RwLock::default(),
+            cloud_hub: RwLock::default(),
         }
     }
 
@@ -164,6 +171,7 @@ impl Integrations {
             .is_some();
         self.boxd_stored
             .store(boxd, std::sync::atomic::Ordering::Relaxed);
+        self.refresh_credit().await;
     }
 
     /// Whether boxd had a stored key at the last [`Self::refresh`].

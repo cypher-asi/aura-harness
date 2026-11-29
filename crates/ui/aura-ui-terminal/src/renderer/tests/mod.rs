@@ -12,7 +12,9 @@ fn test_theme() -> Theme {
     Theme::cyber()
 }
 
+mod agent_code_links;
 mod integrations_panel;
+mod list_primary;
 mod support;
 use support::*;
 
@@ -21,6 +23,7 @@ mod agent_commands;
 mod agent_error_red;
 mod agent_failures;
 mod agents_header;
+mod archive_icon;
 mod bench_icon;
 mod bench_rows;
 mod big_paste;
@@ -45,6 +48,7 @@ mod copy_buttons;
 mod drag_scroll;
 mod input_box;
 mod input_overlays;
+mod list_padding;
 mod list_rows;
 mod member_live_state;
 mod modals;
@@ -68,3 +72,4 @@ mod terminal_pane;
 mod text_layout;
 mod todos;
 mod turn_activity;
+mod workflows_panel;

@@ -286,8 +286,12 @@ pub(super) fn draw_plan(
 ) -> Option<DrawnPlan> {
     let measure = Measure::prose(app.prose_measure(), theme);
     let rows = text_column(area, rows, hosted, theme);
-    let now = chrono::Local::now().fixed_offset();
-    let facts = app.plan_view().map(|doc| app.plan_facts(doc, &now))?;
+    let facts = app.plan_view().map(|doc| {
+        let now = doc
+            .now
+            .unwrap_or_else(|| chrono::Local::now().fixed_offset());
+        app.plan_facts(doc, &now)
+    })?;
     let (doc, scroll) = app.plan_view_mut()?;
     ensure_layout(doc, (usize::from(rows.width), &facts), measure, theme);
     let total = doc.layout.lines.len();

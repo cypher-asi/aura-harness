@@ -18,6 +18,7 @@ use crate::id::IntegrationId;
 use crate::integration::{default_status, HealthReport, Integration, Status};
 use crate::manifest::{AuthKind, ConfigField, FieldKind, KeyAuth, Manifest};
 use async_trait::async_trait;
+use aura_core_types::commit_credit::{CreditMode, GitHubAccount};
 use std::process::Stdio;
 use tokio::process::Command;
 
@@ -80,6 +81,44 @@ impl GitHub {
             .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 }
+
+impl GitHub {
+    /// The signed-in user's account: `GET <api>/user` with the token,
+    /// else `gh api user`. `None` when neither answers; it is used to
+    /// credit the user on aura's commits.
+    pub async fn account(&self, ctx: &IntegrationContext) -> Option<GitHubAccount> {
+        let user = if let Some(token) = ctx.secret() {
+            let api = ctx.config("api_url").unwrap_or(DEFAULT_API);
+            let request = ctx
+                .http()
+                .get(format!("{}/user", api.trim_end_matches('/')))
+                .bearer_auth(token.expose())
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "aura");
+            ctx.send(request).await.ok()?
+        } else {
+            let json = self.gh(ctx, &["api", "user"]).await?;
+            serde_json::from_str(&json).ok()?
+        };
+        account_of(&user)
+    }
+}
+
+/// The account `GET /user` returned, if it names one.
+fn account_of(user: &serde_json::Value) -> Option<GitHubAccount> {
+    Some(GitHubAccount {
+        login: user["login"]
+            .as_str()
+            .filter(|login| !login.is_empty())?
+            .to_string(),
+        id: user["id"].as_u64()?,
+        name: user["name"].as_str().map(str::to_string),
+    })
+}
+
+/// The GitHub setting saying who gets credit for aura's commits
+/// ([`CreditMode`]).
+pub const COMMIT_CREDIT: &str = "commit_credit";
 
 #[async_trait]
 impl Integration for GitHub {
@@ -148,13 +187,27 @@ fn manifest() -> Manifest {
             hint: "a personal access token from github.com/settings/tokens".to_string(),
         }),
     };
-    manifest.config = vec![ConfigField {
-        key: "api_url".to_string(),
-        label: "API URL".to_string(),
-        kind: FieldKind::Url,
-        required: false,
-        default: Some(DEFAULT_API.to_string()),
-        advanced: true,
-    }];
+    let mut credit = ConfigField::new(
+        COMMIT_CREDIT,
+        "Commit credit",
+        FieldKind::Choice(
+            CreditMode::CHOICES
+                .iter()
+                .map(|c| (*c).to_string())
+                .collect(),
+        ),
+    );
+    credit.default = Some(CreditMode::CHOICES[0].to_string());
+    manifest.config = vec![
+        credit,
+        ConfigField {
+            key: "api_url".to_string(),
+            label: "API URL".to_string(),
+            kind: FieldKind::Url,
+            required: false,
+            default: Some(DEFAULT_API.to_string()),
+            advanced: true,
+        },
+    ];
     manifest
 }

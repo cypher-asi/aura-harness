@@ -96,6 +96,10 @@ impl From<QueueError> for Stop {
     }
 }
 
+/// Who a merge commit credits, given the entry's agent code (`RUS207`).
+pub type CreditSource =
+    Arc<dyn Fn(Option<&str>) -> Option<aura_core_types::commit_credit::CommitCredit> + Send + Sync>;
+
 type Step<T> = Result<T, Stop>;
 
 /// Lands entries with git, as [`QueueConfig`] says.
@@ -104,6 +108,8 @@ pub struct GitIntegrator {
     config: QueueConfig,
     /// Where the repo's PRs live; entries land by push without one
     forge: Option<Arc<dyn Forge>>,
+    /// Who an entry's merge commit credits, by the entry's agent code
+    credit: Option<CreditSource>,
     /// The target's tip after this integrator's last merge: the newest
     /// commit known to pass the checks
     last_green: std::sync::Mutex<Option<String>>,
@@ -120,6 +126,7 @@ impl GitIntegrator {
             repo,
             config,
             forge: None,
+            credit: None,
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
         }
@@ -138,6 +145,15 @@ impl GitIntegrator {
     #[must_use]
     pub fn with_forge(mut self, forge: Arc<dyn Forge>) -> Self {
         self.forge = Some(forge);
+        self
+    }
+
+    /// Credit each merge commit as `credit` says for the entry's agent
+    /// code: its author (the queue stays committer) and co-author
+    /// trailers. Without it, merges are the queue's alone.
+    #[must_use]
+    pub fn with_credit(mut self, credit: CreditSource) -> Self {
+        self.credit = Some(credit);
         self
     }
 
@@ -264,10 +280,19 @@ impl GitIntegrator {
             "Merge {} ({}) through the merge queue",
             entry.branch, entry.id
         );
-        let merged = git::run(
+        let credit = self
+            .credit
+            .as_ref()
+            .and_then(|credit| credit(entry.origin.agent_name.as_deref()));
+        let message = credit
+            .as_ref()
+            .map_or(message.clone(), |credit| credit.message(&message));
+        let author = credit.as_ref().and_then(|credit| credit.author.as_ref());
+        let merged = git::run_as(
             &worktree,
             &["merge", "--no-ff", "--no-edit", "-m", &message, &entry.head],
             timeout,
+            author,
         )
         .await?;
         let mut how = format!("merged with {}", short_sha(target));

@@ -9,6 +9,7 @@ mod boot;
 mod code_block;
 mod detail_row;
 mod diff;
+mod drop_mark;
 mod header;
 pub mod image_preview;
 mod info;
@@ -36,12 +37,13 @@ pub use code_block::{highlight_code_line, CodeBlock};
 pub use code_block::{unframe_code, COPY_BUTTON};
 pub use detail_row::detail_row;
 pub use diff::{DiffLine, DiffLineType, DiffView};
+pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};
 pub use header::HeaderBar;
 pub use info::{truncate_line, Info, Value};
 pub use input::InputField;
 pub use list_row::{
-    cell_style, format_ago, list_row, list_row_ending, list_row_with_detail, tree_row,
-    truncate_record_info, CellState, RowBadge, StatusIcon, PLAN_BADGE, ROW_INSET,
+    cell_style, format_ago, list_primary, list_row, list_row_ending, list_row_with_detail,
+    tree_row, truncate_record_info, CellState, RowBadge, StatusIcon, PLAN_BADGE, ROW_INSET,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};

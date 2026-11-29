@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod commit_credit;
 mod error;
 pub mod hash;
 mod ids;
