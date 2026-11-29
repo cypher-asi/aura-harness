@@ -289,3 +289,32 @@ async fn plans_the_repo_ignores_never_fail_a_commit_or_a_ship() {
     assert!(shipped.commit.is_some());
     assert!(plans.join("mine.plan.md").exists(), "the plan stays");
 }
+
+#[tokio::test]
+async fn a_plan_in_a_project_below_the_repos_top_stays_out_of_the_commit() {
+    if !git_available() {
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    init_repo(dir.path()).await;
+    // A repo whose project is a folder in it: the plan tool writes the
+    // plan under that project, and the commit runs from the repo's top.
+    let nested = dir.path().join("app/.aura/plans");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("feature.plan.md"), "plan").unwrap();
+    let top = dir.path().join(".aura/plans");
+    std::fs::create_dir_all(&top).unwrap();
+    std::fs::write(top.join("root.plan.md"), "plan").unwrap();
+    std::fs::write(dir.path().join("app/main.rs"), "fn main() {}").unwrap();
+
+    git_commit_impl(dir.path(), "app", Duration::from_secs(10))
+        .await
+        .unwrap()
+        .expect("a commit");
+    let files = git(dir.path(), &["show", "--name-only", "--format=", "HEAD"]).await;
+    assert_eq!(files.trim(), "app/main.rs", "no plan, at any depth");
+    assert!(
+        nested.join("feature.plan.md").exists(),
+        "the plan stays on disk"
+    );
+}
