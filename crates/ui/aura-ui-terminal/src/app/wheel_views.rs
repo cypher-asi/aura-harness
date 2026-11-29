@@ -14,8 +14,8 @@
 //! Every list goes through here: the wheel calls [`App::wheel_list`] (or
 //! [`WheelViews::detach`]) and never a function that moves a highlight,
 //! and each frame places the list with [`WheelViews::place`]. The
-//! documents that scroll by lines (POLICIES, HOST, a channel's INFO and
-//! QUEUE) have no highlight, so they scroll as they always have.
+//! documents that scroll by lines (POLICIES, HOST, a channel's INFO, an
+//! entry's detail on QUEUE) have no highlight, so they scroll as they always have.
 //! `app/tests/wheel_every_list` turns the wheel over every tab of
 //! every panel and does not build until a new tab is part of it.
 
@@ -40,6 +40,8 @@ pub(crate) enum WheelList {
     Tasks,
     ChannelMembers,
     ChannelHistory,
+    /// A channel's QUEUE, its entries four rows each
+    ChannelQueue,
     /// The Integrations panel's list, in the agents panel
     Integrations,
     /// The WORKFLOWS app's list, in the agents panel
@@ -230,7 +232,8 @@ impl App {
         let (list, scroll) = match self.side.tab {
             SidePanelTab::Host => return self.scroll_host(delta),
             SidePanelTab::ChannelInfo => return self.scroll_channel_info(delta),
-            SidePanelTab::ChannelQueue => return self.scroll_channel_queue(delta),
+            // Four rows an entry: an entry a notch.
+            SidePanelTab::ChannelQueue => return self.wheel_channel_queue(delta),
             // Two rows an item, like MEMBERS: an item a notch.
             SidePanelTab::ChannelHistory => return self.scroll_channel_history(delta.signum()),
             SidePanelTab::ChannelMembers => {

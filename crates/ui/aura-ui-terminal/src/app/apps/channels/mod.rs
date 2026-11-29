@@ -46,12 +46,14 @@ mod drag;
 mod fold;
 mod history;
 mod list;
+mod queue;
 mod side;
 mod welcome;
 
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
+pub(crate) use queue::{entry_actions, QueueLink, QUEUE_BACK_LINK, QUEUE_ROWS};
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 
@@ -102,20 +104,8 @@ pub(crate) struct ChannelState {
     info_scroll: InfoScroll,
     /// The merge queue of each channel's repo, by channel id
     merge_queues: HashMap<String, MergeQueueView>,
-    /// How far the QUEUE side tab is scrolled
-    queue_scroll: InfoScroll,
-    /// Where QUEUE drew each branch that opens its page this frame, by
-    /// its place among the document's links, with the page
-    queue_links: Vec<(usize, Rect, String)>,
-    /// Where QUEUE drew each time this frame, by its place among the
-    /// document's times
-    queue_times: Vec<(usize, Rect)>,
-    /// When a time QUEUE shows next reads differently, so the tab is
-    /// drawn again then
-    queue_time_due: Option<std::time::Instant>,
-    /// The channel whose QUEUE tab last asked for older merges, and how
-    /// many merges it showed then: it asks once per page shown
-    older_asked: Option<(String, usize)>,
+    /// The QUEUE side tab: where it is, and what it drew
+    queue: queue::QueueState,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
     /// A channel row pressed or dragged in the list, by channel id
@@ -194,6 +184,7 @@ impl ChannelState {
         self.rows_area = None;
         self.new_channel_area = None;
         self.member_rows_area = None;
+        self.queue.forget_area();
         self.history.forget_area();
     }
 
@@ -387,10 +378,11 @@ impl App {
             self.channels.member_selected = 0;
             self.channels.member_scroll = 0;
             self.channels.info_scroll = InfoScroll::default();
-            self.channels.queue_scroll = InfoScroll::default();
+            self.channels.queue.reset();
             self.channels.history.reset();
             self.panels.wheel.release(WheelList::ChannelHistory);
             self.panels.wheel.release(WheelList::ChannelMembers);
+            self.panels.wheel.release(WheelList::ChannelQueue);
         }
         self.apps.channel = Some(id.to_string());
         self.channels.selected = row;

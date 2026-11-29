@@ -46,7 +46,10 @@ impl App {
                 SidePanelTab::Tasks => vec![(areas.task_rows, areas.tasks_scroll)],
                 SidePanelTab::ChannelMembers => vec![self.channel_members_view()],
                 SidePanelTab::ChannelHistory => vec![self.channel_history_view()],
-                SidePanelTab::Host | SidePanelTab::ChannelInfo | SidePanelTab::ChannelQueue => {
+                SidePanelTab::ChannelQueue => vec![self
+                    .channel_queue_view()
+                    .unwrap_or_else(|| document(areas.side_document))],
+                SidePanelTab::Host | SidePanelTab::ChannelInfo => {
                     vec![document(areas.side_document)]
                 }
             },

@@ -43,6 +43,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         agent: entry.origin.agent_name.clone(),
         state: state_view(entry),
         queued_at: entry.enqueued_at.to_rfc3339(),
+        started_at: entry.started_at.map(|at| at.to_rfc3339()),
         finished_at: entry.finished_at.map(|at| at.to_rfc3339()),
         attempts: entry.attempts,
         detail: entry.detail.clone(),
@@ -165,6 +166,40 @@ mod tests {
             view.entries[1].overlaps,
             ["q2 aura/b (RUS2): src/shared.rs"]
         );
+    }
+
+    #[test]
+    fn a_running_entry_says_when_it_started_and_an_old_view_still_reads() {
+        let mut state = QueueState::default();
+        state.enqueue(
+            MergeRequest {
+                push: QueuedPush {
+                    branch: "aura/run".to_string(),
+                    head: "0123456789abcdef".to_string(),
+                    remote: None,
+                },
+                origin: Origin::default(),
+            },
+            chrono::Utc::now(),
+        );
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        assert_eq!(view.entries[0].started_at, None, "not run yet");
+        let started = chrono::Utc::now();
+        let claimed = state.claim_next(started).unwrap();
+        assert_eq!(claimed.started_at, Some(started));
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        assert_eq!(view.entries[0].state, MergeStateView::Running);
+        assert_eq!(
+            view.entries[0].started_at.as_deref(),
+            Some(started.to_rfc3339().as_str())
+        );
+
+        // A view sent before `started_at` was.
+        let old = r#"{"id":"q1","branch":"aura/x","head":"abc","state":"running",
+            "queued_at":"2024-11-27T20:31:00Z"}"#;
+        let entry: MergeEntryView = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.started_at, None);
+        assert_eq!(entry.state, MergeStateView::Running);
     }
 
     #[test]

@@ -433,38 +433,61 @@ What the rows are depends on what the tab shows:
   in `selection` on `on_selection` for 1.2 seconds; the focus stays on
   the list. A `/plan` request opens its planner's own chat instead,
   jumped and lit the same way, or says the planner has left. The wheel scrolls the list only, never the highlight.
-- **Info bodies** (POLICIES, HOST, a channel's INFO and QUEUE, the
-  RECORD and PROCESS views, a project's info box) describe one thing as
+- **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
+  detail, the RECORD and PROCESS views, a project's info box) describe one thing as
   a document built with `components::Info`. The whole document scrolls
   with ↑↓, PgUp/PgDn and Home/End.
 - **A channel's INFO** is sections only: its top is a `CHANNEL` section
   with the `#slug`, the title and the description on indented lines
   under it, as COORDINATOR, MEMBERS, PROJECT and AGENTS RUN have theirs.
   Nothing on it is bold.
-- **A channel's QUEUE** is a `MERGES INTO  main` section with the repo's
-  folder under it, then a section per merge, newest first, headed by a
-  marked section: the status dot, the state in `list_primary` and the
-  short sha. The
-  branch has its own indented line in `foreground`, underlined while the
-  pointer is on it when the repo is on GitHub, as the chat's links are,
-  and a click on it opens the branch there
-  (`https://github.com/owner/repo/tree/<branch>`); off GitHub it is
-  plain. The facts follow (Agent, Queued, Finished, Attempts, Merged,
-  PR, Overlaps) and what happened, in `muted`. The PR fact is a link
-  too (`Info::link_fact`): its value reads `#12`, on one line, plain,
-  underlined while the pointer is on it, and a click opens the PR. The
-  Agent fact is the chat's agent link (`Info::agent_link_fact`) when the
-  app can open that agent: plain at rest, underlined in the accent with
-  its code, kind and status in a tip under it while the pointer is on its
-  name, and a click opens the agent as an agent code in the chat does.
-  One the app can't open (unknown, another user's) stays plain. Queued and Finished read as
-  people say them (`components::relative_time`): `just now` under a
-  minute, `2 minutes ago` under an hour, `5 h ago` under a day, then
-  `yesterday 14:32`, `Nov 26, 14:32` and `Nov 26 2023, 14:32` from
-  another year. The pointer on a time shows it in full
-  (`2024-11-27 20:31:05 +01:00`). The tab is drawn again when a time
-  next reads differently, never every frame for them. Only the dot has a color:
-  no text on QUEUE is bold or colored, a failure's detail included.
+- **A channel's QUEUE** lists every merge, newest first, under a
+  `MERGES INTO  main` section with the repo's folder, the `BROKEN`
+  section when the target fails its own checks, and the hold (`Held by
+  …`, then `Hold the queue` or `Resume the queue` as a link), each on a
+  line of its own. Each merge is one list item of four rows
+  (`QUEUE_ROWS`), drawn like MEMBERS:
+  - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
+    column (`Waiting` queued, `Busy` testing, alone or in a batch,
+    `Ok` landed, `Failed` failed, hollow `Off` parked or superseded),
+    the title in `list_primary` (the branch's last segment; the view has
+    no PR title), and at the right end the code of the agent that pushed
+    it. The code is the chat's agent link when the app can open that
+    agent: `muted` at rest, underlined in the accent with its code, kind
+    and status in a tip under it while the pointer is on it, and a click
+    opens the agent; one the app can't open stays plain.
+  - **Rows 2 to 4** are `muted` `detail_row`s under the title: the
+    branch, underlined under the pointer and a click opens it on GitHub
+    (`https://github.com/owner/repo/tree/<branch>`; plain off GitHub);
+    the state and its timing through `components::relative_time`
+    (`queued 3 minutes ago`, `parked · queued …`, `testing · 2 min` from
+    when it last started, `testing in batch of 3 · 2 min` while several
+    run, `landed 5 minutes ago · merge b9905703`, `failed … · attempt
+    2`); then, for a failed or parked merge, why, cut with `…` (its
+    first failing test, else what happened), else `PR #12` as a link
+    (underlined under the pointer, a click opens the PR) with `on
+    GitHub` for one the scan found and `overlaps 2`.
+  - **Lit:** the highlight (while the panel has the focus) and the
+    pointer fill all four rows, as MEMBERS fills its two. On the lit
+    entry row 1 shows its actions as `muted` links before the code
+    (`run next · cancel`); a narrow row drops the code, then the last
+    actions, to keep the title eight columns.
+  - **Keys:** ↑↓ move by entry, PgUp/PgDn a page, Home/End to the ends;
+    `r` queues a failed merge again or runs a waiting one next, `x`
+    cancels a waiting one, `u` lets a parked one run. The wheel scrolls
+    an entry a notch and never moves the highlight.
+  - **Detail:** Enter, or a click on an entry off its links, shows that
+    entry as a document in place of the list, under a `← QUEUE` row that
+    goes back (as Esc does): BROKEN, its state and sha, its branch, its
+    failing tests and their output first, then Agent, Found, Queued,
+    Started, Finished, Attempts, Merged, PR, Overlaps, what happened and
+    its actions, one link a line. The pointer on a time there shows it
+    in full (`2024-11-27 20:31:05 +01:00`).
+  - Under the list `N older merges` counts what the session has not
+    sent; the last entry coming on screen asks for the next page. The
+    tab is drawn again when a time next reads differently, never every
+    frame for them. Only the dots have a color, and the agent link under
+    the pointer: no text on QUEUE is bold, a failure's reason included.
 
 ```text
 boxd · aura-re36-3f9c              title     bold foreground
@@ -994,9 +1017,10 @@ Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
 0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
 single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
-the lists of the side and Kernel panels) is 1.5 rows tall, and a
-two-line item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of its
-lines 1.25, so the gap between any two items is the same. Text stays
+the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
+item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
+its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
+the gap between any two items is the same. Text stays
 centred in its row. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
 or `App::list_items` (several, via `Body::items` or
@@ -1005,8 +1029,9 @@ and that gap, the list draws in the whole items that fit at it, and the
 window paints those rows stretched, the panel's borders with them,
 mapping the pointer back through them. What is drawn over a list later,
 a menu or a notice, is painted where the grid has it, unstretched.
-QUEUE, the to-do drawer and the documents keep the grid's rows: their
-entries are already sections a blank row apart, or sit under the chat.
+The lines above QUEUE's list (its target, BROKEN and the hold), the
+to-do drawer and the documents keep the grid's rows: they are sections
+a blank row apart, or sit under the chat.
 
 A terminal's rows are whole cells, so lists there keep one cell per row
 and no spacer: a blank row under each two-line item would show a third

@@ -37,6 +37,7 @@ mod channel_queue;
 mod channel_queue_actions;
 mod channel_queue_agents;
 mod channel_queue_links;
+mod channel_queue_rows;
 mod channel_side_toggle;
 mod channel_tasks;
 mod channel_welcome;
