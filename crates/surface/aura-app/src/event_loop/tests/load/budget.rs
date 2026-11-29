@@ -17,6 +17,12 @@ const LOOP_BUSY: f64 = 0.40;
 const LONGEST_EVENT: Duration = Duration::from_millis(100);
 /// At 200 agents a frame is drawn within this, at p99.
 const FRAME_P99: Duration = Duration::from_millis(16);
+/// At 200 agents a key shows on screen within this, at p99: a frame at
+/// 60 Hz.
+const KEY_P99: Duration = Duration::from_millis(16);
+/// At 200 agents the UI never goes longer than this without looking for
+/// input.
+const LONGEST_STALL: Duration = Duration::from_millis(50);
 
 #[test]
 #[ignore = "a time budget: run it in release with --ignored"]
@@ -45,6 +51,10 @@ fn the_app_stays_responsive_with_200_agents() {
     }
     let frames = Spread::of(&measured.ui.frames);
     assert!(frames.p99 <= FRAME_P99, "frame p99 {:?}", frames.p99);
+    let keys = Spread::of(&measured.ui.keys);
+    assert!(keys.p99 <= KEY_P99, "key to frame p99 {:?}", keys.p99);
+    let stall = measured.ui.longest_gap;
+    assert!(stall <= LONGEST_STALL, "the UI stalled for {stall:?}");
 }
 
 #[tokio::test]
