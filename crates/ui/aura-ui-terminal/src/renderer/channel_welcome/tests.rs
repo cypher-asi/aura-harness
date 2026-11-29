@@ -1,6 +1,7 @@
 //! The banner font, and the banner and welcome fitting the chat.
 
 use super::font::{self, Size};
+use super::subzero;
 use super::*;
 
 /// Slugs of every shape a channel can have: short, digits, hyphens, and
@@ -53,6 +54,92 @@ fn a_small_banner_draws_two_pixel_rows_a_cell() {
         ["▄▀▄", "█▀█", "▀ ▀"]
     );
     assert_eq!(Size::Small.width("aura"), 15);
+}
+
+/// The user's sample of the Sub-Zero style, every row's trailing blanks
+/// cut.
+const WILDER_WORLD: &str = r#" __     __     __     __         _____     ______     ______        __     __     ______     ______     __         _____
+/\ \  _ \ \   /\ \   /\ \       /\  __-.  /\  ___\   /\  == \      /\ \  _ \ \   /\  __ \   /\  == \   /\ \       /\  __-.
+\ \ \/ ".\ \  \ \ \  \ \ \____  \ \ \/\ \ \ \  __\   \ \  __<      \ \ \/ ".\ \  \ \ \/\ \  \ \  __<   \ \ \____  \ \ \/\ \
+ \ \__/".~\_\  \ \_\  \ \_____\  \ \____-  \ \_____\  \ \_\ \_\     \ \__/".~\_\  \ \_____\  \ \_\ \_\  \ \_____\  \ \____-
+  \/_/   \/_/   \/_/   \/_____/   \/____/   \/_____/   \/_/ /_/      \/_/   \/_/   \/_____/   \/_/ /_/   \/_____/   \/____/"#;
+
+#[test]
+fn wilder_world_draws_exactly_as_the_sample() {
+    let rows = subzero::render("wilder world").unwrap();
+    let sample: Vec<&str> = WILDER_WORLD.lines().map(str::trim_end).collect();
+    assert_eq!(rows, sample);
+    assert_eq!(
+        subzero::render("WILDER WORLD").unwrap(),
+        sample,
+        "either case"
+    );
+}
+
+#[test]
+fn every_slug_character_has_a_sub_zero_glyph_five_rows_tall() {
+    let all = "abcdefghijklmnopqrstuvwxyz0123456789-";
+    assert!(subzero::draws(all));
+    assert!(!subzero::draws("a_b") && !subzero::draws(""));
+    for c in all.chars() {
+        let (_, glyph) = subzero::glyphs()
+            .iter()
+            .find(|(known, _)| *known == c)
+            .unwrap_or_else(|| panic!("no glyph for {c:?}"));
+        assert_eq!(glyph.len(), subzero::ROWS);
+        let wide = glyph[0].chars().count();
+        assert!((7..=14).contains(&wide), "{c:?} is {wide} wide");
+        for row in glyph {
+            assert_eq!(row.chars().count(), wide, "{c:?}: {row:?}");
+            assert!(row.is_ascii(), "{c:?}: plain ASCII");
+        }
+        assert!(glyph.iter().any(|row| !row.trim().is_empty()), "{c:?}");
+    }
+    let rows = subzero::render(all).unwrap();
+    assert_eq!(rows.len(), subzero::ROWS);
+    assert_eq!(
+        subzero::width(all),
+        rows.iter().map(|row| row.chars().count()).max()
+    );
+}
+
+#[test]
+fn each_step_of_the_ladder_is_taken_as_the_room_shrinks() {
+    let wide = subzero::width("aura").unwrap();
+    assert_eq!(wide, 43);
+    // Sub-Zero while it fits, five rows of slanted strokes.
+    let Banner::Art(rows) = fit_banner("aura", wide, 5) else {
+        panic!("art")
+    };
+    assert_eq!(rows, subzero::render("aura").unwrap());
+    // A column too few: the large block font, then the small one.
+    let Banner::Art(rows) = fit_banner("aura", wide - 1, 5) else {
+        panic!("art")
+    };
+    assert_eq!(rows, font::render("aura", Size::Large).unwrap());
+    let Banner::Art(rows) = fit_banner("aura", 29, 5) else {
+        panic!("art")
+    };
+    assert_eq!(rows, font::render("aura", Size::Small).unwrap());
+    // Four rows are too few for both five-row sizes.
+    let Banner::Art(rows) = fit_banner("aura", 200, 4) else {
+        panic!("art")
+    };
+    assert_eq!(rows, font::render("aura", Size::Small).unwrap());
+    // A hyphenated slug breaks after its hyphens, then reads plain.
+    let slug = "web-site-relaunch";
+    assert!(matches!(
+        fit_banner(slug, subzero::width(slug).unwrap(), 5),
+        Banner::Art(rows) if rows == subzero::render(slug).unwrap()
+    ));
+    let Banner::Art(rows) = fit_banner(slug, 40, 20) else {
+        panic!("broken")
+    };
+    assert_eq!(rows.len(), 7, "two small lines a blank row apart");
+    assert_eq!(
+        fit_banner(slug, 20, 20),
+        Banner::Plain("#web-site-relaunch".to_string())
+    );
 }
 
 #[test]
