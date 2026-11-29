@@ -49,13 +49,15 @@
 #
 # A test check of aura-db, or of a harness crate that is it or depends
 # on it directly, gets a throwaway Postgres of its own for the live suites
-# (scripts/queue-postgres.sh): `AURA_DB_TEST_URL` names it. Without Docker
+# (queue-postgres.sh, next to this script): `AURA_DB_TEST_URL` names it. Without Docker
 # or podman they skip, with a note in the queue's result; a build needs
 # no database.
 #
 # Run from anywhere; exits with the first failing check's status.
 
 set -euo pipefail
+# The Postgres helper sits next to this script, wherever the script is.
+QUEUE_POSTGRES="$(cd "$(dirname "$0")" && pwd)/queue-postgres.sh"
 cd "$(dirname "$0")/.."
 
 GATEWAY_DIR=gateway
@@ -287,9 +289,9 @@ else
     selection=--workspace
 fi
 
-if needs_postgres && [[ -f scripts/queue-postgres.sh ]]; then
+if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then
     # shellcheck source=scripts/queue-postgres.sh
-    . scripts/queue-postgres.sh
+    . "$QUEUE_POSTGRES"
     queue_postgres_start
 fi
 
