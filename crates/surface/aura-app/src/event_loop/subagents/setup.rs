@@ -97,6 +97,7 @@ impl AgentHub {
             cloud_turns: Mutex::default(),
             machine_working: Mutex::default(),
             channels: parts.channels,
+            workflows: parts.workflows,
             channel_chat: crate::event_loop::channels::ChannelChat::default(),
             inbox: crate::event_loop::inbox::Inbox::default(),
             loop_work: crate::event_loop::pacing::LoopWork::paced(),

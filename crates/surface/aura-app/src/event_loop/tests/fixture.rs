@@ -161,6 +161,7 @@ impl Env {
             gate: Arc::clone(&self.gate),
             traces,
             channels: Some(aura_store_db::ChannelStore::for_store(&self.store)),
+            workflows: Some(aura_store_db::workflows::WorkflowStore::for_store(&self.store)),
         }
     }
 }

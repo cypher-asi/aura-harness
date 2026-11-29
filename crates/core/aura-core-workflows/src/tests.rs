@@ -219,3 +219,73 @@ fn a_run_log_round_trips_and_summaries_are_cut_at_a_character() {
     assert!(cut.len() <= SUMMARY_BYTES && cut.ends_with('…'));
     assert_eq!(summary("short"), "short");
 }
+
+#[test]
+fn a_runs_events_fold_into_its_log_the_same_way_every_time() {
+    use crate::{fold, IgnitionFireKind, RunEvent, RunStatus, StepStatus};
+    let node = |n: &str| NodeId::new(n).unwrap();
+    let events = vec![
+        RunEvent::Started {
+            run_id: RunId::new("r-1").unwrap(),
+            workflow_id: WorkflowId::new("wf-1").unwrap(),
+            version: WorkflowVersion(1),
+            fired_by: IgnitionFireKind::Manual,
+            at_ms: 1,
+        },
+        RunEvent::NodePending {
+            node: node("a"),
+            label: "Write".into(),
+        },
+        RunEvent::NodePending {
+            node: node("b"),
+            label: "Review".into(),
+        },
+        RunEvent::node_started(node("a"), 1, None, "do it", 2),
+        RunEvent::NodeFinished {
+            node: node("a"),
+            attempt: 1,
+            status: StepStatus::Failed,
+            output_summary: String::new(),
+            error: Some("model down".into()),
+            tool_calls: 0,
+            cost_usd: Some(0.5),
+            record_seqs: None,
+            at_ms: 3,
+        },
+        RunEvent::node_started(node("a"), 2, None, "do it", 4),
+        RunEvent::NodeFinished {
+            node: node("a"),
+            attempt: 2,
+            status: StepStatus::Failed,
+            output_summary: String::new(),
+            error: Some("model down".into()),
+            tool_calls: 0,
+            cost_usd: Some(0.25),
+            record_seqs: None,
+            at_ms: 5,
+        },
+        RunEvent::Finished {
+            status: RunStatus::Failed,
+            at_ms: 6,
+        },
+    ];
+    let log = fold(&events).unwrap();
+    assert_eq!(fold(&events).unwrap(), log, "replay is deterministic");
+    let shape: Vec<(&str, u8, StepStatus)> = log
+        .steps
+        .iter()
+        .map(|s| (s.node.as_str(), s.attempt, s.status))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("a", 1, StepStatus::Failed),
+            ("b", 0, StepStatus::Skipped),
+            ("a", 2, StepStatus::Failed),
+        ]
+    );
+    assert_eq!(log.steps[2].label, "Write", "a retry keeps the label");
+    assert_eq!(log.run.status, RunStatus::Failed);
+    assert_eq!(log.run.cost_usd, Some(0.75));
+    assert!(fold(&events[1..]).is_none(), "a run starts with Started");
+}

@@ -368,10 +368,13 @@ added to `EXPECTED_COLUMN_FAMILIES`, `ALL_CFS` and `SEALED_VALUE_CFS`:
 
 | CF | Keys | Value |
 |---|---|---|
-| `workflows` | `w/{id}` current; `w/{id}/v/{version:010}` each version; `h/{hook_id}` the webhook secret and its workflow | `Workflow`, `WorkflowVersionRecord`, `WebhookSecret` |
-| `workflow_runs` | `{workflow_id}/{started_ms:020}/{run_id}` | `RunRecord` (summary: status, version, times, cost) |
+| `workflows` | `w/{id}` current; `v/{id}/{version:010}` each version; `t/{id}` its schedule state; `h/{hook_id}` the webhook secret and its workflow | `Workflow`, `Workflow`, `ScheduleState`, `WebhookSecret` |
+| `workflow_runs` | `r/{workflow_id}/{started_ms:020}/{run_id}`; `i/{run_id}` that key | `RunSummary` (status, version, times, cost) |
 | `workflow_run_events` | `{run_id}/{seq:010}` | `RunEvent` |
-| `workflow_sched` | `{workflow_id}` | `next_fire_at`, `last_fired_at` |
+
+(Built: `aura_store_db::workflows::WorkflowStore`. The schedule state
+sits in `workflows` under `t/`, so there are three column families, not
+four.)
 
 - Every state change is one `WriteBatch`: an event, the run summary it
   updates and, for a fire, the scheduler row. All of it lands or none does.

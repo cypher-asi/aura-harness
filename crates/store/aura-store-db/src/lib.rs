@@ -31,6 +31,7 @@ pub mod seal_migration;
 mod store;
 pub mod traces;
 pub mod vault;
+pub mod workflows;
 
 pub use agents::{
     AgentRecord, AgentStore, AgentStoreError, ProjectRecord, RegistryDiff, RegistryMeta,
@@ -144,4 +145,17 @@ pub mod cf {
     /// `aura_core_types::memory::Memory`) and `agent_id ++ [0xFF; 16]`
     /// (the import sources applied); values sealed at rest in sealed mode.
     pub const AGENT_MEMORIES: &str = "agent_memories";
+    /// Workflows. Keys `w/{workflow_id}` (the current JSON
+    /// `aura_core_workflows::Workflow`), `v/{workflow_id}/{version:010}`
+    /// (each version) and `t/{workflow_id}` (its schedule state); values
+    /// sealed at rest in sealed mode. See [`crate::workflows`].
+    pub const WORKFLOWS: &str = "workflows";
+    /// Workflow runs. Keys `r/{workflow_id}/{started_ms:020}/{run_id}`
+    /// (a JSON `aura_core_workflows::RunSummary`) and `i/{run_id}` (that
+    /// key); values sealed at rest in sealed mode.
+    pub const WORKFLOW_RUNS: &str = "workflow_runs";
+    /// What happened in each run. Keys `{run_id}/{seq:010}` (a JSON
+    /// `aura_core_workflows::RunEvent`); values sealed at rest in sealed
+    /// mode.
+    pub const WORKFLOW_RUN_EVENTS: &str = "workflow_run_events";
 }

@@ -1314,6 +1314,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "aura-core-types",
+ "aura-core-workflows",
  "aura-store-record",
  "bytes",
  "chrono",
