@@ -298,6 +298,40 @@ Existing spawns are tagged from now on (`Agent`, `Channel`); old rows
 stay `None`. This touches `aura-engine-registry`'s `row_matches`, which
 lists every field and so won't compile until it covers this one.
 
+### What is built (Phase 2, triggers)
+
+- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron,
+  system time or UTC; other zones are refused for now) and the app's
+  30 s ticker (`workflows::scheduler`), with the catch-up rule above.
+- **Webhooks:** `workflows::webhooks`, on `127.0.0.1:19850` (or the next
+  free of `19851..19854`), `POST /hooks/{hook_id}`, bearer secret (hash
+  stored under `h/{hook_id}`), 64 KiB, 10 calls a minute per hook, 10 s
+  per call.
+- **App events:** `workflows::app_events`. Fired today: `ChannelPost`
+  (the user's posts), `TurnEnded` (not for workflow node agents) and
+  `WorkflowRunEnded` (never for the workflow itself). Not yet fired:
+  `MergeLanded`, `MergeFailed`, `PlanWritten`, `TaskFinished`; a
+  workflow on those validates but doesn't start yet.
+
+### What is built (Phase 2, engine)
+
+- `aura-engine-workflows::run_workflow` walks the run against a
+  `NodeRunner` and a `RunSink`, tested against fakes on paused time.
+- The app's runner registers an instance of the node's permanent agent
+  (titled `{workflow} › {node}`), hands it the rendered prompt as a
+  harness notice, and takes the agent's final reply from the turn's
+  `WorkDone` (`workflows::node_turn_ended`). Cancel or timeout stops the
+  agent's turn.
+- **Provenance, for now:** the node's prompt (so its first `UserPrompt`
+  tx) opens with `<workflow name id run node attempt>`, so the agent's
+  record says where the turn came from. The typed
+  `AgentRecord.spawned_by` field above is still to come; it touches every
+  registry row and is its own PR.
+- **Cloud nodes, for now:** refused with that reason, never run locally.
+  Cloud placement through `cloud::member_start` is its own PR.
+- Tool calls, cost and record seqs of a step are left empty until the
+  runner reads them from the agent's record.
+
 ## Triggers
 
 ### Schedule (cron)
@@ -368,10 +402,13 @@ added to `EXPECTED_COLUMN_FAMILIES`, `ALL_CFS` and `SEALED_VALUE_CFS`:
 
 | CF | Keys | Value |
 |---|---|---|
-| `workflows` | `w/{id}` current; `w/{id}/v/{version:010}` each version; `h/{hook_id}` the webhook secret and its workflow | `Workflow`, `WorkflowVersionRecord`, `WebhookSecret` |
-| `workflow_runs` | `{workflow_id}/{started_ms:020}/{run_id}` | `RunRecord` (summary: status, version, times, cost) |
+| `workflows` | `w/{id}` current; `v/{id}/{version:010}` each version; `t/{id}` its schedule state; `h/{hook_id}` the webhook secret and its workflow | `Workflow`, `Workflow`, `ScheduleState`, `WebhookSecret` |
+| `workflow_runs` | `r/{workflow_id}/{started_ms:020}/{run_id}`; `i/{run_id}` that key | `RunSummary` (status, version, times, cost) |
 | `workflow_run_events` | `{run_id}/{seq:010}` | `RunEvent` |
-| `workflow_sched` | `{workflow_id}` | `next_fire_at`, `last_fired_at` |
+
+(Built: `aura_store_db::workflows::WorkflowStore`. The schedule state
+sits in `workflows` under `t/`, so there are three column families, not
+four.)
 
 - Every state change is one `WriteBatch`: an event, the run summary it
   updates and, for a fire, the scheduler row. All of it lands or none does.

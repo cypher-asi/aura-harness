@@ -19,6 +19,7 @@
 //!   which replay relies on.
 #![forbid(unsafe_code)]
 
+mod events;
 mod graph;
 mod ids;
 mod ignition;
@@ -28,6 +29,7 @@ mod run;
 mod template;
 mod validate;
 
+pub use events::{fold, RunEvent};
 pub use graph::{Edge, Graph, Node, NodeKind, Position, Workflow};
 pub use ids::{EdgeId, IdError, NodeId, RunId, WorkflowId, WorkflowVersion, MAX_ID_LEN};
 pub use ignition::{AppEventKind, CatchUp, EventFilter, Ignition, DEFAULT_CATCH_UP_MS};
