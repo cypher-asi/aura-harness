@@ -196,12 +196,25 @@ impl<'t> Info<'t> {
     /// document wraps values (cut to fit). Returns its index among the
     /// document's lines, as [`Self::link`] does.
     pub fn link_fact(&mut self, label: &str, value: &str, hovered: bool) -> usize {
+        let hover = self.plain().add_modifier(Modifier::UNDERLINED);
+        self.styled_link_fact(label, value, hovered.then_some(hover))
+    }
+
+    /// [`Self::link_fact`] for a link to an agent: plain at rest, and in
+    /// the accent and underlined while `hovered`, as the chat's agent codes
+    /// light. Returns the line's index.
+    pub fn agent_link_fact(&mut self, label: &str, value: &str, hovered: bool) -> usize {
+        let hover = self
+            .plain()
+            .fg(self.theme.colors.success)
+            .add_modifier(Modifier::UNDERLINED);
+        self.styled_link_fact(label, value, hovered.then_some(hover))
+    }
+
+    /// A fact line whose value is drawn in `hover` when given, else plain.
+    fn styled_link_fact(&mut self, label: &str, value: &str, hover: Option<Style>) -> usize {
         let room = self.width.saturating_sub(INDENT.len() + self.label_width);
-        let style = if hovered {
-            self.plain().add_modifier(Modifier::UNDERLINED)
-        } else {
-            self.plain()
-        };
+        let style = hover.unwrap_or_else(|| self.plain());
         let label = self.label(label);
         self.lines.push(Line::from(vec![
             Span::raw(INDENT),

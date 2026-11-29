@@ -207,6 +207,29 @@ impl App {
         self.open_assigned_agent(&id, &name);
     }
 
+    /// The agent a label naming one opens, by id: its code, as a chat code
+    /// links (a code two agents share opens nothing), or else the name of
+    /// exactly one agent the app knows. `None` for one that can't be
+    /// opened: unknown, another user's, or a name two agents share.
+    pub(crate) fn agent_link_target(&self, label: &str) -> Option<String> {
+        let label = label.trim().trim_start_matches('@');
+        if label.is_empty() {
+            return None;
+        }
+        if let Some(id) = self.agent_codes().id_of(label) {
+            return Some(id.to_string());
+        }
+        let mut named = self
+            .agents
+            .iter()
+            .chain(&self.archived.items)
+            .chain(self.channels().iter().flat_map(|c| c.members.iter()))
+            .filter(|agent| agent.name == label)
+            .map(|agent| agent.id.as_str());
+        let first = named.next()?;
+        named.all(|id| id == first).then(|| first.to_string())
+    }
+
     /// What the tooltip of `agent_id`'s code says: its code, its kind and
     /// what it is doing now. `None` for an agent the app doesn't know.
     pub(crate) fn agent_link_label(&self, agent_id: &str) -> Option<String> {
