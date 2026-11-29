@@ -1,10 +1,10 @@
 # Mono-repo: aura-harness plus aura-gateway
 
 Status: **in progress.** The gateway is in `gateway/`, and steps 1 to 6
-of section 6 are done. Next is the `repos/` layout (section 10, plan
-only): the user changed D1, so the harness moves into
-`repos/aura-harness/` and the gateway into `repos/aura-gateway/`. What
-else is left waits for the user (see Progress).
+of section 6 are done. Next is the `repos/` layout (section 10): the
+harness moves into `repos/aura-harness/`, the gateway into
+`repos/aura-gateway/`, and the new `aura-db` gets `repos/aura-db/`. Its
+decisions are settled (10.8); nothing has moved yet.
 
 This repo becomes the mono-repo for all of Aura. The harness, which is
 everything here today, stays one project in it. `cypher-asi/aura-router`
@@ -331,8 +331,8 @@ Done, each through the merge queue:
 
 Left, each waiting for the user or for someone with the access:
 
-- **The `repos/` layout** (section 10): planned, waiting for decisions
-  D9 to D15 and a quiet moment for the cut-over.
+- **The `repos/` layout** (section 10): planned and decided (10.8); the
+  move PR waits for COO2 to hold the queue.
 
 - **The Render switch (D4).** Point the gateway's Render service at this
   repo (Root Directory `gateway`, build `cargo build --release -p
@@ -652,36 +652,54 @@ quiet moment:
 
 ### 10.7 `aura-db`
 
-`aura-db` is a new project, not an import: the Postgres data layer RUS205
-is starting as an `aura-db` crate. So it has no history to bring in and
-no old repo to freeze.
+`aura-db` is a new project, not an import: the Postgres data layer
+(RUS205), with its crates, schema, `sqlx` migrations and local dev setup.
 
-- **Until the move**, where the crate lives is agreed with RUS205 (D15):
-  - either a top-level `aura-db/` of its own beside `gateway/`, with its
-    own Cargo workspace, `Cargo.lock`, `CHANGELOG.md` and `changelog.d/`,
-    which the cut-over moves to `repos/aura-db/` with the rest;
-  - or a crate in the harness's workspace (`crates/store/aura-db`), on
-    its lockfile and `workspace-hack`, which at the move stays in
-    `repos/aura-harness/crates/` or comes out into `repos/aura-db/`.
-- **A project of its own needs**, before its first PR ships: a
-  `changelog::Project` (`aura-db`), a case in `queue-check.sh` so the
-  queue runs its build and tests, its `changelog.d/README.md`, and a
-  CODEOWNERS line. The size and invariant checks cover it as they cover
-  the gateway.
-- **After the move** it is `repos/aura-db/`, with its own workspace like
-  the other projects (D9).
+- **After the move** it is `repos/aura-db/`, a Cargo workspace of its own
+  with its own `Cargo.lock` (D9). It is a library: the harness depends on
+  it by path, `aura-db = { path = "../aura-db/crates/aura-db" }` in
+  `repos/aura-harness`. Cargo allows a path dependency on another
+  workspace's crate; the harness's lockfile resolves it for the
+  harness's builds.
+- **Its rules**, so it stays a separate project:
+  - it depends on no harness crate (it takes its database URL as a
+    parameter; the harness reads `DATABASE_URL` through `aura-config` and
+    passes it), and not on `workspace-hack`;
+  - its migrations and `.sqlx/` offline data live in its own folder, so
+    `sqlx::migrate!()` and `query!` find them wherever it moves;
+  - it builds and tests with no running Postgres (`SQLX_OFFLINE=true`;
+    tests that need a database run only when `DATABASE_URL` is set), as
+    the queue and cloud machines have none.
+- **Until the move** RUS205 builds it in the harness's workspace
+  (`crates/store/aura-db`) or as a top-level `aura-db/` workspace of its
+  own; either way the rules above keep the move a pure move. The
+  cut-over puts it in `repos/aura-db/` as its own workspace.
+- **What it needs as a project**, in the move PR or its first PR after:
+  a `changelog::Project` (`repos/aura-db/changelog.d`,
+  `repos/aura-db/CHANGELOG.md`), a case in `.aura/queue-check.sh` that
+  runs its own checks and, because the harness depends on it, the
+  harness's too, its `changelog.d/README.md`, and the CODEOWNERS line
+  `/repos/aura-db/ @real-n3o`.
 
-### 10.8 Decisions needed
+### 10.8 Decided (COO2, for the user)
 
-| | Question | Default if you just say "go" |
-|---|---|---|
-| D9 | One Cargo workspace per project, none at the root (10.2)? | Yes, until the axum 0.8 move |
-| D10 | Only `monorepo.md` and `software-factory.md` (and a new index) stay in the top-level `docs/` (10.1)? | Yes |
-| D11 | When is the cut-over, and how long may the queue be held? | A quiet hour, the queue held while it lands |
-| D12 | Who edits the CI workflows and the harness's Render settings, right after? | The user |
-| D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over? | Yes, and it moves under `AURA_HOME` later |
-| D14 | `rust-toolchain.toml` stays at the top for every project, and the gateway gets a copy of `clippy.toml`? | Yes |
-| D15 | `aura-db` (a new project) until the move: a top-level `aura-db/` workspace of its own, or a crate in the harness's workspace? | Agreed with RUS205 (10.7) |
+The user handed the open decisions to COO2, who settled them:
+
+| | Decision |
+|---|---|
+| D1 | Move to `repos/{aura-harness,aura-gateway,aura-db}` plus a top-level `docs/` |
+| D2 | No repo rename for now. Revisit once the move settles; `cypher-asi/aura` fits the layout |
+| D3 | Freeze aura-router now (no new work there); archive it once Render deploys from here |
+| D4 | Switch Render to `repos/aura-gateway/` in this repo after the move lands (10.9). The user does the dashboard step |
+| D9 | Each project keeps its own Cargo workspace; no root workspace. `aura-db` is a library the harness depends on by path |
+| D10 | Top-level `docs/` keeps `monorepo.md`, `software-factory.md` and an index; the rest moves with the harness (10.1) |
+| D11 | COO2 holds the queue for the move PR when it is ready (10.6) |
+| D12 | The user pastes the CI workflows (10.10) and makes the Render switch (10.9) after the move |
+| D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
+| D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
+| D15 | `aura-db` is a new project (10.7) |
+| axum | The gateway moves to axum 0.8 after the move, in a PR of its own |
+| AWS | `aws_config::from_env()` becomes `aws_config::defaults(BehaviorVersion::latest())`, the documented replacement, in a small PR of its own with tests that show the same config |
 
 **Risks.**
 
@@ -690,8 +708,174 @@ no old repo to freeze.
   prompts commit 2 edits gets conflicts its agent must resolve.
 - External links break: GitHub URLs to files, other repos' references
   (aura-os, docs) and anyone's scripts that call paths here.
-- The Render services: the harness's needs a settings change the same
-  day; the gateway's switch (D4) is simplest after the move.
-- Until the CI workflows are edited, they run at the top and fail. They
-  are billing-locked, so nobody sees it, but they must be done before CI
+- Until the CI workflows are pasted they run at the top and fail. They
+  are billing-locked, so nobody sees it, but they must be in before CI
   is turned back on.
+
+### 10.9 The Render switch (user, after the move)
+
+In the Render dashboard, on the gateway's service (the one serving
+`https://aura-router.onrender.com`), **Settings**:
+
+| Setting | Value |
+|---|---|
+| Repository | `cypher-asi/aura-harness` (was `cypher-asi/aura-router`) |
+| Branch | `main` |
+| Root Directory | `repos/aura-gateway` |
+| Runtime | Rust, as now |
+| Build Command | `cargo build --release -p aura-gateway-server` |
+| Start Command | `./target/release/aura-gateway` |
+| Auto-Deploy | On commit |
+| Build Filters, included paths | `repos/aura-gateway/**` and `rust-toolchain.toml` |
+| Environment | unchanged: every variable stays as it is (`PORT` comes from Render) |
+
+The Root Directory is also the working folder, so the default
+`assets/watermark.png` is found as before. Then:
+
+1. **Manual Deploy → Deploy latest commit**, and watch the build log
+   (the first build is cold, several minutes).
+2. Check `https://aura-router.onrender.com/health` and one generation
+   through the harness.
+3. If it fails: set Repository back to `cypher-asi/aura-router`, Root
+   Directory empty, and deploy; aura-router's frozen `main` is the same
+   code.
+4. Once it has served for a day: archive `cypher-asi/aura-router`
+   (Settings → Archive) with a README line pointing here.
+
+### 10.10 CI workflows, ready to paste (user, after the move)
+
+Agents can't push `.github/workflows/`, so these wait for the user. Each
+runs its project from its folder and only when that project changes.
+
+**`ci.yml`**: add, under `on:` and as a top-level key, then keep every
+job as it is:
+
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: ['repos/aura-harness/**', 'repos/aura-db/**', 'rust-toolchain.toml', '.github/workflows/ci.yml']
+  pull_request:
+    branches: [main]
+    paths: ['repos/aura-harness/**', 'repos/aura-db/**', 'rust-toolchain.toml', '.github/workflows/ci.yml']
+
+defaults:
+  run:
+    working-directory: repos/aura-harness
+```
+
+and give each `Swatinem/rust-cache@v2` step
+`with: { workspaces: repos/aura-harness }` (the MSRV job keeps its `key`
+next to it).
+
+**`invariants.yml`**: the same `on:` paths and `defaults` as `ci.yml`;
+the file-size job runs from the top instead, so it covers every project:
+
+```yaml
+  file-size:
+    name: 500-line file limit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check Rust file sizes
+        run: bash repos/aura-harness/scripts/check_file_size.sh
+```
+
+**`security.yml`**: the same `on:` paths, and the two actions pointed
+at the harness:
+
+```yaml
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --all-features
+          manifest-path: repos/aura-harness/Cargo.toml
+```
+
+```yaml
+      - uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: repos/aura-harness
+```
+
+**`publish-ghcr.yml`**: in the build step,
+
+```yaml
+          context: repos/aura-harness
+          file: repos/aura-harness/Dockerfile.render
+```
+
+**`eval-live.yml`**: the run step and the secret,
+
+```yaml
+    env:
+      AURA_GATEWAY_JWT: ${{ secrets.AURA_ROUTER_JWT }}
+    defaults:
+      run:
+        working-directory: repos/aura-harness
+```
+
+**New `gateway.yml`**:
+
+```yaml
+name: Gateway
+
+on:
+  push:
+    branches: [main]
+    paths: ['repos/aura-gateway/**', 'rust-toolchain.toml', '.github/workflows/gateway.yml']
+  pull_request:
+    branches: [main]
+    paths: ['repos/aura-gateway/**', 'rust-toolchain.toml', '.github/workflows/gateway.yml']
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-gateway
+
+jobs:
+  check:
+    name: fmt, clippy and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-gateway
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets
+      - name: cargo test
+        run: cargo test --workspace --locked
+```
+
+(`clippy` warns rather than fails here, until the gateway's existing
+warnings are cleared; then add `-- -D warnings`.)
+
+**New `aura-db.yml`**: `gateway.yml` with `aura-gateway` replaced by
+`aura-db` and `SQLX_OFFLINE: true` added under `env`; its tests that
+need a database are skipped without `DATABASE_URL`.
+
+### 10.11 The PRs, in order
+
+1. **The `aws_config` replacement** (gateway, small, any time): its own
+   PR, with tests that the config is the same.
+2. **The move** (10.5), with the queue held (10.6). Its three commits:
+   the `git mv`s, the fixes, the docs and CODEOWNERS.
+3. **Right after, the user:** the workflows (10.10) and the Render
+   switch (10.9); then aura-router is archived.
+4. **`aura-db` as a project** (10.7), if RUS205's crate was not yet one.
+5. **axum 0.8 in the gateway**, a PR of its own.
