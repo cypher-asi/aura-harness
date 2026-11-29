@@ -1,0 +1,119 @@
+//! What the WORKFLOWS app asks for on the input line: a new workflow's
+//! name, a new name, or whether to really delete one.
+
+use super::super::super::{App, AppState};
+use crate::events::{WorkflowAction, WorkflowView};
+use crate::terminal::KeyResult;
+use crossterm::event::{KeyCode, KeyEvent};
+
+/// What the input is asking for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Asking {
+    /// A name for a new workflow
+    NewName,
+    /// A new name for workflow `id`
+    Rename { id: String, prompt: String },
+    /// Whether to delete workflow `id`
+    ConfirmDelete { id: String, prompt: String },
+}
+
+/// The new workflow's prompt.
+const NEW_PROMPT: &str = "New workflow name: ";
+
+impl App {
+    /// Ask for a name: a new workflow's, or `row`'s new one.
+    pub(super) fn ask_workflow_name(&mut self, row: Option<&WorkflowView>) {
+        let asking = match row {
+            None => Asking::NewName,
+            Some(row) => Asking::Rename {
+                id: row.id.clone(),
+                prompt: format!("Rename \"{}\" to: ", row.name),
+            },
+        };
+        self.ask_workflow(asking);
+        if let Some(row) = row {
+            self.input.text.clone_from(&row.name);
+            self.input.cursor_pos = self.input.text.len();
+        }
+    }
+
+    /// Ask whether to delete the highlighted workflow.
+    pub(super) fn ask_delete_workflow(&mut self) {
+        let Some(row) = self.workflows.rows.get(self.workflows.selected) else {
+            self.notify_workflow("Pick a workflow to delete");
+            return;
+        };
+        let asking = Asking::ConfirmDelete {
+            id: row.id.clone(),
+            prompt: format!("Delete \"{}\"? y/N ", row.name),
+        };
+        self.ask_workflow(asking);
+    }
+
+    fn ask_workflow(&mut self, asking: Asking) {
+        self.workflows.asking = Some(asking);
+        self.input.text.clear();
+        self.input.cursor_pos = 0;
+        self.chat_state = AppState::WorkflowInput;
+    }
+
+    /// A key while the input asks: Enter answers, Esc gives up. A delete
+    /// asked about goes on `y` + Enter only.
+    pub(in crate::app) fn handle_workflow_input_key(&mut self, key: KeyEvent) -> KeyResult {
+        match key.code {
+            KeyCode::Esc => {
+                self.end_workflow_input();
+            }
+            KeyCode::Enter => self.submit_workflow_input(),
+            _ => {
+                self.edit_input(key);
+            }
+        }
+        KeyResult::continue_running()
+    }
+
+    fn end_workflow_input(&mut self) -> Option<Asking> {
+        self.input.text.clear();
+        self.input.cursor_pos = 0;
+        self.chat_state = AppState::Idle;
+        self.workflows.asking.take()
+    }
+
+    fn submit_workflow_input(&mut self) {
+        let answer = std::mem::take(&mut self.input.text);
+        let answer = answer.trim();
+        match self.end_workflow_input() {
+            Some(Asking::NewName) if !answer.is_empty() => {
+                let name = answer.to_string();
+                self.send_workflow("", WorkflowAction::Create { name });
+            }
+            Some(Asking::Rename { id, .. }) if !answer.is_empty() => {
+                let name = answer.to_string();
+                self.send_workflow(&id, WorkflowAction::Rename { name });
+            }
+            Some(Asking::ConfirmDelete { id, .. }) if is_yes(answer) => {
+                if self.workflows.open.as_deref() == Some(id.as_str()) {
+                    self.workflows.open = None;
+                }
+                self.send_workflow(&id, WorkflowAction::Delete);
+            }
+            Some(Asking::ConfirmDelete { .. }) => self.notify_workflow("Nothing was deleted"),
+            _ => {}
+        }
+    }
+
+    /// The input's prompt while it asks.
+    #[must_use]
+    pub fn workflow_prompt(&self) -> &str {
+        match &self.workflows.asking {
+            Some(Asking::NewName) => NEW_PROMPT,
+            Some(Asking::Rename { prompt, .. } | Asking::ConfirmDelete { prompt, .. }) => prompt,
+            None => "",
+        }
+    }
+}
+
+/// Whether `answer` says yes.
+fn is_yes(answer: &str) -> bool {
+    answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+}

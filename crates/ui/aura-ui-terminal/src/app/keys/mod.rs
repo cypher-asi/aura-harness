@@ -95,6 +95,7 @@ impl App {
                 self.handle_login_key(key)
             }
             AppState::IntegrationInput => self.handle_integration_input_key(key),
+            AppState::WorkflowInput => self.handle_workflow_input_key(key),
             _ => self.handle_normal_key(key),
         }
     }
