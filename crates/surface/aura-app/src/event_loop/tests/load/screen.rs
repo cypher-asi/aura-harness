@@ -73,6 +73,9 @@ pub(super) fn spawn() -> (
 /// Run the UI until `start.stop`.
 fn run(start: UiStart) -> UiStats {
     let beside = std::thread::spawn(start.beside);
+    // After the user's thread starts, so only the UI and the highlighting
+    // and layout threads it starts later are kept to the CPUs asked for.
+    super::cpus::pin_from_env();
     let mut app = App::new()
         .with_event_sender(start.events)
         .with_command_receiver(start.commands);
