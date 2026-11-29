@@ -1,9 +1,10 @@
 //! Which project of the mono-repo a changelog belongs to.
 //!
-//! The repo holds two projects (`docs/monorepo.md`), each with its own
+//! The repo holds three projects (`docs/monorepo.md`), each with its own
 //! changelog and fragment folder: the harness at the top
-//! (`changelog.d/`, `CHANGELOG.md`) and the gateway in `gateway/`
-//! (`gateway/changelog.d/`, `gateway/CHANGELOG.md`). A change files its
+//! (`changelog.d/`, `CHANGELOG.md`), the gateway in `gateway/`
+//! (`gateway/changelog.d/`, `gateway/CHANGELOG.md`) and the Postgres data
+//! layer in `aura-db/` (`aura-db/changelog.d/`, `aura-db/CHANGELOG.md`). A change files its
 //! entry with the project whose files it changes, and a change to both
 //! writes one fragment in each. Every check that reads fragments runs
 //! once per project, against that project's own changelog.
@@ -41,6 +42,14 @@ impl Project {
         fragment_dir: "gateway/changelog.d",
         changelog: "gateway/CHANGELOG.md",
         root: "gateway",
+    };
+
+    /// The Postgres data layer, in `aura-db/`.
+    pub const DB: Self = Self {
+        name: "aura-db",
+        fragment_dir: "aura-db/changelog.d",
+        changelog: "aura-db/CHANGELOG.md",
+        root: "aura-db",
     };
 
     /// The project called `name`, as `aura changelog --project` takes it.
@@ -83,7 +92,7 @@ impl Project {
 }
 
 /// Every project of the repo, the harness first.
-pub const PROJECTS: [Project; 2] = [Project::HARNESS, Project::GATEWAY];
+pub const PROJECTS: [Project; 3] = [Project::HARNESS, Project::GATEWAY, Project::DB];
 
 #[cfg(test)]
 mod tests {
@@ -98,6 +107,8 @@ mod tests {
             ("gateway-notes.md", Project::HARNESS),
             ("docs/gateway/x.md", Project::HARNESS),
             ("CHANGELOG.md", Project::HARNESS),
+            ("aura-db/crates/aura-db/src/lib.rs", Project::DB),
+            ("aura-dbx/x.rs", Project::HARNESS),
         ] {
             assert_eq!(Project::of_path(path), project, "{path}");
         }
@@ -115,5 +126,8 @@ mod tests {
         assert_eq!(gateway.fragment_path("x.md"), "gateway/changelog.d/x.md");
         assert_eq!(Project::named("gateway"), Some(gateway));
         assert_eq!(Project::named("router"), None);
+        assert_eq!(Project::named("aura-db"), Some(Project::DB));
+        assert!(Project::DB.is_fragment_path("aura-db/changelog.d/x.md"));
+        assert!(!harness.is_fragment_path("aura-db/changelog.d/x.md"));
     }
 }

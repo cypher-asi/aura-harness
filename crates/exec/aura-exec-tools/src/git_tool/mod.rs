@@ -174,8 +174,8 @@ pub enum GitToolError {
     /// gateway's `gateway/CHANGELOG.md`) in a repo that keeps that
     /// project's entries as fragments. Committed, not pushed.
     #[error(
-        "not pushed: this repo keeps changelog entries as fragment files (changelog.d/, and \
-         gateway/changelog.d/ for the gateway), and your branch edits a CHANGELOG.md, which \
+        "not pushed: this repo keeps changelog entries as fragment files (changelog.d/, \
+         gateway/changelog.d/ for the gateway and aura-db/changelog.d/ for aura-db), and your branch edits a CHANGELOG.md, which \
          makes every parallel branch conflict. Move your entry into a new file {fragment} (a \
          `### Title`, then `##### Fixed`/`Added`/`Changed` and bullets), restore the \
          changelog you edited as main has it (`git checkout origin/main -- CHANGELOG.md`, \

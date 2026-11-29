@@ -485,6 +485,7 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
          target, and never merge a PR yourself. If the repo has a \
          `changelog.d/` folder, write your changelog entry as a new file there, named after \
          your branch; never edit CHANGELOG.md. A change under `gateway/` writes its entry in \
-         `gateway/changelog.d/` instead; a change to both, one in each.\n</cloud_git>"
+         `gateway/changelog.d/` instead, and one under `aura-db/` in `aura-db/changelog.d/`; \
+         a change to several, one in each.\n</cloud_git>"
     )
 }

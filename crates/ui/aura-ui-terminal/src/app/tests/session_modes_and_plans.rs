@@ -21,6 +21,7 @@ fn sample_plan() -> crate::events::PlanView {
             task: None,
         }],
         changed_ms: None,
+        stage: None,
     }
 }
 

@@ -23,7 +23,7 @@ use super::super::plans::{marker, marker_color};
 use super::super::side_list::{name_style, Tone};
 use super::super::text::display_width;
 use crate::app::TodoAgent;
-use crate::events::{TodoState, TodoView};
+use crate::events::{PlanView, TodoState, TodoView};
 use crate::{App, Theme};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -41,6 +41,8 @@ pub(super) const HISTORY: &str = "Finished to-dos";
 /// or the history row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry<'a> {
+    /// The plan the agent works to, above its items: a click opens it
+    Plan(&'a PlanView),
     /// An item still open
     Open(&'a TodoView),
     /// The history row, and whether it is open
@@ -53,7 +55,7 @@ impl Entry<'_> {
     /// Rows the entry takes on screen.
     pub(super) const fn rows(self) -> usize {
         match self {
-            Self::Open(_) | Self::Closed(_) => ITEM_ROWS,
+            Self::Plan(_) | Self::Open(_) | Self::Closed(_) => ITEM_ROWS,
             Self::History(_) => 1,
         }
     }
@@ -70,6 +72,7 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         .filter(|todo| !todo.state.is_closed())
         .map(Entry::Open)
         .collect();
+    let plan = app.active_plan().filter(|plan| !plan.name.is_empty());
     // Those past the pages loaded are counted in the header instead.
     if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
@@ -82,6 +85,10 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         if open {
             rows.extend(closed.into_iter().map(Entry::Closed));
         }
+    }
+    // The plan heads its items, whichever of them are shown.
+    if let Some(plan) = plan {
+        rows.insert(0, Entry::Plan(plan));
     }
     rows
 }
@@ -316,6 +323,7 @@ pub(super) fn entry_lines(
             item_lines(todo, app.todo_agent(todo).as_ref(), room, theme).into()
         }
         Entry::History(open) => vec![history_line(app, open, theme)],
+        Entry::Plan(plan) => super::plan_row::plan_lines(plan, room, theme).into(),
     }
 }
 

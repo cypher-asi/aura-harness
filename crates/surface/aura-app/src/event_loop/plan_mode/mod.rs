@@ -174,6 +174,7 @@ fn view_of(path: &str, plan: PlanFile, tasks: &PlanTasks, changed: Option<System
         path: path.to_string(),
         name: plan.meta.name,
         changed_ms: changed.and_then(epoch_ms),
+        stage: None,
         todos: plan
             .meta
             .todos
@@ -255,10 +256,22 @@ pub(super) async fn send_plan_of(state: &LoopState<'_>, agent_id: AgentId) {
     let view = session
         .active_plan
         .as_deref()
-        .and_then(|path| plan_view(&session.kernel.agent_workspace(), path));
+        .and_then(|path| plan_view(&session.kernel.agent_workspace(), path))
+        .map(|view| with_stage(state, agent_id, view));
     AgentUi::new(state.commands.clone(), agent_id)
         .send(UiCommand::SetPlan(view))
         .await;
+}
+
+/// `view` with where the software factory stands with `agent`'s work, if
+/// the factory builds it: the drawer's plan row says so.
+fn with_stage(state: &LoopState<'_>, agent: AgentId, mut view: PlanView) -> PlanView {
+    view.stage = state
+        .hub
+        .factory_flows
+        .stage(agent)
+        .map(|stage| format!("{stage:?}"));
+    view
 }
 
 /// What the user may type to build the plan, once trimmed, lowercased
@@ -332,6 +345,7 @@ pub(super) async fn start_build(
     session.building_plan = true;
     let changed = changed_at(&workspace, &path);
     let view = view_of(&path, plan, &PlanTasks::load(&workspace), changed);
+    let view = with_stage(state, agent_id, view);
     ui.send(system_message(format!("Building {}", view.name)))
         .await;
     ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
@@ -395,6 +409,7 @@ pub(super) async fn continue_build(
     }
     let changed = changed_at(&workspace, path);
     let view = view_of(path, plan, &PlanTasks::load(&workspace), changed);
+    let view = with_stage(state, session.agent_id(), view);
     ui.send(UiCommand::SetPlan(Some(view))).await;
     true
 }
