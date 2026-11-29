@@ -177,11 +177,9 @@ fn crate_name_for(path: &Path, workspace_root: &Path) -> String {
     let Ok(relative) = path.strip_prefix(&crates_dir) else {
         return String::new();
     };
-    relative
-        .components()
-        .nth(1)
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .unwrap_or_default()
+    relative.components().nth(1).map_or_else(String::new, |c| {
+        c.as_os_str().to_string_lossy().into_owned()
+    })
 }
 
 fn env_var_patterns(name: &str) -> Vec<String> {
