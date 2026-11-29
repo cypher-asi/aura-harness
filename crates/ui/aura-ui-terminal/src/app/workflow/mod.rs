@@ -9,6 +9,7 @@
 //! [`App::take_workflow_edits`] for the workflows core to validate and
 //! save it.
 
+mod core_sync;
 mod input;
 
 use super::App;
@@ -54,6 +55,15 @@ pub struct OpenWorkflow {
     /// The agent links of the log as drawn last: each one's cells and the
     /// agent it opens
     pub links: Vec<(Rect, String)>,
+    /// The workflow as the core last stored it, when it came from the core:
+    /// edits are saved against its version
+    pub base: Option<aura_core_workflows::Workflow>,
+    /// Edits made since the last save the core took, replayed onto a
+    /// newer version when it refuses a save as stale
+    pub unsaved: Vec<Edit>,
+    /// What the core last said that the user should see: why a save or
+    /// a request was refused
+    pub notice: Option<String>,
 }
 
 impl App {
@@ -72,13 +82,18 @@ impl App {
             panel_rows: None,
             panel_scroll: 0,
             links: Vec::new(),
+            base: None,
+            unsaved: Vec::new(),
+            notice: None,
         });
         self.ticks.redraw = true;
     }
 
-    /// Close the open workflow; the chat and side panels come back.
+    /// Close the open workflow; the chat and side panels come back, and
+    /// the WORKFLOWS list no longer has it open.
     pub fn close_workflow_graph(&mut self) {
         self.workflow = None;
+        self.workflows.open = None;
         self.ticks.redraw = true;
     }
 
@@ -136,5 +151,7 @@ impl OpenWorkflow {
     }
 }
 
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

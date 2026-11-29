@@ -59,11 +59,16 @@ fn workflows_app() -> (App, mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
+/// The next list action sent, past the requests opening a workflow's
+/// canvas sends (`app::workflow`).
 fn sent(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, WorkflowAction)> {
-    match rx.try_recv() {
-        Ok(UiEvent::Workflow { id, action }) => Some((id, action)),
-        Ok(other) => panic!("not a workflow action: {other:?}"),
-        Err(_) => None,
+    loop {
+        match rx.try_recv() {
+            Ok(UiEvent::Workflow { id, action }) => return Some((id, action)),
+            Ok(UiEvent::WorkflowRequest(_)) => {}
+            Ok(other) => panic!("not a workflow action: {other:?}"),
+            Err(_) => return None,
+        }
     }
 }
 
