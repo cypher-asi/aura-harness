@@ -94,7 +94,18 @@ async fn spawn(dir: &Path, command: &str, log: &Path) -> std::io::Result<Child> 
         .kill_on_drop(true);
     #[cfg(unix)]
     child.process_group(0);
-    child.spawn()
+    spawn_lowered(&mut child)
+}
+
+/// Start `command` at the CPU priority of the commands agents run
+/// ([`aura_exec_traits::priority`]), below the app's own work.
+pub(crate) fn spawn_lowered(command: &mut Command) -> std::io::Result<Child> {
+    let runtime = tokio::runtime::Handle::current();
+    aura_exec_traits::priority::lowered(|| {
+        let _entered = runtime.enter();
+        command.spawn()
+    })
+    .and_then(std::convert::identity)
 }
 
 /// Kills a check's process group when dropped. `kill_on_drop` alone only

@@ -11,6 +11,9 @@ use super::{scrollbar::ScrollbarGrab, Selection};
 pub(crate) struct SelectionState {
     /// Text selected with the mouse
     pub(crate) selection: Option<Selection>,
+    /// The wheel gesture in progress, kept to the panel it started in
+    /// (`app::wheel_gesture`)
+    pub(crate) wheel: Option<super::wheel_gesture::WheelGesture>,
     /// Where the pointer is while the left button is still held for
     /// `selection`
     pub(crate) selecting: Option<Position>,

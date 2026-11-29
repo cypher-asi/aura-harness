@@ -31,6 +31,9 @@ use std::time::Duration;
 
 /// Rows an item takes: its text, then its agent and status.
 const ITEM_ROWS: usize = 2;
+/// Most rows the drawer takes once more to-dos were loaded than its
+/// default view shows: ten of them, so the chat stays usable.
+pub(super) const MAX_LOADED_ROWS: usize = 20;
 /// What the history row is called.
 pub(super) const HISTORY: &str = "Finished to-dos";
 
@@ -44,6 +47,8 @@ pub(super) enum Entry<'a> {
     History(bool),
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
+    /// `+N more`, after the open to-dos loaded so far: the N still hidden
+    More(usize),
 }
 
 impl Entry<'_> {
@@ -51,7 +56,7 @@ impl Entry<'_> {
     pub(super) const fn rows(self) -> usize {
         match self {
             Self::Open(_) | Self::Closed(_) => ITEM_ROWS,
-            Self::History(_) => 1,
+            Self::History(_) | Self::More(_) => 1,
         }
     }
 }
@@ -67,6 +72,11 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         .filter(|todo| !todo.state.is_closed())
         .map(Entry::Open)
         .collect();
+    if let Some(loaded) = app.todo_loaded().filter(|&loaded| loaded < rows.len()) {
+        let hidden = rows.len() - loaded;
+        rows.truncate(loaded);
+        rows.push(Entry::More(hidden));
+    }
     let closed: Vec<&TodoView> = todos.iter().filter(|t| t.state.is_closed()).collect();
     // A finished list `/todos` brought back has only its history to show.
     let open = app.todo_history_open() || rows.is_empty();
@@ -77,6 +87,69 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         }
     }
     rows
+}
+
+/// Which entries the drawer shows in at most `room` rows, and how.
+pub(super) struct Fitted {
+    /// The entries on screen, by index
+    pub(super) shown: Vec<usize>,
+    /// Whether a `+N more` row follows them (the default view's)
+    pub(super) more_row: bool,
+    /// Whether they are a window the wheel and `Alt+PgUp`/`PgDn` scroll
+    pub(super) scrolls: bool,
+    /// Rows the drawer takes for them: all of `room` while they scroll,
+    /// so scrolling never changes its height, however many rows the
+    /// entries in view take
+    pub(super) rows: usize,
+}
+
+/// What the drawer shows of `entries` in at most `room` rows. With more
+/// to-dos loaded ([`App::todo_loaded`]) it is a window of at most
+/// [`MAX_LOADED_ROWS`] from where it was scrolled, the `+N more` entry
+/// among them; else the default view ([`fit`]) in [`MAX_TODO_ROWS`].
+///
+/// [`MAX_TODO_ROWS`]: super::super::hud::MAX_TODO_ROWS
+pub(super) fn fit_drawer(app: &App, entries: &[Entry<'_>], room: usize) -> Fitted {
+    if app.todo_loaded().is_some() {
+        // Maximized, the drawer takes the rows the chat panel leaves it.
+        let room = if app.todo_drawer_maximized() {
+            room
+        } else {
+            room.min(MAX_LOADED_ROWS)
+        };
+        let all: Vec<usize> = (0..entries.len()).collect();
+        let total = rows_of(entries, &all);
+        if total <= room {
+            return Fitted {
+                shown: all,
+                more_row: false,
+                scrolls: false,
+                rows: total,
+            };
+        }
+        let shown = scrolled(entries, app.todo_history_scroll(), room);
+        return Fitted {
+            shown,
+            more_row: false,
+            scrolls: true,
+            rows: room,
+        };
+    }
+    let start = history_start(app, entries);
+    let room = room.min(super::super::hud::MAX_TODO_ROWS);
+    let (shown, more) = fit(entries, room, start);
+    let scrolls = start.is_some() && more;
+    let rows = if scrolls {
+        room
+    } else {
+        rows_of(entries, &shown) + usize::from(more)
+    };
+    Fitted {
+        shown,
+        more_row: more,
+        scrolls,
+        rows,
+    }
 }
 
 /// Rows the entries `shown` of `entries` take.
@@ -225,7 +298,16 @@ pub(super) fn entry_lines(
             item_lines(todo, app.todo_agent(todo).as_ref(), room, theme).into()
         }
         Entry::History(open) => vec![history_line(app, open, theme)],
+        Entry::More(hidden) => vec![more_line(hidden, theme)],
     }
+}
+
+/// `+N more`, in `muted`: a click on it loads the next page.
+pub(super) fn more_line(hidden: usize, theme: &Theme) -> Line<'static> {
+    Line::from(Span::styled(
+        format!("+{hidden} more"),
+        Style::default().fg(theme.colors.muted),
+    ))
 }
 
 /// An item's two rows: `◐ Fix the redirect`, then under its text and in

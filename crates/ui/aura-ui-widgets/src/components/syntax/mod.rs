@@ -46,8 +46,15 @@ use syntect::highlighting::{
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 
 mod cache;
+mod later;
 
 pub use cache::HighlightCache;
+#[doc(hidden)]
+pub use later::wait_for_colors;
+#[cfg(test)]
+pub(crate) use later::LaterHere;
+pub use later::{colored, coloring, drew_plain, highlight_later, highlights_later, noting_plain};
+pub(crate) use later::{roles, run_later, LATER_BYTES};
 
 /// Lines longer than this (in bytes) are shown in plain foreground instead
 /// of being parsed, so one minified line cannot stall the UI.
@@ -292,7 +299,7 @@ pub fn syntax_for_path(path: &Path, first_line: &str) -> &'static SyntaxReferenc
 }
 
 /// Whether `syntax` is plain text, which needs no parsing.
-fn is_plain(syntax: &SyntaxReference) -> bool {
+pub(crate) fn is_plain(syntax: &SyntaxReference) -> bool {
     syntax.name == syntax_set().find_syntax_plain_text().name
 }
 
@@ -369,6 +376,45 @@ pub(crate) fn token_spans(tokens: &[Token], theme: &Theme) -> Vec<Span<'static>>
         .collect()
 }
 
+/// What a line was highlighted as without its text: the role of each
+/// piece, and its length in bytes.
+pub(crate) type Roles = Vec<(Role, u32)>;
+
+/// The roles of `tokens`.
+pub(crate) fn roles_of(tokens: &[Token]) -> Roles {
+    tokens
+        .iter()
+        .map(|(role, text)| (*role, u32::try_from(text.len()).unwrap_or(u32::MAX)))
+        .collect()
+}
+
+/// Spans for `line` highlighted as `roles` under `theme`, as
+/// [`token_spans`] makes them; plain when `roles` don't fit `line`.
+pub(crate) fn role_spans(line: &str, roles: &[(Role, u32)], theme: &Theme) -> Vec<Span<'static>> {
+    let mut spans = Vec::with_capacity(roles.len());
+    let mut start = 0;
+    for &(role, len) in roles {
+        let end = start + usize::try_from(len).unwrap_or(usize::MAX);
+        let Some(text) = line.get(start..end) else {
+            return plain_spans(line, theme);
+        };
+        spans.push(Span::styled(text.to_string(), role.style(theme)));
+        start = end;
+    }
+    if start != line.len() {
+        return plain_spans(line, theme);
+    }
+    if spans.is_empty() {
+        spans.push(Span::styled(String::new(), Role::Plain.style(theme)));
+    }
+    spans
+}
+
+/// `line` in plain foreground.
+pub(crate) fn plain_spans(line: &str, theme: &Theme) -> Vec<Span<'static>> {
+    vec![Span::styled(line.to_string(), Role::Plain.style(theme))]
+}
+
 /// Highlights consecutive lines of one source, carrying state (block
 /// comments, multi-line strings, embedded languages) from line to line.
 #[derive(Debug, Clone)]
@@ -383,6 +429,11 @@ impl LineHighlighter {
         Self {
             state: (!is_plain(syntax)).then(|| LineState::new(syntax)),
         }
+    }
+
+    /// Whether lines are parsed, which plain text skips.
+    pub(crate) const fn parses(&self) -> bool {
+        self.state.is_some()
     }
 
     /// The tokens of the next line.

@@ -3,9 +3,11 @@
 //! Renders fenced code blocks with language labels, borders, and syntax
 //! highlighting. Highlighting and its palette live in
 //! [`super::syntax`]; a block is highlighted top to bottom so multi-line
-//! constructs (block comments, strings, embedded CSS) keep their colors.
+//! constructs (block comments, strings, embedded CSS) keep their colors,
+//! and what it was highlighted as is kept for the next layout (see
+//! [`super::syntax::highlight_later`]).
 
-use super::syntax::{highlight_line, syntax_for_token, LineHighlighter};
+use super::syntax::{self, highlight_line, plain_spans, role_spans, syntax_for_token};
 use crate::themes::Theme;
 use ratatui::{
     style::Style,
@@ -13,6 +15,10 @@ use ratatui::{
 };
 use std::ops::Range;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+mod growing;
+
+pub use growing::GrowingCodeBlock;
 
 /// Get a human-readable label for a language.
 fn get_language_label(lang: &str) -> &'static str {
@@ -70,12 +76,7 @@ impl CodeBlock {
     #[must_use]
     pub fn new(language: impl Into<String>, content: impl Into<String>) -> Self {
         let content = content.into();
-        // Tabs take a column each in width counts but several on screen,
-        // so they are laid out as spaces.
-        let lines: Vec<String> = content
-            .lines()
-            .map(|line| line.replace('\t', "    "))
-            .collect();
+        let lines: Vec<String> = content.lines().map(untabbed).collect();
         Self {
             language: language.into(),
             lines,
@@ -112,65 +113,95 @@ impl CodeBlock {
         max_width: usize,
         copyable: bool,
     ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
-        let mut highlighter = syntax_for_token(&self.language).map(LineHighlighter::new);
-        let label = get_language_label(&self.language);
-        let border = Style::default().fg(theme.colors.faint);
+        let roles =
+            syntax_for_token(&self.language).and_then(|syntax| syntax::roles(syntax, &self.lines));
+        let widest = self.lines.iter().map(|line| display_width(line)).max();
+        let frame = CodeBox::new(&self.language, widest.unwrap_or(0), max_width, copyable);
+        let (top, button) = frame.top(theme);
+        let mut result: Vec<Line<'static>> = vec![top];
+        for (i, line) in self.lines.iter().enumerate() {
+            let spans = match roles.as_deref().and_then(|roles| roles.get(i)) {
+                Some(roles) => role_spans(line, roles, theme),
+                None => plain_spans(line, theme),
+            };
+            frame.push_rows(&mut result, &spans, theme);
+        }
+        result.push(frame.bottom(theme));
+        (result, button)
+    }
+}
 
-        // The box is its text plus a border and a space on each side, and
-        // wide enough for what its top border carries.
+/// `line` as a code block lays it out: tabs take a column each in width
+/// counts but several on screen, so they are laid out as spaces.
+fn untabbed(line: &str) -> String {
+    line.replace('\t', "    ")
+}
+
+/// The box a code block is drawn in: the label of its language, whether
+/// its top border carries the [`COPY_BUTTON`], and the columns of text
+/// between its borders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CodeBox {
+    label: &'static str,
+    copyable: bool,
+    inner: usize,
+}
+
+impl CodeBox {
+    /// The box of `language` lines whose widest takes `widest` columns:
+    /// its text plus a border and a space on each side, wide enough for
+    /// what its top border carries, and at most `max_width`.
+    fn new(language: &str, widest: usize, max_width: usize, copyable: bool) -> Self {
+        let label = get_language_label(language);
         let label_width = display_width(label) + 2;
         let top_width = if copyable {
             label_width + display_width(COPY_BUTTON) + 1
         } else {
             label_width + 2
         };
-        let content_width = self
-            .lines
-            .iter()
-            .map(|line| display_width(line))
-            .max()
-            .unwrap_or(0)
-            .max(top_width);
-        let inner = content_width.min(max_width.saturating_sub(4)).max(1);
-        let box_width = inner + 4;
-
-        let (top, button) = top_border(label, box_width, copyable, theme);
-        let mut result: Vec<Line<'static>> = vec![top];
-
-        // Code lines with syntax highlighting, each row padded to the box
-        for line in &self.lines {
-            let highlighted = match &mut highlighter {
-                Some(highlighter) => highlighter.spans(line, theme),
-                None => vec![Span::styled(
-                    line.clone(),
-                    Style::default().fg(theme.colors.foreground),
-                )],
-            };
-            let rows = split_columns(highlighted, inner);
-            let last = rows.len().saturating_sub(1);
-            for (i, (row, used)) in rows.into_iter().enumerate() {
-                // A row whose line goes on below pads with the wrap mark,
-                // so a copy can tell it from a line that ends there.
-                let pad = if i < last { WRAP_PAD } else { ' ' };
-                let mut spans = vec![Span::styled("│ ", border)];
-                spans.extend(row);
-                spans.push(Span::raw(
-                    pad.to_string().repeat(inner.saturating_sub(used)),
-                ));
-                spans.push(Span::styled(format!("{pad}│"), border));
-                result.push(Line::from(spans));
-            }
+        let inner = widest
+            .max(top_width)
+            .min(max_width.saturating_sub(4))
+            .max(1);
+        Self {
+            label,
+            copyable,
+            inner,
         }
+    }
 
-        // Bottom border
-        let bottom_border = "─".repeat(box_width.saturating_sub(2));
-        result.push(Line::from(vec![
-            Span::styled("╰", Style::default().fg(theme.colors.faint)),
-            Span::styled(bottom_border, Style::default().fg(theme.colors.faint)),
-            Span::styled("╯", Style::default().fg(theme.colors.faint)),
-        ]));
+    /// The top border, and the columns the button takes when it is drawn.
+    fn top(self, theme: &Theme) -> (Line<'static>, Option<Range<usize>>) {
+        top_border(self.label, self.inner + 4, self.copyable, theme)
+    }
 
-        (result, button)
+    /// Add the rows of a line highlighted as `spans`, each padded to the
+    /// box.
+    fn push_rows(self, out: &mut Vec<Line<'static>>, spans: &[Span<'static>], theme: &Theme) {
+        let border = Style::default().fg(theme.colors.faint);
+        let rows = split_columns(spans, self.inner);
+        let last = rows.len().saturating_sub(1);
+        for (i, (row, used)) in rows.into_iter().enumerate() {
+            // A row whose line goes on below pads with the wrap mark,
+            // so a copy can tell it from a line that ends there.
+            let pad = if i < last { WRAP_PAD } else { ' ' };
+            let mut line = vec![Span::styled("│ ", border)];
+            line.extend(row);
+            line.push(Span::raw(
+                pad.to_string().repeat(self.inner.saturating_sub(used)),
+            ));
+            line.push(Span::styled(format!("{pad}│"), border));
+            out.push(Line::from(line));
+        }
+    }
+
+    fn bottom(self, theme: &Theme) -> Line<'static> {
+        let border = Style::default().fg(theme.colors.faint);
+        Line::from(vec![
+            Span::styled("╰", border),
+            Span::styled("─".repeat(self.inner + 2), border),
+            Span::styled("╯", border),
+        ])
     }
 }
 
@@ -393,7 +424,7 @@ fn display_width(text: &str) -> usize {
 /// one), each with the columns it takes. A character never straddles two
 /// rows: a wide one that does not fit starts the next. An empty line is
 /// one empty row.
-fn split_columns(spans: Vec<Span<'static>>, width: usize) -> Vec<(Vec<Span<'static>>, usize)> {
+fn split_columns(spans: &[Span<'_>], width: usize) -> Vec<(Vec<Span<'static>>, usize)> {
     let width = width.max(1);
     let mut rows = Vec::new();
     let mut row: Vec<Span<'static>> = Vec::new();
