@@ -138,11 +138,13 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
     // The agents' commands go first, so the records loaded at startup
     // show on the first frame.
     let mut tick = true;
+    let mut input = false;
+    let mut taken = Instant::now();
     loop {
         // The app ticks after input and on the tick, which steps its
         // animations; frames in between only show what the agents changed.
         if tick || Instant::now() >= pace.next_tick() {
-            app.tick();
+            tick_app(app, input, &mut taken);
             pace.ticked = Instant::now();
         }
         if screen.before_frame(app)? {
@@ -165,7 +167,8 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
         // Wait for input until the next tick or frame, then take every
         // event already queued before drawing again, so a burst of wheel
         // ticks or key repeats costs one frame instead of one frame each.
-        tick = wait_for_input(screen, app, &pace)?;
+        tick = wait_for_input(screen, app, &pace, &mut taken)?;
+        input = tick;
         if !tick {
             continue;
         }
@@ -183,10 +186,29 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
     }
 }
 
+/// Tick `app`, `input` or not having just come. The frame that shows
+/// input goes before the agents' commands, unless none were `taken` for
+/// a whole tick, as under a flood of input that leaves no wait between
+/// frames to take them in.
+fn tick_app(app: &mut App, input: bool, taken: &mut Instant) {
+    if input && taken.elapsed() < TICK {
+        app.tick_after_input();
+        return;
+    }
+    app.tick();
+    *taken = Instant::now();
+}
+
 /// Wait for input until the next tick, or until the next frame once the
 /// agents' commands change what is on screen, applying the commands as
-/// they arrive. Returns whether input is waiting.
-fn wait_for_input(screen: &mut impl Screen, app: &mut App, pace: &Pace) -> io::Result<bool> {
+/// they arrive and noting when in `taken`. Returns whether input is
+/// waiting.
+fn wait_for_input(
+    screen: &mut impl Screen,
+    app: &mut App,
+    pace: &Pace,
+    taken: &mut Instant,
+) -> io::Result<bool> {
     loop {
         let until = if app.redraw_pending() {
             pace.next_tick().min(pace.next_frame())
@@ -208,5 +230,6 @@ fn wait_for_input(screen: &mut impl Screen, app: &mut App, pace: &Pace) -> io::R
             return Ok(true);
         }
         app.receive_commands();
+        *taken = Instant::now();
     }
 }

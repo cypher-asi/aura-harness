@@ -64,11 +64,33 @@ impl App {
     /// Process pending updates from the command channel, and scroll the
     /// chat under a selection held past its top or bottom.
     pub fn tick(&mut self) {
+        let shown = self.start_tick();
+        self.receive_commands();
+        self.finish_tick(shown);
+    }
+
+    /// [`Self::tick`] leaving the agents' commands in their channel, for
+    /// the tick right after input: the frame that shows a key doesn't
+    /// wait for them to be applied first.
+    pub fn tick_after_input(&mut self) {
+        let shown = self.start_tick();
+        self.finish_tick(shown);
+    }
+
+    /// Expire the notification on screen and scroll under a held
+    /// selection. Returns whether a notification was showing, which the
+    /// tick draws out.
+    fn start_tick(&mut self) -> bool {
         let shown = self.notifications.current.is_some();
         self.notifications.expire();
         self.scroll_held_selection();
+        shown
+    }
 
-        self.receive_commands();
+    /// What a tick does once the agents' commands are in, and the turn of
+    /// the animations: every tick while something moves or `shown`, every
+    /// few while only spinners do.
+    fn finish_tick(&mut self, shown: bool) {
         self.redraw_highlighted_code();
         if self.ticks.sandbox_stale && self.panels.sandbox_visible {
             self.ticks.sandbox_stale = false;
