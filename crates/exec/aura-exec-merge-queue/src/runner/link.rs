@@ -122,6 +122,37 @@ impl RunnerLink {
         Ok(enqueued)
     }
 
+    /// Make a change by hand on the hub's queue, so its QUEUE tab shows
+    /// it at once, and on the runner's, which lands. A runner that can't
+    /// be reached gets it when the hub hands its queue over.
+    ///
+    /// # Errors
+    /// The hub's queue can't be saved.
+    pub async fn act(
+        &self,
+        action: crate::QueueAction,
+        by: &str,
+    ) -> Result<crate::runner::ActAnswer, QueueError> {
+        let done = self.local.act(action.clone(), by).await?;
+        if done.is_err() || self.is_stopped() {
+            return Ok(done);
+        }
+        let request = crate::runner::ActRequest {
+            action,
+            by: by.to_string(),
+        };
+        match self.api.act(&request).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(refused)) => {
+                tracing::info!(%refused, "The merge queue runner refused a change the hub made");
+            }
+            Err(error) => {
+                tracing::warn!(%error, "The merge queue runner didn't take a change by hand");
+            }
+        }
+        Ok(done)
+    }
+
     /// One poll: read the runner's queue with its newest `finished`
     /// finished entries, mirror it into the hub's, send what it lacks, and
     /// say who lands. Hands the lease back when the hub holds it and the

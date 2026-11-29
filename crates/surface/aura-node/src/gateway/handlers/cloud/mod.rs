@@ -19,6 +19,7 @@
 //! | `POST /v1/queue/files` | hub | an entry's changed files |
 //! | `GET /v1/queue/page?finished=` | hub | the queue, for the Queue tab and notices |
 //! | `POST /v1/queue/handoff` | hub | take in the entries the hub ran |
+//! | `POST /v1/queue/act` | hub | a change by hand: requeue, cancel, prioritize, unpark, hold, resume |
 //! | `POST /v1/queue/release` | hub | stop landing and give the lease up |
 //!
 //! Every route sits behind the cloud-node token check
@@ -68,8 +69,8 @@ pub(in crate::gateway) use keepalive::keep_awake;
 pub(in crate::gateway) use mesh::{mesh_mail_handler, mesh_ws_handler};
 pub(in crate::gateway) use patch::workspace_patch_handler;
 pub(in crate::gateway) use queue::{
-    queue_enqueue_handler, queue_files_handler, queue_handoff_handler, queue_page_handler,
-    queue_release_handler, queue_start_handler,
+    queue_act_handler, queue_enqueue_handler, queue_files_handler, queue_handoff_handler,
+    queue_page_handler, queue_release_handler, queue_start_handler,
 };
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;

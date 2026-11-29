@@ -13,7 +13,7 @@
 //!   to the QUEUE tab of each channel on the repo.
 
 mod coordinators;
-pub(crate) use coordinators::channel_queue;
+pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 
 use super::notes::{
     broken_target_prompt, failure_prompt, held_line, outcome_line, queued_note, Named,

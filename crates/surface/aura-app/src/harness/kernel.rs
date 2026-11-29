@@ -62,6 +62,12 @@ impl KernelParts {
         executor.register(Box::new(event_loop::ChannelTasksTool::new(
             self.hub.clone(),
         )));
+        for kind in event_loop::ActionKind::ALL {
+            executor.register(Box::new(event_loop::QueueActionTool::new(
+                self.hub.clone(),
+                kind,
+            )));
+        }
         executor.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(
             Arc::new(event_loop::DefinitionSkills::new(self.hub.clone())),
         )));

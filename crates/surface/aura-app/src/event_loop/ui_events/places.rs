@@ -50,8 +50,8 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         }
         UiEvent::OpenChannel(channel_id) => channels::handle_open(state, &channel_id).await,
         UiEvent::CloseChannel => channels::handle_close(state),
-        UiEvent::LoadOlderMerges { channel_id } => {
-            crate::event_loop::factory::service::load_older(&channel_id);
+        event @ (UiEvent::LoadOlderMerges { .. } | UiEvent::QueueAction { .. }) => {
+            queue_event(state, event);
         }
         UiEvent::UpdateChannel {
             channel_id,
@@ -116,5 +116,25 @@ fn requested_workflow(
         | R::History { id, .. }
         | R::RotateWebhookSecret { id } => Some(id.clone()),
         R::List | R::Create { .. } | R::CancelRun(_) | R::RunLog(_) => None,
+    }
+}
+
+/// What a channel's QUEUE tab asks: older merges, or a change by hand.
+fn queue_event(state: &LoopState<'_>, event: UiEvent) {
+    match event {
+        UiEvent::LoadOlderMerges { channel_id } => {
+            crate::event_loop::factory::service::load_older(&channel_id);
+        }
+        UiEvent::QueueAction {
+            channel_id,
+            action,
+            id,
+        } => crate::event_loop::factory::service::user_act(
+            state.commands,
+            channel_id,
+            &action,
+            id.as_deref(),
+        ),
+        _ => {}
     }
 }

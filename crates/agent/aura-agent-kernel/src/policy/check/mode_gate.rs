@@ -74,6 +74,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "computer" => C::Network,
 
         "spawn_agent" | "task" | "assign" | "delegate_task" | "send_to_agent"
+        | "queue_requeue" | "queue_cancel" | "queue_prioritize" | "queue_unpark"
+        | "queue_hold" | "queue_resume"
         | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
         | "stop_dev_loop" => C::Spawn,
 

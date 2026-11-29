@@ -74,6 +74,8 @@ pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
-pub use state::{Enqueued, HistoryMark, QueueState, RunOutcome};
+pub use state::{
+    Acted, Enqueued, HistoryMark, Paused, QueueAction, QueueState, Refused, RunOutcome,
+};
 pub use store::QUEUE_FILE;
 pub use target::resolve_target;

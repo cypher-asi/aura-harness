@@ -129,7 +129,27 @@ pub trait RunnerApi: Send + Sync {
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
     /// Stop landing and give the lease up; the queue as it ended.
     async fn release(&self) -> Result<RunnerPage, RunnerError>;
+    /// Make a change by hand ([`crate::QueueAction`]). A runner that
+    /// doesn't know the call refuses it.
+    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        let _ = request;
+        Err(RunnerError(
+            "this runner takes no changes by hand".to_string(),
+        ))
+    }
 }
+
+/// A change by hand sent to a runner.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ActRequest {
+    /// The change
+    pub action: crate::QueueAction,
+    /// Who asked
+    pub by: String,
+}
+
+/// What a runner made of a change by hand.
+pub type ActAnswer = Result<crate::Acted, crate::Refused>;
 
 #[async_trait::async_trait]
 impl RunnerApi for QueueRunner {
@@ -151,6 +171,13 @@ impl RunnerApi for QueueRunner {
 
     async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError> {
         Ok(Self::page(self, finished).await)
+    }
+
+    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
+        self.queue
+            .act(request.action.clone(), &request.by)
+            .await
+            .map_err(|e| RunnerError(e.to_string()))
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {

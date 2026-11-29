@@ -144,6 +144,23 @@ impl RunnerHook {
         enqueued
     }
 
+    /// A change by hand: through the runner when it is up (the hub's
+    /// queue too, so the tab shows it), else in the hub's queue alone.
+    pub(super) async fn act(
+        &self,
+        queue: &MergeQueue,
+        action: aura_exec_merge_queue::QueueAction,
+        by: &str,
+    ) -> Result<aura_exec_merge_queue::runner::ActAnswer, QueueError> {
+        let link = self.link.read().await.clone();
+        let done = match link {
+            Some(link) => link.act(action, by).await,
+            None => queue.act(action, by).await,
+        };
+        self.wake.notify_one();
+        done
+    }
+
     /// Whether the hub's scan of GitHub's open PRs may run: only while
     /// the hub holds the landing lease (the runner scans otherwise).
     pub(super) async fn may_scan(&self) -> bool {

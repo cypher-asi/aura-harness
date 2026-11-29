@@ -51,6 +51,10 @@ pub struct QueueState {
     /// entries wait for the target to move
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<Hold>,
+    /// A hold made by hand ([`QueueAction::Hold`]): no run starts until
+    /// it is resumed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<Paused>,
 }
 
 /// How far the history file is committed: entries and bytes.
@@ -71,6 +75,7 @@ impl Default for QueueState {
             history: HistoryMark::default(),
             hold: None,
             broken: None,
+            paused: None,
         }
     }
 }
@@ -191,7 +196,7 @@ impl QueueState {
     /// Whether an entry may start at `now`: none runs, and no hold waits
     /// (a hold whose time came ends here).
     fn may_start(&mut self, now: DateTime<Utc>) -> bool {
-        if self.running().is_some() {
+        if self.running().is_some() || self.paused.is_some() {
             return false;
         }
         if let Some(hold) = &self.hold {
@@ -392,8 +397,10 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.detail = None;
 }
 
+mod actions;
 mod batch;
 mod import;
+pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use import::Imported;
 #[cfg(test)]
 mod tests;
