@@ -20,5 +20,11 @@ pub(in crate::event_loop) fn give_up_unstarted(state: &LoopState<'_>, agent: Age
     state.hub.status.fail(agent, why);
     // As a failed cloud start does: no stage of its waits on work that
     // will not run.
-    state.hub.factory_flows.leave(agent);
+    if crate::event_loop::factory::hooks::leave_flow(&state.hub, agent) {
+        // Not from here: this runs on the loop without awaiting.
+        let hub = Arc::clone(&state.hub);
+        tokio::spawn(async move {
+            crate::event_loop::modes::leave_plan_mode_of(&hub, agent).await;
+        });
+    }
 }
