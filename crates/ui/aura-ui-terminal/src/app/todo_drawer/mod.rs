@@ -20,10 +20,16 @@
 //! however many are still open, and the wheel over the drawer's rows
 //! scrolls them; elsewhere the wheel is the chat's.
 //!
+//! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
+//! next [`paging::TODO_PAGE`] items still open, for the agent on screen; the
+//! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`. Folding
+//! it, another agent's list or a list that fits the first view again
+//! goes back to that view.
+//!
 //! Mouse: a left press on the header row folds or opens the drawer, one
 //! on the history row its history, one on an item opens the agent it was
 //! given to (nothing for an item given to no agent). The drawer has no
-//! highlight, so no key opens an item. A pointer move over the header
+//! highlight, so no key opens an item and the wheel moves none. A pointer move over the header
 //! lights its toggle and is never used up, so the rest of the screen
 //! still sees where the pointer went.
 //!
@@ -34,6 +40,9 @@
 use super::App;
 use crate::events::{AgentSummary, TodoState, TodoView};
 use crossterm::event::{MouseButton, MouseEventKind};
+#[cfg(test)]
+pub(crate) use paging::TODO_PAGE;
+use paging::{Drawn, Paging};
 use ratatui::layout::Rect;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -72,6 +81,21 @@ pub(crate) struct TodoDrawer {
     scroll_rows: Option<Rect>,
     /// Each item's rows in the last frame, with the agent it was given to
     item_hits: Vec<(Rect, Option<String>)>,
+    /// Where the `+N more` row was drawn in the last frame
+    more_row: Option<Rect>,
+    /// Whether the drawer fills the chat panel while open
+    maximized: bool,
+    /// Rows the drawer took in the last frame, kept through a wheel
+    /// gesture over it
+    height: u16,
+    /// Where the maximize button was drawn in the last frame
+    maximize_cell: Option<Rect>,
+    /// Whether the pointer is over the maximize button
+    maximize_hovered: bool,
+    /// The open to-dos loaded past the default view, if any
+    paging: Option<Paging>,
+    /// What the last frame showed
+    drawn: Drawn,
     /// When each item was first seen in progress, by agent and text
     started: HashMap<(String, String), Instant>,
 }
@@ -102,9 +126,10 @@ impl App {
         self.hud.has_open_todos() || (self.todo_drawer.forced && !self.hud.todos.is_empty())
     }
 
-    /// Fold the drawer to its header, or open it.
+    /// Fold the drawer to its header, or open it, in its default view.
     pub(crate) fn toggle_todo_drawer(&mut self) {
         self.todo_drawer.folded = !self.todo_drawer.folded;
+        self.reset_todo_paging();
     }
 
     /// Show the drawer open, even for a list with every item closed,
@@ -144,14 +169,15 @@ impl App {
 
     /// Pointer state that changes how the drawer looks, so a move that
     /// leaves it as it was skips a redraw.
-    pub(super) const fn todo_drawer_pointer_state(&self) -> bool {
-        self.todo_drawer.hovered
+    pub(super) const fn todo_drawer_pointer_state(&self) -> (bool, bool) {
+        (self.todo_drawer.hovered, self.todo_drawer.maximize_hovered)
     }
 
     /// Forget the pointer over the drawer, as when the mouse went
     /// somewhere the drawer can't follow.
     pub(super) fn drop_todo_drawer_hover(&mut self) {
         self.todo_drawer.hovered = false;
+        self.todo_drawer.maximize_hovered = false;
     }
 
     /// Open the drawer and stop forcing it, for a list that was emptied:
@@ -159,6 +185,7 @@ impl App {
     pub(super) fn reset_todo_drawer(&mut self) {
         self.todo_drawer.folded = false;
         self.todo_drawer.forced = false;
+        self.reset_todo_paging();
     }
 
     /// Whether the history of closed items is open.
@@ -192,6 +219,28 @@ impl App {
     #[must_use]
     pub(crate) const fn todo_history_scroll(&self) -> usize {
         self.todo_drawer.history_scroll
+    }
+
+    /// Record the rows the drawer took this frame.
+    pub(crate) fn note_todo_drawer_height(&mut self, height: u16) {
+        self.todo_drawer.height = height;
+    }
+
+    /// The rows the drawer keeps while a wheel gesture scrolls it: its
+    /// last frame's, so neither a page loading nor the list changing moves
+    /// its top edge under the pointer mid-gesture.
+    #[must_use]
+    pub(crate) fn todo_drawer_height_held(&self) -> Option<u16> {
+        let height = self.todo_drawer.height;
+        (height > 0 && self.wheel_gesture_on(super::wheel_gesture::WheelTarget::TodoDrawer))
+            .then_some(height)
+    }
+
+    /// Where the drawer's rows the wheel scrolls were drawn last frame;
+    /// `None` when they all fit.
+    #[must_use]
+    pub(crate) const fn todo_scroll_rows(&self) -> Option<Rect> {
+        self.todo_drawer.scroll_rows
     }
 
     /// Record the drawer's first entry as drawn, kept inside its entries,
@@ -280,7 +329,19 @@ impl App {
         row: u16,
     ) -> bool {
         let on_header = super::contains(self.todo_drawer.header, column, row);
+        if matches!(kind, MouseEventKind::Down(MouseButton::Left))
+            && self.click_todo_maximize(column, row)
+        {
+            return true;
+        }
         match kind {
+            MouseEventKind::Down(MouseButton::Left)
+                if super::contains(self.todo_drawer.more_row, column, row) =>
+            {
+                self.clear_selection();
+                self.load_more_todos();
+                true
+            }
             MouseEventKind::Down(MouseButton::Left)
                 if super::contains(self.todo_drawer.history_row, column, row) =>
             {
@@ -308,6 +369,7 @@ impl App {
             }
             MouseEventKind::Moved | MouseEventKind::Up(_) => {
                 self.todo_drawer.hovered = on_header;
+                self.hover_todo_maximize(column, row);
                 false
             }
             _ => false,
@@ -334,6 +396,11 @@ impl App {
         true
     }
 }
+
+mod maximize;
+#[cfg(test)]
+pub(crate) use maximize::{MAXIMIZE, RESTORE};
+mod paging;
 
 /// The agent `assignee` names among `agents`: the one with that code, else
 /// the only instance of that permanent agent or the only one by that name.

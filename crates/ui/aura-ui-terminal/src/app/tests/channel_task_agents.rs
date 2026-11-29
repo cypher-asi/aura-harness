@@ -168,3 +168,43 @@ fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
 }
+
+#[test]
+fn test_a_click_on_a_drawer_item_loaded_by_more_opens_its_agent() {
+    let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
+    let mut items: Vec<TodoView> = (0..30)
+        .map(|i| item(&format!("Chore {i} "), None))
+        .collect();
+    items[29] = item("Review the parser", Some("RE36"));
+    app.process_command(UiCommand::SetTodos(items));
+    while rx.try_recv().is_ok() {}
+    assert!(!drawn_text(&mut app).contains("Review the parser"));
+    click_text(&mut app, " more");
+    // Scroll the loaded items until the last one shows.
+    for _ in 0..40 {
+        let screen = drawn_text(&mut app);
+        if screen.contains("Review the parser") {
+            break;
+        }
+        // The next page's row, at the end of what is loaded.
+        if screen.contains(" more ") {
+            click_text(&mut app, " more ");
+            continue;
+        }
+        let (row, line) = screen
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("Chore "))
+            .expect("loaded items");
+        let column = line.find("Chore ").map_or(0, |x| line[..x].chars().count());
+        app.handle_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: u16::try_from(column).unwrap(),
+            row: u16::try_from(row).unwrap(),
+            modifiers: KeyModifiers::empty(),
+        });
+    }
+    click_text(&mut app, "Review the parser");
+    assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
+    assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
+}
