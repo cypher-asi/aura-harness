@@ -2,13 +2,22 @@
 //! else the inferred ones, in the queue's worktree.
 
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::run_check_on;
+use crate::checks::{run_check_on, BASE_ENV};
 use crate::config::QueueConfig;
 use crate::git;
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
 impl GitIntegrator {
+    /// What every check of a merge onto `target` runs with: this
+    /// integrator's own variables ([`GitIntegrator::with_check_env`]) and
+    /// the target as [`BASE_ENV`].
+    pub(super) fn check_env(&self, target: &str) -> Vec<(String, String)> {
+        let mut env = self.check_env.clone();
+        env.push((BASE_ENV.to_string(), target.to_string()));
+        env
+    }
+
     /// Run the checks the target's config file sets (else the inferred
     /// ones) in the worktree; says which passed.
     pub(super) async fn check(&self, target: &str) -> Step<String> {
@@ -21,8 +30,14 @@ impl GitIntegrator {
             let Some(command) = command.as_deref() else {
                 continue;
             };
-            if let Err(failure) =
-                run_check_on(&worktree, command, config.check_timeout, &log, Some(target)).await
+            if let Err(failure) = run_check_on(
+                &worktree,
+                command,
+                config.check_timeout,
+                &log,
+                &self.check_env(target),
+            )
+            .await
             {
                 let stop = check_failed(name, &failure);
                 if name != "test" {

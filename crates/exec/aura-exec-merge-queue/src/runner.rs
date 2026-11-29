@@ -1,0 +1,294 @@
+//! A queue runner: one repo's queue on a machine of its own (the cloud
+//! runner, `docs/merge-queue-runner.md` §3), with the landing lease and a
+//! build cache that outlives every entry, worktree and restart.
+//!
+//! The runner is transport-free: the node serves it over HTTP
+//! (`/v1/queue/*`), the hub talks to it through its node client, and both
+//! speak the wire types here.
+//!
+//! ## Invariants
+//!
+//! - It lands only while it holds the repo's landing lease
+//!   ([`crate::lease`]); a hub that took the lease over makes its pushes
+//!   bounce, and it only serves reads until it holds the lease again.
+//! - Its queue file, work folder and cache live under `work`, on the
+//!   machine's persistent disk: a restart recovers the queue as the hub's
+//!   does, and the next build starts warm.
+
+use crate::config::QueueConfig;
+use crate::entry::{EntryId, MergeEntry, MergeRequest};
+use crate::error::QueueError;
+use crate::forge::Forge;
+use crate::integrate::{GitIntegrator, RepoPaths};
+use crate::lease::{LeaseTimes, RemoteLease};
+use crate::processor::{Limits, MergeQueue};
+use crate::state::Enqueued;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+mod link;
+
+pub use link::{LinkState, RunnerLink, FALLBACK_MISSES};
+
+/// The cache folder under a runner's work folder: every check's
+/// `CARGO_TARGET_DIR`.
+pub const CACHE_DIR: &str = "cargo-target";
+/// Finished entries a released runner hands back.
+const RELEASE_PAGE: usize = 500;
+
+/// What a runner runs: the hub's `POST /v1/queue/start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerSpec {
+    /// The machine's clone of the repo
+    pub repo: PathBuf,
+    /// Where the queue's worktree, logs and cache live
+    pub work: PathBuf,
+    /// The remote the target and the lease are on (`origin`)
+    pub remote: String,
+    /// Who the runner holds the lease as (`runner:<machine>`)
+    pub owner: String,
+}
+
+/// The queue as a runner shows it: `GET /v1/queue/page`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerPage {
+    /// The entries, oldest first
+    pub entries: Vec<MergeEntry>,
+    /// Finished entries older than these
+    pub older: u64,
+    /// Why the queue holds, when it does
+    pub held: Option<String>,
+    /// Who the runner holds the lease as
+    pub owner: String,
+}
+
+/// What queueing a push did: `POST /v1/queue/entries`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnqueueAnswer {
+    /// The entry the push is in
+    pub id: EntryId,
+    /// `added`, `updated` or `duplicate`
+    pub kind: String,
+}
+
+impl From<&Enqueued> for EnqueueAnswer {
+    fn from(enqueued: &Enqueued) -> Self {
+        let kind = match enqueued {
+            Enqueued::Added(_) => "added",
+            Enqueued::Updated(_) => "updated",
+            Enqueued::Duplicate(_) => "duplicate",
+        };
+        Self {
+            id: enqueued.id().clone(),
+            kind: kind.to_string(),
+        }
+    }
+}
+
+/// An entry's changed files: `POST /v1/queue/files`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesRecord {
+    /// The entry
+    pub id: EntryId,
+    /// The head the files are of
+    pub head: String,
+    /// The files
+    pub files: Vec<String>,
+}
+
+/// Entries another queue ran: `POST /v1/queue/handoff`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    /// Every entry the other queue has
+    pub entries: Vec<MergeEntry>,
+}
+
+/// Why a call to a runner failed: it couldn't be reached, or it refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("merge queue runner: {0}")]
+pub struct RunnerError(pub String);
+
+/// A runner as its client (the hub) calls it: over HTTP through the
+/// node client, or in this process.
+#[async_trait::async_trait]
+pub trait RunnerApi: Send + Sync {
+    /// Start the runner `spec` says (the one running when the same).
+    async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError>;
+    /// Queue a push.
+    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError>;
+    /// The queue with its newest `finished` finished entries.
+    async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError>;
+    /// Take in the entries another queue ran; how many changed.
+    async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
+    /// Stop landing and give the lease up; the queue as it ended.
+    async fn release(&self) -> Result<RunnerPage, RunnerError>;
+}
+
+#[async_trait::async_trait]
+impl RunnerApi for QueueRunner {
+    async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
+        if spec != &self.spec {
+            return Err(RunnerError(format!(
+                "a runner for {} runs here",
+                self.spec.repo.display()
+            )));
+        }
+        Ok(self.page(0).await)
+    }
+
+    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
+        Self::enqueue(self, request.clone())
+            .await
+            .map_err(|e| RunnerError(e.to_string()))
+    }
+
+    async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError> {
+        Ok(Self::page(self, finished).await)
+    }
+
+    async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
+        self.queue
+            .import(entries)
+            .await
+            .map_err(|e| RunnerError(e.to_string()))
+    }
+
+    async fn release(&self) -> Result<RunnerPage, RunnerError> {
+        let page = Self::page(self, RELEASE_PAGE).await;
+        Self::release(self)
+            .await
+            .map_err(|e| RunnerError(e.to_string()))?;
+        Ok(page)
+    }
+}
+
+/// One repo's queue, run with the landing lease and a lasting cache.
+pub struct QueueRunner {
+    spec: RunnerSpec,
+    queue: MergeQueue,
+    lease: Arc<RemoteLease>,
+    cancel: CancellationToken,
+    task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl std::fmt::Debug for QueueRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueueRunner")
+            .field("spec", &self.spec)
+            .finish_non_exhaustive()
+    }
+}
+
+impl QueueRunner {
+    /// Open `spec`'s queue and start landing, through PRs on `forge` when
+    /// there is one, with the lease timed by `times`.
+    ///
+    /// # Errors
+    /// The repo, the work folder or the queue file can't be opened.
+    pub async fn start(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+    ) -> Result<Self, QueueError> {
+        let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
+        let cache = spec.work.join(CACHE_DIR);
+        tokio::fs::create_dir_all(&cache)
+            .await
+            .map_err(|e| QueueError::io(&cache, e))?;
+        let target = crate::target::resolve_target(&repo.top).await;
+        let lease = Arc::new(RemoteLease::new(
+            repo.top.clone(),
+            &spec.remote,
+            &spec.owner,
+            times,
+        ));
+        let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
+        let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
+            .with_lease(Arc::clone(&lease))
+            .with_check_env(vec![cache_env]);
+        if let Some(forge) = forge {
+            integrator = integrator.with_forge(forge);
+        }
+        let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
+        let cancel = CancellationToken::new();
+        let (running, token) = (queue.clone(), cancel.clone());
+        let task = tokio::spawn(async move { running.run(token).await });
+        tracing::info!(repo = %spec.repo.display(), owner = %spec.owner, %target, "Merge queue runner started");
+        Ok(Self {
+            spec,
+            queue,
+            lease,
+            cancel,
+            task: Mutex::new(Some(task)),
+        })
+    }
+
+    /// What it runs.
+    #[must_use]
+    pub fn spec(&self) -> &RunnerSpec {
+        &self.spec
+    }
+
+    /// Its queue.
+    #[must_use]
+    pub fn queue(&self) -> &MergeQueue {
+        &self.queue
+    }
+
+    /// Its build cache.
+    #[must_use]
+    pub fn cache(&self) -> PathBuf {
+        cache_of(&self.spec.work)
+    }
+
+    /// Queue `request`.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn enqueue(&self, request: MergeRequest) -> Result<EnqueueAnswer, QueueError> {
+        let enqueued = self.queue.enqueue(request).await?;
+        Ok(EnqueueAnswer::from(&enqueued))
+    }
+
+    /// The queue with its newest `finished` finished entries.
+    pub async fn page(&self, finished: usize) -> RunnerPage {
+        let page = self.queue.page(finished).await;
+        RunnerPage {
+            entries: page.entries,
+            older: page.older,
+            held: page.held,
+            owner: self.lease.owner().to_string(),
+        }
+    }
+
+    /// Stop landing: the running entry, if any, is cut off and goes back
+    /// in its place when a processor next recovers the queue.
+    pub async fn stop(&self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.lock().await.take() {
+            if let Err(error) = task.await {
+                tracing::warn!(%error, "The merge queue runner's task ended badly");
+            }
+        }
+    }
+
+    /// Stop landing and give the lease up, for a hand-off to the hub.
+    ///
+    /// # Errors
+    /// The lease couldn't be released on the remote (it expires on its
+    /// own then).
+    pub async fn release(&self) -> Result<(), QueueError> {
+        self.stop().await;
+        self.lease.release().await
+    }
+}
+
+/// The cache folder of a runner working in `work`.
+#[must_use]
+pub fn cache_of(work: &Path) -> PathBuf {
+    work.join(CACHE_DIR)
+}

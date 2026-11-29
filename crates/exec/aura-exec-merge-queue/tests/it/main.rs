@@ -12,6 +12,8 @@ mod landed_entries;
 mod lease;
 mod overlap;
 mod pull_requests;
+mod runner;
+mod runner_link;
 mod scan;
 mod support;
 mod target_and_worktree;

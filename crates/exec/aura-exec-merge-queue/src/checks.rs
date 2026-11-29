@@ -34,9 +34,9 @@ pub struct CheckFailure {
 }
 
 /// Run `command` through `sh -c` in `dir`, within `timeout`, writing its
-/// output to `log` (replaced). On a merge onto the target commit `base`,
-/// the check reads it as [`BASE_ENV`]: the changes it checks are
-/// `base..HEAD`. A batch's tip is a merge with its last entry only, so
+/// output to `log` (replaced), with `env` set. On a merge onto a target
+/// commit, `env` holds it as [`BASE_ENV`]: the changes it checks are
+/// `<base>..HEAD`. A batch's tip is a merge with its last entry only, so
 /// `HEAD^1..HEAD` would miss the entries before it.
 ///
 /// # Errors
@@ -47,13 +47,13 @@ pub async fn run_check_on(
     command: &str,
     timeout: Duration,
     log: &Path,
-    base: Option<&str>,
+    env: &[(String, String)],
 ) -> Result<(), CheckFailure> {
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),
         reason,
     };
-    let mut child = spawn(dir, command, log, base)
+    let mut child = spawn(dir, command, log, env)
         .await
         .map_err(|e| failure(format!("could not start: {e}")))?;
     // Dropped on every way out of here, a cancelled future included.
@@ -86,7 +86,7 @@ async fn spawn(
     dir: &Path,
     command: &str,
     log: &Path,
-    base: Option<&str>,
+    env: &[(String, String)],
 ) -> std::io::Result<Child> {
     let out = tokio::fs::File::create(log).await?.into_std().await;
     let err = out.try_clone()?;
@@ -103,9 +103,7 @@ async fn spawn(
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
         .kill_on_drop(true);
-    if let Some(base) = base {
-        child.env(BASE_ENV, base);
-    }
+    child.envs(env.iter().map(|(key, value)| (key, value)));
     #[cfg(unix)]
     child.process_group(0);
     spawn_lowered(&mut child)
@@ -190,7 +188,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("check.log");
         (
-            run_check_on(dir.path(), command, timeout, &log, None).await,
+            run_check_on(dir.path(), command, timeout, &log, &[]).await,
             dir,
         )
     }
@@ -229,7 +227,7 @@ mod tests {
         let command = format!("(sleep 1; touch {}) & wait", marker.display());
         let log = dir.path().join("check.log");
         let failed =
-            run_check_on(dir.path(), &command, Duration::from_millis(100), &log, None).await;
+            run_check_on(dir.path(), &command, Duration::from_millis(100), &log, &[]).await;
         assert!(failed.is_err());
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         assert!(!marker.exists(), "the check's child outlived its timeout");
@@ -256,7 +254,7 @@ mod tests {
         // dropped while it runs, its own timeout far away.
         let cut = tokio::time::timeout(
             Duration::from_millis(100),
-            run_check_on(dir.path(), &command, Duration::from_secs(60), &log, None),
+            run_check_on(dir.path(), &command, Duration::from_secs(60), &log, &[]),
         )
         .await;
         assert!(cut.is_err(), "the check was cut off");
@@ -274,7 +272,7 @@ mod tests {
         let marker = dir.path().join("still-running");
         let command = format!("(sleep 1; touch {}) >/dev/null 2>&1 &", marker.display());
         let log = dir.path().join("check.log");
-        let passed = run_check_on(dir.path(), &command, Duration::from_secs(10), &log, None).await;
+        let passed = run_check_on(dir.path(), &command, Duration::from_secs(10), &log, &[]).await;
         assert_eq!(passed, Ok(()));
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         assert!(!marker.exists(), "a background child outlived its check");

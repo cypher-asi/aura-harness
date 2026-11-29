@@ -1238,6 +1238,7 @@ dependencies = [
  "aura-engine-automaton",
  "aura-engine-cloud",
  "aura-exec-domain-http",
+ "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-model",
  "aura-plugin",

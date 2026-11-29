@@ -140,6 +140,8 @@ pub struct GitIntegrator {
     /// The landing lease every push to the remote target is fenced on,
     /// when several queues share the repo
     lease: Option<Arc<RemoteLease>>,
+    /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
+    check_env: Vec<(String, String)>,
 }
 
 impl GitIntegrator {
@@ -154,7 +156,16 @@ impl GitIntegrator {
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
             lease: None,
+            check_env: Vec::new(),
         }
+    }
+
+    /// This integrator, running every check with `env` set: a runner's
+    /// persistent build cache, for one.
+    #[must_use]
+    pub fn with_check_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.check_env = env;
+        self
     }
 
     /// This integrator, landing on a remote only while it holds `lease`.

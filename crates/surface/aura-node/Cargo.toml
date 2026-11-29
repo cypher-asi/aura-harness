@@ -40,6 +40,8 @@ aura-context-compaction = { path = "../../context/aura-context-compaction" }
 # the gateway router builds the node's agent host from it.
 aura-engine = { path = "../../engine/aura-engine" }
 aura-engine-cloud = { path = "../../engine/aura-engine-cloud" }
+# The merge queue runner a cloud node can host (`/v1/queue/*`).
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 # Phase C / Commit 4: HTTP `DomainApi` impl moved out of the gateway.
 # `node.rs` constructs `HttpDomainApi` from here.
 aura-exec-domain-http = { path = "../../exec/aura-exec-domain-http" }

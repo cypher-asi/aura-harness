@@ -69,6 +69,7 @@ pub mod mesh;
 pub mod names;
 pub mod plans;
 pub mod provider;
+pub mod queue_runner;
 pub mod replica;
 pub mod repos;
 pub mod snapshots;
