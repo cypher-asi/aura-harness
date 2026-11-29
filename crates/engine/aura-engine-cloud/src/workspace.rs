@@ -212,8 +212,10 @@ pub struct BranchStart<'a> {
 pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
     let head = object_id(start.head)?;
     let name = branch(start.branch)?;
+    // The bundle's tip is HEAD, or origin's target for a clean start; only
+    // its objects are taken, whatever the ref is called: `head` is the tip.
     let fetch = if start.bundle {
-        format!("git fetch -q {HEAD_BUNDLE} '+HEAD:{HUB_HEAD_REF}'; rm -f {HEAD_BUNDLE}; ")
+        format!("git bundle unbundle {HEAD_BUNDLE} >/dev/null; rm -f {HEAD_BUNDLE}; ")
     } else {
         String::new()
     };

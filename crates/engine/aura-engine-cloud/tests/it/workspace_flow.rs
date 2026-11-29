@@ -387,3 +387,42 @@ fn a_hub_at_the_snapshot_sends_no_bundle_and_a_clean_tree_no_delta() {
     assert_eq!(git(&s.machine, &["status", "--porcelain"]), "");
     assert_eq!(bring_back(&s, "aura/a-1", None), None);
 }
+
+#[test]
+fn a_clean_member_gets_origins_commits_since_the_snapshot_not_the_hubs() {
+    let s = setup();
+    let snap = snapshot(&s);
+    let shipped = commit(&s.hub, "c.rs", "three", "third");
+    git(&s.hub, &["push", "-q", "origin", "main"]);
+    commit(&s.hub, "unpushed.rs", "hub only", "unpushed");
+    let newer = delta::bundle_since_rev(&s.hub, "refs/remotes/origin/main", &snap)
+        .expect("since")
+        .expect("origin's main is past the snapshot");
+    write_bytes(&s.root.join("aura-head.bundle"), &newer);
+    let start = BranchStart {
+        branch: BRANCH,
+        head: &shipped,
+        target: "main",
+        remote_url: None,
+        bundle: true,
+        delta: false,
+        clean: true,
+    };
+    sh(
+        &s.root,
+        &s.machine,
+        &workspace::start_branch(&start).expect("script"),
+    );
+    let m = &s.machine;
+    assert_eq!(git(m, &["branch", "--show-current"]), BRANCH);
+    assert_eq!(
+        git(m, &["rev-parse", "HEAD"]),
+        shipped,
+        "origin's main arrives"
+    );
+    assert!(
+        !m.join("unpushed.rs").exists(),
+        "the hub's own commits stay"
+    );
+    assert!(!s.root.join("aura-head.bundle").exists());
+}
