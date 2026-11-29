@@ -34,10 +34,6 @@ mod link;
 
 pub use link::{LinkState, RunnerLink, FALLBACK_MISSES};
 
-/// The cache folder in a runner's repo work folder (next to its
-/// worktree, where `scripts/queue-check.sh` honours it): every check's
-/// `CARGO_TARGET_DIR`.
-pub const CACHE_DIR: &str = "cargo-target";
 /// Finished entries a released runner hands back.
 const RELEASE_PAGE: usize = 500;
 
@@ -197,7 +193,7 @@ impl QueueRunner {
         times: LeaseTimes,
     ) -> Result<Self, QueueError> {
         let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
-        let cache = repo.work().join(CACHE_DIR);
+        let cache = repo.check_cache();
         tokio::fs::create_dir_all(&cache)
             .await
             .map_err(|e| QueueError::io(&cache, e))?;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# queue-check.sh: the merge queue's build and test, run only for the
-# projects an entry changes.
+# queue-check.sh: the merge queue's build and test, run only for what an
+# entry changes.
 #
 # Usage: bash scripts/queue-check.sh build|test
 #
@@ -20,6 +20,22 @@
 # commit the batch was built on, and the script diffs `AURA_QUEUE_BASE..HEAD`,
 # the union of the batch's entries, instead.
 #
+# Within the harness only the crates an entry can break are checked: the
+# workspace members whose folders it changes, and every member that
+# depends on them (normal, build or dev edges, through `cargo tree
+# --invert`). The whole workspace is checked when the entry changes what
+# every crate builds with (the root manifest, `Cargo.lock`, the
+# toolchain, lint and cargo config, `scripts/`, `workspace-hack/`, the
+# queue config, or a file outside every crate), when it can't tell, or
+# when `cargo tree` fails. An entry that only changes docs, changelog
+# fragments or plans checks nothing in the harness.
+#
+# Tests run with cargo-nextest when it is installed, doctests after them
+# with `cargo test --doc`; else with `cargo test`.
+#
+# Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
+# `AURA_QUEUE_NEXTEST=0` tests with `cargo test`.
+#
 # The gateway's check is skipped while `gateway/Cargo.toml` doesn't exist.
 #
 # Run from anywhere; exits with the first failing check's status.
@@ -28,6 +44,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 GATEWAY_DIR=gateway
+# Harness files every crate builds with: a change checks the whole workspace.
+EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|scripts/|workspace-hack/|\.aura/merge-queue\.toml)'
+# Harness files no crate builds or tests with.
+NO_CRATE='^(docs/|changelog\.d/|\.aura/plans/|\.github/|[^/]+\.md$)'
+# The root package's own files; any other root file is outside every crate.
+ROOT_PACKAGE='^(src/|tests/|benches/|examples/|build\.rs$)'
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -36,53 +58,179 @@ usage() {
 
 [[ $# -eq 1 ]] || usage
 case "$1" in
-    build) harness=(cargo build --workspace) ;;
-    test) harness=(cargo test --workspace) ;;
+    build | test) check=$1 ;;
     *) usage ;;
 esac
-gateway=(cargo "$1" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace)
 
-# Which projects HEAD changes: "harness", "gateway", one per line; both
-# when it can't tell.
-changed_projects() {
-    local base
+# The files the checked change brings, one per line; exits 1 when it
+# can't tell (no base to compare with, or nothing changed).
+changed_files() {
+    local base files
     if [[ -n "${AURA_QUEUE_BASE:-}" ]]; then
         base=$AURA_QUEUE_BASE
-        if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
-            printf 'harness\ngateway\n'
-            return
-        fi
+        git rev-parse --verify --quiet "${base}^{commit}" >/dev/null || return 1
     elif git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
         base='HEAD^1'
     else
-        printf 'harness\ngateway\n'
-        return
+        return 1
     fi
-    local files
     files=$(git diff --name-only "$base" HEAD)
-    if [[ -z "$files" ]]; then
-        printf 'harness\ngateway\n'
+    [[ -n "$files" ]] || return 1
+    printf '%s\n' "$files"
+}
+
+# The harness's workspace members, one `name<TAB>folder` per line, the
+# folder relative to the root (empty for the root package).
+members() {
+    local root line name path
+    root=$(pwd -P)
+    local pattern='^([^ ]+) v[^ ]+ [(](.*)[)]$'
+    cargo tree --locked --workspace --depth 0 --prefix none --format '{p}' |
+        while IFS= read -r line; do
+            [[ "$line" =~ $pattern ]] || continue
+            name=${BASH_REMATCH[1]}
+            path=${BASH_REMATCH[2]}
+            path=${path#"$root"}
+            printf '%s\t%s\n' "$name" "${path#/}"
+        done | sort -u
+}
+
+# The member whose folder holds `$1`, the deepest one, from the
+# `name<TAB>folder` lines in `$2`; the root package's for none.
+owner() {
+    local file=$1 best='' best_len=-1 name path
+    while IFS=$'\t' read -r name path; do
+        if [[ -z "$path" ]]; then
+            [[ $best_len -lt 0 ]] && best=$name && best_len=0
+        elif [[ "$file" == "$path"/* && ${#path} -gt $best_len ]]; then
+            best=$name
+            best_len=${#path}
+        fi
+    done <<<"$2"
+    printf '%s\n' "$best"
+}
+
+# The cargo arguments that pick the harness crates the change can break:
+# `--workspace`, `-p` flags one per line, or nothing when it touches no
+# crate.
+harness_selection() {
+    local files=$1
+    if [[ "${AURA_QUEUE_SELECT:-1}" == 0 ]] || grep -qE "$EVERY_CRATE" <<<"$files"; then
+        echo --workspace
         return
     fi
-    if grep -qv "^${GATEWAY_DIR}/" <<<"$files"; then
-        echo harness
+    local code
+    code=$(grep -vE "$NO_CRATE" <<<"$files" || true)
+    [[ -n "$code" ]] || return 0
+    local list
+    if ! list=$(members) || [[ -z "$list" ]]; then
+        echo --workspace
+        return
     fi
-    if grep -q "^${GATEWAY_DIR}/" <<<"$files"; then
-        echo gateway
+    local names='' file name dir
+    while IFS= read -r file; do
+        name=$(owner "$file" "$list")
+        dir=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$list")
+        # A file of the root package's folder but none of its own files is
+        # outside every crate: anything may read it.
+        if [[ -z "$dir" ]] && ! grep -qE "$ROOT_PACKAGE" <<<"$file"; then
+            echo --workspace
+            return
+        fi
+        names+="$name"$'\n'
+    done <<<"$code"
+    local changed=()
+    while IFS= read -r name; do
+        [[ -n "$name" ]] && changed+=(-i "$name")
+    done < <(sort -u <<<"$names")
+    local dependents
+    if ! dependents=$(cargo tree --locked --workspace -e normal,build,dev \
+        --prefix none --format '{p}' "${changed[@]}"); then
+        echo --workspace
+        return
+    fi
+    local picked
+    picked=$(awk '{ print $1 }' <<<"$dependents" |
+        grep -Fxf <(cut -f1 <<<"$list") | sort -u)
+    if [[ $(wc -l <<<"$picked") -ge $(wc -l <<<"$list") ]]; then
+        echo --workspace
+        return
+    fi
+    awk '{ print "-p"; print }' <<<"$picked"
+}
+
+# Of the crates `$@` picks, `-p` flags for those with doctests: a library
+# whose manifest doesn't turn them off. Most crates set `doctest = false`,
+# so most selections have none and `cargo test --doc` isn't run.
+doctest_selection() {
+    local list name dir wanted
+    list=$(members) || list=''
+    if [[ "$1" == --workspace ]]; then
+        wanted=$(cut -f1 <<<"$list")
+    else
+        wanted=$(printf '%s\n' "$@" | grep -vx -- -p || true)
+    fi
+    while IFS=$'\t' read -r name dir; do
+        [[ -n "$name" ]] || continue
+        grep -qFx -- "$name" <<<"$wanted" || continue
+        dir=${dir:-.}
+        [[ -f "$dir/src/lib.rs" ]] || grep -q '^\[lib\]' "$dir/Cargo.toml" 2>/dev/null || continue
+        grep -qE '^doctest *= *false' "$dir/Cargo.toml" 2>/dev/null && continue
+        printf -- '-p\n%s\n' "$name"
+    done <<<"$list"
+}
+
+# Whether cargo-nextest runs the tests.
+uses_nextest() {
+    [[ "${AURA_QUEUE_NEXTEST:-1}" != 0 ]] && cargo nextest --version >/dev/null 2>&1
+}
+
+# Run `$check` in the harness over the crates `$@` picks.
+check_harness() {
+    if [[ "$check" == build ]]; then
+        run cargo build "$@"
+    elif uses_nextest; then
+        run cargo nextest run --no-tests=pass "$@"
+        local docs
+        mapfile -t docs < <(doctest_selection "$@")
+        if [[ ${#docs[@]} -gt 0 ]]; then
+            run cargo test --doc "${docs[@]}"
+        fi
+    else
+        run cargo test "$@"
     fi
 }
 
-projects=$(changed_projects)
+run() {
+    echo "queue-check: harness: $*"
+    "$@"
+}
 
-if grep -qx harness <<<"$projects"; then
-    echo "queue-check: harness: ${harness[*]}"
-    "${harness[@]}"
+harness=false
+gateway=false
+if files=$(changed_files); then
+    grep -qv "^${GATEWAY_DIR}/" <<<"$files" && harness=true
+    grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
+    selection=$(harness_selection "$(grep -v "^${GATEWAY_DIR}/" <<<"$files" || true)")
+else
+    harness=true
+    gateway=true
+    selection=--workspace
 fi
 
-if grep -qx gateway <<<"$projects"; then
+if $harness; then
+    if [[ -z "$selection" ]]; then
+        echo "queue-check: harness: only docs, changelog fragments or plans changed; nothing to $check"
+    else
+        mapfile -t picked <<<"$selection"
+        check_harness "${picked[@]}"
+    fi
+fi
+
+if $gateway; then
     if [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
-        echo "queue-check: gateway: ${gateway[*]}"
-        "${gateway[@]}"
+        echo "queue-check: gateway: cargo $check --manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
+        cargo "$check" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
     else
         echo "queue-check: gateway: no ${GATEWAY_DIR}/Cargo.toml yet; skipped"
     fi

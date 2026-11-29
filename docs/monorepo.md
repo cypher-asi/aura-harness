@@ -140,6 +140,21 @@ aura-router (D3).
   - both, or no merge commit to compare: run both.
 - `build` follows the same split. This way a gateway-only change never
   runs the harness's roughly 7,400 tests.
+- Within the harness, only the crates the change can break are checked:
+  the members whose folders it touches, and every member that depends on
+  them (`cargo tree --invert`, normal, build and dev edges). A change to
+  what every crate builds with (root `Cargo.toml`, `Cargo.lock`, the
+  toolchain, lint or cargo config, `scripts/`, `workspace-hack/`, the
+  queue config, or a file outside every crate) checks the whole
+  workspace, and so does a `cargo tree` that fails. Docs, changelog
+  fragments and plans alone check nothing in the harness.
+  `AURA_QUEUE_SELECT=0` turns this off.
+- Tests run with cargo-nextest when it is installed, then `cargo test
+  --doc` for the picked crates that keep doctests; else `cargo test`.
+  `AURA_QUEUE_NEXTEST=0` forces `cargo test`.
+- Checks build into the queue's own cache, `<work folder>/cargo-target`
+  next to its worktree (`RepoPaths::check_cache`), local queue and cloud
+  runner alike, unless the caller sets another `CARGO_TARGET_DIR`.
 
 **Cloud snapshot builds.** The project build is
 `cargo fetch && cargo test --workspace --no-run` at the root, which doesn't

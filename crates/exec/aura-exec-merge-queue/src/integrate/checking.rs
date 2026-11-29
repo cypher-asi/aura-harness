@@ -8,12 +8,21 @@ use crate::git;
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
+/// The variable a check's build cache is passed in.
+const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+
 impl GitIntegrator {
     /// What every check of a merge onto `target` runs with: this
-    /// integrator's own variables ([`GitIntegrator::with_check_env`]) and
-    /// the target as [`BASE_ENV`].
+    /// integrator's own variables ([`GitIntegrator::with_check_env`]),
+    /// the queue's own build cache as `CARGO_TARGET_DIR` unless those set
+    /// one ([`crate::RepoPaths::check_cache`]: never the hub's own, which the
+    /// user's builds may hold), and the target as [`BASE_ENV`].
     pub(super) fn check_env(&self, target: &str) -> Vec<(String, String)> {
         let mut env = self.check_env.clone();
+        if !env.iter().any(|(name, _)| name == TARGET_DIR_ENV) {
+            let cache = self.repo.check_cache().display().to_string();
+            env.push((TARGET_DIR_ENV.to_string(), cache));
+        }
         env.push((BASE_ENV.to_string(), target.to_string()));
         env
     }
