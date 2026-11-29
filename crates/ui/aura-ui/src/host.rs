@@ -163,6 +163,13 @@ pub enum HostAction {
     Wake,
     /// Move the agent to the other placement.
     Flip,
+    /// `/local force`: bring the agent back without copying from its
+    /// machine, which no route reaches, once its loss was shown.
+    MoveAnyway,
+    /// `/cloud destroy`: destroy the agent's machine, keeping the agent
+    /// (it runs here until `/cloud` places it again). Asked twice: the
+    /// first shows what it loses.
+    Destroy,
 }
 
 impl HostAction {
@@ -174,6 +181,8 @@ impl HostAction {
             Self::Sleep => "sleep",
             Self::Wake => "wake",
             Self::Flip => "move",
+            Self::MoveAnyway => "move anyway",
+            Self::Destroy => "destroy machine",
         }
     }
 
@@ -185,6 +194,8 @@ impl HostAction {
             Self::Sleep => 's',
             Self::Wake => 'w',
             Self::Flip => 'm',
+            Self::MoveAnyway => 'f',
+            Self::Destroy => 'x',
         }
     }
 }

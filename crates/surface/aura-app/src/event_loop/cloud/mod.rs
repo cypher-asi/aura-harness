@@ -67,6 +67,7 @@ mod follow_tests;
 pub(in crate::event_loop) mod forward;
 mod machine;
 mod member_start;
+mod move_anyway;
 mod moving;
 mod new_session;
 mod offline;
@@ -161,6 +162,8 @@ struct Shared {
     /// The plans last read from each cloud agent's machine (path and
     /// text), shown while it sleeps.
     plans: Mutex<std::collections::HashMap<AgentId, Vec<(String, String)>>>,
+    /// Moves and destroys the user was warned of, until asked again
+    confirms: move_anyway::Confirms,
 }
 
 impl Shared {

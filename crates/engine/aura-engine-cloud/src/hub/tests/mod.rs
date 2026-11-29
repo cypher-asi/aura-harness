@@ -237,6 +237,7 @@ mod boundaries;
 mod github;
 pub(super) mod mail;
 mod mail_acks;
+mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;
 mod seeding;
