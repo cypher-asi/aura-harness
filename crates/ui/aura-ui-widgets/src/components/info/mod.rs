@@ -150,8 +150,8 @@ impl<'t> Info<'t> {
 
     /// A section's title led by a status dot, after a blank row unless it
     /// opens the document, then its muted `note`: `● MERGED  a1b2c3d`.
-    /// The dot is the one colored cell; the title keeps the `secondary`
-    /// of every section title and is never bold.
+    /// The dot is the one colored cell; the title is a list item's first
+    /// line, in `list_primary` as every list's are, and is never bold.
     pub fn marked_section(&mut self, dot: StatusDot, title: &str, note: Option<&str>) {
         if !self.lines.is_empty() {
             self.blank();
@@ -162,7 +162,7 @@ impl<'t> Info<'t> {
         let mut spans = vec![
             dot.span(self.theme),
             Span::raw(" "),
-            Span::styled(title, Style::default().fg(self.theme.colors.secondary)),
+            Span::styled(title, Style::default().fg(self.theme.colors.list_primary)),
         ];
         if let Some(note) = note.filter(|note| room > 0 && !note.trim().is_empty()) {
             spans.push(Span::styled(

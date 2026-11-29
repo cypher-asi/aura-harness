@@ -88,6 +88,7 @@ impl App {
     pub(in crate::app) fn set_channels(&mut self, list: Vec<ChannelSummary>) {
         let member_chat_was_open = self.member_chat().is_some();
         self.channels.list = list;
+        self.refresh_agent_codes();
         let gone = self
             .channels
             .open

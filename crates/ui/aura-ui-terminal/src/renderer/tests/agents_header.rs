@@ -113,7 +113,7 @@ fn check_hover_colors(app: &mut crate::App, r: ProjectRows) {
     let buffer = render_buffer(app, 120);
     // Hovering only lays a subtle gray under the row; its text keeps its color.
     let (_, hovered) = find_cell(&buffer, r.researcher_agent, "Researcher").unwrap();
-    assert_eq!(hovered.fg, Some(colors.foreground));
+    assert_eq!(hovered.fg, Some(colors.list_primary));
     assert_eq!(hovered.bg, Some(colors.surface_hover));
     let (_, selected) = find_cell(&buffer, r.selected_row, "Terminal Agent").unwrap();
     assert_eq!(selected.fg, Some(colors.on_selection));
@@ -218,7 +218,7 @@ fn check_away_from_the_panel(app: &mut crate::App, r: ProjectRows, right: u16) {
     for (row, name, fg) in [
         (r.project_row, "TERMINAL AGENT", colors.muted),
         (r.researcher_project, "RESEARCHER", colors.muted),
-        (r.researcher_agent, "Researcher", colors.foreground),
+        (r.researcher_agent, "Researcher", colors.list_primary),
     ] {
         let (_, cell) = find_cell(&buffer, row, name).unwrap();
         assert_eq!(cell.bg, Some(Color::Reset), "{name}");

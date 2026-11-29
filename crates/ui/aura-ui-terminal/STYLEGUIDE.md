@@ -45,6 +45,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and tabs                                |
 | `selection`     | Slate      | The selected row and the focused active tab          |
 | `on_selection`  | White      | Text on `selection`                                  |
+| `list_primary`  | Off-white  | The first line of a list item: a name, kind or title (`#e6e6e6`) |
 
 ## Usage Guidelines
 
@@ -328,6 +329,14 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.
+- **First lines** of every list item (CHANNELS, PROJECTS, AGENTS,
+  ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
+  drawer, TASKS and the file lists): the name, kind or title in
+  `list_primary`, a step off white, through `components::list_primary`.
+  A name with a color of its own meaning keeps it (failed red, sign-in
+  `warning`, a stopped or nested item `muted`, a to-do in progress
+  white and bold). Selected rows draw it in `on_selection`, hovered rows
+  keep it on `surface_hover`, and second lines stay `muted`.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -666,6 +675,14 @@ under a fold arrow, then the timeline, newest first.
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
   it; a click opens web and mail links only.
+- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
+  accent (`success`) when they name an agent the user can open (listed,
+  archived, or a member of a listed channel), plain otherwise, and
+  always plain in inline code, code blocks and tool output. The pointer
+  over one underlines it and shows a one-row box under it, shaded as a
+  hovered button (`surface_hover`, `foreground`):
+  `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
+  a TASKS row does; a code two agents share stays plain.
 
 ## Code Examples
 

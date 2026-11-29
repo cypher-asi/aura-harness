@@ -12,7 +12,9 @@ fn test_theme() -> Theme {
     Theme::cyber()
 }
 
+mod agent_code_links;
 mod integrations_panel;
+mod list_primary;
 mod support;
 use support::*;
 

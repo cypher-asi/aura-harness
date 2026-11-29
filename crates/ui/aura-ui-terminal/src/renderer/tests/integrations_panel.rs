@@ -45,7 +45,7 @@ fn plug_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
 }
 
 /// The app with the plug clicked, then the list sent.
-fn integrations_app() -> crate::App {
+pub(super) fn integrations_app() -> crate::App {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 140);
     let at = plug_cell(&buffer);

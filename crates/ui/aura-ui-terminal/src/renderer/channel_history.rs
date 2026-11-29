@@ -89,7 +89,7 @@ fn item_rows(
     let selected = app.focus() == PanelFocus::Sandbox && app.selected_history_item() == index;
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(selected, hovered);
-    let text = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
+    let text = cell_style(theme, state, crate::components::list_primary(theme));
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
     let icon = StatusIcon::new(kind_mark(item.kind), theme.colors.muted);
     let first = list_row(width, 0, icon, &shown_text(item, room), text, None);

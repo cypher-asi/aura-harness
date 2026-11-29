@@ -158,7 +158,7 @@ fn bench_lines<'a>(
     let color = if dot == crate::components::StatusDot::Off {
         theme.colors.muted
     } else {
-        theme.colors.foreground
+        theme.colors.list_primary
     };
     let cell = cell_style(theme, state, Style::default().fg(color));
     let fold = if !app.bench_has_agents(index) {
@@ -221,7 +221,7 @@ fn agent_lines<'a>(
     let color = if at.arm || agent.depth > at.top + 2 {
         theme.colors.muted
     } else {
-        theme.colors.foreground
+        theme.colors.list_primary
     };
     let cell = cell_style(theme, state, Style::default().fg(color));
     let code = detail::agent_code(view, agent, at.arm);

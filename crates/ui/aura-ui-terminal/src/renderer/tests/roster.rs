@@ -298,7 +298,7 @@ fn test_default_layout_roster_at_sign_is_gray_and_name_white() {
     let (_, at) = find_cell(&buffer, reviewer_row, "@").unwrap();
     let (_, name) = find_cell(&buffer, reviewer_row, "reviewer").unwrap();
     assert_eq!(at.fg, Some(theme.colors.muted));
-    assert_eq!(name.fg, Some(theme.colors.secondary));
+    assert_eq!(name.fg, Some(theme.colors.list_primary));
     app.handle_key(crossterm::event::KeyEvent::from(
         crossterm::event::KeyCode::Up,
     ));

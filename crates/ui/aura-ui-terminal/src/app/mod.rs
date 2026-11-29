@@ -60,6 +60,7 @@ pub(crate) mod repo_tab;
 pub mod run_log;
 pub mod tasks;
 pub use aura_ui::sandbox;
+pub(crate) mod agent_links;
 mod chat_hits;
 mod chat_jump;
 pub(crate) mod chat_links;
