@@ -446,3 +446,22 @@ fn test_queue_tab_shows_a_failures_tests_and_diff_first_and_a_broken_target_on_t
     assert!(rows[failing].contains("Failing"), "{}", rows[failing]);
     assert!(find("PR") > agent && rows[find("PR")].contains("#12"));
 }
+
+#[test]
+fn test_an_entry_the_scan_found_says_so() {
+    use crate::events::{MergeEntryView, UiCommand};
+    let mut app = queue_app();
+    let mut queue = zode_queue();
+    queue.entries[0] = MergeEntryView {
+        found_on_github: true,
+        ..queue.entries[0].clone()
+    };
+    app.process_command(UiCommand::SetMergeQueue {
+        channel_id: "c1".to_string(),
+        queue,
+    });
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let found = line_with(&rows, "on GitHub");
+    assert!(rows[found].contains("Found"), "{}", rows[found]);
+    assert_eq!(rows.iter().filter(|r| r.contains("on GitHub")).count(), 1);
+}

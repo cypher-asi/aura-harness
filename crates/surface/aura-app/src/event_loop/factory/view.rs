@@ -57,6 +57,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
             .unwrap_or_default(),
         failure_excerpt: entry.failure.as_ref().and_then(failure_excerpt),
         pr: entry.pr.as_ref().map(|pr| pr.url.clone()),
+        found_on_github: entry.origin.found_on_github,
     }
 }
 

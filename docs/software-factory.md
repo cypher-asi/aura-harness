@@ -774,6 +774,48 @@ commit that reaches `main`, and each queue merge commit. Opening or
 merging a pull request is not a commit; opening one counts as a
 pull-request contribution for the account that opened it, here the App.
 
+## 10. The queue finds PRs it never heard of
+
+The queue used to learn about a push only from the agent's own push tool,
+so two kinds of work could sit open on GitHub forever with no queue
+status (see `## 9. Pushes the queue never sees` in
+`docs/software-factory-review.md`):
+- PRs pushed by hand with plain git or `gh` (#172, #175);
+- pushes from old cloud machines whose `git_push` result names no commits
+  (#164).
+
+The hub now scans for them (`aura-exec-merge-queue::scan`, run by
+`aura-app/src/event_loop/factory/scan.rs`).
+
+- **When:** as soon as a repo's queue opens, then every 5 minutes, but
+  only for a repo whose `origin` is on GitHub. Each scan is a single read,
+  `gh pr list --base <target> --state open --limit 100` (`Forge::open_pulls`),
+  so it stays well within GitHub's rate limits. The scan never writes
+  through `gh`.
+- **What it queues:** an open, non-draft PR from a branch of this
+  repository (not a fork) named `aura/<slug>-<code>`, other than the
+  target. Its head is queued as if its agent had shipped it, through
+  `MergeQueue::enqueue`. One entry at a time and the broken-target
+  parking apply as they do to any push.
+- **What it leaves alone:** a PR whose head already has an entry of its
+  branch, whether queued, running, merged or failed. A failed head isn't
+  retried until it moves. A head that moved is queued again, as a re-push
+  is.
+- **Who owns it:** the agent whose code ends the branch name, looked up
+  in the registry (codes compared without case), so failure notices reach
+  that agent. Each entry the scan adds gets the overlap scan a shipped
+  push gets, so the QUEUE tab's "Overlaps" and the overlap notices include
+  it. With no such
+  agent, the PR is skipped and the hub logs a WARN. An owner is never
+  guessed.
+- **Visibility:** such entries carry `Origin::found_on_github`. The
+  QUEUE tab shows a `Found  on GitHub` line under the entry's agent.
+- **Sign-in problems:** a refused sign-in (401/403) gives the forge's
+  message, which says to run `gh auth login` or store a token in the
+  Integrations panel. It is logged once until a scan succeeds. An
+  unreachable GitHub is logged at DEBUG. Neither holds the processor,
+  which goes on with what is already queued.
+
 ## Defaults chosen
 
 | Question | Default |
