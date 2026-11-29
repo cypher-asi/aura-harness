@@ -267,6 +267,9 @@ fn agent_side(
 ) -> anyhow::Result<(HubSide, LoopSide, event_loop::FlowInbox)> {
     let tools = agent_tools(args.allow_unrestricted_full_access);
     let (config, auth, models) = select_model()?;
+    // Postgres shadow mode, when asked for: needs the store and the
+    // sign-in, both known here; does nothing in the default `off`.
+    crate::db_shadow::start(&workspace.store, &auth.owner());
     let agent_loop = AgentLoop::new(config.clone());
     let (process_manager, process_completions) = background_process_manager();
     // `mock` for explicit test / offline mode; otherwise the routed

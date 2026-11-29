@@ -196,7 +196,7 @@ For a local Postgres, run `docker compose -f scripts/dev-postgres/compose.yaml u
 | `AURA_DB_ACQUIRE_TIMEOUT_SECS` | `10` | Longest a caller waits for a free connection. |
 | `AURA_DB_IDLE_TIMEOUT_SECS` | `600` | How long an idle connection is kept. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | `30000` | Longest one statement runs, set on every connection. |
-| `AURA_DB_MODE` | `off` | `off`: nothing goes to Postgres. `shadow`: everything is still written and read locally, and a background sync copies each agent's record to Postgres, sealed; a failed sync only logs and retries. `primary` is not built yet and is refused. |
+| `AURA_DB_MODE` | `off` | `off`: nothing goes to Postgres. `shadow`: everything is still written and read locally, and a background sync copies each agent's record to Postgres, sealed; a failed sync only logs and retries. `primary` is not built yet and is refused. Shadow mode runs in the terminal and desktop app (not `aura -p`), needs a zOS sign-in (your personal organization is the tenant), and copies every five seconds. |
 
 ## Node runtime
 
