@@ -470,21 +470,18 @@ pub enum UiCommand {
         channel_id: String,
         tasks: Vec<TaskView>,
     },
-
     /// A new post in a channel
     ChannelPost {
         /// Channel id
         channel_id: String,
         post: ChannelPostView,
     },
-
     /// Every post of a channel, oldest first
     SetChannelPosts {
         /// Channel id
         channel_id: String,
         posts: Vec<ChannelPostView>,
     },
-
     /// Summaries of a channel's long posts by `seq`, for its HISTORY tab
     SetPostSummaries {
         channel_id: String,
@@ -497,4 +494,6 @@ pub enum UiCommand {
         channel_id: String,
         queue: crate::events::MergeQueueView,
     },
+    /// Something about workflows; see [`crate::events::WorkflowUpdate`]
+    Workflow(crate::events::WorkflowUpdate),
 }

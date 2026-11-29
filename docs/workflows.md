@@ -100,7 +100,8 @@ pub struct Node {
     pub kind: NodeKind,
 }
 
-pub struct Position { pub x: f32, pub y: f32 }
+pub struct Position { pub x: f32, pub y: f32 } // canvas cells, top-left corner;
+                                                // whole and non-negative once saved
 
 pub enum NodeKind {
     Ignition(Ignition),
@@ -424,9 +425,11 @@ pub enum WorkflowRequest {
     List,
     Open(WorkflowId),                       // asks for SetWorkflow
     Create { name: String },                // a new disabled workflow with
-                                            // one Manual ignition
+                                            // one Manual ignition; Created, SetList
+    Duplicate(WorkflowId),                  // a disabled copy of the latest version;
+                                            // Created, SetList
     SaveGraph { id: WorkflowId, base_version: WorkflowVersion, graph: Graph },
-    Rename { id: WorkflowId, name: String, description: String },
+    Rename { id: WorkflowId, name: String, description: Option<String> }, // None keeps it
     SetEnabled { id: WorkflowId, enabled: bool },
     Delete(WorkflowId),                     // keeps its run history
     RunNow { id: WorkflowId, payload: Option<serde_json::Value> },
@@ -440,9 +443,13 @@ pub enum WorkflowRequest {
 UiCommand::Workflow(WorkflowUpdate)
 pub enum WorkflowUpdate {
     SetList(Vec<WorkflowSummary>),
+    Created { id: WorkflowId },             // after Create or Duplicate, before SetList
+    ActionFailed { id: Option<WorkflowId>, message: String }, // any refused request
     SetWorkflow(WorkflowView),              // graph + validation problems
     Saved { id: WorkflowId, version: WorkflowVersion },
-    SaveRejected { id: WorkflowId, reason: SaveRejection }, // stale base, invalid
+    SaveRejected { id: WorkflowId, reason: SaveRejection, current: WorkflowVersion },
+                                            // stale base: followed by SetWorkflow
+                                            // of the stored graph
     SetHistory { id: WorkflowId, runs: Vec<RunSummary> },
     RunChanged(RunSummary),                 // live, for open lists
     SetRunLog(RunLog),
@@ -452,14 +459,16 @@ pub enum WorkflowUpdate {
 
 pub struct WorkflowSummary {
     pub id: WorkflowId, pub name: String, pub enabled: bool,
-    pub ignition: IgnitionSummary,          // "Every day at 09:00", "Webhook", ...
+    pub description: String,
+    pub ignition: IgnitionSummary,          // { kind: IgnitionKind, label: String }
     pub nodes: usize, pub last_run: Option<RunSummary>,
     pub next_fire_at_ms: Option<u64>,
 }
 
 pub struct WorkflowView {
     pub workflow: Workflow,
-    pub problems: Vec<GraphError>,          // each names the node or edge
+    pub problems: Vec<GraphProblem>,        // { target: Node | Edge | Workflow,
+                                            //   field: Option<String>, message, error }
     pub definitions: Vec<String>,           // permanent agents a node can use
 }
 
@@ -472,8 +481,22 @@ pub struct RunSummary {
 }
 ```
 
+- `IgnitionKind` is `Schedule | Webhook | AppEvent | Manual`; the label is
+  short text such as "Every day at 09:00". `RunNow` is answered by
+  `RunChanged` once the run starts, or `ActionFailed` (say, the graph is
+  invalid). Every request that is refused is answered by `ActionFailed`.
 - `SaveGraph` is optimistic: `base_version` must match the stored version,
   or it is rejected, so two editors can't silently overwrite each other.
+  A rejection carries the current version and is followed by a
+  `SetWorkflow` of the stored graph, so the editor can reload and re-apply.
+- The canvas mints the ids of the nodes and edges it adds (short random
+  strings such as `n-3f9a`, `e-71c2`); validation refuses duplicates.
+- v1 graphs are a single chain from the ignition: at most one edge into
+  and one out of each node. The canvas refuses a second one before it
+  saves.
+- On the canvas a node shows its latest `RunStep.status`: Running → busy,
+  Succeeded → ok, Failed / TimedOut / Interrupted → failed, Pending →
+  waiting, Cancelled / Skipped → off.
 - Every type is `serde` with `#[serde(rename_all = "snake_case")]`, so
   the desktop front end and a later HTTP API use the same shapes.
 - The canvas owns `Position`s and sends them in `SaveGraph`; moving a node

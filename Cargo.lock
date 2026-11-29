@@ -275,6 +275,7 @@ dependencies = [
  "aura-core-permissions",
  "aura-core-protocol",
  "aura-core-types",
+ "aura-core-workflows",
  "aura-desktop",
  "aura-engine-automaton",
  "aura-exec-merge-queue",
@@ -439,6 +440,7 @@ dependencies = [
  "aura-core-modes",
  "aura-core-protocol",
  "aura-core-types",
+ "aura-core-workflows",
  "aura-engine",
  "aura-engine-cloud",
  "aura-engine-integrations",
@@ -784,6 +786,16 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "aura-core-workflows"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
  "workspace-hack",
 ]
 
@@ -1345,6 +1357,7 @@ name = "aura-ui"
 version = "0.1.0"
 dependencies = [
  "aura-core-modes",
+ "aura-core-workflows",
  "serde",
  "serde_json",
  "tempfile",
