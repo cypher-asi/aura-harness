@@ -189,18 +189,19 @@ fn the_highlight_passes_over_a_days_header() {
 #[test]
 fn a_days_header_scrolls_in_with_the_first_row_under_it() {
     let mut app = two_days();
+    // Four screen rows: two rows of TASKS, each item taking two.
     press(&mut app, KeyCode::End);
-    assert_eq!(app.sync_tasks_scroll(2), 4, "the last two rows");
+    assert_eq!(app.sync_tasks_scroll(4), 4, "the last two rows");
     press(&mut app, KeyCode::Up);
     assert_eq!(
-        app.sync_tasks_scroll(2),
+        app.sync_tasks_scroll(4),
         3,
         "the day comes in with its No Plan"
     );
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.sync_tasks_scroll(2), 2);
+    assert_eq!(app.sync_tasks_scroll(4), 2);
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.sync_tasks_scroll(2), 0, "so does the first day");
+    assert_eq!(app.sync_tasks_scroll(4), 0, "so does the first day");
 }
 
 #[test]

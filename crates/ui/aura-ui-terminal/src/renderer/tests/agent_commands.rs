@@ -340,7 +340,7 @@ fn tasks_tab_rows() -> Vec<String> {
     for _ in 0..2 {
         let _ = app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
     }
-    render_rows(&mut app, 200)
+    render_rows_sized(&mut app, 200, 60)
 }
 
 /// The column of the last `glyph` in `rows[row]`.
@@ -369,21 +369,26 @@ fn test_tasks_tab_lists_requests_items_not_what_was_asked() {
     let no_plan = row_with("No Plan");
     assert!(rows[no_plan].contains('▾'), "{}", rows[no_plan]);
     assert!(
-        rows[no_plan + 1].contains("✓  Write the parser  → coder"),
+        rows[no_plan + 1].contains("●  Write the parser"),
         "{}",
         rows[no_plan + 1]
     );
     assert!(
-        rows[no_plan + 2].contains("☐  Write the checker"),
+        rows[no_plan + 2].contains("coder · done"),
         "{}",
         rows[no_plan + 2]
     );
-    let part = row_with("Parse the source  → coder");
-    assert_eq!(part, no_plan + 3, "the part doing no item follows them");
-    // Every icon sits right under the header's fold arrow.
+    assert!(
+        rows[no_plan + 3].contains("●  Write the checker"),
+        "{}",
+        rows[no_plan + 3]
+    );
+    let part = row_with("Parse the source");
+    assert_eq!(part, no_plan + 5, "the part doing no item follows them");
+    // Every dot sits right under the header's fold arrow.
     let arrow = last_column(&rows, no_plan, '▾');
-    assert_eq!(last_column(&rows, no_plan + 1, '✓'), arrow);
-    assert_eq!(last_column(&rows, no_plan + 2, '☐'), arrow);
-    assert_eq!(last_column(&rows, part, '✓'), arrow);
+    assert_eq!(last_column(&rows, no_plan + 1, '●'), arrow);
+    assert_eq!(last_column(&rows, no_plan + 3, '●'), arrow);
+    assert_eq!(last_column(&rows, part, '●'), arrow);
     assert!(!rows.iter().any(|r| r.contains("p plan")), "no keys");
 }

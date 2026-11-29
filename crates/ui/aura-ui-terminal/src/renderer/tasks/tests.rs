@@ -28,7 +28,7 @@ fn text_of(buffer: &ratatui::buffer::Buffer) -> String {
 
 /// The screen after drawing the TASKS tab into a 60x4 frame.
 fn drawn(app: &mut App) -> String {
-    text_of(&buffer_of(app, 4))
+    text_of(&buffer_of(app, 8))
 }
 
 #[test]
@@ -106,20 +106,29 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
             .position(|c| c == glyph)
             .unwrap_or_else(|| panic!("no {glyph} in:\n{screen}"))
     };
-    assert_eq!(lines[0].trim_end(), " EARLIER", "{screen}");
-    assert!(lines[1].contains("No Plan"), "{screen}");
-    assert!(lines[2].contains("Write the parser  → coder"), "{screen}");
-    assert!(
-        lines[3].contains("Write the parser  → coder"),
-        "a task is titled by the item it does: {screen}"
-    );
-    assert!(!screen.contains("Parse "), "{screen}");
-    assert_eq!(column(lines[2], '◐'), column(lines[1], '▾'), "{screen}");
     assert_eq!(
-        column(lines[3], '✓').saturating_sub(column(lines[1], '▾')),
-        2,
+        lines[0].trim_end_matches(['┃', '│', ' ']),
+        " EARLIER",
         "{screen}"
     );
+    assert!(lines[1].contains("No Plan"), "{screen}");
+    assert!(lines[2].contains("Write the parser"), "{screen}");
+    assert!(
+        lines[3].contains("coder · working"),
+        "its detail row: {screen}"
+    );
+    assert!(
+        lines[4].contains("Write the parser"),
+        "a task is titled by the item it does: {screen}"
+    );
+    assert!(
+        lines.get(5).is_none_or(|l| l.contains("coder ·")),
+        "{screen}"
+    );
+    assert!(!screen.contains("Parse "), "{screen}");
+    assert_eq!(column(lines[2], '●'), column(lines[1], '▾'), "{screen}");
+    // The task sits one level in, its detail under its name.
+    assert!(column(lines[4], '●') > column(lines[2], '●'), "{screen}");
     assert!(
         !screen.contains("Build it"),
         "the request has no row: {screen}"
@@ -196,27 +205,47 @@ fn two_rounds() -> App {
 #[test]
 fn an_earlier_round_lists_its_items_and_a_replaced_failure_is_muted() {
     let mut app = two_rounds();
-    let buffer = buffer_of(&mut app, 7);
+    let buffer = buffer_of(&mut app, 12);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();
+    let at = |needle: &str| {
+        lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no {needle:?}:\n{screen}"))
+    };
+    let round = at("asked b1");
+    assert!(lines[round].contains("0/1"), "{screen}");
+    assert!(lines[round + 1].contains("Add the store"), "{screen}");
+    let tries: Vec<usize> = (round + 3..lines.len())
+        .filter(|&y| lines[y].contains("Add the store"))
+        .collect();
+    assert_eq!(tries.len(), 2, "{screen}");
     assert!(
-        lines[3].contains("asked b1") && lines[3].contains("0/1"),
+        lines[tries[0] + 1].contains("failed, done by a newer task"),
         "{screen}"
     );
-    assert!(lines[4].contains("◐  Add the store"), "{screen}");
-    assert!(lines[5].contains("✗  Add the store  → coder"), "{screen}");
-    assert!(lines[6].contains("✗  Add the store  → coder"), "{screen}");
+    assert!(lines[tries[1] + 1].contains("failed"), "{screen}");
     assert!(!screen.contains("Work ONLY"), "{screen}");
 
     let theme = Theme::default();
-    let icon_color = |y: u16| {
+    let icon_color = |y: usize| {
+        let y = u16::try_from(y).unwrap();
         (0..buffer.area.width)
             .map(|x| &buffer[(x, y)])
-            .find(|cell| cell.symbol() == "✗")
-            .map_or_else(|| panic!("no ✗ on row {y}:\n{screen}"), |cell| cell.fg)
+            .find(|cell| ["●", "○"].contains(&cell.symbol()))
+            .map_or_else(|| panic!("no dot on row {y}:\n{screen}"), |cell| cell.fg)
     };
-    assert_eq!(icon_color(5), theme.colors.muted, "t1 was replaced by t2");
-    assert_eq!(icon_color(6), theme.colors.error, "t2 is the newest try");
+    assert_eq!(
+        icon_color(tries[0]),
+        theme.colors.muted,
+        "t1 was replaced by t2"
+    );
+    assert_eq!(
+        icon_color(tries[1]),
+        theme.colors.error,
+        "t2 is the newest try"
+    );
 }
 
 #[test]
@@ -234,7 +263,11 @@ fn work_of_today_goes_under_today_in_muted_capitals_at_the_icon_column() {
     let buffer = buffer_of(&mut app, 4);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();
-    assert_eq!(lines[0].trim_end(), " TODAY", "{screen}");
+    assert_eq!(
+        lines[0].trim_end_matches(['┃', '│', ' ']),
+        " TODAY",
+        "{screen}"
+    );
     let arrow = lines[1].chars().position(|c| c == '▾');
     assert_eq!(
         arrow,

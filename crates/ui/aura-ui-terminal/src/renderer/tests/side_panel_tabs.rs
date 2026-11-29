@@ -174,7 +174,7 @@ fn tasks_tab() -> (crate::App, Vec<String>) {
     for _ in 0..2 {
         let _ = app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
     }
-    let rows = render_rows(&mut app, 160);
+    let rows = render_rows_sized(&mut app, 160, 60);
     (app, rows)
 }
 
@@ -204,20 +204,22 @@ fn test_tasks_tab_lists_plans_with_their_todos_above_their_tasks() {
         "{}",
         rows[auth]
     );
+    // Each todo and task takes two rows: its line, then its detail.
     assert_eq!(row_with(&rows, "Add session table"), auth + 1);
-    assert!(rows[auth + 1].contains('✓'));
+    assert!(rows[auth + 1].contains('●'));
+    assert!(rows[auth + 2].contains("done"), "{}", rows[auth + 2]);
     assert!(
-        rows[auth + 2].contains("◐  Write the login handler"),
+        rows[auth + 3].contains("●  Write the login handler"),
         "{}",
-        rows[auth + 2]
-    );
-    assert!(
-        rows[auth + 3].contains("✓  Write the login handler  →"),
-        "the task doing a todo sits under it, titled by the todo: {}",
         rows[auth + 3]
     );
+    assert!(
+        rows[auth + 5].contains("Write the login handler"),
+        "the task doing a todo sits under it, titled by the todo: {}",
+        rows[auth + 5]
+    );
     let parser = row_with(&rows, "Parser cleanup");
-    assert_eq!(parser, auth + 4);
+    assert_eq!(parser, auth + 7);
     assert!(
         rows[parser].contains("✓ 1/1"),
         "a finished plan is marked done: {}",
@@ -246,9 +248,9 @@ fn test_tasks_tab_lines_todos_up_under_their_plans_fold_arrow() {
     // The todos' boxes sit right under the plan's fold arrow; only the
     // task under a todo is indented, one level.
     let arrow = last_column(&rows, auth, '▾');
-    assert_eq!(last_column(&rows, auth + 1, '✓'), arrow);
-    assert_eq!(last_column(&rows, auth + 2, '◐'), arrow);
-    assert_eq!(last_column(&rows, auth + 3, '✓'), arrow + 2);
+    assert_eq!(last_column(&rows, auth + 1, '●'), arrow);
+    assert_eq!(last_column(&rows, auth + 3, '●'), arrow);
+    assert_eq!(last_column(&rows, auth + 5, '●'), arrow + 2);
     let parser = row_with(&rows, "Parser cleanup");
     assert_eq!(
         last_column(&rows, parser, '▸'),
@@ -270,7 +272,11 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
         let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
     }
     let theme = test_theme();
-    let buffer = render_buffer(&mut app, 160);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 60)).unwrap();
+    terminal
+        .draw(|frame| crate::renderer::render(frame, &mut app, &theme))
+        .unwrap();
+    let buffer = terminal.backend().buffer().clone();
     let fg_of = |text: &str| {
         let row = row_of(&buffer, text);
         find_cell(&buffer, row, text).unwrap().1.fg
@@ -292,9 +298,10 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
     );
     assert_eq!(fg_of("Parser cleanup"), muted, "plan with nothing left");
     assert_eq!(fg_of("Auth rework"), foreground, "plan with todos left");
+    // Its status dot is the shared one: done in the success color.
     let check_row = row_of(&buffer, "Add session table");
-    let (_, check) = find_cell(&buffer, check_row, "✓").unwrap();
-    assert_eq!(check.fg, faint);
+    let (_, check) = find_cell(&buffer, check_row, "●").unwrap();
+    assert_eq!(check.fg, Some(theme.colors.success));
 }
 
 #[test]
