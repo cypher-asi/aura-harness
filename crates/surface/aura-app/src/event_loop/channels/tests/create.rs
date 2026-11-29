@@ -204,11 +204,16 @@ fn coordinator_turns_only_assign_and_check_in() {
         names,
         [
             "assign",
+            "edit_memory",
+            "forget",
             "get_agent_state",
             "list_agents",
+            "recall",
+            "remember",
             "send_to_agent",
             "todo_write"
-        ]
+        ],
+        "and its memories, which every agent keeps"
     );
 }
 

@@ -47,9 +47,11 @@ pub use ids::{RunId, SessionId, ToolCallId, TransactionId, TurnId, UserId};
 
 pub use error::{AuraError, ErrorChain, Result};
 pub use ids::{
-    ActionId, AgentEventId, AgentId, FactId, Hash, ProcedureId, ProcessId, SPAWN_ZNS_PREFIX,
+    ActionId, AgentEventId, AgentId, FactId, Hash, MemoryId, ProcedureId, ProcessId,
+    SPAWN_ZNS_PREFIX,
 };
 pub use registry::{Registry, RegistryError};
+pub use types::memory;
 pub use types::trace;
 pub use types::{
     installed_integrations_satisfy, integration_match, Action, ActionKind, ActionResultPayload,

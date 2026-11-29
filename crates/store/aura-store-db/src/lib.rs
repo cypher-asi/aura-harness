@@ -139,4 +139,9 @@ pub mod cf {
     /// is a JSON [`crate::channels::ChannelPost`], sealed at rest in
     /// sealed mode.
     pub const CHANNEL_POSTS: &str = "channel_posts";
+    /// Each agent's memories, the fold of the memory transactions in its
+    /// record. Keys `agent_id (32) ++ memory_id (16)` (a JSON
+    /// `aura_core_types::memory::Memory`) and `agent_id ++ [0xFF; 16]`
+    /// (the import sources applied); values sealed at rest in sealed mode.
+    pub const AGENT_MEMORIES: &str = "agent_memories";
 }

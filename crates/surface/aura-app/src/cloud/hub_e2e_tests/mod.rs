@@ -28,6 +28,7 @@ use super::test_node::TestNode;
 use super::{CloudHub, PatchOutcome, PlaceRequest, RemoteEvent};
 
 mod machine;
+mod memories;
 mod record;
 mod restart;
 mod session;

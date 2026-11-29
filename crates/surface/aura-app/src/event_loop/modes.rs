@@ -360,6 +360,27 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_tools_never_ask_and_plan_mode_keeps_them() {
+        let memory = ["remember", "edit_memory", "forget", "recall"];
+        for approval in [ApprovalLevel::Ask, ApprovalLevel::Strict] {
+            let state = states(Permissions::new(PermissionMode::Agent, approval), &memory);
+            for tool in memory {
+                assert_eq!(state(tool), ToolState::Allow, "{tool} under {approval:?}");
+            }
+        }
+        for tool in memory {
+            let call = aura_core_types::ToolCall::new(tool, serde_json::json!({}));
+            let action = aura_agent_kernel::gated_action(&call);
+            let plan = aura_core_types::ModeGate::check(
+                &aura_core_types::DefaultModeGate,
+                aura_core_types::AgentMode::Plan,
+                action,
+            );
+            assert!(plan.is_ok(), "{tool} in plan mode: {plan:?}");
+        }
+    }
+
+    #[test]
     fn strict_also_asks_before_stopping_a_job() {
         let state = states(
             Permissions::new(PermissionMode::Agent, ApprovalLevel::Strict),

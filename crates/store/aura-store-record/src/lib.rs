@@ -62,7 +62,7 @@ pub use error::StoreError;
 pub use kind::RecordKind;
 pub use log::{RecordLog, RecordLogError};
 pub use payload::{summarize_payload, RecordPayload, DEFAULT_SUMMARY_CHUNK_BYTES};
-pub use read_store::{DequeueToken, ReadStore};
+pub use read_store::{fold_memory_book, for_each_memory_tx, DequeueToken, ReadStore};
 pub use record::{RecordEntry, RecordEntryBuilder, KERNEL_VERSION};
 
 /// Schema version of the on-disk record / transaction wire format.

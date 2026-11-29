@@ -68,6 +68,7 @@ pub struct SessionUsage {
 /// - `tools_tokens` — serialized tool definitions (name + description +
 ///   JSON schema for each tool the request would carry).
 /// - `skills_tokens` — installed skill metadata (name + description).
+/// - `memory_tokens` — the agent's memory list.
 /// - `mcp_tokens` — reserved for MCP server context once aura-harness
 ///   gains MCP support; today this is always `0`.
 /// - `subagents_tokens` — registered subagent kind specs.
@@ -80,6 +81,10 @@ pub struct ContextBreakdown {
     pub system_prompt_tokens: u64,
     pub tools_tokens: u64,
     pub skills_tokens: u64,
+    /// The agent's memory list in the system prompt. Absent from a node
+    /// built before memories were records.
+    #[serde(default)]
+    pub memory_tokens: u64,
     pub mcp_tokens: u64,
     pub subagents_tokens: u64,
     pub conversation_tokens: u64,
@@ -108,6 +113,7 @@ impl ContextBreakdown {
         self.system_prompt_tokens == 0
             && self.tools_tokens == 0
             && self.skills_tokens == 0
+            && self.memory_tokens == 0
             && self.mcp_tokens == 0
             && self.subagents_tokens == 0
             && self.conversation_tokens == 0
@@ -120,6 +126,7 @@ impl ContextBreakdown {
         self.system_prompt_tokens
             .saturating_add(self.tools_tokens)
             .saturating_add(self.skills_tokens)
+            .saturating_add(self.memory_tokens)
             .saturating_add(self.mcp_tokens)
             .saturating_add(self.subagents_tokens)
             .saturating_add(self.conversation_tokens)

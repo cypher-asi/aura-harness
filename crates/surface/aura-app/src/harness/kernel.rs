@@ -44,9 +44,18 @@ impl KernelParts {
         event_loop::KernelFactory::new(store, build).with_file_checkpoints(files)
     }
 
-    /// Register the tools only the app has: todos, `assign` and
-    /// `load_skill`.
+    /// Register the tools only the app has: todos, `assign`, `load_skill`
+    /// and the memory tools, whose changes are kernel records.
     fn register_own_tools(&self, executor: &mut ToolExecutor) {
+        let keeper: Arc<dyn aura_exec_tools::memory::MemoryKeeper> = Arc::new(
+            aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(
+                Arc::clone(&self.store),
+                self.config.record_observer.clone(),
+            )),
+        );
+        for tool in aura_exec_tools::memory::memory_tools(&keeper) {
+            executor.register(tool);
+        }
         executor.register(Box::new(TodoWriteTool));
         executor.register(Box::new(event_loop::AssignTool::new(self.hub.clone())));
         executor.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(

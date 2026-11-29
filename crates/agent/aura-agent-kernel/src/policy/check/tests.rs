@@ -447,3 +447,12 @@ fn configured_tool_classes_reach_the_mode_gate_but_never_override_the_table() {
     // Unclassified stays a network tool.
     assert!(!mode_allows(Plan, "svc_list", serde_json::json!({})));
 }
+
+#[test]
+fn memory_tools_are_classed_so_planning_keeps_them() {
+    use super::mode_gate::{tool_mode_class, ToolModeClass};
+    assert_eq!(tool_mode_class("recall"), Some(ToolModeClass::Read));
+    for name in ["remember", "edit_memory", "forget"] {
+        assert_eq!(tool_mode_class(name), Some(ToolModeClass::Invoke), "{name}");
+    }
+}

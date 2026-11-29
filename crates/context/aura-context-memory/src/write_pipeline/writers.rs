@@ -14,6 +14,15 @@ impl MemoryWritePipeline {
         report: &mut WriteReport,
     ) -> Result<(), MemoryError> {
         let now = Utc::now();
+        if write.scope == crate::types::MemoryScope::Agent && write.is_active_write() {
+            if let Some(sink) = self.fact_sink() {
+                let candidate = write.candidate;
+                if sink.keep(write.storage_id, &candidate.key, &candidate.value) {
+                    report.facts_written += 1;
+                    return Ok(());
+                }
+            }
+        }
 
         let existing = if write.is_active_write() {
             self.store
