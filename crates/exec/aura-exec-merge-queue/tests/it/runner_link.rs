@@ -19,9 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use support::*;
 
 /// The runner as the hub reaches it: through a network that can go down.
-struct Remote {
-    runner: tokio::sync::RwLock<Arc<QueueRunner>>,
-    down: AtomicBool,
+pub(crate) struct Remote {
+    pub(crate) runner: tokio::sync::RwLock<Arc<QueueRunner>>,
+    pub(crate) down: AtomicBool,
 }
 
 impl Remote {
@@ -57,7 +57,7 @@ impl RunnerApi for Remote {
     }
 }
 
-fn runner_spec(world: &World) -> RunnerSpec {
+pub(crate) fn runner_spec(world: &World) -> RunnerSpec {
     RunnerSpec {
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
@@ -66,7 +66,7 @@ fn runner_spec(world: &World) -> RunnerSpec {
     }
 }
 
-async fn start_runner(world: &World) -> Arc<QueueRunner> {
+pub(crate) async fn start_runner(world: &World) -> Arc<QueueRunner> {
     Arc::new(
         QueueRunner::start(runner_spec(world), None, LeaseTimes::default())
             .await
@@ -74,17 +74,17 @@ async fn start_runner(world: &World) -> Arc<QueueRunner> {
     )
 }
 
-struct Hub {
-    queue: MergeQueue,
-    processor: Processor,
-    integrator: Arc<GitIntegrator>,
-    lease: Arc<RemoteLease>,
-    clock: Arc<AtomicI64>,
-    link: RunnerLink,
+pub(crate) struct Hub {
+    pub(crate) queue: MergeQueue,
+    pub(crate) processor: Processor,
+    pub(crate) integrator: Arc<GitIntegrator>,
+    pub(crate) lease: Arc<RemoteLease>,
+    pub(crate) clock: Arc<AtomicI64>,
+    pub(crate) link: RunnerLink,
 }
 
 /// The hub, in a clone of its own, linked to `remote`.
-async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
+pub(crate) async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
     let path: PathBuf = world.root.path().join("hub2");
     git(
         world.root.path(),
@@ -128,7 +128,7 @@ async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
     }
 }
 
-async fn status_in(entries: &[MergeEntry], branch: &str) -> Option<MergeStatus> {
+pub(crate) async fn status_in(entries: &[MergeEntry], branch: &str) -> Option<MergeStatus> {
     entries
         .iter()
         .rev()
@@ -137,7 +137,7 @@ async fn status_in(entries: &[MergeEntry], branch: &str) -> Option<MergeStatus> 
 }
 
 /// Wait until the runner has `branch` merged; panics after a minute.
-async fn runner_merged(runner: &QueueRunner, branch: &str) {
+pub(crate) async fn runner_merged(runner: &QueueRunner, branch: &str) {
     for _ in 0..1200 {
         let page = runner.page(100).await;
         if status_in(&page.entries, branch).await == Some(MergeStatus::Merged) {

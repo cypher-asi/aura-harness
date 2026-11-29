@@ -132,6 +132,7 @@ fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Ve
             info.item(total, None);
         }
     }
+    runner_lines(&mut info, &view.runners);
     for section in &view.sections {
         info.section(&section.title, None);
         for fact in &section.facts {
@@ -149,6 +150,28 @@ fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Ve
         .collect();
     info.actions(&actions);
     info.into_lines()
+}
+
+/// The merge queue runners' rows, under their own heading, in the list
+/// rows the PROJECT hosts use: the repository, then its machine, size,
+/// state and costs.
+fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
+    if runners.is_empty() {
+        return;
+    }
+    info.section("MERGE QUEUE RUNNER", None);
+    for row in runners {
+        let machine = if row.machine.is_empty() {
+            String::new()
+        } else {
+            format!("{} · ", row.machine)
+        };
+        let detail = format!(
+            "{machine}{} · {} · {} · {}",
+            row.size, row.state, row.per_hour, row.today
+        );
+        info.item(&row.repo, Some(&detail));
+    }
 }
 
 /// Draw the HOST tab into `inner`, the body below the tab bar of the
@@ -208,9 +231,44 @@ mod tests {
                 total: "€0.12".into(),
                 owner: Some("Alice".into()),
             }],
+            runners: Vec::new(),
             project_total: Some("1 cloud machine".into()),
             as_of: None,
         }
+    }
+
+    #[test]
+    fn the_runner_row_shows_each_state_and_its_costs() {
+        use crate::host::RunnerRow;
+        let theme = Theme::cyber();
+        for state in [
+            "starting",
+            "landing",
+            "idle",
+            "hibernated",
+            "fallback: the hub lands",
+            "stopped: the hub lands",
+        ] {
+            let mut view = view();
+            view.runners = vec![RunnerRow {
+                repo: "cypher-asi/aura-harness".into(),
+                machine: "aura-queue-1a2b3c4d".into(),
+                size: "16x64".into(),
+                state: state.into(),
+                per_hour: "€0.94/h".into(),
+                today: "€2.10 today".into(),
+            }];
+            view.actions.push(HostAction::StopRunner);
+            let shown = text(&host_lines(&view, false, 140, &theme)).join("\n");
+            assert!(shown.contains("MERGE QUEUE RUNNER"), "{shown}");
+            assert!(shown.contains("cypher-asi/aura-harness"), "{shown}");
+            let detail = format!("aura-queue-1a2b3c4d · 16x64 · {state} · €0.94/h · €2.10 today");
+            assert!(shown.contains(&detail), "{state}: {shown}");
+            assert!(shown.contains("stop queue runner"), "{shown}");
+        }
+        assert!(!text(&host_lines(&view(), false, 140, &theme))
+            .join("\n")
+            .contains("MERGE QUEUE RUNNER"));
     }
 
     #[test]

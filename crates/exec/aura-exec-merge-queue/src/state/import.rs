@@ -5,15 +5,26 @@ use super::QueueState;
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use chrono::{DateTime, Utc};
 
+/// What [`QueueState::import`] changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// Entries this queue lacked, now at its end
+    pub added: Vec<EntryId>,
+    /// Entries that finished on the other side: merged or failed here now
+    pub finished: Vec<MergeEntry>,
+    /// Entries changed in all, those included
+    pub changed: usize,
+}
+
 impl QueueState {
     /// Take in `entries` from another queue of the same repo at `now`; an
     /// entry is the same as one here when its branch and head are. One
     /// this queue lacks joins the end under a new id of this queue (a
     /// running one queued again, as recovery would); one both have keeps
     /// the record changed last, so a finish on either side wins over a
-    /// wait. Entries never change order. Returns how many changed.
-    pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> usize {
-        let mut changed = 0;
+    /// wait. Entries never change order.
+    pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> Imported {
+        let mut imported = Imported::default();
         for incoming in entries {
             let known = self
                 .entries
@@ -23,8 +34,12 @@ impl QueueState {
                 Some(entry) => {
                     if takes_over(entry, &incoming) {
                         let id = entry.id.clone();
+                        let was_finished = entry.status.is_finished();
                         *entry = MergeEntry { id, ..incoming };
-                        changed += 1;
+                        if !was_finished && entry.status.is_finished() {
+                            imported.finished.push(entry.clone());
+                        }
+                        imported.changed += 1;
                     }
                 }
                 None => {
@@ -36,12 +51,13 @@ impl QueueState {
                         entry.started_at = None;
                     }
                     entry.updated_at = Some(now);
+                    imported.added.push(entry.id.clone());
                     self.entries.push(entry);
-                    changed += 1;
+                    imported.changed += 1;
                 }
             }
         }
-        changed
+        imported
     }
 }
 
@@ -95,9 +111,11 @@ mod tests {
         runner.finish(&a, merged, now);
         runner.claim_next(now);
 
-        let changed = hub.import(runner.entries.clone(), now);
+        let imported = hub.import(runner.entries.clone(), now);
 
-        assert_eq!(changed, 1, "only `a`'s finish is news");
+        assert_eq!(imported.changed, 1, "only `a`'s finish is news");
+        assert_eq!(imported.finished.len(), 1);
+        assert!(imported.added.is_empty());
         let status = |branch: &str| {
             hub.entries
                 .iter()
@@ -109,13 +127,17 @@ mod tests {
         assert_eq!(status("c"), Some(MergeStatus::Queued));
 
         // The other way, the runner gets `c`, waiting, under its own id.
-        assert_eq!(runner.import(hub.entries.clone(), now), 1);
+        assert_eq!(runner.import(hub.entries.clone(), now).added.len(), 1);
         let c = runner
             .entries
             .iter()
             .find(|entry| entry.branch == "c")
             .unwrap();
         assert_eq!((c.id.as_str(), c.status), ("q3", MergeStatus::Queued));
-        assert_eq!(runner.import(hub.entries.clone(), now), 0, "idempotent");
+        assert_eq!(
+            runner.import(hub.entries.clone(), now).changed,
+            0,
+            "idempotent"
+        );
     }
 }

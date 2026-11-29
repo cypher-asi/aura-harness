@@ -10,6 +10,7 @@
 //! - [`notes`]: what the queue tells the agents.
 //! - [`repos`]: the channels' repos, their coordinators and forges.
 //! - [`overlap`]: warning agents whose work changes the same files.
+//! - [`runner`]: the cloud runner the queue lands on, behind `AURA_QUEUE_RUNNER`.
 //! - [`view`]: a queue as the QUEUE tab shows it.
 //! - [`pages`]: how much of its history each QUEUE tab shows.
 
@@ -20,6 +21,7 @@ pub(crate) mod observe;
 pub(crate) mod overlap;
 pub(crate) mod pages;
 pub(crate) mod repos;
+pub(crate) mod runner;
 pub(crate) mod saved;
 mod scan;
 pub(crate) mod service;

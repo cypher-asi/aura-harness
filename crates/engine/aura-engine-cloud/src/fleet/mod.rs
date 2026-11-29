@@ -27,6 +27,7 @@
 //! and costs fall back to the estimate.
 
 mod claim;
+mod machine_claim;
 mod provision;
 mod teardown;
 mod update;

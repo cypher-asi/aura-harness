@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use aura_config::MachineSize;
 use aura_core_types::VmUsage;
 
 use super::FakeProvider;
@@ -106,6 +107,15 @@ impl VmProvider for FakeProvider {
                 return Err(status_error("SuspendVm", "machine is not running"));
             }
             info.status = MachineStatus::Standby;
+            Ok(())
+        })
+    }
+
+    async fn resize(&self, machine: &str, size: MachineSize) -> CloudResult<()> {
+        self.log(format!("Resize({machine}, {size})"));
+        self.with_machine(machine, |info| {
+            info.vcpu = size.vcpu();
+            info.memory_bytes = size.memory_bytes();
             Ok(())
         })
     }

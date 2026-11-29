@@ -31,8 +31,10 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 mod link;
+mod scan;
 
-pub use link::{LinkState, RunnerLink, FALLBACK_MISSES};
+pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
+pub use scan::RUNNER_SCAN_EVERY;
 
 /// The cache folder in a runner's repo work folder (next to its
 /// worktree, where `scripts/queue-check.sh` honours it): every check's
@@ -65,6 +67,10 @@ pub struct RunnerPage {
     pub held: Option<String>,
     /// Who the runner holds the lease as
     pub owner: String,
+    /// The hold itself, so the hub can tell the agents and report a
+    /// broken target as if it had found it
+    #[serde(default)]
+    pub hold: Option<crate::report::Hold>,
 }
 
 /// What queueing a push did: `POST /v1/queue/entries`.
@@ -266,6 +272,7 @@ impl QueueRunner {
             older: page.older,
             held: page.held,
             owner: self.lease.owner().to_string(),
+            hold: page.hold,
         }
     }
 
