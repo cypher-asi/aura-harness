@@ -209,6 +209,17 @@ impl App {
         agent.running || (agent.id == self.active_agent_id && self.is_processing())
     }
 
+    /// Whether `agent`'s cloud is lit on its rows: it is working, starting
+    /// in the cloud, reconnecting, waiting for its machine, or in a running
+    /// turn, the states its row's second line and its peers' `state_of`
+    /// read from the same fields. A failed agent's cloud stays gray, under
+    /// its red marker.
+    #[must_use]
+    pub(crate) fn cloud_agent_active(&self, agent: &crate::events::AgentSummary) -> bool {
+        agent.error.is_none()
+            && (self.agent_thinking(agent) || agent.starting || agent.reconnecting || agent.waiting)
+    }
+
     /// Whether the row of agent `index` shows the aura ring: the agent is
     /// thinking, or it is folded over a spawn that is.
     pub(crate) fn agent_row_busy(&self, index: usize) -> bool {

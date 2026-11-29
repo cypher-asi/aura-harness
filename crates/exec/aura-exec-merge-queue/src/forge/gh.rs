@@ -24,8 +24,8 @@
 //! queue's own git ([`crate::git`]).
 
 use super::{
-    CheckState, Forge, ForgeError, MergeOutcome, PrRequest, PullRequest, FORGE_TIMEOUT,
-    STATUS_CONTEXT,
+    CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PullRequest, FORGE_TIMEOUT,
+    SCAN_LIMIT, STATUS_CONTEXT,
 };
 use async_trait::async_trait;
 use std::path::PathBuf;
@@ -370,6 +370,31 @@ impl Forge for GhForge {
         .map(drop)
     }
 
+    async fn open_pulls(&self, target: &str) -> Result<Vec<OpenPull>, ForgeError> {
+        let repo = self.slug.to_string();
+        let limit = SCAN_LIMIT.to_string();
+        let listed = self
+            .gh(
+                &[
+                    "pr",
+                    "list",
+                    "--repo",
+                    &repo,
+                    "--base",
+                    target,
+                    "--state",
+                    "open",
+                    "--limit",
+                    &limit,
+                    "--json",
+                    OPEN_FIELDS,
+                ],
+                None,
+            )
+            .await?;
+        parse_open_pulls(&listed)
+    }
+
     async fn merge(&self, number: u64, head: &str) -> Result<MergeOutcome, ForgeError> {
         let repo = self.slug.to_string();
         let merged = self
@@ -399,7 +424,9 @@ impl Forge for GhForge {
 
 mod read;
 
-pub(crate) use read::{classify, merge_outcome, number_in_url, parse_pr, parse_prs};
+pub(crate) use read::{
+    classify, merge_outcome, number_in_url, parse_open_pulls, parse_pr, parse_prs, OPEN_FIELDS,
+};
 
 #[cfg(test)]
 mod tests;

@@ -55,6 +55,10 @@ pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::records::{PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
+pub use views::workflow_api::{
+    IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
+    WorkflowUpdate,
+};
 pub use views::workflows::{
     WorkflowAction, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView,
 };

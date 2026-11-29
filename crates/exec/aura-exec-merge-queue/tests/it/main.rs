@@ -9,5 +9,6 @@ mod fetch_refs;
 mod git_integration;
 mod overlap;
 mod pull_requests;
+mod scan;
 mod support;
 mod target_and_worktree;

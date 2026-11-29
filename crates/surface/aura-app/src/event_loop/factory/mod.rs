@@ -21,6 +21,7 @@ pub(crate) mod overlap;
 pub(crate) mod pages;
 pub(crate) mod repos;
 pub(crate) mod saved;
+mod scan;
 pub(crate) mod service;
 pub(crate) mod turn;
 pub(crate) mod view;
