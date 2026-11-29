@@ -6,8 +6,9 @@
 //! Home/End to either end, and the list follows it. The wheel scrolls
 //! the list and leaves the highlight where it is. Enter, or a click on
 //! an entry off its links, opens the entry's full detail, a document
-//! that scrolls by lines; Esc, Backspace or a click on its `← QUEUE` row
-//! goes back to the list.
+//! that scrolls by lines; Esc or a click on its `← QUEUE` row goes back
+//! to the list. An entry that leaves the queue while shown gives the
+//! list back.
 //!
 //! What can be done to an entry by hand ([`entry_actions`]) is a link on
 //! its first row while it is lit, and a key on the highlighted entry (or
@@ -246,7 +247,7 @@ impl App {
     /// Move QUEUE `delta` as the keys do: the highlight by entries, the
     /// list following it, or the open detail by lines.
     pub(in crate::app) fn move_channel_queue(&mut self, delta: isize) {
-        if self.channels.queue.detail.is_some() {
+        if self.channel_queue_detail().is_some() {
             self.channels.queue.doc_scroll.by(delta);
             return;
         }
@@ -258,7 +259,7 @@ impl App {
     /// Scroll QUEUE `delta` as the wheel does: the list an entry a notch,
     /// leaving the highlight where it is, or the open detail by lines.
     pub(in crate::app) fn wheel_channel_queue(&mut self, delta: isize) {
-        if self.channels.queue.detail.is_some() {
+        if self.channel_queue_detail().is_some() {
             self.channels.queue.doc_scroll.by(delta);
             return;
         }
@@ -444,10 +445,10 @@ impl App {
 
     /// Keys of QUEUE: on the list the arrows, page and end keys move the
     /// highlight and Enter opens its detail; on a detail they scroll it,
-    /// and Esc or Backspace goes back.
+    /// and Esc goes back.
     pub(in crate::app) fn handle_channel_queue_key(&mut self, key: KeyEvent) {
-        if self.channels.queue.detail.is_some() {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
+        if self.channel_queue_detail().is_some() {
+            if key.code == KeyCode::Esc {
                 self.close_channel_queue_entry();
             } else {
                 self.channels.queue.doc_scroll.key(key.code);

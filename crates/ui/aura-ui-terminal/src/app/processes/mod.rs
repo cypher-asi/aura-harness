@@ -167,27 +167,7 @@ impl App {
             return false;
         }
         match (self.side.tab, key.code) {
-            (_, KeyCode::Home | KeyCode::End) => {
-                let index = if key.code == KeyCode::End {
-                    usize::MAX
-                } else {
-                    0
-                };
-                match self.side.tab {
-                    SidePanelTab::Sandbox => self.sandbox.select(index),
-                    SidePanelTab::Repo => self.select_repo_row(index),
-                    SidePanelTab::Processes => self.select_process(index),
-                    SidePanelTab::Host => {
-                        self.host_key(key);
-                    }
-                    SidePanelTab::Trace => self.trace_feed.select(index),
-                    SidePanelTab::Tasks => self.task_list.select(index),
-                    SidePanelTab::ChannelMembers => self.select_channel_member(index),
-                    SidePanelTab::ChannelHistory => self.select_channel_history(index),
-                    SidePanelTab::ChannelInfo => self.handle_channel_info_key(key),
-                    SidePanelTab::ChannelQueue => self.handle_channel_queue_key(key),
-                }
-            }
+            (_, KeyCode::Home | KeyCode::End) => self.jump_side_list(key),
             (SidePanelTab::Sandbox, KeyCode::Char(' ')) => self.sandbox.toggle_selected(),
             (SidePanelTab::Repo, KeyCode::Char(' ')) => self.toggle_repo_changes(),
             (SidePanelTab::ChannelMembers, KeyCode::Char(' ')) => {
@@ -212,6 +192,30 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Home or End on the side panel's open tab: its first or last row,
+    /// or a document's top or end.
+    fn jump_side_list(&mut self, key: KeyEvent) {
+        let index = if key.code == KeyCode::End {
+            usize::MAX
+        } else {
+            0
+        };
+        match self.side.tab {
+            SidePanelTab::Sandbox => self.sandbox.select(index),
+            SidePanelTab::Repo => self.select_repo_row(index),
+            SidePanelTab::Processes => self.select_process(index),
+            SidePanelTab::Host => {
+                self.host_key(key);
+            }
+            SidePanelTab::Trace => self.trace_feed.select(index),
+            SidePanelTab::Tasks => self.task_list.select(index),
+            SidePanelTab::ChannelMembers => self.select_channel_member(index),
+            SidePanelTab::ChannelHistory => self.select_channel_history(index),
+            SidePanelTab::ChannelInfo => self.handle_channel_info_key(key),
+            SidePanelTab::ChannelQueue => self.handle_channel_queue_key(key),
+        }
     }
 
     pub(super) fn open_selected_process(&mut self) {

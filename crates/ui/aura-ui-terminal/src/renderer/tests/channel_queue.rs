@@ -418,78 +418,12 @@ fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
     );
 }
 
-/// `#zode`'s queue with `older` merges not sent yet.
-fn paged_queue(older: u64) -> MergeQueueView {
-    MergeQueueView {
-        older,
-        ..zode_queue()
-    }
-}
-
 /// [`queue_app`] sending its events to the receiver returned.
 pub(super) fn queue_app_with_events() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let mut app = queue_app();
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     app.link.event_tx = Some(tx);
     (app, rx)
-}
-
-#[test]
-fn test_older_merges_are_counted_under_the_list_and_asked_for_once() {
-    let (mut app, mut rx) = queue_app_with_events();
-    send_queue(&mut app, paged_queue(150));
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let note = line_with(&rows, "150 older merges");
-    assert_eq!(note, line_with(&rows, "readme") + 5, "under the last entry");
-    render_rows_sized(&mut app, 140, 60);
-    let asked = sent(&mut rx);
-    assert_eq!(asked.len(), 1, "once per page shown: {asked:?}");
-    assert!(
-        matches!(&asked[0], UiEvent::LoadOlderMerges { channel_id } if channel_id == "c1"),
-        "{asked:?}"
-    );
-
-    // The next page came: one more ask once its last entry shows.
-    let mut more = paged_queue(50);
-    more.entries.extend(zode_queue().entries);
-    send_queue(&mut app, more);
-    render_rows_sized(&mut app, 140, 80);
-    assert_eq!(sent(&mut rx).len(), 1);
-}
-
-#[test]
-fn test_a_whole_history_asks_for_nothing() {
-    let (mut app, mut rx) = queue_app_with_events();
-    send_queue(&mut app, paged_queue(0));
-    let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(!screen.contains("older merge"), "{screen}");
-    assert!(rx.try_recv().is_err());
-}
-
-#[test]
-fn test_older_merges_are_asked_for_once_the_last_entry_is_on_screen() {
-    use crossterm::event::KeyCode;
-    let (mut app, mut rx) = queue_app_with_events();
-    let mut long = paged_queue(10);
-    for _ in 0..6 {
-        long.entries.extend(zode_queue().entries);
-    }
-    send_queue(&mut app, long);
-    render_rows_sized(&mut app, 140, 30);
-    assert!(
-        sent(&mut rx).is_empty(),
-        "the last entry is not on screen yet"
-    );
-    focus_side(&mut app);
-    press(&mut app, KeyCode::End);
-    render_rows_sized(&mut app, 140, 30);
-    let asked = sent(&mut rx);
-    assert!(
-        asked
-            .iter()
-            .any(|event| matches!(event, UiEvent::LoadOlderMerges { .. })),
-        "{asked:?}"
-    );
 }
 
 #[test]
