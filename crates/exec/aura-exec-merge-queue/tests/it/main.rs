@@ -15,6 +15,7 @@ mod lease;
 mod overlap;
 mod pull_requests;
 mod runner;
+mod runner_hold;
 mod runner_hub;
 mod runner_link;
 mod scan;

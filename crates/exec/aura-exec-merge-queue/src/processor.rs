@@ -196,20 +196,10 @@ impl MergeQueue {
         let store = self.inner.store.clone();
         let read = blocking(move || {
             let (state, _) = store.load()?;
-            let mut page = page_of(&state, finished, |skip, take| {
+            let page = page_of(&state, finished, |skip, take| {
                 store.history().newest(state.history, skip, take)
             })?;
-            page.hold = state.broken.clone().or_else(|| state.hold.clone());
-            page.paused = state.paused.clone();
-            page.held = page
-                .hold
-                .as_ref()
-                .map(|hold| hold.reason.clone())
-                .or_else(|| {
-                    page.paused
-                        .as_ref()
-                        .map(|paused| format!("held by {}: {}", paused.by, paused.reason))
-                });
+            let page = page::with_holds(page, &state);
             Ok((state, page))
         })
         .await;
@@ -221,7 +211,9 @@ impl MergeQueue {
             Err(error) => {
                 tracing::warn!(%error, "Could not read the merge queue; showing the last one read");
                 let seen = self.inner.seen.lock().await.clone();
-                page_of(&seen, finished, |_, _| Ok(Vec::new())).unwrap_or_default()
+                let page = page_of(&seen, finished, |_, _| Ok(Vec::new())).unwrap_or_default();
+                // A hold is no less a hold for the file being unreadable.
+                page::with_holds(page, &seen)
             }
         }
     }
