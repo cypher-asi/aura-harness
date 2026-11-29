@@ -14,7 +14,8 @@ use aura_gate::compare::ModelCall;
 use aura_ui::events::{CallStats, ContextView, SessionTotals, TodoView};
 use aura_ui::UiCommand;
 
-/// `todos` as the UI shows them.
+/// `todos` as the UI shows them, each with its proof, so the UI tells a
+/// todo done (proved) from one only closed.
 pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
     todos
         .iter()
@@ -23,6 +24,7 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
             state: todo_state(todo.status),
             assignee: todo.assignee.clone(),
             task: None,
+            proof: todo.proof.clone(),
         })
         .collect()
 }
@@ -239,6 +241,7 @@ mod tests {
             content: "x".to_string(),
             status,
             assignee: None,
+            proof: None,
         };
         let views = todo_views(&[item(TodoStatus::InProgress), item(TodoStatus::Cancelled)]);
         assert_eq!(views[0].state, TodoState::InProgress);

@@ -58,8 +58,13 @@ fn task_icon(task: &TaskView, stale: bool, app: &App, theme: &Theme) -> StatusIc
         TaskState::Failed if stale => StatusIcon::new("✗", theme.colors.muted),
         TaskState::Failed => StatusIcon::new("✗", theme.colors.error),
         TaskState::Cancelled => StatusIcon::new("✗", theme.colors.muted),
+        // Settled with nothing to prove it done: not a success mark.
+        TaskState::Closed => StatusIcon::new(CLOSED_MARK, theme.colors.muted),
     }
 }
+
+/// The mark of an item or task no longer tracked and not proved done.
+pub(super) const CLOSED_MARK: &str = "–";
 
 /// Draw the plans and tasks into `inner`, the body below the tab bar of
 /// the panel bordered by `area`.

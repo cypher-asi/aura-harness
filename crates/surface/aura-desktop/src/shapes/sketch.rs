@@ -7,6 +7,9 @@ use crate::geom::{Point, Rectangle};
 use std::f32::consts::PI;
 
 pub(super) fn sketch(pen: &mut Pen, c: char, cell: Rectangle) {
+    if let Some(percent) = aura_ui_terminal::context_ring_percent(c) {
+        return progress_ring(pen, percent, cell);
+    }
     match c {
         '╭' | '╮' | '╯' | '╰' => rounded_corner(pen, c, cell),
         '\u{2800}'..='\u{28FF}' => braille(pen, c, cell),
@@ -114,6 +117,31 @@ fn cloud(pen: &mut Pen, cell: Rectangle) {
     cloud.arc_on(q(17.5, 14.5), 4.5 * s, -PI / 2.0, PI / 2.0);
     cloud.close();
     pen.stroke(cloud, (1.8 * s).max(1.0), LineCap::Round, LineJoin::Round);
+}
+
+/// Coverage of the progress ring's track, in 255ths: the ring's colour,
+/// faint.
+const TRACK_COVERAGE: u8 = 77;
+
+/// The context ring at its exact share, as Cursor draws it: a faint track
+/// round a circle, and on it an arc in full colour from the top clockwise,
+/// `percent` of the way round. The size of the text's capitals, it does
+/// not fit one cell, so like the folders it spans this cell and the next,
+/// which must be blank: the space before the share.
+fn progress_ring(pen: &mut Pen, percent: u8, cell: Rectangle) {
+    let t = (cell.height * 0.11).max(1.5);
+    let r = (cell.height * 0.3).min(cell.width * 0.75) - t / 2.0;
+    let center = Point::new(cell.x + cell.width, cell.y + cell.height / 2.0);
+    let round = (LineCap::Round, LineJoin::Round);
+    pen.stroke_faint(Outline::circle(center, r), t, round, TRACK_COVERAGE);
+    if percent >= 100 {
+        stroke(pen, Outline::circle(center, r), t);
+    } else if percent > 0 {
+        let top = -PI / 2.0;
+        let mut arc = Outline::new();
+        arc.arc(center, r, top, top + f32::from(percent) / 100.0 * 2.0 * PI);
+        stroke(pen, arc, t);
+    }
 }
 
 /// Where a symbol's points are: offsets from the middle of the cell, in
