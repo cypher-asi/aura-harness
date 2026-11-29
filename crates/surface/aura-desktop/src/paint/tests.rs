@@ -46,6 +46,7 @@ impl Stage {
             chrome: &self.chrome,
             slide: None,
             canvas: None,
+            workflow: None,
         }
     }
 }

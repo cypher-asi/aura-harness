@@ -58,6 +58,7 @@ pub(super) fn render_workflow_canvas(
     theme: &Theme,
 ) -> bool {
     let focused = app.focus() == PanelFocus::Chat;
+    let hosted = app.host_canvas();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
@@ -67,9 +68,24 @@ pub(super) fn render_workflow_canvas(
     workflow.editor.view.area = body;
     let bounds = workflow.editor.index().bounds();
     workflow.editor.view.clamp(bounds);
-    let run = workflow.shown_run().cloned();
-    let status = move |node: &Node| run.as_ref().and_then(|run| run.status_of(&node.id));
-    term::draw(frame.buffer_mut(), &workflow.editor, &status, theme);
+    workflow.hosted = hosted.then_some(body);
+    if hosted {
+        // Blank and marked: the front end draws the canvas where nothing
+        // is drawn over these cells (`App::hosted_workflow`).
+        let buffer = frame.buffer_mut();
+        for y in body.top()..body.bottom() {
+            for x in body.left()..body.right() {
+                if let Some(cell) = buffer.cell_mut((x, y)) {
+                    cell.reset();
+                    cell.set_skip(true);
+                }
+            }
+        }
+    } else {
+        let run = workflow.shown_run().cloned();
+        let status = move |node: &Node| run.as_ref().and_then(|run| run.status_of(&node.id));
+        term::draw(frame.buffer_mut(), &workflow.editor, &status, theme);
+    }
     if let Some(notice) = &workflow.notice {
         // On the canvas's top row, over whatever is there: it matters more.
         let style = Style::default()

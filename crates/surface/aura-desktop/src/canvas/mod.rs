@@ -13,6 +13,7 @@
 #![allow(clippy::cast_precision_loss)]
 
 mod card;
+pub mod workflow;
 
 use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};

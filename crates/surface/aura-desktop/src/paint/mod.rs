@@ -21,6 +21,7 @@ mod brush;
 
 pub use bands::cell_in_bands;
 
+use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::Canvas;
 use crate::chrome::Chrome;
 use crate::geom::{rgba, Point, Size};
@@ -62,6 +63,8 @@ pub struct View<'a> {
     pub slide: Option<Slide<'a>>,
     /// The GRAPH tab's canvas, over the blank cells left for it
     pub canvas: Option<Canvas<'a>>,
+    /// An open workflow's canvas, over the blank cells left for it
+    pub workflow: Option<WorkflowCanvas<'a>>,
 }
 
 /// The chat's body, part of a row up from where its cells are.
@@ -171,6 +174,10 @@ impl Painter {
         if let Some(canvas) = &view.canvas {
             let grid = Point::new(origin.x, bar + origin.y);
             canvas.quads(brush.text, metrics, grid, &mut self.frame);
+        }
+        if let Some(workflow) = &view.workflow {
+            let grid = Point::new(origin.x, bar + origin.y);
+            workflow.quads(brush.text, metrics, grid, &mut self.frame);
         }
         view.chrome.quads(brush.text, &mut self.frame, bar);
         view.chrome.tooltip_quads(brush.text, &mut self.top, bar);
