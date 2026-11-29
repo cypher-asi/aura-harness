@@ -359,3 +359,61 @@ async fn every_finished_entry_is_kept_and_paged_newest_first() {
     assert_eq!((few.entries.len(), few.older), (11, 240));
     assert_eq!(branches(&few)[0], "b240");
 }
+
+/// Batches of up to four that always run into an unreachable forge.
+struct HeldBatches;
+
+#[async_trait]
+impl Integrator for HeldBatches {
+    async fn integrate(&self, _entry: &MergeEntry) -> RunOutcome {
+        RunOutcome::Failed("never run alone here".into())
+    }
+
+    async fn batch_limit(&self) -> usize {
+        4
+    }
+
+    async fn integrate_batch(&self, _entries: &[MergeEntry]) -> crate::batch::BatchOutcome {
+        let now = Utc::now();
+        crate::batch::BatchOutcome::Held(Hold {
+            reason: "GitHub can't be reached".to_string(),
+            kind: crate::report::HoldKind::ForgeUnavailable,
+            since: now,
+            retry_at: now + chrono::Duration::minutes(5),
+            target_tip: None,
+            tests: Vec::new(),
+            excerpt: None,
+            suspects: Vec::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_held_batch_puts_every_entry_back_uncharged_and_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let queue = open(dir.path(), Arc::new(HeldBatches)).await;
+    let mut events = queue.subscribe();
+    for branch in ["a", "b", "c"] {
+        queue.enqueue(request(branch)).await.unwrap();
+    }
+    let (processor, _) = processor(&queue).await;
+
+    let held = processor.process_step().await.unwrap().unwrap();
+
+    assert_eq!(held.len(), 3);
+    let entries = queue.entries().await;
+    assert!(entries
+        .iter()
+        .all(|e| e.status == MergeStatus::Queued && e.attempts == 0));
+    assert!(
+        processor.process_step().await.unwrap().is_none(),
+        "the hold waits"
+    );
+    let mut announced = 0;
+    while let Ok(event) = events.try_recv() {
+        if matches!(event, QueueEvent::Held { .. }) {
+            announced += 1;
+        }
+    }
+    assert_eq!(announced, 3, "each entry's agent hears it waits");
+}
