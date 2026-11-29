@@ -118,9 +118,11 @@ fn test_default_layout_shows_agents_column() {
     assert!(!screen.contains("┌ AGENTS"));
     assert!(screen.contains("CHAT"));
     assert!(screen.contains("KERNEL"));
+    // Seven tabs share the agents panel's bar, so at this width some
+    // show their short labels.
     assert!(rows
         .iter()
-        .any(|r| r.contains("PROJECTS") && r.contains("AGENTS")));
+        .any(|r| (r.contains("PROJECTS") || r.contains("PRJ")) && r.contains("AGENTS")));
     assert!(!screen.contains("←→"));
     let _ = layout_rows(&rows);
     assert!(!screen.contains("12│"));
@@ -298,7 +300,7 @@ fn test_default_layout_roster_at_sign_is_gray_and_name_white() {
     let (_, at) = find_cell(&buffer, reviewer_row, "@").unwrap();
     let (_, name) = find_cell(&buffer, reviewer_row, "reviewer").unwrap();
     assert_eq!(at.fg, Some(theme.colors.muted));
-    assert_eq!(name.fg, Some(theme.colors.secondary));
+    assert_eq!(name.fg, Some(theme.colors.list_primary));
     app.handle_key(crossterm::event::KeyEvent::from(
         crossterm::event::KeyCode::Up,
     ));

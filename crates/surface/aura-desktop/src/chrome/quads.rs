@@ -1,6 +1,6 @@
 //! The title bars as quads.
 
-use super::glyphs::{computer, corners, hamburger, plug, wrench};
+use super::glyphs::{archive_box, computer, corners, hamburger, plug, wrench};
 use super::{BarLayout, Boxed, Chrome, Hit, Info, Kind, SIDE};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Palette;
@@ -70,7 +70,7 @@ impl Chrome {
             if let Some(scope) = bar.scope {
                 self.scope_quads(&pen, bar, scope, text, out);
             }
-            for icon in [bar.lead_icon_tab, bar.icon_tab].into_iter().flatten() {
+            for icon in bar.icons() {
                 self.icon_tab_quads(&pen, bar, icon, out);
             }
             if let Some(expand) = bar.expand {
@@ -142,6 +142,7 @@ impl Chrome {
         let glyph = match tab {
             PaneTab::Agents(AgentsTab::Bench) => wrench,
             PaneTab::Agents(AgentsTab::Integrations) => plug,
+            PaneTab::Agents(AgentsTab::Archive) => archive_box,
             // HOST's computer, the side panel's icon tab.
             _ => computer,
         };
@@ -159,12 +160,11 @@ impl Chrome {
         let Some(name) = tab.tooltip() else {
             return;
         };
-        let icon = self.layout.bars.iter().find_map(|bar| {
-            [bar.icon_tab, bar.lead_icon_tab]
-                .into_iter()
-                .flatten()
-                .find(|&(_, icon)| icon == tab)
-        });
+        let icon = self
+            .layout
+            .bars
+            .iter()
+            .find_map(|bar| bar.icons().find(|&(_, icon)| icon == tab));
         let (Some((icon, _)), Some(pen)) = (icon, self.pen(top)) else {
             return;
         };

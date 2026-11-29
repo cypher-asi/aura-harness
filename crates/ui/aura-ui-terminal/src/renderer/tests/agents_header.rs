@@ -13,9 +13,10 @@ fn test_agents_header_is_a_bar_of_equal_tabs() {
             "CHN"
         };
         let (tabs, cells) = header_bar(&rows, first);
-        // The last cells are INTEGRATIONS' plug and BENCH's wrench; the
-        // labelled tabs lay out in the bar up to the divider before them.
-        let widths = &cells[..cells.len() - 2];
+        // The last cells are the icon tabs (ARCHIVE's box, INTEGRATIONS'
+        // plug and BENCH's wrench); the labelled tabs lay out in the bar
+        // up to the divider before them.
+        let widths = &cells[..cells.len() - AgentsTab::ICON_TABS.len()];
         let bar_width = widths.iter().sum::<usize>() + widths.len() + 1;
         let layout = AgentsTab::layout(u16::try_from(bar_width).unwrap());
         let tab_order: Vec<AgentsTab> = layout.cells.iter().map(|cell| cell.tab).collect();
@@ -113,7 +114,7 @@ fn check_hover_colors(app: &mut crate::App, r: ProjectRows) {
     let buffer = render_buffer(app, 120);
     // Hovering only lays a subtle gray under the row; its text keeps its color.
     let (_, hovered) = find_cell(&buffer, r.researcher_agent, "Researcher").unwrap();
-    assert_eq!(hovered.fg, Some(colors.foreground));
+    assert_eq!(hovered.fg, Some(colors.list_primary));
     assert_eq!(hovered.bg, Some(colors.surface_hover));
     let (_, selected) = find_cell(&buffer, r.selected_row, "Terminal Agent").unwrap();
     assert_eq!(selected.fg, Some(colors.on_selection));
@@ -218,7 +219,7 @@ fn check_away_from_the_panel(app: &mut crate::App, r: ProjectRows, right: u16) {
     for (row, name, fg) in [
         (r.project_row, "TERMINAL AGENT", colors.muted),
         (r.researcher_project, "RESEARCHER", colors.muted),
-        (r.researcher_agent, "Researcher", colors.foreground),
+        (r.researcher_agent, "Researcher", colors.list_primary),
     ] {
         let (_, cell) = find_cell(&buffer, row, name).unwrap();
         assert_eq!(cell.bg, Some(Color::Reset), "{name}");

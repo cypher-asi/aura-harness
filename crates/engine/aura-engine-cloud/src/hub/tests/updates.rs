@@ -395,3 +395,81 @@ async fn a_build_that_still_reports_old_is_installed_once_not_every_turn() {
         "still no commit tools on an old build"
     );
 }
+
+#[tokio::test]
+async fn an_old_node_that_cant_say_counts_as_idle_after_a_run_ends_or_the_timeout() {
+    let (hub, _fake, _dir, agent, _installed, _said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    let now = std::time::Instant::now();
+    assert!(!hub.quiet_enough(&hex, now), "unknown, just asked");
+    let later = now + crate::hub::node_update::UNKNOWN_IDLE_AFTER;
+    assert!(hub.quiet_enough(&hex, later), "quiet for the timeout");
+
+    let other = "ff".repeat(32);
+    assert!(!hub.quiet_enough(&other, now));
+    hub.saw_run_end(&other);
+    assert!(hub.quiet_enough(&other, now), "its run was seen ending");
+    hub.forget_quiet(&other);
+    assert!(
+        !hub.quiet_enough(&other, now),
+        "a recalled agent's next machine starts unknown"
+    );
+}
+
+#[tokio::test]
+async fn after_a_turn_ends_an_old_node_that_cant_say_is_updated() {
+    let (hub, _fake, _dir, agent, installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Too old to answer, and its socket never said what runs there.
+    *said.lock() = None;
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    assert!(!hub.update_after_turn(&hex).await, "no run seen ending yet");
+    assert!(!installed.load(Ordering::SeqCst));
+
+    // What finish_turn records once the turn's end was seen.
+    hub.saw_run_end(&hex);
+    assert!(
+        hub.update_after_turn(&hex).await,
+        "updated right after the turn"
+    );
+    assert!(installed.load(Ordering::SeqCst));
+    assert!(hub.node_ships(&hex), "the next turn has its commit tools");
+}
+
+#[tokio::test]
+async fn a_turn_starting_during_an_update_waits_for_it_and_gets_its_tools() {
+    let (hub, _fake, _dir, agent, _installed, said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    // Busy, so the turn's own update is held off: only the one under way
+    // (the post-turn update, holding the lock) brings the node current.
+    *said.lock() = Some(vec![a_turn(&hex)]);
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("node");
+    let lock = Arc::clone(hub.updates.lock().entry(hex.clone()).or_default());
+    let held = lock.lock_owned().await;
+    let deciding = {
+        let hub = Arc::clone(&hub);
+        let hex = hex.clone();
+        tokio::spawn(async move {
+            let mut ask = TurnAsk::default();
+            hub.hold_back_commit_tools(&hex, &mut ask).await;
+            ask
+        })
+    };
+    tokio::task::yield_now().await;
+    assert!(!deciding.is_finished(), "it waits for the update under way");
+    hub.fleet
+        .update_node(&hex, b"new aura build".to_vec(), &BootReporter::none())
+        .await
+        .expect("update");
+    drop(held);
+    let ask = deciding.await.expect("decided");
+    assert!(
+        ask.tools_off.is_empty(),
+        "the restarted node's build: {:?}",
+        ask.tools_off
+    );
+}

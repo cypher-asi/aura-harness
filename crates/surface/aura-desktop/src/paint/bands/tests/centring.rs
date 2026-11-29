@@ -1,0 +1,181 @@
+// Pixel heights of quads become row offsets.
+#![allow(clippy::cast_possible_wrap)]
+
+//! Every part of a list row sits centred in its line, at either list
+//! pitch, whichever a painter drew first: the text, a status dot, a
+//! spinner and a badge, each within a pixel of the line's centre, and the
+//! highlight exactly over the line. One painter paints the same rows at
+//! one pitch and then the other, as switching between a single-line list
+//! and a two-line one does.
+
+use super::*;
+
+/// One element of a row: its text and the columns it starts at.
+const PARTS: [(&str, u16); 5] = [("H", 1), ("●", 4), ("◐", 6), ("(P)", 8), ("☁", 12)];
+
+/// A single-line list's line, and each line of a two-line item, in pixels
+/// at the 14 pt grid.
+const ONE_LINE: u16 = 27;
+const TWO_LINES: u16 = 23;
+
+/// Rows 0 and 1 holding every part on a highlight, rows 2 and 3 blank.
+fn rows() -> Buffer {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    for y in 0..2 {
+        buffer.set_string(
+            0,
+            y,
+            " ".repeat(usize::from(COLS)),
+            Style::default().bg(BLUE),
+        );
+        for (text, x) in PARTS {
+            buffer.set_string(x, y, text, Style::default().fg(RED).bg(BLUE));
+        }
+    }
+    buffer
+}
+
+/// A band over the whole grid, its first two rows drawn `line` pixels.
+fn band(buffer: &Buffer, line: u16) -> ListBand {
+    let mut band = ListBand::new(0..COLS, 0..ROWS, (2, line));
+    band.capture(buffer);
+    band.cover(buffer);
+    band
+}
+
+/// The scene `painter` paints of `buffer` with `bands`, and the top of
+/// the grid's first row.
+fn paint_on(
+    painter: &mut Painter,
+    text: &mut TextSystem,
+    buffer: &Buffer,
+    bands: &[ListBand],
+) -> (Vec<Quad>, i32) {
+    let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
+    let (bar, chrome) = (Bar::default(), Chrome::default());
+    let metrics = metrics();
+    let view = View {
+        size: Size::new(168.0, 29.0 + 9.0 + 72.0),
+        cells: &buffer.content,
+        cols: COLS,
+        rows: ROWS,
+        prose: &[],
+        panes: &[],
+        bands,
+        cursor: None,
+        metrics,
+        palette,
+        bar: &bar,
+        chrome: &chrome,
+        slide: None,
+        canvas: None,
+    };
+    let quads = painter.paint_with(&view, text).quads.clone();
+    let top = (tab_bar::height(&metrics) + metrics.origin(view.size, COLS).y) as i32;
+    (quads, top)
+}
+
+/// The top and bottom, below `line_top`, of the quads of `color` whose
+/// left edge is in columns `x0..x1`.
+fn extent(
+    quads: &[Quad],
+    (r, g, b): (u8, u8, u8),
+    (x0, x1): (f32, f32),
+    (line_top, line): (i32, i32),
+) -> Option<(i32, i32)> {
+    let inside = quads.iter().filter(|q| {
+        q.color[..3] == [r, g, b]
+            && (q.x as f32) >= x0
+            && (q.x as f32) < x1
+            && q.y < line_top + line
+            && q.y + q.h as i32 > line_top
+    });
+    let spans: Vec<(i32, i32)> = inside
+        .map(|q| (q.y - line_top, q.y + q.h as i32 - line_top))
+        .collect();
+    Some((
+        spans.iter().map(|s| s.0).min()?,
+        spans.iter().map(|s| s.1).max()?,
+    ))
+}
+
+/// Check both drawn rows of `quads`, painted `line` pixels each from the
+/// grid's top `top`: each part centred within a pixel, the highlight
+/// exactly over the line.
+fn assert_centred(quads: &[Quad], top: i32, line: u16, when: &str) {
+    let cell = metrics().cell;
+    let origin_x = quads
+        .iter()
+        .filter(|q| q.color[..3] == [0, 0, 200])
+        .map(|q| q.x as f32)
+        .fold(f32::MAX, f32::min);
+    let line = i32::from(line);
+    for k in 0..2 {
+        let line_top = top + k * line;
+        let centre = line as f32 / 2.0;
+        for (text, x) in PARTS {
+            let width = unicode_width::UnicodeWidthStr::width(text).max(1);
+            let x0 = origin_x + f32::from(x) * cell.width - 1.0;
+            let x1 = x0 + width as f32 * cell.width + 1.0;
+            let (y0, y1) = extent(quads, (200, 0, 0), (x0, x1), (line_top, line))
+                .unwrap_or_else(|| panic!("{when}: no {text:?} on line {k}"));
+            let mid = (y0 + y1) as f32 / 2.0;
+            assert!(
+                (mid - centre).abs() <= 1.0,
+                "{when}: {text:?} on line {k} spans {y0}..{y1}, centre {mid}, the line's {centre}"
+            );
+        }
+        let highlight = extent(quads, (0, 0, 200), (origin_x, f32::MAX), (line_top, line));
+        assert_eq!(
+            highlight,
+            Some((0, line)),
+            "{when}: the highlight of line {k}"
+        );
+    }
+}
+
+#[test]
+fn every_part_of_a_row_is_centred_whichever_pitch_was_painted_first() {
+    let buffer = rows();
+    for order in [[ONE_LINE, TWO_LINES], [TWO_LINES, ONE_LINE]] {
+        let (mut painter, mut text) = (Painter::default(), TextSystem::new());
+        for (at, line) in order.into_iter().enumerate() {
+            let (quads, top) = paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, line)]);
+            let when = format!("{line} px, painted {} after {:?}", at + 1, &order[..at]);
+            assert_centred(&quads, top, line, &when);
+        }
+    }
+}
+
+#[test]
+fn a_row_painted_at_one_pitch_is_built_anew_at_the_other() {
+    let buffer = rows();
+    let (mut painter, mut text) = (Painter::default(), TextSystem::new());
+    paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, ONE_LINE)]);
+    paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, ONE_LINE)]);
+    assert_eq!(painter.built(), 0, "the same pitch reuses its rows");
+    paint_on(
+        &mut painter,
+        &mut text,
+        &buffer,
+        &[band(&buffer, TWO_LINES)],
+    );
+    assert!(painter.built() > 0, "another pitch builds its own");
+}
+
+#[test]
+fn the_pointer_on_either_end_of_a_line_is_on_that_lines_row() {
+    let buffer = rows();
+    for line in [ONE_LINE, TWO_LINES] {
+        let bands = [band(&buffer, line)];
+        let tall = f32::from(line);
+        for k in 0..2u16 {
+            for into in [0.5, tall - 0.5] {
+                let y = f32::from(k) * tall + into;
+                let plain = Position::new(3, (y / 18.0) as u16);
+                let at = cell_in_bands(&bands, metrics(), plain, y);
+                assert_eq!(at.y, k, "{line} px, line {k}, {into} px into it");
+            }
+        }
+    }
+}

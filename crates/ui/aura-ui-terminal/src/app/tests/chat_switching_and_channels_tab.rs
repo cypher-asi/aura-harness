@@ -75,7 +75,8 @@ fn test_agents_tabs_put_channels_first_and_open_on_projects() {
             "AGENTS",
             "BENCH",
             "ARCHIVE",
-            "INTEGRATIONS"
+            "INTEGRATIONS",
+            "WORKFLOWS"
         ]
     );
     assert_eq!(App::new().agents_tab(), AgentsTab::Projects);
