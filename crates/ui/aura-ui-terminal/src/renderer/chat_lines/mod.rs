@@ -266,7 +266,7 @@ impl ChatLineCache {
             if !block.live && self.is_current(&block) {
                 continue;
             }
-            if layout.streams(&block) || layout.keeps_steps(&block) {
+            if layout.streams(&block, self.entries.get(&block.key)) || layout.keeps_steps(&block) {
                 let before = self.entries.remove(&block.key);
                 self.entries.insert(block.key, layout.block(&block, before));
             } else {

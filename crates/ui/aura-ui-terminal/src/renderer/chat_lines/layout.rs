@@ -83,13 +83,16 @@ impl<'a> Stale<'a> {
 }
 
 impl Layout<'_> {
-    /// Whether `block` is a reply still being written, which is laid out
-    /// from how it was the last time.
-    pub(super) fn streams(self, block: &Stale<'_>) -> bool {
+    /// Whether `block` is a reply laid out from how it was the last time,
+    /// `before`: one still being written, or one just written that was
+    /// laid out as it was.
+    pub(super) fn streams(self, block: &Stale<'_>, before: Option<&BlockLines>) -> bool {
         !self.terminal
             && block.view.is_none()
             && block.members.len() == 1
-            && stream::applies(block.members[0])
+            && (stream::applies(block.members[0])
+                || (stream::is_reply(block.members[0])
+                    && before.is_some_and(|before| before.settled.is_some())))
     }
 
     /// Whether `block` is a group of steps, or one step, still running,
@@ -174,7 +177,7 @@ impl Layout<'_> {
             )),
             (None, Some(view)) => self.group_body(block, view, before),
             (None, None) if members.len() > 1 => Body::of(self.run_lines(members)),
-            (None, None) if self.streams(block) => self.stream_body(block, before),
+            (None, None) if self.streams(block, before.as_ref()) => self.stream_body(block, before),
             (None, None) => self.single_body(block, before),
         }
     }
@@ -214,8 +217,8 @@ impl Layout<'_> {
         (laid, toggles)
     }
 
-    /// A reply still being written, going on from how it was laid out
-    /// `before`.
+    /// A reply being written or just written, going on from how it was
+    /// laid out `before`. Once written, it keeps nothing to go on from.
     fn stream_body(self, block: &Stale<'_>, before: Option<BlockLines>) -> Body {
         let Self {
             width,
@@ -232,13 +235,14 @@ impl Layout<'_> {
             };
             (laid, block.settled.unwrap_or_default())
         });
-        state.extend(block.members[0].content(), &mut laid, |text| {
-            content_lines(text, MessageRole::Assistant, (width, measure), theme)
-        });
+        let reply = block.members[0];
+        let render =
+            |text: &str| content_lines(text, MessageRole::Assistant, (width, measure), theme);
+        state.extend(reply.content(), &mut laid, render, (width, theme));
         Body {
             laid,
             toggles: Vec::new(),
-            settled: Some(state),
+            settled: reply.is_streaming().then_some(state),
             steps: KeptSteps::new(),
         }
     }
