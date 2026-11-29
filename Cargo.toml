@@ -43,6 +43,7 @@ members = [
     "crates/store/aura-store-snapshot",
     "crates/store/aura-store-record",
     "crates/store/aura-store-db",
+    "crates/store/aura-db",
     "crates/model/aura-model",
     "crates/context/aura-context-prompts",
     "crates/context/aura-context-compaction",
@@ -224,6 +225,11 @@ rayon = "1.10"
 
 # Logging
 tracing = "0.1"
+
+# Postgres, the canonical database (aura-db, docs/postgres-migration.md).
+# One dependency for the pool, TLS and versioned migrations; rustls on ring
+# with the OS roots, the TLS stack reqwest already uses, so no OpenSSL.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "migrate"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Testing
