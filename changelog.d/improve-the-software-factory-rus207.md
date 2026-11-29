@@ -189,3 +189,7 @@
   before a turn, and only when it could tell nothing ran there. It now
   also tries right after each turn ends, when it knows the run is over,
   so the next turn has its tools.
+- A machine too old to say what it runs is no longer stuck outdated
+  for good: with no turn under way, the hub treats it as idle once it
+  has seen a run there end, or after 30 minutes of not knowing, and
+  updates it.

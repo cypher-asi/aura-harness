@@ -367,6 +367,8 @@ pub struct CloudHub {
     hub_build: Mutex<Option<node_update::BuildSeen>>,
     /// Rebuilds of the cloud build when it is older than the hub
     cloud_build: cloud_build::CloudBuild,
+    /// Old nodes that can't say what they run, by agent (hex)
+    quiet: Mutex<HashMap<String, node_update::Quiet>>,
     /// Runs whose turn the hub stopped watching without knowing it ended:
     /// their marks stay ([`Self::end_turn_mark`]).
     unsettled: Mutex<HashSet<String>>,

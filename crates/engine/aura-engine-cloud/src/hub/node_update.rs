@@ -15,7 +15,10 @@
 //!     too old to answer counts as idle only once its hub socket has
 //!     reported what it runs.
 //! - When any of that can't be told, the node stays as it is until a
-//!   later turn.
+//!   later turn. A node too old to say counts as idle, with no turn
+//!   mark, once this hub has seen a run of it end, or after
+//!   [`UNKNOWN_IDLE_AFTER`] of not knowing: otherwise such a machine
+//!   could never be updated without a recall.
 //! - It is tried before each turn and again right after each turn ends
 //!   ([`CloudHub::run_turn`]), when the turn mark is gone and the run is
 //!   known over, so an update a rebuild made due needs no idle moment
@@ -69,6 +72,15 @@ impl CloudHub {
         self.install_build(agent, boot).await
     }
 
+    /// The update tried right after a turn of `agent` ended
+    /// ([`CloudHub::run_turn`]). Its end was seen ([`Self::saw_run_end`])
+    /// and its mark ended, so an old node that can't say what it runs
+    /// counts as idle here. Returns whether the node was restarted.
+    pub(super) async fn update_after_turn(&self, agent: &str) -> bool {
+        self.update_outdated_node(agent, &BootReporter::none())
+            .await
+    }
+
     /// What `agent`'s node runs: by its own answer, else, for a node too
     /// old to give one, by what its hub socket last reported.
     pub(super) async fn node_activity(&self, agent: &str) -> NodeActivity {
@@ -84,14 +96,47 @@ impl CloudHub {
         }
     }
 
-    /// What `agent`'s node last reported on its hub socket: unknown
-    /// until the socket said anything since it opened.
+    /// What `agent`'s node last reported on its hub socket. With no
+    /// report, idle when [`Self::quiet_enough`] says so, else unknown.
     fn reported_activity(&self, agent: &str) -> NodeActivity {
         match self.reported_running(agent) {
             Some(true) => NodeActivity::Running,
             Some(false) => NodeActivity::Idle,
+            None if self.quiet_enough(agent, std::time::Instant::now()) => NodeActivity::Idle,
             None => NodeActivity::Unknown("its hub socket hasn't reported what runs there".into()),
         }
+    }
+
+    /// Whether a node that can't say what it runs counts as idle (the
+    /// caller checked there is no turn mark): this hub saw a run of it
+    /// end, or it has been unknown for [`UNKNOWN_IDLE_AFTER`] since the
+    /// hub first asked.
+    pub(super) fn quiet_enough(&self, agent: &str, now: std::time::Instant) -> bool {
+        let mut quiet = self.quiet.lock();
+        let entry = quiet.entry(agent.to_string()).or_insert(Quiet {
+            unknown_since: now,
+            run_ended: false,
+        });
+        entry.run_ended || now.duration_since(entry.unknown_since) >= UNKNOWN_IDLE_AFTER
+    }
+
+    /// Forget what this hub knew of `agent`'s old node: it was recalled,
+    /// or its machine is gone, so a machine it is placed on next starts
+    /// unknown, not idle.
+    pub(super) fn forget_quiet(&self, agent: &str) {
+        self.quiet.lock().remove(agent);
+    }
+
+    /// This hub saw a run of `agent`'s node end.
+    pub(super) fn saw_run_end(&self, agent: &str) {
+        self.quiet
+            .lock()
+            .entry(agent.to_string())
+            .and_modify(|quiet| quiet.run_ended = true)
+            .or_insert(Quiet {
+                unknown_since: std::time::Instant::now(),
+                run_ended: true,
+            });
     }
 
     /// Put the hub's cloud build on `agent`'s machine and restart its
@@ -118,6 +163,19 @@ impl CloudHub {
             }
         }
     }
+}
+
+/// How long a node that can't say what it runs stays unknown, with no
+/// turn mark and no run seen ending, before it counts as idle.
+pub(super) const UNKNOWN_IDLE_AFTER: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// What the hub knows of a node too old to say what it runs.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Quiet {
+    /// When the hub first couldn't tell
+    unknown_since: std::time::Instant,
+    /// Whether it saw a run of the node end
+    run_ended: bool,
 }
 
 /// The tools an outdated node's agents can't use: an older aura may lack

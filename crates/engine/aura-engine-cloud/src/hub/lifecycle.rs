@@ -81,6 +81,7 @@ impl CloudHub {
             updates: Mutex::new(HashMap::new()),
             hub_build: Mutex::new(None),
             cloud_build: super::cloud_build::CloudBuild::default(),
+            quiet: Mutex::new(HashMap::new()),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
         });
@@ -217,6 +218,7 @@ impl CloudHub {
                     format!("{} is gone; {} runs here again", agent.machine, agent.name),
                 );
                 self.placements.lock().agents.remove(hex);
+                self.forget_quiet(hex);
             }
         }
     }
