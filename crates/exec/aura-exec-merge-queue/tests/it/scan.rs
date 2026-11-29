@@ -90,37 +90,15 @@ async fn a_moved_head_is_queued_again_and_an_unknown_owner_is_skipped() {
     assert_eq!(entries[0].head, moved);
 }
 
-/// A `gh` that refuses the credentials the way GitHub does.
+/// A `gh` that refuses the credentials the way GitHub does, written so
+/// that no other test's fork can hold it open ("Text file busy").
 fn refusing_gh(dir: &std::path::Path) -> std::path::PathBuf {
     let gh = dir.join("gh");
-    std::fs::write(
+    aura_exec_merge_queue::test_support::write_executable(
         &gh,
         "#!/bin/sh\necho 'HTTP 401: Bad credentials (https://api.github.com/graphql)' >&2\nexit 1\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    wait_until_runnable(&gh);
+    );
     gh
-}
-
-/// Wait until `program`, just written, can run. A test forking a process
-/// on another thread while it was being written holds a copy of its
-/// write handle until that child execs, and running it meanwhile fails
-/// with "Text file busy" (ETXTBSY), which made this test flaky.
-fn wait_until_runnable(program: &std::path::Path) {
-    const ETXTBSY: i32 = 26;
-    for _ in 0..200 {
-        match std::process::Command::new(program).output() {
-            Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            _ => return,
-        }
-    }
 }
 
 #[cfg(unix)]
