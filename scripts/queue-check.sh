@@ -41,12 +41,21 @@
 #
 # The gateway's check is skipped while `gateway/Cargo.toml` doesn't exist.
 #
+# `aura-db/`, the Postgres data layer, is a project of its own too (its own
+# workspace, docs/monorepo.md section 10.7): a change there runs its own
+# check, skipped while `aura-db/Cargo.toml` doesn't exist, and, once the
+# harness depends on it (its `Cargo.lock` lists `aura-db`), the whole
+# harness's as well.
+#
 # Run from anywhere; exits with the first failing check's status.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 GATEWAY_DIR=gateway
+DB_DIR=aura-db
+# Files of a project of their own, not the harness's.
+OTHER_PROJECTS="^(${GATEWAY_DIR}|${DB_DIR})/"
 # Harness files every crate builds with: a change checks the whole workspace.
 EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|scripts/|workspace-hack/|\.aura/merge-queue\.toml)'
 # Harness files no crate builds or tests with.
@@ -218,15 +227,27 @@ run() {
     "$@"
 }
 
+# Whether the harness depends on aura-db, so a change there can break it.
+harness_uses_db() {
+    [[ -f Cargo.lock ]] && grep -qx 'name = "aura-db"' Cargo.lock
+}
+
 harness=false
 gateway=false
+db=false
 if files=$(changed_files); then
-    grep -qv "^${GATEWAY_DIR}/" <<<"$files" && harness=true
+    grep -qvE "$OTHER_PROJECTS" <<<"$files" && harness=true
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
-    selection=$(harness_selection "$(grep -v "^${GATEWAY_DIR}/" <<<"$files" || true)")
+    grep -q "^${DB_DIR}/" <<<"$files" && db=true
+    selection=$(harness_selection "$(grep -vE "$OTHER_PROJECTS" <<<"$files" || true)")
+    if $db && harness_uses_db; then
+        harness=true
+        selection=--workspace
+    fi
 else
     harness=true
     gateway=true
+    db=true
     selection=--workspace
 fi
 
@@ -247,5 +268,16 @@ if $gateway; then
         cargo "$check" "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
     else
         echo "queue-check: gateway: no ${GATEWAY_DIR}/Cargo.toml yet; skipped"
+    fi
+fi
+
+if $db; then
+    if [[ -f "$DB_DIR/Cargo.toml" ]]; then
+        all=()
+        [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
+        SQLX_OFFLINE=true cargo "$check" "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
+    else
+        echo "queue-check: aura-db: no ${DB_DIR}/Cargo.toml yet; skipped"
     fi
 fi

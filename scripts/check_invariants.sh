@@ -45,8 +45,8 @@ report() {
 # Run `rg` against the repo, stream each match through an allowlist
 # regex, and report anything left as a violation. Using a PCRE-ish
 # allowlist keeps the matrix readable and avoids --glob explosions.
-# The gateway in `gateway/` is a separate service with rules of its own
-# (docs/monorepo.md): the harness's invariants don't scan it.
+# The gateway in `gateway/` and aura-db in `aura-db/` are projects with rules of their own
+# (docs/monorepo.md): the harness's invariants don't scan them.
 run_band() {
     local invariant="$1"; shift
     local description="$1"; shift
@@ -55,7 +55,7 @@ run_band() {
 
     # `|| true` so rg's own exit code (1 on zero matches) doesn't trip `set -e`.
     local raw
-    raw=$(rg -n --hidden --glob '!target/**' --glob '!.git/**' --glob '!gateway/**' --type rust "$pattern" . || true)
+    raw=$(rg -n --hidden --glob '!target/**' --glob '!.git/**' --glob '!gateway/**' --glob '!aura-db/**' --type rust "$pattern" . || true)
     if [[ -z "$raw" ]]; then
         return 0
     fi
