@@ -271,6 +271,16 @@ async fn merge_fetched(
     )
     .await?;
     if merged.status.success() {
+        // Files the branch added under a folder the target moved from the
+        // top follow it, as git's own rename detection can't do.
+        let mut how = String::new();
+        aura_exec_merge_queue::moved_roots::after_merge(workspace, timeout, &mut how)
+            .await
+            .map_err(|e| GitToolError::NonZeroExit {
+                op: "merge",
+                exit_code: -1,
+                stderr: e.to_string(),
+            })?;
         let after = head_commit(workspace, timeout).await?;
         return Ok(if after == before {
             "up to date".to_string()

@@ -347,6 +347,7 @@ impl GitIntegrator {
             let resolved = self.settle(&worktree, target, &merged.stderr).await?;
             how.push_str(&format!("; resolved {} mechanically", resolved.join(", ")));
         }
+        crate::moved_roots::after_merge(&worktree, timeout, &mut how).await?;
         let landing = git::ok(&worktree, &["rev-parse", "HEAD"], timeout).await?;
         Ok((landing, how))
     }

@@ -659,21 +659,36 @@ quiet moment:
 6. The user: the CI workflows, the harness's Render settings and this
    project's build and test commands in Aura.
 
-**Following it.**
+**Following it** (landed as #277, `74c32ee8`). A branch from before the
+move:
 
-- Every agent's branch: `git config merge.renameLimit 10000`, then `git
-  fetch && git merge origin/main`. Git's rename detection carries edits
-  of moved files to their new paths, and its directory-rename detection
-  puts new files (a fragment in `changelog.d/`, a new module in
-  `crates/x/src/`) in the moved folders. Conflicts are left only where a
-  branch edits what commit 2 edits (the scripts, the prompts).
-- Entries waiting in the queue during the hold are merged with the new
-  `main` by the queue when they run, the same way. One that fails is
-  parked with its reason, and its agent merges `main` and ships again.
-- Cloud workspaces: their next pull brings the move. `/workspace/target`
-  stays warm; the next start builds new snapshots.
-- Agents' prompts and `.cursor/rules.md` (in commit 2) say where to run
-  cargo from the moment the move lands.
+1. `git fetch origin && git merge origin/main`. Git's rename detection
+   carries edits of moved files to their new paths, and since #253 every
+   merge the queue and `git_ship` make carries a file the branch added in
+   a folder that moved (`merge.directoryRenames`, a rename limit of
+   20000). For a merge by hand, add `-c merge.directoryRenames=true -c
+   merge.renameLimit=20000`.
+2. Look for files left at the old places: `git ls-files | grep -vE
+   '^(repos|docs|scripts|\.aura|\.github|\.cursor)/|^README.md$|^rust-toolchain.toml$|^\.gitignore$'`.
+   Git doesn't move a file added in a folder that moved from the top of
+   the repo (`crates/` into `repos/aura-harness/`), so a merge by hand can
+   leave one there; `git mv` it under `repos/aura-harness/`. The queue and
+   `git_ship` do this themselves (`moved_roots`): a file a
+   branch added under a top-level folder the target moved whole follows
+   it into the merge commit.
+3. Run `cargo` from the project's folder: `cd repos/aura-harness` (or
+   `repos/aura-gateway`, `repos/aura-db`). There is no workspace at the
+   top. The harness's scripts are in `repos/aura-harness/scripts/`; the
+   old `scripts/*.sh` paths are hand-offs (10.4a).
+4. Changelog fragments go in the project's `repos/<project>/changelog.d/`.
+5. Ship as usual. A branch that still adds `crates/...` at the top gets
+   it moved on its merge; one that edits a path both sides moved
+   resolves as any conflict.
+
+Entries waiting in the queue are merged with the new `main` by the queue
+when they run, the same way. Cloud workspaces pick up the move on their
+next pull; `/workspace/target` stays warm, and the next start builds new
+snapshots.
 
 ### 10.7 `aura-db`
 
