@@ -12,9 +12,12 @@
 //!
 //! What can be done to an entry by hand ([`entry_actions`]) is a link on
 //! its first row while it is lit, and a key on the highlighted entry (or
-//! the one whose detail is open): `r` queues a failed merge again or
-//! runs a waiting one next, `x` cancels a waiting one and `u` lets a
-//! parked one run. Each sends the same `QueueAction` its link does.
+//! the one whose detail is open): `r` requeues a failed merge, `p`
+//! prioritizes a waiting one (runs it next), `x` cancels a waiting one
+//! and `u` unparks a parked one. A key the entry has no action for does
+//! nothing. Each sends the one `QueueAction` its link does, with the
+//! same action string; the tab keeps no state of its own about it, and
+//! what came of it arrives as chat lines and a new `MergeQueueView`.
 
 use crate::app::processes::SIDE_PAGE;
 use crate::app::scroll::InfoScroll;
@@ -74,7 +77,7 @@ const PRIORITIZE: EntryAction = EntryAction {
     action: "prioritize",
     label: "Run next",
     short: "run next",
-    key: 'r',
+    key: 'p',
 };
 const CANCEL: EntryAction = EntryAction {
     action: "cancel",
@@ -422,11 +425,12 @@ impl App {
         });
     }
 
-    /// The letter keys of QUEUE: `r`, `x` and `u` run the action of that
-    /// key on the entry they act on, when it has one. Returns whether the
-    /// key is one of them, so the input does not take it.
+    /// The letter keys of QUEUE: `r`, `p`, `x` and `u` run the action of
+    /// that key on the entry they act on, when it has one, and do nothing
+    /// when it has not. Returns whether the key is one of them, so the
+    /// input does not take it.
     pub(in crate::app) fn channel_queue_letter(&mut self, letter: char) -> bool {
-        if !matches!(letter, 'r' | 'x' | 'u') {
+        if !matches!(letter, 'r' | 'x' | 'u' | 'p') {
             return false;
         }
         let Some(entry) = self.channel_queue_target() else {

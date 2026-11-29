@@ -472,10 +472,14 @@ What the rows are depends on what the tab shows:
     entry row 1 shows its actions as `muted` links before the code
     (`run next · cancel`); a narrow row drops the code, then the last
     actions, to keep the title eight columns.
+  - **Actions** by state: a failed merge can be requeued; a waiting one
+    prioritized (run next) or cancelled, and a parked one unparked too;
+    a running or merged one has none. Each sends one `QueueAction` and
+    opens no page; the row shows what the next `MergeQueueView` says.
   - **Keys:** ↑↓ move by entry, PgUp/PgDn a page, Home/End to the ends;
-    `r` queues a failed merge again or runs a waiting one next, `x`
-    cancels a waiting one, `u` lets a parked one run. The wheel scrolls
-    an entry a notch and never moves the highlight.
+    on the highlighted entry `r` requeues, `p` prioritizes, `x` cancels
+    and `u` unparks, each only when the entry offers it. The wheel
+    scrolls an entry a notch and never moves the highlight.
   - **Detail:** Enter, or a click on an entry off its links, shows that
     entry as a document in place of the list, under a `← QUEUE` row that
     goes back (as Esc does): BROKEN, its state and sha, its branch, its

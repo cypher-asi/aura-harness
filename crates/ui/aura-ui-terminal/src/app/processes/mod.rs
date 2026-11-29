@@ -158,7 +158,7 @@ impl App {
     /// Keys of the side panel's lists that would otherwise go to the input,
     /// used while it is empty: Home/End jump, Space folds in the trees, and
     /// each tab's letters (`[`/`]`/`o`/`r` on Repo, `o`/`k`/`l` on
-    /// Processes, `g` on Trace, `p`/`t` on Tasks, `r`/`x`/`u` on QUEUE).
+    /// Processes, `g` on Trace, `p`/`t` on Tasks, `r`/`p`/`x`/`u` on QUEUE).
     pub(super) fn handle_side_list_shortcut(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers

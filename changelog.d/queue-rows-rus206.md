@@ -16,10 +16,11 @@
   failing tests and their output, every time and fact, its actions),
   and Esc or `← QUEUE` goes back.
 - An entry's actions show as links on its first row while it is lit, and
-  run from the keys on the highlighted entry: `r` queues a failed merge
-  again or runs a waiting one next, `x` cancels a waiting one and `u`
-  lets a parked one run. The hold stays a line of its own above the
-  list.
+  run from the keys on the highlighted entry: `r` requeues a failed
+  merge, `p` prioritizes a waiting one, `x` cancels a waiting one and `u`
+  unparks a parked one. A key does nothing on an entry without that
+  action. The hold (`Held by …: why` with its Resume link, or `Hold the
+  queue`) stays a line of its own above the list.
 - The session now sends when a merge last started, so a running merge
   counts its time from then.
 - In the desktop app each QUEUE entry gets the same half row of room as
