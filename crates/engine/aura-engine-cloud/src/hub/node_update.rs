@@ -22,6 +22,10 @@ use std::sync::Arc;
 use super::{CloudHub, TurnAsk};
 use crate::boot::{BootReporter, BootStage};
 
+/// What a turn on a node left old goes without, said with each stage the
+/// update skips ([`CloudHub::hold_back_commit_tools`]).
+const TOOLS_OFF: &str = "commit tools stay off until it is updated";
+
 /// The stages an update of an outdated node runs, in order.
 pub(super) const UPDATE_STAGES: [BootStage; 6] = [
     BootStage::CheckVersion,
@@ -67,6 +71,7 @@ impl CloudHub {
             })
             .await;
         if let Ok(Some(why)) = held {
+            let why = format!("{why}; {TOOLS_OFF}");
             for stage in &UPDATE_STAGES[1..] {
                 boot.skip(*stage, why.clone());
             }
@@ -119,7 +124,9 @@ impl CloudHub {
     /// Put the hub's cloud build on `agent`'s machine and restart its
     /// node, as [`crate::fleet::VmFleet::update_node`] does.
     async fn install_build(&self, agent: &str, boot: &BootReporter) -> bool {
+        // Still old: its turn runs without the commit tools.
         let skip_rest = |why: String| {
+            let why = format!("{why}; {TOOLS_OFF}");
             for stage in &UPDATE_STAGES[1..] {
                 boot.skip(*stage, why.clone());
             }
@@ -139,7 +146,12 @@ impl CloudHub {
         }
         match self.fleet.update_node(agent, binary.bytes, boot).await {
             Ok(NodeUpdate::Updated) => true,
-            Ok(NodeUpdate::Current) => skip_rest("it runs the hub's build already".into()),
+            Ok(NodeUpdate::Current) => {
+                for stage in &UPDATE_STAGES[1..] {
+                    boot.skip(*stage, "it runs the hub's build already".to_string());
+                }
+                false
+            }
             Ok(NodeUpdate::Busy) => skip_rest("its machine works right now".into()),
             Err(err) => {
                 tracing::warn!(%agent, error = %err, "could not update an old cloud node");
