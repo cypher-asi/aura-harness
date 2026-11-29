@@ -40,9 +40,9 @@ pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};
 pub use pool::{check, connect, migrate, ServerInfo};
 pub use record::{
-    acquire_writer, append, head, release_writer, scan, AgentKey, Head, Lease, RecordRow,
+    acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };
-pub use signin::ensure_personal_org;
+pub use signin::{ensure_personal_org, find_personal_org};
 pub use tenant::{members, org, Member, Org, Tenant, TenantTx};
 pub use url::DatabaseUrl;
 

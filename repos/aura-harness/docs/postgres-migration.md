@@ -1,10 +1,13 @@
 # Moving all state to Postgres
 
-Status: **decided, Phase 1 in progress.** D1-D10 are decided (section
+Status: **decided, Phase 3 in progress.** D1-D10 are decided (section
 10); D11 (PlanetScale plan and region) waits on the user, and until then
 the design assumes a `main` production branch and a `dev` branch for
-development and tests. PR #245 added `aura-db` and `aura db check`, which
-only connect. Nothing is migrated yet.
+development and tests. Phase 1 added `aura-db` with tenancy and the
+record store; Phase 2 (#270, #273) copies each agent's record to
+Postgres in `AURA_DB_MODE=shadow`; Phase 3 adds `aura db verify`, which
+compares that copy with the local store. Nothing reads from Postgres
+yet.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -321,6 +324,21 @@ migration: copy, verify, and only then switch, keeping the old data.
 A failure at any step leaves aura on its local data, and the next run
 resumes.
 
+**The record is imported already.** The shadow sync of Phase 2 sends
+every entry Postgres doesn't have, old ones included, so turning on
+`AURA_DB_MODE=shadow` imports an agent's whole record. Its verification
+is `aura db verify [--dir <data dir>]`: for every agent either side has,
+it compares Postgres with the local store entry by entry, down to the
+opened body, and prints one line each (match; behind, a correct prefix
+not synced yet; mismatch at entry N; ahead; only in Postgres), then a
+summary. It exits non-zero on anything but a match or a copy behind.
+It writes nothing: the local store is opened as a RocksDB secondary,
+so the app may be running, with its log in a temporary folder; in
+Postgres the tenant is looked up, never created, and no lease is taken.
+A store that isn't encrypted yet or is part way through it is refused.
+The other domains get their import and verification in their own PRs,
+as each moves (Phase 5).
+
 ## 8. Rollout
 
 Each phase is a few small PRs that keep main green, behind
@@ -331,9 +349,9 @@ Each phase is a few small PRs that keep main green, behind
 | 0 | `aura-db`, `aura db check` (#245) | off |
 | 1 | Tenancy (orgs, users, personal orgs, RLS, `TenantTx`, `aura db migrate`), then the record store with its invariant tests | off |
 | 2 | The flusher in shadow: local stays the truth, Postgres gets a copy, a checker compares them | shadow |
-| 3 | `aura db import` and its verification, per domain | shadow |
+| 3 | `aura db verify` for the record (the shadow sync imports it, section 7); then the app reads records from Postgres, falling back to local | shadow |
 | 4 | Postgres is the truth; the local store becomes the buffer and cache | primary |
-| 5 | Each file store of section 1.2 moves, one domain per PR, through the buffer | primary |
+| 5 | Each file store of section 1.2 moves, one domain per PR, through the buffer, each with its import and verification (section 7) | primary |
 | 6 | The hub writes for cloud agents, including the new sync of node memories and skills (section 5) | primary |
 | 7 | Per-org roles (section 2.5), before a second org | primary |
 

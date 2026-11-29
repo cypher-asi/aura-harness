@@ -47,6 +47,29 @@ pub async fn ensure_personal_org(pool: &PgPool, zos_user_id: &str) -> Result<Ten
     })
 }
 
+/// The tenant of zOS user `zos_user_id` if they have signed in before:
+/// their personal org, looked up without creating anything. For readers
+/// that must write nothing, like `aura db verify`.
+///
+/// # Errors
+/// [`DbError::Query`] when the database refuses it, or the user has no
+/// org they own.
+pub async fn find_personal_org(
+    pool: &PgPool,
+    zos_user_id: &str,
+) -> Result<Option<Tenant>, DbError> {
+    let mut tx = pool.begin().await.map_err(|e| failed("begin", &e))?;
+    sqlx::query(queries::SET_SIGNING_IN)
+        .bind(zos_user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| failed("sign in", &e))?;
+    let found = existing(&mut tx, zos_user_id).await?;
+    // It only read: roll back rather than commit.
+    tx.rollback().await.map_err(|e| failed("roll back", &e))?;
+    Ok(found)
+}
+
 /// The user's personal org, if they have one.
 async fn existing(conn: &mut PgConnection, zos_user_id: &str) -> Result<Option<Tenant>, DbError> {
     let user: Option<Uuid> = sqlx::query_scalar(queries::USER_BY_ZOS)

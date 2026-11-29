@@ -32,6 +32,11 @@ impl Fixture {
         Self { dir, keys }
     }
 
+    /// The whole fixture: the data directory and the key's folder.
+    pub(super) fn dir_root(&self) -> PathBuf {
+        self.dir.path().to_path_buf()
+    }
+
     pub(super) fn data(&self) -> PathBuf {
         self.dir.path().join("data")
     }

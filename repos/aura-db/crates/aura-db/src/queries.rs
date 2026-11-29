@@ -85,6 +85,10 @@ pub(crate) const MOVE_HEAD: &str = "UPDATE agent_heads \
 pub(crate) const HEAD: &str =
     "SELECT head_seq, head_hash FROM agent_heads WHERE org_id = $1 AND agent_id = $2";
 
+/// Every head of the org, by agent id.
+pub(crate) const HEADS: &str = "SELECT agent_id, head_seq, head_hash FROM agent_heads \
+     WHERE org_id = $1 ORDER BY agent_id";
+
 /// Up to `$4` entries from `$3`, in seq order.
 pub(crate) const SCAN: &str = "SELECT seq, tx_hash, prev_hash, kind, body FROM record_entries \
      WHERE org_id = $1 AND agent_id = $2 AND seq >= $3 ORDER BY seq LIMIT $4";
@@ -120,6 +124,7 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("INSERT_ENTRIES", INSERT_ENTRIES),
     ("MOVE_HEAD", MOVE_HEAD),
     ("HEAD", HEAD),
+    ("HEADS", HEADS),
     ("SCAN", SCAN),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),

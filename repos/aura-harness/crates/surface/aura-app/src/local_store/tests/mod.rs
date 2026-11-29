@@ -1,6 +1,7 @@
 //! Opening the app's store: fresh installs, the one-time migration,
 //! interruptions, and missing or wrong keys.
 
+mod secondary;
 mod support;
 
 use super::LocalStoreError;

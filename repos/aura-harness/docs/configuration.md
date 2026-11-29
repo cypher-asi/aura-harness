@@ -177,7 +177,7 @@ Without the App, or when it isn't installed on the repository, the secret holds 
 
 ## Database (Postgres)
 
-The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing aura uses is stored there yet. `aura db check` connects, runs `SELECT version()` and prints the server's version; it warns when the role is a superuser or has `BYPASSRLS`, since row-level security doesn't bind such a role. `aura db migrate` applies the schema's migrations that the database doesn't have yet; on PlanetScale, run it on the `dev` branch first.
+The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Only shadow mode stores anything there yet (below). `aura db check` connects, runs `SELECT version()` and prints the server's version; it warns when the role is a superuser or has `BYPASSRLS`, since row-level security doesn't bind such a role. `aura db migrate` applies the schema's migrations that the database doesn't have yet; on PlanetScale, run it on the `dev` branch first. `aura db verify [--dir <data dir>]` compares the copy shadow mode made of every agent's record with the local store (data dir: `--dir`, else `AURA_DATA_DIR`, else `./aura_data`) and prints one line per agent: match, behind (not synced yet), mismatch at entry N, ahead, or only in Postgres. It exits non-zero on a mismatch, an agent ahead or only in Postgres, or a read error. It needs a zOS sign-in, writes nothing, and may run while the app does.
 
 Put `DATABASE_URL` in `~/.aura/.env` (`chmod 600`), or in the repo's `.env` for development. Both are gitignored, and every aura binary reads them. Copy the PlanetScale string from the database's **Connect** page and keep its `sslmode=verify-full`:
 

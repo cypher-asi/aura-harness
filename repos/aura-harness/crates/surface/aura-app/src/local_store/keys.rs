@@ -58,16 +58,33 @@ impl KeySource {
             return Ok(Self::File(PathBuf::from(path)));
         }
         let store_id = store_id(data_dir)?;
+        Ok(Self::keychain(data_dir, &store_id))
+    }
+
+    /// [`Self::for_data_dir`] for a reader that must create nothing:
+    /// `None` when the data directory has no store id yet (so no key).
+    ///
+    /// # Errors
+    /// The store id can't be read.
+    pub fn existing(data_dir: &Path) -> Result<Option<Self>, LocalStoreError> {
+        if let Some(path) = std::env::var_os(ENV_STATE_KEY_FILE).filter(|v| !v.is_empty()) {
+            return Ok(Some(Self::File(PathBuf::from(path))));
+        }
+        Ok(read_store_id(data_dir)?.map(|id| Self::keychain(data_dir, &id)))
+    }
+
+    /// The keychain entry of store `store_id` in `data_dir`.
+    fn keychain(data_dir: &Path, store_id: &str) -> Self {
         let user = format!("store-key:{store_id}");
         let fallback = data_dir.join(FALLBACK_KEY_FILENAME);
         let label = format!(
             "the OS keychain (entry aura/{user}, or the file {} without a keychain)",
             fallback.display()
         );
-        Ok(Self::Keychain {
+        Self::Keychain {
             secret: KeychainSecret::new(user, fallback),
             label,
-        })
+        }
     }
 
     /// Where the key is, for messages. Never the key itself.
@@ -134,22 +151,32 @@ impl KeySource {
     }
 }
 
-/// The store id in `data_dir`, created when there is none.
-fn store_id(data_dir: &Path) -> Result<String, LocalStoreError> {
+/// The store id in `data_dir`; `None` when there is none.
+fn read_store_id(data_dir: &Path) -> Result<Option<String>, LocalStoreError> {
     let path = data_dir.join(STORE_ID_FILENAME);
     let failed = |detail: String| LocalStoreError::Key {
         location: path.display().to_string(),
         detail,
     };
     match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            return uuid::Uuid::parse_str(text.trim())
-                .map(|id| id.to_string())
-                .map_err(|e| failed(format!("not a store id: {e}")));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(failed(format!("reading: {e}"))),
+        Ok(text) => uuid::Uuid::parse_str(text.trim())
+            .map(|id| Some(id.to_string()))
+            .map_err(|e| failed(format!("not a store id: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(failed(format!("reading: {e}"))),
     }
+}
+
+/// The store id in `data_dir`, created when there is none.
+fn store_id(data_dir: &Path) -> Result<String, LocalStoreError> {
+    if let Some(id) = read_store_id(data_dir)? {
+        return Ok(id);
+    }
+    let path = data_dir.join(STORE_ID_FILENAME);
+    let failed = |detail: String| LocalStoreError::Key {
+        location: path.display().to_string(),
+        detail,
+    };
     let id = uuid::Uuid::new_v4().to_string();
     std::fs::create_dir_all(data_dir).map_err(|e| failed(format!("creating its folder: {e}")))?;
     // Not secret, but written once: `create_new` keeps a racing writer's id.
