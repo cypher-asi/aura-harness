@@ -9,3 +9,6 @@
 
 # The gateway (formerly aura-router).
 /gateway/   @real-n3o
+
+# aura-db, the Postgres data layer.
+/aura-db/   @real-n3o

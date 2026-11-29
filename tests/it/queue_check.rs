@@ -441,3 +441,38 @@ fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
     let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
     assert_eq!(calls, ["build -p app -p aura"]);
 }
+
+/// What aura-db's test check runs.
+const DB_TEST: &str = "test --manifest-path aura-db/Cargo.toml --workspace";
+
+#[test]
+fn an_aura_db_change_runs_its_own_check_and_waits_for_it() {
+    let repo = Repo::new(true);
+    repo.merge_entry_changing(&["aura-db/README.md"]);
+    let (ok, calls) = repo.check("test");
+    assert!(ok);
+    assert!(
+        calls.is_empty(),
+        "no aura-db yet, and no harness: {calls:?}"
+    );
+
+    let repo = Repo::new(true);
+    repo.write("aura-db/Cargo.toml", "[workspace]\n");
+    repo.commit("aura-db");
+    repo.merge_entry_changing(&["aura-db/crates/aura-db/src/lib.rs"]);
+    let (ok, calls) = repo.check("test");
+    assert!(ok);
+    assert_eq!(calls, [DB_TEST], "the harness doesn't use it yet");
+}
+
+#[test]
+fn an_aura_db_change_checks_the_harness_once_the_harness_uses_it() {
+    let repo = Repo::new(true);
+    repo.write("aura-db/Cargo.toml", "[workspace]\n");
+    repo.write("Cargo.lock", "[[package]]\nname = \"aura-db\"\n");
+    repo.commit("the harness depends on aura-db");
+    repo.merge_entry_changing(&["aura-db/crates/aura-db/src/lib.rs"]);
+    let (ok, calls) = repo.check("test");
+    assert!(ok);
+    assert_eq!(calls, [HARNESS_TEST, DB_TEST]);
+}
