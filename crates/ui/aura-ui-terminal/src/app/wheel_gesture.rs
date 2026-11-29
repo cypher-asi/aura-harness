@@ -26,6 +26,8 @@ pub(crate) const GESTURE_GAP: Duration = Duration::from_millis(200);
 pub(crate) enum WheelTarget {
     /// The to-do drawer's rows
     TodoDrawer,
+    /// The queued-messages panel's entries
+    QueuePanel,
     /// The input box's text
     Input,
     /// A panel
@@ -131,6 +133,9 @@ impl App {
         if contains(self.todo_scroll_rows(), column, row) {
             return Some(WheelTarget::TodoDrawer);
         }
+        if contains(self.queue_scroll_rows(), column, row) {
+            return Some(WheelTarget::QueuePanel);
+        }
         let input_scrolls = self
             .areas
             .input_rows
@@ -145,6 +150,7 @@ impl App {
     fn wheel_target_area(&self, target: WheelTarget) -> Option<Rect> {
         match target {
             WheelTarget::TodoDrawer => self.todo_scroll_rows(),
+            WheelTarget::QueuePanel => self.queue_scroll_rows(),
             WheelTarget::Input => self.areas.input,
             WheelTarget::Panel(panel) => match panel {
                 PanelFocus::Swarm => self.areas.swarm,

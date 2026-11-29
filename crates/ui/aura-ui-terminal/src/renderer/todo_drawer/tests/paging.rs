@@ -62,17 +62,17 @@ fn a_click_on_more_loads_the_next_page_and_counts_the_rest() {
     app.process_command(open_list(60));
     let first = tall(&mut app);
     assert!(
-        row_with(&first, "+56 more").is_some(),
+        row_with(&first, "+55 more").is_some(),
         "{}",
         first.join("\n")
     );
-    assert!(row_with(&first, "Item 4 ").is_none());
+    assert!(row_with(&first, "Item 5 ").is_none());
 
-    click_on(&mut app, &first, "+56 more");
-    assert_eq!(app.todo_loaded(), Some(4 + TODO_PAGE));
+    click_on(&mut app, &first, "+55 more");
+    assert_eq!(app.todo_loaded(), Some(5 + TODO_PAGE));
     let loaded = tall(&mut app);
     assert!(
-        row_with(&loaded, "+56 more").is_none(),
+        row_with(&loaded, "+55 more").is_none(),
         "the count moved on"
     );
     assert!(
@@ -81,13 +81,13 @@ fn a_click_on_more_loads_the_next_page_and_counts_the_rest() {
         loaded.join("\n")
     );
 
-    // The row went to the end of what is loaded, counting what is left.
+    // The header counts what is left; the loaded items end at the 25th.
     let end = scroll_to_end(&mut app);
-    assert!(row_with(&end, "Item 23 ").is_some(), "{}", end.join("\n"));
-    assert!(row_with(&end, "Item 24 ").is_none());
-    let (more, _) = row_with(&end, "+36 more").expect("the rest counted");
-    let (last, _) = row_with(&end, "Item 23 ").unwrap();
-    assert!(more > last, "after the last loaded item");
+    assert!(row_with(&end, "Item 24 ").is_some(), "{}", end.join("\n"));
+    assert!(row_with(&end, "Item 25 ").is_none());
+    let (more, _) = row_with(&end, "+35 more").expect("the rest counted");
+    let (head, _) = header(&end).unwrap();
+    assert_eq!(more, head, "in the header");
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn the_wheel_scrolls_loaded_items_and_moves_no_highlight() {
     let mut app = App::new();
     app.process_command(open_list(60));
     let first = tall(&mut app);
-    click_on(&mut app, &first, "+56 more");
+    click_on(&mut app, &first, "+55 more");
     let before = tall(&mut app);
     let (focus, agent) = (app.focus(), app.active_agent_id().to_string());
     for _ in 0..3 {
@@ -137,20 +137,20 @@ fn folding_or_a_list_that_fits_again_goes_back_to_the_default_view() {
     let mut app = App::new();
     app.process_command(open_list(60));
     let first = tall(&mut app);
-    click_on(&mut app, &first, "+56 more");
+    click_on(&mut app, &first, "+55 more");
     assert!(app.todo_loaded().is_some());
     let loaded = tall(&mut app);
     click_on(&mut app, &loaded, "active");
     let folded = tall(&mut app);
     click_on(&mut app, &folded, "active");
     assert_eq!(app.todo_loaded(), None, "folding resets");
-    assert!(row_with(&tall(&mut app), "+56 more").is_some());
+    assert!(row_with(&tall(&mut app), "+55 more").is_some());
 
     alt(&mut app, KeyCode::Char('m'));
     app.process_command(open_list(50));
     assert_eq!(
         app.todo_loaded(),
-        Some(4 + TODO_PAGE),
+        Some(5 + TODO_PAGE),
         "a list still long keeps its pages"
     );
     app.process_command(open_list(3));

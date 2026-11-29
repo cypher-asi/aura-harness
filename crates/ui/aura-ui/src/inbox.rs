@@ -16,6 +16,13 @@ pub enum InboxKind {
 impl InboxKind {
     const ALL: [Self; 3] = [Self::Assignment, Self::Request, Self::Reply];
 
+    /// What a list calls a message of this kind: `assignment`, `message`
+    /// or `reply`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        self.word()
+    }
+
     const fn word(self) -> &'static str {
         match self {
             Self::Assignment => "assignment",
@@ -74,6 +81,20 @@ pub struct Folded<'a> {
     pub kind: InboxKind,
     /// The line it folds to: who sent it and what about
     pub summary: &'a str,
+}
+
+/// Who sent the inbox message `text`, as its naming line says: `RE36,
+/// Reviewer` for `(inbox reply 7 from RE36, Reviewer)`; `None` for text
+/// that is no inbox message, or a naming line without a sender.
+#[must_use]
+pub fn sender(text: &str) -> Option<&str> {
+    let name = text
+        .lines()
+        .take(3)
+        .find(|line| kind_named(line).is_some())?;
+    let (_, from) = name.split_once(" from ")?;
+    let from = from.strip_suffix(')')?.trim();
+    (!from.is_empty()).then_some(from)
 }
 
 /// `text` folded, when it is an inbox message, perhaps after one line
@@ -167,5 +188,16 @@ mod tests {
         assert_eq!(fold("a\n(inbox nothing 1 from X, y)"), None);
         assert_eq!(fold("a\n(inbox message 1 from X, y"), None);
         assert_eq!(fold("a\nb\nc\n(inbox message 1 from X, y)"), None);
+    }
+
+    #[test]
+    fn the_sender_is_read_from_the_naming_line() {
+        let reply = "RE36 replied: Parser done\n(inbox reply 7 from RE36, Reviewer)\nAll green.";
+        assert_eq!(sender(reply), Some("RE36, Reviewer"));
+        let assigned = header(InboxKind::Assignment, "3f", "PRC1", "coordinator", "Fix it");
+        assert_eq!(sender(&assigned), Some("PRC1, coordinator"));
+        assert_eq!(sender("just a prompt\nwith lines"), None);
+        assert_eq!(InboxKind::Reply.label(), "reply");
+        assert_eq!(InboxKind::Request.label(), "message");
     }
 }

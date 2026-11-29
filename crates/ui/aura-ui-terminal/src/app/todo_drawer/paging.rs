@@ -132,9 +132,8 @@ impl App {
     pub(crate) fn note_todo_window(
         &mut self,
         (first, open, page): (usize, usize, usize),
-        more: Option<Rect>,
+        _more: Option<Rect>,
     ) {
         self.todo_drawer.drawn = Drawn { first, open, page };
-        self.todo_drawer.more_row = more;
     }
 }

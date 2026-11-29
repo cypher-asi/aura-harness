@@ -122,17 +122,17 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
     // Six items of two rows, and the history row.
     assert_eq!(fit(&entries, 13, None), ((0..7).collect(), false));
     assert_eq!(
-        fit(&entries, 6, None),
+        fit(&entries, 5, None),
         (vec![3, 4, 6], true),
         "from the current item, with the history row"
     );
     assert_eq!(
-        fit(&entries, 5, None),
+        fit(&entries, 4, None),
         (vec![3, 6], true),
         "the history row takes the place of an item"
     );
     assert_eq!(
-        fit(&entries, 2, None),
+        fit(&entries, 1, None),
         (vec![3], true),
         "the current item, cut short"
     );
@@ -141,7 +141,7 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
     late[5] = Entry::Open(&current);
     late.push(Entry::History(false));
     assert_eq!(
-        fit(&late, 6, None),
+        fit(&late, 5, None),
         (vec![4, 5, 6], true),
         "rows left at the end go to the items before"
     );
@@ -155,14 +155,14 @@ fn an_open_history_fits_from_where_the_wheel_left_it() {
     let mut entries: Vec<Entry<'_>> = vec![Entry::Open(&open); 2];
     entries.push(Entry::History(true));
     entries.extend([Entry::Closed(&done); 5]);
-    // Seven rows: six for entries, one for `+N more`.
-    assert_eq!(fit(&entries, 7, Some(2)), (vec![2, 3, 4], true));
-    assert_eq!(fit(&entries, 7, Some(4)), (vec![4, 5, 6], true));
+    // Six rows for entries: the header counts what is left out.
+    assert_eq!(fit(&entries, 6, Some(2)), (vec![2, 3, 4], true));
+    assert_eq!(fit(&entries, 6, Some(4)), (vec![4, 5, 6], true));
     assert_eq!(
-        fit(&entries, 7, Some(40)),
+        fit(&entries, 6, Some(40)),
         (vec![5, 6, 7], true),
         "past the end, the last page"
     );
     assert_eq!(fit(&entries, 30, Some(4)), ((0..8).collect(), false));
-    assert_eq!(fit(&entries, 2, Some(3)), (vec![3], true), "one, cut short");
+    assert_eq!(fit(&entries, 1, Some(3)), (vec![3], true), "one, cut short");
 }

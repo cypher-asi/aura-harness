@@ -115,7 +115,7 @@ struct Listed {
 #[derive(Debug, Default)]
 pub(crate) struct Inbox {
     /// Every message kept, in the order they came
-    messages: VecDeque<MailView>,
+    pub(in crate::app) messages: VecDeque<MailView>,
     /// Threads whose messages are listed under them
     expanded: HashSet<String>,
     /// Newest message id of each thread when it was last opened
