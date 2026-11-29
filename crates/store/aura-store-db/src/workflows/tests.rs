@@ -143,3 +143,13 @@ fn history_pages_newest_first_and_prunes_past_the_cap() {
         "pruned with events"
     );
 }
+
+#[test]
+fn a_webhook_keeps_its_secrets_hash_under_its_hook() {
+    let (_, store, _dir) = stores().remove(1);
+    let id = WorkflowId::new("a").unwrap();
+    assert!(store.hook("h1").unwrap().is_none());
+    store.set_hook("h1", &id, "ab".repeat(32)).unwrap();
+    let record = store.hook("h1").unwrap().unwrap();
+    assert_eq!((record.workflow_id, record.secret_hash.len()), (id, 64));
+}

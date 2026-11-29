@@ -298,6 +298,21 @@ Existing spawns are tagged from now on (`Agent`, `Channel`); old rows
 stay `None`. This touches `aura-engine-registry`'s `row_matches`, which
 lists every field and so won't compile until it covers this one.
 
+### What is built (Phase 2, triggers)
+
+- **Schedules:** `aura-engine-workflows::Schedule` (five-field cron,
+  system time or UTC; other zones are refused for now) and the app's
+  30 s ticker (`workflows::scheduler`), with the catch-up rule above.
+- **Webhooks:** `workflows::webhooks`, on `127.0.0.1:19850` (or the next
+  free of `19851..19854`), `POST /hooks/{hook_id}`, bearer secret (hash
+  stored under `h/{hook_id}`), 64 KiB, 10 calls a minute per hook, 10 s
+  per call.
+- **App events:** `workflows::app_events`. Fired today: `ChannelPost`
+  (the user's posts), `TurnEnded` (not for workflow node agents) and
+  `WorkflowRunEnded` (never for the workflow itself). Not yet fired:
+  `MergeLanded`, `MergeFailed`, `PlanWritten`, `TaskFinished`; a
+  workflow on those validates but doesn't start yet.
+
 ### What is built (Phase 2, engine)
 
 - `aura-engine-workflows::run_workflow` walks the run against a

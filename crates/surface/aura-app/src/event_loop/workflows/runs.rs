@@ -41,6 +41,11 @@ pub(crate) struct LiveRuns {
     waits: Mutex<HashMap<AgentId, oneshot::Sender<Result<String, String>>>>,
     /// Whether runs left over from the last time the app ran were marked
     swept: std::sync::atomic::AtomicBool,
+    /// Every agent a run started for a node, so their turns don't ignite
+    /// `TurnEnded` workflows
+    node_agents: Mutex<std::collections::HashSet<AgentId>>,
+    /// The port webhooks listen on, once they do; 0 before
+    hook_port: std::sync::atomic::AtomicU16,
 }
 
 impl LiveRuns {
@@ -59,12 +64,26 @@ impl LiveRuns {
         }
     }
 
+    pub(in crate::event_loop) fn set_hook_port(&self, port: u16) {
+        self.hook_port
+            .store(port, std::sync::atomic::Ordering::Release);
+    }
+
+    pub(super) fn hook_port(&self) -> Option<u16> {
+        Some(self.hook_port.load(std::sync::atomic::Ordering::Acquire)).filter(|&p| p != 0)
+    }
+
     /// Whether the left-over runs are still to be marked; true once.
     pub(super) fn sweep_due(&self) -> bool {
         !self.swept.swap(true, std::sync::atomic::Ordering::AcqRel)
     }
 
     /// Whether a run waits for `agent`'s turn.
+    /// Whether a workflow run started `agent` for one of its nodes.
+    pub(crate) fn is_node_agent(&self, agent: AgentId) -> bool {
+        lock(&self.node_agents).contains(&agent)
+    }
+
     pub(crate) fn waits_for(&self, agent: AgentId) -> bool {
         lock(&self.waits).contains_key(&agent)
     }
@@ -137,6 +156,9 @@ impl RunSink for StoreSink {
         if stored == 0 {
             let _ = super::requests::send_list(&self.session).await;
         }
+        if log.run.status.is_over() && events.len() > stored {
+            super::app_events::fire(self.session.clone(), run_ended_event(&log));
+        }
         Ok(log)
     }
 }
@@ -206,6 +228,7 @@ impl NodeRunner for HubRunner {
         };
         let (tx, rx) = oneshot::channel();
         lock(&self.hub.workflows.live.waits).insert(agent_id, tx);
+        lock(&self.hub.workflows.live.node_agents).insert(agent_id);
         let notice = Notice {
             to: agent_id,
             shown: format!("Workflow {}: {}", job.workflow_name, job.label),
@@ -308,5 +331,23 @@ fn interrupted(step: &aura_core_workflows::RunStep) -> RunEvent {
         cost_usd: None,
         record_seqs: None,
         at_ms: aura_core_types::time::now_ms(),
+    }
+}
+
+/// The `WorkflowRunEnded` event of the run `log` ends.
+fn run_ended_event(log: &RunLog) -> super::app_events::AppEvent {
+    let run = &log.run;
+    super::app_events::AppEvent {
+        kind: aura_core_workflows::AppEventKind::WorkflowRunEnded,
+        channel_id: None,
+        project_id: None,
+        text: format!("{:?}", run.status).to_lowercase(),
+        workflow_id: Some(run.workflow_id.to_string()),
+        payload: serde_json::json!({
+            "workflow_id": run.workflow_id,
+            "run_id": run.run_id,
+            "status": run.status,
+            "output": log.steps.last().map(|s| s.output_summary.clone()).unwrap_or_default(),
+        }),
     }
 }

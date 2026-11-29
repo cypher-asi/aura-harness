@@ -45,3 +45,7 @@ pub(super) fn events_of(run_id: &RunId) -> Vec<u8> {
 pub(super) fn event(run_id: &RunId, seq: u64) -> Vec<u8> {
     format!("{run_id}/{seq:010}").into_bytes()
 }
+
+pub(super) fn hook(hook_id: &str) -> Vec<u8> {
+    format!("h/{hook_id}").into_bytes()
+}

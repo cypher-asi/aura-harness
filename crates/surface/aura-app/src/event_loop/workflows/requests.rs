@@ -61,9 +61,7 @@ async fn answer(session: &Session, request: WorkflowRequest) -> anyhow::Result<(
             let cancelled = session.hub.workflows.live.cancel(&run_id);
             anyhow::ensure!(cancelled, "Run {run_id} isn't running");
         }
-        R::RotateWebhookSecret { .. } => {
-            anyhow::bail!("Webhook ignitions come with the webhook triggers, not in this build yet")
-        }
+        R::RotateWebhookSecret { id } => rotate_secret(session, id).await?,
     }
     Ok(())
 }
@@ -276,5 +274,26 @@ async fn run_now(
     let payload = payload.unwrap_or(serde_json::Value::Null);
     let fired_by = aura_core_workflows::IgnitionFireKind::Manual;
     super::runs::start(session, &session.hub, workflow, fired_by, payload)?;
+    Ok(())
+}
+
+/// A new secret for the webhook ignition of `id`, shown once.
+async fn rotate_secret(session: &Session, id: WorkflowId) -> anyhow::Result<()> {
+    let workflow = get(session, &id).await?;
+    let Some(aura_core_workflows::Ignition::Webhook { hook_id }) =
+        super::summary::ignition(&workflow).cloned()
+    else {
+        anyhow::bail!("{} isn't started by a webhook", workflow.name);
+    };
+    let url = super::webhooks::url(session, &hook_id)
+        .ok_or_else(|| anyhow::anyhow!("Webhooks aren't listening on this computer"))?;
+    let secret = super::webhooks::new_secret();
+    let (hook, hash, workflow_id) = (hook_id.clone(), super::webhooks::hash(&secret), id.clone());
+    session
+        .blocking(move |store| Ok(store.set_hook(&hook, &workflow_id, hash)?))
+        .await?;
+    session
+        .send(WorkflowUpdate::WebhookSecret { id, url, secret })
+        .await;
     Ok(())
 }

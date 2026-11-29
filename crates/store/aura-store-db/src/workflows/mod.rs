@@ -5,7 +5,8 @@
 //! * `workflows` CF: `w/{workflow_id}` the current
 //!   [`aura_core_workflows::Workflow`]; `v/{workflow_id}/{version:010}`
 //!   each version, so a run can be shown with the graph it ran;
-//!   `t/{workflow_id}` its [`ScheduleState`].
+//!   `t/{workflow_id}` its [`ScheduleState`]; `h/{hook_id}` its webhook's
+//!   [`WebhookRecord`] (a hash of the secret, never the secret).
 //! * `workflow_runs` CF: `r/{workflow_id}/{started_ms:020}/{run_id}` a
 //!   [`aura_core_workflows::RunSummary`]; `i/{run_id}` that row's key.
 //! * `workflow_run_events` CF: `{run_id}/{seq:010}` a
@@ -34,11 +35,13 @@
 //! `spawn_blocking`.
 
 mod error;
+mod hooks;
 mod keys;
 mod runs;
 mod store;
 
 pub use error::{SaveError, WorkflowStoreError};
+pub use hooks::WebhookRecord;
 pub use store::{ScheduleState, WorkflowStore, MAX_RUNS_KEPT};
 
 #[cfg(test)]

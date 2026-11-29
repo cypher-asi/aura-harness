@@ -11,10 +11,12 @@
 //!   problem.
 //! * A refused request is always answered with `ActionFailed`.
 
+mod app_events;
 mod requests;
 mod runs;
 mod scheduler;
 mod summary;
+mod webhooks;
 
 use super::subagents::AgentHub;
 use super::LoopState;
@@ -25,8 +27,13 @@ use aura_ui::UiCommand;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
+pub(crate) use app_events::AppEvent;
 pub(super) use requests::handle;
 pub(crate) use runs::LiveRuns;
+#[cfg(test)]
+pub(in crate::event_loop) use webhooks::{
+    MAX_BODY_BYTES as MAX_HOOK_BODY, MAX_PER_MINUTE as MAX_HOOK_CALLS,
+};
 
 /// The hub's workflows: where they are stored and the runs under way.
 pub(crate) struct Workflows {
@@ -116,6 +123,9 @@ pub(super) fn node_turn_ended(
     failure: Option<&str>,
 ) {
     let live = &state.hub.workflows.live;
+    if !live.is_node_agent(agent_id) {
+        turn_ended_event(state, agent_id, failure);
+    }
     if !live.waits_for(agent_id) {
         return;
     }
@@ -151,18 +161,52 @@ pub(super) fn start_scheduler(state: &LoopState<'_>) {
         if session.hub.workflows.live.sweep_due() {
             runs::interrupt_left_over(&session).await;
         }
+        webhooks::spawn(session.clone());
         scheduler::spawn(session);
     });
 }
 
 /// The session of `state`, for tests.
 #[cfg(test)]
-pub(super) fn test_session(state: &LoopState<'_>) -> Session {
+pub(in crate::event_loop) fn test_session(state: &LoopState<'_>) -> Session {
     Session::of(state).unwrap_or_else(|| unreachable!("tests have a store"))
 }
 
 /// One scheduler tick at `now_ms`, for tests.
 #[cfg(test)]
-pub(super) async fn test_tick(session: &Session, now_ms: u64) -> anyhow::Result<()> {
+pub(in crate::event_loop) async fn test_tick(session: &Session, now_ms: u64) -> anyhow::Result<()> {
     scheduler::tick(session, now_ms).await
+}
+
+/// The webhook routes of `session`, for tests.
+#[cfg(test)]
+pub(in crate::event_loop) fn test_hooks(session: Session) -> axum::Router {
+    webhooks::test_router(session)
+}
+
+/// Tell the workflows waiting for `TurnEnded` that `agent_id`'s turn ended.
+fn turn_ended_event(
+    state: &LoopState<'_>,
+    agent_id: aura_core_types::AgentId,
+    failure: Option<&str>,
+) {
+    let project_id = super::subagents::lock(&state.hub.registry)
+        .find(agent_id)
+        .and_then(|agent| agent.project_id.clone());
+    let event = AppEvent {
+        kind: aura_core_workflows::AppEventKind::TurnEnded,
+        channel_id: None,
+        project_id,
+        text: failure.unwrap_or_default().to_string(),
+        workflow_id: None,
+        payload: serde_json::json!({ "agent_id": agent_id.to_hex(), "ok": failure.is_none() }),
+    };
+    fire_event(state, event);
+}
+
+/// Start, off the loop, the workflows `event` ignites.
+pub(super) fn fire_event(state: &LoopState<'_>, event: AppEvent) {
+    if let Some(session) = Session::of(state) {
+        app_events::fire(session, event);
+    }
 }
