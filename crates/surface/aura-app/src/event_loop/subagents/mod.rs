@@ -387,6 +387,9 @@ pub struct AgentHub {
     last_active: Mutex<crate::record_loader::LastActive>,
     /// Channels and their members; `None` where there is no database.
     pub(crate) channels: Option<ChannelStore>,
+    /// Workflows: their store (`None` where there is no database) and the
+    /// runs under way
+    pub(crate) workflows: crate::event_loop::workflows::Workflows,
     /// Every agent in a channel, kept beside the channel store so chat
     /// membership and the channels list don't read the store.
     pub(crate) channel_members: Mutex<HashSet<AgentId>>,
@@ -463,6 +466,8 @@ pub struct AgentHubParts {
     /// Channels, in the same database as the registry's agent rows;
     /// `None` leaves channels out.
     pub channels: Option<ChannelStore>,
+    /// Workflows, in the same database; `None` leaves them out.
+    pub workflows: Option<aura_store_db::workflows::WorkflowStore>,
 }
 
 /// What [`AgentHub::send_agent_list`] sends, laid out in one walk of the

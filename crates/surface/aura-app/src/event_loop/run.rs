@@ -103,6 +103,7 @@ pub(super) async fn run_loop(
     startup: &mut startup::Startup,
 ) {
     let hub = Arc::clone(&state.hub);
+    super::workflows::start_scheduler(state);
     let mut waits = Waits {
         hub: Arc::clone(&hub),
         cloud_ended: state.cloud.take_ended(),
