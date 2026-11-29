@@ -137,9 +137,36 @@ impl Publisher {
             }
         }
         changed |= self.take_update_notices(cloud).await;
+        changed |= self.take_disk_notices(cloud).await;
         if changed {
             self.hub.refresh_agent_list().await;
         }
+    }
+
+    /// Take in how full each cloud agent's machine's disk is, from its
+    /// latest host sample: its row warns while it is low, and its chat
+    /// says so once when it goes low. Returns whether any row changes.
+    async fn take_disk_notices(&self, cloud: &CloudHub) -> bool {
+        use aura_engine_cloud::build_space::DiskSpace;
+        let mut changed = false;
+        for (hex, _) in cloud.placed() {
+            let Ok(agent) = AgentId::from_hex(&hex) else {
+                continue;
+            };
+            let Some(stats) = cloud.host_stats(agent) else {
+                continue;
+            };
+            let space = DiskSpace::of_host(&stats);
+            let free = space.is_low().then(|| space.describe());
+            let newly_low = free.is_some() && self.hub.status.low_disk(agent).is_none();
+            changed |= self.hub.status.set_low_disk(agent, free);
+            if newly_low {
+                let note = super::update_note::low_disk_note(&space.describe());
+                let note = crate::event_loop::handlers::system_message(note);
+                AgentUi::new(self.commands.clone(), agent).send(note).await;
+            }
+        }
+        changed
     }
 
     /// Take in how `cloud`'s node updates went since the last refresh:

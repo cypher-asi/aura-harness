@@ -38,6 +38,8 @@ pub(crate) struct AgentStatus {
     blocked: Mutex<HashMap<AgentId, (String, u64)>>,
     /// Cloud agents whose node the hub failed to update, why
     update_failed: Mutex<HashMap<AgentId, String>>,
+    /// Cloud agents whose machine is low on disk, and what it has free
+    low_disk: Mutex<HashMap<AgentId, String>>,
 }
 
 /// A start's, a reconnect's or an update's plan, by stage key, what it
@@ -248,6 +250,21 @@ impl AgentStatus {
         lock(&self.update_failed).get(&agent).cloned()
     }
 
+    /// Keep what `agent`'s machine has free while its disk is low, or
+    /// that it no longer is (`None`). Returns whether its row changes.
+    pub(crate) fn set_low_disk(&self, agent: AgentId, free: Option<String>) -> bool {
+        let mut low = lock(&self.low_disk);
+        match free {
+            Some(free) => low.insert(agent, free.clone()).as_ref() != Some(&free),
+            None => low.remove(&agent).is_some(),
+        }
+    }
+
+    /// What `agent`'s machine has free, while its disk is low.
+    pub(crate) fn low_disk(&self, agent: AgentId) -> Option<String> {
+        lock(&self.low_disk).get(&agent).cloned()
+    }
+
     /// Note whether `agent` is starting on a cloud machine.
     pub(crate) fn set_starting(&self, agent: AgentId, starting: bool) {
         let mut set = lock(&self.starting);
@@ -310,6 +327,7 @@ impl AgentHub {
         row.waiting_for_sign_in = false;
         // Beside what it does: an old node still runs its turns.
         row.update_failed = self.status.update_failed(agent_id);
+        row.low_disk = self.status.low_disk(agent_id);
         match live {
             LiveState::Failed { why, .. } => row.error = Some(why),
             LiveState::Starting(step) => {

@@ -250,6 +250,9 @@ fn apply_terminal_env(builder: &mut CommandBuilder, cols: u16) {
     if let Some(jobs) = super::spawn::build_jobs_limit() {
         builder.env(super::spawn::BUILD_JOBS_VAR, jobs);
     }
+    for (key, value) in crate::build_env::cloud_build_env() {
+        builder.env(key, value);
+    }
 }
 
 fn read_until_closed(mut reader: Box<dyn Read + Send>, tx: &mpsc::Sender<Vec<u8>>) {

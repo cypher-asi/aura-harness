@@ -64,7 +64,9 @@ impl MachineEnv {
             ("AURA_NODE_REQUIRE_AUTH", "1".to_string()),
             ("AURA_CLOUD_NODE", "1".to_string()),
             ("CARGO_BUILD_JOBS", vcpu.max(1).to_string()),
-            ("CARGO_INCREMENTAL", "1".to_string()),
+            // Incremental builds fill a machine's disk: nothing cleans
+            // `target/*/incremental`, and agents rebuild all day.
+            ("CARGO_INCREMENTAL", "0".to_string()),
             // Overrides a repo `[build] target-dir` that points outside the
             // workspace, where the machine user can't write.
             ("CARGO_TARGET_DIR", format!("{WORKSPACE_DIR}/target")),
@@ -134,6 +136,11 @@ mod tests {
         assert_eq!(
             env.as_map().get("CARGO_TARGET_DIR").map(String::as_str),
             Some("/workspace/target")
+        );
+        assert_eq!(
+            env.as_map().get("CARGO_INCREMENTAL").map(String::as_str),
+            Some("0"),
+            "incremental builds fill the disk"
         );
     }
 

@@ -19,6 +19,7 @@
 
 pub mod agents;
 pub mod automaton_tools;
+pub mod build_env;
 pub mod catalog;
 pub mod computer_tool;
 pub mod confine;

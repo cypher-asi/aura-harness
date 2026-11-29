@@ -82,7 +82,7 @@ fn read_manifest(path: &Path) -> Option<SnapshotOrigin> {
 
 /// Used and total bytes of the filesystem whose mount point is the
 /// longest prefix of `path`.
-fn disk_for(path: &Path) -> (u64, u64) {
+pub(crate) fn disk_for(path: &Path) -> (u64, u64) {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let disks = Disks::new_with_refreshed_list();
     disks
