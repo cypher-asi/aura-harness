@@ -139,11 +139,18 @@ impl State {
     /// Add `spec`'s machine, running, made from `basis`.
     pub(super) fn add_machine(&mut self, spec: &NewMachine, basis: Basis) -> MachineInfo {
         self.next_id += 1;
+        if self.boot_gets > 0 {
+            self.booting.insert(spec.name.clone(), self.boot_gets);
+        }
         let size = MachineSize::from_vcpu(basis.vcpu).unwrap_or_default();
         let info = MachineInfo {
             id: format!("vm-{}", self.next_id),
             name: spec.name.clone(),
-            status: MachineStatus::Running,
+            status: if self.boot_gets > 0 {
+                MachineStatus::Creating
+            } else {
+                MachineStatus::Running
+            },
             region: String::new(),
             vcpu: size.vcpu(),
             memory_bytes: size.memory_bytes(),
