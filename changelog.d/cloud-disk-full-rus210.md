@@ -1,16 +1,21 @@
-### Cloud machines no longer fill their disks with build files
+### A cloud agent whose disk filled up recovers on its next turn
 
 ##### Fixed
 
-- A cloud agent whose builds filled its machine's disk no longer dies
-  there. Before, every turn failed with "No space left on device" once
-  `/workspace/target` filled up (the node couldn't even record the
-  prompt), and nothing ever cleaned it. Now builds on cloud machines run
-  without incremental files (`CARGO_INCREMENTAL=0`), the node deletes
-  stale build files under `target/` before a turn when less than 10 GB
-  or 15% of the disk is free, and a turn that still fails on a full disk
-  has its build files cleaned by the hub and is retried once. Only
-  `target/` is cleaned: never sources, git or the node's data.
-- An agent's row warns when its machine is low on disk ("Low disk: 6.2
-  GB free of 98 GB"), its chat says so once, and says what a cleanup
-  freed ("Freed 41 GB of build files").
+- A cloud turn that fails because its machine's disk is full, whether
+  the node can't write its database ("No space left on device") or it
+  refuses the turn at 95%, no longer leaves the agent stuck. The hub
+  clears the workspace's build caches under `target/` over boxd's own
+  exec API, which works without the node, restarts the node and runs
+  the turn once more. The chat says what was freed ("Freed 41.0 GiB of
+  build files"). Only `target/` is cleaned: never sources, git or the
+  node's data. Nothing freed means no retry, and the chat says why.
+- Builds on cloud machines no longer keep incremental caches
+  (`CARGO_INCREMENTAL=0`), on machines made before this too, so
+  `target/` stops growing by tens of GiB.
+
+##### Added
+
+- An agent's row warns while its cloud machine's disk is 85% full or
+  more: "Low disk: 6.2 GiB free of 98.0 GiB", and its cloud mark turns
+  the warning color.

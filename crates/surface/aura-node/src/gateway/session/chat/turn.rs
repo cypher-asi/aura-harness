@@ -77,8 +77,6 @@ pub(super) async fn start_turn(
             message_id: message_id.clone(),
         },
     ));
-    // Before the prompt is recorded: a full disk would refuse it.
-    super::build_space::free_build_space_if_low(ctx, outbound_tx).await;
 
     // Mint the per-turn cancellation token up front so it can be both
     // threaded into the subagent dispatch hook (built during kernel
@@ -134,6 +132,7 @@ async fn prepare_turn_context(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
     cancel_token: &CancellationToken,
 ) -> Result<PreparedTurn, ErrorMsg> {
+    super::disk::guard_disk(ctx).await?;
     let user_msg = build_user_message(&msg).await;
     session.messages.push(user_msg);
 

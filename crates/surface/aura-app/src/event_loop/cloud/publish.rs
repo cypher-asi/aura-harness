@@ -43,6 +43,7 @@ pub(super) fn start_publisher(state: &mut LoopState<'_>) {
         auth: Arc::clone(&state.auth),
         sampler: None,
         spawns_seen: false,
+        disks: super::disk_watch::DiskWatch::default(),
     };
     state.cloud.publisher = Some(tokio::spawn(async move {
         let mut interval = tokio::time::interval(PUBLISH_EVERY);
@@ -66,6 +67,8 @@ struct Publisher {
     /// Whether the agents spawned on the machines were registered since
     /// this publisher started, which a hub coming up starts.
     spawns_seen: bool,
+    /// Which machines were warned their disk is filling
+    disks: super::disk_watch::DiskWatch,
 }
 
 impl Publisher {
@@ -75,6 +78,7 @@ impl Publisher {
         let cloud = self.shared.hub.lock().clone();
         if let Some(cloud) = &cloud {
             self.take_in(cloud).await;
+            self.warn_of_full_disks(cloud).await;
         }
         let on_screen = self.hub.record_panel.get();
         self.forget_copied_traces(cloud.as_ref(), on_screen).await;
@@ -112,6 +116,35 @@ impl Publisher {
         }
     }
 
+    /// Tell each placed agent's chat, once, that its machine's disk is
+    /// filling up ([`super::disk_watch`]); its row warns while it is that
+    /// full ([`super::disk_watch::low_disk`]).
+    async fn warn_of_full_disks(&mut self, cloud: &CloudHub) {
+        let mut rows_changed = false;
+        for (hex, _) in cloud.placed() {
+            let Ok(agent) = AgentId::from_hex(&hex) else {
+                continue;
+            };
+            let Some(stats) = cloud.host_stats(agent) else {
+                continue;
+            };
+            let low = super::disk_watch::low_disk(&stats);
+            rows_changed |= self.hub.status.set_low_disk(agent, low);
+            if let Some(said) = self.disks.see(agent, &stats) {
+                warn!(agent = %hex, "A cloud machine's disk is filling up");
+                AgentUi::new(self.commands.clone(), agent)
+                    .send(UiCommand::ShowMessage(MessageData::new(
+                        MessageRole::System,
+                        said,
+                    )))
+                    .await;
+            }
+        }
+        if rows_changed {
+            self.hub.refresh_agent_list().await;
+        }
+    }
+
     /// Take in what `cloud` copied: register the agents its placed agents
     /// spawned on their machines ([`spawns::adopt_machine_spawns`]), on
     /// each copy and once after the hub comes up, and list the agents
@@ -137,36 +170,9 @@ impl Publisher {
             }
         }
         changed |= self.take_update_notices(cloud).await;
-        changed |= self.take_disk_notices(cloud).await;
         if changed {
             self.hub.refresh_agent_list().await;
         }
-    }
-
-    /// Take in how full each cloud agent's machine's disk is, from its
-    /// latest host sample: its row warns while it is low, and its chat
-    /// says so once when it goes low. Returns whether any row changes.
-    async fn take_disk_notices(&self, cloud: &CloudHub) -> bool {
-        use aura_engine_cloud::build_space::DiskSpace;
-        let mut changed = false;
-        for (hex, _) in cloud.placed() {
-            let Ok(agent) = AgentId::from_hex(&hex) else {
-                continue;
-            };
-            let Some(stats) = cloud.host_stats(agent) else {
-                continue;
-            };
-            let space = DiskSpace::of_host(&stats);
-            let free = space.is_low().then(|| space.describe());
-            let newly_low = free.is_some() && self.hub.status.low_disk(agent).is_none();
-            changed |= self.hub.status.set_low_disk(agent, free);
-            if newly_low {
-                let note = super::update_note::low_disk_note(&space.describe());
-                let note = crate::event_loop::handlers::system_message(note);
-                AgentUi::new(self.commands.clone(), agent).send(note).await;
-            }
-        }
-        changed
     }
 
     /// Take in how `cloud`'s node updates went since the last refresh:

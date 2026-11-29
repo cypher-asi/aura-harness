@@ -345,7 +345,7 @@ async fn a_machine_low_on_disk_is_on_its_row_while_it_is() {
     let mut b = borrowed(&fixture);
     let state = loop_state(&fixture, &mut b);
     let first = fixture.first;
-    let free = "6.2 GB free of 98 GB".to_string();
+    let free = "6.2 GiB free of 98.0 GiB".to_string();
     assert!(state.hub.status.set_low_disk(first, Some(free.clone())));
     assert!(
         !state.hub.status.set_low_disk(first, Some(free.clone())),

@@ -6,7 +6,7 @@ use super::*;
 use crate::events::{AgentSummary, UiCommand};
 use crate::host::{PlacementState, PlacementView};
 
-const FREE: &str = "6.2 GB free of 98 GB";
+const FREE: &str = "6.2 GiB free of 98.0 GiB";
 
 fn place(app: &mut crate::App, agent_id: &str) {
     app.process_command(UiCommand::SetPlacement {
@@ -59,7 +59,7 @@ fn a_member_low_on_disk_says_what_is_free() {
     place(&mut app, "rus");
     let screen = render_rows(&mut app, 200).join("\n");
     assert!(
-        screen.contains("Low disk: 6.2 GB free of 98 GB"),
+        screen.contains("Low disk: 6.2 GiB free of 98.0 GiB"),
         "{screen}"
     );
 }

@@ -22,8 +22,6 @@
 //! - [`delta`]: the project files a machine gets on top of its snapshot,
 //!   never including `.env` files.
 //! - [`host`]: samples a host's name, addresses, CPU, memory and disk.
-//! - [`build_space`]: when build files fill a machine's disk, and making
-//!   room under `target/` again.
 //! - [`hub`]: the [`hub::CloudHub`] that moves agents to and from their
 //!   machines (place and recall), mirrors their records into the local
 //!   store, drives their turns and routes their mail over the mesh; with
@@ -56,9 +54,9 @@
 
 pub mod boot;
 pub mod boxd;
-pub mod build_space;
 pub mod cost;
 pub mod delta;
+pub mod disk;
 pub mod error;
 pub mod exec_errors;
 pub mod fake;

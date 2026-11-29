@@ -17,7 +17,7 @@
 //!   and are not broadcast as `Error` frames to other attached clients.
 
 mod attachments;
-mod build_space;
+mod disk;
 mod idle;
 mod turn;
 

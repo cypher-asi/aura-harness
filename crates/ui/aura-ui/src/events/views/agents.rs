@@ -106,7 +106,7 @@ pub struct AgentSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_failed: Option<String>,
     /// How much its cloud machine's disk has free while that is low
-    /// ("6.2 GB free of 98 GB"): its builds may soon fail, and its row
+    /// ("6.2 GiB free of 98.0 GiB"): its builds may soon fail, and its row
     /// warns of it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_disk: Option<String>,

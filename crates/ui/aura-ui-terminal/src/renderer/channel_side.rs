@@ -325,7 +325,7 @@ pub(super) fn update_failed_status(why: &str) -> String {
 pub(super) const UPDATE_FAILED: &str = "Node not updated";
 
 /// What a member's second row says while its cloud machine is low on
-/// disk, `free` ("6.2 GB free of 98 GB").
+/// disk, `free` ("6.2 GiB free of 98.0 GiB").
 pub(super) fn low_disk_status(free: &str) -> String {
     format!("{LOW_DISK}: {free}")
 }

@@ -103,7 +103,7 @@ async fn the_hub_cleans_a_machines_build_files_over_exec_and_keeps_sources() {
 
     let freed = p.hub.free_build_space(&p.hex).await.expect("cleaned");
 
-    assert_eq!(freed.freed_bytes, 40_000_000 * 1024);
+    assert_eq!(freed.freed, 40_000_000 * 1024);
     assert!(!p.ws.join("target/debug/incremental").exists());
     assert!(!p.ws.join("target/release/incremental").exists());
     assert_sources_kept(&p.ws);
@@ -139,7 +139,7 @@ async fn a_turn_that_failed_on_a_full_disk_is_retried_once_after_the_cleanup() {
     let said = warnings(&mut rx);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
-        said[0].contains("Freed 41 GB of build files"),
+        said[0].contains("Freed 38.1 GiB of build files"),
         "{}",
         said[0]
     );

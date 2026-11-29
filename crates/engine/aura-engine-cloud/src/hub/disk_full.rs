@@ -1,6 +1,7 @@
 //! A cloud turn that failed because its machine's disk was full: the
-//! node couldn't even record the prompt, so the agent never got a turn
-//! to clean up itself. The hub cleans the machine's build files over
+//! node couldn't even record the prompt, or refused the turn
+//! ([`crate::disk::DiskFull`]), so the agent never got a turn to clean up
+//! itself. The hub cleans the machine's build files over
 //! boxd's exec API, which needs nothing of the node's store
 //! ([`CloudHub::free_build_space`]), restarts the node so its store opens
 //! afresh, and runs the turn once more.
@@ -11,7 +12,7 @@
 //!   retry once, by construction, and a turn the user stopped is never
 //!   retried.
 //! - Only build files under the workspace's `target/` are deleted
-//!   ([`crate::build_space::cleanup_script`]); sources, git state and
+//!   ([`crate::disk::cleanup::cleanup_script`]); sources, git state and
 //!   the node's data (`/var/lib/aura`) are never touched.
 //! - Nothing freed, no retry: the turn fails as before, its chat saying
 //!   why.
@@ -27,7 +28,7 @@ use super::follow::StreamEnd;
 use super::node_client::NodeClient;
 use super::turn::TurnPrompt;
 use super::{CloudHub, RemoteEvent};
-use crate::build_space::{cleanup_script, is_disk_full, parse_cleanup, Freed, LowDisk};
+use crate::disk::cleanup::{cleanup_script, is_disk_full, parse_cleanup, Freed};
 use crate::fleet::WorkGuard;
 use crate::{CloudError, CloudResult};
 
@@ -56,7 +57,8 @@ impl Tried {
 impl CloudHub {
     /// Delete the build files under the workspace's `target/` on `hex`'s
     /// machine, over boxd's exec API: each `target/*/incremental`, and
-    /// `target/debug/deps` while space stays low. Returns what it freed.
+    /// `target/debug/deps` while the disk stays nearly full. Returns what
+    /// it freed.
     ///
     /// # Errors
     ///
@@ -68,12 +70,11 @@ impl CloudHub {
             name: hex.to_string(),
         })?;
         let machine = view.machine.name;
-        let script =
-            cleanup_script(None, LowDisk::DEFAULT).ok_or_else(|| CloudError::BadState {
-                machine: machine.clone(),
-                state: "no workspace".into(),
-                op: "clean its build files",
-            })?;
+        let script = cleanup_script(None).ok_or_else(|| CloudError::BadState {
+            machine: machine.clone(),
+            state: "no workspace".into(),
+            op: "clean its build files",
+        })?;
         let out = self
             .fleet
             .provider()
@@ -92,7 +93,7 @@ impl CloudHub {
                 op: "clean build files",
                 message: out.stdout_text(),
             })?;
-        tracing::info!(agent = %hex, %machine, freed = freed.freed_bytes, "cleaned a full machine's build files");
+        tracing::info!(agent = %hex, %machine, freed = freed.freed, "cleaned a full machine's build files");
         Ok(freed)
     }
 
@@ -181,7 +182,7 @@ where
     };
     tracing::warn!(%why, "a cloud turn failed on a full disk; cleaning its build files");
     let note = match free().await {
-        Ok(freed) if freed.freed_bytes > 0 => {
+        Ok(freed) if freed.freed > 0 => {
             let note = format!(
                 "Its machine's disk was full. {} Retrying the turn once.",
                 freed.note()
