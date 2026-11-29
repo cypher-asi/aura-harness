@@ -1,8 +1,8 @@
-//! Single-line lists drawn at their taller pitch.
+//! Lists drawn at their taller pitch.
 //!
 //! The terminal UI lays each such list out in the rows that fit at
-//! [`Metrics::list_row`] and records it as a [`ListBand`]. Here a band's
-//! drawn rows are painted [`Metrics::list_row`] pixels tall each, from
+//! [`ListBand::tall`] and records it as a [`ListBand`]. Here a band's
+//! drawn rows are painted [`ListBand::tall`] pixels tall each, from
 //! its top, and the blank rows it left under them follow at their own
 //! height, cut at the band's bottom. The band's columns include its
 //! panel's borders, so they stretch with the rows.
@@ -72,10 +72,10 @@ fn as_drawn(cells: &[Cell], band: &ListBand, y: u16) -> Vec<Cell> {
     row
 }
 
-/// The pixel heights a band is painted at: a grid row and a list row.
+/// The pixel heights `band` is painted at: a grid row, and its own rows.
 #[allow(clippy::cast_possible_truncation)]
-fn heights(metrics: Metrics) -> (i32, i32) {
-    (metrics.cell.height as i32, metrics.list_row() as i32)
+fn heights(metrics: Metrics, band: &ListBand) -> (i32, i32) {
+    (metrics.cell.height as i32, i32::from(band.tall))
 }
 
 impl Painter {
@@ -90,7 +90,7 @@ impl Painter {
         band: &ListBand,
         columns: &Range<usize>,
     ) {
-        let (height, tall) = heights(brush.metrics);
+        let (height, tall) = heights(brush.metrics, band);
         let k = i32::from(row.y - band.rows.start);
         let band_top = row.top - k * height;
         let clip = band_top..band_top + i32::from(band.rows.end - band.rows.start) * height;
@@ -158,7 +158,7 @@ pub fn cell_in_bands(
     }) else {
         return cell;
     };
-    let (height, tall) = (metrics.cell.height, metrics.list_row());
+    let (height, tall) = (metrics.cell.height, f32::from(band.tall));
     let into = (offset - f32::from(band.rows.start) * height).max(0.0);
     let stretched = f32::from(band.shown) * tall;
     let row = if into < stretched {
