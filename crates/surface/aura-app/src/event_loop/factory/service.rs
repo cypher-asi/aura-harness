@@ -183,7 +183,7 @@ impl QueueService {
         let ObservedPush { agent, push } = observed;
         // The agent's next report names the branch, so the todo it closes
         // is done only once the branch lands.
-        self.hub.inbox.note_push(agent, &push.branch);
+        crate::event_loop::inbox::note_push(&self.hub, agent, &push.branch).await;
         let ui = AgentUi::new(self.commands.clone(), agent);
         let Some(folder) = lock(&self.hub.registry).project_folder(agent) else {
             warn!(%agent, branch = %push.branch, "A push from an agent with no folder; not queued");

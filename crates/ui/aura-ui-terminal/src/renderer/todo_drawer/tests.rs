@@ -9,8 +9,9 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         assignee: None,
         task: None,
         // A completed item here is a proved one; a test of a closed one clears it.
-        proof: (state == TodoState::Completed)
-            .then(|| crate::events::TodoProof::Reported { pushed: Vec::new() }),
+        proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
+            pushed: Some(Vec::new()),
+        }),
     }
 }
 

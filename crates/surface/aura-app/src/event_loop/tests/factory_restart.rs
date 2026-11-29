@@ -316,7 +316,12 @@ async fn a_member_waiting_on_a_reply_keeps_planning_without_new_work() {
 /// Whether `prompt` reports todo `todo` done, naming a branch pushed for
 /// it.
 pub(super) fn shipped_report(prompt: &str, todo: &str) -> bool {
-    task_reports(prompt)
-        .iter()
-        .any(|report| report.id == todo && report.ok && !report.pushed.is_empty())
+    task_reports(prompt).iter().any(|report| {
+        report.id == todo
+            && report.ok
+            && report
+                .pushed
+                .as_ref()
+                .is_some_and(|pushed| !pushed.is_empty())
+    })
 }

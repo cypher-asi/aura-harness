@@ -152,12 +152,10 @@ struct State {
     /// Agents the user stopped to carry on, whose reports wait for their
     /// next work ([`Inbox::park`]); the stall sweep leaves them be.
     parked: HashSet<AgentId>,
-    /// The branches each agent pushed since its last reply, which that
-    /// reply names ([`Inbox::note_push`])
-    pushes: HashMap<AgentId, Vec<String>>,
 }
 
-/// Branches kept per agent between its replies; past that the oldest go.
+/// Branches kept per owed request; past that the oldest go, and what it
+/// pushed is no longer known.
 const PUSHES_KEPT: usize = 32;
 
 /// A request or assignment an agent owes an answer to.
@@ -180,6 +178,24 @@ struct Owed {
     /// the software factory's last turn after it, answers it, whether or
     /// not its message is still in the conversation when the turn ends
     taken: bool,
+    /// The branches the agent pushed since it got it ([`note_push`]), kept
+    /// with it across restarts; `None` once that is no longer known (read
+    /// from a file that did not keep it, or too many to keep), when its
+    /// report can't prove that nothing was pushed
+    pushes: Option<Vec<String>>,
+}
+
+/// `agent` pushed `branch`: note it on what `agent` owes ([`Owed::pushes`])
+/// and save that at once, so the report names it even after a restart.
+pub(crate) async fn note_push(hub: &Arc<AgentHub>, agent: AgentId, branch: &str) {
+    hub.inbox.note_push(agent, branch);
+    saved::persist(hub).await;
+}
+
+/// [`note_push`] without the save, for a turn whose report goes out right
+/// after.
+pub(crate) fn note_push_now(hub: &AgentHub, agent: AgentId, branch: &str) {
+    hub.inbox.note_push(agent, branch);
 }
 
 /// A turn of `agent` starts on `text`: each request `agent` owes whose
@@ -254,22 +270,23 @@ impl Inbox {
 }
 
 impl Inbox {
-    /// `agent` pushed `branch`: its next reply names it, so the todo the
-    /// reply closes counts as done only once the branch lands.
-    pub(crate) fn note_push(&self, agent: AgentId, branch: &str) {
+    /// `agent` pushed `branch`: every report it owes names it, so the
+    /// todo a report closes counts as done only once the branch lands.
+    fn note_push(&self, agent: AgentId, branch: &str) {
         let mut state = lock(&self.state);
-        let pushes = state.pushes.entry(agent).or_default();
-        if !pushes.iter().any(|known| known == branch) {
-            if pushes.len() >= PUSHES_KEPT {
-                pushes.remove(0);
+        for owed in state.owed.get_mut(&agent).into_iter().flatten() {
+            let Some(pushes) = &mut owed.pushes else {
+                continue;
+            };
+            if pushes.iter().any(|known| known == branch) {
+                continue;
             }
-            pushes.push(branch.to_string());
+            if pushes.len() >= PUSHES_KEPT {
+                owed.pushes = None;
+            } else {
+                pushes.push(branch.to_string());
+            }
         }
-    }
-
-    /// The branches `agent` pushed since its last reply, taken.
-    fn take_pushes(&self, agent: AgentId) -> Vec<String> {
-        lock(&self.state).pushes.remove(&agent).unwrap_or_default()
     }
 
     /// How many answers `agent` owes.
