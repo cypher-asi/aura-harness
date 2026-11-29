@@ -93,3 +93,24 @@ async fn a_finished_member_saved_as_planning_is_not_put_back_in_plan_mode() {
     );
     assert_ne!(state.hub.mode_of(member), PermissionMode::Plan);
 }
+
+#[tokio::test]
+async fn a_planning_member_whose_work_is_given_up_leaves_plan_mode() {
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let hub = &fixture.hub;
+    hub.factory_flows.assign(member);
+    assert!(hub.factory_flows.begin(member).is_some(), "it plans");
+    let plan = Permissions::new(PermissionMode::Plan, ApprovalLevel::Yolo);
+    hub.set_permissions(member, plan);
+
+    // Its start failed, or it stalled: nothing will plan again.
+    crate::event_loop::factory::hooks::give_up_flow(hub, member).await;
+    assert_eq!(hub.factory_flows.stage(member), None);
+    assert_ne!(
+        hub.mode_of(member),
+        PermissionMode::Plan,
+        "out of plan mode"
+    );
+}
