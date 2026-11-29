@@ -13,3 +13,9 @@
 - An error that came back as an HTML page reads as
   `boxd proxy returned 502 Bad Gateway (node not reachable)` instead of
   quoting the page. The page goes to the log, cut short.
+- A node boxd's proxy still can't reach after that is checked on its own
+  machine, through boxd's API rather than the proxy. When the node isn't
+  running there (it died, or a new build won't serve), it is started
+  again and claimed, and the turn runs on it. When it runs there and
+  only the proxy is lost, the turn fails saying so, and that the agent
+  needs moving to a new machine (`/local`, then `/cloud`).

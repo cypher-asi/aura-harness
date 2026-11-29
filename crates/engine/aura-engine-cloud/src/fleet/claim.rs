@@ -186,7 +186,7 @@ impl VmFleet {
     /// Run [`CLAIM_COMMAND`] on `machine` with `claim` on its stdin: what
     /// the node answered, or what a node that answers nothing readable
     /// is taken to have said (no [`NODE_PROTOCOL`] at all).
-    async fn send_claim(
+    pub(super) async fn send_claim(
         &self,
         machine: &MachineInfo,
         claim: &NodeClaim,

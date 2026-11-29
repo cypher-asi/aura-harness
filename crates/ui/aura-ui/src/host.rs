@@ -151,6 +151,24 @@ pub struct HostRow {
     pub owner: Option<String>,
 }
 
+/// The merge queue's cloud runner, as the HOST tab lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerRow {
+    /// The repository it lands for (`owner/name`).
+    pub repo: String,
+    /// Its machine (`aura-queue-1a2b3c4d`), once there is one.
+    pub machine: String,
+    /// Its size (`16x64`).
+    pub size: String,
+    /// Where it is: `starting`, `landing`, `idle`, `hibernated`,
+    /// `fallback: the hub lands` or `stopped: the hub lands`.
+    pub state: String,
+    /// What an hour costs in that state (`€0.94/h`).
+    pub per_hour: String,
+    /// Spent today so far (`€2.10 today`).
+    pub today: String,
+}
+
 /// Buttons the HOST tab offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +181,9 @@ pub enum HostAction {
     Wake,
     /// Move the agent to the other placement.
     Flip,
+    /// Stop the merge queue's cloud runner: the hub takes the queue back
+    /// and the machine hibernates.
+    StopRunner,
     /// `/local force`: bring the agent back without copying from its
     /// machine, which no route reaches, once its loss was shown.
     MoveAnyway,
@@ -181,6 +202,7 @@ impl HostAction {
             Self::Sleep => "sleep",
             Self::Wake => "wake",
             Self::Flip => "move",
+            Self::StopRunner => "stop queue runner",
             Self::MoveAnyway => "move anyway",
             Self::Destroy => "destroy machine",
         }
@@ -194,8 +216,9 @@ impl HostAction {
             Self::Sleep => 's',
             Self::Wake => 'w',
             Self::Flip => 'm',
+            Self::StopRunner => 'x',
             Self::MoveAnyway => 'f',
-            Self::Destroy => 'x',
+            Self::Destroy => 'd',
         }
     }
 }
@@ -217,6 +240,9 @@ pub struct HostView {
     pub actions: Vec<HostAction>,
     /// Every host of the project, for the project scope.
     pub project: Vec<HostRow>,
+    /// The merge queue's cloud runners, when any runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runners: Vec<RunnerRow>,
     /// Project totals (`3 cloud machines · €0.42/h est. · €1.80 today`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_total: Option<String>,
