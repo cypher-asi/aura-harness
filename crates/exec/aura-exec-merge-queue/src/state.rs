@@ -167,6 +167,7 @@ impl QueueState {
             pr: None,
             failure: None,
             parked_at: None,
+            superseded_by: None,
         });
         Enqueued::Added(id)
     }
@@ -228,6 +229,9 @@ impl QueueState {
                 entry.merged = Some(merged);
                 entry.detail = Some(note);
                 entry.pr = pr.or(entry.pr.take());
+                let (id, branch) = (entry.id.clone(), entry.branch.clone());
+                self.supersede_failures(&branch, &id);
+                return self.entries.iter().find(|e| e.id == id).cloned();
             }
             RunOutcome::Failed(failure) => {
                 entry.status = MergeStatus::Failed;
@@ -254,6 +258,19 @@ impl QueueState {
             }
         }
         Some(entry.clone())
+    }
+
+    /// Mark `branch`'s failed entries older than `merged`, which just
+    /// merged, as superseded by it: the later push fixed or replaced them.
+    fn supersede_failures(&mut self, branch: &str, merged: &EntryId) {
+        let Some(at) = self.entries.iter().position(|e| &e.id == merged) else {
+            return;
+        };
+        for entry in &mut self.entries[..at] {
+            if entry.branch == branch && entry.is_open_failure() {
+                entry.superseded_by = Some(merged.clone());
+            }
+        }
     }
 
     /// After a crash: put an entry that was running back at its place to

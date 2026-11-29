@@ -73,6 +73,10 @@ impl ScanJob {
                             .await;
                     }
                 }
+                // And whether their merges would conflict, before their turn.
+                if !report.queued.is_empty() {
+                    super::conflicts::probe_queued(&self.hub, &self.queue, &self.target).await;
+                }
                 for (pr, why) in &report.skipped {
                     if why.starts_with("no agent has code") || why.ends_with("names no agent code")
                     {

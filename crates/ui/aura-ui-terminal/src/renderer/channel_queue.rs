@@ -329,7 +329,7 @@ fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'
             ("cancel", "Cancel"),
         ],
         MergeStateView::Queued => &[("prioritize", "Run next"), ("cancel", "Cancel")],
-        MergeStateView::Running | MergeStateView::Merged => &[],
+        MergeStateView::Running | MergeStateView::Merged | MergeStateView::Superseded => &[],
     };
     for (action, label) in actions {
         let hovered = marks.look.hovered_link == Some(marks.links.len());
@@ -442,13 +442,15 @@ fn pr_label(url: &str) -> String {
 }
 
 /// The dot of a merge's state: landed `Ok`, failed `Failed`, running
-/// `Busy`, so it stands apart from a landed one, and waiting `Waiting`.
+/// `Busy`, so it stands apart from a landed one, waiting `Waiting`, and
+/// superseded by a later merge `Off`: history, not a failure.
 pub(super) const fn state_dot(state: MergeStateView) -> StatusDot {
     match state {
         MergeStateView::Merged => StatusDot::Ok,
         MergeStateView::Failed => StatusDot::Failed,
         MergeStateView::Running => StatusDot::Busy,
         MergeStateView::Queued => StatusDot::Waiting,
+        MergeStateView::Superseded => StatusDot::Off,
     }
 }
 

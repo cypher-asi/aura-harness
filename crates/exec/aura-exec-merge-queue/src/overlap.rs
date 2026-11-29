@@ -114,9 +114,13 @@ pub fn open_work(entries: &[MergeEntry], now: DateTime<Utc>) -> Vec<Work> {
         }
         let in_flight = match entry.status {
             MergeStatus::Queued | MergeStatus::Running => true,
-            MergeStatus::Failed => entry
-                .finished_at
-                .is_some_and(|at| now - at <= Duration::hours(FIXING_HOURS)),
+            // Being fixed, unless a later merge of its branch superseded it.
+            MergeStatus::Failed => {
+                entry.is_open_failure()
+                    && entry
+                        .finished_at
+                        .is_some_and(|at| now - at <= Duration::hours(FIXING_HOURS))
+            }
             MergeStatus::Merged => false,
         };
         if in_flight && !entry.files.is_empty() {

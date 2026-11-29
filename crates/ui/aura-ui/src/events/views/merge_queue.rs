@@ -15,6 +15,9 @@ pub enum MergeStateView {
     Merged,
     /// Not merged; the entry's detail says why
     Failed,
+    /// Failed, but a later push of the same branch merged since: history,
+    /// nothing to fix
+    Superseded,
 }
 
 impl MergeStateView {
@@ -26,6 +29,7 @@ impl MergeStateView {
             Self::Running => "RUNNING",
             Self::Merged => "MERGED",
             Self::Failed => "FAILED",
+            Self::Superseded => "SUPERSEDED",
         }
     }
 }

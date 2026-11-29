@@ -35,7 +35,7 @@ pub(crate) fn plan_status(
         .any(|todo| todo.state != TodoState::Pending);
     let status = match entry.map(|entry| entry.state) {
         Some(MergeStateView::Queued | MergeStateView::Running) => "shipping",
-        Some(MergeStateView::Merged) => "merged",
+        Some(MergeStateView::Merged | MergeStateView::Superseded) => "merged",
         Some(MergeStateView::Failed) => "failed",
         None if total > 0 && closed == total && channel.is_some() => "shipping",
         None if total > 0 && closed == total => "done",
