@@ -221,3 +221,33 @@ async fn a_token_source_is_asked_on_each_call_and_a_fixed_token_wins() {
     let tokens: Vec<&str> = calls.lines().filter_map(|l| l.split('|').next()).collect();
     assert_eq!(tokens, ["stored0", "stored1", "fixed"]);
 }
+
+/// A `gh` that records its arguments and exits without reading its input.
+#[cfg(unix)]
+fn deaf_gh(dir: &std::path::Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("gh-deaf");
+    let log = dir.join("calls");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_gh_that_ends_without_reading_its_input_is_judged_by_its_exit() {
+    // A comment far bigger than a pipe holds: the write runs into gh's
+    // exit. That used to fail the call ("writing its input: Broken pipe")
+    // even though gh had succeeded.
+    let dir = tempfile::tempdir().unwrap();
+    let forge = GhForge::new(RepoSlug::from_remote_url("git@github.com:o/r").unwrap())
+        .with_program(deaf_gh(dir.path()));
+    let big = "x".repeat(1 << 20);
+    forge.comment(3, &big).await.unwrap();
+    let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+    assert!(calls.contains("comment"), "{calls}");
+}

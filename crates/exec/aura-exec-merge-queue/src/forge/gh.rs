@@ -196,9 +196,20 @@ impl GhForge {
                 ForgeError::Unavailable(format!("could not run {}: {e}", self.gh.display()))
             })?;
             if let (Some(text), Some(mut input)) = (stdin, child.stdin.take()) {
-                input.write_all(text.as_bytes()).await.map_err(|e| {
-                    ForgeError::Failed(format!("gh {what}: writing its input: {e}"))
-                })?;
+                match input.write_all(text.as_bytes()).await {
+                    // `gh` ended without reading all of it (it failed
+                    // early, or didn't need it): its exit status says
+                    // which, below.
+                    Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+                    Err(e) => {
+                        return Err(ForgeError::Failed(format!(
+                            "gh {what}: writing its input: {e}"
+                        )))
+                    }
+                    Ok(()) => {}
+                }
+                // Closed, so `gh` sees the input end.
+                drop(input);
             }
             child
                 .wait_with_output()
