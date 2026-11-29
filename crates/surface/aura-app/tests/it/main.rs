@@ -5,4 +5,5 @@
 mod agent_list_perf;
 mod chat_load_perf;
 mod cloud_live;
+mod highlight_priority;
 mod startup_perf;

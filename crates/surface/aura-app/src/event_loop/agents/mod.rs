@@ -28,11 +28,11 @@ use aura_core_types::time::now_ms;
 use aura_core_types::{AgentId, Identity};
 use aura_exec_tools::agents::task::TASK_TOOL_NAME;
 use aura_exec_tools::todo::{
-    apply_todo_write, assign_task, report_task, task_reports, task_todo, TodoItem,
-    ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME,
+    apply_reports, apply_todo_write, assign_task, report_task, reported_pushes, task_todo,
+    TodoItem, ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME,
 };
 use aura_exec_tools::RunScratch;
-use aura_model::{ContentBlock, Message, Role};
+use aura_model::{ContentBlock, Message, Role, ToolResultContent};
 use aura_store_record::ReadStore;
 use aura_ui::events::MessageData;
 use aura_ui::UiCommand;
@@ -54,6 +54,8 @@ pub use kernel::*;
 
 #[cfg(test)]
 mod check_notice_tests;
+#[cfg(test)]
+mod history_tests;
 
 /// Live state for one agent.
 pub struct AgentSession {
@@ -160,10 +162,19 @@ impl AgentSession {
     }
 }
 
+/// A tool result's text.
+fn result_text(content: &ToolResultContent) -> std::borrow::Cow<'_, str> {
+    match content {
+        ToolResultContent::Text(text) => std::borrow::Cow::Borrowed(text),
+        ToolResultContent::Json(value) => std::borrow::Cow::Owned(value.to_string()),
+    }
+}
+
 /// The todo list left by the `todo_write` calls in `messages`, with the
 /// todos `task` and `assign` calls gave to agents assigned and, once the
 /// agents reported back (in the call's result, or a later notice or inbox
-/// reply), closed: the list the agent loop kept as the turns ran.
+/// reply), closed with the report's proof, proved again when their pushes
+/// landed: the list the agent loop kept as the turns ran.
 pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
     let mut todos = Vec::new();
     let mut tasks: HashMap<&str, (&str, &serde_json::Value)> = HashMap::new();
@@ -182,21 +193,17 @@ pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
                 ContentBlock::ToolResult {
                     tool_use_id,
                     is_error,
-                    ..
+                    content,
                 } => tasks
                     .get(tool_use_id.as_str())
                     .and_then(|(name, input)| task_todo(name, input))
                     .filter(|(_, reports)| *reports)
-                    .and_then(|(id, _)| report_task(&todos, id, !is_error)),
+                    .and_then(|(id, _)| {
+                        let pushed = reported_pushes(&result_text(content), id);
+                        report_task(&todos, id, !is_error, pushed.as_deref())
+                    }),
                 ContentBlock::Text { text } if message.role == Role::User => {
-                    let mut next = None;
-                    for (id, ok) in task_reports(text) {
-                        let current = next.as_ref().unwrap_or(&todos);
-                        if let Some(reported) = report_task(current, &id, ok) {
-                            next = Some(reported);
-                        }
-                    }
-                    next
+                    apply_reports(&todos, text)
                 }
                 _ => None,
             };

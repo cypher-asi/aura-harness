@@ -23,4 +23,5 @@ mod prompts_boundary;
 mod proptest_tests;
 mod protocol_roundtrip;
 mod queue_check;
+mod queue_check_postgres;
 mod run_traces_cli;

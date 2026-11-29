@@ -151,6 +151,19 @@ impl CloudHub {
                 prompt: ask.prompt,
             };
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
+            let tried = super::disk_full::Tried {
+                node,
+                run_id,
+                end,
+                guard,
+            };
+            let tried = hub.retry_if_disk_full(tried, &turn, &tx, &cancel).await;
+            let super::disk_full::Tried {
+                node,
+                run_id,
+                end,
+                guard,
+            } = tried;
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
             drop(tx);

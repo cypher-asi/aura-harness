@@ -43,7 +43,9 @@ impl App {
                 SidePanelTab::Repo => vec![(areas.repo_rows, areas.repo_scroll)],
                 SidePanelTab::Processes => vec![(areas.process_rows, areas.processes_scroll)],
                 SidePanelTab::Trace => vec![(areas.trace_rows, areas.trace_scroll)],
-                SidePanelTab::Tasks => vec![(areas.task_rows, areas.tasks_scroll)],
+                SidePanelTab::Tasks => {
+                    vec![(areas.task_rows, self.task_list.line_of(areas.tasks_scroll))]
+                }
                 SidePanelTab::ChannelMembers => vec![self.channel_members_view()],
                 SidePanelTab::ChannelHistory => vec![self.channel_history_view()],
                 SidePanelTab::ChannelQueue => vec![self

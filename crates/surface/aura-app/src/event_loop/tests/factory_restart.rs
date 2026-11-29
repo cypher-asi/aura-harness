@@ -7,7 +7,7 @@ use super::*;
 use crate::event_loop::factory::flow::Stage;
 use crate::event_loop::inbox as owed;
 use crate::event_loop::subagents::lock;
-use aura_exec_tools::todo::task_report_line;
+use aura_exec_tools::todo::task_reports;
 use aura_ui::{ApprovalLevel, PermissionMode};
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -88,14 +88,14 @@ async fn run_out(state: &mut LoopState<'_>, done: &mut mpsc::Receiver<WorkDone>,
     }
 }
 
-/// The member's report to `coordinator`, closing todo 3, done.
+/// The member's report to `coordinator`, closing todo 3, done, naming
+/// the branch it shipped: the todo is proved done once that lands.
 fn assert_report_delivered(notices: &mut UnboundedReceiver<notices::Notice>, to: AgentId) {
     let reports: Vec<notices::Notice> = std::iter::from_fn(|| notices.try_recv().ok()).collect();
-    let line = task_report_line("3", true);
     assert!(
         reports
             .iter()
-            .any(|report| report.to == to && report.prompt.ends_with(&line)),
+            .any(|report| report.to == to && shipped_report(&report.prompt, "3")),
         "no finished report to the coordinator in {:?}",
         reports.iter().map(|r| &r.prompt).collect::<Vec<_>>()
     );
@@ -311,4 +311,17 @@ async fn a_member_waiting_on_a_reply_keeps_planning_without_new_work() {
     );
     assert_eq!(state.hub.factory_flows.stage(member), Some(Stage::Planning));
     assert_eq!(state.hub.mode_of(member), PermissionMode::Plan);
+}
+
+/// Whether `prompt` reports todo `todo` done, naming a branch pushed for
+/// it.
+pub(super) fn shipped_report(prompt: &str, todo: &str) -> bool {
+    task_reports(prompt).iter().any(|report| {
+        report.id == todo
+            && report.ok
+            && report
+                .pushed
+                .as_ref()
+                .is_some_and(|pushed| !pushed.is_empty())
+    })
 }

@@ -177,7 +177,7 @@ Without the App, or when it isn't installed on the repository, the secret holds 
 
 ## Database (Postgres)
 
-The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing is stored there yet: `aura db check` connects, runs `SELECT version()` and prints the server's version.
+The canonical database, a Postgres server on PlanetScale (`docs/postgres-migration.md`). Nothing aura uses is stored there yet. `aura db check` connects, runs `SELECT version()` and prints the server's version; it warns when the role is a superuser or has `BYPASSRLS`, since row-level security doesn't bind such a role. `aura db migrate` applies the schema's migrations that the database doesn't have yet; on PlanetScale, run it on the `dev` branch first.
 
 Put `DATABASE_URL` in `~/.aura/.env` (`chmod 600`), or in the repo's `.env` for development. Both are gitignored, and every aura binary reads them. Copy the PlanetScale string from the database's **Connect** page and keep its `sslmode=verify-full`:
 
@@ -196,6 +196,7 @@ For a local Postgres, run `docker compose -f scripts/dev-postgres/compose.yaml u
 | `AURA_DB_ACQUIRE_TIMEOUT_SECS` | `10` | Longest a caller waits for a free connection. |
 | `AURA_DB_IDLE_TIMEOUT_SECS` | `600` | How long an idle connection is kept. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | `30000` | Longest one statement runs, set on every connection. |
+| `AURA_DB_MODE` | `off` | `off`: nothing goes to Postgres. `shadow`: everything is still written and read locally, and a background sync copies each agent's record to Postgres, sealed; a failed sync only logs and retries. `primary` is not built yet and is refused. Shadow mode runs in the terminal and desktop app (not `aura -p`), needs a zOS sign-in (your personal organization is the tenant), and copies every five seconds. |
 
 ## Node runtime
 

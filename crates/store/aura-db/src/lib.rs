@@ -6,6 +6,13 @@
 //! - [`DatabaseUrl`]: the connection string, which never prints its user
 //!   or password.
 //! - [`connect`] and [`check`]: a pool, and the server's version.
+//! - [`migrate`]: the schema, from the versioned files in `migrations/`.
+//! - [`Tenant`], [`TenantTx`] and [`ensure_personal_org`]: who each query
+//!   runs for (`docs/postgres-migration.md`, section 2.5).
+//! - [`append`], [`head`], [`scan`] and the writer lease: the kernel
+//!   record, with its invariants (section 3.1).
+//!
+//! This is the Postgres layer; `aura-store-db` is the local RocksDB store.
 //!
 //! Layer: store
 //!
@@ -20,13 +27,27 @@
 
 mod config;
 mod error;
+mod mode;
 mod pool;
+mod queries;
+mod record;
+mod signin;
+mod tenant;
 mod url;
 
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
-pub use pool::{check, connect, ServerInfo};
+pub use mode::{DbMode, DB_MODE_ENV};
+pub use pool::{check, connect, migrate, ServerInfo};
+pub use record::{
+    acquire_writer, append, head, release_writer, scan, AgentKey, Head, Lease, RecordRow,
+};
+pub use signin::ensure_personal_org;
+pub use tenant::{members, org, Member, Org, Tenant, TenantTx};
 pub use url::DatabaseUrl;
+
+/// Re-exported for tenant ids.
+pub use uuid::Uuid;
 
 /// Re-exported so callers name the pool without their own `sqlx`.
 pub use sqlx::PgPool;

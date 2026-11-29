@@ -36,22 +36,39 @@ impl Processor {
     pub async fn process_step(&self) -> Result<Option<Vec<MergeEntry>>, QueueError> {
         let limit = self.queue.inner.integrator.batch_limit().await;
         let size = self.planner().next(limit);
-        let claimed = if size <= 1 {
-            self.queue
-                .change(|state| state.claim_next(Utc::now()))
-                .await?
-                .into_iter()
-                .collect()
-        } else {
-            self.queue
-                .change(move |state| state.claim_batch(size, Utc::now()))
-                .await?
-        };
+        let claimed = self.claim(size).await?;
         match claimed.len() {
             0 => Ok(None),
             1 => self.step_one(claimed).await.map(Some),
             _ => self.run_batch(claimed).await.map(Some),
         }
+    }
+
+    /// Claim the next run: the `size` oldest waiting entries as a batch,
+    /// or the oldest alone when `size` is 1 or less. An entry still marked
+    /// running from an earlier step, whose end was never saved, is
+    /// recovered first, in the same change: this processor runs one step
+    /// at a time, so nothing runs it. Announces the entries that failed.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub(super) async fn claim(&self, size: usize) -> Result<Vec<MergeEntry>, QueueError> {
+        let max = self.queue.inner.limits.max_attempts;
+        let (failed, claimed) = self
+            .queue
+            .change(move |state| {
+                let now = Utc::now();
+                let failed = state.recover(now, max);
+                let claimed = if size <= 1 {
+                    state.claim_next(now).into_iter().collect()
+                } else {
+                    state.claim_batch(size, now)
+                };
+                (failed, claimed)
+            })
+            .await?;
+        self.queue.announce_finished(failed);
+        Ok(claimed)
     }
 
     fn planner(&self) -> std::sync::MutexGuard<'_, Planner> {

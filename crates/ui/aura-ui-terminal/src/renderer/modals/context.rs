@@ -14,13 +14,14 @@
 //! └────────────────────────────────────────────────────────┘
 //! ```
 //!
-//! Each part has its own colour, the same in the bar and its row; free
-//! space is `░` in `faint`. Parts with no tokens are left out of the
-//! rows. The meta line is the ring's share, as the footer shows it.
+//! Each part has its own colour, the same in the bar and its row, and in
+//! the card the pointer on the ring opens (`context_popup`); free space
+//! is `░` in `faint`. Parts with no tokens are left out of the rows. The
+//! meta line is the ring's share, as the input box shows it.
 
 use super::with_notice;
 use crate::app::format::format_tokens;
-use crate::app::hud::context_usage::{ring, ContextPart, ContextSource, ContextUsage};
+use crate::app::hud::context_usage::{ring_symbol, ContextPart, ContextSource, ContextUsage};
 use crate::components::{Info, Modal, ModalArea, Value};
 use crate::{App, Theme};
 use ratatui::{
@@ -42,7 +43,8 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> ModalArea {
         .zip(usage.as_ref().and_then(ContextUsage::percent))
     {
         let window = usage.window.map(format_tokens).unwrap_or_default();
-        modal = modal.meta(format!("{} {percent}% of {window}", ring(percent)));
+        let ring = ring_symbol(percent, app.host_rings());
+        modal = modal.meta(format!("{ring} {percent}% of {window}"));
     }
     let width = modal.body_width(screen).max(1);
     let mut info = Info::new(width, theme);
@@ -100,7 +102,7 @@ fn fill(info: &mut Info<'_>, usage: &ContextUsage, width: usize, theme: &Theme) 
 
 /// The stacked bar, `width` cells: each part's share of the window in
 /// its colour, free space as `░`.
-fn bar(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
+pub(in crate::renderer) fn bar(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
     let of = usage.window.unwrap_or(usage.used).max(1);
     let mut spans = Vec::new();
     let mut drawn = 0;
@@ -160,7 +162,7 @@ fn part_row(usage: &ContextUsage, part: ContextPart, tokens: u64, theme: &Theme)
 }
 
 /// The glyph and colour of `part` in the bar.
-pub(super) fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
+pub(in crate::renderer) fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
     let colors = &theme.colors;
     match part {
         ContextPart::System => ("█", colors.secondary),

@@ -65,15 +65,17 @@ pub(super) fn wrap_up_notice(left: Duration) -> String {
     )
 }
 
-/// What `parent` is told when its background agent `name` finishes.
+/// What `parent` is told when its background agent `name` finishes,
+/// having pushed `pushed` (`None`: not known, see
+/// [`super::task_run::TaskReport::pushes`]).
 pub(super) fn task_notice(
     parent: AgentId,
     name: &str,
-    todo: Option<&str>,
+    (todo, pushed): (Option<&str>, Option<&[String]>),
     outcome: Result<String, String>,
 ) -> Notice {
     let report = |ok| {
-        todo.map(|todo| format!("\n\n{}", task_report_line(todo, ok)))
+        todo.map(|todo| format!("\n\n{}", task_report_line(todo, ok, pushed)))
             .unwrap_or_default()
     };
     match outcome {

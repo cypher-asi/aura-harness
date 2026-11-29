@@ -11,7 +11,7 @@
 
 use super::chrome::render_body_block;
 use crate::app::workflow::WorkflowPanel;
-use crate::app::{OpenWorkflow, PanelFocus};
+use crate::app::{OpenWorkflow, PanelFocus, PanelLink};
 use crate::canvas::term::{self, subtitle, title};
 use crate::canvas::{duration, Node, NodeKind, Placement};
 use crate::components::detail_row;
@@ -120,7 +120,11 @@ pub(super) fn render_workflow_panel(
     let lines = match workflow.panel {
         WorkflowPanel::History => history_lines(workflow, (width, now_ms), theme),
         WorkflowPanel::Log { run } => log_lines(workflow, run, (body, now_ms), theme),
-        WorkflowPanel::Settings => settings_lines(workflow, theme),
+        WorkflowPanel::Settings => {
+            let mut lines = settings_lines(workflow, theme);
+            secret_lines(workflow, (&mut lines, body.x), theme);
+            lines
+        }
     };
     let rows = Rect {
         y: body.y + 1,
@@ -146,6 +150,67 @@ pub(super) fn render_workflow_panel(
     });
     frame.render_widget(Paragraph::new(shown), body);
     true
+}
+
+/// What the webhook secret's buttons say.
+pub(super) const COPY_SECRET: &str = "[ copy secret ]";
+pub(super) const REGENERATE_SECRET: &str = "[ regenerate secret ]";
+/// The warning under a webhook secret shown.
+pub(super) const SHOWN_ONCE: &str =
+    "Shown once: only its hash is kept. Copy it now; it can't be shown again.";
+
+/// A webhook ignition's secret, under its settings: the URL and the
+/// secret with a copy button and the warning while the core's one telling
+/// of it is at hand, and always the button that makes a new one. Each
+/// button's cells go in the workflow's links, as rows among `lines`.
+fn secret_lines(
+    workflow: &mut OpenWorkflow,
+    (lines, left): (&mut Vec<Line<'static>>, u16),
+    theme: &Theme,
+) {
+    if !crate::app::workflow::webhook_selected(workflow) {
+        return;
+    }
+    let muted = Style::default().fg(theme.colors.muted);
+    let button = Style::default()
+        .fg(theme.colors.foreground)
+        .add_modifier(Modifier::BOLD);
+    let mut push_button = |lines: &mut Vec<Line<'static>>, label: &'static str, link| {
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(label, button),
+        ]));
+        let row = u16::try_from(lines.len() - 1).unwrap_or(u16::MAX);
+        let width = u16::try_from(label.len()).unwrap_or(0);
+        workflow
+            .links
+            .push((Rect::new(left + 2, row, width, 1), link));
+    };
+    lines.push(Line::raw(""));
+    match workflow.secret.clone() {
+        Some(secret) => {
+            let value = Style::default().fg(theme.colors.foreground);
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<10}", "url"), muted),
+                Span::styled(secret.url, value),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<10}", "secret"), muted),
+                Span::styled(secret.secret, value.add_modifier(Modifier::BOLD)),
+            ]));
+            let warning = Style::default().fg(theme.colors.warning);
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(SHOWN_ONCE, warning),
+            ]));
+            push_button(lines, COPY_SECRET, PanelLink::CopySecret);
+        }
+        None => {
+            let said = "Its secret was shown once, when it was made.";
+            lines.push(Line::from(vec![Span::raw("  "), Span::styled(said, muted)]));
+        }
+    }
+    push_button(lines, REGENERATE_SECRET, PanelLink::RegenerateSecret);
 }
 
 /// What a run log's link to an agent's chat says.
@@ -271,9 +336,10 @@ fn log_lines(
         // Its line's place among the lines; drawing puts it on screen.
         let row = u16::try_from(lines.len() - 1).unwrap_or(u16::MAX);
         let width = u16::try_from(OPEN_CHAT.len()).unwrap_or(0);
-        workflow
-            .links
-            .push((Rect::new(body.x + 5, row, width, 1), step.agent_id.clone()));
+        workflow.links.push((
+            Rect::new(body.x + 5, row, width, 1),
+            PanelLink::Agent(step.agent_id.clone()),
+        ));
     }
     lines
 }

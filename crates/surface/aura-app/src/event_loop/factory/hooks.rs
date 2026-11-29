@@ -315,6 +315,9 @@ pub(crate) async fn after_cloud_turn(
     let pushes = turn::pushes(messages, prompt.as_deref());
     let shipped = !pushes.is_empty();
     for push in pushes {
+        // Noted now, before the turn's report goes out: the queue hears of
+        // the push later.
+        crate::event_loop::inbox::note_push_now(&state.hub, agent, &push.branch);
         observe::report(ObservedPush { agent, push });
     }
     if interrupted && !ok {

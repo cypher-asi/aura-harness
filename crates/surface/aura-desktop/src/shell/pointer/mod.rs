@@ -211,6 +211,7 @@ impl Shell {
         self.bar.point(None);
         self.chrome.point(None);
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
+        self.dirty |= self.tabs.front_mut().tui.clear_hover();
     }
 
     /// A mouse button went down (`pressed`) or came up.

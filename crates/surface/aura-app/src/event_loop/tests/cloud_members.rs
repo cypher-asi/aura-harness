@@ -89,7 +89,9 @@ fn assert_failed_report(
         report.prompt
     );
     assert!(
-        report.prompt.ends_with(&task_report_line("5", false)),
+        report
+            .prompt
+            .ends_with(&task_report_line("5", false, Some(&[]))),
         "{}",
         report.prompt
     );
@@ -143,7 +145,9 @@ async fn a_new_member_whose_cloud_cannot_be_reached_fails_instead_of_working_her
         "{}",
         report.prompt
     );
-    assert!(report.prompt.ends_with(&task_report_line("5", false)));
+    assert!(report
+        .prompt
+        .ends_with(&task_report_line("5", false, Some(&[]))));
     assert_eq!(state.hub.inbox.owed_by(member), 0);
     assert!(member_row(&state, member).error.is_some(), "shown in red");
     let _ = errors_shown(&mut commands, member);
@@ -183,7 +187,9 @@ async fn a_member_whose_machine_did_not_start_fails_and_runs_nothing_here() {
         "{}",
         report.prompt
     );
-    assert!(report.prompt.ends_with(&task_report_line("3", false)));
+    assert!(report
+        .prompt
+        .ends_with(&task_report_line("3", false, Some(&[]))));
     let row = member_row(&state, member);
     assert!(!row.starting);
     assert!(row.error.unwrap().contains(why));
@@ -213,5 +219,7 @@ async fn a_member_whose_machine_started_takes_its_work_and_loses_its_error() {
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
     let report = notices.try_recv().unwrap();
-    assert!(report.prompt.ends_with(&task_report_line("3", true)));
+    assert!(report
+        .prompt
+        .ends_with(&task_report_line("3", true, Some(&[]))));
 }

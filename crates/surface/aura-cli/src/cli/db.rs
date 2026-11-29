@@ -15,4 +15,7 @@ pub struct DbCommand {
 pub enum DbSubcommand {
     /// Connect to `DATABASE_URL` and print the server's version.
     Check,
+    /// Apply the schema's migrations to `DATABASE_URL` that it doesn't have
+    /// yet. On PlanetScale, run it on the `dev` branch first.
+    Migrate,
 }

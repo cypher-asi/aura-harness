@@ -89,6 +89,7 @@ impl Envelope<'_> {
                 withdrawn: false,
                 fresh: false,
                 taken: false,
+                pushes: Some(Vec::new()),
             });
         }
         Some((subject, thread))

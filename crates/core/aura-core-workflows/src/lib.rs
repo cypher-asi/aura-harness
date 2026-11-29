@@ -40,7 +40,7 @@ pub use run::{
     SUMMARY_BYTES,
 };
 pub use template::{RenderInputs, Slot, Template};
-pub use validate::{GraphError, ValidGraph};
+pub use validate::{is_timezone, GraphError, ValidGraph};
 
 #[cfg(test)]
 mod tests;

@@ -259,9 +259,14 @@ fn build_commands_with_a_scratch_get_its_variables_whether_shelled_or_not() {
 #[test]
 fn build_commands_without_a_scratch_keep_the_harness_environment() {
     let dir = tempfile::tempdir().unwrap();
+    // Only the node's build env: on a cloud node, `CARGO_INCREMENTAL=0`.
+    let node_env: std::collections::HashMap<_, _> = aura_exec_tools::build_env::cloud_build_env()
+        .iter()
+        .map(|(key, value)| (key.to_string(), Some(std::ffi::OsString::from(value))))
+        .collect();
     for build_command in ["cargo check", "make && make test"] {
         let command = build_child_command(dir.path(), build_command, None);
-        assert!(envs_of(&command).is_empty(), "{build_command}");
+        assert_eq!(envs_of(&command), node_env, "{build_command}");
     }
 }
 

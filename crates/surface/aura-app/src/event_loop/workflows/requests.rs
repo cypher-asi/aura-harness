@@ -145,6 +145,9 @@ async fn save(
     base: WorkflowVersion,
     graph: Graph,
 ) -> anyhow::Result<()> {
+    if let Some(problem) = unsavable(&graph) {
+        anyhow::bail!("Not saved: {problem}");
+    }
     let key = id.clone();
     let saved = session
         .blocking(move |store| Ok(store.save_graph(&key, base, graph, now_ms())))
@@ -296,4 +299,17 @@ async fn rotate_secret(session: &Session, id: WorkflowId) -> anyhow::Result<()> 
         .send(WorkflowUpdate::WebhookSecret { id, url, secret })
         .await;
     Ok(())
+}
+
+/// Why `graph` can't be saved at all, if it can't: a schedule whose cron
+/// or time zone the scheduler can't read would never fire, so it is
+/// refused here, with the reason, rather than stored and skipped later.
+/// Other problems (a draft missing its agent, say) are stored and shown.
+fn unsavable(graph: &Graph) -> Option<aura_core_workflows::GraphError> {
+    use aura_core_workflows::GraphError as E;
+    graph
+        .validate()
+        .err()?
+        .into_iter()
+        .find(|problem| matches!(problem, E::BadTimezone { .. } | E::BadCron { .. }))
 }

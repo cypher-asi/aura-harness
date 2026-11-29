@@ -12,7 +12,7 @@
 
 use super::{App, WorkflowGraph};
 use crate::canvas::core::{core_graph, graph_of, run_of, step_of};
-use crate::canvas::RunStatus;
+use crate::canvas::{Edit, RunStatus};
 use crate::events::{SaveRejection, UiEvent, WorkflowDetail, WorkflowRequest, WorkflowUpdate};
 use aura_core_workflows::{RunId, WorkflowId};
 
@@ -20,6 +20,41 @@ use aura_core_workflows::{RunId, WorkflowId};
 const HISTORY_PAGE: u16 = 50;
 
 impl App {
+    /// Open workflow `id` on the canvas, as WORKFLOWS does: ask the core
+    /// for it and its runs, and show it when they come.
+    pub fn open_workflow_canvas(&mut self, id: &str) {
+        self.workflows.open = Some(id.to_string());
+        self.request_workflow(id);
+    }
+
+    /// Make `edit` on the open workflow's canvas and save it, as a
+    /// gesture would. Returns whether the canvas took it.
+    pub fn edit_workflow(&mut self, edit: Edit) -> bool {
+        let Some(workflow) = self.workflow.as_mut() else {
+            return false;
+        };
+        let made = workflow.editor.edit(edit).is_ok();
+        self.save_workflow_edits();
+        made
+    }
+
+    /// Start a run of the open workflow now.
+    pub fn run_open_workflow(&mut self) {
+        let Some(id) = self.open_workflow_base().map(|base| base.id.clone()) else {
+            return;
+        };
+        self.try_send_event(UiEvent::WorkflowRequest(WorkflowRequest::RunNow {
+            id,
+            payload: None,
+        }));
+    }
+
+    /// The open workflow as the core last stored it.
+    #[must_use]
+    pub fn open_workflow_base(&self) -> Option<&aura_core_workflows::Workflow> {
+        self.workflow.as_ref()?.base.as_ref()
+    }
+
     /// Ask the core for workflow `id` to edit, and its latest runs.
     pub(crate) fn request_workflow(&mut self, id: &str) {
         let Ok(id) = WorkflowId::new(id) else {
@@ -98,9 +133,11 @@ impl App {
             | WorkflowUpdate::RunChanged(_)
             | WorkflowUpdate::SetRunLog(_)
             | WorkflowUpdate::StepChanged { .. } => self.run_update(update),
-            WorkflowUpdate::SetList(_)
-            | WorkflowUpdate::Created { .. }
-            | WorkflowUpdate::WebhookSecret { .. } => {}
+            WorkflowUpdate::SetList(list) => self.set_workflow_summaries(&list),
+            WorkflowUpdate::Created { id } => self.workflow_created(id.as_str()),
+            WorkflowUpdate::WebhookSecret { id, url, secret } => {
+                self.webhook_secret(id.as_str(), url, secret);
+            }
         }
         self.ticks.redraw = true;
     }
@@ -115,6 +152,8 @@ impl App {
                 }
             }
             WorkflowUpdate::RunChanged(summary) => {
+                let running = summary.status == aura_core_workflows::RunStatus::Running;
+                self.mark_workflow_running(summary.workflow_id.as_str(), running);
                 if let Some(workflow) = self.workflow_named(summary.workflow_id.as_str()) {
                     let run = run_of(&summary);
                     match workflow.runs.iter_mut().find(|r| r.id == run.id) {
@@ -157,6 +196,7 @@ impl App {
             return;
         }
         let kept = self.workflow.take().filter(|w| w.id == id);
+        self.secret_for_new_webhook(kept.as_ref().and_then(|k| k.base.as_ref()), &workflow);
         self.open_workflow_graph(WorkflowGraph {
             id: id.clone(),
             name: workflow.name.clone(),
@@ -171,6 +211,7 @@ impl App {
             return;
         };
         open.runs = kept.runs;
+        open.secret = kept.secret;
         open.selected_run = kept.selected_run;
         open.editor.view = kept.editor.view;
         if kept.unsaved.is_empty() {

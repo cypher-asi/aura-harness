@@ -18,6 +18,8 @@ aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-engine-workflows = { path = "../../engine/aura-engine-workflows" }
 aura-agent-kernel = { path = "../../agent/aura-agent-kernel" }
 aura-store-db = { path = "../../store/aura-store-db" }
+aura-db = { path = "../../store/aura-db" }
+aura-store-shadow = { path = "../../store/aura-store-shadow" }
 aura-store-record = { path = "../../store/aura-store-record" }
 aura-store-snapshot = { path = "../../store/aura-store-snapshot" }
 aura-model = { path = "../../model/aura-model" }

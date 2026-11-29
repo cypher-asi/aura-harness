@@ -28,7 +28,8 @@ pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use rewind::RewindScope;
 pub use views::agents::{
-    empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary, StartStep,
+    empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary,
+    SpawnedByView, StartStep,
 };
 pub use views::boot::{BootHistory, BootLogLine, BootPlanStep, BootStageState, BootUpdate};
 pub use views::channels::{
@@ -37,8 +38,8 @@ pub use views::channels::{
     PROMPT_KEY_BIT,
 };
 pub use views::hud::{
-    ContextView, InstructionFileView, InstructionStatus, JobView, QueuedItemView, TodoState,
-    TodoView,
+    ContextView, InstructionFileView, InstructionStatus, JobView, QueuedItemView, TodoProof,
+    TodoState, TodoView,
 };
 pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
@@ -62,6 +63,4 @@ pub use views::workflow_api::{
     IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
     WorkflowUpdate,
 };
-pub use views::workflows::{
-    WorkflowAction, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView,
-};
+pub use views::workflows::{WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};

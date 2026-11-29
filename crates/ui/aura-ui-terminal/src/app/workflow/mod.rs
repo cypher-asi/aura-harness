@@ -11,6 +11,8 @@
 
 mod core_sync;
 mod input;
+mod secret;
+pub use secret::webhook_selected;
 
 use super::App;
 use crate::canvas::{Edit, Editor, Graph, Run, View};
@@ -25,6 +27,25 @@ pub struct WorkflowGraph {
     pub graph: Graph,
     /// Its runs, newest first
     pub runs: Vec<Run>,
+}
+
+/// What a link in the workflow's panel does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelLink {
+    /// Open this agent's chat, from a run log
+    Agent(String),
+    /// Copy the webhook's secret
+    CopySecret,
+    /// Replace the webhook's secret with a new one
+    RegenerateSecret,
+}
+
+/// A webhook ignition's secret, as the core told it once: the URL to call
+/// and the secret to call it with. Only its hash is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebhookSecret {
+    pub url: String,
+    pub secret: String,
 }
 
 /// What the right column shows of the open workflow.
@@ -52,9 +73,11 @@ pub struct OpenWorkflow {
     /// The panel's rows as drawn last, and its first row, for the pointer
     pub panel_rows: Option<Rect>,
     pub panel_scroll: usize,
-    /// The agent links of the log as drawn last: each one's cells and the
-    /// agent it opens
-    pub links: Vec<(Rect, String)>,
+    /// The panel's links as drawn last: each one's cells and what it does
+    pub links: Vec<(Rect, PanelLink)>,
+    /// The webhook's secret, from the core's one and only telling of it:
+    /// shown until the workflow closes, never again
+    pub secret: Option<WebhookSecret>,
     /// The workflow as the core last stored it, when it came from the core:
     /// edits are saved against its version
     pub base: Option<aura_core_workflows::Workflow>,
@@ -99,6 +122,7 @@ impl App {
             panel_rows: None,
             panel_scroll: 0,
             links: Vec::new(),
+            secret: None,
             base: None,
             unsaved: Vec::new(),
             notice: None,
@@ -183,6 +207,17 @@ impl OpenWorkflow {
         }
     }
 
+    /// Highlight the run before (`up`) or after the highlighted one.
+    pub(super) fn move_run(&mut self, up: bool) {
+        let last = self.runs.len().saturating_sub(1);
+        let at = self.selected_run;
+        self.selected_run = if up {
+            at.saturating_sub(1)
+        } else {
+            (at + 1).min(last)
+        };
+    }
+
     /// Show the selected node's settings, or the history when nothing is
     /// selected, after the canvas's selection changed.
     pub(super) fn follow_selection(&mut self) {
@@ -195,6 +230,8 @@ impl OpenWorkflow {
     }
 }
 
+#[cfg(test)]
+mod secret_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
