@@ -63,6 +63,4 @@ pub use views::workflow_api::{
     IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
     WorkflowUpdate,
 };
-pub use views::workflows::{
-    WorkflowAction, WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView,
-};
+pub use views::workflows::{WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};

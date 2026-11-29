@@ -7,13 +7,13 @@ use aura_ui_terminal::canvas::Edit;
 use aura_ui_terminal::App;
 
 /// A terminal UI sending its events to `tx`.
-fn ui(tx: mpsc::Sender<UiEvent>) -> App {
+pub(super) fn ui(tx: mpsc::Sender<UiEvent>) -> App {
     App::new().with_event_sender(tx)
 }
 
 /// Hand every event `ui` sent to the loop, and every workflow update the
 /// loop sent back to `ui`, until neither has more.
-async fn exchange(
+pub(super) async fn exchange(
     state: &mut LoopState<'_>,
     links: &mpsc::Sender<auth::LinkOutcome>,
     (ui, events): (&mut App, &mut mpsc::Receiver<UiEvent>),
@@ -42,16 +42,16 @@ fn node_at(ui: &App, id: &str) -> Option<(u16, u16)> {
 }
 
 /// The canvas and the session it talks to.
-struct Talk<'s, 'a> {
-    state: &'s mut LoopState<'a>,
-    links: mpsc::Sender<auth::LinkOutcome>,
-    commands: &'s mut mpsc::Receiver<UiCommand>,
-    canvas: App,
-    events: mpsc::Receiver<UiEvent>,
+pub(super) struct Talk<'s, 'a> {
+    pub(super) state: &'s mut LoopState<'a>,
+    pub(super) links: mpsc::Sender<auth::LinkOutcome>,
+    pub(super) commands: &'s mut mpsc::Receiver<UiCommand>,
+    pub(super) canvas: App,
+    pub(super) events: mpsc::Receiver<UiEvent>,
 }
 
 impl Talk<'_, '_> {
-    async fn settle(&mut self) {
+    pub(super) async fn settle(&mut self) {
         let pair = (&mut self.canvas, &mut self.events);
         exchange(self.state, &self.links, pair, self.commands).await;
     }

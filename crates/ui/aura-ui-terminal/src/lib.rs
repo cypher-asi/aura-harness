@@ -65,7 +65,7 @@ pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, HostedWorkflow, InboxRow,
     LastSelection, ListBand, ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome, PaneSplits,
-    PaneTab, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope,
+    PaneTab, PanelFocus, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope,
     WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
