@@ -253,8 +253,8 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
             parts.push(vec![Span::styled(text, Style::default().fg(color))]);
         }
     }
-    parts.push(super::model_indicator_spans(app, theme));
-    parts.push(super::thinking_indicator_spans(app, theme));
+    parts.push(super::app_header::model_indicator_spans(app, theme));
+    parts.push(super::app_header::thinking_indicator_spans(app, theme));
     parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
     let stats = fitting(parts, room, theme);
     let stats_width = spans_width(&stats);
