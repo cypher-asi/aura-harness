@@ -39,9 +39,13 @@ pub(super) fn render_terminal(
         ..body
     };
     app.set_chat_text_area(output);
-    let shown = if app.pane_is_empty() {
+    let shown = if app.pane_is_empty() || app.chat_loading() {
         clear_chat_rows(app, output);
-        0
+        // Its wait for its history over the prompt; an empty terminal's
+        // prompt is its first row.
+        u16::from(super::waiting::render_waiting_line(
+            frame, app, output, true, theme,
+        ))
     } else {
         let rows = render_chat_lines(
             frame,

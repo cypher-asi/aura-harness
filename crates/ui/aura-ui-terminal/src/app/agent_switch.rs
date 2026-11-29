@@ -20,6 +20,9 @@ pub(crate) struct AgentSwitch {
     pub(crate) chat_loaded: bool,
     /// When the chat on screen started waiting for its history
     pub(crate) chat_loading_since: Option<Instant>,
+    /// Whether the session finished its startup steps (`StartupDone`):
+    /// until then a long wait is the restore after a restart
+    pub(crate) startup_done: bool,
     /// When the chat on screen got its history after waiting for it, to
     /// fade it in
     pub(crate) chat_revealed_at: Option<Instant>,
@@ -53,6 +56,7 @@ impl Default for AgentSwitch {
             // shows at once instead of fading in.
             chat_loaded: true,
             chat_loading_since: None,
+            startup_done: false,
             chat_revealed_at: None,
             switch_sent: None,
             confirmed_agent: String::new(),

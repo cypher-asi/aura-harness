@@ -12,6 +12,7 @@ mod areas;
 pub(crate) mod bench_progress;
 pub(crate) mod channel_form;
 mod chat_tabs;
+mod chat_waiting;
 mod commands;
 mod slash;
 pub(crate) use slash::plan_ranges;
@@ -30,6 +31,7 @@ pub mod images;
 mod inbox;
 mod input_editor;
 mod input_state;
+mod intake;
 mod kernel_link;
 mod keys;
 mod last_selection;
@@ -89,13 +91,19 @@ mod switching;
 pub mod tab_bar;
 mod ticks;
 pub(crate) mod todo_drawer;
+pub(crate) use chat_waiting::{ChatWaiting, LOADING};
+#[cfg(test)]
+pub(crate) use chat_waiting::{EMPTY_CHAT, LOADING_HISTORY, RECONNECTING, RESTORING, STARTING};
 pub(crate) use todo_drawer::TodoAgent;
+#[cfg(test)]
+pub(crate) use todo_drawer::{MAXIMIZE, RESTORE, TODO_PAGE};
 mod tool_view;
 pub mod trace_feed;
 mod trace_json;
 mod turn;
 mod view_state;
 pub mod vim;
+mod wheel_gesture;
 mod wheel_views;
 
 #[cfg(test)]

@@ -1,6 +1,10 @@
+use super::inbox::{INBOX_ROOM, MAX_BATCH};
 use super::*;
-use std::sync::atomic::AtomicUsize;
+use crate::shell::tests::{stage, Stage};
+use aura_ui::events::UiCommand;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 fn status(n: usize) -> UiCommand {
     UiCommand::SetStatus(n.to_string())
@@ -73,5 +77,48 @@ async fn a_full_inbox_holds_the_session_up() {
     }
     assert_eq!(taken, total, "nothing is lost");
     sender.await.unwrap();
+    pump.await.unwrap();
+}
+
+#[tokio::test]
+async fn commands_left_for_want_of_time_go_before_the_inbox() {
+    let mut stage = stage();
+    let (tx, rx) = mpsc::channel(16);
+    let inbox = Arc::new(Inbox::default());
+    let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
+    let mut intake = Intake::new(inbox);
+    let reply = |text: &str| UiCommand::AppendText(text.to_string());
+    let chat = |stage: &Stage| -> Vec<String> {
+        let messages = stage.shell.tabs.front().tui.messages();
+        messages.iter().map(|m| m.content().to_string()).collect()
+    };
+    let turn = [
+        UiCommand::TurnStarted {
+            prompt: Some("go".to_string()),
+        },
+        UiCommand::StartStreaming,
+        reply("one "),
+        reply("two"),
+    ];
+    for command in turn {
+        tx.send(command).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(5)).await;
+
+    // With no time to spare one is applied each time. What comes
+    // meanwhile stays in the inbox until the rest are applied.
+    intake.apply_for(&mut stage.shell, Duration::ZERO);
+    assert!(intake.behind());
+    tx.send(reply(" three")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    for _ in 0..3 {
+        intake.apply_for(&mut stage.shell, Duration::ZERO);
+    }
+    assert!(!intake.behind());
+    assert_eq!(chat(&stage), ["go", "one two"]);
+    intake.apply(&mut stage.shell);
+    assert_eq!(chat(&stage), ["go", "one two three"]);
+
+    drop(tx);
     pump.await.unwrap();
 }

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Inbox, InboxRow, MAX_MAIL, PREVIEW_CHARS};
+use super::{Inbox, InboxRow, Listed, MAX_MAIL, PREVIEW_CHARS};
 use crate::events::MailView;
 
 impl Inbox {
@@ -14,27 +14,47 @@ impl Inbox {
     pub(super) fn add(&mut self, mail: MailView) {
         match self.messages.iter_mut().find(|kept| kept.id == mail.id) {
             Some(kept) => *kept = mail,
-            None => self.messages.push(mail),
+            None => self.messages.push_back(mail),
         }
-        let over = self.messages.len().saturating_sub(MAX_MAIL);
-        if over == 0 {
-            return;
+        while self.messages.len() > MAX_MAIL {
+            let Some(dropped) = self.messages.pop_front() else {
+                break;
+            };
+            if !self
+                .messages
+                .iter()
+                .any(|mail| mail.thread_id == dropped.thread_id)
+            {
+                self.expanded.remove(&dropped.thread_id);
+                self.read.remove(&dropped.thread_id);
+                self.subjects.remove(&dropped.thread_id);
+            }
         }
-        let dropped: HashSet<String> = self
-            .messages
-            .drain(..over)
-            .map(|mail| mail.thread_id)
-            .collect();
-        let kept: HashSet<&str> = self
-            .messages
-            .iter()
-            .map(|mail| mail.thread_id.as_str())
-            .collect();
-        self.expanded
-            .retain(|thread| kept.contains(thread.as_str()));
-        self.read.retain(|thread, _| kept.contains(thread.as_str()));
-        self.subjects
-            .retain(|thread, _| !dropped.contains(thread) || kept.contains(thread.as_str()));
+    }
+
+    /// The rows listed for the threads with a message from or to one of
+    /// `agents` (every thread when `None`), listed again first when what
+    /// they show changed. The highlight stays on the row it was on when
+    /// that is still listed, else on the row now in its place.
+    pub(super) fn listed<'a>(&self, agents: impl FnOnce() -> Option<HashSet<&'a str>>) -> &Listed {
+        self.listed.get_or_init(|| {
+            let rows = self.rows_for(agents().as_ref());
+            let (place, row) = &self.highlight;
+            let selected = (row.as_ref())
+                .and_then(|row| rows.iter().position(|listed| listed.is(row)))
+                .unwrap_or(*place)
+                .min(rows.len().saturating_sub(1));
+            Listed { rows, selected }
+        })
+    }
+
+    /// Have the rows listed again when next wanted, noting the row
+    /// highlighted to keep the highlight on it.
+    pub(super) fn mark_stale(&mut self) {
+        if let Some(listed) = self.listed.take() {
+            let row = listed.rows.get(listed.selected).map(InboxRow::identity);
+            self.highlight = (listed.selected, row);
+        }
     }
 
     /// The subject of `thread_id`: the title model's when it wrote one,
@@ -52,19 +72,7 @@ impl Inbox {
             .max()
     }
 
-    /// List the threads with a message from or to one of `agents` (every
-    /// thread when `None`), keeping the highlight on the same row when it
-    /// is still listed.
-    pub(super) fn rebuild(&mut self, agents: Option<&HashSet<&str>>) {
-        let kept = self.rows.get(self.selected).map(InboxRow::identity);
-        self.rows = self.rows_for(agents);
-        self.selected = kept
-            .and_then(|kept| self.rows.iter().position(|row| row.identity() == kept))
-            .unwrap_or(self.selected)
-            .min(self.rows.len().saturating_sub(1));
-    }
-
-    pub(super) fn rows_for(&self, agents: Option<&HashSet<&str>>) -> Vec<InboxRow> {
+    fn rows_for(&self, agents: Option<&HashSet<&str>>) -> Vec<InboxRow> {
         let mut threads: HashMap<&str, Vec<&MailView>> = HashMap::new();
         for mail in &self.messages {
             threads.entry(&mail.thread_id).or_default().push(mail);
@@ -119,12 +127,11 @@ impl Inbox {
         })
     }
 
+    /// Highlight row `index` of the rows listed, when they are.
     pub(super) fn select(&mut self, index: usize) {
-        self.selected = index.min(self.rows.len().saturating_sub(1));
-    }
-
-    pub(super) fn move_by(&mut self, delta: isize) {
-        self.select(self.selected.saturating_add_signed(delta));
+        if let Some(listed) = self.listed.get_mut() {
+            listed.selected = index.min(listed.rows.len().saturating_sub(1));
+        }
     }
 }
 

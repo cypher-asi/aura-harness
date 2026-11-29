@@ -540,6 +540,22 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 └──────────────────────────────────────────────┘
 ```
+- **Loading chat**: while a chat waits for its history, on a switch or
+  at startup, local or cloud, the body is blank for the first 150 ms
+  (`LOADING_DELAY`), so a quick load never flickers. After that its first
+  row is a `muted` spinner and `Loading…`. From 1 s
+  (`LOADING_CLEAR_AFTER`) the row says what the chat waits for, in
+  `foreground`, with a `muted` ` · 3s` elapsed time after it:
+  `Reconnecting to cloud machine…` or `Starting cloud machine…` (with
+  ` · <step>` when the agent's row has one), `Restoring after restart…`
+  until the session's startup is done, else `Loading chat history…`. The
+  terminal tab shows the same row above its prompt. The input keeps
+  taking keys meanwhile.
+- **Empty chat**: a loaded chat with nothing in it says
+  `No messages yet. Type below to start.` in `muted` on its first row,
+  except while a turn runs (its working line shows) and in a channel,
+  which shows its welcome instead. An empty terminal tab's prompt is its
+  own first row.
 - **Empty channel**: a channel's own chat with no post and no message
   shows its slug as a banner, a blank row, then its coordinator's
   welcome, flush with where the conversation starts:
@@ -603,6 +619,11 @@ under a fold arrow, then the timeline, newest first.
 - **Live tail**: while a turn runs, the working line flush with the
   reply: `⬢` in `success`, the label bold `foreground`, the elapsed time
   `muted`. The to-do list is never part of the conversation.
+- **Wheel gestures**: a burst of wheel notches stays with the panel it
+  started in (the to-do drawer's rows, the input's text, or a panel)
+  until it pauses for 200 ms (`GESTURE_GAP`), even if the layout moves
+  under the pointer meanwhile; a notch whose panel no longer scrolls is
+  dropped, never given to the panel now under the pointer.
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body in the
   same column of borders, above the benchmark and queue panels. In an
@@ -622,10 +643,29 @@ under a fold arrow, then the timeline, newest first.
   `/todos history` opens it (`▾`), listing each with its agent and
   `done` or `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row, with a
-  `muted` `+N more` row for the rest. An opened history starts the rows
-  at its own row instead, so its items show however many are still
-  open, and the wheel over the drawer's rows scrolls them; elsewhere on
-  the chat the wheel scrolls the chat. A click on an item opens the
+  `muted` `+N more` row for the rest. A click on `+N more`, or `Alt+M`,
+  loads the next 20 items still open (`TODO_PAGE`): the drawer then
+  lists them in order from where it was, at most 20 rows tall
+  (`MAX_LOADED_ROWS`), and `+N more` moves to the end of what is loaded,
+  counting the rest, until nothing is left. The wheel over its rows,
+  and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
+  drawn. While its rows scroll the drawer keeps its full height, so
+  scrolling never moves its top edge; it changes height only when it is
+  folded, opened, maximized or its list grows or shrinks, and never in
+  the middle of a wheel gesture over it. Folding the drawer, another agent's list, or a list that fits
+  the first view again brings back the first view. Left of the toggle,
+  a `muted` `⤢` (`foreground` under the pointer, with a ` Maximize `
+  name under it on `surface_hover`, as a header's icon tabs name
+  themselves) grows the drawer to the chat panel's whole height below
+  its header bar, the input still under it; it then shows `⤡` (
+  ` Restore `), and it or Esc puts the drawer back to its height.
+  Maximized, the drawer loads the next page each time its `+N more` row
+  comes into view, so scrolling reaches every item. Folding it while
+  maximized folds it; opening it again maximizes it again. The desktop
+  draws `⤢` and `⤡` as shapes, a diagonal with a head at each end. An opened history
+  starts the rows at its own row instead, so its items show however
+  many are still open, and the wheel over the drawer's rows scrolls
+  them; elsewhere on the chat the wheel scrolls the chat. A click on an item opens the
   agent it was given to, as its MEMBERS row would; an item given to no
   agent opens nothing. The drawer has no highlight, so no key opens an
   item; on TASKS, a click and ⏎ both open the agent a row was given to
