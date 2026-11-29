@@ -148,6 +148,23 @@ impl App {
         true
     }
 
+    /// Copy the full address of the web link at a screen cell, as it is
+    /// opened: from the link, not the screen, so one that wraps comes out
+    /// whole with no line breaks. An agent code is not copied. Returns
+    /// whether there was a link to copy.
+    pub(super) fn copy_link_at(&mut self, column: u16, row: u16) -> bool {
+        let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
+            return false;
+        };
+        if super::agent_links::agent_link_id(&url).is_some() {
+            return false;
+        }
+        self.select.copy_pending_text = Some(url.to_string());
+        self.select.copy_label = Some("the link".to_string());
+        self.ticks.redraw = true;
+        true
+    }
+
     /// Hand `url` to the system's opener, saying so when it fails.
     pub(in crate::app) fn open_link(&mut self, url: &str) {
         // Links that may not open get no hit when drawn; this keeps the

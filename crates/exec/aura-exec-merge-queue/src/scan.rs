@@ -12,7 +12,8 @@
 //! - Only an open, non-draft PR from a branch of this repository (no
 //!   fork) named `aura/<slug>-<code>`, other than the target, is queued.
 //! - A PR whose head is already an entry of its branch, in any state
-//!   (queued, running, merged or failed), is left alone: a failed head
+//!   (queued, running, merged or failed, archived to the history file
+//!   too, up to [`SCAN_HISTORY`] finished entries), is left alone: a failed head
 //!   isn't retried until it moves, and nothing is queued twice. A moved
 //!   head is queued again, as a re-push is.
 //! - An owner is never guessed: a branch whose code names no agent is
@@ -28,6 +29,11 @@ use crate::forge::{Forge, ForgeError, OpenPull};
 use crate::processor::MergeQueue;
 use crate::report::PrRef;
 use crate::state::Enqueued;
+
+/// Finished entries a scan checks heads against, archived ones included
+/// ([`MergeQueue::page`]): a failed head older than these whose PR is
+/// still open is queued once more, then fails as before.
+pub const SCAN_HISTORY: usize = 1_000;
 
 /// The prefix of the branches aura's agents push.
 pub const AGENT_BRANCH_PREFIX: &str = "aura/";
@@ -146,7 +152,9 @@ pub async fn scan(
     owner: &(dyn Fn(&str) -> Option<Origin> + Sync),
 ) -> Result<ScanReport, ScanError> {
     let pulls = forge.open_pulls(target).await?;
-    let entries = queue.entries().await;
+    // The live entries and the newest archived ones: an old failed head
+    // whose PR is still open must not come back once it is archived.
+    let entries = queue.page(SCAN_HISTORY).await.entries;
     let Scanned {
         queue: picked,
         skipped,

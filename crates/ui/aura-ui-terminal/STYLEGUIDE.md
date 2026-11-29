@@ -812,7 +812,12 @@ under a fold arrow, then the timeline, newest first.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
-  it; a click opens web and mail links only.
+  it; a click opens web and mail links only. Web addresses in the
+  harness's own lines are links too: notices, warnings, errors and longer
+  system messages such as `/login`'s sign-in URL, shown in full (it may
+  be used on another machine) and one link on every row it wraps over;
+  the rest of the line keeps its color. A right click on a web link
+  copies its full address, with no line breaks.
 - **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
   accent (`success`) when they name an agent the user can open (listed,
   archived, or a member of a listed channel), plain otherwise, and

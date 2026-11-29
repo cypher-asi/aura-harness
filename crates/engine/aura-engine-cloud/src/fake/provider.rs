@@ -36,8 +36,21 @@ impl VmProvider for FakeProvider {
 
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
         self.log(format!("Get({machine})"));
-        let state = self.state.lock();
-        Ok(Self::find(&state, machine).and_then(|name| state.machines.get(&name).cloned()))
+        let mut state = self.state.lock();
+        let Some(name) = Self::find(&state, machine) else {
+            return Ok(None);
+        };
+        // A booting machine comes up after its reads.
+        if let Some(left) = state.booting.get_mut(&name) {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                state.booting.remove(&name);
+                if let Some(info) = state.machines.get_mut(&name) {
+                    info.status = MachineStatus::Running;
+                }
+            }
+        }
+        Ok(state.machines.get(&name).cloned())
     }
 
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>> {
@@ -125,6 +138,16 @@ impl VmProvider for FakeProvider {
         _timeout: Duration,
     ) -> CloudResult<ExecOutput> {
         self.log(format!("Exec({machine}, {command})"));
+        let pending = {
+            let state = self.state.lock();
+            Self::find(&state, machine).filter(|name| state.booting.contains_key(name))
+        };
+        if let Some(name) = pending {
+            return Err(status_error(
+                "Exec",
+                &format!("wake timed out: VM {name} still pending"),
+            ));
+        }
         let name = self.with_machine(machine, |info| {
             // Any connection through boxd wakes a sleeping machine.
             info.status = MachineStatus::Running;
