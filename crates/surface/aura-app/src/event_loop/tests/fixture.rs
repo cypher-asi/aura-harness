@@ -248,8 +248,18 @@ impl KernelParts {
         let workspace_base = folder.unwrap_or_else(|| self.workspace_root.clone());
         self.prompter.set_folder(agent_id, workspace_base.clone());
         let chain = std::iter::once(agent_id).chain(parent_chain).collect();
-        let executor = aura_exec_tools::ToolExecutor::new(ToolConfig::for_autonomous_dev_loop())
-            .with_file_change_hook(hook_files.hook(chain, None));
+        let mut executor =
+            aura_exec_tools::ToolExecutor::new(ToolConfig::for_autonomous_dev_loop())
+                .with_file_change_hook(hook_files.hook(chain, None));
+        let keeper: Arc<dyn aura_exec_tools::memory::MemoryKeeper> = Arc::new(
+            aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(
+                Arc::clone(store) as Arc<dyn aura_store_db::Store>,
+                Some(Arc::clone(&self.record_observer)),
+            )),
+        );
+        for tool in aura_exec_tools::memory::memory_tools(&keeper) {
+            executor.register(tool);
+        }
         let mut executors = aura_agent_kernel::ExecutorRouter::new();
         executors.add_executor(Arc::new(executor));
         Ok(Kernel::new(

@@ -1,0 +1,198 @@
+//! Batches: several waiting entries tested as one combined merge.
+//!
+//! The integrator builds a chain on the target's tip `T`, each link a
+//! merge commit as a single landing makes one (`Mi = merge(M(i-1), ei)`),
+//! runs the checks once on the chain's tip, and on a pass moves the target
+//! from `T` straight to that tip. See `docs/merge-queue-runner.md` §7.
+//!
+//! ## Invariants
+//!
+//! - Only a tested chain tip lands, and the target goes from `T` to it in
+//!   one move: it never points at an untested link.
+//! - A failed batch fails no entry and tells no PR: only an entry that
+//!   fails on its own is failed and reported, so a culprit is always
+//!   found by a single run, exactly as without batches.
+//! - [`Planner`] only chooses how many entries to try next. Every choice
+//!   is safe; a wrong one costs a test run, never correctness.
+
+use crate::report::{Failure, Hold};
+use crate::state::RunOutcome;
+
+/// Largest batch, whatever the config says.
+pub const MAX_BATCH: usize = 8;
+/// Batch size when the config sets none.
+pub const DEFAULT_BATCH: usize = 4;
+
+/// The batch size a config's `batch` value asks for: `None` is the
+/// default, and anything else is kept between 1 (no batches) and
+/// [`MAX_BATCH`].
+#[must_use]
+pub fn batch_size(set: Option<usize>) -> usize {
+    set.unwrap_or(DEFAULT_BATCH).clamp(1, MAX_BATCH)
+}
+
+/// How a batch run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BatchOutcome {
+    /// The first `outcomes.len()` entries landed together at the tested
+    /// tip, one [`RunOutcome::Merged`] each, in order. The others weren't
+    /// tried: they go back to their places.
+    Landed(Vec<RunOutcome>),
+    /// The combination of the first `tried` entries failed its checks
+    /// (not flaky, not the target's fault). Nothing landed.
+    Failed {
+        /// How many entries the failing combination held
+        tried: usize,
+        /// Why it failed
+        failure: Failure,
+    },
+    /// Not the entries' fault: they go back, uncharged, and the queue
+    /// holds as the hold says.
+    Held(Hold),
+    /// No combination of two or more could be built or landed (a
+    /// conflict, a moved branch, a closed PR, a batch size of one). Nothing
+    /// landed; the first entry runs on its own next.
+    Single,
+}
+
+/// Chooses how many entries the next run tries, from what the last runs
+/// found (`docs/merge-queue-runner.md` §7, "Bisection").
+///
+/// It keeps the shortest prefix of the waiting entries known to fail on
+/// the current target, and an adaptive size that halves on every failed
+/// run and grows by one on every pass, so a run of failures soon falls
+/// back to one entry at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Planner {
+    /// Shortest prefix known to fail
+    failing: Option<usize>,
+    /// Size to try while no prefix is known to fail
+    size: usize,
+    /// The next run is of one entry
+    single: bool,
+}
+
+impl Default for Planner {
+    fn default() -> Self {
+        Self {
+            failing: None,
+            size: MAX_BATCH,
+            single: false,
+        }
+    }
+}
+
+impl Planner {
+    /// How many entries to try next, with batches of at most `limit`.
+    #[must_use]
+    pub fn next(&self, limit: usize) -> usize {
+        let limit = limit.clamp(1, MAX_BATCH);
+        if self.single {
+            return 1;
+        }
+        match self.failing {
+            Some(failing) => (failing / 2).clamp(1, limit),
+            None => self.size.min(limit),
+        }
+    }
+
+    /// The first `count` entries landed (alone, or as a batch).
+    pub fn landed(&mut self, count: usize) {
+        self.single = false;
+        self.failing = self
+            .failing
+            .and_then(|failing| failing.checked_sub(count))
+            .filter(|left| *left > 0);
+        self.size = (self.size + 1).min(MAX_BATCH);
+    }
+
+    /// The combination of the first `tried` entries failed.
+    pub fn failed(&mut self, tried: usize) {
+        self.single = false;
+        self.failing = Some(tried.max(1));
+        self.size = (self.size / 2).max(1);
+    }
+
+    /// An entry run on its own failed: it is out of the queue, and what
+    /// was known about the prefix with it no longer holds.
+    pub fn single_failed(&mut self) {
+        self.single = false;
+        self.failing = None;
+        self.size = (self.size / 2).max(1);
+    }
+
+    /// No batch could be built: run the next entry on its own.
+    pub fn run_single(&mut self) {
+        self.single = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_batch_size_is_the_default_unless_set_and_stays_in_bounds() {
+        let cases = [
+            (None, DEFAULT_BATCH),
+            (Some(0), 1),
+            (Some(1), 1),
+            (Some(3), 3),
+            (Some(50), MAX_BATCH),
+        ];
+        for (set, size) in cases {
+            assert_eq!(batch_size(set), size, "{set:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_batch_is_halved_until_its_culprit_runs_alone() {
+        let mut planner = Planner::default();
+        assert_eq!(planner.next(4), 4);
+        planner.failed(4);
+        assert_eq!(planner.next(4), 2);
+        // The first two pass and land; the failing prefix is two shorter.
+        planner.landed(2);
+        assert_eq!(planner.next(4), 1);
+        planner.single_failed();
+        // The culprit is out: the rest are tried together again, at the
+        // size halved by both failures and grown by the pass.
+        assert_eq!(planner.next(4), 2);
+    }
+
+    #[test]
+    fn a_batch_of_one_entry_known_to_fail_runs_it_alone() {
+        let mut planner = Planner::default();
+        planner.failed(2);
+        assert_eq!(planner.next(4), 1);
+        planner.failed(1);
+        assert_eq!(planner.next(4), 1);
+    }
+
+    #[test]
+    fn repeated_failures_fall_back_to_one_at_a_time_and_passes_grow_it() {
+        let mut planner = Planner::default();
+        for _ in 0..4 {
+            planner.single_failed();
+        }
+        assert_eq!(planner.next(8), 1);
+        planner.landed(1);
+        planner.landed(1);
+        assert_eq!(planner.next(8), 3);
+    }
+
+    #[test]
+    fn a_single_run_is_asked_for_once() {
+        let mut planner = Planner::default();
+        planner.run_single();
+        assert_eq!(planner.next(4), 1);
+        planner.landed(1);
+        assert_eq!(planner.next(4), 4);
+    }
+
+    #[test]
+    fn a_limit_of_one_turns_batches_off() {
+        assert_eq!(Planner::default().next(1), 1);
+        assert_eq!(Planner::default().next(0), 1);
+    }
+}

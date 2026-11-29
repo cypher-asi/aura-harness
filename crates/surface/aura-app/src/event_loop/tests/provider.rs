@@ -328,6 +328,12 @@ fn scripted(last: &str, request: &ModelRequest) -> Option<MockResponse> {
     if let Some((name, input)) = planning(last) {
         return call(name, input);
     }
+    if let Some(fact) = last.strip_prefix("remember that ") {
+        return call(
+            "remember",
+            serde_json::json!({ "text": fact, "tags": ["told"] }),
+        );
+    }
     if last.contains("write a note") {
         let path = format!("notes/{}.txt", request.model.as_str());
         return call(

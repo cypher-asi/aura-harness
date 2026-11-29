@@ -349,7 +349,11 @@ async fn a_node_that_stays_old_runs_its_turn_without_commit_tools() {
     let mut ask = TurnAsk::default();
     hub.hold_back_commit_tools(&hex, &mut ask).await;
     assert!(ask.tools_off.is_empty(), "{:?}", ask.tools_off);
-    assert!(ask.system_prompt.is_none());
+    let prompt = ask.system_prompt.unwrap_or_default();
+    assert!(
+        prompt.contains("commit tools on") && !prompt.contains("older aura"),
+        "{prompt}"
+    );
     assert!(hub.node_ships(&hex));
     let _ = fake;
 }

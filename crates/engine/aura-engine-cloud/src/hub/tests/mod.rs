@@ -241,6 +241,7 @@ mod reconnects;
 mod seeding;
 mod spawns;
 mod task_branches;
+mod tools_note;
 mod update_stages;
 mod updates;
 mod wire;

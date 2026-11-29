@@ -193,7 +193,11 @@ fn member_rows<'a>(
         member_icon(app, (member, index), theme),
         (
             member_name(member),
-            agent_badge(theme, member.plan_mode, cloud.as_ref()),
+            agent_badge(
+                theme,
+                (member.plan_mode, app.cloud_agent_active(member)),
+                cloud.as_ref(),
+            ),
         ),
         cell,
         &end,
@@ -321,6 +325,7 @@ pub(super) fn render_channel_info(
     let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
     let lines = info_lines(app, channel, body.text_width(), theme);
     let first = app.sync_channel_info_scroll(lines.len(), body.visible());
+    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
     body.draw_document(frame, lines, first, theme);
 }
 

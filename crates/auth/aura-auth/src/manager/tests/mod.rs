@@ -50,6 +50,11 @@ struct FakeSub {
     issued_ago: i64,
     refresh_outcome: Mutex<Option<ProviderError>>,
     tier: Mutex<Option<String>>,
+    /// Refresh tokens already spent: sent again, the refresh fails as a
+    /// rotating provider's reuse detection does, revoking the grant.
+    spent: Mutex<std::collections::HashSet<String>>,
+    /// How many refreshes sent a spent refresh token
+    reuses: AtomicUsize,
 }
 
 fn grant(access: &str, expires_in: i64, issued_ago: i64) -> LinkGrant {
@@ -115,9 +120,16 @@ impl SubscriptionProvider for FakeSub {
     async fn refresh(
         &self,
         _account: &LinkedAccount,
-        _tokens: &OAuthTokens,
+        tokens: &OAuthTokens,
     ) -> Result<LinkGrant, ProviderError> {
         let n = self.refreshes.fetch_add(1, Ordering::SeqCst) + 1;
+        let sent = tokens.refresh_token.clone().unwrap_or_default();
+        if !self.spent.lock().unwrap().insert(sent) {
+            self.reuses.fetch_add(1, Ordering::SeqCst);
+            return Err(ProviderError::ReauthRequired(
+                "invalid_grant: refresh token reused; the grant is revoked".into(),
+            ));
+        }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         if let Some(e) = self.refresh_outcome.lock().unwrap().take() {
             return Err(e);
@@ -286,3 +298,4 @@ mod linking;
 mod margins;
 mod openrouter;
 mod refresh;
+mod refresh_across_processes;

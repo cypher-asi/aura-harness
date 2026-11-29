@@ -30,7 +30,8 @@
 //! branch or commit, or a git error fails the entry with its reason. A target that moved while the entry
 //! was checked is retried from the fetch, up to [`LAND_ATTEMPTS`] times.
 
-use crate::checks::run_check;
+use crate::batch::BatchOutcome;
+use crate::checks::run_check_on;
 use crate::config::{Landing, QueueConfig};
 use crate::entry::{short_sha, MergeEntry};
 use crate::error::QueueError;
@@ -45,6 +46,7 @@ use std::sync::Arc;
 
 pub use crate::repo::RepoPaths;
 
+mod batch;
 mod diagnose;
 mod land;
 mod pull_request;
@@ -72,6 +74,18 @@ pub trait Integrator: Send + Sync {
     /// the target moved.
     async fn target_tip(&self, _remote: Option<&str>) -> Option<String> {
         None
+    }
+
+    /// Most entries one batch may hold ([`crate::batch`]); 1, no
+    /// batches, unless the integrator lands them.
+    async fn batch_limit(&self) -> usize {
+        1
+    }
+
+    /// Try to land `entries` (two or more, oldest first) as one tested
+    /// merge; by default it can't, and they run one at a time.
+    async fn integrate_batch(&self, _entries: &[MergeEntry]) -> BatchOutcome {
+        BatchOutcome::Single
     }
 }
 
@@ -347,7 +361,9 @@ impl GitIntegrator {
             let Some(command) = command.as_deref() else {
                 continue;
             };
-            if let Err(failure) = run_check(&worktree, command, config.check_timeout, &log).await {
+            if let Err(failure) =
+                run_check_on(&worktree, command, config.check_timeout, &log, Some(target)).await
+            {
                 let stop = check_failed(name, &failure);
                 if name != "test" {
                     return Err(stop);
@@ -382,6 +398,26 @@ impl GitIntegrator {
     }
 }
 
+impl GitIntegrator {
+    /// The target's tip, when `entry`'s branch is gone from its remote and
+    /// its commit is on the target.
+    async fn landed_and_gone(&self, entry: &MergeEntry) -> Option<String> {
+        let remote = entry.remote.as_deref()?;
+        let branch = format!("refs/heads/{}", entry.branch);
+        let listed = git::ok(
+            &self.repo.top,
+            &["ls-remote", remote, &branch],
+            self.config.git_timeout,
+        )
+        .await
+        .ok()?;
+        if !listed.trim().is_empty() {
+            return None;
+        }
+        self.landed(entry).await
+    }
+}
+
 #[async_trait]
 impl Integrator for GitIntegrator {
     async fn landed(&self, entry: &MergeEntry) -> Option<String> {
@@ -398,7 +434,30 @@ impl Integrator for GitIntegrator {
         self.tip_of_target(remote).await
     }
 
+    async fn batch_limit(&self) -> usize {
+        self.configured_batch().await
+    }
+
+    async fn integrate_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
+        self.land_batch(entries).await
+    }
+
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
+        // An entry whose branch is gone and whose commit is on the target
+        // already (it landed, and a copy of it was queued again) is merged:
+        // there is nothing to fetch, test or blame it for. A branch that
+        // still exists takes the usual path, which also closes its PR.
+        if let Some(tip) = self.landed_and_gone(entry).await {
+            return RunOutcome::Merged {
+                merged: tip,
+                note: format!(
+                    "{} is on {} already; nothing to merge",
+                    entry.short_head(),
+                    self.config.target
+                ),
+                pr: entry.pr.clone(),
+            };
+        }
         for _ in 0..LAND_ATTEMPTS {
             match self.attempt(entry).await {
                 Ok(outcome) => {

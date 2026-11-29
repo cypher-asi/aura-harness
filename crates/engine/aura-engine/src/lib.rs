@@ -45,6 +45,7 @@ pub mod agents;
 pub mod automaton;
 pub mod capabilities;
 pub mod executor;
+pub mod memory;
 pub mod memory_observer;
 pub mod model_context;
 pub mod scheduler;

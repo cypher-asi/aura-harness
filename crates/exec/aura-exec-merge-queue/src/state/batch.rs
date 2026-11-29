@@ -1,0 +1,156 @@
+//! Claiming several entries at once for a batch, and putting entries
+//! back that a batch ended without running to their end.
+
+use super::{start, QueueState};
+use crate::entry::{EntryId, MergeEntry, MergeStatus};
+use chrono::{DateTime, Utc};
+
+impl QueueState {
+    /// Start up to `max` queued entries at `now`, oldest first, for one
+    /// batch, and return them. They are the oldest waiting entry and the
+    /// ones after it that push to the same remote, stopping at the first
+    /// that doesn't: entries never land out of order. Parked entries are
+    /// skipped, as by [`Self::claim_next`]. Empty while one runs, a hold
+    /// waits or none waits.
+    pub fn claim_batch(&mut self, max: usize, now: DateTime<Utc>) -> Vec<MergeEntry> {
+        if !self.may_start(now) {
+            return Vec::new();
+        }
+        let mut remote = None;
+        let mut claimed = Vec::new();
+        let waiting = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none());
+        for entry in waiting {
+            if claimed.len() >= max.max(1) {
+                break;
+            }
+            match &remote {
+                None => remote = Some(entry.remote.clone()),
+                Some(first) if *first != entry.remote => break,
+                Some(_) => {}
+            }
+            start(entry, now);
+            claimed.push(entry.clone());
+        }
+        claimed
+    }
+
+    /// Put the running entries `ids` back in their places at `now`,
+    /// uncharged, saying `why`: a batch ended without running them to
+    /// their end. Returns how many went back.
+    pub fn release(&mut self, ids: &[EntryId], why: &str, now: DateTime<Utc>) -> usize {
+        let mut released = 0;
+        for entry in &mut self.entries {
+            if entry.status != MergeStatus::Running || !ids.contains(&entry.id) {
+                continue;
+            }
+            entry.status = MergeStatus::Queued;
+            entry.started_at = None;
+            entry.updated_at = Some(now);
+            entry.attempts = entry.attempts.saturating_sub(1);
+            entry.detail = Some(why.to_string());
+            released += 1;
+        }
+        released
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::{MergeRequest, Origin, QueuedPush};
+    use crate::state::RunOutcome;
+
+    fn push(state: &mut QueueState, branch: &str, remote: Option<&str>) -> EntryId {
+        let request = MergeRequest {
+            push: QueuedPush {
+                branch: branch.to_string(),
+                head: format!("h-{branch}"),
+                remote: remote.map(str::to_string),
+            },
+            origin: Origin::default(),
+        };
+        state.enqueue(request, Utc::now()).id().clone()
+    }
+
+    fn branches(entries: &[MergeEntry]) -> Vec<&str> {
+        entries.iter().map(|entry| entry.branch.as_str()).collect()
+    }
+
+    #[test]
+    fn a_batch_takes_the_oldest_entries_in_order_up_to_its_size() {
+        let mut state = QueueState::default();
+        for branch in ["a", "b", "c", "d"] {
+            push(&mut state, branch, Some("origin"));
+        }
+        let claimed = state.claim_batch(3, Utc::now());
+        assert_eq!(branches(&claimed), ["a", "b", "c"]);
+        assert!(claimed
+            .iter()
+            .all(|entry| entry.status == MergeStatus::Running && entry.attempts == 1));
+        assert!(
+            state.claim_batch(3, Utc::now()).is_empty(),
+            "one run at a time"
+        );
+        assert!(state.claim_next(Utc::now()).is_none());
+    }
+
+    #[test]
+    fn a_batch_stops_at_an_entry_for_another_remote() {
+        let mut state = QueueState::default();
+        push(&mut state, "a", Some("origin"));
+        push(&mut state, "b", None);
+        push(&mut state, "c", Some("origin"));
+        assert_eq!(branches(&state.claim_batch(4, Utc::now())), ["a"]);
+    }
+
+    #[test]
+    fn a_batch_skips_parked_entries() {
+        let mut state = QueueState::default();
+        let parked = push(&mut state, "a", Some("origin"));
+        push(&mut state, "b", Some("origin"));
+        push(&mut state, "c", Some("origin"));
+        state
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.id == parked)
+            .for_each(|entry| entry.parked_at = Some("t1".to_string()));
+        assert_eq!(branches(&state.claim_batch(4, Utc::now())), ["b", "c"]);
+    }
+
+    #[test]
+    fn released_entries_go_back_uncharged_in_their_places() {
+        let mut state = QueueState::default();
+        for branch in ["a", "b", "c"] {
+            push(&mut state, branch, Some("origin"));
+        }
+        let claimed = state.claim_batch(3, Utc::now());
+        let first = claimed[0].id.clone();
+        let rest: Vec<EntryId> = claimed[1..].iter().map(|entry| entry.id.clone()).collect();
+        let merged = RunOutcome::Merged {
+            merged: "m1".to_string(),
+            note: "landed".to_string(),
+            pr: None,
+        };
+        state.finish(&first, merged, Utc::now()).unwrap();
+        assert_eq!(state.release(&rest, "not tried", Utc::now()), 2);
+        let again = state.claim_batch(3, Utc::now());
+        assert_eq!(branches(&again), ["b", "c"]);
+        assert!(again.iter().all(|entry| entry.attempts == 1));
+    }
+
+    #[test]
+    fn recovery_puts_back_every_entry_of_an_interrupted_batch() {
+        let mut state = QueueState::default();
+        for branch in ["a", "b", "c"] {
+            push(&mut state, branch, Some("origin"));
+        }
+        state.claim_batch(3, Utc::now());
+        assert!(state.recover(Utc::now(), 3).is_empty());
+        let again = state.claim_batch(3, Utc::now());
+        assert_eq!(branches(&again), ["a", "b", "c"]);
+        assert!(again.iter().all(|entry| entry.attempts == 2));
+    }
+}

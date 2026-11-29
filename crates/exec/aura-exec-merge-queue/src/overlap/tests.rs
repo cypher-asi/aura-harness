@@ -22,6 +22,7 @@ fn push(state: &mut QueueState, branch: &str, head: &str, agent: &str, files: &[
             agent: Some(agent.to_string()),
             agent_name: Some(agent.to_uppercase()),
             channel: None,
+            found_on_github: false,
         },
     };
     let id = state.enqueue(request, at(0)).id().clone();

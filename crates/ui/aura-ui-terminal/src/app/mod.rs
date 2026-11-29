@@ -71,6 +71,7 @@ mod chat_view;
 mod context_panel;
 mod detail;
 mod detail_state;
+mod drag_scroll;
 mod hit_targets;
 mod init;
 mod panel_areas;

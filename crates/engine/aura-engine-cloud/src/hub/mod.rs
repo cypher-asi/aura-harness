@@ -94,7 +94,7 @@ mod turn;
 
 pub use self::busy::WAITING;
 pub use self::marks::TurnMark;
-pub use self::node_update::{outdated_note, COMMIT_TOOLS};
+pub use self::node_update::{outdated_note, ToolsDecision, COMMIT_TOOLS};
 pub use self::outcomes::{CommitsOutcome, PatchOutcome, PullOutcome};
 pub use self::persist::SyncStatus;
 pub use self::reach::{MailDesk, Reach};

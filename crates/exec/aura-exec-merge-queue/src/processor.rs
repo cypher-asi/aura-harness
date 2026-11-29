@@ -22,6 +22,7 @@
 //!   queue starts nothing until the hold's retry time, or until the
 //!   target moves when the hold waits for that.
 
+use crate::batch::Planner;
 use crate::entry::{EntryId, MergeEntry, MergeRequest};
 use crate::error::QueueError;
 use crate::integrate::{Integrator, RepoPaths};
@@ -236,6 +237,7 @@ impl MergeQueue {
         Ok(lock.map(|lock| Processor {
             queue: self.clone(),
             _lock: lock,
+            plan: std::sync::Mutex::default(),
         }))
     }
 
@@ -255,7 +257,7 @@ impl MergeQueue {
             processor.release_hold().await;
             let step = tokio::select! {
                 () = cancel.cancelled() => return,
-                step = processor.process_next() => step,
+                step = processor.process_step() => step,
             };
             let pause = match step {
                 Ok(Some(_)) => continue,
@@ -315,59 +317,12 @@ impl MergeQueue {
     }
 }
 
-/// A page of a queue: what [`MergeQueue::page`] returns.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct QueuePage {
-    /// The entries, oldest first
-    pub entries: Vec<MergeEntry>,
-    /// Finished entries older than these
-    pub older: u64,
-    /// Why the queue holds or the target is broken, when it is
-    pub held: Option<String>,
-}
-
-/// The page of `state` with its newest `finished` finished entries,
-/// reading older ones with `history(skip, take)` (newest first).
-fn page_of(
-    state: &QueueState,
-    finished: usize,
-    history: impl FnOnce(u64, usize) -> Result<Vec<MergeEntry>, QueueError>,
-) -> Result<QueuePage, QueueError> {
-    let in_state = state.finished_count();
-    let mut drop = in_state.saturating_sub(finished);
-    let mut entries: Vec<MergeEntry> = state
-        .entries
-        .iter()
-        .filter(|entry| {
-            if drop > 0 && entry.status.is_finished() {
-                drop -= 1;
-                return false;
-            }
-            true
-        })
-        .cloned()
-        .collect();
-    let wanted = finished.saturating_sub(in_state);
-    let mut archived = if wanted > 0 {
-        history(0, wanted)?
-    } else {
-        Vec::new()
-    };
-    let shown = in_state.min(finished) as u64 + archived.len() as u64;
-    let older = (in_state as u64 + state.history.count).saturating_sub(shown);
-    archived.reverse();
-    archived.append(&mut entries);
-    Ok(QueuePage {
-        entries: archived,
-        older,
-        held: None,
-    })
-}
-
 /// The one processor of a repo's queue, for as long as it lives.
 pub struct Processor {
     queue: MergeQueue,
     _lock: ProcessorLock,
+    /// How many entries the next run tries
+    plan: std::sync::Mutex<Planner>,
 }
 
 impl Processor {
@@ -386,16 +341,26 @@ impl Processor {
         Ok(failed)
     }
 
-    /// Run the oldest queued entry to its end. Returns it finished; `None`
-    /// when none waits.
+    /// Run the oldest queued entry to its end, on its own. Returns it
+    /// finished; `None` when none waits.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn process_next(&self) -> Result<Option<MergeEntry>, QueueError> {
+        let claimed = self
+            .queue
+            .change(|state| state.claim_next(Utc::now()))
+            .await?;
+        match claimed {
+            Some(entry) => self.run_one(entry).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Run the claimed `entry` to its end; returns it as it ended (queued
+    /// again when it ran into a hold).
+    async fn run_one(&self, entry: MergeEntry) -> Result<Option<MergeEntry>, QueueError> {
         let queue = &self.queue;
-        let Some(entry) = queue.change(|state| state.claim_next(Utc::now())).await? else {
-            return Ok(None);
-        };
         queue.announce(QueueEvent::Changed);
         tracing::info!(entry = %entry.id, branch = %entry.branch, head = %entry.short_head(), "Merging");
         let limit = queue.inner.limits.entry_timeout;
@@ -412,19 +377,24 @@ impl Processor {
         let finished = queue
             .change(move |state| state.finish(&id, outcome, Utc::now()))
             .await?;
-        if let (Some(hold), Some(entry)) = (held, &finished) {
-            tracing::warn!(entry = %entry.id, reason = %hold.reason, "The merge queue holds");
-            queue.announce(QueueEvent::Held {
-                entry: Box::new(entry.clone()),
-                hold,
-            });
-            return Ok(finished);
+        let Some(finished) = finished else {
+            return Ok(None);
+        };
+        if let Some(hold) = held {
+            self.announce_held(&finished, hold);
+            return Ok(Some(finished));
         }
-        if let Some(finished) = &finished {
-            tracing::info!(entry = %finished.id, status = finished.status.label(), "Merge ended");
-            queue.announce_finished(vec![finished.clone()]);
-        }
-        Ok(finished)
+        tracing::info!(entry = %finished.id, status = finished.status.label(), "Merge ended");
+        queue.announce_finished(vec![finished.clone()]);
+        Ok(Some(finished))
+    }
+
+    fn announce_held(&self, entry: &MergeEntry, hold: Hold) {
+        tracing::warn!(entry = %entry.id, reason = %hold.reason, "The merge queue holds");
+        self.queue.announce(QueueEvent::Held {
+            entry: Box::new(entry.clone()),
+            hold,
+        });
     }
 
     /// How an entry that ran past `limit` ended: merged when it landed
@@ -493,5 +463,10 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| QueueError::Corrupt(format!("queue file task failed: {e}")))?
 }
 
+mod batch;
+mod page;
 #[cfg(test)]
 mod tests;
+
+use page::page_of;
+pub use page::QueuePage;
