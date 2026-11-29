@@ -81,12 +81,13 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # MSRV (Minimum Supported Rust Version) check — must match
-  # `rust-version` in the workspace Cargo.toml. `aura-desktop` is left out:
-  # wgpu needs Rust 1.88, and the crate declares that floor itself. The
-  # root `aura` binary is checked without its default `desktop` feature.
+  # `rust-version` in the workspace Cargo.toml. The whole workspace is
+  # checked, `aura-desktop` included; the root `aura` binary is checked
+  # again without its default `desktop` feature, as servers and containers
+  # build it.
   # ---------------------------------------------------------------------------
   msrv:
-    name: cargo check (MSRV 1.85.0)
+    name: cargo check (MSRV 1.88.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -96,15 +97,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: dtolnay/rust-toolchain@1.88.0
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: msrv-1.85.0
+          key: msrv-1.88.0
 
       - name: cargo check --workspace --locked (MSRV)
         run: |
-          cargo check --workspace --exclude aura --exclude aura-desktop --all-targets --locked
+          cargo check --workspace --all-targets --locked
           cargo check -p aura --no-default-features --all-targets --locked
 
   # ---------------------------------------------------------------------------

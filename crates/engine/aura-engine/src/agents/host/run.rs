@@ -244,14 +244,14 @@ impl HostInner {
         &self,
         agent_id: AgentId,
         input: TurnInput<'_>,
-    ) -> Result<AgentLoopResult, SubagentResult> {
+    ) -> Result<AgentLoopResult, Box<SubagentResult>> {
         let setup = input.setup;
         if setup.timeout == Some(Duration::ZERO) {
-            return Err(ended(agent_id, SubagentExit::Timeout));
+            return Err(Box::new(ended(agent_id, SubagentExit::Timeout)));
         }
         let tx = Transaction::user_prompt(agent_id, input.prompt.to_string());
         if let Err(err) = self.store.enqueue_tx(&tx) {
-            return Err(failed(agent_id, format!("enqueue prompt: {err}")));
+            return Err(Box::new(failed(agent_id, format!("enqueue prompt: {err}"))));
         }
         let schedule = self.scheduler.schedule_agent_with_options(
             agent_id,
@@ -275,17 +275,19 @@ impl HostInner {
         let cancel = input.cancel.unwrap_or_default();
         let processed = tokio::select! {
             biased;
-            () = input.stop.cancelled() => return Err(cancelled(agent_id)),
-            () = cancel.cancelled() => return Err(cancelled(agent_id)),
+            () = input.stop.cancelled() => return Err(Box::new(cancelled(agent_id))),
+            () = cancel.cancelled() => return Err(Box::new(cancelled(agent_id))),
             outcome = bounded => match outcome {
-                None => return Err(ended(agent_id, SubagentExit::Timeout)),
-                Some(Err(err)) => return Err(failed(agent_id, format!("schedule: {err}"))),
+                None => return Err(Box::new(ended(agent_id, SubagentExit::Timeout))),
+                Some(Err(err)) => {
+                    return Err(Box::new(failed(agent_id, format!("schedule: {err}"))));
+                }
                 Some(Ok(processed)) => processed,
             },
         };
         processed
             .last_result
-            .ok_or_else(|| failed(agent_id, "the turn produced no result".into()))
+            .ok_or_else(|| Box::new(failed(agent_id, "the turn produced no result".into())))
     }
 }
 

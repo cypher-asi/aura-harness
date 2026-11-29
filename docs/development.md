@@ -81,7 +81,7 @@ The desktop snapshot tests run the terminal UI in the window's shell, without a 
 [`.github/workflows/`](../.github/workflows) runs, on every PR:
 
 - `cargo fmt --check`, `cargo clippy` with warnings denied, and `cargo test --workspace --all-features`.
-- `cargo check` on the MSRV (1.85), except `aura-desktop`, which needs 1.88 for wgpu.
+- `cargo check` on the MSRV (1.88), the whole workspace, and `aura` again without its `desktop` feature.
 - `cargo deny check` (hard fail) and `cargo audit` (soft fail).
 - `cargo machete --skip workspace-hack` (cargo-machete 0.10 or newer) for unused dependencies.
 - `cargo hakari generate --diff` and `cargo hakari manage-deps --dry-run`, which fail while `workspace-hack` is out of date.

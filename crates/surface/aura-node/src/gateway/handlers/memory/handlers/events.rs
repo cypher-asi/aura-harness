@@ -28,7 +28,7 @@ pub(in crate::gateway) async fn list_events(
     for partition in scoped_partitions(agent_id, &params) {
         events.extend(store.list_events(partition, 1000).map_err(store_err)?);
     }
-    events.sort_by(|left, right| right.timestamp.cmp(&left.timestamp));
+    events.sort_by_key(|event| std::cmp::Reverse(event.timestamp));
     events.truncate(1000);
     Ok(Json(events))
 }

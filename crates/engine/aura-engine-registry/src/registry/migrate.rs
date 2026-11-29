@@ -21,7 +21,7 @@ impl AgentRegistry {
         let agents = &mut self.file.agents;
         relink_legacy_members(agents);
         let roots = ordered_roots(agents, data_dir);
-        let mut projects: Vec<Project> = self.file.projects.drain(..).collect();
+        let mut projects: Vec<Project> = std::mem::take(&mut self.file.projects);
         let project_of_root = project_per_root(agents, &roots, &mut projects, &self.launch_dir);
         assign_projects(agents, &roots, &project_of_root);
         self.file.projects = projects;

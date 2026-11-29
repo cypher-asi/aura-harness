@@ -247,7 +247,8 @@ fn load_while_maximized(app: &mut App, more_shown: bool) {
         return;
     }
     let first = app.todo_loaded().is_none();
-    if (first || more_shown) && app.load_more_todos() && !first {
+    let loaded = (first || more_shown) && app.load_more_todos();
+    if loaded && !first {
         app.request_redraw();
     }
 }

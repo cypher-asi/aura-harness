@@ -228,9 +228,10 @@ pub enum PanelFocus {
 }
 
 /// Application state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppState {
     /// Ready for input
+    #[default]
     Idle,
     /// Processing a request (model thinking)
     Processing,
@@ -261,6 +262,7 @@ pub enum AppState {
 }
 
 /// Main application struct managing UI state.
+#[derive(Default)]
 pub struct App {
     /// What the chat is doing: idle, at work, waiting on an approval, or
     /// asking for a sign-in on the input line. A dialog open over it is

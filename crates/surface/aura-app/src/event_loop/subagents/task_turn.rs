@@ -56,7 +56,7 @@ pub(super) async fn run_task_turn(session: &mut AgentSession, turn: TaskTurn<'_>
     let turn_start = session.messages.len();
     let recorded = match turn.open(session).await {
         Ok(recorded) => recorded,
-        Err(end) => return end,
+        Err(end) => return *end,
     };
     let ending = TurnEnding {
         ui: turn.ui,
@@ -75,18 +75,21 @@ impl TaskTurn<'_> {
     async fn open(
         &self,
         session: &mut AgentSession,
-    ) -> Result<Option<(Hash, PromptCategory)>, TaskEnd> {
+    ) -> Result<Option<(Hash, PromptCategory)>, Box<TaskEnd>> {
         let label = match &self.label {
             Ok(label) => label,
             Err(problem) => {
                 self.ui.send(UiCommand::ShowError(problem.clone())).await;
                 self.ui.send(UiCommand::Complete).await;
-                return Err(TaskEnd::failed(problem.clone()));
+                return Err(Box::new(TaskEnd::failed(problem.clone())));
             }
         };
         let recorded = match label.record(session).await {
             Ok(recorded) => recorded,
-            Err(problem) => return Err(TaskEnd::failed(format!("recording prompt: {problem}"))),
+            Err(problem) => {
+                let problem = format!("recording prompt: {problem}");
+                return Err(Box::new(TaskEnd::failed(problem)));
+            }
         };
         session.messages.push(Message::user(self.prompt));
         self.ui

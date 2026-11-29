@@ -285,7 +285,7 @@ fn record(seq: u64, bytes: usize) -> RecordSummary {
         timestamp: "12:34:56".into(),
         full_hash: format!("{seq:064x}"),
         hash_suffix: format!("{:04x}", seq % 0xffff),
-        tx_kind: if seq % 2 == 0 {
+        tx_kind: if seq.is_multiple_of(2) {
             "ActionResult"
         } else {
             "ToolProposal"
@@ -339,7 +339,7 @@ fn full_session(bench: &mut Bench) {
         last_active: "12:00:00".into(),
         last_active_ms: Some(1_790_000_000_000),
         archived_at_ms: archived.then_some(1_790_000_000_000 - (i as u64) * 3_600_000),
-        running: i % 50 == 0,
+        running: i.is_multiple_of(50),
         ..AgentSummary::default()
     };
     app.process_command(UiCommand::SetAgents(

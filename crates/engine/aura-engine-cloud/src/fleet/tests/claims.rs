@@ -46,8 +46,11 @@ async fn a_machine_lists_one_repo_secret_and_its_claim_names_the_branch() {
     let git = claims.lock()[0].git.clone().expect("git claim");
     assert_eq!(git.branch, "aura/reviewer-re36");
     assert_eq!(git.env.as_deref(), Some(repo.as_str()));
+}
 
-    // A plan secret passed as the repository secret is refused.
+#[tokio::test]
+async fn a_plan_secret_passed_as_the_repository_secret_is_refused() {
+    let (fleet, _, _) = fleet(Duration::from_secs(300));
     let mut bb = request("bb", MachineOrigin::Fresh);
     bb.repo_secret = Some(
         crate::names::plan_secret(BOB, "inst-1", aura_core_auth::ProviderKind::Claude)
