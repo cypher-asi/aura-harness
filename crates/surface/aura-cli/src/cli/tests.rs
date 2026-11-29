@@ -321,4 +321,11 @@ fn db_check_parses() {
             action: DbSubcommand::Check
         }))
     ));
+    let cli = parse(&["db", "migrate"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Commands::Db(DbCommand {
+            action: DbSubcommand::Migrate
+        }))
+    ));
 }
