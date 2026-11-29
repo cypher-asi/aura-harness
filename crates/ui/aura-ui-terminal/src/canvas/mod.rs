@@ -1,0 +1,29 @@
+//! A node-and-edge canvas: a workflow's graph, edited by pointer and keys,
+//! drawn by the terminal in box characters and by the desktop window in
+//! its own shapes. Nothing here knows how either draws it.
+//!
+//! - [`graph`]: the nodes, the edges and the rules an edit keeps
+//! - [`view`]: pan, zoom and the detail a zoom draws at
+//! - [`index`]: what is where, bucketed so large graphs stay cheap
+//! - [`route`]: an edge's right-angled route
+//! - [`editor`]: selection, hover, drag, connect, pan and zoom
+//! - [`run`]: a workflow's runs and their steps
+//! - [`term`]: the canvas in a terminal
+
+pub mod editor;
+pub mod graph;
+pub mod index;
+pub mod route;
+pub mod run;
+pub mod term;
+pub mod view;
+
+pub use editor::{Editor, Gesture, Selected};
+pub use graph::{AgentStep, Edge, Edit, EditError, Graph, Node, NodeKind, Placement, Trigger};
+pub use index::{Hit, Index};
+pub use route::Route;
+pub use run::{duration, Run, RunStatus, RunStep};
+pub use view::{CanvasRect, Detail, View, LEVELS, MAX_ZOOM, MIN_ZOOM, NODE_H, NODE_W};
+
+#[cfg(test)]
+mod tests;

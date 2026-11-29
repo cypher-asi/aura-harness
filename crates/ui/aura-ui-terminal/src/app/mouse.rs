@@ -104,6 +104,8 @@ impl App {
         if let Some(modal) = self.modal() {
             self.modal_mouse(modal, mouse);
             return true;
+        } else if self.workflow_mouse(mouse) {
+            return true;
         }
         // An open context menu takes the click instead, as it may cover
         // the button.
@@ -160,18 +162,10 @@ impl App {
         false
     }
 
-    /// A right click on a link in the chat copies its address; elsewhere
-    /// it opens the agents panel's or the side panel's menu, or pastes in
-    /// the input box. Returns whether it did any of them.
+    /// A right click copies a link or opens a menu (see `right_click_takes`),
+    /// or pastes in the input box. Returns whether it did any of them.
     fn right_click(&mut self, column: u16, row: u16) -> bool {
-        if self.copy_link_at(column, row) {
-            self.clear_selection();
-            return true;
-        }
-        let menu = (self.panel_at(column, row) == Some(PanelFocus::Swarm)
-            && self.open_context_menu(column, row))
-            || (self.panel_at(column, row) == Some(PanelFocus::Sandbox)
-                && self.open_channel_side_menu(column, row));
+        let menu = self.right_click_takes(column, row);
         // Right-click in the input box pastes, as in a terminal.
         let paste = !menu && contains(self.areas.input, column, row);
         if !menu && !paste {

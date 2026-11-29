@@ -6,7 +6,7 @@
 //! readily open a file, run a program or hand an odd scheme to whatever
 //! handles it, so any other link is drawn as one but is not clickable.
 
-use super::{contains, App, HoverTarget, LinkHit, NotificationType};
+use super::{contains, App, HoverTarget, LinkHit, NotificationType, PanelFocus};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 
@@ -148,11 +148,23 @@ impl App {
         true
     }
 
+    /// What a right click at a screen cell does before the input box's
+    /// paste: on a web link in the chat it copies its address, on the
+    /// agents panel or the side panel it opens their menu. Returns whether
+    /// it did one.
+    pub(super) fn right_click_takes(&mut self, column: u16, row: u16) -> bool {
+        self.copy_link_at(column, row)
+            || (self.panel_at(column, row) == Some(PanelFocus::Swarm)
+                && self.open_context_menu(column, row))
+            || (self.panel_at(column, row) == Some(PanelFocus::Sandbox)
+                && self.open_channel_side_menu(column, row))
+    }
+
     /// Copy the full address of the web link at a screen cell, as it is
     /// opened: from the link, not the screen, so one that wraps comes out
     /// whole with no line breaks. An agent code is not copied. Returns
     /// whether there was a link to copy.
-    pub(super) fn copy_link_at(&mut self, column: u16, row: u16) -> bool {
+    fn copy_link_at(&mut self, column: u16, row: u16) -> bool {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };

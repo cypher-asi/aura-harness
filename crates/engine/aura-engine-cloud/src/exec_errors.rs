@@ -82,6 +82,40 @@ impl ExecOutput {
     }
 }
 
+/// gRPC codes boxd answers when a machine or boxd itself isn't ready yet,
+/// or is overloaded: a new try may well work.
+const TRANSIENT_CODES: &[&str] = &[
+    "FailedPrecondition",
+    "Unavailable",
+    "DeadlineExceeded",
+    "ResourceExhausted",
+    "Aborted",
+    "Internal",
+    "Unknown",
+];
+
+/// What boxd says of a machine still coming up.
+const NOT_UP_YET: &[&str] = &["wake timed out", "still pending", "not running", "booting"];
+
+/// Whether boxd's `code` and `message` say a machine or boxd failed, not
+/// the request: a machine still pending, boxd busy or down. A request it
+/// refuses as such (a bad size, no such machine, no rights) is not.
+fn is_transient_rpc(code: &str, message: &str) -> bool {
+    let message = message.to_lowercase();
+    TRANSIENT_CODES.contains(&code) || NOT_UP_YET.iter().any(|sign| message.contains(sign))
+}
+
+/// Whether boxd's error `err` says a machine isn't up yet: one to wait
+/// for before trying it again.
+#[must_use]
+pub fn is_not_up_yet(err: &CloudError) -> bool {
+    let CloudError::Rpc { message, .. } = err else {
+        return false;
+    };
+    let message = message.to_lowercase();
+    NOT_UP_YET.iter().any(|sign| message.contains(sign))
+}
+
 /// Whether `line`, trimmed, is one of cargo's progress lines.
 fn is_status_line(line: &str) -> bool {
     [
@@ -106,10 +140,11 @@ pub fn is_transient(err: &CloudError) -> bool {
         exit_code, stderr, ..
     } = err
     else {
-        return matches!(
-            err,
-            CloudError::Timeout { .. } | CloudError::Transport { .. }
-        );
+        return match err {
+            CloudError::Timeout { .. } | CloudError::Transport { .. } => true,
+            CloudError::Rpc { code, message, .. } => is_transient_rpc(code, message),
+            _ => false,
+        };
     };
     let said = stderr.to_lowercase();
     if said.contains("error[e") {
@@ -212,5 +247,27 @@ mod tests {
             "error: could not compile `a`",
             101
         )));
+    }
+
+    #[test]
+    fn boxd_failing_to_bring_a_machine_up_is_transient() {
+        let rpc = |code: &str, message: &str| CloudError::Rpc {
+            op: "Exec",
+            code: code.into(),
+            message: message.into(),
+        };
+        let pending = rpc(
+            "FailedPrecondition",
+            "wake timed out: VM d36b1950-4c1e still pending",
+        );
+        assert!(is_transient(&pending), "RUS210's start");
+        assert!(is_not_up_yet(&pending));
+        assert!(is_transient(&rpc("Unavailable", "boxd is restarting")));
+        assert!(is_transient(&rpc("DeadlineExceeded", "")));
+        assert!(!is_not_up_yet(&rpc("Unavailable", "boxd is restarting")));
+        // A request boxd refuses as such isn't.
+        assert!(!is_transient(&rpc("InvalidArgument", "vcpu above quota")));
+        assert!(!is_transient(&rpc("NotFound", "no such vm")));
+        assert!(!is_transient(&rpc("PermissionDenied", "not an admin")));
     }
 }

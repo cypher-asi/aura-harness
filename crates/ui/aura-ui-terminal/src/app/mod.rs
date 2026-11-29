@@ -98,6 +98,7 @@ pub(crate) use chat_waiting::{EMPTY_CHAT, LOADING_HISTORY, RECONNECTING, RESTORI
 pub(crate) use todo_drawer::TodoAgent;
 #[cfg(test)]
 pub(crate) use todo_drawer::{MAXIMIZE, RESTORE, TODO_PAGE};
+pub use workflow::{OpenWorkflow, WorkflowGraph, WorkflowPanel};
 mod tool_view;
 pub mod trace_feed;
 mod trace_json;
@@ -106,6 +107,7 @@ mod view_state;
 pub mod vim;
 mod wheel_gesture;
 mod wheel_views;
+pub(crate) mod workflow;
 
 #[cfg(test)]
 mod detail_tests;
@@ -335,6 +337,8 @@ pub struct App {
     pub(super) archived: ListState<AgentSummary>,
     /// The new-channel form, while it is open
     pub(super) channel_form: Option<channel_form::ChannelForm>,
+    /// The workflow open on screen, its canvas and its runs
+    pub(super) workflow: Option<workflow::OpenWorkflow>,
     /// Menu a right click opened on the projects list
     pub(super) context_menu: Option<context_menu::ContextMenu>,
     /// Usage, todos and jobs of the agent on screen

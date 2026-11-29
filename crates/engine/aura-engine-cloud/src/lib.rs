@@ -65,6 +65,7 @@ pub mod glibc;
 pub mod host;
 pub mod hub;
 pub mod machine_env;
+pub mod machine_up;
 pub mod mesh;
 pub mod names;
 pub mod plans;
