@@ -309,6 +309,7 @@ fn tasks_tab_rows() -> Vec<String> {
         state,
         assignee: assignee.map(str::to_string),
         task: None,
+        proof: None,
     };
     let mut app = crate::App::new();
     app.process_command(UiCommand::SetTasks(vec![

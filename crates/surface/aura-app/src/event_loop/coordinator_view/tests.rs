@@ -181,6 +181,7 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
         state,
         assignee: None,
         task: None,
+        proof: None,
     };
     let tasks = vec![TaskView {
         id: "t1".into(),
@@ -310,6 +311,24 @@ fn an_outcome_line_names_the_entry_pr_owner_and_why() {
         "{failed}"
     );
     assert!(outcome_line(&entry_of(&state, "queued")).is_none());
+}
+
+#[test]
+fn a_landed_line_carries_the_marker_that_proves_its_todos_done() {
+    let state = queue();
+    let entry = entry_of(&state, "landed");
+    let (_, line) = outcome_line(&entry).unwrap_or_default();
+    let landings = aura_exec_tools::todo::queue_landings(&line);
+    assert_eq!(
+        landings,
+        [(
+            entry.branch.clone(),
+            entry.merged.clone().unwrap_or_default()
+        )]
+    );
+    let (shown, prompt) = notice_text(std::slice::from_ref(&line));
+    assert!(!shown.contains("queue_landed"), "{shown}");
+    assert!(prompt.contains("<queue_landed "), "{prompt}");
 }
 
 #[test]

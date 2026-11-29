@@ -232,6 +232,7 @@ fn plan_rows(app: &mut App) {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            proof: None,
         })
         .collect();
     app.process_command(UiCommand::SetPlans(vec![PlanView {
