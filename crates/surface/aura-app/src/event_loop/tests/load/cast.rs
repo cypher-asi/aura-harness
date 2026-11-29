@@ -147,6 +147,7 @@ impl Driver {
             prompt: "Read the footer and say what it links to.".to_string(),
             todo_id: None,
             withdraw: false,
+            fresh: None,
         };
         let _ = assign(&self.hub, self.cast.coordinator, args).await;
     }

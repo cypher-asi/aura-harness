@@ -13,6 +13,8 @@ pub(crate) struct KernelLink {
     pub(crate) command_rx: Option<mpsc::Receiver<UiCommand>>,
     /// How long each command took to apply, while a load test asks
     pub(crate) times: Option<CommandTimes>,
+    /// What happens between frames, while a load test asks
+    pub(crate) noting: Option<Box<super::frame_notes::FrameNoting>>,
     /// Whether commands were left in the channel when they were last
     /// taken, the time for them having run out
     pub(crate) behind: bool,

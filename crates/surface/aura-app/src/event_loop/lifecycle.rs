@@ -107,6 +107,7 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
     if let Some(session) = session {
         state.idle.insert(agent_id, session);
     }
+    super::workflows::node_turn_ended(state, agent_id, failure.as_deref());
     let held = finish_turn(state, agent_id, failure.as_deref(), &health).await;
     if parked {
         super::idle_sessions::left_idle(state, agent_id).await;

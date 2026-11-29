@@ -21,6 +21,7 @@ fn owed(agent: &str, from: &str, id: &str, withdrawn: bool) -> SavedOwed {
         todo: Some("3".to_string()),
         withdrawn,
         taken: false,
+        fresh: false,
     }
 }
 
@@ -196,4 +197,18 @@ fn a_taken_report_stays_taken_across_a_restart_and_an_older_file_reads_untaken()
     older.as_object_mut().unwrap().remove("taken");
     let read: SavedOwed = serde_json::from_value(older).unwrap();
     assert!(!read.taken);
+}
+
+#[test]
+fn a_fresh_assignment_starts_fresh_after_a_restart_and_an_older_file_carries_on() {
+    let fresh = SavedOwed {
+        fresh: true,
+        ..owed("a", "b", "a1", false)
+    };
+    let back: SavedOwed = serde_json::from_value(serde_json::to_value(&fresh).unwrap()).unwrap();
+    assert!(back.fresh);
+    let older = serde_json::to_value(owed("a", "b", "a2", false)).unwrap();
+    assert!(older.get("fresh").is_none(), "not written when not fresh");
+    let read: SavedOwed = serde_json::from_value(older).unwrap();
+    assert!(!read.fresh);
 }
