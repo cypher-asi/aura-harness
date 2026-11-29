@@ -263,14 +263,15 @@ mod tests {
         let bin = dir.path().join(".local/bin");
         std::fs::create_dir_all(&bin).expect("bin");
         let fake = bin.join("boxd");
-        std::fs::write(
+        // Written from a child process: no "Text file busy" race with
+        // other tests' forks (`write_executable`).
+        aura_core_types::test_support::write_executable(
             &fake,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1 $2 $3\" in\n  'auth  ') exit 0 ;;\n  'auth keys create') echo '{KEY}'; echo 'id: k1' >&2 ;;\n  *) exit 3 ;;\nesac\n"
             ),
         )
         .expect("write fake");
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let env_file = dir.path().join("aura/.env");
         std::fs::create_dir_all(env_file.parent().expect("parent")).expect("dir");
         std::fs::write(&env_file, "AURA_LOCAL_MODEL=qwen3:4b\n").expect("seed");

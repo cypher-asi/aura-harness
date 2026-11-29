@@ -348,3 +348,40 @@ async fn finalize_turn_error_waits_for_outbound_capacity() {
     ));
     finalize_handle.await.expect("finalize task joins");
 }
+
+/// A turn that failed ends: its error is final and the end follows, so
+/// a client waiting for either does not wait on.
+#[tokio::test]
+async fn a_failed_turn_ends_with_its_error() {
+    let (outbound_tx, mut outbound_rx) = mpsc::channel(4);
+    let mut session = Session::new(PathBuf::from("/tmp/aura"));
+    let failed = Ok(Err(anyhow::anyhow!("store unavailable")));
+    finalize_turn(&mut session, failed, "msg-3", &outbound_tx, None).await;
+
+    match outbound_rx.recv().await {
+        Some(OutboundMessage::Error(err)) => {
+            assert_eq!(err.code, "turn_error");
+            assert_eq!(err.message, "Turn processing failed: store unavailable");
+            assert!(!err.recoverable);
+        }
+        other => panic!("expected the turn's error, got {other:?}"),
+    }
+    assert!(matches!(
+        outbound_rx.recv().await,
+        Some(OutboundMessage::AssistantMessageEnd(end))
+            if end.message_id == "msg-3" && end.stop_reason == "error"
+    ));
+}
+
+#[test]
+fn a_spent_limit_is_the_turns_stop_reason() {
+    let ended = AgentLoopResult {
+        limit_reached: true,
+        llm_error: Some("Claude plan limit reached; it resets in 4m.".to_string()),
+        ..AgentLoopResult::default()
+    };
+    assert_eq!(
+        super::super::finalize::turn_stop_reason(&ended),
+        "limit_reached"
+    );
+}

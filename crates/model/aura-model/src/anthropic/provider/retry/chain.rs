@@ -13,12 +13,24 @@ use std::time::Duration;
 /// `attempt_that_failed + 2`.
 fn emit_retry_observation(err: &ApiError, sleep: Duration, attempt_that_failed: u32, model: &str) {
     let wait_ms = u64::try_from(sleep.as_millis()).unwrap_or(u64::MAX);
+    let (status, message) = match err {
+        ApiError::Overloaded {
+            status, message, ..
+        }
+        | ApiError::TransientServer { status, message } => (Some(*status), message.clone()),
+        ApiError::CloudflareBlock { message, .. } => (Some(403), message.clone()),
+        ApiError::InsufficientCredits(message) => (Some(402), message.clone()),
+        ApiError::LimitReached(limit) => (Some(limit.status), limit.to_string()),
+        ApiError::Transport(err) | ApiError::Other(err) => (None, err.to_string()),
+    };
     let info = RetryInfo {
         reason: retry_reason_for(err).to_string(),
         attempt: attempt_that_failed.saturating_add(2),
         wait_ms,
         provider: "anthropic".to_string(),
         model: model.to_string(),
+        status,
+        message: Some(crate::truncate_body(&message, 200)),
     };
     emit_retry(info);
 }

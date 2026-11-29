@@ -4,6 +4,7 @@
 //! logic can branch on the error *variant* rather than string-matching status
 //! codes embedded in the error message.
 
+use crate::limit::LimitReached;
 use crate::types::{ModelRequestContractViolation, PartialToolUse};
 use std::time::Duration;
 
@@ -37,6 +38,13 @@ pub enum ReasonerError {
     /// 402 — insufficient credits. Must stop immediately.
     #[error("Insufficient credits: {0}")]
     InsufficientCredits(String),
+
+    /// A 429 whose limit resets later than any retry waits for: a
+    /// plan's 5-hour or weekly window, an account's quota. Must stop
+    /// immediately; the turn ends saying when the limit resets. Boxed
+    /// to keep the error small.
+    #[error("{0}")]
+    LimitReached(Box<LimitReached>),
 
     /// Retryable upstream 5xx (500/502/503/504, plus Cloudflare cold
     /// starts). Distinguished from [`Self::Api`] so retry/backoff
@@ -116,6 +124,15 @@ impl ReasonerError {
         matches!(self, Self::InsufficientCredits(_))
     }
 
+    /// The usage limit that refused the call, when one did.
+    #[must_use]
+    pub fn limit_reached(&self) -> Option<&LimitReached> {
+        match self {
+            Self::LimitReached(limit) => Some(limit),
+            _ => None,
+        }
+    }
+
     /// Whether the route refused the caller's sign-in or plan (401, 403,
     /// or no credits left) rather than failing the request itself.
     #[must_use]
@@ -146,6 +163,7 @@ impl ReasonerError {
             }
             Self::RateLimited { .. }
             | Self::InsufficientCredits(_)
+            | Self::LimitReached(_)
             | Self::Timeout
             | Self::StreamAbortedWithPartial { .. }
             | Self::ModelRequestContractViolation(_) => false,
@@ -154,7 +172,8 @@ impl ReasonerError {
 
     /// Hint at how long the caller should wait before retrying. Set
     /// for [`Self::RateLimited`] and [`Self::Transient`] when the
-    /// upstream supplied a `Retry-After` value; `None` otherwise.
+    /// upstream supplied a `Retry-After` value; `None` otherwise, and
+    /// for [`Self::LimitReached`], which is not retried.
     #[must_use]
     pub const fn retry_after(&self) -> Option<Duration> {
         match self {
@@ -175,15 +194,16 @@ impl ReasonerError {
     }
 
     /// Whether the model could not be reached or refused the request,
-    /// as opposed to failing at it: rate limits and overload, upstream
-    /// 5xx and request timeouts, a failed connection or a stream that
-    /// died, and a refused sign-in or plan. Such a failure says nothing
-    /// about how well the model works.
+    /// as opposed to failing at it: rate limits, reached usage limits
+    /// and overload, upstream 5xx and request timeouts, a failed
+    /// connection or a stream that died, and a refused sign-in or plan.
+    /// Such a failure says nothing about how well the model works.
     #[must_use]
     pub const fn is_unavailable(&self) -> bool {
         match self {
             Self::RateLimited { .. }
             | Self::InsufficientCredits(_)
+            | Self::LimitReached(_)
             | Self::Transient { .. }
             | Self::Request(_)
             | Self::Timeout
@@ -194,7 +214,7 @@ impl ReasonerError {
     }
 }
 
-fn message_indicates_context_overflow(message: &str) -> bool {
+pub(crate) fn message_indicates_context_overflow(message: &str) -> bool {
     let normalized = message.to_ascii_lowercase();
     [
         "prompt is too long",

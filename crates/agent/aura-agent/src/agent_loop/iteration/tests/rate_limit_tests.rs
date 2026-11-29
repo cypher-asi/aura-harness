@@ -84,6 +84,61 @@ fn from_reasoner_error_does_not_confuse_other_errors_with_rate_limited() {
     ));
 }
 
+/// A spent plan limit, as the Anthropic provider reports one.
+fn weekly_limit() -> aura_model::ReasonerError {
+    aura_model::ReasonerError::LimitReached(Box::new(aura_model::LimitReached {
+        plan: Some(aura_model::Plan::Claude),
+        status: 429,
+        window: Some("7d".to_string()),
+        resets_at: Some(1_764_554_400),
+        wait: Some(std::time::Duration::from_secs(3 * 86_400 + 4 * 3_600)),
+        message: "429 Too Many Requests".to_string(),
+        request_id: Some("req_011".to_string()),
+    }))
+}
+
+#[test]
+fn a_reached_limit_ends_the_turn_with_its_summary_and_no_retry() {
+    let err = LlmCallError::from_reasoner_error(&weekly_limit());
+    assert!(matches!(err, LlmCallError::LimitReached(_)));
+    let mut result = crate::types::AgentLoopResult::default();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    err.apply(&mut result, Some(&tx));
+
+    let summary = "Claude plan limit reached (weekly window); it resets in 3d 4h.";
+    assert!(result.limit_reached && result.llm_unavailable);
+    assert!(!result.insufficient_credits);
+    assert_eq!(result.llm_error.as_deref(), Some(summary));
+    match rx.try_recv() {
+        Ok(crate::events::AgentLoopEvent::Error {
+            code,
+            message,
+            recoverable,
+        }) => {
+            assert_eq!(code, crate::events::ERROR_LIMIT_REACHED);
+            assert_eq!(message, summary);
+            assert!(!recoverable);
+        }
+        other => panic!("expected the limit's error event, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_rate_limit_still_says_clients_may_retry() {
+    let err = aura_model::ReasonerError::RateLimited {
+        message: "Rate limited: slow down".to_string(),
+        retry_after: None,
+    };
+    let mut result = crate::types::AgentLoopResult::default();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    LlmCallError::from_reasoner_error(&err).apply(&mut result, Some(&tx));
+    assert!(!result.limit_reached);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(crate::events::AgentLoopEvent::Error { code, recoverable: true, .. }) if code == "rate_limit"
+    ));
+}
+
 #[test]
 fn looks_like_rate_limited_is_case_insensitive() {
     assert!(looks_like_rate_limited("Rate Limited: boom"));

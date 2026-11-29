@@ -142,6 +142,9 @@ pub struct GitIntegrator {
     lease: Option<Arc<RemoteLease>>,
     /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
     check_env: Vec<(String, String)>,
+    /// Whether the checks running now test a batch: they get
+    /// [`crate::BATCH_ENV`]. One processor runs one check at a time.
+    testing_batch: std::sync::atomic::AtomicBool,
 }
 
 impl GitIntegrator {
@@ -157,6 +160,7 @@ impl GitIntegrator {
             known_broken: std::sync::Mutex::new(None),
             lease: None,
             check_env: Vec::new(),
+            testing_batch: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

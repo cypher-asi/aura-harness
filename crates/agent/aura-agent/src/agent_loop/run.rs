@@ -225,6 +225,7 @@ impl AgentLoop {
             timed_out: false,
             budget_exhausted: false,
             insufficient_credits: false,
+            limit_reached: false,
             stalled: false,
             llm_error: Some(llm_error),
             llm_unavailable: false,
@@ -295,12 +296,19 @@ pub(crate) fn is_cancelled(token: Option<&CancellationToken>) -> bool {
 /// `event_tx` channel by installing a task-local observer for
 /// the duration of this turn. The observer forwards through the
 /// same channel as UI events so downstream consumers see all
-/// `debug.*` frames inline with the streaming text.
+/// `debug.*` frames inline with the streaming text, and a
+/// `model_retrying` progress line saying what the provider waits out.
 fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_model::RetryObserver> {
     event_tx.map(|tx| {
         let tx = tx.clone();
         Arc::new(move |info: aura_model::RetryInfo| {
-            let event = AgentLoopEvent::Debug(DebugEvent::Retry {
+            let progress = AgentLoopEvent::Progress {
+                stage: "model_retrying".to_string(),
+                tool_name: None,
+                elapsed_ms: None,
+                message: Some(info.progress_message()),
+            };
+            let debug = AgentLoopEvent::Debug(DebugEvent::Retry {
                 timestamp: Utc::now(),
                 reason: info.reason,
                 attempt: info.attempt,
@@ -309,9 +317,45 @@ fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_mode
                 model: Some(info.model),
                 task_id: None,
             });
-            if let Err(e) = tx.try_send(event) {
-                tracing::warn!("debug.retry channel full or closed: {e}");
+            for event in [progress, debug] {
+                if let Err(e) = tx.try_send(event) {
+                    tracing::warn!("retry event channel full or closed: {e}");
+                }
             }
         }) as aura_model::RetryObserver
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_provider_retry_shows_what_it_waits_out() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let observer = retry_observer(Some(&tx)).expect("an observer for a turn with events");
+        observer(aura_model::RetryInfo {
+            reason: "overloaded_529".to_string(),
+            attempt: 4,
+            wait_ms: 8_000,
+            provider: "anthropic".to_string(),
+            model: "claude-opus-4-6".to_string(),
+            status: Some(529),
+            message: Some("Overloaded".to_string()),
+        });
+        match rx.try_recv() {
+            Ok(AgentLoopEvent::Progress { stage, message, .. }) => {
+                assert_eq!(stage, "model_retrying");
+                assert_eq!(
+                    message.as_deref(),
+                    Some("Retrying in 8s after a 529 overload (attempt 4)")
+                );
+            }
+            other => panic!("expected the retry's progress line, got {other:?}"),
+        }
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AgentLoopEvent::Debug(DebugEvent::Retry { attempt: 4, .. }))
+        ));
+    }
 }

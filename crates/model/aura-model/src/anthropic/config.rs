@@ -23,6 +23,10 @@ pub struct AnthropicConfig {
     /// Maximum backoff between retries, in milliseconds. Overridable via
     /// `AURA_LLM_BACKOFF_CAP_MS`.
     pub backoff_cap_ms: u64,
+    /// Longest wait, in seconds, a 429 is retried through; one asking
+    /// for longer is a reached limit and fails at once. Overridable via
+    /// `AURA_LLM_MAX_RETRY_WAIT_SECS`.
+    pub max_retry_wait_secs: u64,
     /// Minimum spacing between outbound `/v1/messages` requests, in
     /// milliseconds. `0` disables throttling.
     ///
@@ -134,8 +138,9 @@ impl AnthropicConfig {
             Some("1" | "true" | "TRUE" | "yes" | "YES")
         );
 
-        let (max_retries, backoff_initial_ms, backoff_cap_ms) =
-            aura_config::reasoner().llm_retry.as_legacy_triple();
+        let retry = aura_config::reasoner().llm_retry;
+        let (max_retries, backoff_initial_ms, backoff_cap_ms) = retry.as_legacy_triple();
+        let max_retry_wait_secs = retry.max_retry_wait.as_secs();
         let min_request_interval_ms: u64 = std::env::var("AURA_LLM_MIN_REQUEST_INTERVAL_MS")
             .ok()
             .and_then(|s| s.trim().parse().ok())
@@ -164,6 +169,7 @@ impl AnthropicConfig {
             max_retries,
             backoff_initial_ms,
             backoff_cap_ms,
+            max_retry_wait_secs,
             min_request_interval_ms,
             base_url,
             fallback_model,
@@ -238,6 +244,7 @@ impl AnthropicConfig {
             max_retries: 8,
             backoff_initial_ms: 250,
             backoff_cap_ms: 30_000,
+            max_retry_wait_secs: 300,
             min_request_interval_ms: 0,
             base_url: "https://aura-router.onrender.com".to_string(),
             fallback_model: None,
@@ -376,6 +383,7 @@ mod env_backoff_tests {
                 max_retries: 12,
                 backoff_initial: std::time::Duration::from_millis(500),
                 backoff_cap: std::time::Duration::from_millis(60_000),
+                max_retry_wait: std::time::Duration::from_secs(90),
             };
             let _config_guard = aura_config::install_for_test(overrides);
             let _g4 = EnvGuard::set("AURA_LLM_MIN_REQUEST_INTERVAL_MS", "2500");
@@ -384,6 +392,7 @@ mod env_backoff_tests {
         assert_eq!(cfg.max_retries, 12);
         assert_eq!(cfg.backoff_initial_ms, 500);
         assert_eq!(cfg.backoff_cap_ms, 60_000);
+        assert_eq!(cfg.max_retry_wait_secs, 90);
         assert_eq!(cfg.min_request_interval_ms, 2_500);
     }
 

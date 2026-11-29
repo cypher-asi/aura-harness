@@ -170,14 +170,16 @@ pub enum GitToolError {
     )]
     MergeConflict { target: String, files: Vec<String> },
 
-    /// The branch edits `CHANGELOG.md` in a repo that keeps changelog
-    /// fragments in `changelog.d/`. Committed, not pushed.
+    /// The branch edits a project's changelog (`CHANGELOG.md`, or the
+    /// gateway's `gateway/CHANGELOG.md`) in a repo that keeps that
+    /// project's entries as fragments. Committed, not pushed.
     #[error(
-        "not pushed: this repo keeps changelog entries in changelog.d/, and your branch edits \
-         CHANGELOG.md, which makes every parallel branch conflict. Move your entry into a new \
-         file {fragment} (a `### Title`, then `##### Fixed`/`Added`/`Changed` and bullets), \
-         restore CHANGELOG.md as main has it (`git checkout origin/main -- CHANGELOG.md`), \
-         and call git_ship again"
+        "not pushed: this repo keeps changelog entries as fragment files (changelog.d/, and \
+         gateway/changelog.d/ for the gateway), and your branch edits a CHANGELOG.md, which \
+         makes every parallel branch conflict. Move your entry into a new file {fragment} (a \
+         `### Title`, then `##### Fixed`/`Added`/`Changed` and bullets), restore the \
+         changelog you edited as main has it (`git checkout origin/main -- CHANGELOG.md`, \
+         or `gateway/CHANGELOG.md`), and call git_ship again"
     )]
     ChangelogEdited { fragment: String },
 

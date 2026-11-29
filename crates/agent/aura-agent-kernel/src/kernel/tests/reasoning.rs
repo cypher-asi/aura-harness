@@ -61,6 +61,92 @@ async fn reason_sync_error_records_failed() {
     );
     assert_eq!(payload["model"], "test-model");
     assert_eq!(payload["purpose"], "criteria");
+    assert_eq!(payload["error_detail"]["kind"], "internal");
+    assert_eq!(
+        payload["error_detail"]["summary"],
+        "The model call failed: Mock provider configured to fail"
+    );
+    assert_eq!(payload["attempts"], 1);
+    assert!(payload["duration_ms"].is_u64());
+}
+
+/// Answers nothing: announces one retry after a 529, then hangs.
+struct OverloadedThenSilent;
+
+#[async_trait::async_trait]
+impl ModelProvider for OverloadedThenSilent {
+    fn name(&self) -> &'static str {
+        "overloaded-then-silent"
+    }
+
+    async fn complete(
+        &self,
+        _request: ModelRequest,
+    ) -> Result<aura_model::ModelResponse, aura_model::ReasonerError> {
+        aura_model::emit_retry(aura_model::RetryInfo {
+            reason: "overloaded_529".to_string(),
+            attempt: 2,
+            wait_ms: 1_000,
+            provider: "anthropic".to_string(),
+            model: "test-model".to_string(),
+            status: Some(529),
+            message: Some("Overloaded".to_string()),
+        });
+        std::future::pending().await
+    }
+
+    async fn health_check(&self) -> bool {
+        true
+    }
+}
+
+/// A call that times out after its provider retried records the retry
+/// it was waiting on, and the caller's own observer still sees it.
+#[tokio::test]
+async fn a_timed_out_call_records_the_retry_it_was_waiting_on() {
+    let db_dir = TempDir::new().unwrap();
+    let ws_dir = TempDir::new().unwrap();
+    let agent_id = AgentId::generate();
+    let store: Arc<dyn Store> = Arc::new(RocksStore::open(db_dir.path(), false).unwrap());
+    let config = KernelConfig {
+        workspace_base: ws_dir.path().to_path_buf(),
+        proposal_timeout_ms: 1_000,
+        ..KernelConfig::default()
+    };
+    let provider = Arc::new(OverloadedThenSilent);
+    let kernel = Kernel::new(
+        store.clone(),
+        provider,
+        ExecutorRouter::new(),
+        config,
+        agent_id,
+    )
+    .unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let outer: aura_model::RetryObserver = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |info: aura_model::RetryInfo| seen.lock().unwrap().push(info.reason))
+    };
+    let request = ModelRequest::builder("test-model", "system")
+        .message(aura_model::Message::user("hello"))
+        .try_build()
+        .unwrap();
+    let err = aura_model::DEBUG_RETRY_OBSERVER
+        .scope(outer, kernel.reason(request))
+        .await
+        .expect_err("a silent provider times out");
+    assert!(matches!(err, crate::KernelError::Timeout(_)));
+    assert_eq!(*seen.lock().unwrap(), ["overloaded_529"]);
+
+    let entries = store.scan_record(agent_id, 1, 10).unwrap();
+    let payload = reasoning_payload(&entries[0]);
+    assert_eq!(payload["stage"], "complete_timeout");
+    assert_eq!(payload["attempts"], 2);
+    assert_eq!(payload["error_detail"]["kind"], "timeout");
+    assert_eq!(
+        payload["error_detail"]["summary"],
+        "The model did not answer within 1s; it was retrying after a 529 overload (attempt 2)."
+    );
 }
 
 /// Invariant §3 strict: the streaming handshake error path must
@@ -143,8 +229,16 @@ async fn reasoning_entries_record_the_requested_route() {
     assert_eq!(payload["model"], "anthropic/claude-4.6-sonnet-20260101");
 
     let (handle, _stream) = kernel.reason_streaming(request()).await.unwrap();
-    let failed = handle.record_failed("stream cut").unwrap();
-    assert_eq!(reasoning_payload(&failed)["route"], route);
+    let detail = aura_model::ErrorReport::stream("overloaded_error: Overloaded", Some("req_7"));
+    let failed = handle
+        .record_failed("overloaded_error: Overloaded", &detail)
+        .unwrap();
+    let payload = reasoning_payload(&failed);
+    assert_eq!(payload["route"], route);
+    assert_eq!(payload["stage"], "stream");
+    assert_eq!(payload["error"], "overloaded_error: Overloaded");
+    assert_eq!(payload["error_detail"]["kind"], "overloaded");
+    assert_eq!(payload["error_detail"]["request_id"], "req_7");
 }
 
 /// The reply's footer shows the thinking level a turn ran at, so every

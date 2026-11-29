@@ -165,6 +165,9 @@ async fn streaming_drop_records_failed() {
         payload.get("error").and_then(|v| v.as_str()),
         Some(STREAM_DROPPED_REASON)
     );
+    assert_eq!(payload["stage"], "stream");
+    assert_eq!(payload["error_detail"]["kind"], "stream_interrupted");
+    assert_eq!(payload["error_detail"]["summary"], STREAM_DROPPED_REASON);
 }
 
 #[tokio::test]
@@ -253,10 +256,7 @@ async fn streaming_error_records_failed() {
         Some("failed"),
         "expected status=failed, got: {payload}"
     );
-    let err_text = payload
-        .get("error")
-        .and_then(|v| v.as_str())
-        .expect("error field present");
+    let err_text = payload["error"].as_str().expect("error field present");
     assert!(
         err_text.contains("simulated mid-stream failure"),
         "expected mid-stream error text, got: {err_text}"
@@ -265,6 +265,8 @@ async fn streaming_error_records_failed() {
         err_text, STREAM_DROPPED_REASON,
         "mid-stream error must not be attributed to the Drop path"
     );
+    assert_eq!(payload["error_detail"]["kind"], "internal");
+    assert_eq!(payload["error_detail"]["retryable"], false);
 }
 
 struct ThinkingProvider;

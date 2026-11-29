@@ -140,6 +140,25 @@ aura-router (D3).
   - both, or no merge commit to compare: run both.
 - `build` follows the same split. This way a gateway-only change never
   runs the harness's roughly 7,400 tests.
+- Within the harness, only the crates the change can break are checked:
+  the members whose folders it touches, and every member that depends on
+  them (`cargo tree --invert`, normal, build and dev edges). A change to
+  what every crate builds with (root `Cargo.toml`, `Cargo.lock`, the
+  toolchain, lint or cargo config, `scripts/`, `workspace-hack/`, the
+  queue config, or a file outside every crate) checks the whole
+  workspace, and so does a `cargo tree` that fails. Docs, changelog
+  fragments and plans alone check nothing in the harness.
+  `AURA_QUEUE_SELECT=0` turns this off.
+- Tests run with cargo-nextest when it is installed, then `cargo test
+  --doc` for the picked crates that keep doctests; else `cargo test`.
+  `AURA_QUEUE_NEXTEST=0` forces `cargo test`. A failed test check is read the same
+  under either runner: the queue names the failing tests and shows their
+  output from libtest's or nextest's lines (`failure.rs`), and reruns a
+  plain `cargo test` or `cargo nextest run` check by name, a script such as
+  `queue-check.sh` whole.
+- Checks build into the queue's own cache, `<work folder>/cargo-target`
+  next to its worktree (`RepoPaths::check_cache`), local queue and cloud
+  runner alike, unless the caller sets another `CARGO_TARGET_DIR`.
 
 **Cloud snapshot builds.** The project build is
 `cargo fetch && cargo test --workspace --no-run` at the root, which doesn't
@@ -167,9 +186,14 @@ invariants are about the harness.
 **Changelog fragments.**
 - Per project: `changelog.d/` stays the harness's, and the gateway gets
   `gateway/changelog.d/` and `gateway/CHANGELOG.md`.
-- The fragment check (`aura-exec-tools` `git_tool/fragments.rs`) and the
-  `aura changelog` command learn the rule: a branch that only touches
-  `gateway/` writes its fragment in `gateway/changelog.d/`.
+- Done (step 4): the fragment rules know both projects
+  (`aura-exec-merge-queue` `changelog::Project`). `git_ship` refuses a
+  branch that edits either changelog without deleting that project's
+  fragments, naming the folder its fragment goes in. `aura changelog
+  --project gateway` previews and writes the gateway's; `--check` without
+  `--project` checks both. The harness's repo test checks both projects,
+  and a gateway test (`aura-gateway-core`, `tests/it/changelog.rs`) checks
+  the gateway's alone, for changes that only run the gateway's checks.
 
 **CODEOWNERS.** There is none today. Add `.github/CODEOWNERS` with
 `/gateway/` for the gateway's owners and the rest for the harness's. I need
