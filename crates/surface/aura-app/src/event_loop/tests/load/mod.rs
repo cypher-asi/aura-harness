@@ -173,7 +173,7 @@ fn measure(runtime: &tokio::runtime::Runtime, n: usize, span: Duration) -> Measu
     let (start_ui, ui) = screen::spawn();
     let mut measured = std::thread::scope(|scope| {
         let looping = scope.spawn(|| {
-            crate::priority::lower_this_thread(crate::priority::agent_nice());
+            crate::priority::lower_this_thread(crate::priority::runtime_nice());
             runtime.block_on(run(n, span, start_ui))
         });
         looping.join().unwrap()

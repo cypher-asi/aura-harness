@@ -308,13 +308,15 @@ impl Burn {
         let mut children = Vec::new();
         for _ in 0..count {
             let started = tokio::task::spawn_blocking(|| {
-                Command::new("sh")
-                    .args(["-c", "while :; do :; done"])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .spawn()
+                aura_exec_tools::priority::lowered(|| {
+                    Command::new("sh")
+                        .args(["-c", "while :; do :; done"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .spawn()
+                })
             });
-            if let Ok(Ok(child)) = started.await {
+            if let Ok(Ok(Ok(child))) = started.await {
                 children.push(child);
             }
         }

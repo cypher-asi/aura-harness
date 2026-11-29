@@ -111,6 +111,39 @@ async fn a_list_asked_for_within_the_interval_goes_from_the_loop_once_it_is_over
 }
 
 #[tokio::test]
+async fn a_waiting_ui_event_goes_before_whatever_else_waits() {
+    let (fixture, _commands) = fixture();
+    let (events_tx, events_rx) = mpsc::channel::<UiEvent>(8);
+    let mut b = borrowed(&fixture);
+    let quit = CancellationToken::new();
+    let mut inbox = loop_inbox(&fixture, &mut b, events_rx, &quit);
+    let mut state = loop_state(&fixture, &mut b);
+    fixture.hub.post_mail(aura_ui::events::MailView {
+        id: crate::event_loop::mail::next_mail_id(),
+        thread_id: "ui-first".to_string(),
+        subject: "Report".to_string(),
+        from_id: AgentId::generate().to_hex(),
+        from_name: "Member".to_string(),
+        to_id: state.active.to_hex(),
+        to_name: "Coordinator".to_string(),
+        reply: false,
+        text: "Done.".to_string(),
+        sent_ms: 1,
+    });
+    events_tx.send(UiEvent::ShowHelp).await.unwrap();
+    quit.cancel();
+    fixture.hub.loop_work.timings.enable();
+    let mut started = startup::Startup::finished();
+    run::run_loop(&mut state, &mut inbox, &mut started).await;
+    let kept = fixture.hub.loop_work.timings.take();
+    assert_eq!(
+        kept.events.first().map(|(kind, _)| *kind),
+        Some("ui event"),
+        "the mail and the quit waited too"
+    );
+}
+
+#[tokio::test]
 async fn the_loop_saves_the_inbox_once_per_interval_however_many_events() {
     let (fixture, _commands) = fixture();
     let mut b = borrowed(&fixture);
