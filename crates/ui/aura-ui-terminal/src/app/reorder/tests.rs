@@ -16,13 +16,18 @@ fn a_press_is_a_drag_only_once_the_pointer_leaves_its_row() {
 #[test]
 fn the_edge_step_scrolls_a_row_per_row_past_the_edge_up_to_three() {
     let view = Rect::new(0, 10, 20, 5);
-    assert_eq!(edge_step(view, 10), 0);
-    assert_eq!(edge_step(view, 14), 0, "the last row is inside");
-    assert_eq!(edge_step(view, 9), -1);
-    assert_eq!(edge_step(view, 15), 1);
-    assert_eq!(edge_step(view, 17), 3);
-    assert_eq!(edge_step(view, 40), EDGE_SCROLL_MOST);
-    assert_eq!(edge_step(view, 0), -EDGE_SCROLL_MOST);
+    let most = EDGE_SCROLL_MOST;
+    assert_eq!(edge_step(view, 10, most), 0);
+    assert_eq!(edge_step(view, 14, most), 0, "the last row is inside");
+    assert_eq!(edge_step(view, 9, most), -1);
+    assert_eq!(edge_step(view, 15, most), 1);
+    assert_eq!(edge_step(view, 17, most), 3);
+    assert_eq!(edge_step(view, 40, most), 3);
+    assert_eq!(edge_step(view, 0, most), -3);
+    // A text selection's larger cap: the same rule, further.
+    assert_eq!(edge_step(view, 40, 8), 8);
+    assert_eq!(edge_step(view, 5, 8), -5);
+    assert_eq!(edge_step(view, 0, 8), -8);
 }
 
 #[test]

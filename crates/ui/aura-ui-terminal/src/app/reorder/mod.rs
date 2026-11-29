@@ -34,8 +34,9 @@ mod app;
 #[cfg(test)]
 mod tests;
 
-/// Most rows a held drag scrolls the list in one step.
-pub(crate) const EDGE_SCROLL_MOST: isize = 3;
+/// Most rows a held reorder drag scrolls the list in one step; a text
+/// selection passes its own, larger cap to [`edge_step`].
+pub(crate) const EDGE_SCROLL_MOST: u16 = 3;
 
 /// The left button is down on a list item that can be dragged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,17 +137,23 @@ pub(crate) fn drop_edge(
 
 /// How many rows a drag held at screen row `pointer` scrolls the list
 /// drawn in `view`: one per row it is past the top (negative) or the
-/// bottom, up to [`EDGE_SCROLL_MOST`]; none inside.
-pub(crate) fn edge_step(view: Rect, pointer: u16) -> isize {
-    let rows = |n: u16| isize::try_from(n).unwrap_or(EDGE_SCROLL_MOST);
+/// bottom, up to `most` rows; none inside. Reordering passes
+/// [`EDGE_SCROLL_MOST`]; a text selection, which must cross a long chat
+/// fast, passes its own cap.
+pub(crate) fn edge_step(view: Rect, pointer: u16, most: u16) -> isize {
     let past = if pointer < view.y {
-        -rows(view.y - pointer)
+        view.y - pointer
     } else if pointer >= view.bottom() {
-        rows(pointer - view.bottom()) + 1
+        pointer - view.bottom() + 1
     } else {
-        0
+        return 0;
     };
-    past.clamp(-EDGE_SCROLL_MOST, EDGE_SCROLL_MOST)
+    let rows = isize::from(i16::try_from(past.min(most)).unwrap_or(i16::MAX));
+    if pointer < view.y {
+        -rows
+    } else {
+        rows
+    }
 }
 
 /// Put `items` in the order of `order`, by `id`: listed ids first, in

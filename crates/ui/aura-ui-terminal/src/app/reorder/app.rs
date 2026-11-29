@@ -1,7 +1,7 @@
 //! The App's side of reordering: what every list's drag shares while it
 //! is held, whichever list it is in.
 
-use super::{edge_step, order_by};
+use super::{edge_step, order_by, EDGE_SCROLL_MOST};
 use crate::app::{App, SELECTION_SCROLL_EVERY};
 use std::time::Instant;
 
@@ -38,7 +38,7 @@ impl App {
             self.ticks.reorder_scrolled = None;
             return;
         };
-        let step = edge_step(view, pointer);
+        let step = edge_step(view, pointer, EDGE_SCROLL_MOST);
         if step == 0 {
             self.ticks.reorder_scrolled = None;
             return;
