@@ -91,8 +91,9 @@ struct Basis {
 #[derive(Default)]
 pub struct Painter {
     rows: RowCache,
-    /// Pieces of the rows of lists, painted a list row tall
-    tall_rows: RowCache,
+    /// Pieces of the rows of lists, painted a list row tall, one cache
+    /// for each height a list row is painted at
+    tall_rows: bands::TallRows,
     basis: Option<Basis>,
     frame: Layers,
     /// What covers the rest of the frame, text included: a tooltip
