@@ -23,6 +23,8 @@ pub enum Trigger {
     Webhook { path: String },
     /// On each event of a stream
     Event { stream: String },
+    /// Only when started by hand
+    Manual,
 }
 
 impl Trigger {
@@ -33,6 +35,7 @@ impl Trigger {
             Self::Schedule { .. } => "schedule",
             Self::Webhook { .. } => "webhook",
             Self::Event { .. } => "event",
+            Self::Manual => "manual",
         }
     }
 
@@ -43,6 +46,7 @@ impl Trigger {
             Self::Schedule { cron } => cron,
             Self::Webhook { path } => path,
             Self::Event { stream } => stream,
+            Self::Manual => "run now",
         }
     }
 }

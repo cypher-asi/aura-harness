@@ -28,7 +28,7 @@ pub(crate) mod service;
 pub(crate) mod turn;
 pub(crate) mod view;
 
-pub(crate) use flow::Flows;
+pub(crate) use flow::{Flows, Stage};
 
 /// How a channel member works in the factory, in its prompt after its
 /// `<channel>` block.
@@ -49,7 +49,8 @@ branch's PR, tests it merged with the target and merges it, one at a time. Never
 target and never merge a PR yourself. If it fails, the PR stays open with a comment and you are \
 told why: fix it on the same branch and ship again.
 - If the repo has a `changelog.d/` folder, write your changelog entry as a new file there, named \
-after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md.
+after your branch (`changelog.d/<last part of the branch>.md`); never edit CHANGELOG.md. A change \
+under `gateway/` writes its entry in `gateway/changelog.d/` instead; a change to both, one in each.
 - When the merge queue says another agent's work changes the same files as yours, agree with it \
 (`send_to_agent`) who lands first before you both ship.
 </software_factory>";
@@ -61,6 +62,7 @@ mod tests {
         let rules = super::FACTORY_RULES;
         assert!(rules.contains("changelog.d/"), "{rules}");
         assert!(rules.contains("never edit CHANGELOG.md"), "{rules}");
+        assert!(rules.contains("gateway/changelog.d/"), "{rules}");
         assert!(rules.contains("send_to_agent"), "{rules}");
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");

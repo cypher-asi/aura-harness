@@ -18,6 +18,12 @@
 //! - What the user sees now.
 //! ```
 //!
+//! The repo holds two projects, each with its own fragments and
+//! changelog ([`Project`]): the harness's `changelog.d/` and
+//! `CHANGELOG.md`, and the gateway's `gateway/changelog.d/` and
+//! `gateway/CHANGELOG.md`. Everything below works on one project's pair;
+//! callers run it once per project.
+//!
 //! ## Invariants
 //!
 //! - Assembly is pure and keeps the changelog's text outside the new
@@ -41,10 +47,14 @@
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-/// The folder fragments live in, relative to the repo's top.
-pub const FRAGMENT_DIR: &str = "changelog.d";
-/// The changelog fragments are assembled into, relative to the repo's top.
-pub const CHANGELOG_FILE: &str = "CHANGELOG.md";
+mod project;
+pub use project::{Project, PROJECTS};
+
+/// The harness's fragment folder, relative to the repo's top (see
+/// [`Project`] for the gateway's).
+pub const FRAGMENT_DIR: &str = Project::HARNESS.fragment_dir;
+/// The harness's changelog, relative to the repo's top.
+pub const CHANGELOG_FILE: &str = Project::HARNESS.changelog;
 /// The heading fragments go under.
 pub const UNRELEASED: &str = "## [Unreleased]";
 /// The file in [`FRAGMENT_DIR`] that explains it, never a fragment.
@@ -158,11 +168,13 @@ pub fn is_fragment_name(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "md") && file_name(path) != README
 }
 
-/// Whether `path`, relative to the repo's top, is a fragment.
+/// Whether `path`, relative to the repo's top, is a fragment of any
+/// project ([`Project::is_fragment_path`] for one).
 #[must_use]
 pub fn is_fragment_path(path: &str) -> bool {
-    let path = Path::new(path);
-    path.parent() == Some(Path::new(FRAGMENT_DIR)) && is_fragment_name(path)
+    PROJECTS
+        .into_iter()
+        .any(|project| project.is_fragment_path(path))
 }
 
 /// The fragment file a change on `branch` adds: the branch's last path

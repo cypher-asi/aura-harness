@@ -47,11 +47,19 @@ pub const COORDINATOR_DEFINITION: &str = "coordinator";
 /// it hands work out and checks on it, and does none of it itself.
 pub const COORDINATOR_TOOLS: &[&str] = &[
     ASSIGN_TOOL_NAME,
+    QUEUE_STATUS_TOOL_NAME,
+    CHANNEL_TASKS_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
     GET_AGENT_STATE_TOOL_NAME,
     TODO_WRITE_TOOL_NAME,
 ];
+
+/// A coordinator's read-only view of its channel's merge queue.
+pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
+
+/// A coordinator's read-only view of its channel's tasks and plans.
+pub const CHANNEL_TASKS_TOOL_NAME: &str = "channel_tasks";
 
 /// Names of the seeded definitions already added once, one per line.
 const SEEDED_FILE: &str = ".seeded";

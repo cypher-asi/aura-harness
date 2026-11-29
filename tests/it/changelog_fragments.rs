@@ -1,23 +1,34 @@
-//! The repo's own changelog: every `changelog.d/` fragment is well formed
-//! and none repeats an entry already under `[Unreleased]` in
-//! CHANGELOG.md, which a release would then list twice.
+//! The repo's own changelogs: every fragment of every project (the
+//! harness's `changelog.d/`, the gateway's `gateway/changelog.d/`) is
+//! well formed and none repeats an entry already under `[Unreleased]` in
+//! its project's changelog, which a release would then list twice.
 //!
-//! `git_ship` keeps agents from editing CHANGELOG.md, but a direct merge
+//! `git_ship` keeps agents from editing a changelog, but a direct merge
 //! or a hand-resolved conflict can still put an entry back there. This
 //! test runs with the workspace's tests, so the merge queue's checks and
-//! CI catch it.
+//! CI catch it. (A change to the gateway alone runs only the gateway's
+//! checks, which carry the same rule for its own changelog.)
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use aura_exec_merge_queue::changelog::{check, Fragment, CHANGELOG_FILE, FRAGMENT_DIR};
+use aura_exec_merge_queue::changelog::{check, Fragment, Project, PROJECTS};
 use std::path::Path;
 
 #[test]
 fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
     let top = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let changelog = std::fs::read_to_string(top.join(CHANGELOG_FILE)).unwrap();
-    let fragments = Fragment::read_dir(&top.join(FRAGMENT_DIR)).unwrap();
-    if let Err(err) = check(&changelog, &fragments) {
-        panic!("{err}\n\nRun `aura changelog --check` after fixing it.");
+    for project in PROJECTS {
+        let dir = top.join(project.fragment_dir);
+        if project != Project::HARNESS && !dir.is_dir() {
+            continue;
+        }
+        let changelog = std::fs::read_to_string(top.join(project.changelog)).unwrap();
+        let fragments = Fragment::read_dir(&dir).unwrap();
+        if let Err(err) = check(&changelog, &fragments) {
+            panic!(
+                "the {} changelog: {err}\n\nRun `aura changelog --check` after fixing it.",
+                project.name
+            );
+        }
     }
 }

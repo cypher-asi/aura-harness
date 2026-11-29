@@ -221,6 +221,11 @@ impl AgentHub {
             .collect();
         names.push(TASK_TOOL_NAME.to_string());
         names.push(ASSIGN_TOOL_NAME.to_string());
+        names.extend(
+            crate::event_loop::coordinator_view::coordinator_view_tool_definitions()
+                .into_iter()
+                .map(|tool| tool.name),
+        );
         names.extend(inbox_tool_definitions().into_iter().map(|tool| tool.name));
         if self.agents.is_some() {
             names.extend(host_tool_definitions().into_iter().map(|tool| tool.name));
@@ -418,6 +423,7 @@ impl AgentHub {
         if coordinator {
             tools.extend(assign_tool_definition(&definitions));
             tools.extend(inbox_tool_definitions());
+            tools.extend(crate::event_loop::coordinator_view::coordinator_view_tool_definitions());
             tools.retain(|tool| COORDINATOR_TOOLS.contains(&tool.name.as_str()));
         } else {
             tools.extend(task_tool_definition(&definitions));

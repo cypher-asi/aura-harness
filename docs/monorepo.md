@@ -78,7 +78,7 @@ own.
 | README and `docs/api.md` titles and prose | aura-gateway | `gateway/README.md`, `gateway/docs/api.md` |
 | `AUTH0_AUDIENCE=aura-router` | **unchanged**: it is the Auth0 API identifier, and changing it breaks every token | `.env.example` |
 | `aura-router.onrender.com` | unchanged until D4: it is the live URL every client calls | Render, harness defaults |
-| harness `AURA_ROUTER_URL`, `AURA_ROUTER_JWT` | add `AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, and keep the old names as accepted aliases (D5) | `aura-node`, `aura-config`, the tests |
+| harness `AURA_ROUTER_URL`, `AURA_ROUTER_JWT` | done: `AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, the old names kept as aliases (D5); every reader goes through `aura_config::gateway_env`, and the new name wins when both are set | `aura-node`, `aura-config`, the tests |
 | harness UI, doc and comment mentions of "aura-router" | "aura-gateway" | the 74 files of section 1, in their own PR |
 
 The gateway reads no `AURA_ROUTER_*` variables itself, so its own env
@@ -140,6 +140,25 @@ aura-router (D3).
   - both, or no merge commit to compare: run both.
 - `build` follows the same split. This way a gateway-only change never
   runs the harness's roughly 7,400 tests.
+- Within the harness, only the crates the change can break are checked:
+  the members whose folders it touches, and every member that depends on
+  them (`cargo tree --invert`, normal, build and dev edges). A change to
+  what every crate builds with (root `Cargo.toml`, `Cargo.lock`, the
+  toolchain, lint or cargo config, `scripts/`, `workspace-hack/`, the
+  queue config, or a file outside every crate) checks the whole
+  workspace, and so does a `cargo tree` that fails. Docs, changelog
+  fragments and plans alone check nothing in the harness.
+  `AURA_QUEUE_SELECT=0` turns this off.
+- Tests run with cargo-nextest when it is installed, then `cargo test
+  --doc` for the picked crates that keep doctests; else `cargo test`.
+  `AURA_QUEUE_NEXTEST=0` forces `cargo test`. A failed test check is read the same
+  under either runner: the queue names the failing tests and shows their
+  output from libtest's or nextest's lines (`failure.rs`), and reruns a
+  plain `cargo test` or `cargo nextest run` check by name, a script such as
+  `queue-check.sh` whole.
+- Checks build into the queue's own cache, `<work folder>/cargo-target`
+  next to its worktree (`RepoPaths::check_cache`), local queue and cloud
+  runner alike, unless the caller sets another `CARGO_TARGET_DIR`.
 
 **Cloud snapshot builds.** The project build is
 `cargo fetch && cargo test --workspace --no-run` at the root, which doesn't
@@ -156,6 +175,8 @@ cargo hakari manage-deps` leaves no diff in every PR.
   lines, up to 2,660 (`server/src/handlers/proxy.rs`).
 - Default: exempt `gateway/` at import, the way `evals/` is exempt, then
   split those 8 files in follow-up PRs and drop the exemption.
+- Done (step 6): the gateway's 9 files over 500 lines are module folders
+  now, moved without changing code, and the size check covers `gateway/`.
 
 **`scripts/check_invariants.sh`.** It scans the whole repo
 (`rg ... --type rust .`) for harness rules: who may write the store, who
@@ -165,9 +186,14 @@ invariants are about the harness.
 **Changelog fragments.**
 - Per project: `changelog.d/` stays the harness's, and the gateway gets
   `gateway/changelog.d/` and `gateway/CHANGELOG.md`.
-- The fragment check (`aura-exec-tools` `git_tool/fragments.rs`) and the
-  `aura changelog` command learn the rule: a branch that only touches
-  `gateway/` writes its fragment in `gateway/changelog.d/`.
+- Done (step 4): the fragment rules know both projects
+  (`aura-exec-merge-queue` `changelog::Project`). `git_ship` refuses a
+  branch that edits either changelog without deleting that project's
+  fragments, naming the folder its fragment goes in. `aura changelog
+  --project gateway` previews and writes the gateway's; `--check` without
+  `--project` checks both. The harness's repo test checks both projects,
+  and a gateway test (`aura-gateway-core`, `tests/it/changelog.rs`) checks
+  the gateway's alone, for changes that only run the gateway's checks.
 
 **CODEOWNERS.** There is none today. Add `.github/CODEOWNERS` with
 `/gateway/` for the gateway's owners and the rest for the harness's. I need

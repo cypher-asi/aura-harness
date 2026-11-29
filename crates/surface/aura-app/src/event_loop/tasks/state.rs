@@ -160,6 +160,33 @@ pub(super) fn channel_command(board: &Board, open: &OpenChannel) -> UiCommand {
 /// # Errors
 /// Returns an error if the channel's members cannot be read.
 pub(crate) async fn send_channel(hub: &AgentHub, channel_id: &str) -> anyhow::Result<()> {
+    let workspaces = member_workspaces(hub, channel_id).await?;
+    hub.factory
+        .tasks
+        .open_channel(channel_id.to_string(), workspaces)
+        .await;
+    Ok(())
+}
+
+/// Every task of channel `channel_id`'s members, newest first, as its
+/// CHANNEL tab shows them, without showing anything.
+///
+/// # Errors
+/// Returns an error if the channel's members cannot be read.
+pub(crate) async fn channel_task_views(
+    hub: &AgentHub,
+    channel_id: &str,
+) -> anyhow::Result<Vec<TaskView>> {
+    let workspaces = member_workspaces(hub, channel_id).await?;
+    let board = lock(&hub.factory.tasks.board);
+    Ok(channel_tasks(&board.aside, &workspaces))
+}
+
+/// Where each member of channel `channel_id` works ([`send_channel`]).
+async fn member_workspaces(
+    hub: &AgentHub,
+    channel_id: &str,
+) -> anyhow::Result<HashMap<AgentId, PathBuf>> {
     let members = super::super::channels::member_ids(hub, channel_id).await?;
     let (mut workspaces, missing): (HashMap<AgentId, PathBuf>, Vec<AgentId>) = {
         let registry = lock(&hub.registry);
@@ -180,11 +207,7 @@ pub(crate) async fn send_channel(hub: &AgentHub, channel_id: &str) -> anyhow::Re
             workspaces.insert(agent, kernel.agent_workspace());
         }
     }
-    hub.factory
-        .tasks
-        .open_channel(channel_id.to_string(), workspaces)
-        .await;
-    Ok(())
+    Ok(workspaces)
 }
 
 /// A workspace's tasks while they are set aside.

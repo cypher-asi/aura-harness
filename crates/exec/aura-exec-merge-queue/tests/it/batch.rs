@@ -1,7 +1,8 @@
 //! Batches on a bare origin: several entries tested as one merge, landed
 //! in order at exactly the tested commit; a failing batch narrowed down
 //! until its culprit fails alone and the others land; a conflict ending a
-//! batch; PRs merging together; and `batch = 1` turning batches off.
+//! batch; PRs merging together; `batch = 1` turning batches off; and a
+//! batch's checks told to run every test (`AURA_QUEUE_BATCH=1`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -275,4 +276,43 @@ async fn batch_one_in_the_target_config_lands_one_at_a_time() {
     let entries = queue.entries().await;
     assert!(entries.iter().all(|e| e.status == MergeStatus::Merged));
     assert_eq!(tested(&world).len(), 3, "one test run per entry");
+}
+
+#[tokio::test]
+async fn a_batchs_checks_run_every_test_and_an_entry_alones_fail_fast() {
+    if !has_git() {
+        return;
+    }
+    let world = recorded_world();
+    let log = world.root.path().join("batch-env.log");
+    let config = QueueConfig {
+        test: Some(format!(
+            "echo \"[${{AURA_QUEUE_BATCH:-}}]\" >> \"{}\"; test ! -f bad.txt",
+            log.display()
+        )),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    for (branch, file) in [
+        ("aura/a", "a.txt"),
+        ("aura/bad", "bad.txt"),
+        ("aura/c", "c.txt"),
+    ] {
+        queue
+            .enqueue(agent_pushes(&world, branch, file, "x\n"))
+            .await
+            .unwrap();
+    }
+    run_all(&processor).await;
+    let seen: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    // The batch of three ran with it; narrowed down to one entry, the
+    // checks ran without it, failing fast as a lone entry's do.
+    assert_eq!(seen.first().map(String::as_str), Some("[1]"), "{seen:?}");
+    assert!(seen.iter().any(|run| run == "[]"), "{seen:?}");
+    let entries = queue.entries().await;
+    assert_eq!(by_branch(&entries, "aura/bad").status, MergeStatus::Failed);
 }

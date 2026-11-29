@@ -17,6 +17,10 @@ use tokio::process::{Child, Command};
 
 /// The variable a check finds the target commit its merge is onto in.
 pub const BASE_ENV: &str = "AURA_QUEUE_BASE";
+/// The variable that is `1` while a check tests a batch of entries: it
+/// should then run every test rather than stop at the first failure, so
+/// the batch's bisection sees which entries break what.
+pub const BATCH_ENV: &str = "AURA_QUEUE_BATCH";
 /// Lines of a failed check's output kept for its reason.
 const TAIL_LINES: usize = 30;
 /// Characters of a failed check's output kept for its reason.

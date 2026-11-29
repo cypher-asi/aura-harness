@@ -100,8 +100,9 @@ pub fn build_executor_router() -> (ExecutorRouter, Vec<ToolDefinition>) {
     (executor_router, tools)
 }
 
-/// Phase 9: returns the JWT obtained from the `AURA_ROUTER_JWT`
-/// environment variable, or `None` when the variable is unset.
+/// Phase 9: returns the JWT obtained from the `AURA_GATEWAY_JWT`
+/// environment variable, or the older `AURA_ROUTER_JWT`, or `None` when
+/// neither is set.
 ///
 /// Previously this helper also probed the OS keyring via
 /// `aura_auth::CredentialStore::load_token`. Phase 9 moves the
@@ -113,7 +114,7 @@ pub fn build_executor_router() -> (ExecutorRouter, Vec<ToolDefinition>) {
 /// [`default_agent_config_with_auth`].
 #[must_use]
 pub fn load_auth_token() -> Option<String> {
-    std::env::var("AURA_ROUTER_JWT").ok()
+    aura_config::gateway_env::gateway_var(&aura_config::gateway_env::GATEWAY_JWT)
 }
 
 // `ProviderSelection` / `select_provider` were removed in Wave 4. The

@@ -36,7 +36,7 @@ pub fn require_llm_token() -> String {
     load_auth_token().unwrap_or_else(|| {
         panic!(
             "LLM credentials required: no auth token available. \
-             Set AURA_ROUTER_JWT or run `aura login`."
+             Set AURA_GATEWAY_JWT (or AURA_ROUTER_JWT) or run `aura login`."
         )
     })
 }
@@ -67,10 +67,9 @@ pub async fn zos_login(email: &str, password: &str) -> Result<String, String> {
 
 /// Load an auth token from env or credential store.
 pub fn load_auth_token() -> Option<String> {
-    if let Ok(jwt) = std::env::var("AURA_ROUTER_JWT") {
-        if !jwt.is_empty() {
-            return Some(jwt);
-        }
+    if let Some(jwt) = aura_config::gateway_env::gateway_var(&aura_config::gateway_env::GATEWAY_JWT)
+    {
+        return Some(jwt);
     }
     CredentialStore::load_token()
 }

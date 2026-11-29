@@ -12,6 +12,9 @@
 //!   which starts a turn for it to fix and ship again; every change goes
 //!   to the QUEUE tab of each channel on the repo.
 
+mod coordinators;
+pub(crate) use coordinators::channel_queue;
+
 use super::notes::{
     broken_target_prompt, failure_prompt, held_line, outcome_line, queued_note, Named,
 };
@@ -55,6 +58,8 @@ pub(crate) struct QueueService {
     windows: Windows,
     /// The broken target tips reported already, once each
     reported: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// What the coordinators are told as entries end
+    notes: crate::event_loop::coordinator_view::notify::Notes,
 }
 
 /// Start the merge queues: hear every push from now on, and resume the
@@ -117,6 +122,7 @@ impl QueueService {
             queues: Mutex::default(),
             windows: Windows::default(),
             reported: std::sync::Mutex::default(),
+            notes: crate::event_loop::coordinator_view::notify::Notes::default(),
         })
     }
 
@@ -330,6 +336,7 @@ impl QueueService {
                 Err(broadcast::error::RecvError::Closed) => return,
             }
             self.publish(&repo_queue).await;
+            self.tell_coordinators(&repo_queue).await;
         }
     }
 

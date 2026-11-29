@@ -1,0 +1,158 @@
+//! `queue_status`: a coordinator's read-only view of its channel's merge
+//! queue, the data its QUEUE tab shows ([`super::super::factory`]).
+
+use aura_exec_merge_queue::{HoldKind, MergeEntry, MergeStatus, QueuePage};
+use chrono::{DateTime, Utc};
+use serde_json::{json, Value};
+
+/// Entries `queue_status` lists when it is asked for no `limit`.
+pub(crate) const DEFAULT_LIMIT: usize = 30;
+/// Most entries it lists.
+pub(crate) const MAX_LIMIT: usize = 200;
+/// Landings listed under `recent_landings`.
+const RECENT_LANDINGS: usize = 10;
+/// Failing tests named per failed entry.
+const FAILING_TESTS: usize = 3;
+/// Characters of a failure's output kept.
+const EXCERPT_CHARS: usize = 400;
+
+/// What `queue_status` was asked for.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct QueueQuery {
+    /// Only entries that changed at or after this
+    pub since: Option<DateTime<Utc>>,
+    /// Only entries in this state (`queued`, `testing`, `landed`,
+    /// `failed`, `parked`)
+    pub state: Option<String>,
+    /// Most entries listed
+    pub limit: usize,
+}
+
+/// How `entry` stands, in the words the coordinator reads.
+#[must_use]
+pub(crate) fn state_of(entry: &MergeEntry) -> &'static str {
+    match entry.status {
+        MergeStatus::Queued if entry.parked_at.is_some() => "parked",
+        MergeStatus::Queued => "queued",
+        MergeStatus::Running => "testing",
+        MergeStatus::Merged => "landed",
+        MergeStatus::Failed => "failed",
+    }
+}
+
+/// When `entry` last changed.
+fn changed_at(entry: &MergeEntry) -> DateTime<Utc> {
+    entry
+        .updated_at
+        .or(entry.finished_at)
+        .or(entry.started_at)
+        .unwrap_or(entry.enqueued_at)
+}
+
+/// The first 8 characters of `sha`.
+fn short(sha: &str) -> String {
+    sha.chars().take(8).collect()
+}
+
+/// `entry` as `queue_status` lists it.
+#[must_use]
+pub(crate) fn entry_json(entry: &MergeEntry) -> Value {
+    let failure = entry.failure.as_ref().map(|failure| {
+        json!({
+            "reason": failure.reason,
+            "tests": failure.tests.iter().take(FAILING_TESTS).collect::<Vec<_>>(),
+            "files": failure.files,
+            "excerpt": failure
+                .excerpt
+                .as_deref()
+                .map(|text| text.chars().take(EXCERPT_CHARS).collect::<String>()),
+        })
+    });
+    json!({
+        "id": entry.id.to_string(),
+        "pr": entry.pr.as_ref().map(|pr| json!({"number": pr.number, "url": pr.url})),
+        "branch": entry.branch,
+        "owner": entry.origin.agent_name,
+        "state": state_of(entry),
+        "queued_at": entry.enqueued_at.to_rfc3339(),
+        "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
+        "merged": entry.merged.as_deref().map(short),
+        "detail": entry.detail,
+        "failure": failure,
+    })
+}
+
+/// The queue of `target` in the repo folder `repo` as `page` holds it,
+/// filtered and cut by `query`: newest first, with the entries under
+/// test, the broken target and the recent landings.
+#[must_use]
+pub(crate) fn queue_status(
+    target: &str,
+    repo: &str,
+    page: &QueuePage,
+    query: &QueueQuery,
+) -> Value {
+    let mut newest: Vec<&MergeEntry> = page.entries.iter().collect();
+    newest.sort_by_key(|entry| std::cmp::Reverse(changed_at(entry)));
+    let matching: Vec<&MergeEntry> = newest
+        .iter()
+        .copied()
+        .filter(|entry| query.since.is_none_or(|since| changed_at(entry) >= since))
+        .filter(|entry| {
+            query
+                .state
+                .as_deref()
+                .is_none_or(|state| state_of(entry) == state)
+        })
+        .collect();
+    let limit = query.limit.clamp(1, MAX_LIMIT);
+    let testing: Vec<String> = page
+        .entries
+        .iter()
+        .filter(|entry| entry.status == MergeStatus::Running)
+        .map(|entry| entry.id.to_string())
+        .collect();
+    let recent: Vec<Value> = newest
+        .iter()
+        .filter(|entry| entry.status == MergeStatus::Merged)
+        .take(RECENT_LANDINGS)
+        .map(|entry| {
+            json!({
+                "id": entry.id.to_string(),
+                "pr": entry.pr.as_ref().map(|pr| pr.number),
+                "owner": entry.origin.agent_name,
+                "merged": entry.merged.as_deref().map(short),
+                "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
+            })
+        })
+        .collect();
+    json!({
+        "target": target,
+        "repo": repo,
+        "broken": broken_json(page),
+        "held": page.hold.as_ref().filter(|hold| hold.kind != HoldKind::TargetBroken).map(|hold| hold.reason.clone()),
+        "testing": {"entries": testing, "batch": testing.len() > 1},
+        "entries": matching.iter().take(limit).map(|entry| entry_json(entry)).collect::<Vec<_>>(),
+        "more": matching.len().saturating_sub(limit),
+        "older_archived": page.older,
+        "recent_landings": recent,
+    })
+}
+
+/// The broken target `page` holds, if any.
+fn broken_json(page: &QueuePage) -> Option<Value> {
+    let hold = page
+        .hold
+        .as_ref()
+        .filter(|hold| hold.kind == HoldKind::TargetBroken)?;
+    Some(json!({
+        "reason": hold.reason,
+        "tip": hold.target_tip.as_deref().map(short),
+        "tests": hold.tests.iter().take(FAILING_TESTS).collect::<Vec<_>>(),
+        "suspects": hold
+            .suspects
+            .iter()
+            .map(|suspect| json!({"sha": short(&suspect.sha), "author": suspect.author, "subject": suspect.subject}))
+            .collect::<Vec<_>>(),
+    }))
+}

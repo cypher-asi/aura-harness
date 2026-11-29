@@ -838,6 +838,42 @@ The hub now scans for them (`aura-exec-merge-queue::scan`, run by
   unreachable GitHub is logged at DEBUG. Neither holds the processor,
   which goes on with what is already queued.
 
+## 11. What the coordinator sees
+
+A channel's coordinator runs the channel and reports to the user, but
+does none of the work: it has no files, git or `gh`. Two read-only tools
+show it what the QUEUE tab and the to-do drawer show
+(`aura-app/src/event_loop/coordinator_view/`):
+
+- **`queue_status { since?, state?, limit? }`**: the merge queue of its
+  channel's repo, newest first. Each entry has its id, PR, branch, owner
+  code, state (`queued`, `testing`, `landed`, `failed`, `parked`), the
+  times it was queued and finished, its merge commit, and why it failed
+  (the reason, up to 3 failing tests, 400 characters of output). Also:
+  the entries under test (`batch` when more than one), the broken main
+  with its suspects, a hold such as GitHub being down, and the last 10
+  landings. `limit` is 30 by default, at most 200, and `more` says how
+  many were cut. With the cloud runner on it reads the hub's mirror of
+  the runner's queue, like the tab.
+- **`channel_tasks { limit? }`**: the channel's tasks as the drawer
+  lists them (title, agent, state, plan, progress), and each member's
+  factory stage (`assigned`, `planning`, `building`, `shipping` or
+  `idle`) with the plan it builds and that plan's progress.
+
+Only a coordinator's turns offer them (`COORDINATOR_TOOLS`), and each
+reads the caller's own channel, found by the caller's id. They return
+branch names, shas, PR addresses, task titles and cut test output, never
+a token.
+
+**Notices.** When an entry lands, fails or parks, the coordinators of
+the channels on its repo get one line for it (`q160 landed: #226 RUS209
+aura/x (merge 1a2b3c4d)`). Each `(entry, outcome)` is told once, however
+often it is seen again. Lines gather for 2 minutes into one notice, so a
+busy queue starts one turn, not one per merge. The queue's past at the
+hub's start is not told. The notes are taken from the queue's entries
+after each queue event, so they work the same when the cloud runner
+lands.
+
 ## Defaults chosen
 
 | Question | Default |

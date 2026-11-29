@@ -17,6 +17,8 @@ use crate::error::QueueError;
 use crate::git;
 use std::path::{Path, PathBuf};
 
+/// The checks' build cache, in the work folder.
+const CHECK_CACHE: &str = "cargo-target";
 /// Folder of the work folders, under the cache folder.
 const WORK_ROOT: &str = "aura/merge-queue";
 
@@ -75,6 +77,14 @@ impl RepoPaths {
     #[must_use]
     pub fn worktree(&self) -> PathBuf {
         self.work.join("worktree")
+    }
+
+    /// The checks' build cache, every check's `CARGO_TARGET_DIR`: next to
+    /// the worktree, so it outlives a worktree made again, an entry and a
+    /// restart, and never shares a target with the user's own builds.
+    #[must_use]
+    pub fn check_cache(&self) -> PathBuf {
+        self.work.join(CHECK_CACHE)
     }
 
     /// Where a check's output goes.

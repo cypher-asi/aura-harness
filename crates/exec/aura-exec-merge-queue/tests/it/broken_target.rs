@@ -6,7 +6,10 @@
 //! The repo's `sh ci/cargo test` stands in for `cargo test`: it prints
 //! libtest's lines and fails while the tree has `broken.txt` (the
 //! target's bug), `entry-breaks.txt` (the entry's), or the first time it
-//! runs with `flaky.txt`.
+//! runs with `flaky.txt`. `sh ci/cargo nextest run` does the same in
+//! cargo-nextest's output, as `scripts/queue-check.sh` runs it when it's
+//! installed, and `sh ci/nextest` is a script printing that, as
+//! `queue-check.sh` itself is to the queue.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -16,6 +19,7 @@ use aura_exec_merge_queue::{HoldKind, QueueEvent};
 use support::*;
 
 const FAKE_CARGO: &str = r#"#!/bin/sh
+[ "$1" = nextest ] && exec sh ci/nextest
 [ -f runs.txt ] && echo run >> "$(cat runs.txt)"
 fail() { echo "test $1 ... FAILED"; echo; echo "failures:"; echo; echo "---- $1 stdout ----"; echo "assertion failed: $2"; echo; echo "failures:"; echo "    $1"; exit 101; }
 [ -f broken.txt ] && fail broken_on_main "main is broken"
@@ -25,6 +29,27 @@ if [ -f flaky.txt ]; then
   if [ ! -f "$mark" ]; then touch "$mark"; fail sometimes "flaked"; fi
 fi
 echo "test result: ok. 3 passed"
+"#;
+
+const FAKE_NEXTEST: &str = r#"#!/bin/sh
+[ -f runs.txt ] && echo run >> "$(cat runs.txt)"
+# `cargo nextest run ...`, its filter ignored: the fake runs both tests.
+echo "    Starting 2 tests across 1 binary"
+echo "        PASS [   0.010s] (1/2) app tests::fine"
+if [ -f entry-breaks.txt ]; then
+  echo "        FAIL [   0.020s] (2/2) app tests::entry_case"
+  echo "  stdout âââ"
+  echo "    running 1 test"
+  echo "    test tests::entry_case ... FAILED"
+  echo "  stderr âââ"
+  echo "    assertion failed: the entry broke it"
+  echo "     Summary [   0.030s] 2 tests run: 1 passed, 1 failed, 0 skipped"
+  echo "        FAIL [   0.020s] app tests::entry_case"
+  echo "error: test run failed"
+  exit 100
+fi
+echo "        PASS [   0.020s] (2/2) app tests::entry_case"
+echo "     Summary [   0.030s] 2 tests run: 2 passed, 0 skipped"
 "#;
 
 fn config() -> QueueConfig {
@@ -40,6 +65,7 @@ fn main_with(world: &World, extra: &[(&str, &str)]) {
     git(agent, &["checkout", "-q", "-B", "setup", "origin/main"]);
     std::fs::create_dir_all(agent.join("ci")).unwrap();
     std::fs::write(agent.join("ci/cargo"), FAKE_CARGO).unwrap();
+    std::fs::write(agent.join("ci/nextest"), FAKE_NEXTEST).unwrap();
     for (file, text) in extra {
         std::fs::write(agent.join(file), text).unwrap();
     }
@@ -211,4 +237,55 @@ async fn a_second_entry_on_a_known_broken_tip_parks_without_running_again() {
     assert_eq!(second.branch, "aura/b-rus2");
     assert_eq!(second.status, MergeStatus::Queued, "{:?}", second.detail);
     assert_eq!(count(), after_first + 1, "only its own merge ran");
+}
+
+/// Enqueue an entry that breaks `tests::entry_case` and land it with
+/// the check `test`.
+async fn entry_breaking_under(test: &str) -> aura_exec_merge_queue::MergeEntry {
+    let world = world();
+    main_with(&world, &[]);
+    let nextest = QueueConfig {
+        test: Some(test.to_string()),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, nextest).await;
+    queue
+        .enqueue(agent_pushes(
+            &world,
+            "aura/b-rus1",
+            "entry-breaks.txt",
+            "x\n",
+        ))
+        .await
+        .unwrap();
+    processor.process_next().await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn under_nextest_a_test_only_the_entry_breaks_fails_it_by_name_too() {
+    if !has_git() {
+        return;
+    }
+    // `cargo nextest run` itself: rerun by name on main, where it passes.
+    let done = entry_breaking_under("sh ci/cargo nextest run").await;
+    assert_eq!(done.status, MergeStatus::Failed, "{:?}", done.detail);
+    let failure = done.failure.unwrap();
+    assert_eq!(failure.tests, vec!["tests::entry_case".to_string()]);
+    assert!(
+        failure.reason.contains("pass on main"),
+        "{}",
+        failure.reason
+    );
+    let excerpt = failure.excerpt.unwrap_or_default();
+    assert!(excerpt.contains("the entry broke it"), "{excerpt}");
+    assert!(!excerpt.contains("Summary"), "{excerpt}");
+
+    // A script running nextest, as `queue-check.sh` is: not rerun by
+    // test, but the failure still names the test and shows its output.
+    let done = entry_breaking_under("sh ci/nextest").await;
+    assert_eq!(done.status, MergeStatus::Failed, "{:?}", done.detail);
+    let failure = done.failure.unwrap();
+    assert_eq!(failure.tests, vec!["tests::entry_case".to_string()]);
+    let excerpt = failure.excerpt.unwrap_or_default();
+    assert!(excerpt.contains("the entry broke it"), "{excerpt}");
 }

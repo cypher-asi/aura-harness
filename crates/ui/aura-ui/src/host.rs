@@ -184,6 +184,13 @@ pub enum HostAction {
     /// Stop the merge queue's cloud runner: the hub takes the queue back
     /// and the machine hibernates.
     StopRunner,
+    /// `/local force`: bring the agent back without copying from its
+    /// machine, which no route reaches, once its loss was shown.
+    MoveAnyway,
+    /// `/cloud destroy`: destroy the agent's machine, keeping the agent
+    /// (it runs here until `/cloud` places it again). Asked twice: the
+    /// first shows what it loses.
+    Destroy,
 }
 
 impl HostAction {
@@ -196,6 +203,8 @@ impl HostAction {
             Self::Wake => "wake",
             Self::Flip => "move",
             Self::StopRunner => "stop queue runner",
+            Self::MoveAnyway => "move anyway",
+            Self::Destroy => "destroy machine",
         }
     }
 
@@ -208,6 +217,8 @@ impl HostAction {
             Self::Wake => 'w',
             Self::Flip => 'm',
             Self::StopRunner => 'x',
+            Self::MoveAnyway => 'f',
+            Self::Destroy => 'd',
         }
     }
 }
