@@ -30,8 +30,6 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 # 13-14: process history and approval rules
 # 15: owed reports
 # 16-17: integrations
-# Holding the opened integration credentials while they are read.
-zeroize = { workspace = true }
 # 18-19: Gate's learning data
 # 20-21: sessions and chat notes
 # Packs the blob chunks of section 2.4 before they are sealed.
