@@ -25,10 +25,50 @@ pub struct LimitReached {
     pub message: String,
     /// The provider's id for the refused request.
     pub request_id: Option<String>,
+    /// Why the account's extra usage (Claude Max "overage") did not
+    /// carry the call past the plan's limit, when the provider said.
+    pub extra_usage: Option<ExtraUsageRefusal>,
+}
+
+/// Why extra usage refused a call the plan's limits refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraUsageRefusal {
+    /// Extra usage is turned off or not set up for the account.
+    Off,
+    /// Extra usage is on, but its credits ran out.
+    OutOfCredits,
+    /// Extra usage refused the call without saying why.
+    Refused,
+}
+
+impl ExtraUsageRefusal {
+    /// The refusal a `disabled-reason` names: `out_of_credits` is
+    /// [`Self::OutOfCredits`], any other reason (`org_level_disabled`,
+    /// `overage_not_provisioned`, ...) [`Self::Off`], none
+    /// [`Self::Refused`].
+    #[must_use]
+    pub fn from_reason(reason: Option<&str>) -> Self {
+        match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            Some("out_of_credits") => Self::OutOfCredits,
+            Some(_) => Self::Off,
+            None => Self::Refused,
+        }
+    }
+
+    /// The refusal as the user reads it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "extra usage is off",
+            Self::OutOfCredits => "out of extra-usage credits",
+            Self::Refused => "extra usage was refused",
+        }
+    }
 }
 
 impl std::fmt::Display for LimitReached {
-    /// `Claude plan limit reached (weekly window); it resets in 3d 4h.`
+    /// `Claude plan limit reached (weekly window); out of extra-usage
+    /// credits; it resets in 3d 4h.`
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.plan {
             Some(plan) => write!(f, "{} limit reached", plan.label())?,
@@ -36,6 +76,9 @@ impl std::fmt::Display for LimitReached {
         }
         if let Some(window) = &self.window {
             write!(f, " ({} window)", window_label(window))?;
+        }
+        if let Some(refusal) = self.extra_usage {
+            write!(f, "; {}", refusal.label())?;
         }
         if let Some(wait) = self.wait {
             write!(
@@ -93,6 +136,46 @@ mod tests {
             wait: wait.map(Duration::from_secs),
             message: "rate_limit_error".to_string(),
             request_id: None,
+            extra_usage: None,
+        }
+    }
+
+    #[test]
+    fn the_summary_says_why_extra_usage_did_not_cover_it() {
+        let out_of_credits = LimitReached {
+            extra_usage: Some(ExtraUsageRefusal::OutOfCredits),
+            ..limit(Some(Plan::Claude), Some("7d"), Some(3 * 86_400 + 4 * 3600))
+        };
+        assert_eq!(
+            out_of_credits.to_string(),
+            "Claude plan limit reached (weekly window); out of extra-usage credits; \
+             it resets in 3d 4h."
+        );
+        let off = LimitReached {
+            extra_usage: Some(ExtraUsageRefusal::Off),
+            ..limit(Some(Plan::Claude), Some("5h"), None)
+        };
+        assert_eq!(
+            off.to_string(),
+            "Claude plan limit reached (5-hour window); extra usage is off."
+        );
+    }
+
+    #[test]
+    fn disabled_reasons_read_as_refusals() {
+        let cases = [
+            (Some("out_of_credits"), ExtraUsageRefusal::OutOfCredits),
+            (Some("org_level_disabled"), ExtraUsageRefusal::Off),
+            (Some("overage_not_provisioned"), ExtraUsageRefusal::Off),
+            (Some(" "), ExtraUsageRefusal::Refused),
+            (None, ExtraUsageRefusal::Refused),
+        ];
+        for (reason, refusal) in cases {
+            assert_eq!(
+                ExtraUsageRefusal::from_reason(reason),
+                refusal,
+                "{reason:?}"
+            );
         }
     }
 
