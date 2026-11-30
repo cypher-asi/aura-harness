@@ -46,7 +46,7 @@ pub async fn presign_upload(
             input.prefix.as_deref(),
         )
         .await
-        .map_err(|e| AppError::BadRequest(e))?;
+        .map_err(AppError::BadRequest)?;
 
     Ok(Json(result))
 }

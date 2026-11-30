@@ -160,40 +160,38 @@ impl OpenAiResponsesStream {
         };
         let output_index = output_index as usize;
         let item = event.get("item").unwrap_or(&Value::Null);
-        match item.get("type").and_then(Value::as_str) {
-            Some("function_call") => {
-                self.ensure_message_started(output);
-                self.saw_tool_call = true;
-                let anthropic_index = self.next_index;
-                self.next_index += 1;
-                let tool_id = item
-                    .get("call_id")
-                    .and_then(Value::as_str)
-                    .or_else(|| item.get("id").and_then(Value::as_str))
-                    .unwrap_or_default()
-                    .to_string();
-                let tool_name = item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut block = ResponsesBlock {
-                    anthropic_index,
-                    is_tool: true,
-                    tool_id,
-                    tool_name,
-                    ..ResponsesBlock::default()
-                };
-                if !block.tool_name.is_empty() {
-                    Self::emit_tool_start(&block, output);
-                    block.started = true;
-                }
-                self.blocks.insert(output_index, block);
-            }
-            // Text (`message`) and `reasoning` items defer: text blocks start
-            // on the first text delta; reasoning items are dropped.
-            _ => {}
+        // Text (`message`) and `reasoning` items defer: text blocks start
+        // on the first text delta; reasoning items are dropped.
+        if item.get("type").and_then(Value::as_str) != Some("function_call") {
+            return;
         }
+        self.ensure_message_started(output);
+        self.saw_tool_call = true;
+        let anthropic_index = self.next_index;
+        self.next_index += 1;
+        let tool_id = item
+            .get("call_id")
+            .and_then(Value::as_str)
+            .or_else(|| item.get("id").and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_string();
+        let tool_name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut block = ResponsesBlock {
+            anthropic_index,
+            is_tool: true,
+            tool_id,
+            tool_name,
+            ..ResponsesBlock::default()
+        };
+        if !block.tool_name.is_empty() {
+            Self::emit_tool_start(&block, output);
+            block.started = true;
+        }
+        self.blocks.insert(output_index, block);
     }
 
     fn on_output_text_delta(&mut self, event: &Value, output: &mut VecDeque<Bytes>) {

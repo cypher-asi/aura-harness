@@ -82,7 +82,7 @@ pub async fn generate_3d(
     // Submit task to Tripo
     let task_id = tripo::create_task(&state.http_client, tripo_api_key, &image_url)
         .await
-        .map_err(|e| AppError::ProviderError(e))?;
+        .map_err(AppError::ProviderError)?;
 
     // Debit credits (fire-and-forget)
     {
@@ -95,11 +95,13 @@ pub async fn generate_3d(
                 &client,
                 &billing_url,
                 &billing_key,
-                &uuid::Uuid::new_v4().to_string(),
-                &user_id,
-                "tripo",
-                "tripo-v2",
-                tripo::IMAGE_TO_3D_COST_CENTS,
+                &billing::ImageUsage {
+                    event_id: &uuid::Uuid::new_v4().to_string(),
+                    user_id: &user_id,
+                    provider: "tripo",
+                    model: "tripo-v2",
+                    cost_cents: tripo::IMAGE_TO_3D_COST_CENTS,
+                },
             )
             .await
             {
@@ -199,19 +201,21 @@ pub async fn generate_3d(
                                 &client,
                                 &surl,
                                 &stok,
-                                &pid,
-                                &uid,
-                                "model",
-                                &asset_url,
-                                Some(thumb.as_str()),
-                                None,
-                                name.as_deref(),
-                                prompt.as_deref(),
-                                None,
-                                "tripo-v2",
-                                "tripo",
-                                false,
-                                parent.as_deref(),
+                                &storage::NewArtifact {
+                                    project_id: &pid,
+                                    created_by: &uid,
+                                    artifact_type: "model",
+                                    asset_url: &asset_url,
+                                    thumbnail_url: Some(thumb.as_str()),
+                                    original_url: None,
+                                    name: name.as_deref(),
+                                    prompt: prompt.as_deref(),
+                                    prompt_mode: None,
+                                    model: "tripo-v2",
+                                    provider: "tripo",
+                                    is_iteration: false,
+                                    parent_id: parent.as_deref(),
+                                },
                             )
                             .await;
                         }
@@ -249,7 +253,7 @@ pub async fn get_3d_status(
 
     let status = tripo::check_task_status(&state.http_client, tripo_api_key, &task_id)
         .await
-        .map_err(|e| AppError::ProviderError(e))?;
+        .map_err(AppError::ProviderError)?;
 
     Ok(Json(status))
 }

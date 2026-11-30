@@ -154,12 +154,13 @@ pub async fn generate_image_stream(
             match image_gen::generate_openai_stream(
                 &gen_state.http_client,
                 api_key,
-                &gen_prompt,
-                &gen_size,
-                &gen_model,
-                gen_quality.as_deref(),
-                gen_images.as_deref(),
-                is_iteration,
+                &image_gen::OpenAiImageRequest {
+                    prompt: &gen_prompt,
+                    size: &gen_size,
+                    model: &gen_model,
+                    quality: gen_quality.as_deref(),
+                    images: gen_images.as_deref(),
+                },
                 event_tx_clone.clone(),
             )
             .await
@@ -227,11 +228,13 @@ pub async fn generate_image_stream(
                 &gen_state.http_client,
                 &gen_state.z_billing_url,
                 &gen_state.z_billing_api_key,
-                &uuid::Uuid::new_v4().to_string(),
-                &gen_user_id,
-                &gen_provider,
-                &gen_model,
-                cost_cents,
+                &billing::ImageUsage {
+                    event_id: &uuid::Uuid::new_v4().to_string(),
+                    user_id: &gen_user_id,
+                    provider: &gen_provider,
+                    model: &gen_model,
+                    cost_cents,
+                },
             )
             .await;
         }
@@ -246,19 +249,21 @@ pub async fn generate_image_stream(
                     &gen_state.http_client,
                     surl,
                     stok,
-                    pid,
-                    &gen_user_id,
-                    "image",
-                    &image_url,
-                    None,
-                    original_url.as_deref(),
-                    gen_name.as_deref(),
-                    Some(&gen_prompt),
-                    gen_prompt_mode.as_deref(),
-                    &gen_model,
-                    &gen_provider,
-                    gen_is_iteration,
-                    gen_parent_id.as_deref(),
+                    &storage::NewArtifact {
+                        project_id: pid,
+                        created_by: &gen_user_id,
+                        artifact_type: "image",
+                        asset_url: &image_url,
+                        thumbnail_url: None,
+                        original_url: original_url.as_deref(),
+                        name: gen_name.as_deref(),
+                        prompt: Some(&gen_prompt),
+                        prompt_mode: gen_prompt_mode.as_deref(),
+                        model: &gen_model,
+                        provider: &gen_provider,
+                        is_iteration: gen_is_iteration,
+                        parent_id: gen_parent_id.as_deref(),
+                    },
                 )
                 .await;
             }
