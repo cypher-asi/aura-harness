@@ -54,7 +54,8 @@ impl Tabs {
             | UiCommand::SetArchivedAgents(_)
             | UiCommand::SetChannels(_)
             | UiCommand::SetModels { .. }
-            | UiCommand::SetApiStatus { .. } => self.deliver_to_all(command),
+            | UiCommand::SetApiStatus { .. }
+            | UiCommand::SetDbSync(_) => self.deliver_to_all(command),
             other => self.deliver_to_active(other),
         }
     }
@@ -118,6 +119,7 @@ impl Tabs {
             UiCommand::SetApiStatus { .. } => Some(2),
             UiCommand::SetArchivedAgents(_) => Some(3),
             UiCommand::SetChannels(_) => Some(4),
+            UiCommand::SetDbSync(_) => Some(5),
             _ => None,
         };
         if let Some(slot) = slot {

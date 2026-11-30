@@ -367,3 +367,15 @@ fn a_tab_lists_the_processes_of_its_own_agents() {
     assert_eq!(listed(&tabs.tabs[0]), ["1", "3"]);
     assert_eq!(listed(&tabs.tabs[1]), ["2", "3"]);
 }
+
+#[test]
+fn the_database_sync_line_reaches_every_tab_and_tabs_opened_later() {
+    let (mut tabs, _events) = two_tabs();
+    let line = "Database offline, 2 changes waiting to sync";
+    tabs.apply(UiCommand::SetDbSync(Some(line.into())));
+    let opened = tabs.open();
+    assert_eq!((tabs.len(), opened), (3, 2));
+    assert!(tabs.iter().all(|tab| tab.tui.db_sync() == Some(line)));
+    tabs.apply(UiCommand::SetDbSync(None));
+    assert!(tabs.iter().all(|tab| tab.tui.db_sync().is_none()));
+}

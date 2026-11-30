@@ -172,6 +172,15 @@ impl SyncStatus {
             .fold(0u64, u64::saturating_add);
         inner.pending = pending;
     }
+
+    /// For tests of what shows the status: offline, with `pending`
+    /// entries waiting.
+    #[doc(hidden)]
+    pub fn offline_for_tests(&self, pending: u64) {
+        let mut inner = self.write();
+        inner.online = Some(false);
+        inner.pending = pending;
+    }
 }
 
 impl WriteGate for SyncStatus {

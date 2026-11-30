@@ -103,6 +103,23 @@ fn test_header_shows_the_first_sign_in_for_a_local_model() {
 }
 
 #[test]
+fn test_header_shows_the_database_offline_before_the_sign_in() {
+    use crate::events::UiCommand;
+
+    let mut app = app_with_auth(Some("alice"), &[]);
+    let line = "Database offline, 3 changes waiting to sync";
+    app.process_command(UiCommand::SetDbSync(Some(line.to_string())));
+    let header = render_rows(&mut app, 120)[0].trim_end().to_string();
+    assert!(
+        header.ends_with(&format!("{line} · ● alice (zOS)  ☰")),
+        "{header:?}"
+    );
+    app.process_command(UiCommand::SetDbSync(None));
+    let header = render_rows(&mut app, 120)[0].trim_end().to_string();
+    assert!(!header.contains("Database"), "{header:?}");
+}
+
+#[test]
 fn test_input_shows_gate_instead_of_its_pick() {
     use crate::events::{ModelOptionView, UiCommand};
 
