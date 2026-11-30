@@ -80,11 +80,12 @@ pub enum Table {
     TraceRuns,
     /// Each trace run's steps
     TraceSteps,
-    /// Where each cloud agent runs
+    /// The hub's cloud placements, keyed by `<field>/<entry>`
     CloudPlacements,
-    /// The cloud snapshot index
+    /// The hub's snapshot index, keyed by `<field>/<entry>`
     CloudSnapshots,
-    /// The work each cloud agent saved at its machine's sleep
+    /// The work saved at each cloud machine's last sleep, keyed by agent
+    /// id
     CloudSavedPatches,
     /// Each repo's merge queue file as stored, keyed by a hash of the
     /// repo's common git dir
