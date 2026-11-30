@@ -22,7 +22,9 @@
 mod families;
 mod files;
 mod registry;
+mod stamps;
 mod sync;
+mod tree;
 mod verify;
 
 pub use families::{
@@ -32,7 +34,10 @@ pub use files::{
     FileGroup, FileTable, Files, DATA_DIR_GROUPS, HUB_FILES, INTEGRATIONS, MAX_FILE, OWED_REPORTS,
 };
 pub use registry::Registry;
+pub(crate) use stamps::StampCache;
+pub use stamps::Stamped;
 pub use sync::DomainReport;
+pub use tree::{Tree, TreeGroup, TreeRule, SESSIONS, TREE_GROUPS};
 pub use verify::{DomainCheck, DomainFinding};
 
 #[cfg(doc)]
@@ -63,4 +68,23 @@ pub trait Domain: Send + Sync {
     /// # Errors
     /// Why the local store couldn't be read.
     fn rows(&self) -> Result<Vec<LocalRow>, String>;
+
+    /// Every local row's key and a stamp that changes whenever its body
+    /// does, without the bodies; for a large store, whose passes then
+    /// read only the rows whose stamp is new ([`Self::read`]). `None`, the
+    /// default, lists with [`Self::rows`] every pass.
+    fn stamps(&self) -> Option<Result<Vec<Stamped>, String>> {
+        None
+    }
+
+    /// The body of the row [`Self::stamps`] listed under `table` and
+    /// `key`; `None` when it is gone.
+    ///
+    /// # Errors
+    /// Why it couldn't be read; by default, that the domain lists whole
+    /// rows only.
+    fn read(&self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        let _ = (table, key);
+        Err(format!("the {} store lists whole rows only", self.name()))
+    }
 }

@@ -1,7 +1,7 @@
 //! [`ShadowSync::verify_domains`]: compare each domain's copy in Postgres
 //! with its local rows, opening every row. Only reads, on both sides.
 
-use super::sync::Digested;
+use super::sync::{Digested, Pass};
 use super::Domain;
 use crate::{ShadowError, ShadowSync};
 use aura_db::{keyed_rows, KeyedRow, Table, TenantTx};
@@ -77,7 +77,7 @@ impl ShadowSync {
     pub async fn verify_domain(&self, domain: Arc<dyn Domain>) -> Result<DomainCheck, ShadowError> {
         let name = domain.name();
         let tables = domain.tables();
-        let local = self.domain_rows(domain).await?;
+        let local = self.domain_rows(domain, Pass::Bodies).await?;
         let mut check = DomainCheck {
             domain: name,
             local_rows: 0,
@@ -113,7 +113,11 @@ impl ShadowSync {
             match theirs.remove(&ours.key) {
                 None => check.to_sync += 1,
                 Some(row) if row.digest == ours.digest => {
-                    if self.opens_to(&row, &ours.plain) {
+                    if ours
+                        .plain
+                        .as_deref()
+                        .is_some_and(|plain| self.opens_to(&row, plain))
+                    {
                         check.matching += 1;
                     } else {
                         note_bad(check, table, &row.key);

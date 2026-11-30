@@ -95,10 +95,11 @@ impl Domain for Files {
     }
 }
 
-/// The bytes of `path`, `None` when there is no such file.
+/// The bytes of `path`, `None` when there is no such file or it is
+/// larger than [`MAX_FILE`] (which stays a file only, and says so).
 ///
 /// # Errors
-/// It can't be read, or is larger than [`MAX_FILE`].
+/// It can't be read.
 pub(crate) fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
     let size = match std::fs::metadata(path) {
         Ok(meta) => meta.len(),
@@ -106,10 +107,8 @@ pub(crate) fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
         Err(err) => return Err(format!("reading {}: {err}", path.display())),
     };
     if size > MAX_FILE {
-        return Err(format!(
-            "{} is {size} bytes, over the {MAX_FILE} a copy takes",
-            path.display()
-        ));
+        tracing::warn!(path = %path.display(), size, "too large for the Postgres copy; kept local only");
+        return Ok(None);
     }
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),

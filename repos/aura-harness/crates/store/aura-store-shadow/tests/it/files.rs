@@ -103,3 +103,43 @@ async fn the_integrations_settings_and_keys_are_copied_from_their_folder() {
     assert_eq!(finding(&sync).await, DomainFinding::Match);
     db.close().await;
 }
+
+#[tokio::test]
+async fn sessions_are_copied_by_stamp_and_a_row_lost_in_postgres_is_sent_again() {
+    use aura_store_shadow::Tree;
+
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let agent = dir.path().join("sessions").join("ab");
+    std::fs::create_dir_all(&agent).unwrap();
+    std::fs::write(agent.join("100.json"), br#"{"messages":["hello"]}"#).unwrap();
+    std::fs::write(agent.join("notes.jsonl"), b"{\"note\":1}\n").unwrap();
+    let (_store_dir, store) = local();
+    let tenant = ensure_personal_org(&db.app, "zos-a").await.unwrap();
+    let tree: Arc<dyn Domain> = Arc::new(Tree::new(
+        dir.path().to_path_buf(),
+        &aura_store_shadow::SESSIONS,
+    ));
+    let sync = ShadowSync::new(store, db.app.clone(), tenant)
+        .unwrap()
+        .with_domains(vec![tree]);
+
+    let first = sync.sync_domains().await.remove(0).unwrap();
+    assert_eq!((first.domain, first.rows, first.sent), ("sessions", 2, 2));
+    assert_eq!(sync.sync_domains().await.remove(0).unwrap().sent, 0);
+    assert_eq!(finding(&sync).await, DomainFinding::Match);
+
+    std::fs::write(agent.join("100.json"), br#"{"messages":["hello","again"]}"#).unwrap();
+    assert_eq!(sync.sync_domains().await.remove(0).unwrap().sent, 1);
+
+    // Unchanged here, lost there: the pass reads its body after all.
+    sqlx::query("DELETE FROM keyed_rows")
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    assert_eq!(sync.sync_domains().await.remove(0).unwrap().sent, 2);
+    assert_eq!(finding(&sync).await, DomainFinding::Match);
+    db.close().await;
+}

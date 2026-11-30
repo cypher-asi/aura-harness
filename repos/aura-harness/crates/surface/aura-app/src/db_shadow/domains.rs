@@ -2,7 +2,9 @@
 //! (`docs/postgres-migration.md`, phase 5).
 
 use aura_store_db::RocksStore;
-use aura_store_shadow::{Domain, Families, Files, Registry, DATA_DIR_GROUPS, GROUPS};
+use aura_store_shadow::{
+    Domain, Families, Files, Registry, Tree, DATA_DIR_GROUPS, GROUPS, TREE_GROUPS,
+};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -29,6 +31,9 @@ pub(crate) fn domains(at: &Stores<'_>) -> Vec<Arc<dyn Domain>> {
     for &group in DATA_DIR_GROUPS {
         domains.push(Arc::new(Files::new(at.data_dir.to_path_buf(), group)));
     }
+    for &group in TREE_GROUPS {
+        domains.push(Arc::new(Tree::new(at.data_dir.to_path_buf(), group)));
+    }
     domains
 }
 
@@ -48,7 +53,10 @@ mod tests {
         });
         let names: Vec<&str> = found.iter().map(|domain| domain.name()).collect();
         assert_eq!(names.first(), Some(&"registry"));
-        assert_eq!(names.len(), 1 + GROUPS.len() + DATA_DIR_GROUPS.len());
+        assert_eq!(
+            names.len(),
+            1 + GROUPS.len() + DATA_DIR_GROUPS.len() + TREE_GROUPS.len()
+        );
         let unique: HashSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len(), "{names:?}");
     }

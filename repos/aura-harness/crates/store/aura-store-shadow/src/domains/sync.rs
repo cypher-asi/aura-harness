@@ -1,5 +1,6 @@
 //! [`ShadowSync::sync_domains`]: send each domain's changed rows.
 
+use super::stamps::stamped_rows;
 use super::{Domain, LocalRow};
 use crate::{ShadowError, ShadowSync};
 use aura_db::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table, TenantTx};
@@ -57,9 +58,30 @@ impl ShadowSync {
         domain: Arc<dyn Domain>,
         pass: Pass,
     ) -> Result<DomainReport, ShadowError> {
+        match self.domain_pass_once(Arc::clone(&domain), pass).await? {
+            Some(report) => Ok(report),
+            // A row to send was unchanged here but not in Postgres, so its
+            // body wasn't read: read them all this once.
+            None => self
+                .domain_pass_once(domain, Pass::Bodies)
+                .await?
+                .ok_or(ShadowError::Domain {
+                    domain: "a stamped store",
+                    why: "a row to send has no body".to_string(),
+                }),
+        }
+    }
+
+    /// One pass; `None`, with nothing written, when a row to send has no
+    /// body (it was skipped by its stamp).
+    async fn domain_pass_once(
+        &self,
+        domain: Arc<dyn Domain>,
+        pass: Pass,
+    ) -> Result<Option<DomainReport>, ShadowError> {
         let name = domain.name();
         let tables = domain.tables();
-        let local = self.domain_rows(domain).await?;
+        let local = self.domain_rows(domain, pass).await?;
         let mut report = DomainReport {
             domain: name,
             rows: count(local.values().map(Vec::len).sum()),
@@ -69,15 +91,19 @@ impl ShadowSync {
         let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
         for &table in tables {
             let rows = local.get(&table).map_or(&[][..], Vec::as_slice);
-            let (sent, deleted) = self.sync_table(&mut tx, name, table, rows, pass).await?;
+            let Some((sent, deleted)) = self.sync_table(&mut tx, name, table, rows, pass).await?
+            else {
+                return Ok(None);
+            };
             report.sent += sent;
             report.deleted += deleted;
         }
         tx.commit().await?;
-        Ok(report)
+        Ok(Some(report))
     }
 
-    /// One table's pass in `tx`: what was sent and deleted.
+    /// One table's pass in `tx`: what was sent and deleted; `None` when a
+    /// row to send has no body.
     async fn sync_table(
         &self,
         tx: &mut TenantTx,
@@ -85,7 +111,7 @@ impl ShadowSync {
         table: Table,
         rows: &[Digested],
         pass: Pass,
-    ) -> Result<(u64, u64), ShadowError> {
+    ) -> Result<Option<(u64, u64)>, ShadowError> {
         let remote = self.remote_state(tx, table, pass).await?;
         let mut changed = Vec::new();
         for row in rows {
@@ -93,11 +119,17 @@ impl ShadowSync {
                 Remote::Digest(digest) => *digest == row.digest,
                 Remote::Row(theirs) => {
                     theirs.digest == row.digest
-                        && self.cipher.open(&theirs.body).is_ok_and(|p| p == row.plain)
+                        && self
+                            .cipher
+                            .open(&theirs.body)
+                            .is_ok_and(|p| Some(&p) == row.plain.as_ref())
                 }
             });
             if !current {
-                changed.push(self.sealed(domain, row)?);
+                let Some(plain) = &row.plain else {
+                    return Ok(None);
+                };
+                changed.push(self.sealed(domain, &row.key, plain, &row.digest)?);
             }
         }
         let gone: Vec<Vec<u8>> = {
@@ -110,7 +142,7 @@ impl ShadowSync {
         };
         put_keyed(tx, self.writer, table, &changed).await?;
         delete_keyed(tx, self.writer, table, &gone).await?;
-        Ok((count(changed.len()), count(gone.len())))
+        Ok(Some((count(changed.len()), count(gone.len()))))
     }
 
     /// What Postgres has of `table`: digests, or whole rows to open.
@@ -135,14 +167,21 @@ impl ShadowSync {
     }
 
     /// `domain`'s local rows by table, each with its digest, read on the
-    /// blocking pool.
+    /// blocking pool; by stamps on a pass of digests, when it has them.
     pub(crate) async fn domain_rows(
         &self,
         domain: Arc<dyn Domain>,
+        pass: Pass,
     ) -> Result<BTreeMap<Table, Vec<Digested>>, ShadowError> {
         let name = domain.name();
         let cipher = Arc::clone(&self.cipher);
+        let cache = self.stamps.clone();
         tokio::task::spawn_blocking(move || {
+            if matches!(pass, Pass::Digests) {
+                if let Some(rows) = stamped_rows(domain.as_ref(), &cache, &cipher) {
+                    return rows.map_err(|why| ShadowError::Domain { domain: name, why });
+                }
+            }
             let rows = domain
                 .rows()
                 .map_err(|why| ShadowError::Domain { domain: name, why })?;
@@ -152,17 +191,20 @@ impl ShadowSync {
         .map_err(|e| ShadowError::Task(e.to_string()))?
     }
 
-    fn sealed(&self, domain: &'static str, row: &Digested) -> Result<KeyedRow, ShadowError> {
-        let body = self
-            .cipher
-            .seal(&row.plain)
-            .map_err(|e| ShadowError::Domain {
-                domain,
-                why: format!("sealing a row: {e}"),
-            })?;
+    fn sealed(
+        &self,
+        domain: &'static str,
+        key: &[u8],
+        plain: &[u8],
+        digest: &[u8],
+    ) -> Result<KeyedRow, ShadowError> {
+        let body = self.cipher.seal(plain).map_err(|e| ShadowError::Domain {
+            domain,
+            why: format!("sealing a row: {e}"),
+        })?;
         Ok(KeyedRow {
-            key: row.key.clone(),
-            digest: row.digest.to_vec(),
+            key: key.to_vec(),
+            digest: digest.to_vec(),
             body,
         })
     }
@@ -170,7 +212,7 @@ impl ShadowSync {
 
 /// How much of the copy a pass compares.
 #[derive(Debug, Clone, Copy)]
-enum Pass {
+pub(crate) enum Pass {
     /// Digests only: cheap, every pass
     Digests,
     /// Every row opened too
@@ -187,7 +229,8 @@ enum Remote {
 #[derive(Debug, Clone)]
 pub(crate) struct Digested {
     pub key: Vec<u8>,
-    pub plain: Vec<u8>,
+    /// `None` for a stamped row unchanged since the last pass
+    pub plain: Option<Vec<u8>>,
     pub digest: Vec<u8>,
 }
 
@@ -212,7 +255,7 @@ fn by_table(
                 .map(|(key, plain)| Digested {
                     digest: digest(&plain).to_vec(),
                     key,
-                    plain,
+                    plain: Some(plain),
                 })
                 .collect();
             (table, rows)
@@ -249,7 +292,7 @@ mod tests {
         );
         let agents: Vec<(&[u8], &[u8])> = grouped[&Table::Agents]
             .iter()
-            .map(|row| (row.key.as_slice(), row.plain.as_slice()))
+            .map(|row| (row.key.as_slice(), row.plain.as_deref().unwrap()))
             .collect();
         assert_eq!(agents, [(&b"a"[..], &b"1"[..]), (b"b", b"2")]);
         assert_eq!(grouped[&Table::Projects][0].digest, vec![b'1'; 32]);

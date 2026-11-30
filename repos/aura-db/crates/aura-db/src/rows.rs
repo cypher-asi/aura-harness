@@ -20,6 +20,9 @@ use uuid::Uuid;
 /// Most rows sent in one statement.
 const PUT_BATCH: usize = 500;
 
+/// Most body bytes sent in one statement (a row larger goes alone).
+const PUT_BYTES: usize = 16 * 1024 * 1024;
+
 /// The store a keyed row belongs to: a table of section 2.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Table {
@@ -57,11 +60,15 @@ pub enum Table {
     Integrations,
     /// The integrations' keys, already sealed locally, one row
     IntegrationSecrets,
+    /// Each agent's session checkpoints, keyed by path
+    Sessions,
+    /// Each agent's chat notes, keyed by path
+    ChatNotes,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -79,6 +86,8 @@ impl Table {
         Self::OwedReports,
         Self::Integrations,
         Self::IntegrationSecrets,
+        Self::Sessions,
+        Self::ChatNotes,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -102,6 +111,8 @@ impl Table {
             Self::OwedReports => 15,
             Self::Integrations => 16,
             Self::IntegrationSecrets => 17,
+            Self::Sessions => 18,
+            Self::ChatNotes => 19,
         }
     }
 
@@ -126,6 +137,8 @@ impl Table {
             Self::OwedReports => "owed_reports",
             Self::Integrations => "integrations",
             Self::IntegrationSecrets => "integration_secrets",
+            Self::Sessions => "sessions",
+            Self::ChatNotes => "chat_notes",
         }
     }
 }
@@ -200,7 +213,7 @@ pub async fn put_keyed(
         });
     }
     let tenant = tx.tenant();
-    for batch in rows.chunks(PUT_BATCH) {
+    for batch in batches(rows) {
         let keys: Vec<&[u8]> = batch.iter().map(|r| r.key.as_slice()).collect();
         let digests: Vec<&[u8]> = batch.iter().map(|r| r.digest.as_slice()).collect();
         let bodies: Vec<&[u8]> = batch.iter().map(|r| r.body.as_slice()).collect();
@@ -217,6 +230,25 @@ pub async fn put_keyed(
             .map_err(|e| failed("put keyed rows", &e))?;
     }
     Ok(())
+}
+
+/// `rows` in runs of at most [`PUT_BATCH`] rows and [`PUT_BYTES`] of
+/// bodies, every run holding at least one row.
+fn batches(rows: &[KeyedRow]) -> Vec<&[KeyedRow]> {
+    let mut runs = Vec::new();
+    let (mut start, mut bytes) = (0, 0);
+    for (at, row) in rows.iter().enumerate() {
+        let full = at - start == PUT_BATCH || bytes + row.body.len() > PUT_BYTES;
+        if at > start && full {
+            runs.push(&rows[start..at]);
+            (start, bytes) = (at, 0);
+        }
+        bytes += row.body.len();
+    }
+    if start < rows.len() {
+        runs.push(&rows[start..]);
+    }
+    runs
 }
 
 /// Delete `writer`'s rows of `table` with these `keys`, in `tx`.
@@ -248,6 +280,30 @@ pub async fn delete_keyed(
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    fn sized(len: usize) -> KeyedRow {
+        KeyedRow {
+            key: Vec::new(),
+            digest: vec![0; 32],
+            body: vec![0; len],
+        }
+    }
+
+    #[test]
+    fn batches_are_bounded_by_rows_and_bytes() {
+        let small: Vec<KeyedRow> = (0..1_001).map(|_| sized(1)).collect();
+        let lens: Vec<usize> = batches(&small).iter().map(|b| b.len()).collect();
+        assert_eq!(lens, [500, 500, 1]);
+        let big = [
+            sized(PUT_BYTES),
+            sized(10),
+            sized(PUT_BYTES + 1),
+            sized(PUT_BYTES / 2),
+        ];
+        let lens: Vec<usize> = batches(&big).iter().map(|b| b.len()).collect();
+        assert_eq!(lens, [1, 1, 1, 1]);
+        assert!(batches(&[]).is_empty());
+    }
 
     #[test]
     fn every_table_has_its_own_code_and_name() {

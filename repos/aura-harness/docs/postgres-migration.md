@@ -171,7 +171,7 @@ stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `channels` 7, `channel_members` 8, `channel_posts` 9, `workflows` 10,
 `workflow_runs` 11, `workflow_run_events` 12, `process_history` 13,
 `approval_rules` 14, `owed_reports` 15, `integrations` 16,
-`integration_secrets` 17. Bodies are
+`integration_secrets` 17, `sessions` 18, `chat_notes` 19. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -414,6 +414,14 @@ pass of a run, and the pass before primary's check, also open every
 copied row and send again any that isn't the local one, which puts right
 a copy damaged in Postgres.
 
+Large stores of files (the sessions) are listed by stamp: each file's
+size and modification time. A pass reads only the files whose stamp is
+new since the last; one unchanged here but missing or different in
+Postgres makes the pass read them all, that once. Statements carry at
+most 16 MB of bodies. A file over 50 MB stays a file only (D8) and says
+so in the log; the chunked `blobs` of section 2.4 aren't needed for the
+stores copied so far.
+
 `aura db verify` gives a line per store after the agents' lines (match;
 behind, with the rows still to sync; or bad rows, the first named by
 table and key), then a summary. A store that is behind (rows not sent
@@ -431,8 +439,9 @@ starting. Local data is never deleted and nothing is copied down.
 | Hub files | `process_history`, `approval_rules` (`D/process_history.json`, `D/approvals.json`, each file one row, sealed on the way in) | copied and verified |
 | Owed reports | `owed_reports` (`D/inbox-owed.json`, one row; each pass copies the latest) | copied and verified |
 | Integrations | `integrations`, `integration_secrets` (`D/integrations/config.json`, `D/integrations/secrets.sealed`, sealed locally already and sealed again) | copied and verified |
+| Sessions | `sessions` (`D/sessions/<agent>/<ms>.json`), `chat_notes` (`D/sessions/<agent>/notes.jsonl`), by stamp | copied and verified |
 
-The order of the rest: sessions and chat notes (with blobs), file
+The order of the rest: file
 checkpoint metadata, traces, Gate's attempts, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own

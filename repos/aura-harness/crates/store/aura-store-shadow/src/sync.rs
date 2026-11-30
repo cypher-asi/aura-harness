@@ -1,5 +1,6 @@
 //! [`ShadowSync`]: copy each agent's record to Postgres.
 
+use crate::domains::StampCache;
 use crate::{kind, CheckedHeads, Domain, ShadowError, SyncStatus};
 use aura_core_types::{AgentId, RecordEntry};
 use aura_db::{
@@ -52,6 +53,8 @@ pub struct ShadowSync {
     lease: Duration,
     /// The stores copied besides the record (phase 5)
     pub(crate) domains: Vec<Arc<dyn Domain>>,
+    /// The stamped domains' last stamps and digests
+    pub(crate) stamps: StampCache,
     /// Set in read mode: what each pass verified, for the reader
     pub(crate) checked: Option<CheckedHeads>,
     /// Set in primary mode: what each pass found, for the gate and the UI
@@ -73,6 +76,7 @@ impl ShadowSync {
             writer: Uuid::now_v7(),
             lease: LEASE,
             domains: Vec::new(),
+            stamps: StampCache::default(),
             checked: None,
             status: None,
         })
