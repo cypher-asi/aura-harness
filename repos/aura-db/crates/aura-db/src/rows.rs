@@ -38,11 +38,17 @@ pub enum Table {
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// Each repo's merge queue file as stored, keyed by a hash of the
+    /// repo's common git dir
+    MergeQueues,
+    /// Each repo's merge history, one committed line per row, keyed by
+    /// the repo's key and the line's index
+    MergeHistory,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -50,6 +56,8 @@ impl Table {
         Self::UserToolDefaults,
         Self::GateAttempts,
         Self::GateReplayCriteria,
+        Self::MergeQueues,
+        Self::MergeHistory,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -65,6 +73,10 @@ impl Table {
             // (section 7.1).
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            // The merge queue's codes sit apart from the stores numbered
+            // in order (section 7.1), which other PRs add in parallel.
+            Self::MergeQueues => 40,
+            Self::MergeHistory => 41,
         }
     }
 
@@ -79,6 +91,8 @@ impl Table {
             Self::UserToolDefaults => "user_tool_defaults",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
         }
     }
 }
