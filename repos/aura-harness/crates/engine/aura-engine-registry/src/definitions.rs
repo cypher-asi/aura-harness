@@ -55,6 +55,8 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     "queue_unpark",
     "queue_hold",
     "queue_resume",
+    "cloud_status",
+    "cloud_replace",
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
     GET_AGENT_STATE_TOOL_NAME,

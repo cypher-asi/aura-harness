@@ -245,6 +245,7 @@ mod seeding;
 mod spawns;
 mod task_branches;
 mod tools_note;
+mod unsaved;
 mod update_outcome;
 mod update_stages;
 mod updates;

@@ -315,6 +315,30 @@ async fn post_from_user(
     Some(post.seq)
 }
 
+/// Store `text` as a post of `author`, a channel's coordinator, in
+/// channel `channel_id`, naming the `mentions`, and show it in its chat:
+/// what the harness did at its word, for the channel to see. Nothing
+/// more when it can't be stored (logged).
+pub(crate) async fn post_note(
+    hub: &AgentHub,
+    commands: &tokio::sync::mpsc::Sender<UiCommand>,
+    channel_id: &str,
+    (author, mentions): (AgentId, Vec<AgentId>),
+    text: String,
+) {
+    let new = NewPost {
+        author: PostAuthor::Agent(author),
+        text,
+        mentions,
+        reply_to: None,
+        at_ms: now_ms(),
+        planner: None,
+    };
+    if let Some(post) = append(hub, channel_id, new).await {
+        send_post(commands, hub, author, &post).await;
+    }
+}
+
 /// Append `new` to channel `channel_id`; `None` when it fails (logged).
 async fn append(hub: &AgentHub, channel_id: &str, new: NewPost) -> Option<ChannelPost> {
     let store = hub.channels.as_ref()?;

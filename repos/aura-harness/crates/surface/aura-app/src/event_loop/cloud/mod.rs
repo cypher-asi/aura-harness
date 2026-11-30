@@ -76,6 +76,9 @@ mod offline;
 mod owners;
 mod placement;
 mod publish;
+mod replace;
+#[cfg(test)]
+mod replace_tests;
 #[cfg(test)]
 mod saved_tests;
 mod spawns;
@@ -110,6 +113,9 @@ pub(super) use placement::{
 };
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
+pub(super) use replace::handle_machine_ask;
+#[cfg(test)]
+use submit::plan_of_model;
 #[cfg(test)]
 pub(super) use submit::refused;
 pub(super) use submit::{start_queued, submit};
@@ -465,16 +471,6 @@ fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> S
     format!(
         "{name} runs on {root}'s cloud machine: ask {root} to continue it, or bring {root} back (/local) to continue it here."
     )
-}
-
-/// The plan a model id is served by (`claude/...`, `chatgpt/...`,
-/// `openrouter/...`), if any.
-fn plan_of_model(model: &str) -> Option<aura_core_auth::ProviderKind> {
-    let (prefix, _) = model.split_once('/')?;
-    prefix
-        .parse::<aura_core_auth::ProviderKind>()
-        .ok()
-        .filter(|kind| aura_engine_cloud::plans::plan_host(*kind).is_some())
 }
 
 /// The user signed in here or their plans changed: local agents act as
