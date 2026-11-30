@@ -19,12 +19,14 @@
 //! - A copy that is behind (rows not sent yet, changed or deleted since)
 //!   verifies clean; only a row that isn't what its digest says does not.
 
+mod channels;
 mod families;
 mod gate;
 mod registry;
 mod sync;
 mod verify;
 
+pub use channels::Channels;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
 pub use registry::Registry;
