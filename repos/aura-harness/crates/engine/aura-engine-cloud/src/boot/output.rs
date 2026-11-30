@@ -14,12 +14,18 @@ pub struct OutputLines {
 impl OutputLines {
     /// Take the next chunk of output.
     pub fn chunk(&mut self, stderr: bool, bytes: &[u8]) {
+        self.chunk_seen(stderr, bytes, &mut |_| {});
+    }
+
+    /// [`Self::chunk`], handing each line it reports to `seen` first.
+    pub fn chunk_seen(&mut self, stderr: bool, bytes: &[u8], seen: &mut dyn FnMut(&str)) {
         let splitter = if stderr {
             &mut self.stderr
         } else {
             &mut self.stdout
         };
         for line in splitter.push(bytes) {
+            seen(&line);
             self.reporter.log(self.stage, stderr, line);
         }
     }

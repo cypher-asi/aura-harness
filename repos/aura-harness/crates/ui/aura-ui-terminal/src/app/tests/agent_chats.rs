@@ -186,6 +186,7 @@ fn a_boot_console_in_a_loaded_history_comes_back_and_goes_on() {
         boot: Some(BootHistory {
             id: id.into(),
             updates,
+            at_ms: Vec::new(),
             elapsed_ms,
         }),
         ..MessageData::new(MessageRole::System, "")

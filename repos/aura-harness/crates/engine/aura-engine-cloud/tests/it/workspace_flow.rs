@@ -426,3 +426,40 @@ fn a_clean_member_gets_origins_commits_since_the_snapshot_not_the_hubs() {
     );
     assert!(!s.root.join("aura-head.bundle").exists());
 }
+
+#[test]
+fn a_build_on_the_last_snapshot_moves_it_to_the_new_commit_and_keeps_its_target() {
+    let s = setup();
+    snapshot(&s);
+    let m = &s.machine;
+    std::fs::create_dir(m.join("target")).expect("mkdir");
+    write(&m.join("target/built"), "output");
+    write(&m.join("stray.rs"), "left by the last build");
+    git(&s.hub, &["rm", "-q", "a.rs"]);
+    let next = commit(&s.hub, "c.rs", "three", "third");
+    git(&s.hub, &["push", "-q", "origin", "main"]);
+
+    let history = delta::bundle_head(&s.hub).expect("bundle");
+    write_bytes(&s.root.join("aura-project.bundle"), &history.bytes);
+    sh(
+        &s.root,
+        m,
+        &workspace::update_snapshot(&history.commit, history.upstream.as_deref()).expect("script"),
+    );
+    assert_eq!(git(m, &["rev-parse", "HEAD"]), next);
+    assert_eq!(git(m, &["rev-parse", workspace::HUB_HEAD_REF]), next);
+    assert_eq!(
+        git(m, &["rev-parse", "refs/remotes/origin/main"]),
+        next,
+        "what origin has moves along"
+    );
+    assert!(m.join("c.rs").exists());
+    assert!(!m.join("a.rs").exists(), "a file the commit dropped goes");
+    assert!(!m.join("stray.rs").exists(), "so does what the build left");
+    assert_eq!(
+        std::fs::read_to_string(m.join("target/built")).expect("target"),
+        "output",
+        "the build's output stays"
+    );
+    assert!(!s.root.join("aura-project.bundle").exists());
+}

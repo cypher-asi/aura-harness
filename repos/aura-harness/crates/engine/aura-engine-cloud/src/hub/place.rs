@@ -11,7 +11,7 @@ use crate::snapshots::SnapshotRecord;
 use crate::workspace::{self};
 use crate::{delta, names, BootReporter, BootStage, CloudError, CloudResult, MachineOrigin};
 use aura_core_protocol::cloud::{GitClaim, PlanTemplate};
-use aura_core_types::{Placement, PlacementPayload};
+use aura_core_types::{Placement, PlacementPayload, VmSource};
 
 use super::store::record_placement;
 
@@ -58,6 +58,7 @@ impl CloudHub {
             .provision_reported(prepared.provision, boot)
             .await?;
         report_env(&view, boot);
+        warn_if_not_chosen(&view, prepared.version);
         let remote_url = github.repo.as_ref().map(RepoRef::https_url);
         let seed = self.seed(
             &request,
@@ -119,6 +120,7 @@ impl CloudHub {
             branch,
             github,
             base_commit: start.base_commit,
+            version: start.version,
         })
     }
 
@@ -185,6 +187,7 @@ impl CloudHub {
             return Ok(MachineStart {
                 origin: MachineOrigin::Fork(parent_view.machine.name.clone()),
                 base_commit: None,
+                version: None,
                 seal: vec![parent_view.agent.clone()],
                 aura_build: None,
             });
@@ -195,6 +198,7 @@ impl CloudHub {
         Ok(MachineStart {
             origin: MachineOrigin::Snapshot(record.name),
             base_commit: record.commit,
+            version: Some(record.version),
             seal: Vec::new(),
             aura_build: record.aura_build,
         })
@@ -383,6 +387,8 @@ struct Prepared {
     /// The commit the machine's files are at, when made from the project
     /// snapshot.
     base_commit: Option<String>,
+    /// The version of the project snapshot chosen for it.
+    version: Option<u64>,
 }
 
 /// What a new machine starts from.
@@ -390,10 +396,29 @@ struct MachineStart {
     origin: MachineOrigin,
     /// The commit its files are at, when made from the project snapshot.
     base_commit: Option<String>,
+    /// The version of the project snapshot it is made from, as chosen.
+    version: Option<u64>,
     /// Agents sealed on the machine it starts from.
     seal: Vec<String>,
     /// The aura build the snapshot it is made from has, when known.
     aura_build: Option<String>,
+}
+
+/// Warn when boxd made `view`'s machine from another version of its
+/// snapshot than the `chosen` one: a build in the background saved a new
+/// one meanwhile, so its files may be at another commit than the one its
+/// sync starts from.
+fn warn_if_not_chosen(view: &MachineView, chosen: Option<u64>) {
+    let Some(VmSource::Snapshot {
+        name,
+        version: Some(made),
+    }) = &view.machine.source
+    else {
+        return;
+    };
+    if let Some(chosen) = chosen.filter(|chosen| *chosen != u64::from(*made)) {
+        tracing::warn!(machine = %view.machine.name, snapshot = %name, chosen, made, "the machine was made from another version of its snapshot than the one chosen");
+    }
 }
 
 /// Show the machine's workspace and env allowlist.

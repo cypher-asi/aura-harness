@@ -134,6 +134,39 @@ fn a_step_that_ends_or_a_console_that_ends_waits_on_nothing() {
 }
 
 #[test]
+fn a_replayed_running_step_keeps_its_time_its_progress_and_its_wait_clock() {
+    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
+    let history = BootHistory {
+        id: "b1".into(),
+        updates: vec![
+            stage("snapshot", BootStageState::Running),
+            BootUpdate::Progress {
+                key: "snapshot".into(),
+                done: 5,
+                total: 9,
+            },
+            waiting("snapshot", Some("`cargo test` on b1"), Some(5_400_000)),
+        ],
+        at_ms: vec![now - 90_000, now - 60_000, now - 30_000],
+        elapsed_ms: None,
+    };
+    let console = BootConsole::replay(&history, Some(now - 95_000));
+    let step = &console.steps[0];
+    let ran = step.started.expect("running").elapsed();
+    assert!(
+        (Duration::from_secs(90)..Duration::from_secs(100)).contains(&ran),
+        "{ran:?}"
+    );
+    assert_eq!(step.progress, Some((5, 9)));
+    let waited = step.waiting.as_ref().expect("waits").waited_ms();
+    assert!((30_000..40_000).contains(&waited), "{waited}");
+    assert!(
+        console.quiet_ms() < 5_000,
+        "heard from its history just now"
+    );
+}
+
+#[test]
 fn every_update_resets_the_quiet_clock() {
     let mut console = BootConsole::new("b1", "t");
     console.last_update = Instant::now()
