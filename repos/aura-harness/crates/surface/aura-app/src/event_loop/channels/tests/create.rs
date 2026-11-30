@@ -223,6 +223,8 @@ fn coordinator_turns_only_assign_and_check_in() {
         [
             "assign",
             "channel_tasks",
+            "cloud_replace",
+            "cloud_status",
             "edit_memory",
             "forget",
             "get_agent_state",
@@ -250,9 +252,9 @@ fn only_coordinator_turns_offer_the_queue_and_channel_views() {
     for definition in [None, Some("rust-engineer")] {
         let (_, tools) = fixture.hub.turn(definition, &workspace);
         assert!(
-            !tools
-                .iter()
-                .any(|t| t.name.starts_with("queue_") || t.name == "channel_tasks"),
+            !tools.iter().any(|t| t.name.starts_with("queue_")
+                || t.name.starts_with("cloud_")
+                || t.name == "channel_tasks"),
             "{definition:?}"
         );
     }

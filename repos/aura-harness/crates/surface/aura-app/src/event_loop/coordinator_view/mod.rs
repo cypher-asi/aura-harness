@@ -1,20 +1,23 @@
-//! What a channel's coordinator can see without doing any of the work:
-//! its channel's merge queue ([`QueueStatusTool`]) and its channel's
-//! tasks and plans ([`ChannelTasksTool`]), read-only, and a notice as
-//! entries land, fail or park ([`notify`]).
+//! What a channel's coordinator can see and steer without doing any of
+//! the work: its channel's merge queue ([`QueueStatusTool`], and the
+//! changes of [`actions`]), its channel's tasks and plans
+//! ([`ChannelTasksTool`]), its members' cloud machines ([`machines`]:
+//! their status, and replacing a stuck one), and a notice as entries
+//! land, fail or park ([`notify`]).
 //!
 //! ## Invariants
 //!
 //! - Only a channel's coordinator gets the tools (its turns offer them,
 //!   `subagents::setup`), and only for its own channel: the caller is
 //!   looked up by its id, never by an argument.
-//! - Both read what the hub already holds (the queue, mirrored from the
+//! - The views read what the hub already holds (the queue, mirrored from the
 //!   cloud runner when it runs one, and the drawer's task files) and
 //!   change nothing.
 //! - Nothing secret is in what they return: branch names, shas, PR
 //!   addresses, task titles and cut test output.
 
 pub(crate) mod actions;
+pub(crate) mod machines;
 pub(crate) mod notify;
 pub(crate) mod queue;
 pub(crate) mod tasks;
@@ -65,6 +68,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     ]
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
+    .chain(machines::definitions())
     .collect()
 }
 
