@@ -34,7 +34,7 @@ use tracing::{info, warn};
 
 /// Finished Processes tab rows from earlier sessions, in the data dir;
 /// the name the Postgres copy reads them by.
-const PROCESS_HISTORY_FILE: &str = aura_store_shadow::PROCESS_HISTORY_FILE;
+const PROCESS_HISTORY_FILE: &str = aura_store_shadow::stores::history::PROCESS_HISTORY_FILE;
 
 /// Settings for the agent session behind a UI.
 #[derive(Debug, Clone)]
