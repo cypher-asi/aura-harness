@@ -31,6 +31,35 @@ impl EntryId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The sequence number of an id the queue gave (`q17` is 17); `None`
+    /// for one given by hand in another shape.
+    #[must_use]
+    pub fn seq(&self) -> Option<u64> {
+        self.0.strip_prefix('q')?.parse().ok()
+    }
+}
+
+/// The highest sequence number anywhere in `text`, read as a queue file
+/// that no longer parses: every quoted `qN` id and `next_seq` (less one,
+/// since it is the next id). 0 when there is none. Reading too high
+/// only leaves a gap in the ids; too low would give one twice.
+pub(crate) fn highest_seq_in(text: &str) -> u64 {
+    let ids = text
+        .split('"')
+        .filter_map(|part| part.strip_prefix('q')?.parse::<u64>().ok());
+    let next = text.split("\"next_seq\"").skip(1).filter_map(|rest| {
+        let digits: String = rest
+            .trim_start_matches(|c: char| c == ':' || c.is_whitespace())
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits
+            .parse::<u64>()
+            .ok()
+            .map(|next| next.saturating_sub(1))
+    });
+    ids.chain(next).max().unwrap_or(0)
 }
 
 impl std::fmt::Display for EntryId {
@@ -265,6 +294,24 @@ pub fn short_sha(sha: &str) -> &str {
 mod tests {
     use super::*;
 
+    #[test]
+    fn ids_read_their_sequence_numbers() {
+        assert_eq!(EntryId::from_seq(17).seq(), Some(17));
+        assert_eq!(EntryId::new("by-hand").seq(), None);
+        let cases = [
+            ("", 0),
+            ("{ half a", 0),
+            (r#"{"next_seq":12,"entries":[{"id":"q4"#, 11),
+            (
+                r#"{"next_seq": 3, "entries":[{"id":"q9","superseded_by":"q10"}"#,
+                10,
+            ),
+            (r#"{"entries":[{"id":"q7","branch":"aura/q99x"}]"#, 7),
+        ];
+        for (text, highest) in cases {
+            assert_eq!(highest_seq_in(text), highest, "{text}");
+        }
+    }
     #[test]
     fn marker_round_trips_through_a_tool_result() {
         let push = QueuedPush {
