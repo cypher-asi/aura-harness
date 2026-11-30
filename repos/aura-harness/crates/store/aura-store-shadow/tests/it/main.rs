@@ -22,6 +22,7 @@ mod verify;
 // 4-5: agent settings
 
 // 6: memories
+mod memories;
 
 // 7-9: channels
 mod channels;
