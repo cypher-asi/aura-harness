@@ -25,6 +25,8 @@ impl Renderer {
             instances,
             room,
             bytes: Vec::new(),
+            uploaded: Vec::new(),
+            runs: Vec::new(),
             atlas: None,
         }
     }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::raster;
-use crate::scene::{Fill, Quad};
+use crate::scene::{Fill, Motion, Quad};
+use aura_ui_terminal::animation::{HELD_SPINNER_MARK, SHIMMER_MARK};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -115,6 +116,42 @@ fn a_row_is_its_backgrounds_then_its_text() {
     assert!(h.x >= 17 && h.x < i.x && i.right() <= 34);
     assert!(h.y >= 56 && h.bottom() <= 74, "{h:?}");
     assert_eq!(h.color, rgba(stage.palette.fg));
+}
+
+#[test]
+fn only_the_marks_of_held_animations_move() {
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    let lit = Style::default()
+        .fg(TermColor::Rgb(0, 0, 200))
+        .bg(TermColor::Rgb(0, 90, 0));
+    // Tool output that blinks on a background of its own, and a Nerd
+    // Font icon in the private use area, are text like any other.
+    let blinking = lit.add_modifier(Modifier::RAPID_BLINK);
+    stage.buffer.set_string(0, 0, "ab", blinking);
+    stage.buffer.set_string(4, 0, "\u{E000}", Style::default());
+    let moving = |quads: &[Quad]| {
+        (quads.iter())
+            .filter(|quad| !matches!(quad.motion, Motion::Still))
+            .count()
+    };
+    let mut painter = Painter::default();
+    assert_eq!(
+        moving(&painter.paint_with(&stage.view(), &mut text).quads),
+        0
+    );
+
+    stage
+        .buffer
+        .set_string(0, 1, "ab", lit.underline_color(SHIMMER_MARK));
+    stage
+        .buffer
+        .set_string(4, 1, HELD_SPINNER_MARK, Style::default());
+    assert_eq!(
+        moving(&painter.paint_with(&stage.view(), &mut text).quads),
+        3,
+        "a held shimmer's two glyphs and a held spinner"
+    );
 }
 
 #[test]

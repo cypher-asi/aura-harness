@@ -43,6 +43,7 @@ pub mod input;
 pub use aura_ui::repo;
 pub mod layout;
 pub use aura_ui::mode_command;
+pub mod pace;
 pub use aura_ui::sandbox;
 
 mod app;
@@ -73,6 +74,9 @@ pub use app::{
 pub use app::{FrameNotes, LayoutNotes};
 pub use events::{UiCommand, UiEvent};
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
+/// How fast the loading animation goes, for a front end with a frame
+/// loop of its own ([`App::set_animation_pace`]).
+pub use pace::{AnimationPace, Load};
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;

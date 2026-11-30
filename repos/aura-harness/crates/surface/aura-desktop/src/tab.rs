@@ -57,6 +57,7 @@ impl Tab {
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
         tui.set_instanced_motion(true);
+        tui.set_animation_pace(aura_ui_terminal::AnimationPace::Twice);
         if settings.verbose {
             tui.set_verbose(true);
         }

@@ -1,13 +1,18 @@
 //! A band of light that sweeps across a line of text, frame by frame, to
 //! show the agent is still at work.
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use std::cell::Cell;
 
 thread_local! {
     static HELD: Cell<bool> = const { Cell::new(false) };
 }
+
+/// Marks a cell as part of a held shimmer, whose background is the band's
+/// highlight rather than a fill. Not a drawn underline, and the ANSI
+/// parser never sets an underline color, so tool output can't hold it.
+pub const SHIMMER_MARK: Color = Color::Rgb(0, 1, 3);
 
 /// While this is held, [`shimmer_spans`] draws the text in `base` and marks
 /// it so a host can move the band by recoloring those glyphs, instead of
@@ -57,13 +62,12 @@ pub fn shimmer_spans(
         return Vec::new();
     }
     // The desktop keeps these cells still and retouches the band itself.
-    if glyphs_held() {
+    // Text with an underline color of its own, as content-face text has,
+    // keeps it and moves cell by cell.
+    if glyphs_held() && style.underline_color.is_none() {
         return vec![Span::styled(
             text.to_string(),
-            style
-                .fg(base)
-                .bg(highlight)
-                .add_modifier(Modifier::RAPID_BLINK),
+            style.fg(base).bg(highlight).underline_color(SHIMMER_MARK),
         )];
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
