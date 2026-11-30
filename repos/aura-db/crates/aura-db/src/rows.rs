@@ -60,9 +60,10 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 7-12 are kept for the channels and workflows (section 7.1)
-            Self::ProcessHistory => 13,
-            Self::ApprovalRules => 14,
+            // 6 to 14 are taken by the memories, channels, workflows and
+            // Gate copies in flight (section 7.1).
+            Self::ProcessHistory => 15,
+            Self::ApprovalRules => 16,
         }
     }
 

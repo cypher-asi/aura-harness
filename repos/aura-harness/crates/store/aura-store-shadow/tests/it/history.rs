@@ -125,16 +125,15 @@ async fn an_interrupted_copy_lands_nothing_and_resumes_without_repeats() {
     seed(dir.path());
     let sync = syncing(&db, &store, dir.path()).await;
     // The rules table goes after the history: the pass fails part way.
-    sqlx::raw_sql(
+    let trigger = format!(
         "CREATE FUNCTION fail_rules() RETURNS trigger LANGUAGE plpgsql AS $$ \
-         BEGIN IF NEW.kind = 14 THEN RAISE EXCEPTION 'injected failure'; END IF; \
+         BEGIN IF NEW.kind = {} THEN RAISE EXCEPTION 'injected failure'; END IF; \
          RETURN NEW; END $$; \
          CREATE TRIGGER fail_rules BEFORE INSERT OR UPDATE ON keyed_rows \
          FOR EACH ROW EXECUTE FUNCTION fail_rules()",
-    )
-    .execute(&db.admin)
-    .await
-    .unwrap();
+        Table::ApprovalRules.code()
+    );
+    sqlx::raw_sql(&trigger).execute(&db.admin).await.unwrap();
 
     assert!(sync.sync_domains().await.remove(0).is_err());
     assert_eq!(copied_rows(&db).await, 0, "the history didn't land alone");
