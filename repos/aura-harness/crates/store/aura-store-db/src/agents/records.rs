@@ -56,6 +56,12 @@ pub struct AgentRecord {
     /// written before this field load as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawned_by: Option<SpawnedBy>,
+    /// Where the agent's `claude/*` calls go once the Claude plan's limit
+    /// is reached, as it chose with `/model fallback` (`zos` or `off`);
+    /// `None` follows the app's default. Rows written before this field
+    /// load as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_limit_fallback: Option<String>,
 }
 
 /// What started an agent, set once when it is registered.

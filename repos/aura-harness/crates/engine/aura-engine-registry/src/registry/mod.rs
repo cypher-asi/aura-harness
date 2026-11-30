@@ -20,6 +20,7 @@
 //! comes back in its old place.
 
 use aura_core_types::{AgentId, Identity};
+use aura_model::PlanLimitFallback;
 use aura_store_db::{AgentStore, RocksStore};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -213,6 +214,12 @@ pub struct RegisteredAgent {
     /// workflow's step); set once, when registered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawned_by: Option<aura_store_db::SpawnedBy>,
+    /// Its `/model fallback` choice as stored (`zos` or `off`); `None`
+    /// follows the app's default. Read through
+    /// [`Self::plan_limit_fallback`], set through
+    /// [`AgentRegistry::set_plan_limit_fallback`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan_limit_fallback: Option<String>,
     /// Version 0: ZNS id of the agent heading the project this one was
     /// added to.
     #[serde(default, rename = "member_of", skip_serializing)]
@@ -266,6 +273,17 @@ impl RegisteredAgent {
     /// Whether another agent spawned this instance of a permanent agent.
     fn is_spawned_instance(&self) -> bool {
         self.definition.is_some() && self.parent.is_some()
+    }
+
+    /// Where the agent's `claude/*` calls go once the Claude plan's limit
+    /// is reached, as it chose with `/model fallback`; `None` when it
+    /// never chose, or the stored word is unreadable, so it follows the
+    /// app's default.
+    #[must_use]
+    pub fn plan_limit_fallback(&self) -> Option<PlanLimitFallback> {
+        self.plan_limit_fallback
+            .as_deref()
+            .and_then(PlanLimitFallback::parse)
     }
 
     /// Whether the agent should be named after its subtask: it is an

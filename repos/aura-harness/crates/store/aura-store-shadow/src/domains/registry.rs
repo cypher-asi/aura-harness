@@ -116,6 +116,7 @@ mod tests {
             subtitle: None,
             archived_at: None,
             spawned_by: None,
+            plan_limit_fallback: None,
         }
     }
 

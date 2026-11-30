@@ -1,11 +1,13 @@
 //! The plan-limit fallback in the app: `/model fallback` sets an agent's
-//! choice, its turns carry it, and a call on the zOS twin shows in the
-//! chat once and on the agent's row, for local and cloud turns alike.
+//! choice, which a restart keeps, its turns carry it, and a call on the
+//! zOS twin shows in the chat once and on the agent's row, for local and
+//! cloud turns alike.
 
 use super::*;
 use crate::cloud::RemoteEvent;
 use crate::event_loop::agent_events::{forward_agent_events, AgentUi, TurnPlan};
 use crate::event_loop::plan_mode::Build;
+use crate::event_loop::subagents::PlanFallbacks;
 use crate::event_loop::tasks::TaskBoard;
 use aura_agent::{AgentLoopEvent, PlanFallbackNotice, PROGRESS_PLAN_FALLBACK};
 use aura_model::plan_fallback::ROW_TEXT;
@@ -207,4 +209,39 @@ async fn model_fallback_sets_the_agents_choice_its_turns_carry() {
         state.hub.status.plan_fallbacks.of(agent),
         PlanLimitFallback::Off
     );
+}
+
+#[tokio::test]
+async fn a_model_fallback_choice_survives_a_restart() {
+    let (fixture, _commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    let set = |value: &str| UiEvent::SetPlanFallback(Some(value.to_string()));
+    let (on, off) = (fixture.first, fixture.second);
+    state.active = on;
+    handle_ui_event(&mut state, set("zos"), &links).await;
+    state.active = off;
+    handle_ui_event(&mut state, set("off"), &links).await;
+    let (never, data_dir) = {
+        let mut registry = fixture.hub.registry.lock().unwrap();
+        let never = registry.create(None).unwrap().agent_id();
+        (never, registry.data_dir().to_path_buf())
+    };
+
+    // A new process: the registry read again from the same data, and the
+    // choices put back as `AgentHub::new` does, under a default of zos as
+    // `AURA_PLAN_LIMIT_FALLBACK=zos` gives.
+    let registry = AgentRegistry::load_or_init_in(&data_dir, &fixture.workspace).unwrap();
+    let restarted = PlanFallbacks::new(PlanLimitFallback::Zos);
+    restarted.restore(PlanFallbacks::saved(&registry));
+    assert_eq!(restarted.of(on), PlanLimitFallback::Zos);
+    assert_eq!(
+        restarted.of(off),
+        PlanLimitFallback::Off,
+        "its choice of off wins over the default"
+    );
+    assert!(restarted.is_chosen(off));
+    assert_eq!(restarted.of(never), PlanLimitFallback::Zos, "the default");
+    assert!(!restarted.is_chosen(never));
 }
