@@ -112,7 +112,10 @@ impl WorkQueues {
 
     /// The oldest work of `agent_id`, left queued.
     pub(super) fn front(&self, agent_id: AgentId) -> Option<&Work> {
-        self.by_agent.get(&agent_id)?.front().map(|queued| &queued.work)
+        self.by_agent
+            .get(&agent_id)?
+            .front()
+            .map(|queued| &queued.work)
     }
 
     /// How much work waits for `agent_id`.

@@ -1,8 +1,7 @@
 //! Context management: compaction, checkpoints, and budget warnings.
 
 use aura_context_compaction::{
-    self as compaction, CompactionInput, CompactionPolicy, SummaryInput,
-    SummaryOutput,
+    self as compaction, CompactionInput, CompactionPolicy, SummaryInput, SummaryOutput,
 };
 use aura_model::{ModelRequestKind, ToolDefinition};
 use tokio::sync::mpsc::Sender;

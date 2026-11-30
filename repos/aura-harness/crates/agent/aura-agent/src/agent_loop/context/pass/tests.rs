@@ -18,7 +18,10 @@ fn config() -> AgentLoopConfig {
 fn history(pairs: usize, reply_chars: usize) -> Vec<Message> {
     let mut messages = vec![Message::user("start")];
     for i in 0..pairs {
-        messages.push(Message::assistant(format!("{i} {}", "r".repeat(reply_chars))));
+        messages.push(Message::assistant(format!(
+            "{i} {}",
+            "r".repeat(reply_chars)
+        )));
         messages.push(Message::user(format!("next {i}")));
     }
     messages
@@ -77,7 +80,11 @@ fn a_turn_compacts_once_until_its_window_is_nearly_full() {
     state.last_context_tokens_estimate = Some(150_000);
     let again = compact_if_needed(&config, &mut state, &[], 2);
     assert!(matches!(again, CompactionOutcome::None), "{again:?}");
-    assert_eq!(json(&state), compacted, "a second pass in the turn rewrites nothing");
+    assert_eq!(
+        json(&state),
+        compacted,
+        "a second pass in the turn rewrites nothing"
+    );
 
     state.last_context_tokens_estimate = Some(175_000);
     let full = compact_if_needed(&config, &mut state, &[], 3);

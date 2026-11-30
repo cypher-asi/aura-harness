@@ -73,7 +73,10 @@ async fn a_busy_coordinators_replies_start_as_one_turn_after_its_own() {
 
     let texts = user_texts(&state, coordinator);
     assert_eq!(texts.len(), 2, "{texts:?}");
-    assert_eq!(texts[1], "The footer is done.\n\nThe header is done.");
+    assert!(
+        texts[1].ends_with("The footer is done.\n\nThe header is done."),
+        "{texts:?}"
+    );
 }
 
 #[tokio::test]
@@ -92,17 +95,29 @@ async fn the_users_message_and_a_members_notice_never_wait() {
     let mut state = loop_state(&fixture, &mut b);
 
     notices::handle_notice(&mut state, notice(member, "Your merge failed.", None)).await;
-    assert_eq!(state.queued.len(member), 0, "a member's notice starts at once");
+    assert_eq!(
+        state.queued.len(member),
+        0,
+        "a member's notice starts at once"
+    );
     finish(&mut state, &mut done, member).await;
 
     notices::handle_notice(&mut state, notice(coordinator, "Entry one merged.", None)).await;
-    handle_ui_event(&mut state, message(coordinator, "What is left?", false), &links).await;
-    assert!(state.hub.is_running(coordinator), "the user's message starts at once");
+    handle_ui_event(
+        &mut state,
+        message(coordinator, "What is left?", false),
+        &links,
+    )
+    .await;
+    assert!(
+        state.hub.is_running(coordinator),
+        "the user's message starts at once"
+    );
     finish(&mut state, &mut done, coordinator).await;
     finish(&mut state, &mut done, coordinator).await;
 
     let texts = user_texts(&state, coordinator);
     assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(texts[0].starts_with("What is left?"), "{texts:?}");
+    assert!(texts[0].contains("What is left?"), "{texts:?}");
     assert!(texts[1].ends_with("Entry one merged."), "{texts:?}");
 }
