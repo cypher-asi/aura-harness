@@ -33,6 +33,10 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// Each integration's settings (config values, who may use it),
     /// keyed by integration id
     Integrations,
@@ -54,12 +58,14 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
         Self::Integrations,
         Self::IntegrationSecrets,
         Self::GateAttempts,
@@ -77,8 +83,11 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 15 are taken by the copies in flight before these
-            // (section 7.1).
+            // 6 to 12 are taken by the memories, channels and workflows
+            // copies in flight (section 7.1).
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
+            // 15 is kept for the owed reports.
             Self::Integrations => 16,
             Self::IntegrationSecrets => 17,
             Self::GateAttempts => 18,
@@ -99,6 +108,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
             Self::Integrations => "integrations",
             Self::IntegrationSecrets => "integration_secrets",
             Self::GateAttempts => "gate_attempts",

@@ -7,6 +7,7 @@
 mod checked;
 mod domains;
 mod gate;
+mod history;
 mod integrations;
 mod merge_queue;
 mod pg;

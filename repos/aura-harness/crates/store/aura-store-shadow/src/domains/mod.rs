@@ -21,6 +21,7 @@
 
 mod families;
 mod gate;
+mod history;
 pub mod integrations;
 mod merge_queue;
 mod registry;
@@ -29,6 +30,7 @@ mod verify;
 
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
+pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
 pub use integrations::Integrations;
 pub use merge_queue::MergeQueues;
 pub use registry::Registry;
