@@ -21,6 +21,7 @@
 
 mod blobs;
 mod channels;
+mod checkpoints;
 mod cloud;
 mod families;
 mod gate;
@@ -36,6 +37,7 @@ mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
 pub use channels::Channels;
+pub use checkpoints::FileCheckpointMeta;
 pub use cloud::CloudState;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
