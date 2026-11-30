@@ -179,9 +179,18 @@ fn a_fresh_queue_commits_the_whole_lines_on_disk() {
 }
 
 /// What `run` returned, and the warnings it logged.
+///
+/// `tracing` caches each callsite's interest globally. Another test thread
+/// that hits the same `warn!` with no subscriber can cache it as "never"
+/// while this subscriber is being registered; rebuilding the cache once it
+/// is in place, and asking to be consulted on every event
+/// (`register_callsite`), keeps that from hiding the warning.
 fn warnings<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let out = tracing::subscriber::with_default(Warnings(Arc::clone(&seen)), run);
+    let out = tracing::subscriber::with_default(Warnings(Arc::clone(&seen)), || {
+        tracing::callsite::rebuild_interest_cache();
+        run()
+    });
     let seen = seen.lock().unwrap().clone();
     (out, seen)
 }
@@ -190,6 +199,12 @@ fn warnings<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
 struct Warnings(Arc<Mutex<Vec<String>>>);
 
 impl tracing::Subscriber for Warnings {
+    fn register_callsite(
+        &self,
+        _: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
     fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
         true
     }
