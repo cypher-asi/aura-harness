@@ -33,16 +33,23 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Each agent's session checkpoints and its `current` pointer, keyed
+    /// `<agent hex>/<started_ms>` and `<agent hex>/current`
+    Sessions,
+    /// Each agent's chat notes, keyed by agent hex
+    ChatNotes,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::Sessions,
+        Self::ChatNotes,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -54,6 +61,8 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            Self::Sessions => 90,
+            Self::ChatNotes => 91,
         }
     }
 
@@ -66,6 +75,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::Sessions => "sessions",
+            Self::ChatNotes => "chat_notes",
         }
     }
 }

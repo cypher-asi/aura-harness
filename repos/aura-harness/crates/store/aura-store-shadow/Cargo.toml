@@ -19,6 +19,8 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+# Packs the blob chunks of section 2.4 before they are sealed.
+zstd = { workspace = true }
 
 [dev-dependencies]
 chrono = { workspace = true }

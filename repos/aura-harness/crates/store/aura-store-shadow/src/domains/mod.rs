@@ -19,13 +19,17 @@
 //! - A copy that is behind (rows not sent yet, changed or deleted since)
 //!   verifies clean; only a row that isn't what its digest says does not.
 
+mod blobs;
 mod families;
 mod registry;
+mod sessions;
 mod sync;
 mod verify;
 
+pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use registry::Registry;
+pub use sessions::{Limits, Sessions};
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};
 
@@ -57,4 +61,11 @@ pub trait Domain: Send + Sync {
     /// # Errors
     /// Why the local store couldn't be read.
     fn rows(&self) -> Result<Vec<LocalRow>, String>;
+
+    /// Where its rows keep their large values, if anywhere
+    /// (`docs/postgres-migration.md`, section 2.4): their blobs are sent
+    /// before the rows, pruned after them, and verified with them.
+    fn blobs(&self) -> Option<&dyn BlobSource> {
+        None
+    }
 }

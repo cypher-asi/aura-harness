@@ -11,8 +11,8 @@ which the app reads agents' records from that copy where it is verified,
 falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
 write-ahead buffer (section 4). Phase 5 copies the other stores, one per
-PR (section 7.1): the registry and the agent settings are copied and
-verified so far.
+PR (section 7.1): the registry, the agent settings and the sessions
+with their chat notes are copied and verified so far.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -168,13 +168,25 @@ user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
-`runtime_capabilities` 4, `user_tool_defaults` 5. Bodies are
+`runtime_capabilities` 4, `user_tool_defaults` 5, `sessions` 90,
+`chat_notes` 91. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
 `.aura-db-writer`: until the per-org key, a row opens only on the device
 that sealed it, so each data directory keeps its own copy and none
 deletes another's.
+
+Large values go in `blobs (org_id, user_id, writer_id, kind, hash, chunk,
+digest, body)`, keyed `(org_id, writer_id, kind, hash, chunk)` and
+partitioned the same way (section 2.4). `hash` is a keyed hash of the
+value's length and its chunks' digests, `digest` that of the chunk, and
+`body` the chunk compressed with zstd, then sealed. `kind` is the table of
+the rows that name the blob, so each store deletes only its own blobs;
+`writer_id` for the same reason as in `keyed_rows`. The sessions store is
+the first to use it: each file under `sessions/` is a row whose body is a
+manifest (the file itself up to 64 KiB, else the blob's hash, its length
+and its chunks' digests, or, over 50 MB, the hash and the file's path).
 
 The merge queue's file locks become a row lock per repo (`SELECT ... FOR
 UPDATE` on `merge_queues`, with a lease so a crashed holder's lapses).
@@ -422,6 +434,7 @@ starting. Local data is never deleted and nothing is copied down.
 |---|---|---|
 | Registry | `agents`, `projects`, `registry_meta` | copied and verified |
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
+| Sessions and chat notes | `sessions`, `chat_notes`, `blobs` | copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash |
 
 The order of the rest: agent memories, channels, workflows, process history and approval rules, owed
 reports, integrations, sessions and chat notes (with blobs), file

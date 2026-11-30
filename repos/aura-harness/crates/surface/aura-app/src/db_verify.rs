@@ -50,7 +50,7 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
         .await
         .map_err(anyhow::Error::msg)?;
     let pool = aura_db::connect(config).await?;
-    let report = verify_with(Arc::clone(&store), &pool, &user_id, writer).await;
+    let report = verify_with(Arc::clone(&store), data_dir, &pool, &user_id, writer).await;
     pool.close().await;
     // The secondary logs into `scratch`: close it before that goes.
     drop(store);
@@ -58,9 +58,11 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
     report
 }
 
-/// [`verify`] on an open store and pool, for zOS user `zos_user`.
+/// [`verify`] on an open store, its data directory `data_dir` and a pool,
+/// for zOS user `zos_user`.
 async fn verify_with(
     store: Arc<RocksStore>,
+    data_dir: &Path,
     pool: &aura_db::PgPool,
     zos_user: &str,
     writer: Option<aura_db::Uuid>,
@@ -71,7 +73,7 @@ async fn verify_with(
     // A data dir that never synced has no writer id: a fresh one has no
     // rows, so its stores read as not copied yet.
     let writer = writer.unwrap_or_else(aura_db::Uuid::now_v7);
-    let domains = crate::db_shadow::domains(&store, true);
+    let domains = crate::db_shadow::domains(&store, data_dir, true);
     let sync = ShadowSync::new(store, pool.clone(), tenant)?
         .with_writer(writer)
         .with_domains(domains);
