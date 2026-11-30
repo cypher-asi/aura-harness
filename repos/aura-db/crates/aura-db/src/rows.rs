@@ -33,6 +33,11 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Gate's attempt log, one row per line, keyed by line number
+    GateAttempts,
+    /// The acceptance criteria written for Gate's replays, keyed by
+    /// writer and request
+    GateReplayCriteria,
     /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
     /// `summary/{run}`
     TraceRuns,
@@ -46,12 +51,14 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::GateAttempts,
+        Self::GateReplayCriteria,
         Self::TraceRuns,
         Self::TraceSteps,
         Self::TraceIndex,
@@ -66,6 +73,10 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            // 6 to 12 are taken by the memories, channels and workflows
+            // copies in flight (section 7.1).
+            Self::GateAttempts => 13,
+            Self::GateReplayCriteria => 14,
             Self::TraceRuns => 110,
             Self::TraceSteps => 111,
             Self::TraceIndex => 112,
@@ -81,6 +92,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::GateAttempts => "gate_attempts",
+            Self::GateReplayCriteria => "gate_replay_criteria",
             Self::TraceRuns => "trace_runs",
             Self::TraceSteps => "trace_steps",
             Self::TraceIndex => "trace_index",

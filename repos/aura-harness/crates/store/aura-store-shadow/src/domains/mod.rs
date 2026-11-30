@@ -20,12 +20,14 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 mod families;
+mod gate;
 mod registry;
 mod sync;
 mod traces;
 mod verify;
 
 pub use families::{Families, FamilyTable, SETTINGS};
+pub use gate::GateLearning;
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use traces::{RecordRowOf, Traces, RETENTION as TRACE_RETENTION};
