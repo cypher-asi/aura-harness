@@ -22,6 +22,7 @@
 mod families;
 mod files;
 mod gate;
+mod merge_queue;
 mod registry;
 mod stamps;
 mod sync;
@@ -35,6 +36,7 @@ pub use files::{
     FileGroup, FileTable, Files, DATA_DIR_GROUPS, HUB_FILES, INTEGRATIONS, MAX_FILE, OWED_REPORTS,
 };
 pub use gate::GateLearning;
+pub use merge_queue::MergeQueues;
 pub use registry::Registry;
 pub(crate) use stamps::StampCache;
 pub use stamps::Stamped;

@@ -172,7 +172,8 @@ stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `workflow_runs` 11, `workflow_run_events` 12, `process_history` 13,
 `approval_rules` 14, `owed_reports` 15, `integrations` 16,
 `integration_secrets` 17, `gate_attempts` 18, `gate_replay_criteria`
-19, `sessions` 20, `chat_notes` 21. Bodies are
+19, `sessions` 20, `chat_notes` 21; the merge queue's `merge_queues` 40
+and `merge_history` 41, numbered apart from the stores added in order. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -442,12 +443,25 @@ starting. Local data is never deleted and nothing is copied down.
 | Integrations | `integrations`, `integration_secrets` (`D/integrations/config.json`, `D/integrations/secrets.sealed`, sealed locally already and sealed again) | copied and verified |
 | Sessions | `sessions` (`D/sessions/<agent>/<ms>.json`), `chat_notes` (`D/sessions/<agent>/notes.jsonl`), by stamp | copied and verified |
 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
+| Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |
 
-The order of the rest: file
-checkpoint metadata, traces, cloud state, and last the
-merge queue, which in Phase 5 is only copied and verified: its file
+The order of the rest: file checkpoint metadata, traces and cloud
+state. The merge queue is only copied and verified in Phase 5: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
 setting, once primary has run cleanly for a while.
+
+**The merge queue's copy.** The repos are those of the folders the
+registry knows (every project's and agent's), each one's common git dir
+found by reading `.git` and `commondir` on disk. Per repo, `merge_queues`
+holds one row, `merge-queue.json` as stored with its live entries (so no
+`merge_queue_entries` is built), and `merge_history` one row per line of
+`merge-history.jsonl` up to the mark that queue file commits, as stored.
+Both are keyed by a keyed hash of the common dir, the history's rows by
+that and the line's index, so no local path is in the clear. The copy
+takes no lock and writes, moves and deletes nothing in the queue's
+folder. A queue file that isn't valid JSON is copied as it is, with every
+whole history line; a file that can't be read, or is over its size cap,
+fails the pass, which then sends and deletes nothing.
 
 ## 8. Rollout
 

@@ -9,6 +9,7 @@ mod domains;
 mod families;
 mod files;
 mod gate;
+mod merge_queue;
 mod pg;
 mod primary;
 mod reads;
