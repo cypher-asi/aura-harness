@@ -7,6 +7,7 @@
 //! and lands them on the target branch. It never touches an agent's
 //! workspace.
 
+use crate::credentials::Login;
 use crate::error::QueueError;
 use aura_core_types::commit_credit::GitPerson;
 use std::path::Path;
@@ -100,6 +101,34 @@ pub async fn run_as(
     timeout: Duration,
     author: Option<&GitPerson>,
 ) -> Result<GitOutput, QueueError> {
+    let options = Options {
+        author,
+        login: None,
+    };
+    run_with(dir, args, timeout, options).await
+}
+
+/// How [`run_with`] runs a command beyond its arguments.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Options<'a> {
+    /// The author of any commit it makes, instead of the queue
+    pub author: Option<&'a GitPerson>,
+    /// The GitHub login it authenticates with, instead of git's own
+    /// credential helpers ([`crate::credentials`])
+    pub login: Option<&'a Login>,
+}
+
+/// [`run`] as `options` say. With a login, git asks the queue's helper
+/// alone for credentials, and its output has the token replaced.
+///
+/// # Errors
+/// As [`run`].
+pub(crate) async fn run_with(
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    options: Options<'_>,
+) -> Result<GitOutput, QueueError> {
     let subcommand = args.first().copied().unwrap_or_default();
     if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
         return Err(QueueError::Git {
@@ -107,9 +136,45 @@ pub async fn run_as(
             reason: "not a subcommand the merge queue runs".to_string(),
         });
     }
+    let mut command = git_command(dir, args, options);
+    let output = tokio::time::timeout(timeout, command.output())
+        .await
+        .map_err(|_| QueueError::Git {
+            command: subcommand.to_string(),
+            reason: format!("timed out after {}s", timeout.as_secs()),
+        })?
+        .map_err(|e| QueueError::Git {
+            command: subcommand.to_string(),
+            reason: format!("could not start git: {e}"),
+        })?;
+    let text = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes).trim().to_string();
+        match options.login {
+            Some(login) => login.redact(text),
+            None => text,
+        }
+    };
+    Ok(GitOutput {
+        ok: output.status.success(),
+        stdout: text(&output.stdout),
+        stderr: text(&output.stderr),
+    })
+}
+
+/// `git <args>` in `dir`, never prompting, as `options` say: the
+/// queue's committer, the author, and the login's helper and token.
+fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
+    let author = options.author;
     let mut command = Command::new("git");
     for (key, value) in crate::MERGE_ACROSS_MOVES {
         command.arg("-c").arg(format!("{key}={value}"));
+    }
+    if let Some(login) = options.login {
+        for setting in login.config() {
+            command.arg("-c").arg(setting);
+        }
+        let (name, token) = login.env();
+        command.env(name, token);
     }
     command
         .args(args)
@@ -127,21 +192,7 @@ pub async fn run_as(
         )
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(timeout, command.output())
-        .await
-        .map_err(|_| QueueError::Git {
-            command: subcommand.to_string(),
-            reason: format!("timed out after {}s", timeout.as_secs()),
-        })?
-        .map_err(|e| QueueError::Git {
-            command: subcommand.to_string(),
-            reason: format!("could not start git: {e}"),
-        })?;
-    Ok(GitOutput {
-        ok: output.status.success(),
-        stdout: String::from_utf8_lossy(&output.stdout).trim().to_string(),
-        stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-    })
+    command
 }
 
 /// [`run`], failing on a non-zero exit; returns standard output.
@@ -149,7 +200,20 @@ pub async fn run_as(
 /// # Errors
 /// As [`run`], or git exited non-zero (its stderr is the reason).
 pub async fn ok(dir: &Path, args: &[&str], timeout: Duration) -> Result<String, QueueError> {
-    let output = run(dir, args, timeout).await?;
+    ok_with(dir, args, timeout, Options::default()).await
+}
+
+/// [`ok`] as `options` say ([`run_with`]).
+///
+/// # Errors
+/// As [`ok`].
+pub(crate) async fn ok_with(
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    options: Options<'_>,
+) -> Result<String, QueueError> {
+    let output = run_with(dir, args, timeout, options).await?;
     if output.ok {
         return Ok(output.stdout);
     }

@@ -105,6 +105,10 @@ pub struct GhForge {
     /// sees where it runs
     gh: PathBuf,
     timeout: Duration,
+    /// The last token the queue's git got ([`token`]), shared by clones
+    git_token: std::sync::Arc<std::sync::Mutex<Option<crate::credentials::GitToken>>>,
+    /// Reads an environment variable (tests replace it)
+    env: fn(&str) -> Option<String>,
 }
 
 impl std::fmt::Debug for GhForge {
@@ -138,6 +142,8 @@ impl GhForge {
             token_source: None,
             gh: PathBuf::from("gh"),
             timeout: FORGE_TIMEOUT,
+            git_token: std::sync::Arc::default(),
+            env: |name| std::env::var(name).ok(),
         }
     }
 
@@ -207,12 +213,17 @@ impl GhForge {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let asked = || self.token_source.as_ref().and_then(|source| source());
-        let token = self.token.clone().or_else(asked);
-        if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
+        if let Some(token) = self.api_token() {
             command.env("GH_TOKEN", token);
         }
         command
+    }
+
+    /// The token `gh` is given: the fixed one, else the source's.
+    fn api_token(&self) -> Option<String> {
+        let asked = || self.token_source.as_ref().and_then(|source| source());
+        let token = self.token.clone().or_else(asked);
+        token.filter(|token| !token.trim().is_empty())
     }
 
     /// Start `command`, give it `stdin`, and wait for it to end.
@@ -462,6 +473,7 @@ impl Forge for GhForge {
 }
 
 mod read;
+mod token;
 
 pub(crate) use read::{
     classify, merge_outcome, number_in_url, parse_open_pulls, parse_pr, parse_prs, OPEN_FIELDS,

@@ -1,0 +1,311 @@
+//! A coordinator's `cloud_replace` and `cloud_status`, on the event
+//! loop's side ([`crate::event_loop::coordinator_view::machines`]).
+//!
+//! A replace is `/cloud destroy` confirmed, then a member's start on a
+//! fresh machine, in one step: the same [`destroy_reported`] and
+//! [`place_reported`], so the member keeps its id, records, owed reports
+//! and project.
+//!
+//! ## Invariants
+//!
+//! - The loop checks what it owns first (placed, owner, busy, moving,
+//!   starting, rate limit) and takes the member's [`MoveMark`]: no work
+//!   of the member starts from then on, and a second ask is refused as
+//!   moving.
+//! - Nothing is destroyed before the machine was read for unsaved work
+//!   ([`CloudHub::unsaved_work`]) and passed [`loss_gate`]; a refusal
+//!   drops the mark and leaves the machine as it was.
+//! - The fresh start is a member's start ([`Start::Member`]): a failure
+//!   fails or holds the member as any failed member start does, when the
+//!   loop hears the move ended.
+
+use super::move_anyway::{destroy_reported, Destroying};
+use super::placement::{place_reported, place_request, Placing};
+use super::*;
+use crate::event_loop::channels::post_note;
+use crate::event_loop::coordinator_view::machines::desk::{
+    loss_gate, replace_refusal, MachineAsk, ReplaceAnswer, ReplaceAsk, ReplaceFacts,
+};
+use crate::event_loop::coordinator_view::machines::unsaved_json;
+use crate::event_loop::handlers::system_message;
+use std::time::Instant;
+use tokio::sync::{mpsc, oneshot};
+
+/// Longest the read of a machine's unsaved work may take.
+const PROBE: Duration = Duration::from_secs(60);
+/// The refusal when the cloud hub isn't up in this app.
+const NO_CLOUD: &str = "the cloud isn't connected in this app";
+
+/// Take up a coordinator's `ask` of a member's machine.
+pub(in crate::event_loop) async fn handle_machine_ask(state: &mut LoopState<'_>, ask: MachineAsk) {
+    match ask {
+        MachineAsk::Replace(ask) => begin_replace(state, ask),
+        MachineAsk::Status { member, reply } => begin_status(state, member, reply),
+    }
+}
+
+/// Check what the loop owns for `ask`, then replace on a task of its own.
+fn begin_replace(state: &mut LoopState<'_>, ask: ReplaceAsk) {
+    let member = ask.member;
+    let Some(hub) = state.cloud.hub() else {
+        let _ = ask.reply.send(ReplaceAnswer::refused(NO_CLOUD));
+        return;
+    };
+    if let Some(why) = replace_refusal(&facts_of(state, &hub, member)) {
+        let _ = ask.reply.send(ReplaceAnswer::refused(why));
+        return;
+    }
+    let Some(request) = place_request(state, &hub, member, true) else {
+        let why = "it has no project folder to run in the cloud";
+        let _ = ask.reply.send(ReplaceAnswer::refused(why));
+        return;
+    };
+    let mark = MoveMark::take(&state.cloud.shared, member);
+    // As a move does: the machine, not the local kernel, writes for it.
+    state.idle.remove(&member);
+    state.hub.traces.close(member);
+    let job = ReplaceJob {
+        hub,
+        agents: Arc::clone(&state.hub),
+        commands: state.commands.clone(),
+        shared: Arc::clone(&state.cloud.shared),
+        request,
+        workspace: lock(&state.hub.registry).project_folder(member),
+        mark,
+        ask,
+    };
+    tokio::spawn(job.run());
+}
+
+/// What the loop knows of `member` for a replace.
+fn facts_of(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> ReplaceFacts {
+    ReplaceFacts {
+        placed: hub.is_placed(member),
+        foreign_owner: foreign_owner(state, hub, member),
+        busy: state.hub.is_working(member) || state.cloud.is_running(member),
+        moving: state.cloud.is_moving(member),
+        starting: state.hub.status.is_starting(member),
+        wait: state.hub.machines.may_replace(member, Instant::now()).err(),
+    }
+}
+
+/// One replace, after the loop's checks.
+pub(super) struct ReplaceJob {
+    pub(super) hub: Arc<CloudHub>,
+    pub(super) agents: Arc<AgentHub>,
+    /// Where the member's chat and console go
+    pub(super) commands: mpsc::Sender<UiCommand>,
+    pub(super) shared: Arc<Shared>,
+    /// The fresh machine's placement
+    pub(super) request: PlaceRequest,
+    /// The member's project folder here, its sandbox between machines
+    pub(super) workspace: Option<PathBuf>,
+    /// Held until the replace ended, whichever way
+    pub(super) mark: MoveMark,
+    pub(super) ask: ReplaceAsk,
+}
+
+impl ReplaceJob {
+    /// Read the machine, refuse or answer that it started, then destroy
+    /// it and place the member afresh. The mark goes last.
+    pub(super) async fn run(self) {
+        let Self {
+            hub,
+            agents,
+            commands,
+            shared,
+            request,
+            workspace,
+            mark,
+            ask,
+        } = self;
+        let Some(said) = approve(&hub, &agents, ask).await else {
+            return;
+        };
+        let ui = AgentUi::new(commands.clone(), said.member);
+        announce(&agents, &commands, &ui, &said).await;
+        let destroying = Destroying {
+            hub: Arc::clone(&hub),
+            agent: said.member,
+            ui: ui.clone(),
+            shared: Arc::clone(&shared),
+            workspace,
+        };
+        let placing = Placing {
+            hub,
+            ui: ui.clone(),
+            shared,
+            start: Start::Member,
+        };
+        let (ok, note) = swap(&agents, ui, (destroying, placing), request, &said.reason).await;
+        let outcome = if ok { "done" } else { "failed" };
+        let text = format!("{}'s machine replace {outcome}: {note}", said.member_name);
+        post_note(&agents, &commands, &said.channel_id, said.authors(), text).await;
+        drop(mark);
+    }
+}
+
+/// What the rest of a started replace says, once it was approved.
+struct Approved {
+    member: AgentId,
+    member_name: String,
+    by: (AgentId, String),
+    channel_id: String,
+    reason: String,
+    machine: String,
+}
+
+impl Approved {
+    /// The channel post's author, the coordinator, naming the member.
+    fn authors(&self) -> (AgentId, Vec<AgentId>) {
+        (self.by.0, vec![self.member])
+    }
+}
+
+/// Read what `ask`'s machine holds and answer it: refused when the loss
+/// isn't accepted, else started (and counted for the rate limit).
+async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<Approved> {
+    let ReplaceAsk {
+        member,
+        member_name,
+        by,
+        channel_id,
+        reason,
+        accept_loss,
+        reply,
+    } = ask;
+    let Some(unsaved) = hub.unsaved_work(member, PROBE).await else {
+        let why = "it doesn't run on a cloud machine any more";
+        let _ = reply.send(ReplaceAnswer::refused(why));
+        return None;
+    };
+    if let Err(why) = loss_gate(&unsaved, accept_loss) {
+        let refused = ReplaceAnswer::Refused {
+            why,
+            unsaved: Some(unsaved),
+        };
+        let _ = reply.send(refused);
+        return None;
+    }
+    agents.machines.note_replaced(member, Instant::now());
+    let machine = unsaved.machine.clone();
+    info!(%member, %machine, by = %by.1, %reason, "A coordinator replaces a member's cloud machine");
+    let _ = reply.send(ReplaceAnswer::Started {
+        machine: machine.clone(),
+        unsaved,
+    });
+    Some(Approved {
+        member,
+        member_name,
+        by,
+        channel_id,
+        reason,
+        machine,
+    })
+}
+
+/// Say the replace in the member's chat and the channel, and put the
+/// start on its row.
+async fn announce(
+    agents: &AgentHub,
+    commands: &mpsc::Sender<UiCommand>,
+    ui: &AgentUi,
+    said: &Approved,
+) {
+    let line = format!("Machine replaced by {}: {}", said.by.1, said.reason);
+    ui.send(system_message(line.clone())).await;
+    let text = format!(
+        "{}: {line}. Machine {} goes; a fresh one starts.",
+        said.member_name, said.machine
+    );
+    post_note(agents, commands, &said.channel_id, said.authors(), text).await;
+    agents.status.begin_start(said.member);
+    agents.send_agent_list().await;
+}
+
+/// Destroy the old machine and place the member on a fresh one, on one
+/// console its row follows; whether it went, and what to say.
+async fn swap(
+    agents: &Arc<AgentHub>,
+    ui: AgentUi,
+    (destroying, placing): (Destroying, Placing),
+    request: PlaceRequest,
+    reason: &str,
+) -> (bool, String) {
+    let member = destroying.agent;
+    let console = BootConsoleUi::new(ui, "Replacing the cloud machine")
+        .tracking_start(Arc::clone(agents), member);
+    console.begin().await;
+    let (boot, events) = BootReporter::channel();
+    let shown = console.pump(events);
+    let why = format!("replaced at a coordinator's word: {reason}");
+    let (ok, note) = match destroy_reported(destroying, &why, &boot).await {
+        Ok(saved) => {
+            let (ok, placed) = place_reported(placing, request, &boot).await;
+            (ok, format!("Old machine destroyed: {saved}. {placed}"))
+        }
+        Err(why) => (false, why),
+    };
+    drop(boot);
+    let _ = shown.await;
+    console.end(ok, note.clone()).await;
+    (ok, note)
+}
+
+/// Gather what the loop knows of `member`'s machine, then add what its
+/// shell says, on a task of its own.
+fn begin_status(
+    state: &LoopState<'_>,
+    member: AgentId,
+    reply: oneshot::Sender<Result<serde_json::Value, String>>,
+) {
+    let Some(hub) = state.cloud.hub() else {
+        let _ = reply.send(Err(NO_CLOUD.to_string()));
+        return;
+    };
+    if !hub.is_placed(member) {
+        let _ = reply.send(Err(
+            "it doesn't run on a cloud machine of its own".to_string()
+        ));
+        return;
+    }
+    let mut status = known_status(state, &hub, member);
+    tokio::spawn(async move {
+        if let Some(work) = hub.unsaved_work(member, PROBE).await {
+            status["reachable"] = serde_json::json!(work.checked);
+            status["unsaved"] = unsaved_json(&work);
+        }
+        let _ = reply.send(Ok(status));
+    });
+}
+
+/// What the loop knows of `member`'s machine without asking it.
+fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde_json::Value {
+    let view = hub.fleet().view(&member.to_hex());
+    let error = view.as_ref().and_then(|view| match &view.state {
+        aura_engine_cloud::fleet::VmState::Error(why) => Some(why.clone()),
+        _ => None,
+    });
+    let disk = hub.host_stats(member).map(|stats| {
+        let free = stats.disk_total_bytes.saturating_sub(stats.disk_used_bytes);
+        serde_json::json!({
+            "free": format!("{} MiB", free >> 20),
+            "free_bytes": free,
+            "total_bytes": stats.disk_total_bytes,
+            "sampled_ms": stats.sampled_ms,
+        })
+    });
+    let replaced = state.hub.machines.replaced_ago(member, Instant::now());
+    serde_json::json!({
+        "machine": view.as_ref().map(|view| view.machine.name.clone()),
+        "state": view.as_ref().map(|view| view.state.label().to_string()),
+        "error": error,
+        "disk": disk,
+        "working": state.hub.is_working(member) || state.cloud.is_running(member),
+        "moving": state.cloud.is_moving(member),
+        "starting": state.hub.status.is_starting(member),
+        "failure": state.hub.status.failure(member),
+        "low_disk": state.hub.status.low_disk(member),
+        "replaced_minutes_ago": replaced.map(|ago| ago.as_secs() / 60),
+    })
+}

@@ -13,6 +13,8 @@
 //!   landing lease: what this queue left running isn't running, whoever
 //!   lands now.
 //! - Dropping [`MergeQueue::run`]'s future aborts the loop's task.
+//! - No step starts while the queue's GitHub login is refused
+//!   ([`Processor::check_access`]): checked at start and before each step.
 
 use super::{MergeQueue, Processor, POLL, SAVE_RETRY};
 use std::time::Duration;
@@ -67,12 +69,21 @@ impl MergeQueue {
         if let Err(error) = processor.recover().await {
             tracing::error!(%error, "Could not recover the merge queue");
         }
+        // At start, so an expired GitHub login shows before any push.
+        processor.check_access().await;
         loop {
             if !processor.wait_for_landing(cancel).await {
                 return;
             }
             processor.expire().await;
             processor.release_hold().await;
+            if !processor.access_for_step().await {
+                tokio::select! {
+                    () = cancel.cancelled() => return,
+                    () = tokio::time::sleep(POLL) => {}
+                }
+                continue;
+            }
             let step = tokio::select! {
                 () = cancel.cancelled() => return,
                 step = processor.step_renewing() => step,

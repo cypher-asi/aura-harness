@@ -59,8 +59,9 @@ impl AgentHub {
         notices: NoticeSender,
         notice_rx: mpsc::UnboundedReceiver<Notice>,
     ) -> Self {
-        let post_summaries = post_summaries(&parts);
         Self {
+            // First: it reads `parts` before the fields below move out of it.
+            post_summaries: post_summaries(&parts),
             registry: Mutex::new(parts.registry),
             definitions: Mutex::new(parts.definitions),
             skills: Mutex::new(parts.skills),
@@ -105,7 +106,7 @@ impl AgentHub {
             factory_flows: crate::event_loop::factory::Flows::default(),
             status: status::AgentStatus::default(),
             recovery: crate::event_loop::recover::Recovery::default(),
-            post_summaries,
+            machines: crate::event_loop::coordinator_view::machines::MachineDesk::default(),
             shown_chats: Mutex::default(),
             shown_records: Mutex::default(),
         }
