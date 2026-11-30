@@ -243,19 +243,19 @@ mod tests {
     fn rows_are_grouped_by_table_in_key_order_and_the_last_of_a_key_wins() {
         let grouped = by_table(
             vec![
-                row(Table::Projects, "p", "1"),
-                row(Table::Agents, "b", "1"),
-                row(Table::Agents, "a", "1"),
-                row(Table::Agents, "b", "2"),
+                row(crate::domains::stores::registry::PROJECTS, "p", "1"),
+                row(crate::domains::stores::registry::AGENTS, "b", "1"),
+                row(crate::domains::stores::registry::AGENTS, "a", "1"),
+                row(crate::domains::stores::registry::AGENTS, "b", "2"),
             ],
             |plain| [plain[0]; 32],
         );
-        let agents: Vec<(&[u8], &[u8])> = grouped[&Table::Agents]
+        let agents: Vec<(&[u8], &[u8])> = grouped[&crate::domains::stores::registry::AGENTS]
             .iter()
             .map(|row| (row.key.as_slice(), row.plain.as_slice()))
             .collect();
         assert_eq!(agents, [(&b"a"[..], &b"1"[..]), (b"b", b"2")]);
-        assert_eq!(grouped[&Table::Projects][0].digest, vec![b'1'; 32]);
+        assert_eq!(grouped[&crate::domains::stores::registry::PROJECTS][0].digest, vec![b'1'; 32]);
         assert_eq!(grouped.len(), 2);
     }
 }
