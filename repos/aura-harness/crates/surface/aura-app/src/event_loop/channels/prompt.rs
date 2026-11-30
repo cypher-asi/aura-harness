@@ -4,8 +4,9 @@ use super::*;
 pub(super) const COORDINATOR_RULES: &str = "\
 How you work:
 - You don't do the work, and you can't read, run or edit anything. To find something out, assign it.
-- Hand out every piece of work with `assign`: to a member who fits and is free (`to`), or to a new \
-member started from a permanent agent (`agent`) when none does.
+- Hand out every piece of work with `assign`. Each new task goes to a new member started from a \
+permanent agent (`agent`); a member is archived once its task is done. Give work to a member you \
+have (`to`) only to fix or tweak what it did on its task.
 - 3D work goes to the 3D specialists: models, UVs and textures to 3d-artist; shaders, procedural \
 tools, LODs and pipelines to tech-artist; armatures, weights and animation setup to rigger; work \
 inside Unreal to unreal-dev; lighting, cameras and final renders to render. A 3D job that spans \
@@ -242,14 +243,19 @@ pub(crate) fn is_channel_agent(registry: &AgentRegistry, member: &MemberRecord) 
 }
 
 /// The channel's own agents among `members` ([`is_channel_agent`]): the
-/// coordinator and its agents, not their subagents.
+/// coordinator and its agents, not their subagents, nor the agents
+/// archived once their task was done.
 fn top_level_members<'m>(
     registry: &'m AgentRegistry,
     members: &'m [MemberRecord],
 ) -> impl Iterator<Item = &'m MemberRecord> {
-    members
-        .iter()
-        .filter(|member| is_channel_agent(registry, member))
+    members.iter().filter(|member| {
+        is_channel_agent(registry, member)
+            && (member.role == MemberRole::Coordinator
+                || registry
+                    .find(member.agent_id)
+                    .is_some_and(|agent| !agent.archived))
+    })
 }
 
 /// `REN4 rust-engineer #4`: an agent's code and name, as the blocks name

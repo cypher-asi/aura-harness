@@ -1,6 +1,8 @@
 //! The open channel's side panel: the MEMBERS and INFO tabs. QUEUE is
 //! `queue`'s.
-//! MEMBERS folds each member over its subagents (see `fold`).
+//! MEMBERS folds each member over its subagents (see `fold`), and lists
+//! the members archived once their task was done below them (see
+//! `archive`).
 
 use super::fold;
 use crate::animation::AURA_WIDTH;
@@ -17,14 +19,16 @@ pub(crate) const CHANNEL_MEMBER_ROWS: usize = 2;
 
 impl App {
     /// Highlighted member of the MEMBERS side tab: an index into the open
-    /// channel's members, always one that is shown.
+    /// channel's members, always one that is shown, or past them an
+    /// archived member (see `archive`).
     #[must_use]
     pub(crate) const fn selected_channel_member(&self) -> usize {
         self.channels.member_selected
     }
 
     /// The open channel's members shown on MEMBERS, as indices into them:
-    /// none folded under a member.
+    /// none folded under a member. Then the ARCHIVE header and the
+    /// archived members, past them (see `archive`).
     #[must_use]
     pub(crate) fn shown_channel_members(&self) -> Vec<usize> {
         self.channels.shown_members()
@@ -119,14 +123,15 @@ impl App {
     }
 
     /// Member of the MEMBERS side tab drawn at a screen cell, on either of
-    /// its rows.
+    /// its rows; none on the ARCHIVE header's.
     pub(in crate::app) fn channel_member_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.channels;
         let rows = state
             .member_rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
         let at = state.member_scroll + usize::from(row - rows.y) / CHANNEL_MEMBER_ROWS;
-        state.shown_members().get(at).copied()
+        let index = state.shown_members().get(at).copied()?;
+        (state.archive_header() != Some(index)).then_some(index)
     }
 
     /// Member whose fold marker is at a screen cell: the `▸` or `▾` of a
@@ -146,12 +151,13 @@ impl App {
     }
 
     /// Highlight member `index`, unfolding the members above it so it
-    /// shows. An index past the members highlights the last one shown.
+    /// shows. An index past the members highlights that archived member,
+    /// or the last one shown past them all.
     /// Opening a member's chat is [`Self::open_channel_member`]'s.
     pub(in crate::app) fn select_channel_member(&mut self, index: usize) {
         if index >= self.channels.members().len() {
             let last = self.channels.shown_members().last().copied().unwrap_or(0);
-            self.channels.set_member_selected(last);
+            self.channels.set_member_selected(index.min(last));
             return;
         }
         let above = fold::ids_above(self.channels.members(), index);
@@ -160,14 +166,18 @@ impl App {
     }
 
     /// Move the MEMBERS highlight `delta` rows over the members shown, as
-    /// the wheel does.
+    /// the wheel does, past the ARCHIVE header.
     pub(in crate::app) fn move_channel_member(&mut self, delta: isize) {
         let shown = self.channels.shown_members();
         let selected = self.channels.member_selected;
         let row = shown.iter().position(|&i| i == selected).unwrap_or(0);
-        let row = row
+        let mut row = row
             .saturating_add_signed(delta)
             .min(shown.len().saturating_sub(1));
+        let header = self.channels.archive_header();
+        if delta < 0 && header.is_some() && shown.get(row).copied() == header {
+            row = row.saturating_sub(1);
+        }
         if let Some(&index) = shown.get(row) {
             self.channels.set_member_selected(index);
         }

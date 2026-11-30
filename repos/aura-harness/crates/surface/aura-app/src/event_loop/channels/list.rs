@@ -53,10 +53,7 @@ async fn summaries_with(
         .collect())
 }
 
-/// The summary of one channel. Archived members are left out, except the
-/// coordinator: the channel's chat is its chat, so the channel lists it
-/// whether or not it is archived. Each row is used once, as an agent is
-/// in one channel.
+/// The summary of one channel ([`split_archived`]).
 fn summarize(
     registry: &AgentRegistry,
     read: ChannelRead,
@@ -67,17 +64,11 @@ fn summarize(
         .project_id
         .as_deref()
         .map(|project_id| project_view(registry, project_id));
-    let members = members
-        .into_iter()
-        .filter_map(|member| {
-            let row = rows.remove(&member.agent_id)?;
-            let listed = row.archived_at_ms.is_none() || member.agent_id == channel.coordinator;
-            listed.then(|| (row, member.parent.map(|parent| parent.to_hex())))
-        })
-        .collect();
+    let (members, archived_members) = split_archived(channel.coordinator, members, rows);
     let coordinator_id = channel.coordinator.to_hex();
     ChannelSummary {
         members: nest_members(&coordinator_id, members),
+        archived_members,
         id: channel.id,
         slug: channel.slug,
         title: channel.title,
@@ -87,6 +78,38 @@ fn summarize(
         archived: channel.archived,
         placement: placement_view(channel.placement),
     }
+}
+
+/// The rows of a channel's `members`, in the order they joined, split in
+/// two: those listed, each with the member that brought it in, and its
+/// archived members, which go flat into its ARCHIVE, the newest last. The
+/// coordinator is listed whether or not it is archived: the channel's
+/// chat is its chat. An archived member's subagents go with it, and only
+/// a full member shows in ARCHIVE. Each row is used once, as an agent is
+/// in one channel.
+fn split_archived(
+    coordinator: AgentId,
+    members: Vec<MemberRecord>,
+    rows: &mut HashMap<AgentId, AgentSummary>,
+) -> (Vec<(AgentSummary, Option<String>)>, Vec<AgentSummary>) {
+    let mut listed = Vec::new();
+    let mut archived = Vec::new();
+    let mut gone = HashSet::new();
+    for member in members {
+        let Some(row) = rows.remove(&member.agent_id) else {
+            continue;
+        };
+        let under_gone = member.parent.is_some_and(|parent| gone.contains(&parent));
+        if under_gone || (row.archived_at_ms.is_some() && member.agent_id != coordinator) {
+            gone.insert(member.agent_id);
+            if !under_gone && member.role != MemberRole::Subagent {
+                archived.push(AgentSummary { depth: 0, ..row });
+            }
+        } else {
+            listed.push((row, member.parent.map(|parent| parent.to_hex())));
+        }
+    }
+    (listed, archived)
 }
 
 /// What INFO calls a channel's project that the registry doesn't list.

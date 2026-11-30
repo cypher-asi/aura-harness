@@ -212,9 +212,10 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
     Some(ToolDefinition::new(
         ASSIGN_TOOL_NAME,
         format!(
-            "Hand a piece of the channel's work to an agent: a member of the channel \
-             in `to`, by its code, or a new member started from a permanent agent in \
-             `agent` when no member fits or is free. The call returns at once; the agent \
+            "Hand a piece of the channel's work to an agent: each new task to a new \
+             member started from a permanent agent in `agent`, which is archived once \
+             the task is done; a fix or tweak of what a member did on its task to that \
+             member, in `to`, by its code. The call returns at once; the agent \
              works on its own and its report arrives in your inbox when it finishes. \
              Brief the goal, the context and what done looks like. How the agent works, \
              subagents included, is its call.\n\
@@ -233,12 +234,12 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
         "properties": {
             "to": {
                 "type": "string",
-                "description": "Code of the member to give the work to, such as `REN4`."
+                "description": "Code of the member to give the work to, such as `REN4`: only to fix or tweak what it did on its task."
             },
             "agent": {
                 "type": "string",
                 "enum": names,
-                "description": "Permanent agent to start a new member from."
+                "description": "Permanent agent to start a new member from, for a new task."
             },
             "subject": {
                 "type": "string",
@@ -254,7 +255,7 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             },
             "fresh": {
                 "type": "boolean",
-                "description": "Start the member on a fresh conversation (true) or carry its conversation on (false). Unset: work on a new subject starts fresh, a follow-up on the member's current subject carries on. Its memories, plans and workspace stay either way."
+                "description": "Start the member on a fresh conversation (true) or carry its conversation on (false, the default): a fix or tweak builds on what it did. Its memories, plans and workspace stay either way."
             },
             "withdraw": {
                 "type": "boolean",

@@ -78,7 +78,8 @@ pub(super) async fn record_completion(state: &mut LoopState<'_>, completion_tx: 
 
 /// Take back the session of work that ended, report a failure, and start
 /// what was waiting for the agent: first any messages sent into the turn
-/// too late for the model to see, then the queue.
+/// too late for the model to see, then the queue. A channel member whose
+/// task the turn finished is archived first ([`agents::archive_finished`]).
 pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) {
     let WorkDone {
         agent_id,
@@ -126,6 +127,7 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
     }
 
     state.park_finished_spawns().await;
+    agents::archive_finished(state, agent_id).await;
     start_next(state, agent_id).await;
     agents::send_agent_list(state).await;
 }

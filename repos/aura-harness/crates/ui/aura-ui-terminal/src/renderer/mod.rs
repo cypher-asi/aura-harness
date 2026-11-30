@@ -6,6 +6,7 @@ mod app_header;
 mod bench_panel;
 mod benchmarks;
 mod boot;
+mod channel_archive;
 mod channel_history;
 mod channel_queue;
 mod channel_side;

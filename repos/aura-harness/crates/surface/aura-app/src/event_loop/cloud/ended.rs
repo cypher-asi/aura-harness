@@ -4,8 +4,9 @@ use super::*;
 use crate::event_loop::{agents, channels, inbox};
 
 /// Let the agent `ended` names take work again: settle what its turn was
-/// asked, as a turn here does, then start what it queued meanwhile where
-/// it runs now.
+/// asked, as a turn here does, archiving a member whose task the turn
+/// finished ([`agents::archive_finished`]), then start what it queued
+/// meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
     let turn_ended = matches!(ended, Ended::Turn(..));
     let (agent, outcome) = state.cloud.free(ended);
@@ -40,6 +41,7 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
         )
         .await;
         settle(state, agent, outcome, Settle { interrupted, waits }).await;
+        agents::archive_finished(state, agent).await;
         agents::send_agent_list(state).await;
     }
     // The turn may have written or worked through a plan.

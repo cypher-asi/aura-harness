@@ -15,7 +15,8 @@
 //! it works. A member that runs in the cloud has the `☁` PROJECTS shows
 //! after its name, with its owner's name when it is another user's; one
 //! in plan mode, such as a member planning its task, has PROJECTS' `(P)`
-//! there instead:
+//! there instead. Below them all, ARCHIVE lists the members archived
+//! once their task was done (see `channel_archive`):
 //!
 //! ```text
 //!  @  coordinator               CO
@@ -63,6 +64,7 @@
 
 use super::agents::projects::{spawn_guides, status_guides};
 use super::agents::{agent_badge, working_icon, FAILED_ICON};
+use super::channel_archive;
 use super::chrome::{Body, ScrollView};
 use super::modals::placement_name;
 use super::side_list::render_empty;
@@ -127,13 +129,7 @@ pub(super) fn render_channel_members(
     // A panel too short for one member's two rows still shows its name.
     let first = app.sync_channel_members_scroll((visible / CHANNEL_MEMBER_ROWS).max(1));
     let width = body.width();
-    let code_width = channel
-        .members
-        .iter()
-        .filter_map(|member| member_code(app, member))
-        .map(display_width)
-        .max()
-        .unwrap_or(0);
+    let code_width = channel_archive::code_width(app, &channel);
     let shown = app.shown_channel_members();
     let origin = body.rows();
     let mut y = origin.y;
@@ -141,6 +137,11 @@ pub(super) fn render_channel_members(
     for &index in shown.iter().skip(first) {
         if lines.len() >= visible {
             break;
+        }
+        let archived = channel_archive::rows(app, &channel, (width, code_width), index, theme);
+        if let Some(rows) = archived {
+            lines.extend(rows.into_iter().take(visible - lines.len()));
+            continue;
         }
         let drawn = member_rows(app, (width, code_width), &channel.members, index, theme);
         lines.push(drawn.lines[0].clone());
@@ -280,7 +281,7 @@ fn warning_status(member: &AgentSummary) -> Option<String> {
 
 /// What a member's first row calls it: the permanent agent it is an
 /// instance of, `subagent` for a subagent of none, else its name.
-fn member_name(member: &AgentSummary) -> &str {
+pub(super) fn member_name(member: &AgentSummary) -> &str {
     match member.definition.as_deref() {
         Some(definition) => definition,
         None if member.depth > 0 => "subagent",
@@ -394,7 +395,7 @@ pub(super) const LOW_DISK: &str = "Low disk";
 
 /// The member's own code (`RE36`), or, for an agent without one, the
 /// abbreviation of the permanent agent it is an instance of.
-fn member_code<'a>(app: &'a App, member: &'a AgentSummary) -> Option<&'a str> {
+pub(super) fn member_code<'a>(app: &'a App, member: &'a AgentSummary) -> Option<&'a str> {
     if let Some(code) = member.code.as_deref() {
         return Some(code);
     }

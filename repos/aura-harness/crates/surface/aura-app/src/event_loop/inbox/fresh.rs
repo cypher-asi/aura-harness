@@ -1,15 +1,16 @@
-//! New, other work for a member that did some before starts on a fresh
+//! Work the coordinator assigns as fresh starts its member on a fresh
 //! conversation, as the user's new session does: the member doesn't carry
-//! the last task's conversation (its cost, and its risk of mixing the two
-//! up) into the next one.
+//! the last conversation (its cost, and its risk of mixing two pieces of
+//! work up) into the next one.
 //!
-//! The coordinator decides with `assign`'s `fresh`; unset, new work on
-//! other work than the member's last assignment is fresh, a follow-up on
-//! the same is not (`assignments::fresh_by_default`). The assignment is
-//! marked ([`mark_last_assignment_fresh`]); the turn that takes it up
-//! ([`super::take_up`]) starts the fresh conversation first, when the
-//! member is idle, so nothing running is cut. What lasts outside the
-//! conversation stays: the member's memories, plans, workspace and code.
+//! The coordinator decides with `assign`'s `fresh`; unset, the member's
+//! conversation carries on, as a new task goes to a new member and work
+//! for one it has fixes or tweaks its task (`assignments::starts_fresh`).
+//! The assignment is marked ([`mark_last_assignment_fresh`]); the turn
+//! that takes it up ([`super::take_up`]) starts the fresh conversation
+//! first, when the member is idle, so nothing running is cut. What lasts
+//! outside the conversation stays: the member's memories, plans,
+//! workspace and code.
 
 use super::*;
 use crate::event_loop::agent_events::AgentUi;
@@ -35,7 +36,7 @@ pub(in crate::event_loop) fn mark_last_assignment_fresh(hub: &AgentHub, agent: A
 }
 
 /// The local turn of `agent` on `prompt` answers what it asks
-/// ([`super::take_up`]); new, other work starts it on a fresh
+/// ([`super::take_up`]); work assigned as fresh starts it on a fresh
 /// conversation first.
 pub(in crate::event_loop) async fn take_up_local(
     state: &LoopState<'_>,
