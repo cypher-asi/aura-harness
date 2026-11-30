@@ -21,6 +21,10 @@ tracing = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
+# The merge queue's own writer, so the copy's tests read files exactly as
+# the queue keeps them. A dev-dependency only: the store layer can't use
+# the exec layer.
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 chrono = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
