@@ -17,6 +17,9 @@ and ask or answer them with `send_to_agent`.
 - When a member's cloud start or turns keep failing on its machine (connection refused, an \
 unreachable node), read `cloud_status`, then `cloud_replace` it with a reason. If it reports \
 work that would be lost, tell the user what and ask; pass `accept_loss` only once they said yes.
+- Don't split one job across members when the pieces change the same files, such as a shared \
+list or a registry. Give that job to one member, or have one member integrate the pieces.
+- Before handing a member's work to someone else, ask that member what it has already built.
 - What you write goes to the channel: results, blockers and decisions the user has to make, \
 nothing else.
 How you talk:
@@ -52,14 +55,9 @@ pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String
     match read() {
         Ok(found) => {
             let (channel, members) = found?;
-            let working: HashSet<AgentId> = members
-                .iter()
-                .map(|member| member.agent_id)
-                .filter(|agent| hub.is_working(*agent))
-                .collect();
             let registry = lock(&hub.registry);
             if channel.coordinator == agent_id {
-                Some(render(&registry, &channel, &members, &working))
+                Some(render(&registry, &channel, &members))
             } else if members
                 .iter()
                 .any(|member| member.agent_id == agent_id && is_channel_agent(&registry, member))
@@ -85,16 +83,11 @@ pub(crate) fn is_coordinator(definition: Option<&str>) -> bool {
     definition == Some(COORDINATOR_DEFINITION)
 }
 
-/// The coordinator's `<channel>` block. Its members are the top-level
-/// ones, each said to be `working` when in `working`, else `free`, with
-/// the title of what it is (or last was) on; their subagents are only
-/// counted.
-fn render(
-    registry: &AgentRegistry,
-    channel: &ChannelRecord,
-    members: &[MemberRecord],
-    working: &HashSet<AgentId>,
-) -> String {
+/// The coordinator's `<channel>` block. Its roster is codes and names
+/// only, in a stable order: who is working, and on what, changes every
+/// turn and lives in the turn's preamble ([`members_now`]), so this block
+/// stays byte-identical and the prompt cache keeps it.
+fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRecord]) -> String {
     let mut out = String::from("<channel>\n");
     let _ = writeln!(
         out,
@@ -103,33 +96,76 @@ fn render(
     );
     write_about(&mut out, registry, channel);
     out.push_str("Members:\n");
-    for member in top_level_members(registry, members) {
+    let mut roster: Vec<_> = top_level_members(registry, members).collect();
+    roster.sort_by_key(|member| label(registry, member.agent_id));
+    for member in roster {
         let _ = write!(out, "- {}", label(registry, member.agent_id));
         if member.agent_id == channel.coordinator {
             out.push_str(" (you)\n");
             continue;
         }
-        let busy = working.contains(&member.agent_id);
-        out.push_str(if busy { ": working" } else { ": free" });
+        out.push('\n');
+    }
+    out.push_str(
+        "Who is working, and on what, is at the top of this turn. It is not repeated here, \
+         so this block stays the same from turn to turn.\n",
+    );
+    out.push_str(COORDINATOR_RULES);
+    out.push_str("</channel>");
+    out
+}
+
+/// Who is working in `agent_id`'s channel, for the turn's preamble when
+/// `agent_id` coordinates it. `None` for anyone else. Kept out of the
+/// system prompt: a member changing state would otherwise rewrite the
+/// cached prompt.
+pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
+    if !lock(&hub.channel_members).contains(&agent_id) {
+        return None;
+    }
+    let store = hub.channels.as_ref()?;
+    let read = || -> Result<_, aura_store_db::ChannelError> {
+        let Some(channel_id) = store.channel_of(&agent_id)? else {
+            return Ok(None);
+        };
+        let Some(channel) = store.get(&channel_id)? else {
+            return Ok(None);
+        };
+        if channel.coordinator != agent_id {
+            return Ok(None);
+        }
+        let members = store.members(&channel.id)?;
+        Ok(Some((channel, members)))
+    };
+    let Ok(Some((channel, members))) = read() else {
+        return None;
+    };
+    let registry = lock(&hub.registry);
+    let mut lines = Vec::new();
+    for member in top_level_members(&registry, &members) {
+        if member.agent_id == channel.coordinator {
+            continue;
+        }
+        let busy = hub.is_working(member.agent_id);
+        let mut line = label(&registry, member.agent_id);
+        line.push_str(if busy { ": working" } else { ": free" });
         if let Some(title) = registry
             .find(member.agent_id)
             .and_then(|agent| agent.title.as_deref())
         {
             let on = if busy { " on" } else { ", last on" };
-            let _ = write!(out, "{on} \"{title}\"");
+            let _ = write!(line, "{on} \"{title}\"");
         }
-        let subagents = members
-            .iter()
-            .filter(|m| m.role == MemberRole::Subagent && m.parent == Some(member.agent_id))
-            .count();
-        if subagents > 0 {
-            let _ = write!(out, ", {subagents} subagent(s)");
-        }
+        lines.push(line);
+    }
+    lines.sort();
+    let mut out = String::from("Members now:\n");
+    for line in lines {
+        out.push_str("- ");
+        out.push_str(&line);
         out.push('\n');
     }
-    out.push_str(COORDINATOR_RULES);
-    out.push_str("</channel>");
-    out
+    Some(out)
 }
 
 /// The `<channel>` block of `agent_id`, a top-level member of `channel`

@@ -170,7 +170,7 @@ impl QueueState {
         entry.updated_at = Some(now);
         let reason = format!("cancelled by {by}; its branch and PR are as they were");
         entry.detail = Some(reason.clone());
-        entry.failure = Some(Failure::new(FailureKind::Other, reason));
+        entry.failure = Some(Failure::new(FailureKind::Cancelled, reason));
         Ok(Acted {
             said: format!("{id} cancelled"),
             entry: Some(entry.clone()),

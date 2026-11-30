@@ -1,12 +1,13 @@
 //! What went wrong with a turn, as far as getting it going again goes:
 //! the model refused the sign-in ([`Trouble::SignIn`]), or it could not
-//! be reached for a while ([`Trouble::Transient`]). Anything else is not
-//! trouble a pause or a retry fixes, and fails as before.
+//! be reached for a while ([`Trouble::Transient`]), or a plan or credit
+//! limit ([`Trouble::PlanLimit`]). Anything else is not trouble a pause
+//! fixes, and fails as before.
 //!
 //! A refused sign-in is a 401 or a 403 that is not Cloudflare's. No
-//! credits left (402) is not: signing in again does not fix it. Nor is
-//! trouble a plan's usage limit that ran out: retrying before it resets,
-//! hours or days off, cannot work.
+//! credits left (402) and a plan's usage limit are [`Trouble::PlanLimit`]:
+//! the owed work waits, and goes on when a model call works again, rather
+//! than being dropped and retried on a timer.
 
 use aura_agent::{AgentError, AgentLoopResult};
 
@@ -18,6 +19,9 @@ pub(crate) enum Trouble {
     /// The model was out of reach: a timeout, overload, an upstream 5xx,
     /// a dropped connection or stream
     Transient(String),
+    /// A plan's usage limit or the account's credits ran out. The work
+    /// waits; it is not retried until a model call succeeds.
+    PlanLimit(String),
 }
 
 impl Trouble {
@@ -28,7 +32,16 @@ impl Trouble {
         credentials_rejected: bool,
     ) -> Option<Self> {
         match result {
-            Ok(result) if result.insufficient_credits || result.limit_reached => None,
+            Ok(result) if result.insufficient_credits || result.limit_reached => {
+                let why = result.llm_error.clone().unwrap_or_else(|| {
+                    if result.limit_reached {
+                        "plan limit reached".to_string()
+                    } else {
+                        "insufficient credits".to_string()
+                    }
+                });
+                Some(Self::PlanLimit(why))
+            }
             Ok(result) => {
                 let why = result.llm_error.clone()?;
                 if credentials_rejected {
@@ -42,7 +55,7 @@ impl Trouble {
             Err(AgentError::Reason(error))
                 if error.is_insufficient_credits() || error.limit_reached().is_some() =>
             {
-                None
+                Some(Self::PlanLimit(error.to_string()))
             }
             Err(AgentError::Reason(error)) if error.rejects_credentials() => {
                 Some(Self::SignIn(error.to_string()))
@@ -60,7 +73,7 @@ impl Trouble {
         if names_a_spent_limit(&lower)
             || has(&["402", "insufficient credits", "insufficient_credits"])
         {
-            return None;
+            return Some(Self::PlanLimit(message.to_string()));
         }
         let cloudflare = lower.contains("cloudflare");
         let refused = has(&["401", "unauthorized", "authentication_error", "revoked"])
@@ -145,7 +158,10 @@ mod tests {
                 transient("its machine stopped answering before the turn ended"),
             ),
             ("API error (status 400): bad request", None),
-            ("Insufficient credits: 402", None),
+            (
+                "Insufficient credits: 402",
+                Some(Trouble::PlanLimit("Insufficient credits: 402".to_string())),
+            ),
             ("parse error: bad json", None),
             ("prompt is too long", None),
         ];
@@ -165,7 +181,11 @@ mod tests {
             "node n1 turn failed: Claude plan limit reached (weekly window); it resets in 3d 4h.",
             "Usage limit reached; it resets in 1d 0h.",
         ] {
-            assert_eq!(Trouble::of_message(spent), None, "{spent}");
+            assert_eq!(
+                Trouble::of_message(spent),
+                Some(Trouble::PlanLimit(spent.to_string())),
+                "{spent}"
+            );
         }
     }
 
@@ -198,7 +218,10 @@ mod tests {
             llm_error: Some("402".to_string()),
             ..AgentLoopResult::default()
         });
-        assert_eq!(Trouble::of_turn(&credits, true), None);
+        assert!(matches!(
+            Trouble::of_turn(&credits, true),
+            Some(Trouble::PlanLimit(_))
+        ));
         assert_eq!(
             Trouble::of_turn(&Ok(AgentLoopResult::default()), false),
             None
@@ -221,10 +244,10 @@ mod tests {
         assert_eq!(Trouble::of_turn(&parse, false), None);
     }
 
-    /// A spent plan limit is out of reach for days, so nothing holds the
-    /// turn to retry it, whichever way the turn ended on it.
+    /// A spent plan limit parks the turn instead of dropping what it owes.
+    /// It is not retried on a timer.
     #[test]
-    fn a_spent_limit_is_not_held() {
+    fn a_spent_limit_is_parked() {
         let limit = aura_model::LimitReached {
             plan: Some(aura_model::Plan::Claude),
             status: 429,
@@ -239,10 +262,16 @@ mod tests {
             limit_reached: true,
             ..ended_with(&limit.to_string(), true)
         });
-        assert_eq!(Trouble::of_turn(&ended, false), None);
+        assert!(matches!(
+            Trouble::of_turn(&ended, false),
+            Some(Trouble::PlanLimit(_))
+        ));
         let failed = Err(AgentError::Reason(ReasonerError::LimitReached(Box::new(
             limit,
         ))));
-        assert_eq!(Trouble::of_turn(&failed, false), None);
+        assert!(matches!(
+            Trouble::of_turn(&failed, false),
+            Some(Trouble::PlanLimit(_))
+        ));
     }
 }

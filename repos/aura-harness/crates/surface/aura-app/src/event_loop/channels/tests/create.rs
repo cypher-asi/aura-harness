@@ -97,7 +97,10 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
         prompt.contains(&format!("- {} reviewer", code_of(&fixture, member))),
         "{prompt}"
     );
-    assert!(prompt.contains(": free\n"), "{prompt}");
+    assert!(
+        !prompt.contains(": free") && !prompt.contains(": working"),
+        "member status stays out of the cached block: {prompt}"
+    );
     for rule in [
         "You don't do the work",
         "with `assign`",
@@ -109,13 +112,19 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
     }
     assert!(prompt.ends_with("</channel>"));
 
+    let before = channel_prompt(&fixture.hub, channel.coordinator).unwrap();
     lock(&fixture.hub.registry)
         .set_title(member, "Review the footer")
         .unwrap();
     let prompt = channel_prompt(&fixture.hub, channel.coordinator).unwrap();
+    assert_eq!(
+        before, prompt,
+        "a title change must not rewrite the cached channel block"
+    );
+    let now = super::super::prompt::members_now(&fixture.hub, channel.coordinator).unwrap();
     assert!(
-        prompt.contains(": free, last on \"Review the footer\"\n"),
-        "a member's title says what it was on: {prompt}"
+        now.contains(": free, last on \"Review the footer\"\n"),
+        "the turn's preamble says what a member was on: {now}"
     );
 
     let outsider = lock(&fixture.hub.registry).active().agent_id();

@@ -140,6 +140,16 @@ async fn plan_work(
     }
 }
 
+/// Member status ahead of `preamble`. Status changes every turn, so it
+/// stays in the prompt and out of the cached system block.
+fn member_status(preamble: Option<String>, status: Option<String>) -> Option<String> {
+    match (status, preamble) {
+        (Some(status), Some(digest)) => Some(format!("{status}\n{digest}")),
+        (Some(status), None) => Some(status),
+        (None, other) => other,
+    }
+}
+
 /// The turn task for `prompt`; why not, after telling `ui`, when it
 /// can't start.
 async fn turn_task(
@@ -161,9 +171,13 @@ async fn turn_task(
     state.hub.standing.started(agent_id);
     // In the prompt rather than the system prompt, which stays the
     // same between turns so the provider's prompt cache covers it.
+    // A coordinator's member status is the same kind of thing: it
+    // changes every turn, so it rides here and the cached block does not.
+    let status = channels::members_now(&state.hub, agent_id);
     if prompt.mentions {
         prompt.preamble = channels::take_digest(&state.hub, agent_id).await;
     }
+    prompt.preamble = member_status(prompt.preamble.take(), status);
     ui.send(UiCommand::TurnStarted {
         prompt: (!shown).then(|| prompt.text.clone()),
     })

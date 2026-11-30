@@ -193,6 +193,7 @@ fn recompute_breakdown(
 /// continuation transition so the compaction policy doesn't keep
 /// applying the bootstrap body cap to every post-bootstrap turn.
 #[allow(clippy::cast_precision_loss)]
+#[allow(clippy::too_many_lines)] // a sequence of guards, then one compaction
 pub(super) fn compact_if_needed(
     config: &AgentLoopConfig,
     state: &mut LoopState,
@@ -222,6 +223,15 @@ pub(super) fn compact_if_needed(
         return CompactionOutcome::None;
     }
 
+    let before_chars = state.messages.chars();
+    if grown_too_little(state.compaction_baseline_chars, before_chars) {
+        recompute_breakdown(config, state, tools);
+        return CompactionOutcome::None;
+    }
+
+    // Shares the message buffer until compaction writes, so this is the
+    // pre-compaction transcript to put back when the trim is tiny.
+    let snapshot = state.messages.clone();
     let input = CompactionInput {
         messages: &mut state.messages,
         policy: CompactionPolicy {
@@ -238,18 +248,63 @@ pub(super) fn compact_if_needed(
         }
     }
     let report = compaction::compact_messages(input);
-    let outcome = match report.action {
-        CompactionAction::Applied(tier) => CompactionOutcome::Applied(tier),
-        CompactionAction::NeedsSummary(input) => CompactionOutcome::NeedsSummary(input),
-        CompactionAction::None => CompactionOutcome::None,
-    };
+    let outcome = keep_useful_compaction(state, snapshot, report, before_chars);
 
     if !matches!(outcome, CompactionOutcome::None) {
-        record_compaction(config, state, &outcome, estimated_tokens, max_ctx);
+        record_compaction(
+            config,
+            state,
+            &outcome,
+            estimated_tokens,
+            before_chars,
+            max_ctx,
+        );
     }
 
     recompute_breakdown(config, state, tools);
     outcome
+}
+
+/// Whether `chars` is still within about 10% of the last attempt, so
+/// another pass would only rewrite the cached prompt.
+fn grown_too_little(baseline: Option<usize>, chars: usize) -> bool {
+    baseline.is_some_and(|baseline| chars <= baseline.saturating_add(baseline / 10))
+}
+
+/// Keep a compaction that cuts the transcript by about 10%, or that asks
+/// for a summary. Anything smaller goes back to `snapshot`: rewriting the
+/// cached prompt for a few characters costs more than it saves.
+fn keep_useful_compaction(
+    state: &mut LoopState,
+    snapshot: super::state::History,
+    report: compaction::CompactionReport,
+    before_chars: usize,
+) -> CompactionOutcome {
+    let after_chars = state.messages.chars();
+    let shrunk = after_chars.saturating_add(after_chars / 10) < before_chars;
+    let wants_summary = matches!(report.action, CompactionAction::NeedsSummary(_));
+    if !shrunk && !wants_summary {
+        state.messages = snapshot;
+    }
+    state.compaction_baseline_chars = Some(state.messages.chars());
+    match report.action {
+        CompactionAction::NeedsSummary(input) => CompactionOutcome::NeedsSummary(input),
+        CompactionAction::Applied(tier) if shrunk => CompactionOutcome::Applied(tier),
+        CompactionAction::Applied(_) | CompactionAction::None => CompactionOutcome::None,
+    }
+}
+
+/// `before_tokens` scaled by how much the transcript shrank, on the same
+/// scale the provider reported. The char heuristic alone is smaller, and
+/// swapping to it makes the next iteration look fine and the one after full.
+fn scaled_tokens(before_tokens: u64, before_chars: usize, after_chars: usize) -> u64 {
+    if before_chars == 0 {
+        return before_tokens;
+    }
+    let before = u128::try_from(before_chars).unwrap_or(u128::MAX).max(1);
+    let after = u128::try_from(after_chars).unwrap_or(u128::MAX);
+    let scaled = u128::from(before_tokens).saturating_mul(after) / before;
+    u64::try_from(scaled).unwrap_or(u64::MAX)
 }
 
 /// Phase 8: fire `PreCompact` hook. A `Block` decision skips
@@ -275,11 +330,16 @@ fn record_compaction(
     state: &mut LoopState,
     outcome: &CompactionOutcome,
     estimated_tokens: u64,
+    before_chars: usize,
     max_ctx: u64,
 ) {
     dup_audit::audit_tool_result_duplicates(&state.messages, "compact_if_needed.post_splice");
     sanitize::validate_and_repair(&mut state.messages);
-    let compacted_tokens = heuristic_context_tokens(&state.messages);
+    // Keep the provider's scale. The char heuristic is smaller than what
+    // the provider billed, and swapping to it makes the next iteration
+    // look fine and the one after look full again.
+    let compacted_tokens = scaled_tokens(estimated_tokens, before_chars, state.messages.chars())
+        .max(heuristic_context_tokens(&state.messages));
     state.last_context_tokens_estimate = Some(compacted_tokens);
     state.result.estimated_context_tokens = compacted_tokens;
     let tier = match outcome {
@@ -317,6 +377,7 @@ pub(super) fn apply_summary_output(
         return false;
     }
     let before_tokens = current_context_tokens(state);
+    let before_chars = state.messages.chars();
     let report = compaction::Compactor::new().apply_summary(&mut state.messages, summary);
     if !report.reduced() {
         recompute_breakdown(config, state, tools);
@@ -325,7 +386,8 @@ pub(super) fn apply_summary_output(
 
     dup_audit::audit_tool_result_duplicates(&state.messages, "apply_summary_output.post_splice");
     sanitize::validate_and_repair(&mut state.messages);
-    let compacted_tokens = heuristic_context_tokens(&state.messages);
+    let compacted_tokens = scaled_tokens(before_tokens, before_chars, state.messages.chars())
+        .max(heuristic_context_tokens(&state.messages));
     state.last_context_tokens_estimate = Some(compacted_tokens);
     state.result.estimated_context_tokens = compacted_tokens;
     state.decide(decisions::compaction(

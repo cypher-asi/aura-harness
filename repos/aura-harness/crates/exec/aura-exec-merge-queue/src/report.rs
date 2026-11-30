@@ -25,6 +25,8 @@ pub enum FailureKind {
     Check,
     /// The forge refused the merge (closed PR, protection, permissions)
     Refused,
+    /// A person cancelled the entry. The branch and PR were left as they were.
+    Cancelled,
     /// Anything else: a missing branch, a git error, a timeout
     #[default]
     Other,

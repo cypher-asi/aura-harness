@@ -424,6 +424,7 @@ pub(crate) fn failure_comment(branch: &str, failure: &Failure) -> String {
         FailureKind::Conflict => "it conflicts with the target",
         FailureKind::Check => "a check failed on its merge with the target",
         FailureKind::Refused => "GitHub refused the merge",
+        FailureKind::Cancelled => "it was cancelled",
         FailureKind::Other => "the queue could not land it",
     };
     let mut body = format!(
