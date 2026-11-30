@@ -20,6 +20,7 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 mod channels;
+mod cloud;
 mod families;
 mod gate;
 mod history;
@@ -29,6 +30,7 @@ mod sync;
 mod verify;
 
 pub use channels::Channels;
+pub use cloud::CloudState;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
 pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};

@@ -6,6 +6,7 @@
 
 mod channels;
 mod checked;
+mod cloud;
 mod domains;
 mod gate;
 mod history;

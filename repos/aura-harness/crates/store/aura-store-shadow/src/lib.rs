@@ -53,7 +53,7 @@ mod verify;
 
 pub use checked::CheckedHeads;
 pub use domains::{
-    Channels, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
+    Channels, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
     GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, APPROVALS_FILE,
     PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
 };
