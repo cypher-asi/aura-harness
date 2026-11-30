@@ -76,10 +76,6 @@ pub enum Table {
     /// Each agent's file checkpoint manifests (the copies of the edited
     /// files stay files)
     FileCheckpoints,
-    /// Each trace run's metadata
-    TraceRuns,
-    /// Each trace run's steps
-    TraceSteps,
     /// The hub's cloud placements, keyed by `<field>/<entry>`
     CloudPlacements,
     /// The hub's snapshot index, keyed by `<field>/<entry>`
@@ -93,11 +89,20 @@ pub enum Table {
     /// Each repo's merge history, one committed line per row, keyed by
     /// the repo's key and the line's index
     MergeHistory,
+    /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
+    /// `summary/{run}`
+    TraceRuns,
+    /// Each trace run's steps, rewards and record rows, keyed
+    /// `{run}/{kind}/{n}`; a record row equal to its record entry is a
+    /// reference to it (D6)
+    TraceSteps,
+    /// The runs of each owner, keyed `{owner}/{run}`, empty bodies
+    TraceIndex,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -120,13 +125,14 @@ impl Table {
         Self::Sessions,
         Self::ChatNotes,
         Self::FileCheckpoints,
-        Self::TraceRuns,
-        Self::TraceSteps,
         Self::CloudPlacements,
         Self::CloudSnapshots,
         Self::CloudSavedPatches,
         Self::MergeQueues,
         Self::MergeHistory,
+        Self::TraceRuns,
+        Self::TraceSteps,
+        Self::TraceIndex,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -155,15 +161,17 @@ impl Table {
             Self::Sessions => 20,
             Self::ChatNotes => 21,
             Self::FileCheckpoints => 22,
-            Self::TraceRuns => 23,
-            Self::TraceSteps => 24,
             Self::CloudPlacements => 25,
             Self::CloudSnapshots => 26,
             Self::CloudSavedPatches => 27,
-            // The merge queue landed apart from the stores numbered in
-            // order, and a landed code doesn't move.
+            // The merge queue and the traces were built apart from the
+            // stores numbered in order, and a code doesn't move once
+            // assigned: ranges needn't be contiguous, only unique.
             Self::MergeQueues => 40,
             Self::MergeHistory => 41,
+            Self::TraceRuns => 110,
+            Self::TraceSteps => 111,
+            Self::TraceIndex => 112,
         }
     }
 
@@ -193,13 +201,14 @@ impl Table {
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
             Self::FileCheckpoints => "file_checkpoints",
-            Self::TraceRuns => "trace_runs",
-            Self::TraceSteps => "trace_steps",
             Self::CloudPlacements => "cloud_placements",
             Self::CloudSnapshots => "cloud_snapshots",
             Self::CloudSavedPatches => "cloud_saved_patches",
             Self::MergeQueues => "merge_queues",
             Self::MergeHistory => "merge_history",
+            Self::TraceRuns => "trace_runs",
+            Self::TraceSteps => "trace_steps",
+            Self::TraceIndex => "trace_index",
         }
     }
 }
@@ -339,7 +348,7 @@ mod tests {
     /// `kind` and never changes once it lands.
     #[test]
     fn every_store_keeps_its_assigned_code() {
-        const ASSIGNED: [(i16, &str); 29] = [
+        const ASSIGNED: [(i16, &str); 30] = [
             (1, "agents"),
             (2, "projects"),
             (3, "registry_meta"),
@@ -362,13 +371,14 @@ mod tests {
             (20, "sessions"),
             (21, "chat_notes"),
             (22, "file_checkpoints"),
-            (23, "trace_runs"),
-            (24, "trace_steps"),
             (25, "cloud_placements"),
             (26, "cloud_snapshots"),
             (27, "cloud_saved_patches"),
             (40, "merge_queues"),
             (41, "merge_history"),
+            (110, "trace_runs"),
+            (111, "trace_steps"),
+            (112, "trace_index"),
         ];
         let actual: Vec<(i16, &str)> = Table::ALL.iter().map(|t| (t.code(), t.name())).collect();
         assert_eq!(actual, ASSIGNED);

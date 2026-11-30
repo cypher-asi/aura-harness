@@ -185,12 +185,13 @@ the list, so stores written in parallel can't share a code.
 | 18-19 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` |
 | 20-21 | Sessions | `sessions`, `chat_notes` |
 | 22 | File checkpoints | `file_checkpoints` |
-| 23-24 | Traces | `trace_runs`, `trace_steps` |
 | 25-27 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` |
 | 40-41 | Merge queue | `merge_queues`, `merge_history` |
+| 110-112 | Traces | `trace_runs`, `trace_steps`, `trace_index` |
 
-The merge queue landed at 40 and 41 before the list, and a landed code
-doesn't move. Before the list, some branches copied rows under other
+The merge queue (40, 41) and the traces (110 to 112) were numbered
+before the list, and a code doesn't move once assigned: the ranges
+needn't be contiguous, only unique. 23 and 24 are free. Before the list, some branches copied rows under other
 codes (Gate's at 13 and 14 for a while). Those rows exist only in dev
 databases, since the mode's default is `off`: reset such a database's
 `keyed_rows`, and the next pass copies every store again under its code.
