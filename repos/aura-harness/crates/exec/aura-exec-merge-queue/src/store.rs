@@ -20,7 +20,9 @@
 //!   file and the history's tail uncommitted (see `history`).
 //! - A queue file that cannot be read as a queue is moved aside (never
 //!   deleted) and the queue starts empty, so one bad write can't stop the
-//!   repo's merges for good.
+//!   repo's merges for good. The empty queue reads its history mark from
+//!   the history file, and the history file is only ever appended to, so
+//!   a reset never loses a landed merge.
 //!
 //! Everything here is blocking file IO; async callers run it on a
 //! blocking thread.
@@ -29,7 +31,7 @@ use crate::entry::{MergeEntry, MergeStatus};
 use crate::error::QueueError;
 use crate::history::History;
 use crate::lock::FileLock;
-use crate::state::QueueState;
+use crate::state::{HistoryMark, QueueState};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -62,7 +64,10 @@ impl QueueStore {
     }
 
     /// The stored queue: empty when there is none yet, or when the file
-    /// was unreadable (moved aside; the second value says where).
+    /// was unreadable (moved aside; the second value says where). An
+    /// empty queue commits the history already on disk, counted from the
+    /// history file itself, so it neither hides that history nor writes
+    /// over it.
     ///
     /// # Errors
     /// The file exists but can't be read, or can't be moved aside.
@@ -71,7 +76,7 @@ impl QueueStore {
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((QueueState::default(), None));
+                return Ok((self.fresh(), None));
             }
             Err(e) => return Err(QueueError::io(&path, e)),
         };
@@ -83,8 +88,22 @@ impl QueueStore {
                     chrono::Utc::now().timestamp()
                 ));
                 fs::rename(&path, &aside).map_err(|e| QueueError::io(&path, e))?;
-                Ok((QueueState::default(), Some(aside)))
+                Ok((self.fresh(), Some(aside)))
             }
+        }
+    }
+
+    /// An empty queue whose mark is the history file's whole lines. A
+    /// history that can't be counted is logged and taken as none: the
+    /// next archive counts it again and only appends to it.
+    fn fresh(&self) -> QueueState {
+        let history = self.history().committed().unwrap_or_else(|error| {
+            tracing::warn!(%error, "Could not count the merge history; the next archive counts it again");
+            HistoryMark::default()
+        });
+        QueueState {
+            history,
+            ..QueueState::default()
         }
     }
 
@@ -344,6 +363,29 @@ mod tests {
             branches,
             ["aura/b6", "aura/b5", "aura/b4", "aura/b3", "aura/b2", "aura/b1", "aura/b0"]
         );
+    }
+
+    #[test]
+    fn a_queue_file_moved_aside_keeps_the_whole_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = QueueStore::new(dir.path());
+        let (landed, ()) = store.update_archiving(3, finished(10)).unwrap();
+        assert_eq!(landed.history.count, 7);
+        let history_path = dir.path().join(crate::history::HISTORY_FILE);
+        let before = fs::read(&history_path).unwrap();
+        fs::write(dir.path().join(QUEUE_FILE), "{ half a").unwrap();
+        let (reset, aside) = store.load().unwrap();
+        assert!(aside.is_some(), "moved aside");
+        assert_eq!(reset.history, landed.history, "counted from the history");
+        assert_eq!(reset.entries, []);
+        // The queue file is gone now; the next archive starts from scratch.
+        let (state, ()) = store.update_archiving(3, finished(5)).unwrap();
+        assert_eq!(state.history.count, 9, "7 kept, 2 archived");
+        let after = fs::read(&history_path).unwrap();
+        assert!(after.starts_with(&before), "the history only grew");
+        let all = store.history().newest(state.history, 0, 100).unwrap();
+        assert_eq!(all.len(), 9);
+        assert_eq!(all.last().unwrap().branch, "aura/b0", "the oldest is kept");
     }
 
     #[test]
