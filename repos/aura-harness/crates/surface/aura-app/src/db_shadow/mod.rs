@@ -194,6 +194,7 @@ pub(crate) fn domains(
         Arc::new(registry),
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(HistoryAndRules::new(data_dir)),
+        Arc::new(aura_store_shadow::GateLearning::of_store(store)),
     ]
 }
 

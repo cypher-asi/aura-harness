@@ -6,6 +6,7 @@
 
 mod checked;
 mod domains;
+mod gate;
 mod history;
 mod pg;
 mod primary;
