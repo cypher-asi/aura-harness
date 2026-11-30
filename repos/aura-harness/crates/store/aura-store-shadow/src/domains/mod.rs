@@ -24,7 +24,7 @@ mod registry;
 mod sync;
 mod verify;
 
-pub use families::{Families, FamilyTable, MEMORIES, SETTINGS};
+pub use families::{Families, FamilyGroup, FamilyTable, CHANNELS, GROUPS, MEMORIES, SETTINGS};
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

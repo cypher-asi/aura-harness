@@ -35,17 +35,26 @@ pub enum Table {
     UserToolDefaults,
     /// Each agent's memories, folded from its record, keyed as stored
     AgentMemories,
+    /// The channels, with their slug and project links, keyed as stored
+    Channels,
+    /// The channels' members and their reverse index, keyed as stored
+    ChannelMembers,
+    /// The channels' posts, keyed by channel and seq as stored
+    ChannelPosts,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
         Self::AgentMemories,
+        Self::Channels,
+        Self::ChannelMembers,
+        Self::ChannelPosts,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -58,6 +67,9 @@ impl Table {
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
             Self::AgentMemories => 6,
+            Self::Channels => 7,
+            Self::ChannelMembers => 8,
+            Self::ChannelPosts => 9,
         }
     }
 
@@ -71,6 +83,9 @@ impl Table {
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
             Self::AgentMemories => "memories",
+            Self::Channels => "channels",
+            Self::ChannelMembers => "channel_members",
+            Self::ChannelPosts => "channel_posts",
         }
     }
 }

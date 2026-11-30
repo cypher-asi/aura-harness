@@ -1,7 +1,8 @@
 //! [`Families`]: a domain of whole RocksDB column families, each row a
 //! family's key and opened value, as stored. For stores that are a family
-//! or a few with no structure the copy needs to know about: the agent
-//! settings (`runtime_capabilities`, `user_tool_defaults`) and the like.
+//! or a few whose structure the copy needn't know: the agent settings,
+//! the memories, the channels and the like. Each [`FamilyGroup`] is one
+//! store of section 7.1's order.
 
 use super::{Domain, LocalRow};
 use aura_db::Table;
@@ -11,70 +12,77 @@ use std::sync::Arc;
 /// Which column family goes in which table.
 pub type FamilyTable = (&'static str, Table);
 
+/// One store made of whole column families.
+#[derive(Debug)]
+pub struct FamilyGroup {
+    /// Its name in verify's report and the logs
+    pub name: &'static str,
+    pub families: &'static [FamilyTable],
+    /// The tables of `families`, in their order
+    pub tables: &'static [Table],
+}
+
 /// The agent settings: each agent's capability ledger and each user's
 /// tool permission defaults.
-pub const SETTINGS: &[FamilyTable] = &[
-    (cf::RUNTIME_CAPABILITIES, Table::RuntimeCapabilities),
-    (cf::USER_TOOL_DEFAULTS, Table::UserToolDefaults),
-];
-
-/// The tables of [`SETTINGS`], as [`Domain::tables`] gives them.
-const SETTINGS_TABLES: &[Table] = &[Table::RuntimeCapabilities, Table::UserToolDefaults];
+pub const SETTINGS: FamilyGroup = FamilyGroup {
+    name: "settings",
+    families: &[
+        (cf::RUNTIME_CAPABILITIES, Table::RuntimeCapabilities),
+        (cf::USER_TOOL_DEFAULTS, Table::UserToolDefaults),
+    ],
+    tables: &[Table::RuntimeCapabilities, Table::UserToolDefaults],
+};
 
 /// Each agent's memories (#201's `agent_memories`): the hub's are folded
 /// from its record, so the record's copy holds them too, but the index is
 /// what the app reads. The node's memory families wait for phase 6.
-pub const MEMORIES: &[FamilyTable] = &[(cf::AGENT_MEMORIES, Table::AgentMemories)];
+pub const MEMORIES: FamilyGroup = FamilyGroup {
+    name: "memories",
+    families: &[(cf::AGENT_MEMORIES, Table::AgentMemories)],
+    tables: &[Table::AgentMemories],
+};
 
-/// The tables of [`MEMORIES`].
-const MEMORIES_TABLES: &[Table] = &[Table::AgentMemories];
+/// The channels: each channel with its slug and project links, its
+/// members and their reverse index, and its posts.
+pub const CHANNELS: FamilyGroup = FamilyGroup {
+    name: "channels",
+    families: &[
+        (cf::CHANNELS, Table::Channels),
+        (cf::CHANNEL_MEMBERS, Table::ChannelMembers),
+        (cf::CHANNEL_POSTS, Table::ChannelPosts),
+    ],
+    tables: &[Table::Channels, Table::ChannelMembers, Table::ChannelPosts],
+};
+
+/// Every group, in section 7.1's order.
+pub const GROUPS: &[&FamilyGroup] = &[&SETTINGS, &MEMORIES, &CHANNELS];
 
 /// Whole column families of one local store, as one domain.
 pub struct Families {
     store: Arc<RocksStore>,
-    name: &'static str,
-    families: &'static [FamilyTable],
-    tables: &'static [Table],
+    group: &'static FamilyGroup,
 }
 
 impl Families {
-    /// The agent settings of `store` ([`SETTINGS`]).
+    /// The families of `group` in `store`.
     #[must_use]
-    pub const fn settings(store: Arc<RocksStore>) -> Self {
-        Self {
-            store,
-            name: "settings",
-            families: SETTINGS,
-            tables: SETTINGS_TABLES,
-        }
-    }
-}
-
-impl Families {
-    /// The memories of `store` ([`MEMORIES`]).
-    #[must_use]
-    pub const fn memories(store: Arc<RocksStore>) -> Self {
-        Self {
-            store,
-            name: "memories",
-            families: MEMORIES,
-            tables: MEMORIES_TABLES,
-        }
+    pub const fn new(store: Arc<RocksStore>, group: &'static FamilyGroup) -> Self {
+        Self { store, group }
     }
 }
 
 impl Domain for Families {
     fn name(&self) -> &'static str {
-        self.name
+        self.group.name
     }
 
     fn tables(&self) -> &'static [Table] {
-        self.tables
+        self.group.tables
     }
 
     fn rows(&self) -> Result<Vec<LocalRow>, String> {
         let mut rows = Vec::new();
-        for &(family, table) in self.families {
+        for &(family, table) in self.group.families {
             let values = self
                 .store
                 .family_values(family)
@@ -92,12 +100,17 @@ impl Domain for Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
-    fn each_domains_tables_are_its_families_tables() {
-        for (families, tables) in [(SETTINGS, SETTINGS_TABLES), (MEMORIES, MEMORIES_TABLES)] {
-            let listed: Vec<Table> = families.iter().map(|&(_, table)| table).collect();
-            assert_eq!(listed, tables);
+    fn each_groups_tables_are_its_families_tables_and_no_table_is_shared() {
+        let mut seen = HashSet::new();
+        for group in GROUPS {
+            let listed: Vec<Table> = group.families.iter().map(|&(_, table)| table).collect();
+            assert_eq!(listed, group.tables, "{}", group.name);
+            for table in group.tables {
+                assert!(seen.insert(*table), "{table:?} is in two groups");
+            }
         }
     }
 }

@@ -22,7 +22,7 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{CheckedHeads, Domain, Families, PgReads, Registry, ShadowSync};
+use aura_store_shadow::{CheckedHeads, Domain, Families, PgReads, Registry, ShadowSync, GROUPS};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -183,11 +183,11 @@ pub(crate) fn domains(store: &Arc<RocksStore>, secondary: bool) -> Vec<Arc<dyn D
     } else {
         Registry::new(Arc::clone(store))
     };
-    vec![
-        Arc::new(registry),
-        Arc::new(Families::settings(Arc::clone(store))),
-        Arc::new(Families::memories(Arc::clone(store))),
-    ]
+    let mut domains: Vec<Arc<dyn Domain>> = vec![Arc::new(registry)];
+    for &group in GROUPS {
+        domains.push(Arc::new(Families::new(Arc::clone(store), group)));
+    }
+    domains
 }
 
 /// Start `reads`' own connection, on its thread, as `tenant`. A failure
