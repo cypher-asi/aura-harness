@@ -228,8 +228,14 @@ mod tests {
         for part in ContextPart::ALL {
             let look = cell(part, &theme);
             let color = share_of(part, 1, &theme).color;
-            assert!(!bar.contains(&look), "{part:?} looks like another in the bar");
-            assert!(!ring.contains(&color), "{part:?} looks like another on the ring");
+            assert!(
+                !bar.contains(&look),
+                "{part:?} looks like another in the bar"
+            );
+            assert!(
+                !ring.contains(&color),
+                "{part:?} looks like another on the ring"
+            );
             bar.push(look);
             ring.push(color);
         }

@@ -100,11 +100,18 @@ fn operators_are_code_and_list_bullets_meta_and_neither_red() {
             .iter()
             .find(|s| s.content.contains(operator))
             .and_then(|s| s.style.fg);
-        assert_eq!(color, Some(theme.colors.foreground), "{operator}: {:?}", lines[0]);
+        assert_eq!(
+            color,
+            Some(theme.colors.foreground),
+            "{operator}: {:?}",
+            lines[0]
+        );
     }
     let lines = highlight_all(file_syntax("README.md"), "- one\n* two\n");
     for line in &lines {
-        let bullet = line.iter().find(|s| s.content.trim() == "-" || s.content.trim() == "*");
+        let bullet = line
+            .iter()
+            .find(|s| s.content.trim() == "-" || s.content.trim() == "*");
         let color = bullet.and_then(|s| s.style.fg);
         assert_eq!(color, Some(theme.colors.muted), "{line:?}");
     }

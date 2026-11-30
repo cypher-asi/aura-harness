@@ -101,6 +101,10 @@ mod tests {
         assert!(text(&line).contains('…'), "{:?}", text(&line));
         assert_eq!(text(&line).width(), 16);
         assert!(line.spans.iter().all(|span| span.style.bg == bg));
-        assert_eq!(line.spans[0].style.fg, Some(theme.colors.faint), "the guides");
+        assert_eq!(
+            line.spans[0].style.fg,
+            Some(theme.colors.faint),
+            "the guides"
+        );
     }
 }

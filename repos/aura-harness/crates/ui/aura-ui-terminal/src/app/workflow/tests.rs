@@ -148,15 +148,15 @@ fn the_selected_run_is_lit_on_the_fill_and_the_others_read_in_the_content_gray()
     let buffer = draw(&mut app);
     let screen = text(&buffer);
     let cell = |needle: &str| {
-        let y = screen.lines().position(|line| line.contains(needle)).unwrap();
+        let y = screen
+            .lines()
+            .position(|line| line.contains(needle))
+            .unwrap();
         let line = screen.lines().nth(y).unwrap();
         let x = line[..line.find(needle).unwrap()].chars().count();
         buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].clone()
     };
     let theme = crate::Theme::cyber();
-    for line in screen.lines().filter(|line| line.contains("09:00") || line.contains("RUNS")) {
-        eprintln!("ROW {line}");
-    }
     let selected = cell("schedule 09:00");
     assert_eq!(selected.bg, theme.colors.selection);
     assert_eq!(selected.fg, theme.colors.on_selection);

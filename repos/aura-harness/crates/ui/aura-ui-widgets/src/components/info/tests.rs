@@ -91,12 +91,7 @@ fn values_are_plain_unless_flagged_quiet_or_failed() {
     let c = &theme.colors;
     assert_eq!(
         colors,
-        [
-            Some(c.text),
-            Some(c.success),
-            Some(c.muted),
-            Some(c.error)
-        ]
+        [Some(c.text), Some(c.success), Some(c.muted), Some(c.error)]
     );
     assert_eq!(Value::flag_if(true), Value::Flag);
     assert_eq!(Value::flag_if(false), Value::Plain);

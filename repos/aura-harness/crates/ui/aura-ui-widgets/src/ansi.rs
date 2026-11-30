@@ -1,8 +1,8 @@
 //! ANSI escape sequences in captured terminal output: turn SGR color and
 //! style codes into styled spans, or strip every escape sequence.
 
-pub use aura_ui::ansi::strip_ansi;
 use crate::themes::Theme;
+pub use aura_ui::ansi::strip_ansi;
 use aura_ui::ansi::{walk, Piece};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -219,7 +219,14 @@ mod tests {
     fn blue_in_any_code_is_the_accent_and_behind_text_the_hover_fill() {
         for theme in [Theme::cyber(), Theme::by_name("matrix")] {
             let (accent, fill) = (theme.colors.success, theme.colors.surface_hover);
-            for code in ["34", "94", "38;5;4", "38;5;12", "38;5;33", "38;2;30;100;220"] {
+            for code in [
+                "34",
+                "94",
+                "38;5;4",
+                "38;5;12",
+                "38;5;33",
+                "38;2;30;100;220",
+            ] {
                 let spans = line_spans(&format!("\x1b[{code}mx"), Style::default(), &theme);
                 assert_eq!(spans[0].style.fg, Some(accent), "{} {code}", theme.name);
             }

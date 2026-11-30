@@ -254,7 +254,9 @@ fn history_lines(
     for (at, run) in workflow.runs.iter().enumerate() {
         let state = CellState::of(at == workflow.selected_run, false);
         let cell = cell_style(theme, state, list_primary(theme));
-        let fill = cell.bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
+        let fill = cell
+            .bg
+            .map_or_else(Style::default, |bg| Style::default().bg(bg));
         let took = duration(run.seconds(now_ms));
         let room = width.saturating_sub(6 + took.len());
         let name: String = run.ignition.chars().take(room).collect();
@@ -263,7 +265,7 @@ fn history_lines(
             Span::styled("  ", fill),
             run.status.dot().span(theme).patch_style(fill),
             Span::styled("  ", fill),
-            Span::styled(name, cell.text),
+            Span::styled(name, fill.patch(cell.text)),
             Span::styled(" ".repeat(pad), fill),
             Span::styled(format!("{took} "), fill.fg(cell.time)),
         ]));
