@@ -21,6 +21,7 @@ tracing = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
 chrono = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }

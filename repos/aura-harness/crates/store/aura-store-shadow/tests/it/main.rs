@@ -12,3 +12,4 @@ mod primary;
 mod reads;
 mod sync;
 mod verify;
+mod workflows;

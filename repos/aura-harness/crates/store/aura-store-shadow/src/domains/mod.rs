@@ -24,12 +24,14 @@ mod gate;
 mod registry;
 mod sync;
 mod verify;
+mod workflows;
 
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};
+pub use workflows::Workflows;
 
 #[cfg(doc)]
 use crate::ShadowSync;

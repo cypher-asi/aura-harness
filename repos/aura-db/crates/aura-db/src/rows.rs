@@ -33,6 +33,13 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The workflows, their versions, schedules and webhooks, keyed as
+    /// stored
+    Workflows,
+    /// The workflows' runs and the run index, keyed as stored
+    WorkflowRuns,
+    /// What happened in each run, keyed by run and seq as stored
+    WorkflowRunEvents,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
@@ -42,12 +49,15 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::Workflows,
+        Self::WorkflowRuns,
+        Self::WorkflowRunEvents,
         Self::GateAttempts,
         Self::GateReplayCriteria,
     ];
@@ -61,8 +71,11 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 17 are taken by the copies in flight before this one
+            // 6 to 9 and 13 to 17 are taken by the copies in flight
             // (section 7.1).
+            Self::Workflows => 10,
+            Self::WorkflowRuns => 11,
+            Self::WorkflowRunEvents => 12,
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
         }
@@ -77,6 +90,9 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::Workflows => "workflows",
+            Self::WorkflowRuns => "workflow_runs",
+            Self::WorkflowRunEvents => "workflow_run_events",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
         }

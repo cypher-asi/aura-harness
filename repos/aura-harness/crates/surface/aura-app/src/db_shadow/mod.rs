@@ -186,6 +186,7 @@ pub(crate) fn domains(store: &Arc<RocksStore>, secondary: bool) -> Vec<Arc<dyn D
     vec![
         Arc::new(registry),
         Arc::new(Families::settings(Arc::clone(store))),
+        Arc::new(aura_store_shadow::Workflows::new(Arc::clone(store))),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
     ]
 }
