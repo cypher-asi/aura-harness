@@ -33,16 +33,24 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Each repo's merge queue file as stored, keyed by a hash of the
+    /// repo's common git dir
+    MergeQueues,
+    /// Each repo's merge history, one committed line per row, keyed by
+    /// the repo's key and the line's index
+    MergeHistory,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::MergeQueues,
+        Self::MergeHistory,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -54,6 +62,10 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            // The merge queue's codes sit apart from the stores numbered
+            // in order, which other PRs add in parallel.
+            Self::MergeQueues => 40,
+            Self::MergeHistory => 41,
         }
     }
 
@@ -66,6 +78,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
         }
     }
 }

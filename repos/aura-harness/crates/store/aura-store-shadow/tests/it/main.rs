@@ -6,6 +6,7 @@
 
 mod checked;
 mod domains;
+mod merge_queue;
 mod pg;
 mod primary;
 mod reads;

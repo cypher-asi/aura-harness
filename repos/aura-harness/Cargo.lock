@@ -1401,6 +1401,7 @@ version = "0.1.0"
 dependencies = [
  "aura-core-types",
  "aura-db",
+ "aura-exec-merge-queue",
  "aura-store-db",
  "aura-store-record",
  "chrono",
