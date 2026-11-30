@@ -53,8 +53,8 @@ mod verify;
 
 pub use checked::CheckedHeads;
 pub use domains::{
-    Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, LocalRow, Registry,
-    SETTINGS,
+    Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, HistoryAndRules,
+    LocalRow, Registry, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

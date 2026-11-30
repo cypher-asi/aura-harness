@@ -33,16 +33,22 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -54,6 +60,9 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            // 7-12 are kept for the channels and workflows (section 7.1)
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
         }
     }
 
@@ -66,6 +75,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
         }
     }
 }
