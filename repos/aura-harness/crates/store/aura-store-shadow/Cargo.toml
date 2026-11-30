@@ -30,6 +30,8 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 # 13-14: process history and approval rules
 # 15: owed reports
 # 16-17: integrations
+# Holding the opened integration credentials while they are read.
+zeroize = { workspace = true }
 # 18-19: Gate's learning data
 # 20-21: sessions and chat notes
 # Packs the blob chunks of section 2.4 before they are sealed.
@@ -51,9 +53,13 @@ uuid = { workspace = true, features = ["v7"] }
 # 6: memories
 # 7-9: channels
 # 10-12: workflows
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
 # 13-14: process history and approval rules
 # 15: owed reports
 # 16-17: integrations
+# Writing integration credentials the way the app does, so a change to
+# that file's format fails the integrations domain's tests.
+aura-engine-integrations = { path = "../../engine/aura-engine-integrations" }
 # 18-19: Gate's learning data
 # 20-21: sessions and chat notes
 # 22: file checkpoints

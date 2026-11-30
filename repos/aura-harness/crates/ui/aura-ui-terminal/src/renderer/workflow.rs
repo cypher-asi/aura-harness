@@ -172,9 +172,7 @@ fn secret_lines(
         return;
     }
     let muted = Style::default().fg(theme.colors.muted);
-    let button = Style::default()
-        .fg(theme.colors.foreground)
-        .add_modifier(Modifier::BOLD);
+    let button = Style::default().fg(theme.colors.foreground);
     let mut push_button = |lines: &mut Vec<Line<'static>>, label: &'static str, link| {
         lines.push(Line::from(vec![
             Span::raw("  "),
@@ -196,7 +194,7 @@ fn secret_lines(
             ]));
             lines.push(Line::from(vec![
                 Span::styled(format!("  {:<10}", "secret"), muted),
-                Span::styled(secret.secret, value.add_modifier(Modifier::BOLD)),
+                Span::styled(secret.secret, value),
             ]));
             let warning = Style::default().fg(theme.colors.warning);
             lines.push(Line::from(vec![
@@ -235,9 +233,7 @@ fn ago(ms: u64, now_ms: u64) -> String {
 }
 
 fn heading(text: &str, theme: &Theme) -> Line<'static> {
-    let style = Style::default()
-        .fg(theme.colors.muted)
-        .add_modifier(Modifier::BOLD);
+    let style = Style::default().fg(theme.colors.muted);
     Line::from(Span::styled(format!(" {text}"), style))
 }
 

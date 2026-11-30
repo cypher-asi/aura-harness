@@ -364,7 +364,7 @@ pub(super) fn item_lines(
         Span::raw(" ".repeat(indent)),
         Span::styled(
             truncate(&detail(todo, agent), text_room),
-            Style::default().fg(theme.colors.muted),
+            crate::components::content_text(theme),
         ),
     ]);
     [text, detail]

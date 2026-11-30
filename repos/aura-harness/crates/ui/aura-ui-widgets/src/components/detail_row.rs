@@ -10,7 +10,7 @@
 //!     │   Write the escape tests         detail_row under guides
 //! ```
 
-use super::list_row::{truncate_record_info, ROW_INSET};
+use super::list_row::{as_content, truncate_record_info, ROW_INSET};
 use crate::animation::AURA_WIDTH;
 use crate::themes::Theme;
 use ratatui::{
@@ -37,7 +37,7 @@ pub fn detail_row<'a>(
     let padding = width.saturating_sub(lead_width + text.width());
     Line::from(vec![
         Span::styled(lead, fill.fg(theme.colors.muted)),
-        Span::styled(text, fill.patch(style)),
+        Span::styled(text, as_content(theme, fill.patch(style))),
         Span::styled(" ".repeat(padding), fill),
     ])
 }

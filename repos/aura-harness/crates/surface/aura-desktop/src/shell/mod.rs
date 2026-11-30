@@ -10,13 +10,15 @@
 //! happens, tells the shell, and draws at most one frame per frame of
 //! the display.
 //!
-//! Time is the terminal UI's: its animations count ticks of 50 ms. While
-//! an agent works the shell ticks at that rate, and redraws when the tab
-//! in front animates; otherwise it wakes once a second to catch the
-//! ticks up, and at the edges of the cursor's blink. Commands from the
-//! session redraw only when they change the tab in front or the tab
-//! bar's marks: thirty agents streaming behind the chat on screen cost
-//! no frames.
+//! Time is the terminal UI's. Housekeeping ticks every 50 ms. While an
+//! agent works, the loading animation also steps halfway between ticks.
+//! That step retouches the spinner, shimmer and aura quads already on
+//! screen, one instanced draw, instead of rendering the interface again.
+//! The shell redraws when the tab in front changes; otherwise it wakes
+//! once a second to catch the ticks up, and at the edges of the cursor's
+//! blink. Commands from the session redraw only when they change the tab
+//! in front or the tab bar's marks: thirty agents streaming behind the
+//! chat on screen cost no frames.
 
 #[cfg(test)]
 mod bench;
@@ -58,8 +60,12 @@ use tokio::sync::mpsc;
 use winit::keyboard::ModifiersState;
 use winit::window::ResizeDirection;
 
-/// The terminal UI's tick; its spinners advance one frame per tick.
+/// The terminal UI's tick. Housekeeping runs on this cadence.
 const TICK: Duration = Duration::from_millis(50);
+/// Halfway between ticks. While an agent works, the loading animation
+/// steps on this cadence as well as on the tick, so it is not stuck at
+/// 20 frames a second.
+const ANIMATION: Duration = Duration::from_millis(25);
 /// While no agent works, ticks redraw only this often, for the few things
 /// that change with time alone (notices expiring).
 const IDLE_REDRAW_TICKS: u32 = 20;
@@ -136,6 +142,11 @@ pub struct Shell {
     rows: u16,
     /// Its rows of chat prose, set in the proportional face
     prose: Vec<ProseRow>,
+    /// The context ring the desktop draws over the chat text, when the
+    /// tab asked for it
+    context: Option<aura_ui_terminal::ContextIndicator>,
+    /// Panel item lines set in the proportional face
+    content: Vec<aura_ui_terminal::ContentRun>,
     /// Where its panels are, in cells
     panes: Vec<Rect>,
     cursor: Option<Position>,
@@ -152,8 +163,14 @@ pub struct Shell {
     cursor_shown: bool,
     /// The time the terminal UIs have been ticked up to
     ticked: Instant,
+    /// The time the loading animation has been stepped up to
+    animated: Instant,
     /// Whether the window looks different from the last frame
     dirty: bool,
+    /// A loading animation stepped and only its quads need retouching
+    motion: bool,
+    /// The last frame kept the grid and retouched quads already drawn
+    reused_grid: bool,
     /// When the last frame was drawn, as the time passed to it
     drawn: Instant,
     effects: Vec<Effect>,
@@ -194,6 +211,8 @@ impl Shell {
             cols: 0,
             rows: 0,
             prose: Vec::new(),
+            context: None,
+            content: Vec::new(),
             panes: Vec::new(),
             cursor: None,
             chrome: Chrome::default(),
@@ -206,7 +225,10 @@ impl Shell {
             blink_from: now,
             cursor_shown: true,
             ticked: now,
+            animated: now,
             dirty: true,
+            motion: false,
+            reused_grid: false,
             drawn: now,
             effects: Vec::new(),
             stats: Stats::new(launched),
@@ -216,7 +238,7 @@ impl Shell {
     /// Whether the window looks different from the last frame drawn, or
     /// the chat is sliding.
     pub const fn dirty(&self) -> bool {
-        self.dirty || self.glide.moved
+        self.dirty || self.motion || self.glide.moved
     }
 
     /// What the window is asked to do since this was last called.
@@ -298,7 +320,7 @@ impl Shell {
     }
 
     /// Catch the terminal UIs up with the clock: the ticks due by `now`,
-    /// and the cursor's blink.
+    /// the loading animation's steps between them, and the cursor's blink.
     pub fn advance(&mut self, now: Instant) {
         let owed = now.saturating_duration_since(self.ticked).as_millis() / TICK.as_millis();
         let due = if self.busy() {
@@ -309,6 +331,7 @@ impl Shell {
         if owed >= due {
             let started = Instant::now();
             let marks = self.bar_marks();
+            let busy = self.busy();
             let ticks = u32::try_from(owed.min(MAX_OWED)).unwrap_or(1);
             self.ticked = if owed > MAX_OWED {
                 now
@@ -321,6 +344,13 @@ impl Shell {
                 }
                 editor::poll_watch(tab, now);
             }
+            // Each tick stepped the animation once. The steps that fell
+            // between ticks are still owed, unless the gap was a sleep.
+            if busy && owed <= MAX_OWED {
+                self.catch_up_animation(now, u128::from(ticks));
+            } else {
+                self.animated = self.ticked;
+            }
             self.raise_alerts();
             // A tab in front that doesn't animate is still drawn now and
             // then, for what changes with time alone.
@@ -329,18 +359,66 @@ impl Shell {
             }
             self.handled(started, &marks);
             self.stats.report(now);
+        } else if self.busy() {
+            self.step_animation_if_due(now);
         }
         if self.blinking() && self.cursor_on(now) != self.cursor_shown {
             self.dirty = true;
         }
     }
 
+    /// Step the loading animation through the intervals owed since
+    /// `already` steps were just taken by ticks. A long gap snaps to `now`.
+    fn catch_up_animation(&mut self, now: Instant, already: u128) {
+        let wanted =
+            now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
+        if wanted > MAX_OWED * 2 {
+            self.animated = now;
+            return;
+        }
+        let extra = u32::try_from(wanted.saturating_sub(already)).unwrap_or(0);
+        for tab in self.tabs.iter_mut() {
+            for _ in 0..extra {
+                tab.tui.step_animation();
+            }
+        }
+        if wanted > already {
+            self.animated += ANIMATION * u32::try_from(wanted).unwrap_or(1);
+        } else if self.ticked > self.animated {
+            self.animated = self.ticked;
+        }
+    }
+
+    /// Step the loading animation when a halfway step is due and a tick
+    /// is not. One step; the next wake takes the rest.
+    fn step_animation_if_due(&mut self, now: Instant) {
+        let owed = now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
+        if owed == 0 {
+            return;
+        }
+        let started = Instant::now();
+        let marks = self.bar_marks();
+        if owed > MAX_OWED * 2 {
+            self.animated = now;
+        } else {
+            self.animated += ANIMATION;
+        }
+        for tab in self.tabs.iter_mut() {
+            tab.tui.step_animation();
+        }
+        self.handled(started, &marks);
+    }
+
     /// When to wake the shell ([`Self::advance`]) if nothing happens
-    /// before: the next tick while an agent works, else a second after
-    /// the last one, or sooner when the cursor is about to blink.
+    /// before: the next animation step while an agent works, else a
+    /// second after the last tick, or sooner when the cursor is about to
+    /// blink.
     pub fn deadline(&self, now: Instant) -> Instant {
         let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
-        let tick = self.ticked + TICK * ticks;
+        let mut tick = self.ticked + TICK * ticks;
+        if self.busy() {
+            tick = tick.min(self.animated + ANIMATION);
+        }
         if !self.blinking() {
             return tick;
         }
@@ -355,9 +433,17 @@ impl Shell {
     /// painted from the grid as it was.
     pub fn frame(&mut self, now: Instant) -> &Scene {
         let started = Instant::now();
+        // Easing may scroll whole rows, which marks the window dirty.
         self.ease(now);
-        let slid_only = self.glide.moved && !self.dirty && !self.cells.is_empty();
-        if !slid_only {
+        let content = self.dirty;
+        let slid_only = self.glide.moved && !content && !self.cells.is_empty();
+        // A loading step that only moved a spinner, the working line or an
+        // aura ring keeps the grid and retouches those quads. Any other
+        // frame renders the UI again, as one asked for without a redraw
+        // mark (a pointer or key that changed the tab) must show it.
+        let motion_only = self.motion && !content && !self.glide.moved && !self.cells.is_empty();
+        let paint = !motion_only;
+        if paint && !slid_only {
             self.refresh(now);
             self.tabs.forward_events();
             self.fit_glide();
@@ -367,34 +453,44 @@ impl Shell {
         let cursor_on = self.cursor_on(now);
         self.cursor_shown = cursor_on;
         self.dirty = false;
+        self.motion = false;
+        self.reused_grid = !paint;
         self.drawn = now;
         self.glide.moved = self.easing();
-        let view = View {
-            size: self.window,
-            cells: &self.cells,
-            cols: self.cols,
-            rows: self.rows,
-            prose: &self.prose,
-            panes: &self.panes,
-            bands: self.tabs.front().tui.list_bands(),
-            cursor: self.cursor.filter(|_| cursor_on),
-            metrics: self.metrics,
-            palette: self.palette,
-            bar: &self.bar,
-            chrome: &self.chrome,
-            slide: self.glide.slide(&self.tabs.front().tui),
-            canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
-            workflow: refresh::workflow_of(
-                self.tabs.front(),
-                (&self.tui_theme, self.palette),
-                self.pointer.on_grid,
-                &self.metrics,
-            ),
-        };
-        // After the UI is rendered: it measures prose with these fonts.
-        self.painter.paint(&view);
-        let painted = started.elapsed().saturating_sub(rendered);
-        self.stats.frame(rendered, painted, self.painter.built());
+        if paint {
+            let view = View {
+                size: self.window,
+                cells: &self.cells,
+                cols: self.cols,
+                rows: self.rows,
+                prose: &self.prose,
+                content: &self.content,
+                panes: &self.panes,
+                bands: self.tabs.front().tui.list_bands(),
+                cursor: self.cursor.filter(|_| cursor_on),
+                metrics: self.metrics,
+                palette: self.palette,
+                bar: &self.bar,
+                chrome: &self.chrome,
+                slide: self.glide.slide(&self.tabs.front().tui),
+                canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
+                workflow: refresh::workflow_of(
+                    self.tabs.front(),
+                    (&self.tui_theme, self.palette),
+                    self.pointer.on_grid,
+                    &self.metrics,
+                ),
+                context: self.context.as_ref(),
+            };
+            // After the UI is rendered: it measures prose with these fonts.
+            self.painter.paint(&view);
+            let painted = started.elapsed().saturating_sub(rendered);
+            self.stats.frame(rendered, painted, self.painter.built());
+        } else {
+            self.stats.frame(Duration::ZERO, started.elapsed(), 0);
+        }
+        self.painter
+            .apply_motion(self.tabs.front().tui.animation_frame());
         self.painter.scene()
     }
 
@@ -430,8 +526,12 @@ impl Shell {
     fn handled(&mut self, started: Instant, marks: &(u64, Vec<bool>)) {
         self.tabs.forward_events();
         let front = self.tabs.front_mut().tui.take_redraw();
+        let motion = self.tabs.iter_mut().any(|tab| tab.tui.take_motion());
         if front || self.bar_marks() != *marks {
             self.dirty = true;
+        }
+        if motion {
+            self.motion = true;
         }
         self.stats.update(started.elapsed());
     }

@@ -46,9 +46,7 @@ pub(super) fn render_workflow(
     let lines = vec![
         Line::styled(
             row.name.clone(),
-            Style::default()
-                .fg(theme.colors.foreground)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.colors.foreground),
         ),
         Line::styled(
             format!("{} · {}", ignition_text(row), next_run_text(row, &now)),

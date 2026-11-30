@@ -24,7 +24,7 @@
 //! (a link to it on GitHub when the repo is there), the tests that failed
 //! it and their output right under its branch, then its facts and what
 //! can be done to it, each action a link. The pointer on a time shows it
-//! in full; on the agent it is the chat's agent link, with its tip.
+//! in full; on the agent it is the chat's agent link.
 
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;

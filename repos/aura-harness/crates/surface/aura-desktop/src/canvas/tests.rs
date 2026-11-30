@@ -13,6 +13,7 @@ fn a_quad_is_cut_to_the_clip_and_its_atlas_pixels_move_with_it() {
         fill: Fill::Solid,
         u: 0,
         v: 0,
+        motion: crate::scene::Motion::Still,
     };
     let part = clipped(&solid, [15, 0, 100, 25]).expect("overlaps");
     assert_eq!((part.x, part.y, part.w, part.h), (15, 20, 25, 5));

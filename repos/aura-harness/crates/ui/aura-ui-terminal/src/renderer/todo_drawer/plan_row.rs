@@ -31,7 +31,7 @@ pub(super) fn plan_lines(plan: &PlanView, room: usize, theme: &Theme) -> [Line<'
         room.saturating_sub(display_width(MARK) + 1 + display_width(&name) + count.len() + 1);
     let first = Line::from(vec![
         Span::styled(format!("{MARK} "), Style::default().fg(colors.faint)),
-        Span::styled(name, Style::default().fg(colors.list_primary)),
+        Span::styled(name, crate::components::content_text(theme)),
         Span::raw(" ".repeat(fill)),
         Span::styled(count, Style::default().fg(colors.muted)),
     ]);
@@ -43,7 +43,7 @@ pub(super) fn plan_lines(plan: &PlanView, room: usize, theme: &Theme) -> [Line<'
         Span::raw(" ".repeat(display_width(MARK) + 1)),
         Span::styled(
             truncate(&detail, room.saturating_sub(2)),
-            Style::default().fg(colors.muted),
+            crate::components::content_text(theme),
         ),
     ]);
     [first, second]

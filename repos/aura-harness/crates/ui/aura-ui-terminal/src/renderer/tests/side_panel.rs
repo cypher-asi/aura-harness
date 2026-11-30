@@ -112,7 +112,8 @@ fn test_side_panel_star_button_lists_the_whole_project() {
     let buffer = render_buffer(&mut app, 150);
     let lit = buffer[(all, row)].style();
     assert_eq!(buffer[(all, row)].symbol(), SideScope::BUTTON);
-    assert!(lit.add_modifier.contains(ratatui::style::Modifier::BOLD));
+    assert!(!lit.add_modifier.contains(ratatui::style::Modifier::BOLD));
+    assert_eq!(lit.fg, Some(test_theme().colors.text));
     let screen = render_rows(&mut app, 150).join("\n");
     assert!(
         screen.contains("job-a1") && screen.contains("job-b1"),
@@ -222,9 +223,9 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
     let buffer = render_buffer(&mut app, 300);
     let row = row_of(&buffer, "PROCESSES");
     let (label, label_style) = find_cell(&buffer, row, "SANDBOX").unwrap();
-    assert!(label_style.add_modifier.contains(Modifier::BOLD));
+    assert!(!label_style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(label_style.bg, Some(Color::Reset), "active, unfocused");
-    assert_eq!(label_style.fg, Some(theme.colors.foreground));
+    assert_eq!(label_style.fg, Some(theme.colors.text));
     let screen = render_rows(&mut app, 300).join("\n");
     assert!(!screen.contains("FILES"), "{screen}");
 

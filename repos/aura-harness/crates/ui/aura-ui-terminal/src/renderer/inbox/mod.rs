@@ -127,10 +127,7 @@ fn inbox_line(row: &InboxRow, width: usize, state: CellState, theme: &Theme) -> 
             expanded,
             ..
         } => {
-            let mut text = name_style(Tone::Active, theme);
-            if *unread {
-                text = text.add_modifier(Modifier::BOLD);
-            }
+            let text = name_style(Tone::Active, theme);
             let thread = ThreadRow {
                 subject,
                 count: *count,
@@ -268,7 +265,7 @@ pub(super) fn thread_lines(
         let selected = view.selected == Some(mail.id);
         lines.push(message_header(mail, unfolded, selected, width, theme));
         if unfolded {
-            let body = Style::default().fg(theme.colors.foreground);
+            let body = crate::components::content_text(theme);
             lines.extend(mail.text.lines().map(|line| {
                 Line::from(Span::styled(
                     format!("  {}", line.replace('\t', "    ")),
@@ -298,14 +295,16 @@ fn message_header(
         clock(mail.sent_ms)
     );
     let header = truncate_record_info(&header, width);
-    let style = if selected {
-        Style::default()
-            .fg(theme.colors.on_selection)
-            .bg(theme.colors.selection)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.colors.text)
-    };
+    let style = crate::components::as_content(
+        theme,
+        if selected {
+            Style::default()
+                .fg(theme.colors.on_selection)
+                .bg(theme.colors.selection)
+        } else {
+            Style::default().fg(theme.colors.text)
+        },
+    );
     let room = width.saturating_sub(display_width(&header) + 3);
     let mut spans = vec![Span::styled(header, style)];
     if !unfolded && room > 0 {
@@ -314,7 +313,7 @@ fn message_header(
             spans.push(Span::raw("   "));
             spans.push(Span::styled(
                 preview,
-                Style::default().fg(theme.colors.muted),
+                crate::components::content_text(theme),
             ));
         }
     }

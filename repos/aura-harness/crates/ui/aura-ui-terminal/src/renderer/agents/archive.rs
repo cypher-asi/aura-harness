@@ -12,7 +12,8 @@
 use super::draw_list;
 use super::projects::spawn_guides;
 use crate::components::{
-    cell_style, format_ago, tree_row, truncate_record_info, CellState, StatusIcon, ROW_INSET,
+    cell_style, content_text, format_ago, tree_row, truncate_record_info, CellState, StatusIcon,
+    ROW_INSET,
 };
 use crate::renderer::chrome::ScrollView;
 use crate::renderer::side_list::empty_line;
@@ -112,14 +113,14 @@ struct Archive<'s> {
 }
 
 impl Archive<'_> {
-    /// The header of the day `label`, from the icon column on, in muted
-    /// capitals like a project's.
+    /// The header of the day `label`, from the icon column on, in content
+    /// gray capitals like a project's.
     fn day_line<'a>(&self, label: &str) -> Line<'a> {
         let room = usize::from(self.inner.width).saturating_sub(2 * ROW_INSET);
         let label = truncate_record_info(&label.to_uppercase(), room);
         Line::from(Span::styled(
             format!("{:ROW_INSET$}{label}", ""),
-            Style::default().fg(self.theme.colors.muted),
+            content_text(self.theme),
         ))
     }
 

@@ -95,9 +95,9 @@ fn body_follows_chatgpt_contract() {
     ] {
         assert!(body.get(rejected).is_none(), "{rejected} must be omitted");
     }
-    assert_eq!(body["tools"][0]["type"], "namespace");
-    assert_eq!(body["tools"][0]["name"], TOOL_NAMESPACE);
-    assert_eq!(body["tools"][0]["tools"][0]["parameters"]["type"], "object");
+    assert_eq!(body["tools"][0]["type"], "function");
+    assert_eq!(body["tools"][0]["name"], "read_file");
+    assert_eq!(body["tools"][0]["parameters"]["type"], "object");
 }
 
 #[test]
@@ -121,7 +121,8 @@ fn body_input_maps_history_to_responses_items() {
         ]
     );
     assert_eq!(input[1]["encrypted_content"], "opaque");
-    assert_eq!(input[3]["namespace"], TOOL_NAMESPACE);
+    assert!(input[3].get("namespace").is_none());
+    assert_eq!(input[3]["name"], "read_file");
     assert_eq!(input[3]["arguments"], r#"{"path":"a.rs"}"#);
     assert_eq!(input[4]["call_id"], "call_1");
     assert_eq!(input[4]["output"], "fn main() {}");
@@ -165,7 +166,7 @@ fn tool_turn_events() -> Vec<Value> {
         json!({"type": "response.output_text.delta", "output_index": 1, "delta": "look."}),
         json!({"type": "response.output_item.done", "output_index": 1, "item": {"type": "message"}}),
         json!({"type": "response.output_item.added", "output_index": 2, "item": {
-            "type": "function_call", "call_id": "call_9", "name": "read_file", "namespace": "aura"}}),
+            "type": "function_call", "call_id": "call_9", "name": "read_file"}}),
         json!({"type": "response.function_call_arguments.delta", "output_index": 2, "delta": "{\"path\":"}),
         json!({"type": "response.function_call_arguments.delta", "output_index": 2, "delta": "\"a.rs\"}"}),
         json!({"type": "response.output_item.done", "output_index": 2, "item": {
@@ -388,21 +389,18 @@ fn no_salt_sends_the_body_as_without_the_field() {
         unsalted.system_preamble = preamble.map(str::to_string);
         assert_eq!(salted(None, preamble), convert::request_body(&unsalted));
     }
-    assert_eq!(
-        salted(None, None)["tools"][0]["description"],
-        "Aura harness tools"
-    );
+    assert_eq!(salted(None, None)["tools"][0]["description"], "Read a file");
 }
 
 #[test]
-fn salt_scopes_the_namespace_and_instructions() {
+fn salt_scopes_the_tools_and_instructions() {
     let a = salted(Some("x:A"), None);
     let b = salted(Some("x:B"), None);
 
     assert_ne!(a["tools"], b["tools"]);
     assert_eq!(
         a["tools"][0]["description"],
-        "Aura harness tools\n\n[cache scope: x:A]"
+        "Read a file\n\n[cache scope: x:A]"
     );
     assert_ne!(a["instructions"], b["instructions"]);
     assert_eq!(a["instructions"], "[cache scope: x:A]\n\nbe helpful");

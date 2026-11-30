@@ -1,4 +1,4 @@
-//! OpenAI Responses API client for Sign in with ChatGPT.
+//! OpenAI Responses API client for a ChatGPT plan signed in through Codex.
 //!
 //! Used behind [`crate::CredentialedProvider`], which supplies the
 //! ChatGPT access token. Always streams with `store: false`; reasoning
@@ -25,11 +25,9 @@ use crate::{
 };
 use decode::Decoder;
 
-/// Default API base; override with `AURA_CHATGPT_API_URL`.
-pub const DEFAULT_API_BASE: &str = "https://api.openai.com/v1";
-
-/// Namespace wrapping the harness's function tools.
-pub(crate) const TOOL_NAMESPACE: &str = "aura";
+/// Codex Responses API base; override with `AURA_CHATGPT_API_URL`.
+/// Requests are `POST {base}/responses`.
+pub const DEFAULT_API_BASE: &str = "https://chatgpt.com/backend-api/codex";
 
 const REASONING_PREFIX: &str = "openai-responses:";
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);

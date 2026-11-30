@@ -278,9 +278,7 @@ impl Canvas<'_> {
     /// them is, after the marker that folds it. The agent on screen goes
     /// unnamed; its name is the chat's.
     fn names(&mut self) {
-        let style = Style::default()
-            .fg(self.theme.colors.secondary)
-            .add_modifier(Modifier::BOLD);
+        let style = Style::default().fg(self.theme.colors.secondary);
         for span in self.layout.spans.iter().filter(|span| span.lane != 0) {
             let y = self.layout.bands[span.band].y;
             let start = FlowLayout::column_x(span.first);

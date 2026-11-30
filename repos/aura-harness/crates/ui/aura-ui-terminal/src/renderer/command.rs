@@ -22,11 +22,9 @@ fn token_style(kind: TokenKind, theme: &Theme) -> Style {
     let style = Style::default();
     match kind {
         TokenKind::Space => style,
-        TokenKind::Program => style.fg(theme.colors.success).add_modifier(Modifier::BOLD),
+        TokenKind::Program => style.fg(theme.colors.success),
         TokenKind::Flag => style.fg(theme.colors.warning),
-        TokenKind::Operator => style
-            .fg(theme.colors.secondary)
-            .add_modifier(Modifier::BOLD),
+        TokenKind::Operator => style.fg(theme.colors.secondary),
         TokenKind::Quoted => style.fg(theme.colors.text),
         TokenKind::Arg => style.fg(theme.colors.foreground),
     }

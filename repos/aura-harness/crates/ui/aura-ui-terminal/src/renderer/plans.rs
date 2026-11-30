@@ -39,12 +39,12 @@ pub(super) const fn marker_color(state: TodoState, theme: &Theme) -> Color {
     }
 }
 
-/// How a todo's text is drawn, everywhere a todo shows: in its box's
-/// color, bold while in progress, struck through when cancelled.
+/// How a todo's text is drawn, everywhere a todo shows: content gray,
+/// struck through when cancelled. The marker carries the state color.
 pub(super) fn todo_style(state: TodoState, theme: &Theme) -> Style {
     let style = Style::default().fg(marker_color(state, theme));
     match state {
-        TodoState::InProgress => style.add_modifier(Modifier::BOLD),
+        TodoState::InProgress => style,
         TodoState::Cancelled => style.add_modifier(Modifier::CROSSED_OUT),
         TodoState::Pending | TodoState::Completed | TodoState::Closed => style,
     }

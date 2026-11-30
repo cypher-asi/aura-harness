@@ -185,3 +185,22 @@ fn apply_rejects_empty_project_id_and_writes_nothing() {
         assert!(agents.is_empty().unwrap(), "{mode}");
     }
 }
+
+#[test]
+fn a_row_without_a_plan_limit_fallback_reads_as_none_and_writes_without_one() {
+    let row = agent("zns-old", 0);
+    let json = serde_json::to_value(&row).unwrap();
+    assert!(
+        json.get("plan_limit_fallback").is_none(),
+        "a row without a choice is written as before: {json}"
+    );
+    let old: AgentRecord = serde_json::from_value(json).unwrap();
+    assert_eq!(old.plan_limit_fallback, None);
+
+    let chosen = AgentRecord {
+        plan_limit_fallback: Some("zos".to_string()),
+        ..row
+    };
+    let back: AgentRecord = serde_json::from_slice(&serde_json::to_vec(&chosen).unwrap()).unwrap();
+    assert_eq!(back, chosen);
+}

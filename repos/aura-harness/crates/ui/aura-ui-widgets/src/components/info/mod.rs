@@ -106,11 +106,9 @@ impl<'t> Info<'t> {
         self
     }
 
-    /// What the document describes, at its top: bold `foreground`.
+    /// What the document describes, at its top, in the content gray.
     pub fn title(&mut self, text: &str) {
-        let style = Style::default()
-            .fg(self.theme.colors.foreground)
-            .add_modifier(Modifier::BOLD);
+        let style = Style::default().fg(self.theme.colors.text);
         self.flush(text, style);
     }
 
@@ -137,7 +135,7 @@ impl<'t> Info<'t> {
         let room = self.width.saturating_sub(title.width() + 2);
         let mut spans = vec![Span::styled(
             title,
-            Style::default().fg(self.theme.colors.secondary),
+            Style::default().fg(self.theme.colors.text),
         )];
         if let Some(note) = note.filter(|_| room > 0) {
             spans.push(Span::styled(

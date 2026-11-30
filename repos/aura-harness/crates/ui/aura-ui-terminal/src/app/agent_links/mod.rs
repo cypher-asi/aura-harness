@@ -229,40 +229,6 @@ impl App {
         let first = named.next()?;
         named.all(|id| id == first).then(|| first.to_string())
     }
-
-    /// What the tooltip of `agent_id`'s code says: its code, its kind and
-    /// what it is doing now. `None` for an agent the app doesn't know.
-    pub(crate) fn agent_link_label(&self, agent_id: &str) -> Option<String> {
-        let agent = self.known_agent(agent_id)?;
-        let code = agent.code.as_deref().unwrap_or(&agent.name);
-        let kind = agent.definition.as_deref().unwrap_or(&agent.name);
-        let archived = self.archived.items.iter().any(|a| a.id == agent.id);
-        Some(format!(
-            "{code} · {kind} · {}",
-            agent_status(agent, archived)
-        ))
-    }
-}
-
-/// What `agent` is doing, in a word or two, for its code's tooltip.
-fn agent_status(agent: &AgentSummary, archived: bool) -> &'static str {
-    if agent.error.is_some() {
-        "failed"
-    } else if agent.waiting_for_sign_in {
-        "waiting for sign-in"
-    } else if agent.starting {
-        "starting"
-    } else if agent.reconnecting {
-        "reconnecting"
-    } else if agent.waiting {
-        "waiting for its machine"
-    } else if agent.running {
-        "working"
-    } else if archived {
-        "archived"
-    } else {
-        "idle"
-    }
 }
 
 #[cfg(test)]

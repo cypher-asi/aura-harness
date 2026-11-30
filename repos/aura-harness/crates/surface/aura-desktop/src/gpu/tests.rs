@@ -5,7 +5,7 @@ use crate::geom::{Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
 use crate::paint::{Painter, View};
 use crate::raster;
-use crate::scene::{Fill, Quad, Scene};
+use crate::scene::{Fill, Motion, Quad, Scene};
 use crate::shapes;
 use crate::tab_bar::{self, Bar};
 use crate::text::Atlas;
@@ -169,6 +169,7 @@ fn picture_quads(text: &mut TextSystem, quads: &mut Vec<Quad>) {
             fill: Fill::Image,
             u: slot.u,
             v: slot.v,
+            motion: Motion::Still,
         });
     }
 }
@@ -245,6 +246,7 @@ fn the_gpu_follows_the_atlas_as_it_grows_and_starts_over() {
                 fill: Fill::Image,
                 u: slot.u,
                 v: slot.v + 40,
+                motion: Motion::Still,
             });
         }
         same(
@@ -267,8 +269,7 @@ fn grid_buffer() -> Buffer {
     let plain = Style::default();
     let loud = plain
         .fg(TermColor::Rgb(255, 180, 0))
-        .bg(TermColor::Rgb(40, 0, 90))
-        .add_modifier(Modifier::BOLD);
+        .bg(TermColor::Rgb(40, 0, 90));
     buffer.set_string(0, 0, "\u{256d}\u{2500} agents \u{2500}\u{2500}\u{2500}\u{256e} \u{28f7} working \u{2588}\u{2593}\u{2592}\u{2591}", plain);
     buffer.set_string(
         0,
@@ -320,6 +321,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             cols: COLS,
             rows: ROWS,
             prose: &[],
+            content: &[],
             panes: &[],
             bands: &[],
             cursor: Some(ratatui::layout::Position::new(3, 2)),
@@ -330,6 +332,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             slide: None,
             canvas: None,
             workflow: None,
+            context: None,
         };
         painter.paint_with(&view, &mut text);
         generations.push(text.atlas().generation());
@@ -364,6 +367,7 @@ fn a_quad_is_encoded_as_the_shader_reads_it() {
         fill: Fill::Mask,
         u: 512,
         v: 96,
+        motion: Motion::Still,
     };
     let mut bytes = Vec::new();
     encode(&mut bytes, &quad);

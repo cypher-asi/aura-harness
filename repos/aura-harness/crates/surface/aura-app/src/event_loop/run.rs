@@ -31,6 +31,8 @@ enum Arrived {
     ListsDue,
     /// The loop's paced inbox save is due
     SaveDue,
+    /// A window gathering a coordinator's messages is over
+    GatherDue,
     /// Time for startup's next step: nothing else waited
     Startup,
 }
@@ -52,6 +54,7 @@ impl Arrived {
             Self::Machine(_) => "machine ask",
             Self::ListsDue => "agent lists",
             Self::SaveDue => "inbox save",
+            Self::GatherDue => "gathered messages",
             Self::Startup => "startup step",
         }
     }
@@ -93,6 +96,7 @@ async fn next_arrival(
         Some(outcome) = inbox.link_rx.recv() => Arrived::Link(outcome),
         () = hub.loop_work.lists.due() => Arrived::ListsDue,
         () = hub.loop_work.saves.due() => Arrived::SaveDue,
+        () = hub.loop_work.gather.due() => Arrived::GatherDue,
         () = inbox.quit.cancelled() => return None,
         event = state.events.recv() => Arrived::Ui(event?),
         () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
@@ -182,6 +186,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
             }
         }
         Arrived::SaveDue => inbox::save_due(state),
+        Arrived::GatherDue => gather::start_due(state).await,
         // Run by the loop itself, with its own `startup`.
         Arrived::Startup => {}
         Arrived::Ui(event) => {

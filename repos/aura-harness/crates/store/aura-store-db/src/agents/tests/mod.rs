@@ -43,6 +43,7 @@ fn agent(zns_id: &str, position: u64) -> AgentRecord {
         subtitle: None,
         archived_at: None,
         spawned_by: None,
+        plan_limit_fallback: None,
     }
 }
 

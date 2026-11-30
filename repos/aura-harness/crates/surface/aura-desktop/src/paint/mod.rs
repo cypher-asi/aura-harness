@@ -11,13 +11,15 @@
 //!
 //! Every background, line and shape of the frame comes before any of its
 //! text: text is never covered by the background of the row below it.
-//! A tooltip comes after all of it, so it covers the text under it.
+//! What is drawn over a list band comes after all of it, so it covers the
+//! text under it.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
 mod bands;
 mod brush;
+mod motion;
 
 pub use bands::cell_in_bands;
 
@@ -29,8 +31,8 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
-use aura_ui_terminal::{ListBand, ProseRow};
-use brush::{cut, prose_at, prose_columns, Brush, Row};
+use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
+use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
@@ -45,6 +47,8 @@ pub struct View<'a> {
     pub rows: u16,
     /// Rows of chat prose, set in the proportional face
     pub prose: &'a [ProseRow],
+    /// Panel item lines set in the proportional face at the grid's size
+    pub content: &'a [ContentRun],
     /// The panels, in cells: rows are painted in pieces cut at their
     /// borders
     pub panes: &'a [Rect],
@@ -65,6 +69,9 @@ pub struct View<'a> {
     pub canvas: Option<Canvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
+    /// The context ring and its card, over the blank cells at the bottom
+    /// right of the chat text
+    pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
 }
 
 /// The chat's body, part of a row up from where its cells are.
@@ -99,7 +106,8 @@ pub struct Painter {
     tall_rows: bands::TallRows,
     basis: Option<Basis>,
     frame: Layers,
-    /// What covers the rest of the frame, text included: a tooltip
+    /// What covers the rest of the frame, text included: rows drawn over
+    /// a list band
     top: Layers,
     scratch: Layers,
     scene: Scene,
@@ -147,6 +155,17 @@ impl Painter {
         self.built
     }
 
+    /// Move spinner, aura and shimmer quads to animation frame `frame`.
+    /// The grid is not painted again: the same instances are drawn.
+    pub fn apply_motion(&mut self, frame: usize) {
+        text::with(|text| self.apply_motion_with(frame, text));
+    }
+
+    /// [`Self::apply_motion`] with the fonts and atlas of `text`.
+    pub fn apply_motion_with(&mut self, frame: usize, text: &mut crate::text::TextSystem) {
+        motion::apply(&mut self.scene.quads, text.atlas_mut(), frame);
+    }
+
     #[allow(clippy::cast_possible_truncation)]
     fn lay_out(&mut self, view: &View<'_>, text: &mut TextSystem) {
         let (metrics, palette) = (view.metrics, view.palette);
@@ -180,7 +199,10 @@ impl Painter {
             workflow.quads(brush.text, metrics, grid, &mut self.frame);
         }
         view.chrome.quads(brush.text, &mut self.frame, bar);
-        view.chrome.tooltip_quads(brush.text, &mut self.top, bar);
+        if let Some(indicator) = view.context {
+            let grid = Point::new(origin.x, bar + origin.y);
+            crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
+        }
 
         let on_grid = |at: &Position| at.x < view.cols && at.y < view.rows;
         if let Some(at) = view.cursor.filter(on_grid) {
@@ -234,6 +256,7 @@ impl Painter {
             let row = Painted {
                 cells,
                 prose: prose_at(view.prose, index),
+                content: content_columns(view.content, index),
                 top: row_top,
                 y,
                 bands: view.bands,
@@ -246,6 +269,7 @@ impl Painter {
                 let row = Painted {
                     cells: slide.next,
                     prose: slide.next_prose,
+                    content: Vec::new(),
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
@@ -258,6 +282,7 @@ impl Painter {
     /// Paint `row` piece by piece, cut at the borders of the `panes` that
     /// cross it. The pieces inside a sliding `body` go up by its slide,
     /// cut to its pixel rows; with `only_body`, the others are left out.
+    #[allow(clippy::cast_possible_truncation)]
     fn paint_row(
         &mut self,
         brush: &mut Brush<'_>,
@@ -297,12 +322,22 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
-            let quads = self
-                .rows
-                .row(columns.start, &cells[columns.clone()], prose, |out| {
+            let quads = self.rows.row(
+                columns.start,
+                &cells[columns.clone()],
+                prose,
+                &row.content,
+                |out| {
                     let looks = looks.get_or_insert_with(|| brush.looks(cells));
-                    brush.piece(out, &Row { cells, looks }, columns, prose);
-                });
+                    brush.piece(
+                        out,
+                        &Row { cells, looks },
+                        columns.clone(),
+                        prose,
+                        &row.content,
+                    );
+                },
+            );
             match inside {
                 Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
                 None => self.frame.extend_lowered(quads, row.top),
@@ -320,6 +355,8 @@ type Sliding = (Rect, i32, Range<i32>);
 struct Painted<'a> {
     cells: &'a [Cell],
     prose: Option<&'a ProseRow>,
+    /// Content-face columns on this row
+    content: Vec<Range<usize>>,
     /// Its top on the window, in pixels
     top: i32,
     /// Its screen row

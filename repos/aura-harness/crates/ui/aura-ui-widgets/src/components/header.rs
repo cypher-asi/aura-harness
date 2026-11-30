@@ -71,12 +71,7 @@ impl HeaderBar {
     fn spans(&self, theme: &Theme) -> Vec<Span<'_>> {
         let mut spans = vec![
             Span::styled("  ◈ ", Style::default().fg(theme.colors.primary)),
-            Span::styled(
-                &self.app_name,
-                Style::default()
-                    .fg(theme.colors.primary)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(&self.app_name, Style::default().fg(theme.colors.primary)),
         ];
 
         if let Some(agent) = &self.agent_id {

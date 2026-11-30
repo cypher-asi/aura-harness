@@ -101,6 +101,9 @@ async fn begin_plan_link(
         },
         kind.label(),
     );
+    if let Some(code) = pending.user_code() {
+        println!("  Enter this code: {code}\n");
+    }
     Ok(pending)
 }
 
@@ -120,6 +123,9 @@ async fn finish_plan_link(
         let mut code = String::new();
         std::io::stdin().read_line(&mut code)?;
         auth.finish_link(pending, Some(code.trim())).await?
+    } else if pending.user_code().is_some() {
+        println!("Waiting for that code to be approved (Ctrl+C to cancel)...");
+        auth.finish_link(pending, None).await?
     } else {
         println!(
             "Waiting for the browser to finish (Ctrl+C to cancel; on another machine use `aura login {} --paste`)...",

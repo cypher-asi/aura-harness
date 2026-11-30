@@ -74,7 +74,7 @@ fn moved(column: usize, row: usize) -> MouseEvent {
 }
 
 #[test]
-fn a_failure_the_row_cuts_off_shows_whole_under_the_pointer() {
+fn a_failure_the_row_cuts_off_stays_cut_off_under_the_pointer() {
     let why = "Could not start on a cloud machine: `cargo test --workspace --no-run` on \
                aura-proj-575d-build-fa8472 exited with 101: error[E0063]: missing field \
                `run_started` in initializer of `TurnExtras`";
@@ -98,8 +98,8 @@ fn a_failure_the_row_cuts_off_shows_whole_under_the_pointer() {
     app.handle_mouse(moved(column, row));
 
     let pointed = render_rows(&mut app, 140).join("\n");
-    assert!(pointed.contains("TurnExtras"), "{pointed}");
-    assert!(pointed.contains("run_started"), "{pointed}");
+    assert!(!pointed.contains("TurnExtras"), "still cut off: {pointed}");
+    assert!(!pointed.contains("run_started"), "still cut off: {pointed}");
 }
 
 #[test]

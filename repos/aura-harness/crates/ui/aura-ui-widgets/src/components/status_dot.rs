@@ -79,6 +79,14 @@ mod tests {
             assert!(!span.style.add_modifier.contains(Modifier::BOLD));
             for other in &all[at + 1..] {
                 let looks = |d: &StatusDot| (d.glyph(), d.color(&theme));
+                // Ready and under way share the accent. The rest differ.
+                if matches!(
+                    (*dot, *other),
+                    (StatusDot::Ok, StatusDot::Busy) | (StatusDot::Busy, StatusDot::Ok)
+                ) {
+                    assert_eq!(looks(dot).1, looks(other).1, "{dot:?} {other:?}");
+                    continue;
+                }
                 assert_ne!(looks(dot), looks(other), "{dot:?} {other:?}");
             }
         }

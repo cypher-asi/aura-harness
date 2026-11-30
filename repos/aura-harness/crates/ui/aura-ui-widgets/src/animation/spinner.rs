@@ -6,6 +6,23 @@ use std::time::{Duration, Instant};
 /// Spinner frame sets.
 const DOTS_FRAMES: &[&str] = &["◐", "◓", "◑", "◒"];
 const BRAILLE_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/// The braille spinner's glyph on frame `frame`.
+#[must_use]
+pub fn braille_frame(frame: usize) -> char {
+    braille_frame_str(frame).chars().next().unwrap_or('⠋')
+}
+
+/// The braille spinner's glyph on frame `frame`, as text.
+#[must_use]
+pub fn braille_frame_str(frame: usize) -> &'static str {
+    BRAILLE_FRAMES[frame % BRAILLE_FRAMES.len()]
+}
+
+/// A private-use mark standing in for a spinner the desktop retouches.
+pub const HELD_SPINNER: char = '\u{E000}';
+/// The two private-use marks standing in for an aura ring's cells.
+pub const HELD_AURA: [char; 2] = ['\u{E001}', '\u{E002}'];
 const WAVE_FRAMES: &[&str] = &[
     "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂",
 ];

@@ -6,17 +6,17 @@
 //!
 //! | Color       | Hex Code | Constant   | Usage                              |
 //! |-------------|----------|------------|------------------------------------|
-//! | Cyan/Green  | #01f4cb  | `CYAN`     | The accent: status, success        |
-//! | Blue        | #01a4f4  | `BLUE`     | Info, links                        |
-//! | Purple      | #cb01f4  | `PURPLE`   | Code block keywords                |
-//! | Red         | #e06c75  | `RED`      | Errors, danger                     |
-//! | White       | #ffffff  | `WHITE`    | Titles, emphasized text            |
-//! | Gray        | #808080  | `GRAY`     | Muted text, secondary info         |
-//! | Dim gray    | #5a5a5a  | `DIM_GRAY` | Borders, markers, the footer       |
-//! | Graphite    | #191919  | `BLACK`    | Background, around a dialog too    |
+//! | Cyan/Green  | #01f4cb  | `CYAN`     | The accent: status, the selected tab |
+//! | Purple      | #cb01f4  | `PURPLE`   | Syntax keywords only               |
+//! | Red         | #e06c75  | `RED`      | Failures                           |
+//! | White       | #ffffff  | `WHITE`    | The user's words, text on a fill   |
+//! | Light gray  | #f2f2f2  | `LIGHT_GRAY` | Content text                     |
+//! | Gray        | #808080  | `GRAY`     | Meta text                          |
+//! | Dim gray    | #5a5a5a  | `DIM_GRAY` | Chrome: borders, rules, guides     |
+//! | Graphite    | #191919  | `BLACK`    | Background                         |
 
 mod cyber;
 mod theme;
 
-pub use cyber::{cyber_theme, BLACK, BLUE, CYAN, DIM_GRAY, GRAY, PURPLE, RED, WHITE};
+pub use cyber::{cyber_theme, BLACK, CYAN, DIM_GRAY, GRAY, LIGHT_GRAY, PURPLE, RED, WHITE};
 pub use theme::{BorderStyle, Theme, ThemeColors};

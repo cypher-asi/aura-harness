@@ -210,13 +210,7 @@ fn draw_card(
     let rect = CanvasRect::node(at);
     draw_border(buf, view, rect, (node.is_ignition(), border));
     let head = format!(" {} {} ", mark(node), title(node));
-    draw_text(
-        buf,
-        view,
-        (rect.x + 2, rect.y),
-        &head,
-        border.add_modifier(Modifier::BOLD),
-    );
+    draw_text(buf, view, (rect.x + 2, rect.y), &head, border);
     let fg = Style::default().fg(theme.colors.foreground);
     draw_text(buf, view, (rect.x + 2, rect.y + 1), &subtitle(node), fg);
     let dot = status.map_or(crate::components::StatusDot::Off, RunStatus::dot);

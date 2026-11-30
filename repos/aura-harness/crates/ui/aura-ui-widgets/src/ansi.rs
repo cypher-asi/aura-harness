@@ -54,7 +54,9 @@ fn apply_sgr(mut style: Style, base: Style, params: &str) -> Style {
     while let Some(code) = codes.next() {
         style = match code {
             0 => base,
-            1 => style.add_modifier(Modifier::BOLD),
+            // Bold is not used. The code is accepted so a reset still
+            // matches, and the text stays at its weight.
+            1 => style,
             2 => style.add_modifier(Modifier::DIM),
             3 => style.add_modifier(Modifier::ITALIC),
             4 => style.add_modifier(Modifier::UNDERLINED),
@@ -97,7 +99,11 @@ fn apply_sgr(mut style: Style, base: Style, params: &str) -> Style {
 }
 
 fn indexed(code: u16) -> Color {
-    Color::Indexed(u8::try_from(code).unwrap_or(u8::MAX))
+    match code {
+        // Blue and bright blue become the accent. No other blue.
+        4 | 12 => crate::themes::CYAN,
+        _ => Color::Indexed(u8::try_from(code).unwrap_or(u8::MAX)),
+    }
 }
 
 /// The color after a `38` / `48`: `5;n` (256-color) or `2;r;g;b` (24-bit).
@@ -123,10 +129,7 @@ mod tests {
         let base = Style::default().fg(Color::White);
         let spans = line_spans("\x1b[01;34msrc\x1b[0m  Cargo.toml", base);
         assert_eq!(texts(&spans), ["src", "  Cargo.toml"]);
-        assert_eq!(
-            spans[0].style,
-            base.fg(Color::Indexed(4)).add_modifier(Modifier::BOLD)
-        );
+        assert_eq!(spans[0].style, base.fg(crate::themes::CYAN));
         assert_eq!(spans[1].style, base);
     }
 

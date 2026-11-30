@@ -24,7 +24,7 @@ fn table_renders_with_borders_and_alignment() {
         .iter()
         .filter(|s| s.content == "Name")
         .collect();
-    assert!(has(header[0].style, Modifier::BOLD));
+    assert!(!has(header[0].style, Modifier::BOLD));
 }
 
 #[test]

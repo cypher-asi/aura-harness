@@ -4,7 +4,7 @@
 use super::start_work::start_work;
 use super::steering::SteerSource;
 use super::turns::{Prompt, Work};
-use super::{attachments, cloud, hud, LoopState};
+use super::{attachments, cloud, gather, hud, LoopState};
 use aura_core_types::AgentId;
 use aura_ui::events::ImageAttachment;
 use tracing::info;
@@ -106,6 +106,12 @@ pub(super) async fn submit(state: &mut LoopState<'_>, agent_id: AgentId, work: W
             hud::send_queued(state, agent_id).await;
             return;
         }
+    }
+    if gather::holds(state, agent_id, &work) {
+        info!(%agent_id, "Gathering the coordinator's messages for one turn; queueing work");
+        state.queued.push_back(agent_id, work);
+        hud::send_queued(state, agent_id).await;
+        return;
     }
     let Some(work) = cloud::submit(state, agent_id, work).await else {
         return;

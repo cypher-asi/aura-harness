@@ -236,15 +236,8 @@ fn heading(line: &str) -> Option<(usize, &str)> {
     Some((level, title))
 }
 
-fn heading_style(level: usize, base: Style, theme: &Theme) -> Style {
-    let bold = base.add_modifier(Modifier::BOLD);
-    match level {
-        1 => bold
-            .fg(theme.colors.primary)
-            .add_modifier(Modifier::UNDERLINED),
-        2 => bold.fg(theme.colors.primary),
-        _ => bold.fg(theme.colors.foreground),
-    }
+fn heading_style(_level: usize, base: Style, theme: &Theme) -> Style {
+    base.fg(theme.colors.text)
 }
 
 /// `---`, `***`, `___`, optionally spaced (`- - -`).

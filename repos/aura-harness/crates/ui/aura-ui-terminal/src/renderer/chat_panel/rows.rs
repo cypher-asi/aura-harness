@@ -179,22 +179,20 @@ fn mark_rows(
     let height = padded.height as usize;
     highlight_hovered(buffer, app.hover(), layout, (padded, height), theme);
     light_jumped(buffer, layout, (body, height), theme);
-    place_links(buffer, (app, theme), (layout, packed), (padded, height));
+    place_links(buffer, app, (layout, packed), (padded, height));
 }
 
 /// Put the links of the rows on screen where they were drawn, underline
-/// the one the pointer is on (with an agent code's tooltip), and hand
-/// them to `app` for the pointer.
+/// the one the pointer is on, and hand them to `app` for the pointer.
 fn place_links(
     buffer: &mut Buffer,
-    (app, theme): (&mut App, &Theme),
+    app: &mut App,
     (layout, packed): (&RowLayout, &[(usize, ColumnMap)]),
     (padded, height): (Rect, usize),
 ) {
     let shown = links::place(&layout.link_hits, packed, (layout.start, height));
     links::underline_hovered(buffer, &shown, app.hover(), (padded, layout.start));
-    app.set_chat_links(shown.clone(), buffer);
-    links::agent_tooltip(buffer, app, &shown, (padded, layout.start), theme);
+    app.set_chat_links(shown, buffer);
 }
 
 /// Where the chat's blocks and its live tail fall in the whole

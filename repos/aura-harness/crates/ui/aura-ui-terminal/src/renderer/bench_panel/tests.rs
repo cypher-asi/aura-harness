@@ -135,7 +135,9 @@ fn a_failed_check_is_an_accent_block_and_nothing_is_blue() {
         .find(|cell| cell.symbol() == "▓")
         .expect("the failed check");
     assert_eq!(block.fg, theme.colors.success);
-    assert!(cells.iter().all(|cell| cell.fg != theme.colors.warning));
+    assert!(cells
+        .iter()
+        .all(|cell| cell.fg != ratatui::style::Color::Rgb(1, 148, 255)));
 }
 
 #[test]

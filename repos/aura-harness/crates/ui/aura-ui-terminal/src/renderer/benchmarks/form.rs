@@ -71,9 +71,7 @@ pub(super) fn form_layout<'a>(
 
 /// The title, and a blank line.
 fn title_lines(theme: &Theme) -> Vec<Line<'static>> {
-    let bold = Style::default()
-        .fg(theme.colors.text)
-        .add_modifier(Modifier::BOLD);
+    let bold = Style::default().fg(theme.colors.text);
     vec![
         Line::from(Span::styled("New benchmark", bold)),
         Line::default(),

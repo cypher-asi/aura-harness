@@ -148,3 +148,61 @@ fn test_truncate_scales_oversized_head_tail_requests() {
     assert!(result.contains("content truncated"));
     assert!(result.len() < content.len());
 }
+
+#[test]
+fn truncating_fits_the_limit_and_again_changes_nothing() {
+    let wide = "Merged — next up: the store … ✓ ".repeat(200);
+    let cases = [
+        (wide.as_str(), 500, None, None),
+        (wide.as_str(), 800, None, None),
+        (wide.as_str(), 200, Some(6_000), Some(3_000)),
+        (wide.as_str(), 30, None, None),
+    ];
+    for (content, max, head, tail) in cases {
+        let once = truncate_content(content, max, head, tail);
+        assert!(once.len() <= max, "{max}: {} bytes", once.len());
+        assert_eq!(truncate_content(&once, max, head, tail), once, "{max}");
+    }
+    let once = truncate_content(&wide, 500, None, None);
+    let (head, rest) = once.split_once("\n\n[...content truncated (").unwrap();
+    let (omitted, tail) = rest.split_once(" chars omitted)...]\n\n").unwrap();
+    assert!(wide.starts_with(head) && wide.ends_with(tail), "{once}");
+    assert_eq!(
+        head.chars().count() + omitted.parse::<usize>().unwrap() + tail.chars().count(),
+        wide.chars().count(),
+        "the marker counts the characters left out"
+    );
+}
+
+#[test]
+fn a_second_pass_leaves_the_history_byte_for_byte_the_same() {
+    use aura_model::ToolResultContent;
+    let wide = "Merged — the queue’s check passed … ✓ ".repeat(100);
+    let mut messages = vec![Message::user("start")];
+    for i in 0..10 {
+        messages.push(Message::assistant(format!("{i} {wide}")));
+        messages.push(Message {
+            role: Role::User,
+            content: vec![ContentBlock::tool_result(
+                format!("tu_{i}"),
+                ToolResultContent::Text(wide.clone()),
+                false,
+            )],
+        });
+    }
+    for tier in [
+        CompactionConfig::aggressive(),
+        CompactionConfig::emergency(),
+        CompactionConfig::minimal(),
+    ] {
+        let mut once = messages.clone();
+        compact_older_messages(&mut once, &tier);
+        let mut twice = once.clone();
+        compact_older_messages(&mut twice, &tier);
+        assert_eq!(
+            serde_json::to_string(&twice).unwrap(),
+            serde_json::to_string(&once).unwrap(),
+            "{tier:?}"
+        );
+    }
+}

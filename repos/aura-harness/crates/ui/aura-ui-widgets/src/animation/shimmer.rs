@@ -1,15 +1,42 @@
 //! A band of light that sweeps across a line of text, frame by frame, to
 //! show the agent is still at work.
 
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
+use std::cell::Cell;
+
+thread_local! {
+    static HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While this is held, [`shimmer_spans`] draws the text in `base` and marks
+/// it so a host can move the band by recoloring those glyphs, instead of
+/// building new spans every frame. Dropping it restores the previous mode.
+pub struct Hold(bool);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        HELD.set(self.0);
+    }
+}
+
+/// Hold glyph motion on this thread for as long as the returned value
+/// lives. The desktop paints a working line once and retouches it.
+pub fn hold_glyphs(on: bool) -> Hold {
+    Hold(HELD.replace(on))
+}
+
+fn glyphs_held() -> bool {
+    HELD.get()
+}
 
 /// Characters on each side of the band's center that it lights.
 const BAND_RADIUS: usize = 3;
-/// Frames the band takes to move one character.
-const FRAMES_PER_STEP: usize = 1;
+/// How far the band's center moves each frame. One character a frame made
+/// a long working line crawl.
+const CHARS_PER_FRAME: usize = 2;
 /// Frames the text rests unlit after the band leaves it.
-const REST_STEPS: usize = 8;
+const REST_FRAMES: usize = 4;
 
 /// `text` split into spans whose color runs from `base` to `highlight` and
 /// back where the band falls on frame `frame`. Every span takes `style`
@@ -28,33 +55,21 @@ pub fn shimmer_spans(
     if chars.is_empty() {
         return Vec::new();
     }
-    // The band starts fully left of the text and leaves it fully on the
-    // right, then rests before the next pass.
-    let travel = chars.len() + 2 * BAND_RADIUS;
-    let cycle = travel + REST_STEPS;
-    // The band's center, counted in characters from `BAND_RADIUS` before
-    // the text's first one.
-    let step = (frame / FRAMES_PER_STEP) % cycle;
-    let colors = rgb(base).zip(rgb(highlight));
-    // Steps of light from the band's edge to its center.
-    let levels = BAND_RADIUS + 1;
-
+    // The desktop keeps these cells still and retouches the band itself.
+    if glyphs_held() {
+        return vec![Span::styled(
+            text.to_string(),
+            style
+                .fg(base)
+                .bg(highlight)
+                .add_modifier(Modifier::RAPID_BLINK),
+        )];
+    }
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut run = String::new();
     let mut run_color = None;
     for (i, ch) in chars.iter().enumerate() {
-        let distance = (i + BAND_RADIUS).abs_diff(step);
-        let color = if step >= travel || distance > BAND_RADIUS {
-            base
-        } else {
-            // Full at the center, fading to the base color at the edges.
-            let lit = levels - distance;
-            match colors {
-                Some((from, to)) => mix(from, to, (lit, levels)),
-                None if 2 * lit >= levels => highlight,
-                None => base,
-            }
-        };
+        let color = band_color(frame, i, chars.len(), base, highlight);
         if run_color.is_some_and(|c| c != color) {
             spans.push(Span::styled(
                 std::mem::take(&mut run),
@@ -68,12 +83,78 @@ pub fn shimmer_spans(
     spans
 }
 
+/// The color of character `index` of a label `len` long on frame `frame`,
+/// from `base` toward `highlight` where the band falls.
+pub fn shimmer_color(
+    frame: usize,
+    index: usize,
+    len: usize,
+    base: (u8, u8, u8),
+    highlight: (u8, u8, u8),
+) -> (u8, u8, u8) {
+    let Color::Rgb(r, g, b) = band_color(
+        frame,
+        index,
+        len,
+        Color::Rgb(base.0, base.1, base.2),
+        Color::Rgb(highlight.0, highlight.1, highlight.2),
+    ) else {
+        return base;
+    };
+    (r, g, b)
+}
+
+/// The color of character `index` on frame `frame`, as the quad stores it.
+#[must_use]
+pub fn shimmer_rgba(
+    frame: usize,
+    index: usize,
+    len: usize,
+    base: [u8; 4],
+    highlight: [u8; 4],
+) -> [u8; 4] {
+    let (r, g, b) = shimmer_color(
+        frame,
+        index,
+        len,
+        (base[0], base[1], base[2]),
+        (highlight[0], highlight[1], highlight[2]),
+    );
+    [r, g, b, base[3]]
+}
+
+/// Where the band sits on `frame` over `len` characters: its center,
+/// counted from `BAND_RADIUS` before the first character, and how far it
+/// travels before the rest.
+fn band_at(frame: usize, len: usize) -> (usize, usize) {
+    let travel = len + 2 * BAND_RADIUS;
+    let cycle = travel + REST_FRAMES * CHARS_PER_FRAME;
+    ((frame * CHARS_PER_FRAME) % cycle, travel)
+}
+
+/// The color of one character. Named colors that RGB cannot stand for
+/// light fully or not at all.
+fn band_color(frame: usize, index: usize, len: usize, base: Color, highlight: Color) -> Color {
+    let (step, travel) = band_at(frame, len);
+    let distance = (index + BAND_RADIUS).abs_diff(step);
+    let levels = BAND_RADIUS + 1;
+    if step >= travel || distance > BAND_RADIUS {
+        return base;
+    }
+    let lit = levels - distance;
+    match rgb(base).zip(rgb(highlight)) {
+        Some((from, to)) => mix(from, to, (lit, levels)),
+        None if 2 * lit >= levels => highlight,
+        None => base,
+    }
+}
+
 /// Frames one pass of the band over `text` takes, from entering on its
 /// left to leaving on its right, for a sweep shown once: frames `0` to
 /// this, not included.
 #[must_use]
 pub fn shimmer_pass_frames(text: &str) -> usize {
-    (text.chars().count() + 2 * BAND_RADIUS) * FRAMES_PER_STEP
+    (text.chars().count() + 2 * BAND_RADIUS).div_ceil(CHARS_PER_FRAME)
 }
 
 /// `color` as red, green and blue, when it has a fixed value.
@@ -147,19 +228,22 @@ mod tests {
                 (BASE, LIGHT),
             ))
         };
-        // On this frame the band's center is on the first character.
-        let first = at(BAND_RADIUS);
-        assert_eq!(first[0], LIGHT);
-        assert_eq!(first[BAND_RADIUS + 1], BASE);
-        let next = at(BAND_RADIUS + 1);
-        assert_eq!(next[1], LIGHT);
-        assert_ne!(next[0], LIGHT);
+        // The center lands on a character when `frame * CHARS_PER_FRAME`
+        // is that character's index plus the radius. It then moves on by
+        // `CHARS_PER_FRAME`.
+        let on = |index: usize| (index + BAND_RADIUS) / CHARS_PER_FRAME;
+        let first = at(on(1));
+        assert_eq!(first[1], LIGHT);
+        assert_eq!(first[1 + BAND_RADIUS + 1], BASE);
+        let next = at(on(1) + 1);
+        assert_eq!(next[1 + CHARS_PER_FRAME], LIGHT);
+        assert_ne!(next[1], LIGHT);
     }
 
     #[test]
     fn rests_unlit_between_passes() {
-        let len = "abc".chars().count();
-        let resting = len + 2 * BAND_RADIUS;
+        let travel = "abc".chars().count() + 2 * BAND_RADIUS;
+        let resting = travel.div_ceil(CHARS_PER_FRAME);
         let spans = shimmer_spans("abc", resting, Style::default(), (BASE, LIGHT));
         assert!(colors(&spans).iter().all(|c| *c == BASE));
         assert_eq!(spans.len(), 1);
@@ -185,15 +269,17 @@ mod tests {
 
     #[test]
     fn named_colors_without_rgb_still_light_the_band() {
+        // Center on the character at index 1.
+        let frame = (1 + BAND_RADIUS) / CHARS_PER_FRAME;
         let spans = shimmer_spans(
             "abcdef",
-            BAND_RADIUS + 2,
+            frame,
             Style::default(),
             (Color::Blue, Color::Cyan),
         );
         let colors = colors(&spans);
-        assert_eq!(colors[2], Color::Cyan);
-        assert_eq!(colors[5], Color::Blue);
+        assert_eq!(colors[1], Color::Cyan);
+        assert_eq!(colors[1 + BAND_RADIUS + 1], Color::Blue);
     }
 
     #[test]

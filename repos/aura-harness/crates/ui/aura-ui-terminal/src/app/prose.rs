@@ -2,14 +2,28 @@
 //! bound to a cell grid can set it in a proportional font.
 
 use super::App;
+use crate::components::CONTENT_MARK;
 use crate::renderer::ChatLineCache;
 use ratatui::buffer::{Buffer, Cell};
-use ratatui::style::Modifier;
+use ratatui::style::{Color, Modifier};
 use std::ops::Range;
 
 /// How wide text in a proportional face is, in cells, given its bold and
 /// italic modifiers. Chat prose wraps to it when a front end sets one.
 pub type ProseMeasure = fn(&str, Modifier) -> f32;
+
+/// One run of a panel item's words, set in the content face. The columns
+/// stay where the grid put them; the desktop draws the glyphs in the
+/// proportional face, left-aligned, without reflowing the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentRun {
+    /// Screen row
+    pub y: u16,
+    /// First column of the words
+    pub x: u16,
+    /// Columns the words cover from `x`
+    pub width: u16,
+}
 
 /// One screen row of the user's or the agent's flowing text: not code, a
 /// table, tool output or chrome, whose columns have to line up.
@@ -53,6 +67,33 @@ impl ProseRow {
     }
 }
 
+/// The content-face runs in `buffer`. Each marked cell is cleared back
+/// to an ordinary underline color.
+fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
+    let mut runs = Vec::new();
+    let (width, height) = (buffer.area.width, buffer.area.height);
+    for y in 0..height {
+        let mut x = 0;
+        while x < width {
+            if buffer[(x, y)].underline_color == CONTENT_MARK {
+                let start = x;
+                while x < width && buffer[(x, y)].underline_color == CONTENT_MARK {
+                    buffer[(x, y)].underline_color = Color::Reset;
+                    x += 1;
+                }
+                runs.push(ContentRun {
+                    y,
+                    x: start,
+                    width: x - start,
+                });
+            } else {
+                x += 1;
+            }
+        }
+    }
+    runs
+}
+
 fn symbols(buffer: &Buffer, x: u16, y: u16, width: u16) -> String {
     (x..x.saturating_add(width))
         .filter_map(|x| buffer.cell((x, y)))
@@ -75,6 +116,18 @@ impl App {
 
     pub(crate) const fn prose_measure(&self) -> Option<ProseMeasure> {
         self.chat.prose_measure
+    }
+
+    /// Panel item lines from the last frame, in the content face.
+    #[must_use]
+    pub fn content_runs(&self) -> &[ContentRun] {
+        &self.chat.content_runs
+    }
+
+    /// Record the content-face runs in `buffer` and clear their mark, so
+    /// a terminal presents ordinary cells.
+    pub(crate) fn collect_content_runs(&mut self, buffer: &mut Buffer) {
+        self.chat.content_runs = content_runs_in(buffer);
     }
 
     /// The chat's prose rows in the last frame, top to bottom.

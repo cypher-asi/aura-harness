@@ -245,6 +245,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 mod tests {
     use super::*;
     use crate::geom::Rectangle;
+    use crate::scene::Motion;
     use crate::shapes;
     use crate::text::{Face, Shaping, TextSystem};
 
@@ -313,6 +314,7 @@ mod tests {
             fill: Fill::Mask,
             u: slot.u,
             v: slot.v,
+            motion: Motion::Still,
         });
         let mut pixels = Vec::new();
         paint(&scene, text.atlas(), &mut pixels);

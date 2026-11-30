@@ -11,7 +11,7 @@ use crate::Theme;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::{Color, Style},
     Frame,
 };
 
@@ -35,6 +35,7 @@ pub(in crate::renderer) fn render_panel_header<T: Copy + PartialEq>(
     let parts = BarParts::new(bar, header);
     draw_frame(buf, &parts, frame_style);
     draw_tabs(buf, &parts, header, theme);
+    outline_selected_tabs(buf, &parts, header, theme);
     draw_info_cell(buf, &parts, header, theme);
     draw_buttons(buf, &parts, theme);
 }
@@ -192,38 +193,6 @@ fn draw_icon_tab<T: Copy + PartialEq>(
     buf.set_string(x, cell.y, icon.icon, style);
 }
 
-/// The name of `header`'s icon tab while the pointer is over it, on the
-/// row under `bar` with its right end under the icon's: shaded as a
-/// hovered button, over whatever the panel's body drew there, so it is
-/// drawn after the body. A bar the front end draws shows its own.
-pub(in crate::renderer) fn render_icon_tooltip<T: Copy + PartialEq>(
-    frame: &mut Frame,
-    bar: Rect,
-    header: &PanelHeader<'_, T>,
-    theme: &Theme,
-) {
-    let Some(icon) = header.icons().find(|icon| header.hovered == Some(icon.tab)) else {
-        return;
-    };
-    let (Some(cell), Some(name)) = (icon.cell, icon.tooltip) else {
-        return;
-    };
-    let buf = frame.buffer_mut();
-    let row = bar.bottom();
-    if header.hosted || row >= buf.area.bottom() {
-        return;
-    }
-    let text = format!(" {name} ");
-    let width = u16::try_from(display_width(&text))
-        .unwrap_or(u16::MAX)
-        .min(cell.right().saturating_sub(bar.x));
-    let tip = Rect::new(cell.right().saturating_sub(width), row, width, 1);
-    let style = Style::default()
-        .bg(theme.colors.surface_hover)
-        .fg(theme.colors.foreground);
-    draw_centered(buf, tip, &text, style);
-}
-
 /// The info cell, less the columns of the buttons beside it.
 fn draw_info_cell<T>(
     buf: &mut Buffer,
@@ -267,30 +236,84 @@ fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
     }
 }
 
-/// A tab cell's style: the shown tab is bold, filled with the selection
-/// color while its panel has focus; a tab under the pointer is shaded.
+/// A tab cell's style. The selected tab is content gray with no fill;
+/// its accent border is drawn around the cell. A tab under the pointer
+/// is shaded. The panel's focus does not change it.
 pub(in crate::renderer) fn tab_style(
     active: bool,
     hovered: bool,
-    focused: bool,
+    _focused: bool,
     theme: &Theme,
 ) -> Style {
     let colors = &theme.colors;
     if active {
-        let style = Style::default()
-            .fg(colors.foreground)
-            .add_modifier(Modifier::BOLD);
-        if focused {
-            style.bg(colors.selection).fg(colors.on_selection)
-        } else {
-            style
-        }
+        Style::default().fg(colors.text)
     } else if hovered {
-        Style::default()
-            .bg(colors.surface_hover)
-            .fg(colors.secondary)
+        Style::default().bg(colors.surface_hover).fg(colors.muted)
     } else {
         Style::default().fg(colors.muted)
+    }
+}
+
+/// The accent border around the selected tab, focused or not. The frame
+/// is already drawn in dim gray; this recolors that tab's edges.
+fn outline_selected_tabs<T: Copy + PartialEq>(
+    buf: &mut Buffer,
+    parts: &BarParts,
+    header: &PanelHeader<'_, T>,
+    theme: &Theme,
+) {
+    let color = theme.colors.success;
+    let bar = parts.bar;
+    for cell in &header.layout.cells {
+        if header.active == Some(cell.tab) && cell.start < parts.limit {
+            let width = cell.width.min(parts.limit - cell.start);
+            outline_tab(buf, bar, cell.start, width, color);
+        }
+    }
+    for icon in header.icons() {
+        if header.active == Some(icon.tab) {
+            if let Some(cell) = icon.cell {
+                let start = cell.x.saturating_sub(bar.x);
+                outline_tab(buf, bar, start, cell.width, color);
+            }
+        }
+    }
+    if let Some((button, cell)) = parts.scope {
+        if button.on {
+            let start = cell.x.saturating_sub(bar.x);
+            outline_tab(buf, bar, start, cell.width, color);
+        }
+    }
+}
+
+/// Recolor the frame around the tab whose label starts at `start` and is
+/// `width` columns wide. The column before it and the column after it
+/// are the dividers.
+fn outline_tab(buf: &mut Buffer, bar: Rect, start: u16, width: u16, color: Color) {
+    if width == 0 || bar.width < 2 {
+        return;
+    }
+    let left = bar.x + start.saturating_sub(1);
+    let right = (bar.x + start + width).min(bar.right().saturating_sub(1));
+    let middle = if bar.height >= FRAMED_HEIGHT {
+        bar.y + 1
+    } else {
+        bar.y
+    };
+    if bar.height >= FRAMED_HEIGHT {
+        for x in left..=right {
+            tint(buf, x, bar.y, color);
+            tint(buf, x, bar.y + 2, color);
+        }
+    }
+    tint(buf, left, middle, color);
+    tint(buf, right, middle, color);
+}
+
+fn tint(buf: &mut Buffer, x: u16, y: u16, color: Color) {
+    if x < buf.area.right() && y < buf.area.bottom() {
+        buf[(x, y)].fg = color;
     }
 }
 
@@ -345,13 +368,7 @@ fn draw_info<T>(buf: &mut Buffer, area: Rect, header: &PanelHeader<'_, T>, theme
         return;
     };
     let title = truncate_record_info(title, room.saturating_sub(2));
-    let title_style = Style::default()
-        .fg(if header.focused {
-            colors.primary
-        } else {
-            colors.foreground
-        })
-        .add_modifier(Modifier::BOLD);
+    let title_style = Style::default().fg(colors.text);
     buf.set_string(area.x + 1, area.y, &title, title_style);
     let left = display_width(&title) + 1;
     let Some(info) = &header.info else {

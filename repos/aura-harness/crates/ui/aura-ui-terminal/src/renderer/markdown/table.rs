@@ -47,7 +47,7 @@ pub(super) fn render(
 ) -> Vec<Line<'static>> {
     let aligns = alignments(rows[1]).unwrap_or_default();
     let columns = aligns.len();
-    let header_style = base.add_modifier(Modifier::BOLD);
+    let header_style = base;
     let parse_row = |row: &str, style: Style| -> Vec<Vec<Span<'static>>> {
         let mut cells: Vec<Vec<Span<'static>>> = split_cells(row)
             .into_iter()

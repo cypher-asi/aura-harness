@@ -292,22 +292,52 @@ pub struct CellStyle {
     pub time: Color,
 }
 
+/// Marks a cell as content-face text: the desktop sets it in the
+/// proportional face. Not a drawn underline, and never combined with
+/// [`Modifier::UNDERLINED`]. The terminal UI clears it after recording
+/// the run, so a terminal never shows it.
+pub const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
+
+/// Content-face text in the content gray: both lines of a panel item.
+#[must_use]
+pub fn content_text(theme: &Theme) -> Style {
+    as_content(theme, Style::default())
+}
+
+/// `style` as content-face text. A failure, the accent, or text already
+/// on a selection fill keeps its color. Every other foreground becomes
+/// the content gray.
+#[must_use]
+pub fn as_content(theme: &Theme, style: Style) -> Style {
+    let selected =
+        style.fg == Some(theme.colors.on_selection) && style.bg == Some(theme.colors.selection);
+    let keep = match style.fg {
+        Some(color) if color == theme.colors.error || color == theme.colors.success => true,
+        Some(_) if selected => true,
+        _ => false,
+    };
+    let fg = if keep {
+        style.fg.unwrap_or(theme.colors.text)
+    } else {
+        theme.colors.text
+    };
+    style.fg(fg).underline_color(CONTENT_MARK)
+}
+
 /// The style of a list item's first line: its name, kind or title, in
-/// the theme's off-white [`ThemeColors::list_primary`]. Pass it to
-/// [`cell_style`] for a row whose name has no color of its own meaning,
-/// so every list's first lines read the same and are tuned in one place.
-/// A selected row still draws it in `on_selection`.
-///
-/// [`ThemeColors::list_primary`]: crate::themes::ThemeColors::list_primary
+/// the content gray and the content face. Pass it to [`cell_style`] for
+/// a row whose name has no color of its own meaning. A selected row
+/// still draws it in `on_selection`.
 #[must_use]
 pub fn list_primary(theme: &Theme) -> Style {
-    Style::default().fg(theme.colors.list_primary)
+    content_text(theme)
 }
 
 /// Rows sit on the panel background, turn a subtle gray under the pointer,
 /// and turn the selection color with dark text when selected. `text` is the row's name style when nothing else applies.
 pub fn cell_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {
     let colors = &theme.colors;
+    let text = as_content(theme, text);
     let plain = |text: Style| CellStyle {
         bg: None,
         text,

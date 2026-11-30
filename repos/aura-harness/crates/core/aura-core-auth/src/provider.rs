@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 
+/// Header the Codex backend requires to select the ChatGPT account.
+pub const CHATGPT_ACCOUNT_HEADER: &str = "ChatGPT-Account-ID";
+
 /// Every auth method Aura understands.
 ///
 /// `Local` and `Zos` are identities (who owns this machine's
@@ -108,6 +111,22 @@ impl fmt::Display for Owner {
     }
 }
 
+impl Owner {
+    /// Whether the user signed in as `self` may manage a machine placed
+    /// by `placed`: wake it, kill it, replace it, pull its work or send
+    /// it work.
+    ///
+    /// A machine placed by this computer's local profile stays manageable
+    /// after a zOS sign-in. That profile is this computer before sign-in,
+    /// and the machine keeps the plan secrets it was given. Two zOS users
+    /// cannot manage each other, and signing out does not manage a zOS
+    /// user's machines.
+    #[must_use]
+    pub fn manages(&self, placed: &Self) -> bool {
+        self == placed || matches!((self, placed), (Self::Zos { .. }, Self::Local))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +168,20 @@ mod tests {
         assert_eq!(json["kind"], "zos");
         assert_eq!(json["user_id"], "u-1");
         assert_eq!(owner.to_string(), "zos:u-1");
+    }
+
+    #[test]
+    fn a_signed_in_user_manages_this_computers_local_profile() {
+        let alice = Owner::Zos {
+            user_id: "alice".into(),
+        };
+        let bob = Owner::Zos {
+            user_id: "bob".into(),
+        };
+        assert!(alice.manages(&alice));
+        assert!(Owner::Local.manages(&Owner::Local));
+        assert!(alice.manages(&Owner::Local));
+        assert!(!Owner::Local.manages(&alice));
+        assert!(!alice.manages(&bob));
     }
 }

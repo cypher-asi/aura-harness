@@ -25,24 +25,27 @@ pub(crate) const LIST_EVERY: Duration = Duration::from_millis(250);
 /// (mail filed, shutdown) are written at once regardless.
 pub(crate) const SAVE_EVERY: Duration = Duration::from_millis(200);
 
-/// What the hub keeps for the event loop's own work: its timings, and
-/// the pacing of the agent lists and of its inbox saves.
+/// What the hub keeps for the event loop's own work: its timings, the
+/// pacing of the agent lists and of its inbox saves, and the windows
+/// that gather a coordinator's messages into one turn.
 #[derive(Default)]
 pub(crate) struct LoopWork {
     pub(crate) timings: super::timing::LoopTimings,
     pub(crate) lists: Pacing,
     pub(crate) saves: Pacing,
+    pub(crate) gather: super::gather::Gathering,
 }
 
 impl LoopWork {
-    /// Paced as the app paces them; in tests, which expect each list and
-    /// save at once, not paced.
+    /// Paced as the app paces them; in tests, which expect each list,
+    /// save and turn at once, not paced.
     pub(crate) fn paced() -> Self {
         let paced = |every| if cfg!(test) { Duration::ZERO } else { every };
         Self {
             timings: super::timing::LoopTimings::default(),
             lists: Pacing::every(paced(LIST_EVERY)),
             saves: Pacing::every(paced(SAVE_EVERY)),
+            gather: super::gather::Gathering::every(paced(super::gather::GATHER)),
         }
     }
 }

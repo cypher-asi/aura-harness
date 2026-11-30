@@ -46,16 +46,24 @@ mod memories;
 pub use memories::Memories;
 
 // 7-9: channels
+mod channels;
+pub use channels::Channels;
 
 // 10-12: workflows
+mod workflows;
+pub use workflows::Workflows;
 
 // 13-14: process history and approval rules
 mod history;
 pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
 
 // 15: owed reports
+mod owed;
+pub use owed::OwedReports;
 
 // 16-17: integrations
+pub mod integrations;
+pub use integrations::Integrations;
 
 // 18-19: Gate's learning data
 mod gate;
@@ -66,6 +74,8 @@ mod sessions;
 pub use sessions::{Limits, Sessions};
 
 // 22: file checkpoints
+mod checkpoints;
+pub use checkpoints::FileCheckpointMeta;
 
 // 25-27: cloud state
 mod cloud;
@@ -76,6 +86,8 @@ mod merge_queue;
 pub use merge_queue::MergeQueues;
 
 // 110-112: traces
+mod traces;
+pub use traces::{RecordRowOf, Traces, RETENTION as TRACE_RETENTION};
 
 #[cfg(doc)]
 use crate::ShadowSync;

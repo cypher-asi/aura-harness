@@ -114,81 +114,25 @@ pub(in crate::event_loop) async fn refused(state: &LoopState<'_>, agent: AgentId
 /// Start the work queued for `agent` where it runs now, through
 /// [`submit`]: on its machine an item at a time while it has no turn
 /// running, as one that starts none (a command, a refusal) leaves the
-/// next free to; else the first item on this computer. Nothing starts
-/// while it moves.
+/// next free to; else the first item on this computer. A coordinator's
+/// messages behind the first go in with it
+/// ([`crate::event_loop::gather::take_next`]). Nothing starts while it
+/// moves.
 pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent: AgentId) {
     // A held agent's queue waits for the recovery to let it go.
     if state.hub.recovery.is_held(agent) {
         return;
     }
     while !state.cloud.is_running(agent) && !state.cloud.is_moving(agent) {
-        let Some(work) = state.queued.pop_front(agent) else {
+        let Some(work) = crate::event_loop::gather::take_next(state, agent) else {
             return;
         };
-        let work = fold_coordinator_prompts(state, agent, work);
         crate::event_loop::hud::send_queued(state, agent).await;
         if let Some(work) = submit(state, agent, work).await {
             crate::event_loop::start_work::start_work(state, agent, work).await;
             return;
         }
     }
-}
-
-/// Most queued prompts folded into one coordinator turn. Past this the
-/// rest wait for the turn after, so one burst cannot make an unbounded prompt.
-const FOLD_PROMPTS: usize = 20;
-
-/// When `agent` coordinates a channel, fold the prompts queued behind
-/// `work` into it. Each one would otherwise be its own full turn.
-fn fold_coordinator_prompts(state: &mut LoopState<'_>, agent: AgentId, work: Work) -> Work {
-    let coordinates = crate::event_loop::subagents::lock(&state.hub.registry)
-        .find(agent)
-        .is_some_and(|found| {
-            crate::event_loop::channels::is_coordinator(found.definition.as_deref())
-        });
-    if !coordinates {
-        return work;
-    }
-    let Work::Prompt {
-        mut prompt,
-        mut shown,
-    } = work
-    else {
-        return work;
-    };
-    if !prompt.images.is_empty() {
-        return Work::Prompt { prompt, shown };
-    }
-    for _ in 0..FOLD_PROMPTS {
-        let Some(next) = state.queued.pop_front(agent) else {
-            break;
-        };
-        let Work::Prompt {
-            prompt: next,
-            shown: next_shown,
-        } = next
-        else {
-            state.queued.push_front(agent, next);
-            break;
-        };
-        if !next.images.is_empty() {
-            state.queued.push_front(
-                agent,
-                Work::Prompt {
-                    prompt: next,
-                    shown: next_shown,
-                },
-            );
-            break;
-        }
-        prompt.text.push_str("\n\n");
-        prompt.text.push_str(&next.text);
-        if next.request == crate::event_loop::turns::Request::New {
-            prompt.request = crate::event_loop::turns::Request::New;
-        }
-        shown = shown && next_shown;
-    }
-    Work::Prompt { prompt, shown }
 }
 
 /// Run `work` on cloud agent `agent`, which has no turn running.

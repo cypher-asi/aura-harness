@@ -204,9 +204,7 @@ impl<'a> Source<'a> {
                 } => {
                     let on_cursor = vim.is_some_and(|vim| vim.line() == index);
                     let number = if on_cursor {
-                        Style::default()
-                            .fg(theme.colors.primary)
-                            .add_modifier(Modifier::BOLD)
+                        Style::default().fg(theme.colors.primary)
                     } else {
                         Style::default().fg(theme.colors.muted)
                     };

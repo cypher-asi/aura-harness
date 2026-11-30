@@ -11,11 +11,6 @@ use super::super::App;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
-/// The maximize button's name, shown while the pointer is over it.
-pub(crate) const MAXIMIZE: &str = "Maximize";
-/// The same button's name while the drawer is maximized.
-pub(crate) const RESTORE: &str = "Restore";
-
 impl App {
     /// Whether the drawer fills the chat panel: maximized and open.
     #[must_use]
@@ -55,16 +50,10 @@ impl App {
         }
     }
 
-    /// The name of the maximize button while the pointer is over it.
+    /// Whether the pointer is over the maximize button.
     #[must_use]
-    pub(crate) fn todo_maximize_tooltip(&self) -> Option<(Rect, &'static str)> {
-        let cell = self.todo_drawer.maximize_cell?;
-        let name = if self.todo_drawer_maximized() {
-            RESTORE
-        } else {
-            MAXIMIZE
-        };
-        self.todo_drawer.maximize_hovered.then_some((cell, name))
+    pub(crate) const fn todo_maximize_hovered(&self) -> bool {
+        self.todo_drawer.maximize_hovered && self.todo_drawer.maximize_cell.is_some()
     }
 
     /// A left press on the maximize button. Returns whether it was one.

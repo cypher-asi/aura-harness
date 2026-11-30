@@ -23,7 +23,6 @@ fn a_member_on_zos_credits_says_so() {
     app.process_command(UiCommand::SetChannels(channels));
     app.open_channel_by_id("c1");
     let screen = render_rows(&mut app, 200).join("\n");
-    // Cut to the column; the tooltip holds the rest.
     assert!(screen.contains("Claude plan limit reached"), "{screen}");
 }
 

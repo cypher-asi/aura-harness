@@ -44,9 +44,7 @@ fn title_line(
     theme: &Theme,
 ) -> (Line<'static>, usize, Option<Rect>) {
     let width = usize::from(area.width);
-    let bold = Style::default()
-        .fg(theme.colors.text)
-        .add_modifier(Modifier::BOLD);
+    let bold = Style::default().fg(theme.colors.text);
     let (label, color) = if state.just_copied() {
         (COPIED_BUTTON, theme.colors.success)
     } else {
@@ -62,10 +60,7 @@ fn title_line(
         spans.push(Span::raw(" ".repeat(width - used - button_width)));
         spans.push(Span::styled(
             label,
-            Style::default()
-                .fg(color)
-                .bg(theme.colors.surface)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(color).bg(theme.colors.surface),
         ));
         Rect {
             x: area.x + u16::try_from(width - button_width).unwrap_or(0),

@@ -1,6 +1,6 @@
 [package]
 name = "aura-auth-chatgpt"
-description = "Sign in with ChatGPT subscription provider for Aura"
+description = "Codex OAuth for ChatGPT plans in Aura"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,15 +19,13 @@ jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 url = "2.5"
-uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
 axum = { workspace = true }
-tempfile = { workspace = true }
-tokio = { workspace = true }
 
 [lints]
 workspace = true

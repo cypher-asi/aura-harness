@@ -234,9 +234,7 @@ impl<'t> Modal<'t> {
         buf.set_style(frame, Style::default().bg(colors.background));
         let title = Span::styled(
             format!(" {} ", self.title),
-            Style::default()
-                .fg(colors.primary)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(colors.primary),
         );
         let mut block = Block::default()
             .borders(Borders::ALL)

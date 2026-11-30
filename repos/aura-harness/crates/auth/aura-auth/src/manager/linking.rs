@@ -68,6 +68,11 @@ impl AuthManager {
             .or_else(|| self.vault.issued_client(provider, &owner));
         let client_id = adapter.client_id(previous_client.as_deref());
         let login_hint = existing.map(|l| l.label).filter(|l| !l.is_empty());
+        if mode == LinkMode::Paste && adapter.uses_device_code() {
+            return self
+                .begin_device(adapter.as_ref(), provider, owner, client_id, login_hint)
+                .await;
+        }
         let strategy = adapter.redirect();
 
         let (listener, request) = match (mode, strategy.loopback, strategy.manual) {
@@ -96,6 +101,29 @@ impl AuthManager {
             url,
             request,
             listener,
+            device: None,
+        })
+    }
+
+    /// Device-code paste: show a code and poll until the user approves it.
+    async fn begin_device(
+        &self,
+        adapter: &dyn SubscriptionProvider,
+        provider: ProviderKind,
+        owner: Owner,
+        client_id: String,
+        login_hint: Option<String>,
+    ) -> Result<PendingLink, AuthError> {
+        let device = adapter.start_device(&client_id).await?;
+        let request =
+            aura_auth_kit::new_attempt(client_id, device.verification_url.clone(), login_hint);
+        Ok(PendingLink {
+            provider,
+            owner,
+            url: device.verification_url.clone(),
+            request,
+            listener: None,
+            device: Some(device),
         })
     }
 
@@ -161,6 +189,9 @@ impl AuthManager {
         pending: PendingLink,
         pasted: Option<&str>,
     ) -> Result<LinkGrant, AuthError> {
+        if let Some(device) = pending.device.clone() {
+            return self.finish_device(adapter, &pending.owner, &device).await;
+        }
         let callback = match pending.listener {
             Some(listener) => listener.wait(CALLBACK_TIMEOUT).await?,
             None => aura_auth_kit::parse_pasted_code(
@@ -184,6 +215,23 @@ impl AuthManager {
                 }
                 Err(e.into())
             }
+        }
+    }
+
+    /// Poll a device-code sign-in until it is approved or the attempt expires.
+    async fn finish_device(
+        &self,
+        adapter: &dyn SubscriptionProvider,
+        owner: &Owner,
+        device: &aura_core_auth::DeviceLogin,
+    ) -> Result<LinkGrant, AuthError> {
+        self.ensure_owner(owner)?;
+        match tokio::time::timeout(CALLBACK_TIMEOUT, adapter.complete_device(device)).await {
+            Ok(result) => result.map_err(Into::into),
+            Err(_) => Err(ProviderError::Declined(
+                "Sign-in expired before the code was approved; start again".into(),
+            )
+            .into()),
         }
     }
 

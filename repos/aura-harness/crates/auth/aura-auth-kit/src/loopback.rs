@@ -32,21 +32,17 @@ pub struct LoopbackListener {
 }
 
 impl LoopbackListener {
-    /// Bind an OS-assigned port on `127.0.0.1` and start serving
-    /// `redirect.path`.
+    /// Bind `redirect.ports` on `127.0.0.1` (an OS-assigned port when
+    /// that list is empty) and start serving `redirect.path`.
     ///
     /// # Errors
     ///
-    /// Returns [`AuthError::Unavailable`] when no local port can be bound.
+    /// Returns [`AuthError::Unavailable`] when no listed port can be bound.
     pub async fn bind(
         redirect: LoopbackRedirect,
         expected_state: String,
     ) -> Result<Self, AuthError> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|_| {
-                AuthError::Unavailable("Could not open the local sign-in callback".into())
-            })?;
+        let listener = open_socket(redirect.ports).await?;
         let port = listener
             .local_addr()
             .map_err(|_| AuthError::Unavailable("Local sign-in callback unavailable".into()))?
@@ -116,6 +112,27 @@ impl LoopbackListener {
     }
 }
 
+/// Bind the first free port in `ports`, or any port when `ports` is empty.
+async fn open_socket(ports: &[u16]) -> Result<tokio::net::TcpListener, AuthError> {
+    if ports.is_empty() {
+        return bind_port(0).await;
+    }
+    for port in ports {
+        if let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", *port)).await {
+            return Ok(listener);
+        }
+    }
+    Err(AuthError::Unavailable(
+        "The local sign-in port is in use. Use `/login chatgpt paste` instead.".into(),
+    ))
+}
+
+async fn bind_port(port: u16) -> Result<tokio::net::TcpListener, AuthError> {
+    tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|_| AuthError::Unavailable("Could not open the local sign-in callback".into()))
+}
+
 impl Drop for LoopbackListener {
     fn drop(&mut self) {
         if let Some(shutdown) = self.shutdown.take() {
@@ -145,6 +162,7 @@ mod tests {
     const REDIRECT: LoopbackRedirect = LoopbackRedirect {
         host: "127.0.0.1",
         path: "/callback",
+        ports: &[],
     };
 
     async fn get_status(url: &str) -> u16 {
@@ -184,6 +202,7 @@ mod tests {
             LoopbackRedirect {
                 host: "localhost",
                 path: "/cb",
+                ports: &[],
             },
             "s".into(),
         )
@@ -191,5 +210,37 @@ mod tests {
         .unwrap();
         assert!(listener.redirect_uri().starts_with("http://localhost:"));
         assert!(listener.redirect_uri().ends_with("/cb"));
+    }
+
+    #[tokio::test]
+    async fn fixed_port_falls_back_then_reports_when_all_are_taken() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let taken = held.local_addr().unwrap().port();
+        let fallback: &'static [u16] = Box::leak(Box::new([taken, 0]));
+        let listener = LoopbackListener::bind(
+            LoopbackRedirect {
+                host: "127.0.0.1",
+                path: "/callback",
+                ports: fallback,
+            },
+            "s".into(),
+        )
+        .await
+        .unwrap();
+        assert!(!listener.redirect_uri().contains(&format!(":{taken}/")));
+        let busy: &'static [u16] = Box::leak(Box::new([taken]));
+        let Err(err) = LoopbackListener::bind(
+            LoopbackRedirect {
+                host: "127.0.0.1",
+                path: "/callback",
+                ports: busy,
+            },
+            "s".into(),
+        )
+        .await
+        else {
+            panic!("expected the sign-in port to be busy");
+        };
+        assert!(err.to_string().contains("/login chatgpt paste"), "{err}");
     }
 }

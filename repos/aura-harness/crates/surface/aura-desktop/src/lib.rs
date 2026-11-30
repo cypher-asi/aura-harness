@@ -14,6 +14,7 @@
 
 mod canvas;
 mod chrome;
+mod context;
 mod demo;
 mod geom;
 mod gpu;

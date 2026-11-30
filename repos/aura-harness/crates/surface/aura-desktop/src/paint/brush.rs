@@ -2,14 +2,15 @@
 
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::{self, Metrics, Palette};
-use crate::scene::{fill, Layers};
+use crate::scene::{fill, CellPx, GlyphKind, Layers, Motion, Quad};
 use crate::shapes;
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
-use aura_ui_terminal::ProseRow;
+use aura_ui_terminal::animation::{HELD_AURA, HELD_SPINNER};
+use aura_ui_terminal::{ContentRun, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Color as TermColor, Modifier};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
@@ -23,6 +24,12 @@ pub(super) struct Look {
     pub(super) underline: Option<Color>,
     pub(super) strike: bool,
     pub(super) hidden: bool,
+    /// The cell is part of a held shimmer: `hi` is the band's highlight
+    /// and is not painted as a background.
+    pub(super) sweep: bool,
+    pub(super) hi: Color,
+    /// This cell's index in the shimmer, and how long the shimmer is.
+    pub(super) sweep_at: Option<(u16, u16)>,
 }
 
 impl Look {
@@ -36,6 +43,18 @@ impl Look {
         if m.contains(Modifier::DIM) {
             fg = fg.mix(bg, 0.45);
         }
+        // A held shimmer stores its highlight as the background and a
+        // rapid blink. The background is the mark, not a fill. Tool output
+        // that blinks without its own background is left alone.
+        let sweep = m.contains(Modifier::RAPID_BLINK) && cell.bg != TermColor::Reset;
+        let hi = if sweep {
+            grid::color(cell.bg, palette.fg)
+        } else {
+            fg
+        };
+        if sweep {
+            bg = palette.bg;
+        }
         let underline = m
             .contains(Modifier::UNDERLINED)
             .then(|| grid::color(cell.underline_color, fg));
@@ -47,7 +66,16 @@ impl Look {
             underline,
             strike: m.contains(Modifier::CROSSED_OUT),
             hidden: m.contains(Modifier::HIDDEN),
+            sweep,
+            hi,
+            sweep_at: None,
         }
+    }
+
+    /// Note where `col` sits in a held shimmer, when it is part of one.
+    fn at_sweep(mut self, looks: &[Self], col: usize) -> Self {
+        self.sweep_at = sweep_span(looks, col);
+        self
     }
 
     pub(super) const fn face(&self, family: Family) -> Face {
@@ -62,6 +90,20 @@ impl Look {
 /// The prose on screen row `y`, if it holds any.
 pub(super) fn prose_at(prose: &[ProseRow], y: usize) -> Option<&ProseRow> {
     prose.iter().find(|p| usize::from(p.y) == y)
+}
+
+/// The content-face columns on screen row `y`.
+pub(super) fn content_columns(runs: &[ContentRun], y: usize) -> Vec<Range<usize>> {
+    let y = u16::try_from(y).unwrap_or(u16::MAX);
+    runs.iter()
+        .filter(|run| run.y == y)
+        .map(|run| usize::from(run.x)..usize::from(run.x.saturating_add(run.width)))
+        .collect()
+}
+
+/// Whether `col` is inside a content-face run.
+fn is_content(col: usize, content: &[Range<usize>]) -> bool {
+    content.iter().any(|run| run.contains(&col))
 }
 
 /// The columns of a row of `len` cells that `prose` flows in, after its
@@ -124,24 +166,63 @@ impl Brush<'_> {
         cells.iter().map(|c| Look::of(c, self.palette)).collect()
     }
 
-    /// The `columns` of `row`, with the `prose` that flows inside them.
+    /// The `columns` of `row`, with the `prose` that flows inside them and
+    /// the `content` runs drawn in the proportional face at the grid's size.
     pub(super) fn piece(
         &mut self,
         out: &mut Layers,
         row: &Row<'_>,
         columns: Range<usize>,
         prose: Option<&ProseRow>,
+        content: &[Range<usize>],
     ) {
         let flow = prose.map_or(columns.end..columns.end, |p| {
             prose_columns(p, row.cells.len())
         });
+        let content: Vec<Range<usize>> = content
+            .iter()
+            .filter_map(|run| {
+                let start = run.start.max(columns.start);
+                let end = run.end.min(columns.end);
+                (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
+            })
+            .collect();
         for grid in [columns.start..flow.start, flow.end..columns.end] {
             self.backgrounds(out, row, grid.clone());
-            self.cells(out, row, grid);
+            self.cells(out, row, grid, &content);
         }
         if let Some(prose) = prose {
             self.prose(out, row, flow, &prose.code);
         }
+        for run in content {
+            self.content_run(out, row, run);
+        }
+    }
+
+    /// A content-face run, left-aligned in the cells it already occupies,
+    /// at the grid's font size. Proportional glyphs are narrower than the
+    /// cells, so the line does not reflow and the columns beside it stay.
+    fn content_run(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
+        if columns.is_empty() {
+            return;
+        }
+        let run: String = row.cells[columns.clone()]
+            .iter()
+            .map(Cell::symbol)
+            .collect();
+        let look = row.looks[columns.start].at_sweep(row.looks, columns.start);
+        let face = (
+            look.face(Family::Sans),
+            self.metrics.font_size,
+            Shaping::Advanced,
+        );
+        self.run(
+            out,
+            &run,
+            Point::new(self.x_at(columns.start), 0.0),
+            &look,
+            face,
+        );
     }
 
     /// A prose row's `columns` after its indent, laid out in flow: runs
@@ -176,6 +257,7 @@ impl Brush<'_> {
             let end = (col..columns.end)
                 .find(|&i| looks[i] != look || cells[i].skip || is_code(i) != code)
                 .unwrap_or(columns.end);
+            let look = look.at_sweep(looks, col);
             let run: String = cells[col..end].iter().map(Cell::symbol).collect();
             let reversed = cells[col].modifier.contains(Modifier::REVERSED);
             let code_run = (code, end - col, reversed);
@@ -285,20 +367,33 @@ impl Brush<'_> {
 
     /// Foreground of `columns`: runs of plain ASCII share one shaped run;
     /// anything else is a built-in shape or a single centered glyph.
-    pub(super) fn cells(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
+    /// Columns in `content` are left for [`Self::content_run`].
+    pub(super) fn cells(
+        &mut self,
+        out: &mut Layers,
+        row: &Row<'_>,
+        columns: Range<usize>,
+        content: &[Range<usize>],
+    ) {
         let (cells, looks) = (row.cells, row.looks);
         let mut col = columns.start;
         while col < columns.end {
             let look = looks[col];
             let symbol = cells[col].symbol();
-            if cells[col].skip || look.hidden {
+            if cells[col].skip || look.hidden || is_content(col, content) {
                 col += 1;
                 continue;
             }
             if is_plain(symbol) {
                 let end = (col..columns.end)
-                    .find(|&i| looks[i] != look || cells[i].skip || !is_plain(cells[i].symbol()))
+                    .find(|&i| {
+                        looks[i] != look
+                            || cells[i].skip
+                            || is_content(i, content)
+                            || !is_plain(cells[i].symbol())
+                    })
                     .unwrap_or(columns.end);
+                let look = look.at_sweep(looks, col);
                 let run: String = cells[col..end].iter().map(Cell::symbol).collect();
                 let x = self.x_at(col);
                 let face = (
@@ -311,6 +406,7 @@ impl Brush<'_> {
                 col = end;
                 continue;
             }
+            let look = look.at_sweep(looks, col);
             self.symbol(out, symbol, self.x_at(col), &look);
             col += 1;
         }
@@ -325,6 +421,13 @@ impl Brush<'_> {
             Size::new(cell.width * width as f32, cell.height),
         );
         if !look.hidden {
+            if let Some(kind) = held_kind(symbol) {
+                if let Some(quad) = held_quad(area, rgba(look.fg), kind) {
+                    out.under.push(quad);
+                }
+                self.decorate(out, look, area.x, area.x + area.width);
+                return;
+            }
             let mut chars = symbol.chars();
             let built_in = match (chars.next(), chars.next()) {
                 (Some(c), None) if width == 1 => {
@@ -422,7 +525,11 @@ impl Brush<'_> {
             color: rgba(look.fg),
             on_row: true,
         };
+        let start = out.over.len();
         self.text.write(&mut out.over, &label, at);
+        if let Some((index, len)) = look.sweep_at {
+            tag_shimmer(&mut out.over[start..], content, index, len, look);
+        }
     }
 
     pub(super) fn decorate(&self, out: &mut Layers, look: &Look, x0: f32, x1: f32) {
@@ -436,4 +543,78 @@ impl Brush<'_> {
             fill(&mut out.under, x0, mid, x1 - x0, t, look.fg);
         }
     }
+}
+
+/// Where `col` sits in a run of held-shimmer cells: its index and the
+/// run's length. Column offsets stand for character indexes; the labels
+/// that shimmer are one column wide per character.
+fn sweep_span(looks: &[Look], col: usize) -> Option<(u16, u16)> {
+    if !looks.get(col)?.sweep {
+        return None;
+    }
+    let mut start = col;
+    while start > 0 && looks[start - 1].sweep {
+        start -= 1;
+    }
+    let mut end = col + 1;
+    while end < looks.len() && looks[end].sweep {
+        end += 1;
+    }
+    Some((
+        u16::try_from(col - start).unwrap_or(u16::MAX),
+        u16::try_from(end - start).unwrap_or(u16::MAX),
+    ))
+}
+
+/// Mark the glyphs of `text` as one shimmer. A space has no quad.
+fn tag_shimmer(quads: &mut [Quad], text: &str, index: u16, len: u16, look: &Look) {
+    let base = rgba(look.fg);
+    let hi = rgba(look.hi);
+    let mut n = 0;
+    for (i, ch) in text.chars().enumerate() {
+        if ch.is_whitespace() {
+            continue;
+        }
+        let Some(quad) = quads.get_mut(n) else {
+            break;
+        };
+        quad.motion = Motion::Shimmer {
+            index: index.saturating_add(u16::try_from(i).unwrap_or(u16::MAX)),
+            len,
+            base,
+            hi,
+        };
+        n += 1;
+    }
+}
+
+/// The animated glyph `symbol` stands for, when the desktop retouches it.
+fn held_kind(symbol: &str) -> Option<GlyphKind> {
+    let mut chars = symbol.chars();
+    match (chars.next(), chars.next()) {
+        (Some(HELD_SPINNER), None) => Some(GlyphKind::Spinner),
+        (Some(c), None) if c == HELD_AURA[0] => Some(GlyphKind::Aura(0)),
+        (Some(c), None) if c == HELD_AURA[1] => Some(GlyphKind::Aura(1)),
+        _ => None,
+    }
+}
+
+/// A cell-sized stand-in for an animated glyph. Invisible until the frame
+/// stamps the current frame into it. The ink is kept on the motion.
+fn held_quad(area: Rectangle, color: [u8; 4], kind: GlyphKind) -> Option<Quad> {
+    let mut quad = Quad::solid(
+        area.x,
+        area.y,
+        area.x + area.width,
+        area.y + area.height,
+        [color[0], color[1], color[2], 255],
+    )?;
+    quad.color = [0, 0, 0, 0];
+    quad.motion = Motion::Glyph {
+        kind,
+        cell: CellPx::of(area),
+        color,
+        clip: None,
+    };
+    Some(quad)
 }

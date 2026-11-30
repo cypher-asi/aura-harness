@@ -11,12 +11,11 @@
 //!
 //! Typed newlines (Shift+Enter) start a new row. Past its most rows the
 //! box follows the cursor, and the wheel over it scrolls the text until
-//! the next edit or cursor move. The context ring sits at the right end
-//! of the first row (see `ring`), and while a turn runs a stop button
-//! right of it; the text wraps before them:
+//! the next edit or cursor move. While a turn runs a stop button sits at
+//! the right end of the first row, and the text wraps before it:
 //!
 //! ```text
-//! │  →  Add a follow-up   ◔ 25%  ■ Stop  │
+//! │  →  Add a follow-up            ■ Stop  │
 //! ```
 //!
 //! In the terminal the prompt has no box: it follows the output in the
@@ -35,8 +34,7 @@ use draw::{
     place_cursor, render_box, render_placeholder, render_prompt, render_rows, render_stop_button,
 };
 pub(super) use inline::show_input;
-pub(super) use ring::alarm_color;
-use ring::{render_ring, Indicator};
+pub(in crate::renderer) use ring::{alarm_color, render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
 pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
@@ -71,12 +69,8 @@ const PLACEHOLDER_GAP: u16 = 1;
 const STOP_LABEL: &str = "■ Stop";
 /// Blank columns between the typed text and the stop button.
 const STOP_GAP: u16 = 1;
-/// Blank columns between the typed text and the context ring, and
-/// between the ring and the stop button.
-const RING_GAP: u16 = 2;
-/// Fewest columns the stop button and the context ring leave for typing;
-/// a narrower box goes without the ring, then without the button (Ctrl+C
-/// still stops the turn).
+/// Fewest columns the stop button leaves for typing; a narrower box goes
+/// without it (Ctrl+C still stops the turn).
 const MIN_TYPING: u16 = 8;
 
 /// Where the input goes in a box spanning `area`'s columns.
@@ -99,9 +93,6 @@ struct Plan<'a> {
     /// Column of the stop button, shown on the first row while a turn
     /// runs and the box has room for it.
     stop_x: Option<u16>,
-    /// Column of the context ring on the first row and what it shows,
-    /// when the box has room for it.
-    ring: Option<(u16, Indicator)>,
 }
 
 /// Lay out the input in a box spanning `area`'s columns, `visible` rows
@@ -131,7 +122,6 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         cursor: shape.cursor,
         placeholder: shape.placeholder,
         stop_x: shape.stop_x,
-        ring: shape.ring,
     }
 }
 
@@ -152,7 +142,6 @@ struct Shape<'a> {
     cursor: (usize, usize),
     placeholder: Option<String>,
     stop_x: Option<u16>,
-    ring: Option<(u16, Indicator)>,
 }
 
 impl Shape<'_> {
@@ -175,12 +164,9 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let typing_x = prompt_x.saturating_add(prompt_width);
     let full_right = (area.x + area.width).saturating_sub(1 + PAD);
     let stop_x = stop_button_x(app, typing_x, full_right);
-    let ring_right = stop_x.map_or(full_right, |x| x.saturating_sub(RING_GAP));
-    let ring = ring_x(app, prompt, typing_x, ring_right);
-    // The text wraps before the ring and the button, so the layout's
-    // height (from `input_rows`) and the drawn rows agree while they are
-    // shown.
-    let right = text_right(ring, stop_x, full_right);
+    // The text wraps before the button, so the layout's height (from
+    // `input_rows`) and the drawn rows agree while it is shown.
+    let right = text_right(stop_x, full_right);
     let width = usize::from(right.saturating_sub(typing_x).max(1));
 
     let starts = row_starts(&display_input, width);
@@ -197,7 +183,6 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
         cursor,
         placeholder,
         stop_x,
-        ring,
     }
 }
 
@@ -274,28 +259,13 @@ fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     (typing >= MIN_TYPING).then_some(x)
 }
 
-/// Column the typed text ends before: the gap before the context ring,
-/// else before the stop button, else `right`.
-fn text_right(ring: Option<(u16, Indicator)>, stop_x: Option<u16>, right: u16) -> u16 {
-    match (ring, stop_x) {
-        (Some((x, _)), _) => x.saturating_sub(RING_GAP),
-        (None, Some(x)) => x.saturating_sub(STOP_GAP),
-        (None, None) => right,
+/// Column the typed text ends before: the gap before the stop button,
+/// else `right`.
+fn text_right(stop_x: Option<u16>, right: u16) -> u16 {
+    match stop_x {
+        Some(x) => x.saturating_sub(STOP_GAP),
+        None => right,
     }
-}
-
-/// Column where the context ring starts, right-aligned at `right`, and
-/// what it shows: on the chat's prompt in its box, once the agent on
-/// screen has a count, while the box leaves [`MIN_TYPING`] columns to
-/// type in beside it and the stop button.
-fn ring_x(app: &App, prompt: &str, typing_x: u16, right: u16) -> Option<(u16, Indicator)> {
-    if prompt != CHAT_PROMPT || app.terminal_inline() {
-        return None;
-    }
-    let indicator = Indicator::of(app)?;
-    let x = right.checked_sub(indicator.width())?;
-    let typing = x.checked_sub(RING_GAP)?.checked_sub(typing_x)?;
-    (typing >= MIN_TYPING).then_some((x, indicator))
 }
 
 /// Rows of text the input wants in a box spanning `area`'s columns, at
@@ -314,8 +284,6 @@ pub(super) fn input_rows(area: Rect, app: &App, max_rows: u16) -> u16 {
 pub(super) struct InputDrawn {
     /// Cells of the stop button, if it was drawn
     pub(super) stop: Option<Rect>,
-    /// Cells of the context ring and its share, if they were drawn
-    pub(super) ring: Option<Rect>,
     /// Columns the text wraps at, if the box was drawn
     pub(super) wrap_width: Option<usize>,
     /// Rows of text and which of them were shown, if the box was drawn
@@ -336,9 +304,8 @@ pub(super) fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &The
     render_text(frame, area, inner, app, theme)
 }
 
-/// The prompt, the typed text, the placeholder, the context ring, the
-/// stop button and the cursor, in `inner`, the cells of `area` inside its
-/// sides.
+/// The prompt, the typed text, the placeholder, the stop button and the
+/// cursor, in `inner`, the cells of `area` inside its sides.
 pub(super) fn render_text(
     frame: &mut Frame,
     area: Rect,
@@ -351,7 +318,7 @@ pub(super) fn render_text(
     let right = inner.x + inner.width;
     render_prompt(frame, &plan, inner, right, theme);
 
-    let typing_right = text_right(plan.ring, plan.stop_x, right).min(right);
+    let typing_right = text_right(plan.stop_x, right).min(right);
     let text = TextArea {
         x: plan.typing_x,
         y: inner.y,
@@ -360,9 +327,6 @@ pub(super) fn render_text(
     let stop = plan
         .stop_x
         .map(|x| render_stop_button(frame, x, inner, app, theme));
-    let ring = plan
-        .ring
-        .map(|ring| render_ring(frame, ring, inner, app, theme));
     if let Some(placeholder) = plan.placeholder {
         render_placeholder(frame, placeholder, &text, theme);
     }
@@ -372,7 +336,6 @@ pub(super) fn render_text(
     place_cursor(frame, app, plan.cursor, &rows, &text);
     InputDrawn {
         stop,
-        ring,
         wrap_width: Some(wrap_width),
         rows: Some(rows),
     }
