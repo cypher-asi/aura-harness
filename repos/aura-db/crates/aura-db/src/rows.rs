@@ -38,11 +38,14 @@ pub enum Table {
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// The terminal's file checkpoint metadata: each turn's manifest,
+    /// keyed by agent id and the turn's start (ms, big-endian)
+    FileCheckpoints,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -50,6 +53,7 @@ impl Table {
         Self::UserToolDefaults,
         Self::GateAttempts,
         Self::GateReplayCriteria,
+        Self::FileCheckpoints,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -65,6 +69,9 @@ impl Table {
             // (section 7.1).
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            // 20 and 21 are kept for the sessions and chat notes copy
+            // (section 7.1, store 9).
+            Self::FileCheckpoints => 22,
         }
     }
 
@@ -79,6 +86,7 @@ impl Table {
             Self::UserToolDefaults => "user_tool_defaults",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::FileCheckpoints => "file_checkpoints",
         }
     }
 }
