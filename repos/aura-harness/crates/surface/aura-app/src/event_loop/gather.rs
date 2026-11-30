@@ -65,8 +65,8 @@ impl Gathering {
             return false;
         }
         let mut ends = lock(&self.ends);
-        if let Entry::Vacant(slot) = ends.entry(agent) {
-            slot.insert(Instant::now() + window);
+        if let Entry::Vacant(end) = ends.entry(agent) {
+            end.insert(Instant::now() + window);
             self.wake.notify_one();
         }
         true
