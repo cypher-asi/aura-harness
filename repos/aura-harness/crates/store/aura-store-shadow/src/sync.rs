@@ -1,6 +1,6 @@
 //! [`ShadowSync`]: copy each agent's record to Postgres.
 
-use crate::{kind, CheckedHeads, ShadowError};
+use crate::{kind, CheckedHeads, ShadowError, SyncStatus};
 use aura_core_types::{AgentId, RecordEntry};
 use aura_db::{
     acquire_writer, append, head, AgentKey, Lease, PgPool, RecordRow, Tenant, TenantTx, Uuid,
@@ -21,6 +21,10 @@ const _: () = assert!(BATCH == BATCH_ROWS as usize);
 /// How long the writer lease lasts without a renewal; each pass renews it.
 const LEASE: Duration = Duration::from_secs(60);
 
+/// The lease in `AURA_DB_MODE=primary`: long enough that a short outage
+/// doesn't hand the agent to another writer.
+pub const PRIMARY_LEASE: Duration = Duration::from_secs(600);
+
 /// What one agent's sync did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentReport {
@@ -39,8 +43,11 @@ pub struct ShadowSync {
     pub(crate) tenant: Tenant,
     pub(crate) cipher: Arc<SealCipher>,
     writer: Uuid,
+    lease: Duration,
     /// Set in read mode: what each pass verified, for the reader
     pub(crate) checked: Option<CheckedHeads>,
+    /// Set in primary mode: what each pass found, for the gate and the UI
+    pub(crate) status: Option<SyncStatus>,
 }
 
 impl ShadowSync {
@@ -56,8 +63,26 @@ impl ShadowSync {
             tenant,
             cipher,
             writer: Uuid::now_v7(),
+            lease: LEASE,
             checked: None,
+            status: None,
         })
+    }
+
+    /// This sync, taking leases as `writer`: a restarted app with the same
+    /// id takes back its own leases at once instead of waiting for them to
+    /// lapse.
+    #[must_use]
+    pub const fn with_writer(mut self, writer: Uuid) -> Self {
+        self.writer = writer;
+        self
+    }
+
+    /// This sync, taking leases for `lease` (60 seconds by default).
+    #[must_use]
+    pub const fn with_lease(mut self, lease: Duration) -> Self {
+        self.lease = lease;
+        self
     }
 
     /// This sync, keeping `checked` up to date for a reader
@@ -84,7 +109,7 @@ impl ShadowSync {
             .await?;
         let key = AgentKey(*agent.as_bytes());
         let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        let lease = acquire_writer(&mut tx, key, self.writer, LEASE).await?;
+        let lease = acquire_writer(&mut tx, key, self.writer, self.lease).await?;
         tx.commit().await?;
         let mut sent = 0;
         loop {
@@ -134,9 +159,15 @@ impl ShadowSync {
 
     /// Sync every agent every `every`, until `stop` turns true or its
     /// sender is gone. Failures are logged and retried on the next pass.
+    /// With [`Self::primary`], each pass is a primary pass.
     pub async fn run(self, every: Duration, mut stop: tokio::sync::watch::Receiver<bool>) {
         loop {
-            for report in self.sync_all().await {
+            let reports = match &self.status {
+                Some(status) => self.primary_pass(status).await,
+                None => self.sync_all().await,
+            };
+            let offline = self.status.as_ref().and_then(SyncStatus::is_online) == Some(false);
+            for report in reports {
                 match report {
                     Ok(report) if report.sent > 0 => tracing::debug!(
                         agent = %report.agent,
@@ -145,6 +176,9 @@ impl ShadowSync {
                         "shadow-synced the record"
                     ),
                     Ok(_) => {}
+                    Err(err) if offline => {
+                        tracing::debug!(error = %err, "Postgres is offline; buffering locally");
+                    }
                     Err(err) => {
                         tracing::warn!(error = %err, "shadow sync failed; retrying next pass");
                     }
