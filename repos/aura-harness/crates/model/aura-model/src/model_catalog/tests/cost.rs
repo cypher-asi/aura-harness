@@ -15,6 +15,22 @@ fn cost_is_priced_the_same_on_every_route() {
 }
 
 #[test]
+fn every_claude_plan_model_s_zos_twin_has_its_list_price() {
+    let usage = usage(10_000, 2_000, 50_000, 1_000);
+    let plan_models = options_of(ModelBackend::Claude);
+    assert!(!plan_models.is_empty());
+    for model in plan_models {
+        let twin =
+            crate::plan_fallback::router_twin(&model).unwrap_or_else(|| panic!("no twin: {model}"));
+        assert_eq!(backend_for(&twin), ModelBackend::Router, "{twin}");
+        let plan_price = estimate_cost_usd(&model, &usage);
+        assert!(plan_price.is_some(), "no price: {model}");
+        assert_eq!(estimate_cost_usd(&twin, &usage), plan_price, "{twin}");
+        assert_eq!(call_tokens(&twin, &usage), call_tokens(&model, &usage));
+    }
+}
+
+#[test]
 fn openai_cached_tokens_are_part_of_the_input() {
     let usage = usage(10_000, 0, 8_000, 1_000);
     for model in ["gpt-5.4", "chatgpt/gpt-5.4", "aura-gpt-5-4"] {

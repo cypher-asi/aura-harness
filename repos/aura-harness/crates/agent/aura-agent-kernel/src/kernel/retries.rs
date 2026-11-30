@@ -14,6 +14,8 @@ pub(super) struct Retries(Arc<Mutex<Seen>>);
 struct Seen {
     count: u32,
     last: Option<RetryInfo>,
+    /// The plan's zOS twin that served the call, when it fell back
+    twin: Option<String>,
 }
 
 impl Retries {
@@ -23,17 +25,36 @@ impl Retries {
         let outer = DEBUG_RETRY_OBSERVER.try_with(Arc::clone).ok();
         let seen = Arc::clone(&self.0);
         let observer: RetryObserver = Arc::new(move |info: RetryInfo| {
-            // A call served by its plan's zOS twin is no retry.
-            if info.plan_fallback.is_none() {
+            {
                 let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
-                seen.count = seen.count.saturating_add(1);
-                seen.last = Some(info.clone());
+                match &info.plan_fallback {
+                    // A call served by its plan's zOS twin is no retry,
+                    // but it was billed to zOS under the twin's id.
+                    Some(notice) if !notice.restored => seen.twin = Some(notice.twin.clone()),
+                    Some(_) => {}
+                    None => {
+                        seen.count = seen.count.saturating_add(1);
+                        seen.last = Some(info.clone());
+                    }
+                }
             }
             if let Some(outer) = &outer {
                 outer(info);
             }
         });
         DEBUG_RETRY_OBSERVER.scope(observer, call).await
+    }
+
+    /// The model id the call's record names as its route: the plan's zOS
+    /// twin when the plan-limit fallback served it there, else `asked`,
+    /// the id the request named. The route decides who paid for the
+    /// call and how it is priced, so a twin's tokens are counted as
+    /// aura-router (zOS) usage rather than the Claude plan's.
+    pub(super) fn route(&self, asked: &str) -> String {
+        self.seen()
+            .twin
+            .clone()
+            .unwrap_or_else(|| asked.to_string())
     }
 
     /// How many attempts the call made, its retries included.
