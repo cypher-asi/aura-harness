@@ -1,3 +1,6 @@
+# Build it from the repo's top:
+#   docker build -f repos/aura-harness/Dockerfile -t aura .
+
 # ── Builder ──────────────────────────────────────────────────────────────────
 FROM rust:1.86-bookworm AS builder
 
@@ -7,14 +10,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /build
 
-# The workspace is self-contained — every dependency (including the
-# WebSocket `aura-core-protocol` types) lives under ./crates, plus the
-# hakari-managed ./workspace-hack. Copy both trees so all workspace
-# members resolve.
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY src        src/
-COPY crates     crates/
-COPY workspace-hack workspace-hack/
+# The build context is the repo's top, not this folder (docs/monorepo.md,
+# section 10.10): the toolchain pin sits there, and the harness uses
+# `repos/aura-db` by path. The copies keep the repo's layout, so the
+# path dependency resolves and rustup finds `rust-toolchain.toml` in a
+# parent folder. `Dockerfile.dockerignore` keeps the context
+# to these files.
+COPY rust-toolchain.toml ./
+COPY repos/aura-db/Cargo.toml       repos/aura-db/
+COPY repos/aura-db/crates/          repos/aura-db/crates/
+COPY repos/aura-harness/Cargo.toml repos/aura-harness/Cargo.lock repos/aura-harness/
+COPY repos/aura-harness/src/        repos/aura-harness/src/
+COPY repos/aura-harness/crates/     repos/aura-harness/crates/
+COPY repos/aura-harness/workspace-hack/ repos/aura-harness/workspace-hack/
+
+WORKDIR /build/repos/aura-harness
 
 RUN cargo build --release --bin aura --no-default-features \
     && strip target/release/aura
@@ -45,7 +55,7 @@ RUN groupadd -g 1000 aura \
     && echo 'aura ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/aura \
     && chmod 0440 /etc/sudoers.d/aura
 
-COPY --from=builder /build/target/release/aura /usr/local/bin/aura
+COPY --from=builder /build/repos/aura-harness/target/release/aura /usr/local/bin/aura
 
 ENV AURA_LISTEN_ADDR=0.0.0.0:8080 \
     AURA_DATA_DIR=/data \
