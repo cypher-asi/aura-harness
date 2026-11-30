@@ -3,11 +3,17 @@
 //!
 //! ## Invariants
 //!
-//! - The file only grows by whole lines, under the queue's state lock
-//!   ([`crate::store::QueueStore::update_archiving`]), and the queue file's
-//!   [`HistoryMark`] says how much of it is committed. An append first
-//!   cuts the file back to the mark, so a crash between writing the
-//!   history and saving the queue file leaves no entry twice.
+//! - The file only grows, under the queue's state lock
+//!   ([`crate::store::QueueStore::update_archiving`]); nothing here ever
+//!   shortens or empties it. The queue file's [`HistoryMark`] says how
+//!   much of it is committed.
+//! - When the file and the mark disagree (a crash between writing the
+//!   history and saving the queue file, a queue file moved aside or
+//!   restored, a file cut by hand), the file wins: it is kept whole, the
+//!   disagreement is logged, and its lines are counted again. Lines past
+//!   the mark that are already the entries being archived are not
+//!   written again, so a crash leaves no entry twice. A torn last line is
+//!   closed with a newline, not cut; readers skip it.
 //! - Readers read only up to a mark they took from the queue file, so a
 //!   half-written append is never read.
 //! - A page costs the same however long the history is: it is read
@@ -42,9 +48,10 @@ impl History {
         }
     }
 
-    /// Append `entries` after what `mark` committed; returns the mark that
-    /// commits them too. A file cut shorter than `mark` (by hand, or a
-    /// disk that lost its tail) is counted again and appended to as it is.
+    /// Append `entries` to the end of the file; returns the mark that
+    /// commits them too. The file is never shortened: when it doesn't end
+    /// where `mark` says, the disagreement is logged and the file kept as
+    /// it is (see the module invariants).
     ///
     /// # Errors
     /// The file can't be opened, read or written.
@@ -54,37 +61,59 @@ impl History {
         entries: &[MergeEntry],
     ) -> Result<HistoryMark, QueueError> {
         let io = |e| QueueError::io(&self.path, e);
+        let mut lines = encode(entries)?;
         let mut file = OpenOptions::new()
             .read(true)
-            .write(true)
+            .append(true)
             .create(true)
-            .truncate(false)
             .open(&self.path)
             .map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
-        let mut mark = mark;
-        if len >= mark.bytes {
-            // Past the mark is an append whose queue file was never saved.
-            file.set_len(mark.bytes).map_err(io)?;
-        } else {
-            tracing::warn!(path = %self.path.display(), "The merge history is shorter than the queue says; counting it again");
-            mark = count(&mut file, len).map_err(io)?;
-            // A torn last line goes; whole lines stay.
-            file.set_len(mark.bytes).map_err(io)?;
+        let mut committed = mark;
+        if len != mark.bytes {
+            tracing::warn!(
+                path = %self.path.display(),
+                queue_says = mark.bytes,
+                file_holds = len,
+                "The merge history and the queue file disagree; keeping the history and counting its lines again"
+            );
+            if len > mark.bytes {
+                drop_written(&mut file, mark.bytes, &mut lines).map_err(io)?;
+            }
+            committed = count(&mut file, len).map_err(io)?;
         }
-        file.seek(SeekFrom::Start(mark.bytes)).map_err(io)?;
         let mut text = Vec::new();
-        for entry in entries {
-            serde_json::to_writer(&mut text, entry)
-                .map_err(|e| QueueError::Corrupt(format!("encoding a history entry: {e}")))?;
+        let mut count = committed.count;
+        if committed.bytes < len {
+            // A torn last line is closed, not cut: readers skip it.
             text.push(b'\n');
+            count += 1;
         }
+        text.extend(lines.iter().flatten());
         file.write_all(&text).map_err(io)?;
         file.sync_all().map_err(io)?;
         Ok(HistoryMark {
-            count: mark.count + entries.len() as u64,
-            bytes: mark.bytes + text.len() as u64,
+            count: count + lines.len() as u64,
+            bytes: len + text.len() as u64,
         })
+    }
+
+    /// The whole lines the file holds, as a mark: what a queue file that
+    /// lost its own mark commits. No file is no history.
+    ///
+    /// # Errors
+    /// The file exists but can't be read.
+    pub(crate) fn committed(&self) -> Result<HistoryMark, QueueError> {
+        let io = |e| QueueError::io(&self.path, e);
+        let mut file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(HistoryMark::default());
+            }
+            Err(e) => return Err(io(e)),
+        };
+        let len = file.metadata().map_err(io)?.len();
+        count(&mut file, len).map_err(io)
     }
 
     /// Up to `take` entries of what `mark` commits, newest first, past the
@@ -126,6 +155,38 @@ impl History {
         }
         Ok(found)
     }
+}
+
+/// `entries` as history lines, each ending in a newline.
+fn encode(entries: &[MergeEntry]) -> Result<Vec<Vec<u8>>, QueueError> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut line = serde_json::to_vec(entry)
+                .map_err(|e| QueueError::Corrupt(format!("encoding a history entry: {e}")))?;
+            line.push(b'\n');
+            Ok(line)
+        })
+        .collect()
+}
+
+/// Take out of `lines` each one the file already holds past `from`: an
+/// archive whose queue file was never saved wrote them, and the queue
+/// file still has their entries.
+fn drop_written(file: &mut File, from: u64, lines: &mut Vec<Vec<u8>>) -> std::io::Result<()> {
+    file.seek(SeekFrom::Start(from))?;
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    while !lines.is_empty() {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if let Some(at) = lines.iter().position(|wanted| *wanted == line) {
+            lines.remove(at);
+        }
+    }
+    Ok(())
 }
 
 /// The whole lines of the first `len` bytes of `file`, as a mark.
