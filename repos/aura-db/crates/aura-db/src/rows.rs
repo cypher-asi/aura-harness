@@ -47,6 +47,13 @@ pub enum Table {
     Sessions,
     /// Each agent's chat notes, keyed by agent hex
     ChatNotes,
+    /// The hub's cloud placements, keyed by `<field>/<entry>`
+    CloudPlacements,
+    /// The hub's snapshot index, keyed by `<field>/<entry>`
+    CloudSnapshots,
+    /// The work saved at each cloud machine's last sleep, keyed by agent
+    /// id
+    CloudSavedPatches,
     /// Each repo's merge queue file as stored, keyed by a hash of the
     /// repo's common git dir
     MergeQueues,
@@ -57,7 +64,7 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -69,6 +76,9 @@ impl Table {
         Self::GateReplayCriteria,
         Self::Sessions,
         Self::ChatNotes,
+        Self::CloudPlacements,
+        Self::CloudSnapshots,
+        Self::CloudSavedPatches,
         Self::MergeQueues,
         Self::MergeHistory,
     ];
@@ -91,6 +101,11 @@ impl Table {
             Self::GateReplayCriteria => 19,
             Self::Sessions => 20,
             Self::ChatNotes => 21,
+            // 22 to 24 are kept for the file checkpoints and traces
+            // copies, which come before the cloud state.
+            Self::CloudPlacements => 25,
+            Self::CloudSnapshots => 26,
+            Self::CloudSavedPatches => 27,
             // The merge queue's codes sit apart from the stores numbered
             // in order (section 7.1), which other PRs add in parallel.
             Self::MergeQueues => 40,
@@ -113,6 +128,9 @@ impl Table {
             Self::GateReplayCriteria => "gate_replay_criteria",
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
+            Self::CloudPlacements => "cloud_placements",
+            Self::CloudSnapshots => "cloud_snapshots",
+            Self::CloudSavedPatches => "cloud_saved_patches",
             Self::MergeQueues => "merge_queues",
             Self::MergeHistory => "merge_history",
         }

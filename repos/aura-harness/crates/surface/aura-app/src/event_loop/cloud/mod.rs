@@ -324,7 +324,9 @@ impl CloudState {
     }
 }
 
-fn cloud_home() -> PathBuf {
+/// The hub's cloud home, `AURA_HOME/cloud`: its placements, snapshot
+/// index and saved patches.
+pub(crate) fn cloud_home() -> PathBuf {
     aura_config::AuraHome::resolve()
         .map_or_else(|_| PathBuf::from("aura_data"), |home| home.path)
         .join("cloud")
