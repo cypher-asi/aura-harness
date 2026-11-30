@@ -1415,8 +1415,8 @@ dependencies = [
  "tracing",
  "uuid",
  "workspace-hack",
- "zstd",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]

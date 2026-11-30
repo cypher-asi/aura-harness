@@ -52,22 +52,22 @@ mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
+pub use domains::Channels;
+pub use domains::CloudState;
+pub use domains::FileCheckpointMeta;
+pub use domains::GateLearning;
+pub use domains::MergeQueues;
+pub use domains::OwedReports;
+pub use domains::Registry;
+pub use domains::Workflows;
+pub use domains::{integrations, Integrations};
 pub use domains::{
-    APPROVALS_FILE, BlobSource, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, GateLearning, HistoryAndRules, Limits, LocalBlob, LocalRow, MAX_CHUNK, MergeQueues, PROCESS_HISTORY_FILE, RULES_KEY, RecordRowOf, Registry, SETTINGS, Sessions, TRACE_RETENTION, Traces,
-    integrations, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families,
-    FamilyTable, GateLearning, HistoryAndRules, Integrations, LocalRow, MergeQueues, Registry,
-    APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
-    Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, GateLearning,
-    HistoryAndRules, LocalRow, MergeQueues, OwedReports, Registry, APPROVALS_FILE,
-    Channels, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
-    GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, APPROVALS_FILE,
-    CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
-    GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, Workflows, APPROVALS_FILE,
-    PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
-    CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
-    FileCheckpointMeta, GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry,
-    APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
+    BlobSource, Domain, DomainCheck, DomainFinding, DomainReport, LocalBlob, LocalRow, MAX_CHUNK,
 };
+pub use domains::{Families, FamilyTable, SETTINGS};
+pub use domains::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
+pub use domains::{Limits, Sessions};
+pub use domains::{RecordRowOf, Traces, TRACE_RETENTION};
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
 pub use sync::{AgentReport, ShadowSync, DOMAIN_EVERY, PRIMARY_LEASE};

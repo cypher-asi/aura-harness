@@ -23,9 +23,8 @@ use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
 use aura_store_shadow::{
-    CheckedHeads, Domain, Families, HistoryAndRules, MergeQueues, PgReads, Registry, Sessions,
     CheckedHeads, Domain, Families, HistoryAndRules, Integrations, MergeQueues, PgReads, Registry,
-    ShadowSync,
+    Sessions, ShadowSync,
 };
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
@@ -178,10 +177,10 @@ impl Run {
     }
 }
 
-/// The stores copied besides the record, in section 7's order
-/// (`docs/postgres-migration.md`, phase 5), of `store` and the files of
-/// its data dir `data_dir`; `secondary` when it is opened as a RocksDB
-/// secondary (`aura db verify`).
+/// The stores copied besides the record, in the order of their tables'
+/// codes (`aura_db::Table`; `docs/postgres-migration.md`, phase 5), of
+/// `store` and the files of its data dir `data_dir`; `secondary` when it
+/// is opened as a RocksDB secondary (`aura db verify`).
 pub(crate) fn domains(
     store: &Arc<RocksStore>,
     data_dir: &Path,
@@ -198,14 +197,14 @@ pub(crate) fn domains(
         Arc::new(aura_store_shadow::Channels::new(Arc::clone(store))),
         Arc::new(aura_store_shadow::Workflows::new(Arc::clone(store))),
         Arc::new(HistoryAndRules::new(data_dir)),
-        Arc::new(Sessions::new(store, data_dir)),
+        Arc::new(aura_store_shadow::OwedReports::of_store(store)),
         Arc::new(Integrations::new(store, data_dir)),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
+        Arc::new(Sessions::new(store, data_dir)),
         Arc::new(aura_store_shadow::FileCheckpointMeta::of_store(store)),
         Arc::new(aura_store_shadow::CloudState::in_dir(
             crate::event_loop::cloud_home(),
         )),
-        Arc::new(aura_store_shadow::OwedReports::of_store(store)),
         Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
         Arc::new(aura_store_shadow::Traces::new(Arc::clone(store), |entry| {
             serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()
