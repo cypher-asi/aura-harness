@@ -21,6 +21,12 @@ impl App {
         self.account.api_active
     }
 
+    /// The Postgres sync's line while its database is offline.
+    #[must_use]
+    pub fn db_sync(&self) -> Option<&str> {
+        self.account.db_sync.as_deref()
+    }
+
     /// Models offered by the selector.
     #[must_use]
     pub fn models(&self) -> &[ModelOptionView] {

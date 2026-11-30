@@ -1,14 +1,16 @@
 # Moving all state to Postgres
 
-Status: **decided, Phase 3 in progress.** D1-D10 are decided (section
-10); D11 (PlanetScale plan and region) waits on the user, and until then
-the design assumes a `main` production branch and a `dev` branch for
-development and tests. Phase 1 added `aura-db` with tenancy and the
-record store; Phase 2 (#270, #273) copies each agent's record to
+Status: **decided, Phase 4 built for the record.** D1-D10 are decided
+(section 10); D11 (PlanetScale plan and region) waits on the user, and
+until then the design assumes a `main` production branch and a `dev`
+branch for development and tests. Phase 1 added `aura-db` with tenancy
+and the record store; Phase 2 (#270, #273) copies each agent's record to
 Postgres in `AURA_DB_MODE=shadow`; Phase 3 adds `aura db verify`, which
 compares that copy with the local store, and `AURA_DB_MODE=read`, in
 which the app reads agents' records from that copy where it is verified,
-falling back to local.
+falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
+verifies clean, Postgres is the record's truth and the local store its
+write-ahead buffer (section 4). The other domains follow in Phase 5.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -266,6 +268,45 @@ them. That keeps `aura-db` free of harness crates.
 - The writer lease keeps two devices from writing one agent while one of
   them is offline: a device without the lease has that agent read-only.
 
+**Built in Phase 4, for the record** (`AURA_DB_MODE=primary`):
+
+- Primary starts, per run, only after the same comparison `aura db
+  verify` exits 0 on comes back clean (`ShadowSync::primary_check`). If
+  it doesn't, the app warns and runs as `read`; while the database is
+  down at start, it runs as `read` and tries again every minute.
+- The kernel still commits to the local RocksDB, synchronously, as now;
+  the sync sends each agent's new entries every five seconds, in order,
+  under its writer lease. The lease's writer id is kept in
+  `D/.aura-db-writer`, so a restarted app takes its own leases back at
+  once; in primary the lease lasts 10 minutes, so a short outage hands no
+  agent to another device.
+- Each pass keeps a `SyncStatus`, which is the local store's write gate
+  (`aura_store_db::WriteGate`). An agent is read-only on this device while
+  another writer holds its lease, Postgres is ahead of it or disagrees
+  with it, or only Postgres has it: its commits are refused with
+  `StoreError::ReadOnly` and write nothing, and its new turns don't start.
+  The next pass that syncs it frees it. The cloud mirror's replica batches
+  skip the gate: the machine's kernel is that agent's writer.
+- A database that doesn't answer makes no agent read-only. The terminal
+  and desktop header show "Database offline, N changes waiting to sync"
+  (the header, where the app's status sits, rather than the footer). At
+  50,000 entries waiting, new turns don't start and the user is told why;
+  a running turn's commits still land, and nothing is dropped. Turns are
+  refused rather than paused, so nothing waits on its own: the user sends
+  again.
+
+**Waits for later steps:**
+
+- Cutting the local store down to "not yet in Postgres": the local record
+  stays whole as the cache. Deleting local data can't be undone, and D10
+  keeps it, so it is a step of its own.
+- Filling the cache from Postgres, and other devices' changes by
+  `LISTEN`/`NOTIFY`: bodies are sealed with this device's key until the
+  per-org data key exists (section 6), so no other device's rows open
+  here yet. Until then, an agent another device wrote is read-only here.
+- Coalescing high-rate writers and the 200 ms flush: they come with the
+  domains of Phase 5.
+
 ## 5. Cloud machines (D3)
 
 - Machines never connect to Postgres and hold no database credential. The
@@ -354,7 +395,8 @@ a timeout (500 ms), a database error or a bad row reads locally, a bad row
 drops the trust, and a timeout or error pauses Postgres reads for 30 s.
 Postgres is queried on a thread of its own (`aura-db-reads`) with its own
 runtime and pool, since `ReadStore` is synchronous. Writes, the kernels'
-own store and `aura -p` stay local.
+own store and `aura -p` stay local. `primary` is `read` once the copy
+verifies clean, with the write gate and the offline buffer of section 4.
 
 | Phase | What | Mode |
 |---|---|---|
@@ -362,7 +404,7 @@ own store and `aura -p` stay local.
 | 1 | Tenancy (orgs, users, personal orgs, RLS, `TenantTx`, `aura db migrate`), then the record store with its invariant tests | off |
 | 2 | The flusher in shadow: local stays the truth, Postgres gets a copy, a checker compares them | shadow |
 | 3 | `aura db verify` for the record (the shadow sync imports it, section 7); then the app reads records from Postgres, falling back to local | shadow, read |
-| 4 | Postgres is the truth; the local store becomes the buffer and cache | primary |
+| 4 | Postgres is the truth; the local store becomes the buffer and cache. Built for the record: the verify gate, the write gate, read-only agents, the offline line and the buffer's cap (section 4) | primary |
 | 5 | Each file store of section 1.2 moves, one domain per PR, through the buffer, each with its import and verification (section 7) | primary |
 | 6 | The hub writes for cloud agents, including the new sync of node memories and skills (section 5) | primary |
 | 7 | Per-org roles (section 2.5), before a second org | primary |

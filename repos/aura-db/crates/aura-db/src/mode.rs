@@ -19,19 +19,42 @@ pub enum DbMode {
     /// for entries it has checked against the local store, falling back
     /// to local on any error. Everything is still written locally.
     Read,
+    /// Postgres is the record's truth and the local store its write-ahead
+    /// buffer: [`Self::Read`], and commits to an agent another writer
+    /// holds, or that Postgres is ahead on, are refused. The app turns it
+    /// on only after the copy verifies clean, and runs as [`Self::Read`]
+    /// until then.
+    Primary,
 }
 
 impl DbMode {
     /// Whether the background sync to Postgres runs.
     #[must_use]
     pub const fn syncs(self) -> bool {
-        matches!(self, Self::Shadow | Self::Read)
+        matches!(self, Self::Shadow | Self::Read | Self::Primary)
     }
 
     /// Whether record reads may come from Postgres.
     #[must_use]
     pub const fn reads(self) -> bool {
-        matches!(self, Self::Read)
+        matches!(self, Self::Read | Self::Primary)
+    }
+
+    /// Whether Postgres is the record's truth.
+    #[must_use]
+    pub const fn is_primary(self) -> bool {
+        matches!(self, Self::Primary)
+    }
+
+    /// The mode's name, as `AURA_DB_MODE` spells it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Shadow => "shadow",
+            Self::Read => "read",
+            Self::Primary => "primary",
+        }
     }
 }
 
@@ -47,20 +70,17 @@ impl DbMode {
     /// The mode `value` names; unset or empty is [`Self::Off`].
     ///
     /// # Errors
-    /// [`DbError::Config`] for `primary` (not built yet) and anything
-    /// else that isn't `off`, `shadow` or `read`.
+    /// [`DbError::Config`] for anything that isn't `off`, `shadow`,
+    /// `read` or `primary`.
     pub fn parse(value: Option<&str>) -> Result<Self, DbError> {
         match value.map(str::trim).unwrap_or_default() {
             "" | "off" => Ok(Self::Off),
             "shadow" => Ok(Self::Shadow),
             "read" => Ok(Self::Read),
-            "primary" => Err(DbError::Config {
-                var: DB_MODE_ENV,
-                why: "primary is not built yet; use off, shadow or read".to_string(),
-            }),
+            "primary" => Ok(Self::Primary),
             _ => Err(DbError::Config {
                 var: DB_MODE_ENV,
-                why: "must be off, shadow or read".to_string(),
+                why: "must be off, shadow, read or primary".to_string(),
             }),
         }
     }
@@ -71,28 +91,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn off_unless_shadow_is_asked_for() {
+    fn off_unless_another_mode_is_asked_for() {
         assert_eq!(DbMode::parse(None).unwrap(), DbMode::Off);
         assert_eq!(DbMode::parse(Some(" ")).unwrap(), DbMode::Off);
         assert_eq!(DbMode::parse(Some("off")).unwrap(), DbMode::Off);
         assert_eq!(DbMode::parse(Some("shadow")).unwrap(), DbMode::Shadow);
         assert_eq!(DbMode::parse(Some(" read ")).unwrap(), DbMode::Read);
+        assert_eq!(DbMode::parse(Some("primary")).unwrap(), DbMode::Primary);
         assert_eq!(DbMode::default(), DbMode::Off);
     }
 
     #[test]
-    fn read_syncs_too_and_only_read_reads() {
-        let modes = [DbMode::Off, DbMode::Shadow, DbMode::Read];
-        assert_eq!(modes.map(DbMode::syncs), [false, true, true]);
-        assert_eq!(modes.map(DbMode::reads), [false, false, true]);
+    fn what_each_mode_does() {
+        let modes = [DbMode::Off, DbMode::Shadow, DbMode::Read, DbMode::Primary];
+        assert_eq!(modes.map(DbMode::syncs), [false, true, true, true]);
+        assert_eq!(modes.map(DbMode::reads), [false, false, true, true]);
+        assert_eq!(modes.map(DbMode::is_primary), [false, false, false, true]);
+        for mode in modes {
+            assert_eq!(DbMode::parse(Some(mode.name())).unwrap(), mode);
+        }
     }
 
     #[test]
-    fn primary_and_typos_are_refused_by_name() {
-        for value in ["primary", "Shadow", "on", "reads"] {
+    fn typos_are_refused_by_name() {
+        for value in ["Primary", "Shadow", "on", "reads"] {
             let err = DbMode::parse(Some(value)).unwrap_err();
             assert!(err.to_string().starts_with("AURA_DB_MODE "), "{err}");
-            assert!(err.to_string().contains("off, shadow or read"), "{err}");
+            assert!(
+                err.to_string().contains("off, shadow, read or primary"),
+                "{err}"
+            );
         }
     }
 }

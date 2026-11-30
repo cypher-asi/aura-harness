@@ -50,14 +50,14 @@ pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, wor
     let launch = match work {
         Work::Prompt { prompt, shown } => {
             super::inbox::fresh::take_up_local(state, &mut session, agent_id, &prompt.text).await;
-            let Some(launch) = turn_task(state, &mut session, &ui, &cancel, prompt, shown).await
-            else {
-                state.idle.insert(agent_id, session);
-                let why = "its local model is not running";
-                super::inbox::give_up_unstarted(state, agent_id, why);
-                return;
-            };
-            launch
+            match turn_task(state, &mut session, &ui, &cancel, prompt, shown).await {
+                Ok(launch) => launch,
+                Err(why) => {
+                    state.idle.insert(agent_id, session);
+                    super::inbox::give_up_unstarted(state, agent_id, &why);
+                    return;
+                }
+            }
         }
         Work::Command { command, cols } => Launch {
             task: Task::Command { command, cols },
@@ -140,7 +140,8 @@ async fn plan_work(
     }
 }
 
-/// The turn task for `prompt`; `None` when the local model can't run it.
+/// The turn task for `prompt`; why not, after telling `ui`, when it
+/// can't start.
 async fn turn_task(
     state: &mut LoopState<'_>,
     session: &mut AgentSession,
@@ -148,15 +149,12 @@ async fn turn_task(
     cancel: &CancellationToken,
     mut prompt: Prompt,
     shown: bool,
-) -> Option<Launch> {
+) -> Result<Launch, String> {
     let agent_id = session.agent_id();
     info!(%agent_id, text = %prompt.text, "Processing user message");
     state.hub.factory_flows.note_prompt(agent_id, &prompt.text);
-    // A local model with no server used to sit there until the
-    // 10-minute request timeout; the probe answers in well under a
-    // second.
-    if local_model_unavailable(state, ui).await {
-        return None;
+    if let Some(why) = unstartable(state, ui, agent_id).await {
+        return Err(why);
     }
     // What it owes waits on this turn now, not on the user.
     state.hub.inbox.unpark(agent_id);
@@ -195,11 +193,29 @@ async fn turn_task(
         gate,
         routing,
     };
-    Some(Launch {
+    Ok(Launch {
         task,
         steering,
         row,
     })
+}
+
+/// Why a turn of `agent_id` can't start, after telling `ui`: its local
+/// model isn't running, or the store refuses it (the agent is read-only
+/// on this device, or too much waits to sync to Postgres).
+async fn unstartable(state: &mut LoopState<'_>, ui: &AgentUi, agent_id: AgentId) -> Option<String> {
+    // A local model with no server used to sit there until the
+    // 10-minute request timeout; the probe answers in well under a
+    // second.
+    if local_model_unavailable(state, ui).await {
+        return Some("its local model is not running".to_string());
+    }
+    let why = state.hub.factory.store.turn_refusal(agent_id)?;
+    info!(%agent_id, %why, "Not starting the turn; the store refuses it");
+    let shown = format!("This turn didn't start: {why}. Send it again later.");
+    ui.send(UiCommand::ShowWarning(shown)).await;
+    ui.send(UiCommand::Complete).await;
+    Some(why)
 }
 
 /// Name the agent of `session` from `text` when it still needs a title.

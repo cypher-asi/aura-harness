@@ -399,6 +399,11 @@ pub enum UiCommand {
         active: bool,
     },
 
+    /// The Postgres sync's line for the header (`AURA_DB_MODE=primary`):
+    /// `Database offline, 3 changes waiting to sync`, or `None` to clear
+    /// it.
+    SetDbSync(Option<String>),
+
     /// Update the model selector contents and the current model
     SetModels {
         /// Selectable models, in display order
