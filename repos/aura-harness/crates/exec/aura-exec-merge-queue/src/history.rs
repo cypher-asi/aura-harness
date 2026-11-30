@@ -22,7 +22,7 @@
 //! Everything here is blocking file IO; async callers run it on a
 //! blocking thread.
 
-use crate::entry::MergeEntry;
+use crate::entry::{EntryId, MergeEntry};
 use crate::error::QueueError;
 use crate::state::HistoryMark;
 use std::fs::{File, OpenOptions};
@@ -38,6 +38,21 @@ const BLOCK: u64 = 64 * 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct History {
     path: PathBuf,
+}
+
+/// What a history file holds, read from the file itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Committed {
+    /// Its whole lines
+    pub(crate) mark: HistoryMark,
+    /// The highest sequence number of an entry id among them; 0 for none
+    pub(crate) highest_seq: u64,
+}
+
+/// Just the id of a history line; the rest of the entry isn't decoded.
+#[derive(serde::Deserialize)]
+struct LineId {
+    id: EntryId,
 }
 
 impl History {
@@ -98,22 +113,22 @@ impl History {
         })
     }
 
-    /// The whole lines the file holds, as a mark: what a queue file that
-    /// lost its own mark commits. No file is no history.
+    /// What the file holds, for a queue file that lost its own: its whole
+    /// lines as a mark, and the highest entry id among them, so new ids
+    /// start past it. No file is no history.
     ///
     /// # Errors
     /// The file exists but can't be read.
-    pub(crate) fn committed(&self) -> Result<HistoryMark, QueueError> {
+    pub(crate) fn committed(&self) -> Result<Committed, QueueError> {
         let io = |e| QueueError::io(&self.path, e);
-        let mut file = match File::open(&self.path) {
+        let file = match File::open(&self.path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(HistoryMark::default());
+                return Ok(Committed::default());
             }
             Err(e) => return Err(io(e)),
         };
-        let len = file.metadata().map_err(io)?.len();
-        count(&mut file, len).map_err(io)
+        survey(file).map_err(io)
     }
 
     /// Up to `take` entries of what `mark` commits, newest first, past the
@@ -187,6 +202,27 @@ fn drop_written(file: &mut File, from: u64, lines: &mut Vec<Vec<u8>>) -> std::io
         }
     }
     Ok(())
+}
+
+/// The whole lines of `file` and the highest id among them. A line whose
+/// id doesn't read still counts as a line.
+fn survey(file: File) -> std::io::Result<Committed> {
+    let mut reader = BufReader::new(file);
+    let mut committed = Committed::default();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)? as u64;
+        if read == 0 || line.last() != Some(&b'\n') {
+            return Ok(committed);
+        }
+        committed.mark.count += 1;
+        committed.mark.bytes += read;
+        let seq = serde_json::from_slice::<LineId>(&line)
+            .ok()
+            .and_then(|line| line.id.seq());
+        committed.highest_seq = committed.highest_seq.max(seq.unwrap_or(0));
+    }
 }
 
 /// The whole lines of the first `len` bytes of `file`, as a mark.

@@ -27,11 +27,11 @@
 //! Everything here is blocking file IO; async callers run it on a
 //! blocking thread.
 
-use crate::entry::{MergeEntry, MergeStatus};
+use crate::entry::{highest_seq_in, MergeEntry, MergeStatus};
 use crate::error::QueueError;
-use crate::history::History;
+use crate::history::{Committed, History};
 use crate::lock::FileLock;
-use crate::state::{HistoryMark, QueueState};
+use crate::state::QueueState;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,7 +67,8 @@ impl QueueStore {
     /// was unreadable (moved aside; the second value says where). An
     /// empty queue commits the history already on disk, counted from the
     /// history file itself, so it neither hides that history nor writes
-    /// over it.
+    /// over it, and numbers its entries past every id the history or the
+    /// unreadable file holds, so no id is given twice.
     ///
     /// # Errors
     /// The file exists but can't be read, or can't be moved aside.
@@ -76,7 +77,7 @@ impl QueueStore {
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((self.fresh(), None));
+                return Ok((self.fresh(0), None));
             }
             Err(e) => return Err(QueueError::io(&path, e)),
         };
@@ -88,21 +89,24 @@ impl QueueStore {
                     chrono::Utc::now().timestamp()
                 ));
                 fs::rename(&path, &aside).map_err(|e| QueueError::io(&path, e))?;
-                Ok((self.fresh(), Some(aside)))
+                Ok((self.fresh(highest_seq_in(&text)), Some(aside)))
             }
         }
     }
 
-    /// An empty queue whose mark is the history file's whole lines. A
-    /// history that can't be counted is logged and taken as none: the
-    /// next archive counts it again and only appends to it.
-    fn fresh(&self) -> QueueState {
-        let history = self.history().committed().unwrap_or_else(|error| {
-            tracing::warn!(%error, "Could not count the merge history; the next archive counts it again");
-            HistoryMark::default()
+    /// An empty queue whose mark is the history file's whole lines and
+    /// whose ids start past the history's and `seen`. A history that
+    /// can't be read is logged and taken as none: the next archive counts
+    /// it again and only appends to it.
+    fn fresh(&self, seen: u64) -> QueueState {
+        let committed = self.history().committed().unwrap_or_else(|error| {
+            tracing::warn!(%error, "Could not read the merge history; the next archive counts it again");
+            Committed::default()
         });
+        let highest = committed.highest_seq.max(seen);
         QueueState {
-            history,
+            history: committed.mark,
+            next_seq: highest.saturating_add(1),
             ..QueueState::default()
         }
     }
@@ -386,6 +390,39 @@ mod tests {
         let all = store.history().newest(state.history, 0, 100).unwrap();
         assert_eq!(all.len(), 9);
         assert_eq!(all.last().unwrap().branch, "aura/b0", "the oldest is kept");
+    }
+
+    #[test]
+    fn a_reset_queue_numbers_past_every_id_it_had() {
+        let ids = |state: &QueueState| -> Vec<String> {
+            state.entries.iter().map(|e| e.id.to_string()).collect()
+        };
+        // What survives of the queue file: nothing, or a torn copy.
+        let cases = [
+            ("{ half a", "q8"),
+            (r#"{"next_seq":11,"entries":[{"id":"q10"#, "q11"),
+        ];
+        for (corrupt, next) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let store = QueueStore::new(dir.path());
+            // q1 to q7 go to the history, q8 to q10 stay in the queue file.
+            let (before, ()) = store.update_archiving(3, finished(10)).unwrap();
+            assert_eq!(ids(&before), ["q8", "q9", "q10"]);
+            fs::write(dir.path().join(QUEUE_FILE), corrupt).unwrap();
+            let (after, ()) = store.update_archiving(3, finished(1)).unwrap();
+            assert_eq!(ids(&after), [next], "{corrupt}");
+            let history = store.history().newest(after.history, 0, 100).unwrap();
+            assert!(
+                history.iter().all(|e| e.id.to_string() != next),
+                "{next} was given before"
+            );
+        }
+        // A queue file deleted outright starts past its history too.
+        let dir = tempfile::tempdir().unwrap();
+        let store = QueueStore::new(dir.path());
+        store.update_archiving(0, finished(4)).unwrap();
+        fs::remove_file(dir.path().join(QUEUE_FILE)).unwrap();
+        assert_eq!(store.load().unwrap().0.next_seq, 5);
     }
 
     #[test]
