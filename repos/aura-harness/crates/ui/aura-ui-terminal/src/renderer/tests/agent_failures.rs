@@ -108,7 +108,7 @@ fn a_failed_member_says_why_in_red_and_a_starting_one_says_it_starts() {
     let failed = cell_at(&buffer, "Failed: Could");
     assert_eq!(failed.fg, colors.error, "red, over its title");
     let starting = cell_at(&buffer, "Starting in the cloud…");
-    assert_eq!(starting.fg, colors.text);
+    assert_eq!(starting.fg, colors.list_secondary);
     let rows: Vec<String> = (0..buffer.area.height)
         .map(|y| {
             (0..buffer.area.width)
@@ -148,7 +148,7 @@ fn a_member_whose_turn_waits_on_its_busy_machine_says_so() {
     app.open_channel_by_id("c1");
     let buffer = render_buffer(&mut app, 160);
     let waiting = cell_at(&buffer, "Waiting for its machine…");
-    assert_eq!(waiting.fg, test_theme().colors.text);
+    assert_eq!(waiting.fg, test_theme().colors.list_secondary);
     let screen: String = (0..buffer.area.height)
         .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
         .map(|at| buffer[at].symbol().to_string())

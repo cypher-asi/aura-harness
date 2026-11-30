@@ -234,7 +234,7 @@ fn record_spans<'a, 'r>(
         } else if is_failure {
             Style::default().fg(theme.colors.error)
         } else {
-            Style::default().fg(theme.colors.foreground)
+            Style::default().fg(theme.colors.list_primary)
         };
         fixed_spans.push(Span::styled(
             format!(" {}", fit_column(&record.what, WHAT_WIDTH)),
@@ -272,13 +272,13 @@ fn fit_column(text: &str, width: usize) -> String {
     format!("{fitted}{}", " ".repeat(pad))
 }
 
-/// Color for the kind column, grouped so tool activity stands out from
-/// conversation and bookkeeping rows.
+/// Color for the kind column: the conversation and the model's turns in
+/// the panel's gray, `list_primary`, tool activity and bookkeeping a step
+/// under it.
 fn record_kind_color(kind: &str, theme: &Theme) -> ratatui::style::Color {
     match kind {
         "ToolCall" | "ToolRes" | "Action" | "Complete" => theme.colors.secondary,
-        "Prompt" | "Reply" | "Trigger" => theme.colors.primary,
-        "LLM" | "Spawn" => theme.colors.pending,
+        "Prompt" | "Reply" | "Trigger" | "LLM" | "Spawn" => theme.colors.list_primary,
         _ => theme.colors.muted,
     }
 }

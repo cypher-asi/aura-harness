@@ -1,5 +1,5 @@
 //! The plan row at the top of the to-do drawer: the plan the agent works
-//! to, above its items, on two rows like them.
+//! to, above its items, on two rows: its name, then where it stands.
 //!
 //! ```text
 //!  ▤ Fix the footer links                            3/5
@@ -43,7 +43,7 @@ pub(super) fn plan_lines(plan: &PlanView, room: usize, theme: &Theme) -> [Line<'
         Span::raw(" ".repeat(display_width(MARK) + 1)),
         Span::styled(
             truncate(&detail, room.saturating_sub(2)),
-            crate::components::content_text(theme),
+            crate::components::list_secondary(theme),
         ),
     ]);
     [first, second]

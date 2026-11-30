@@ -433,7 +433,7 @@ fn info_lines(
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let mut info = Info::new(width, theme);
+    let mut info = Info::new(width, theme).side_panel();
     // The top reads like every section under it: a header, then the
     // details indented under it.
     info.section("CHANNEL", None);

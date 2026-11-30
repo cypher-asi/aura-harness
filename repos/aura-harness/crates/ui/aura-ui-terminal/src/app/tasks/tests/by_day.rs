@@ -190,9 +190,13 @@ fn the_highlight_passes_over_a_days_header() {
 #[test]
 fn a_days_header_scrolls_in_with_the_first_row_under_it() {
     let mut app = two_days();
-    // Four screen rows: two rows of TASKS, each item taking two.
+    // Four screen rows: an item takes two, a heading one.
     press(&mut app, KeyCode::End);
-    assert_eq!(app.sync_tasks_scroll(4), 4, "the last two rows");
+    assert_eq!(
+        app.sync_tasks_scroll(4),
+        3,
+        "the last rows that fit whole: the day, its No Plan and its item"
+    );
     press(&mut app, KeyCode::Up);
     assert_eq!(
         app.sync_tasks_scroll(4),

@@ -399,7 +399,7 @@ fn test_a_members_status_row_is_drawn_in_gray() {
     let muted = test_theme().colors.muted;
     assert_eq!(
         cell_at(&buffer, "Fix parser escapes").fg,
-        test_theme().colors.text
+        test_theme().colors.list_secondary
     );
     assert_ne!(cell_at(&buffer, "rust-engineer").fg, muted);
 }

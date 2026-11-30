@@ -145,6 +145,74 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     );
 }
 
+/// The column `needle` starts at on row `y` of `lines`.
+fn column_of(lines: &[&str], y: usize, needle: &str) -> usize {
+    lines[y][..lines[y].find(needle).unwrap()].chars().count()
+}
+
+/// Check that `title` is shown whole from row `item` of `lines` on, every
+/// word in order and none cut, over more than one row, and return the row
+/// of the detail under it.
+fn wrapped_whole(lines: &[&str], item: usize, title: &str) -> usize {
+    let screen = lines.join("\n");
+    let words: Vec<&str> = title.split(' ').collect();
+    let detail = item
+        + 1
+        + lines[item + 1..]
+            .iter()
+            .position(|l| l.contains("coder ·"))
+            .expect(&screen);
+    assert!(
+        detail > item + 1,
+        "the title takes more than a row:\n{screen}"
+    );
+    let shown: Vec<&str> = lines[item..detail]
+        .iter()
+        .flat_map(|row| row.split_whitespace())
+        .filter(|word| words.contains(word))
+        .collect();
+    assert_eq!(shown, words, "every word, in order, none cut:\n{screen}");
+    assert!(!screen.contains('…'), "{screen}");
+    detail
+}
+
+#[test]
+fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the_second() {
+    let long = "Write the parser for the escape sequences and the string literals it meets";
+    let mut tasks = coder_tasks();
+    tasks[1].items[0].content = long.into();
+    tasks[0].updated_ms = detail::now_ms();
+    let mut app = App::new();
+    app.process_command(UiCommand::SetTasks(tasks));
+    let buffer = buffer_of(&mut app, 14);
+    let screen = text_of(&buffer);
+    let lines: Vec<&str> = screen.lines().collect();
+    let item = lines.iter().position(|l| l.contains("◐")).expect(&screen);
+    let detail = wrapped_whole(&lines, item, long);
+
+    let task = lines.iter().position(|l| l.contains("now")).expect(&screen);
+    assert!(
+        lines[task].contains("Write the"),
+        "the time beside the title's first row:\n{screen}"
+    );
+    assert!(
+        lines[task + 1].contains("literals"),
+        "the rest under it:\n{screen}"
+    );
+    let title = column_of(&lines, item, "Write");
+    assert_eq!(column_of(&lines, item + 1, "literals"), title, "{screen}");
+    assert_eq!(column_of(&lines, detail, "coder"), title, "{screen}");
+
+    let colors = Theme::default().colors;
+    let cell = |y: usize, needle: &str| {
+        let x = column_of(&lines, y, needle);
+        buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].fg
+    };
+    assert_eq!(cell(item, "Write"), colors.list_primary);
+    assert_eq!(cell(item + 1, "literals"), colors.list_primary);
+    assert_eq!(cell(detail, "coder"), colors.list_secondary);
+}
+
 const ROUND_PLAN: &str = ".aura/plans/ch.plan.md";
 
 fn round_todo(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
@@ -256,7 +324,7 @@ fn an_earlier_round_lists_its_items_and_a_replaced_failure_is_muted() {
 }
 
 #[test]
-fn work_of_today_goes_under_today_in_muted_capitals_at_the_icon_column() {
+fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
     let mut app = App::new();
     let now = aura_core_types::time::now_ms();
     let tasks = coder_tasks()
@@ -281,7 +349,7 @@ fn work_of_today_goes_under_today_in_muted_capitals_at_the_icon_column() {
         Some(1),
         "the header starts where the icons do: {screen}"
     );
-    assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.text);
+    assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.list_primary);
 }
 
 /// The first mark a row draws, and its color.
@@ -304,14 +372,16 @@ fn a_closed_task_shows_a_muted_dash_not_the_done_dot() {
             state,
             ..TaskView::default()
         };
-        first_mark(&task_line(
-            &task,
-            ("t", false),
-            0,
-            (40, CellState::Normal),
-            &app,
-            &theme,
-        ))
+        first_mark(
+            &task_lines(
+                &task,
+                (&["t".to_string()], false),
+                0,
+                (40, CellState::Normal),
+                &app,
+                &theme,
+            )[0],
+        )
     };
     let done = StatusDot::Ok;
     assert_eq!(
@@ -367,7 +437,8 @@ fn a_todo_is_done_only_with_proof_and_says_how_it_stands() {
         ),
     ];
     for (todo, glyph, color, word) in cases {
-        let shown = first_mark(&todo_line(&todo, 0, (40, CellState::Normal), &theme));
+        let titles = [todo.content.clone()];
+        let shown = first_mark(&todo_lines(&todo, &titles, 0, (40, CellState::Normal), &theme)[0]);
         assert_eq!(shown, (glyph.to_string(), Some(color)), "{:?}", todo.state);
         assert_eq!(
             mark::TaskMark::of_todo(&todo).word(),

@@ -30,7 +30,7 @@ fn texts(lines: &[Line<'_>]) -> Vec<String> {
 }
 
 #[test]
-fn an_item_takes_two_rows_its_text_then_its_agent_and_status() {
+fn a_short_item_takes_two_rows_its_text_then_its_agent_and_status() {
     let theme = Theme::default();
     let busy = agent(Some(true), Some(250));
     let lines = item_lines(&todo(TodoState::InProgress), Some(&busy), 60, &theme);
@@ -58,7 +58,10 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
     let colors = &theme.colors;
     let busy = agent(Some(true), Some(5));
     for state in [TodoState::Pending, TodoState::InProgress] {
-        let [text, detail] = item_lines(&todo(state), Some(&busy), 60, &theme);
+        let lines = item_lines(&todo(state), Some(&busy), 60, &theme);
+        let [text, detail] = &lines[..] else {
+            panic!("{:?}", texts(&lines));
+        };
         let mut spans = text.spans.iter().chain(&detail.spans);
         assert!(spans.all(|s| !s.style.add_modifier.contains(Modifier::BOLD)));
         assert_eq!(text.spans[0].style.fg, Some(marker_color(state, &theme)));
@@ -67,10 +70,10 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
             Some(colors.list_primary),
             "{state:?}"
         );
-        assert_eq!(detail.spans[1].style.fg, Some(colors.text));
+        assert_eq!(detail.spans[1].style.fg, Some(colors.list_secondary));
     }
-    let [dropped, _] = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
-    assert_eq!(dropped.spans[1].style, name_style(Tone::Settled, &theme));
+    let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
+    assert_eq!(dropped[0].spans[1].style, name_style(Tone::Settled, &theme));
 }
 
 #[test]
@@ -92,11 +95,28 @@ fn the_count_is_not_bold_either() {
 }
 
 #[test]
-fn a_narrow_drawer_cuts_each_row_on_its_own() {
+fn a_narrow_drawer_wraps_the_text_under_itself_and_cuts_the_detail() {
     let theme = Theme::default();
     let busy = agent(Some(true), Some(250));
-    let lines = item_lines(&todo(TodoState::InProgress), Some(&busy), 12, &theme);
-    assert_eq!(texts(&lines), ["◐ Fix the r…", "  FEN6 · wo…"]);
+    let current = todo(TodoState::InProgress);
+    let lines = item_lines(&current, Some(&busy), 12, &theme);
+    assert_eq!(texts(&lines), ["◐ Fix the", "  redirect", "  FEN6 · wo…"]);
+    assert_eq!(lines[1].spans[1].style, lines[0].spans[1].style, "one tier");
+    assert_eq!(Entry::Open(&current).rows(12), lines.len());
+    assert_eq!(Entry::Open(&current).rows(60), 2);
+}
+
+#[test]
+fn a_long_item_stops_wrapping_at_the_most_rows_with_an_ellipsis() {
+    let theme = Theme::default();
+    let long = TodoView {
+        content: "Wire the login handler into the session middleware ".repeat(4),
+        ..todo(TodoState::Pending)
+    };
+    let lines = item_lines(&long, None, 24, &theme);
+    assert_eq!(lines.len(), MAX_NAME_ROWS + 1, "{:?}", texts(&lines));
+    assert!(texts(&lines)[MAX_NAME_ROWS - 1].ends_with('…'));
+    assert!(texts(&lines).iter().all(|row| display_width(row) <= 24));
 }
 
 #[test]
@@ -151,19 +171,19 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
     entries[3] = Entry::Open(&current);
     entries.push(Entry::History(false));
     // Six items of two rows, and the history row.
-    assert_eq!(fit(&entries, 13, None), ((0..7).collect(), false));
+    assert_eq!(fit(&entries, 13, None, 60), ((0..7).collect(), false));
     assert_eq!(
-        fit(&entries, 5, None),
+        fit(&entries, 5, None, 60),
         (vec![3, 4, 6], true),
         "from the current item, with the history row"
     );
     assert_eq!(
-        fit(&entries, 4, None),
+        fit(&entries, 4, None, 60),
         (vec![3, 6], true),
         "the history row takes the place of an item"
     );
     assert_eq!(
-        fit(&entries, 1, None),
+        fit(&entries, 1, None, 60),
         (vec![3], true),
         "the current item, cut short"
     );
@@ -172,7 +192,7 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
     late[5] = Entry::Open(&current);
     late.push(Entry::History(false));
     assert_eq!(
-        fit(&late, 5, None),
+        fit(&late, 5, None, 60),
         (vec![4, 5, 6], true),
         "rows left at the end go to the items before"
     );
@@ -187,13 +207,17 @@ fn an_open_history_fits_from_where_the_wheel_left_it() {
     entries.push(Entry::History(true));
     entries.extend([Entry::Closed(&done); 5]);
     // Six rows for entries: the header counts what is left out.
-    assert_eq!(fit(&entries, 6, Some(2)), (vec![2, 3, 4], true));
-    assert_eq!(fit(&entries, 6, Some(4)), (vec![4, 5, 6], true));
+    assert_eq!(fit(&entries, 6, Some(2), 60), (vec![2, 3, 4], true));
+    assert_eq!(fit(&entries, 6, Some(4), 60), (vec![4, 5, 6], true));
     assert_eq!(
-        fit(&entries, 6, Some(40)),
+        fit(&entries, 6, Some(40), 60),
         (vec![5, 6, 7], true),
         "past the end, the last page"
     );
-    assert_eq!(fit(&entries, 30, Some(4)), ((0..8).collect(), false));
-    assert_eq!(fit(&entries, 1, Some(3)), (vec![3], true), "one, cut short");
+    assert_eq!(fit(&entries, 30, Some(4), 60), ((0..8).collect(), false));
+    assert_eq!(
+        fit(&entries, 1, Some(3), 60),
+        (vec![3], true),
+        "one, cut short"
+    );
 }

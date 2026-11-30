@@ -271,7 +271,7 @@ fn empty_doc(
     look: QueueLook<'_>,
 ) -> QueueDoc {
     let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut info = Info::new(width, theme).side_panel().wrap_values();
     if let Some(queue) = queue {
         target_section(&mut info, queue);
         hold_lines(&mut info, queue, &mut marks);
@@ -287,7 +287,7 @@ fn empty_doc(
 /// blank line before the first entry.
 fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook<'_>) -> QueueDoc {
     let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut info = Info::new(width, theme).side_panel().wrap_values();
     target_section(&mut info, queue);
     hold_lines(&mut info, queue, &mut marks);
     if info.line_count() > 0 {

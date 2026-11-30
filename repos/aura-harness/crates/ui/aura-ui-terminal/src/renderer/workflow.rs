@@ -172,7 +172,7 @@ fn secret_lines(
         return;
     }
     let muted = Style::default().fg(theme.colors.muted);
-    let button = Style::default().fg(theme.colors.text);
+    let button = Style::default().fg(theme.colors.list_primary);
     let mut push_button = |lines: &mut Vec<Line<'static>>, label: &'static str, link| {
         lines.push(Line::from(vec![
             Span::raw("  "),
@@ -187,7 +187,7 @@ fn secret_lines(
     lines.push(Line::raw(""));
     match workflow.secret.clone() {
         Some(secret) => {
-            let value = Style::default().fg(theme.colors.text);
+            let value = Style::default().fg(theme.colors.list_primary);
             lines.push(Line::from(vec![
                 Span::styled(format!("  {:<10}", "url"), muted),
                 Span::styled(secret.url, value),
@@ -308,7 +308,7 @@ fn log_lines(
             step.status.dot().span(theme),
             Span::styled(
                 format!(" {} ", step.agent_code),
-                Style::default().fg(theme.colors.text),
+                Style::default().fg(theme.colors.list_primary),
             ),
             Span::styled(format!("{kind}  {took}"), muted),
         ]));
@@ -348,7 +348,7 @@ fn settings_lines(workflow: &OpenWorkflow, theme: &Theme) -> Vec<Line<'static>> 
                 format!("  {label:<10}"),
                 Style::default().fg(theme.colors.muted),
             ),
-            Span::styled(value, Style::default().fg(theme.colors.text)),
+            Span::styled(value, Style::default().fg(theme.colors.list_primary)),
         ])
     };
     match &node.kind {

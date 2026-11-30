@@ -1,18 +1,20 @@
-//! The second row of each TASKS item, as on MEMBERS: a muted detail under
-//! its name, on the same fill, saying who works on it and how it stands.
+//! The last row of each TASKS item, as on MEMBERS: its detail under its
+//! title, in the list's second tier on the same fill, saying who works on
+//! it and how it stands.
 //!
 //! ```text
-//!  ▾ Fix the footer                                  ✓ 3/3
-//!    plan · 3 of 3 done
-//!    ● Ship the footer change                          2m
-//!      RUS200 · working
-//!      ✓ Update the links
-//!        FEN6 · done
+//!  ▾  Fix the footer                              ✓ 3/3
+//!  ◐  Update the links in the footer and the
+//!     sitemap they point at
+//!     FEN6 · working
+//!    ●  Update the links in the footer and the  2m
+//!       sitemap they point at
+//!       RUS200 · working
 //! ```
 
 use super::mark::TaskMark;
 use crate::app::tasks::{TaskList, TaskRow};
-use crate::components::{cell_style, detail_row, CellState, ROW_INSET};
+use crate::components::{cell_style, detail_row, CellState};
 use crate::events::{TaskState, TaskView, TodoView};
 use crate::{App, Theme};
 use ratatui::style::Style;
@@ -38,7 +40,7 @@ pub(super) fn detail_line(
     } else {
         theme.colors.muted
     };
-    let guides = " ".repeat(ROW_INSET * row.depth() + 2);
+    let guides = "  ".repeat(row.depth());
     let line = detail_row(
         width,
         &guides,

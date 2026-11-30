@@ -171,5 +171,5 @@ fn hundreds_of_loaded_items_keep_the_drawer_short() {
         "{}",
         rows.join("\n")
     );
-    assert!(super::super::height(&app) <= u16::try_from(MAX_LOADED_ROWS + 2).unwrap());
+    assert!(super::super::height(&app, 160) <= u16::try_from(MAX_LOADED_ROWS + 2).unwrap());
 }

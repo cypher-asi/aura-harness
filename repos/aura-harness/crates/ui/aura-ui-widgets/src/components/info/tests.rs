@@ -98,6 +98,36 @@ fn values_are_plain_unless_flagged_quiet_or_failed() {
 }
 
 #[test]
+fn a_side_panels_document_reads_in_the_lists_first_tier_and_keeps_its_meta() {
+    let theme = Theme::cyber();
+    let mut info = Info::new(40, &theme).side_panel();
+    info.title("boxd");
+    info.section("MACHINE", Some("1 near full"));
+    info.fact("Region", "fra", Value::Plain);
+    info.fact("Id", "0123abcd", Value::Quiet);
+    info.fact("Status", "denied", Value::Error);
+    info.item("cargo test", None);
+    let lines = info.into_lines();
+    let c = &theme.colors;
+    for (row, word) in [(0, "boxd"), (2, "MACHINE"), (3, "fra"), (6, "cargo test")] {
+        assert_eq!(
+            span(&lines[row], word).style.fg,
+            Some(c.list_primary),
+            "{word}"
+        );
+    }
+    let meta = [
+        (2, "1 near full", c.muted),
+        (3, "Region", c.muted),
+        (4, "0123abcd", c.muted),
+        (5, "denied", c.error),
+    ];
+    for (row, word, color) in meta {
+        assert_eq!(span(&lines[row], word).style.fg, Some(color), "{word}");
+    }
+}
+
+#[test]
 fn a_bar_fills_in_the_accent() {
     let theme = Theme::cyber();
     let mut info = Info::new(60, &theme);

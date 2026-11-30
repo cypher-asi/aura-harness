@@ -132,7 +132,7 @@ fn test_history_rows_read_like_members_rows() {
     let (x, style) = find_cell(&buffer, y, "Kick off the footer work").unwrap();
     assert_eq!(style.fg, Some(theme.colors.list_primary));
     let (_, time) = find_cell(&buffer, y + 1, "01-02").unwrap();
-    assert_eq!(time.fg, Some(theme.colors.text));
+    assert_eq!(time.fg, Some(theme.colors.list_secondary));
     for row in y.saturating_sub(4)..y + 2 {
         for column in x - 4..x + 20 {
             let cell = &buffer[(column, row)];

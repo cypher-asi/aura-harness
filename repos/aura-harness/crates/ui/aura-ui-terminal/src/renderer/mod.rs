@@ -203,7 +203,7 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 6] {
             .height
             .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows),
     );
-    let drawer_rows = todo_drawer::height(app).min(
+    let drawer_rows = todo_drawer::height(app, column.width).min(
         content
             .height
             .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows + bench_rows),

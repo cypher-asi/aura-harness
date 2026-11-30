@@ -56,14 +56,14 @@ pub(super) fn detail_doc(
     let mut marks = Marks::new(look);
     let back_hovered = marks.next_hovered();
     marks.links.push((0, QUEUE_BACK_LINK.to_string()));
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut info = Info::new(width, theme).side_panel().wrap_values();
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
     // `← QUEUE` sits at the left edge, above the document Info built:
     // every line Info numbered moves down by the two put before it.
-    let style = Style::default().fg(theme.colors.text);
+    let style = Style::default().fg(theme.colors.list_primary);
     let back = Line::styled(BACK, underlined(style, back_hovered));
     let mut lines = vec![back, Line::default()];
     lines.extend(info.into_lines());

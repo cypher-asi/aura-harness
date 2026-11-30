@@ -236,7 +236,7 @@ fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
     }
 }
 
-/// A tab cell's style. The selected tab is content gray with no fill;
+/// A tab cell's style. The selected tab is in `text` with no fill;
 /// its accent border is drawn around the cell. A tab under the pointer
 /// is shaded. The panel's focus does not change it.
 pub(in crate::renderer) fn tab_style(

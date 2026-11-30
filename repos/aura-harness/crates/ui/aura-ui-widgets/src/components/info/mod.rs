@@ -20,6 +20,10 @@
 //! the accent), is an id, a hash or `none` ([`Value::Quiet`]), or says
 //! what failed ([`Value::Error`]). Nothing else is colored: section titles
 //! never take the accent.
+//!
+//! Its words (title, sections, plain values) are the chat's `text` in a
+//! view over the chat or a dialog, and a step under it, `list_primary`,
+//! in a side panel ([`Info::side_panel`]).
 
 use super::StatusDot;
 use crate::themes::Theme;
@@ -41,7 +45,8 @@ const MIN_DETAIL: usize = 4;
 /// How a fact's value is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
-    /// `text`: most values.
+    /// The document's gray (`text`, or `list_primary` in a side panel):
+    /// most values.
     Plain,
     /// `muted`: ids, hashes and `none`.
     Quiet,
@@ -61,9 +66,9 @@ impl Value {
         }
     }
 
-    fn style(self, theme: &Theme) -> Style {
+    fn style(self, theme: &Theme, plain: Color) -> Style {
         Style::default().fg(match self {
-            Self::Plain => theme.colors.text,
+            Self::Plain => plain,
             Self::Quiet => theme.colors.muted,
             Self::Flag => theme.colors.success,
             Self::Error => theme.colors.error,
@@ -77,6 +82,8 @@ pub struct Info<'t> {
     label_width: usize,
     wrap_values: bool,
     theme: &'t Theme,
+    /// The gray of its words: its title, sections and plain values
+    plain: Color,
     lines: Vec<Line<'static>>,
 }
 
@@ -87,8 +94,17 @@ impl<'t> Info<'t> {
             label_width: LABEL_WIDTH,
             wrap_values: false,
             theme,
+            plain: theme.colors.text,
             lines: Vec::new(),
         }
+    }
+
+    /// Words in a side panel's gray, `list_primary`, a step under the
+    /// chat's `text`, as the lists beside it read.
+    #[must_use]
+    pub const fn side_panel(mut self) -> Self {
+        self.plain = self.theme.colors.list_primary;
+        self
     }
 
     /// Labels `columns` wide, for a document whose labels are longer.
@@ -106,10 +122,9 @@ impl<'t> Info<'t> {
         self
     }
 
-    /// What the document describes, at its top, in the content gray.
+    /// What the document describes, at its top, in its gray.
     pub fn title(&mut self, text: &str) {
-        let style = Style::default().fg(self.theme.colors.text);
-        self.flush(text, style);
+        self.flush(text, self.plain());
     }
 
     /// How the thing is doing, under its title: the accent.
@@ -133,10 +148,7 @@ impl<'t> Info<'t> {
         }
         let title = truncate_line(title, self.width);
         let room = self.width.saturating_sub(title.width() + 2);
-        let mut spans = vec![Span::styled(
-            title,
-            Style::default().fg(self.theme.colors.text),
-        )];
+        let mut spans = vec![Span::styled(title, self.plain())];
         if let Some(note) = note.filter(|_| room > 0) {
             spans.push(Span::styled(
                 format!("  {}", truncate_line(note, room)),
@@ -239,7 +251,7 @@ impl<'t> Info<'t> {
         };
         let lead = INDENT.len() + self.label_width;
         let room = self.width.saturating_sub(lead);
-        let style = kind.style(self.theme);
+        let style = kind.style(self.theme, self.plain);
         let label = self.label(label);
         if !self.wrap_values {
             self.lines.push(Line::from(vec![
@@ -282,7 +294,10 @@ impl<'t> Info<'t> {
                 Style::default().fg(self.theme.colors.faint),
             ),
             Span::raw(" "),
-            Span::styled(truncate_line(value, room), kind.style(self.theme)),
+            Span::styled(
+                truncate_line(value, room),
+                kind.style(self.theme, self.plain),
+            ),
         ]));
     }
 
@@ -321,7 +336,7 @@ impl<'t> Info<'t> {
     /// lines in `text` are kept.
     pub fn text(&mut self, text: &str, kind: Value) {
         let room = self.width.saturating_sub(INDENT.len());
-        let style = kind.style(self.theme);
+        let style = kind.style(self.theme, self.plain);
         for paragraph in text.lines() {
             if paragraph.trim().is_empty() {
                 self.blank();
@@ -417,7 +432,7 @@ impl<'t> Info<'t> {
     }
 
     fn plain(&self) -> Style {
-        Style::default().fg(self.theme.colors.text)
+        Style::default().fg(self.plain)
     }
 
     fn muted(&self) -> Style {
@@ -457,7 +472,7 @@ pub fn truncate_line(text: &str, width: usize) -> String {
 
 /// `text` broken at spaces into lines at most `width` columns wide; a
 /// word longer than a line is broken where it reaches the edge.
-pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     let mut lines = Vec::new();
     let mut line = String::new();

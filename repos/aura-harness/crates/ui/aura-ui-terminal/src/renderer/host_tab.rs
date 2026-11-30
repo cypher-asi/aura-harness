@@ -106,7 +106,7 @@ fn switch_spans(
 /// Every line of `view`, the agent's host or (in project scope) every
 /// host of the project, for a body `width` columns wide.
 fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let mut info = Info::new(width, theme);
+    let mut info = Info::new(width, theme).side_panel();
     info.title(&view.title);
     info.status(&view.status);
     if let Some(at) = &view.as_of {
@@ -276,7 +276,7 @@ mod tests {
         let theme = Theme::cyber();
         let lines = host_lines(&view(), false, 80, &theme);
         let title = &lines[0].spans[0];
-        assert_eq!(title.style.fg, Some(theme.colors.text));
+        assert_eq!(title.style.fg, Some(theme.colors.list_primary));
         assert!(!title.style.add_modifier.contains(Modifier::BOLD));
         let disk = lines
             .iter()

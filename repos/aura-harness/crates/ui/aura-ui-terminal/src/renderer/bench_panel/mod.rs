@@ -283,7 +283,7 @@ fn fact_lines(view: &BenchView, width: usize, theme: &Theme) -> Vec<Line<'static
                 ),
                 Span::styled(
                     format!("{label:<LABEL_WIDTH$} "),
-                    Style::default().fg(theme.colors.text),
+                    Style::default().fg(theme.colors.list_primary),
                 ),
                 Span::styled(fit(&value, room), Style::default().fg(theme.colors.success)),
             ])
@@ -357,17 +357,10 @@ fn bar_line(view: &BenchView, width: usize, theme: &Theme) -> Line<'static> {
             None => Cell::Left,
         }
     };
-    let look = |cell: Cell| match cell {
-        Cell::Passed => ('█', theme.colors.success),
-        Cell::Failed => ('▓', theme.colors.success),
-        Cell::Errored => ('█', theme.colors.error),
-        Cell::Working => ('▒', theme.colors.pending),
-        Cell::Left => ('░', theme.colors.faint),
-    };
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut run: Option<(Cell, usize)> = None;
     let flush = |spans: &mut Vec<Span<'static>>, (cell, n): (Cell, usize)| {
-        let (glyph, color) = look(cell);
+        let (glyph, color) = cell_look(cell, theme);
         spans.push(Span::styled(
             glyph.to_string().repeat(n),
             Style::default().fg(color),
@@ -387,8 +380,22 @@ fn bar_line(view: &BenchView, width: usize, theme: &Theme) -> Line<'static> {
     if let Some(last) = run {
         flush(&mut spans, last);
     }
-    spans.push(Span::styled(label, Style::default().fg(theme.colors.text)));
+    spans.push(Span::styled(
+        label,
+        Style::default().fg(theme.colors.list_primary),
+    ));
     Line::from(spans)
+}
+
+/// A cell of the bar: its glyph and its color.
+fn cell_look(cell: Cell, theme: &Theme) -> (char, ratatui::style::Color) {
+    match cell {
+        Cell::Passed => ('█', theme.colors.success),
+        Cell::Failed => ('▓', theme.colors.success),
+        Cell::Errored => ('█', theme.colors.error),
+        Cell::Working => ('▒', theme.colors.pending),
+        Cell::Left => ('░', theme.colors.faint),
+    }
 }
 
 #[cfg(test)]
