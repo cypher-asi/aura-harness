@@ -21,12 +21,14 @@
 
 mod families;
 mod gate;
+mod owed;
 mod registry;
 mod sync;
 mod verify;
 
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
+pub use owed::OwedReports;
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

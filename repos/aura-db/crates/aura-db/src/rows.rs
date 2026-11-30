@@ -33,6 +33,8 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The inbox's owed reports, keyed by agent and message id
+    OwedReports,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
@@ -42,12 +44,13 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::OwedReports,
         Self::GateAttempts,
         Self::GateReplayCriteria,
     ];
@@ -61,8 +64,9 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 17 are taken by the copies in flight before this one
+            // 6 to 14, 16 and 17 are taken by the copies in flight
             // (section 7.1).
+            Self::OwedReports => 15,
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
         }
@@ -77,6 +81,7 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::OwedReports => "owed_reports",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
         }
