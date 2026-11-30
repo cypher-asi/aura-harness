@@ -8,6 +8,7 @@ mod channels;
 mod checked;
 mod domains;
 mod gate;
+mod history;
 mod merge_queue;
 mod pg;
 mod primary;

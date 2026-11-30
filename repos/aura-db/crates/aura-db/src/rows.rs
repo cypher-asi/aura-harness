@@ -40,6 +40,10 @@ pub enum Table {
     ChannelMembers,
     /// The channels' posts, keyed by channel, time and seq as stored
     ChannelPosts,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
@@ -55,7 +59,7 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -64,6 +68,8 @@ impl Table {
         Self::Channels,
         Self::ChannelMembers,
         Self::ChannelPosts,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
         Self::GateAttempts,
         Self::GateReplayCriteria,
         Self::MergeQueues,
@@ -79,11 +85,14 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 and 10 to 17 are taken by the copies in flight
-            // (section 7.1).
+            // 6 and 10 to 12 are taken by the memories and workflows
+            // copies in flight (section 7.1).
             Self::Channels => 7,
             Self::ChannelMembers => 8,
             Self::ChannelPosts => 9,
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
+            // 15 to 17 are kept for the owed reports and integrations.
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
             // The merge queue's codes sit apart from the stores numbered
@@ -105,6 +114,8 @@ impl Table {
             Self::Channels => "channels",
             Self::ChannelMembers => "channel_members",
             Self::ChannelPosts => "channel_posts",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
             Self::MergeQueues => "merge_queues",
