@@ -1,6 +1,8 @@
 use super::*;
 use crate::entry::{EntryId, MergeStatus, Origin};
 use chrono::DateTime;
+use std::sync::{Arc, Mutex};
+use tracing::span;
 
 fn entry(seq: u64) -> MergeEntry {
     MergeEntry {
@@ -89,11 +91,129 @@ fn a_file_shorter_than_its_mark_is_counted_again() {
     let text = std::fs::read(&path).unwrap();
     let first_line = text.iter().position(|&b| b == b'\n').unwrap() + 1;
     // Lost its last line and half of nothing else.
-    std::fs::write(&path, &text[..first_line + 10]).unwrap();
+    let cut = &text[..first_line + 10];
+    std::fs::write(&path, cut).unwrap();
     let after = history.append(mark, &[entry(3)]).unwrap();
-    assert_eq!(after.count, 2, "one line survived, one appended");
+    assert_eq!(
+        after.count, 3,
+        "one line, the torn one closed, one appended"
+    );
+    assert!(
+        std::fs::read(&path).unwrap().starts_with(cut),
+        "nothing cut"
+    );
     let read = history.newest(after, 0, 10).unwrap();
-    assert_eq!(ids(&read), ["q3", "q1"], "the torn line is gone");
+    assert_eq!(ids(&read), ["q3", "q1"], "the torn line is skipped");
+}
+
+#[test]
+fn archiving_never_shortens_the_file() {
+    let committed = |count, bytes| HistoryMark { count, bytes };
+    // Marks of a reset queue, a stale one, one past the end, one mid-line.
+    let marks = [
+        HistoryMark::default(),
+        committed(1, 0),
+        committed(1, 1),
+        committed(99, 1_000_000),
+    ];
+    for mark in marks {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::new(dir.path());
+        let real = history
+            .append(HistoryMark::default(), &[entry(1), entry(2), entry(3)])
+            .unwrap();
+        let path = dir.path().join(HISTORY_FILE);
+        let before = std::fs::read(&path).unwrap();
+        let after_mark = history.append(mark, &[entry(4)]).unwrap();
+        let after = std::fs::read(&path).unwrap();
+        assert!(after.starts_with(&before), "{mark:?} kept the history");
+        assert!(after.len() > before.len(), "{mark:?} appended");
+        assert_eq!(after_mark.count, real.count + 1, "{mark:?} counted again");
+        assert_eq!(after_mark.bytes, after.len() as u64);
+        assert_eq!(
+            ids(&history.newest(after_mark, 0, 10).unwrap()),
+            ["q4", "q3", "q2", "q1"]
+        );
+    }
+}
+
+#[test]
+fn a_mismatch_is_warned_about_and_the_history_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = History::new(dir.path());
+    let (mark, agreeing) = warnings(|| history.append(HistoryMark::default(), &[entry(1)]));
+    let mark = mark.unwrap();
+    assert_eq!(agreeing, Vec::<String>::new(), "an empty file agrees");
+    let (mark, agreeing) = warnings(|| history.append(mark, &[entry(2)]));
+    let mark = mark.unwrap();
+    assert_eq!(agreeing, Vec::<String>::new(), "a matching mark agrees");
+    // A reset queue file says nothing is committed.
+    let (after, warned) = warnings(|| history.append(HistoryMark::default(), &[entry(3)]));
+    let after = after.unwrap();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("disagree"), "{warned:?}");
+    assert_eq!(after.count, mark.count + 1);
+    assert_eq!(
+        ids(&history.newest(after, 0, 10).unwrap()),
+        ["q3", "q2", "q1"]
+    );
+}
+
+#[test]
+fn a_fresh_queue_commits_the_whole_lines_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = History::new(dir.path());
+    assert_eq!(history.committed().unwrap(), HistoryMark::default());
+    let mark = history
+        .append(HistoryMark::default(), &[entry(1), entry(2)])
+        .unwrap();
+    assert_eq!(history.committed().unwrap(), mark);
+    let path = dir.path().join(HISTORY_FILE);
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(b"{\"torn").unwrap();
+    assert_eq!(history.committed().unwrap(), mark, "a torn line isn't");
+}
+
+/// What `run` returned, and the warnings it logged.
+fn warnings<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let out = tracing::subscriber::with_default(Warnings(Arc::clone(&seen)), run);
+    let seen = seen.lock().unwrap().clone();
+    (out, seen)
+}
+
+/// A subscriber that keeps the message of every warning.
+struct Warnings(Arc<Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for Warnings {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+    }
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == tracing::Level::WARN {
+            let mut message = Message::default();
+            event.record(&mut message);
+            self.0.lock().unwrap().push(message.0);
+        }
+    }
+    fn enter(&self, _: &span::Id) {}
+    fn exit(&self, _: &span::Id) {}
+}
+
+#[derive(Default)]
+struct Message(String);
+
+impl tracing::field::Visit for Message {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
 }
 
 #[test]
