@@ -11,9 +11,10 @@ which the app reads agents' records from that copy where it is verified,
 falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
 write-ahead buffer (section 4). Phase 5 copies the other stores, one per
-PR (section 7.1): the registry, the agent settings, the sessions with
-their chat notes and Gate's learning data are copied and verified so far,
-and so is the merge queue, out of order.
+PR (section 7.1): the registry, the agent settings, Gate's learning
+data, the process history and approval rules, and the sessions with their
+chat notes are copied and verified so far, and so is the merge queue, out
+of order.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -169,10 +170,10 @@ user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
-`runtime_capabilities` 4, `user_tool_defaults` 5, `gate_attempts` 18,
-`gate_replay_criteria` 19, `sessions` 90 and `chat_notes` 91; the merge
-queue's `merge_queues` 40 and `merge_history` 41, numbered apart from the
-stores added in order. Bodies are
+`runtime_capabilities` 4, `user_tool_defaults` 5, `process_history` 13,
+`approval_rules` 14, `gate_attempts` 18, `gate_replay_criteria` 19,
+`sessions` 20, `chat_notes` 21; the merge queue's `merge_queues` 40 and
+`merge_history` 41, numbered apart from the stores added in order. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -439,9 +440,10 @@ starting. Local data is never deleted and nothing is copied down.
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
 | Sessions and chat notes | `sessions`, `chat_notes`, `blobs` | copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash |
 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
+| Process history and approval rules | `process_history`, `approval_rules` | copied and verified from the data dir's `process_history.json` (a row per finished process, keyed by start time and row id) and `approvals.json` (one row, the file as stored, so no project folder is in the clear) |
 | Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |
 
-The order of the rest: agent memories, channels, workflows, process history and approval rules, owed
+The order of the rest: agent memories, channels, workflows, owed
 reports, integrations, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file

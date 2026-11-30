@@ -58,8 +58,8 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
     report
 }
 
-/// [`verify`] on an open store, its data directory `data_dir` and a pool,
-/// for zOS user `zos_user`.
+/// [`verify`] on an open store (in `data_dir`) and pool, for zOS user
+/// `zos_user`.
 async fn verify_with(
     store: Arc<RocksStore>,
     data_dir: &Path,

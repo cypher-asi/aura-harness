@@ -33,38 +33,44 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// Each agent's session checkpoints and its `current` pointer, keyed
+    /// `<agent hex>/<started_ms>` and `<agent hex>/current`
+    Sessions,
+    /// Each agent's chat notes, keyed by agent hex
+    ChatNotes,
     /// Each repo's merge queue file as stored, keyed by a hash of the
     /// repo's common git dir
     MergeQueues,
     /// Each repo's merge history, one committed line per row, keyed by
     /// the repo's key and the line's index
     MergeHistory,
-    /// Each agent's session checkpoints and its `current` pointer, keyed
-    /// `<agent hex>/<started_ms>` and `<agent hex>/current`
-    Sessions,
-    /// Each agent's chat notes, keyed by agent hex
-    ChatNotes,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
         Self::GateAttempts,
         Self::GateReplayCriteria,
-        Self::MergeQueues,
-        Self::MergeHistory,
         Self::Sessions,
         Self::ChatNotes,
+        Self::MergeQueues,
+        Self::MergeHistory,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -76,16 +82,19 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 17 are taken by the copies in flight before this one
-            // (section 7.1).
+            // 6 to 12 are taken by the memories, channels and workflows
+            // copies in flight (section 7.1).
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
+            // 15 to 17 are kept for the owed reports and integrations.
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            Self::Sessions => 20,
+            Self::ChatNotes => 21,
             // The merge queue's codes sit apart from the stores numbered
             // in order (section 7.1), which other PRs add in parallel.
             Self::MergeQueues => 40,
             Self::MergeHistory => 41,
-            Self::Sessions => 90,
-            Self::ChatNotes => 91,
         }
     }
 
@@ -98,12 +107,14 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
-            Self::MergeQueues => "merge_queues",
-            Self::MergeHistory => "merge_history",
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
         }
     }
 }

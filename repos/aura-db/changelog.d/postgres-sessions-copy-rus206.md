@@ -6,5 +6,5 @@
   chunks, keyed `(org_id, writer_id, kind, hash, chunk)`, partitioned by
   org with row-level security, and `put_blob_chunk`, `blob_chunk_ids`,
   `blob_chunk_body` and `delete_blobs` to use it.
-- `Table::Sessions` (90, `sessions`) and `Table::ChatNotes` (91,
+- `Table::Sessions` (20, `sessions`) and `Table::ChatNotes` (21,
   `chat_notes`).
