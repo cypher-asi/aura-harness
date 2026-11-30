@@ -1,15 +1,21 @@
-//! [`Integrations`]: each integration's settings and credential, from the
-//! two files `aura-engine-integrations` keeps in the data dir
-//! (`integrations/config.json` and the sealed `integrations/secrets.sealed`),
-//! the store section 7.1 copies after the owed reports.
+//! [`Integrations`]: each integration's settings, and the credentials
+//! file as stored, from the two files `aura-engine-integrations` keeps in
+//! the data dir (`integrations/config.json` and the sealed
+//! `integrations/secrets.sealed`), the store section 7.1 copies after the
+//! owed reports.
 //!
 //! # Invariants
 //!
 //! - It only reads: it never creates the folder or rewrites a file.
-//! - A credential leaves only as the body of an [`Table::IntegrationSecrets`]
-//!   row, which the sync seals before sending; in the clear there are only
-//!   the integration id and the keyed digest, which says nothing without
-//!   the store key.
+//! - No credential is ever opened here: `secrets.sealed` is one
+//!   [`Table::IntegrationSecrets`] row, [`SECRETS_KEY`], whose body is the
+//!   file's sealed bytes as stored. So no plaintext key reaches a
+//!   [`LocalRow`], the sync's buffers or verify's comparisons, none of
+//!   which zeroize. The sync seals that body again before sending, and its
+//!   keyed digest is of the sealed bytes. A file that isn't sealed is
+//!   refused, never copied as it is. (Per-integration rows come back with
+//!   the per-org data key, which has to re-seal this file anyway: only the
+//!   device that sealed it can open it.)
 //! - No error carries a byte of either file, nor serde's message (which
 //!   can quote a value): at most the file, what went wrong, and a line and
 //!   column.
@@ -22,10 +28,7 @@
 use super::{Domain, LocalRow};
 use aura_db::Table;
 use aura_store_db::{RocksStore, SealCipher};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use zeroize::Zeroizing;
 
 /// The folder in the data dir integrations keep their files in.
 pub const DIR: &str = "integrations";
@@ -37,27 +40,28 @@ pub const SETTINGS_FILE: &str = "config.json";
 /// id to credential.
 pub const SECRETS_FILE: &str = "secrets.sealed";
 
+/// The key of the one [`Table::IntegrationSecrets`] row: the credentials
+/// file, as stored.
+pub const SECRETS_KEY: &[u8] = SECRETS_FILE.as_bytes();
+
 /// The integrations of one data dir.
 pub struct Integrations {
     dir: PathBuf,
-    /// Opens the credentials: the local store's, whose key seals them
-    cipher: Option<Arc<SealCipher>>,
 }
 
 impl Integrations {
     /// The integrations kept in `data_dir`, whose local store is `store`.
+    /// The store's key isn't needed: the credentials leave as stored.
     #[must_use]
-    pub fn new(store: &RocksStore, data_dir: &Path) -> Self {
-        Self::with_cipher(data_dir, store.cipher().cloned())
+    pub fn new(_store: &RocksStore, data_dir: &Path) -> Self {
+        Self::in_data_dir(data_dir)
     }
 
-    /// The integrations kept in `data_dir`, their credentials opened with
-    /// `cipher`.
+    /// The integrations kept in `data_dir`.
     #[must_use]
-    pub fn with_cipher(data_dir: &Path, cipher: Option<Arc<SealCipher>>) -> Self {
+    pub fn in_data_dir(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join(DIR),
-            cipher,
         }
     }
 
@@ -90,39 +94,24 @@ impl Integrations {
         Ok(rows)
     }
 
-    fn secret_rows(&self) -> Result<Vec<LocalRow>, String> {
+    /// The credentials file as one row of its sealed bytes; none when
+    /// there is no file. Nothing is opened.
+    fn secrets_row(&self) -> Result<Option<LocalRow>, String> {
         let path = self.dir.join(SECRETS_FILE);
         let Some(sealed) = read_if_there(&path)? else {
-            return Ok(Vec::new());
-        };
-        let Some(cipher) = &self.cipher else {
-            return Err(format!(
-                "{}: the local store has no key to open it with",
-                path.display()
-            ));
+            return Ok(None);
         };
         if !SealCipher::is_sealed(&sealed) {
-            return Err(format!("{} is not sealed", path.display()));
-        }
-        let plain = Zeroizing::new(cipher.open(&sealed).map_err(|_| {
-            format!(
-                "{} does not open with this data directory's key",
+            return Err(format!(
+                "{} is not sealed; it is not copied",
                 path.display()
-            )
-        })?);
-        let secrets: BTreeMap<String, String> =
-            serde_json::from_slice(&plain).map_err(|e| not_json(&path, &e))?;
-        Ok(secrets
-            .into_iter()
-            .map(|(id, secret)| {
-                let secret = Zeroizing::new(secret);
-                LocalRow {
-                    table: Table::IntegrationSecrets,
-                    key: id.into_bytes(),
-                    plain: secret.as_bytes().to_vec(),
-                }
-            })
-            .collect())
+            ));
+        }
+        Ok(Some(LocalRow {
+            table: Table::IntegrationSecrets,
+            key: SECRETS_KEY.to_vec(),
+            plain: sealed,
+        }))
     }
 }
 
@@ -137,15 +126,15 @@ impl Domain for Integrations {
 
     fn rows(&self) -> Result<Vec<LocalRow>, String> {
         let mut rows = self.settings_rows()?;
-        rows.extend(self.secret_rows()?);
+        rows.extend(self.secrets_row()?);
         Ok(rows)
     }
 }
 
 /// `path`'s bytes, or `None` when it doesn't exist.
-fn read_if_there(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("reading {}: {e}", path.display())),
     }
