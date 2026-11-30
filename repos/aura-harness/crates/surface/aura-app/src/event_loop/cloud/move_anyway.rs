@@ -108,28 +108,64 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
         console.begin().await;
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
-        let result = hub
-            .recall_anyway(agent, "destroyed at the user's word", &boot)
-            .await;
+        let destroying = Destroying {
+            hub,
+            agent,
+            ui,
+            shared,
+            workspace,
+        };
+        let result = destroy_reported(destroying, "destroyed at the user's word", &boot).await;
         drop(boot);
         let _ = shown.await;
         let (ok, note) = match result {
-            Ok(outcome) => {
-                shared.stale.lock().insert(agent);
-                shared.plans.lock().remove(&agent);
-                if let Some(workspace) = workspace {
-                    ui.send(UiCommand::SetSandboxRoot(workspace)).await;
-                }
-                (true, done_note(what, &outcome.describe()))
-            }
-            Err(err) => (
-                false,
-                format!("Could not destroy the machine (the agent keeps it): {err}"),
-            ),
+            Ok(outcome) => (true, done_note(what, &outcome)),
+            Err(why) => (false, why),
         };
         console.end(ok, note).await;
         drop(mark);
     });
+}
+
+/// What [`destroy_reported`] destroys and points back here.
+pub(super) struct Destroying {
+    pub(super) hub: Arc<CloudHub>,
+    pub(super) agent: AgentId,
+    pub(super) ui: AgentUi,
+    pub(super) shared: Arc<Shared>,
+    /// The agent's project folder here, its sandbox once local
+    pub(super) workspace: Option<std::path::PathBuf>,
+}
+
+/// Destroy the agent's machine without a copy from it, for `reason`,
+/// showing it on `boot`, and make the agent local: what was saved, or
+/// why the machine is kept. The one destroy path, `/cloud destroy` and a
+/// coordinator's `cloud_replace` alike.
+pub(super) async fn destroy_reported(
+    destroying: Destroying,
+    reason: &str,
+    boot: &BootReporter,
+) -> Result<String, String> {
+    let Destroying {
+        hub,
+        agent,
+        ui,
+        shared,
+        workspace,
+    } = destroying;
+    match hub.recall_anyway(agent, reason, boot).await {
+        Ok(outcome) => {
+            shared.stale.lock().insert(agent);
+            shared.plans.lock().remove(&agent);
+            if let Some(workspace) = workspace {
+                ui.send(UiCommand::SetSandboxRoot(workspace)).await;
+            }
+            Ok(outcome.describe())
+        }
+        Err(err) => Err(format!(
+            "Could not destroy the machine (the agent keeps it): {err}"
+        )),
+    }
 }
 
 /// What a confirmed move or destroy says once done.
