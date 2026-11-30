@@ -42,6 +42,13 @@ pub enum Table {
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// The hub's cloud placements, keyed by `<field>/<entry>`
+    CloudPlacements,
+    /// The hub's snapshot index, keyed by `<field>/<entry>`
+    CloudSnapshots,
+    /// The work saved at each cloud machine's last sleep, keyed by agent
+    /// id
+    CloudSavedPatches,
     /// Each repo's merge queue file as stored, keyed by a hash of the
     /// repo's common git dir
     MergeQueues,
@@ -61,7 +68,7 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 17] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -71,6 +78,9 @@ impl Table {
         Self::ApprovalRules,
         Self::GateAttempts,
         Self::GateReplayCriteria,
+        Self::CloudPlacements,
+        Self::CloudSnapshots,
+        Self::CloudSavedPatches,
         Self::MergeQueues,
         Self::MergeHistory,
         Self::TraceRuns,
@@ -94,6 +104,11 @@ impl Table {
             // 15 to 17 are kept for the owed reports and integrations.
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            // 20 to 24 are kept for the sessions, file checkpoints and
+            // traces copies, which come before the cloud state.
+            Self::CloudPlacements => 25,
+            Self::CloudSnapshots => 26,
+            Self::CloudSavedPatches => 27,
             // The merge queue's codes sit apart from the stores numbered
             // in order (section 7.1), which other PRs add in parallel.
             Self::MergeQueues => 40,
@@ -117,6 +132,9 @@ impl Table {
             Self::ApprovalRules => "approval_rules",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::CloudPlacements => "cloud_placements",
+            Self::CloudSnapshots => "cloud_snapshots",
+            Self::CloudSavedPatches => "cloud_saved_patches",
             Self::MergeQueues => "merge_queues",
             Self::MergeHistory => "merge_history",
             Self::TraceRuns => "trace_runs",

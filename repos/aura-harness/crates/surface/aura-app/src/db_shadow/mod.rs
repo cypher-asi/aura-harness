@@ -195,6 +195,9 @@ pub(crate) fn domains(
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(HistoryAndRules::new(data_dir)),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
+        Arc::new(aura_store_shadow::CloudState::in_dir(
+            crate::event_loop::cloud_home(),
+        )),
         Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
         Arc::new(aura_store_shadow::Traces::new(Arc::clone(store), |entry| {
             serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()

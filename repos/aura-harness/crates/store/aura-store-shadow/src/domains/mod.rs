@@ -19,6 +19,7 @@
 //! - A copy that is behind (rows not sent yet, changed or deleted since)
 //!   verifies clean; only a row that isn't what its digest says does not.
 
+mod cloud;
 mod families;
 mod gate;
 mod history;
@@ -28,6 +29,7 @@ mod sync;
 mod traces;
 mod verify;
 
+pub use cloud::CloudState;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
 pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
