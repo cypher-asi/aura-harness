@@ -173,7 +173,7 @@ async fn verify_is_clean_behind_and_bad_and_a_repair_puts_it_right() {
     sync.sync_domains().await.remove(0).unwrap();
 
     sqlx::query(
-        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 1) \
+        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1",
     )
     .bind(Table::ProcessHistory.code())

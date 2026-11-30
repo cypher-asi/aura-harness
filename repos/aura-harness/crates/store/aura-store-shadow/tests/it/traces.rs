@@ -141,7 +141,7 @@ async fn a_tampered_step_is_bad_refuses_primary_and_a_repair_puts_it_right() {
 
     let step = format!("{run}/s/{:020}", 2);
     sqlx::query(
-        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 1) \
+        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
     .bind(Table::TraceSteps.code())

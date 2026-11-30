@@ -218,7 +218,7 @@ async fn a_tampered_row_is_a_mismatch_refuses_primary_and_a_repair_resends_it() 
     assert!(sync.primary_check().await.is_ok());
 
     sqlx::query(
-        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 1) \
+        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE writer_id = $1 AND kind = $2 AND row_key = $3",
     )
     .bind(writer)

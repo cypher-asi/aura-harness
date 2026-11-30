@@ -229,7 +229,7 @@ async fn a_tampered_post_is_a_mismatch_refuses_primary_and_a_repair_resends_it()
 
     let tampered = local_keys(&store, Table::ChannelPosts).remove(1);
     sqlx::query(
-        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 1) \
+        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
     .bind(Table::ChannelPosts.code())
