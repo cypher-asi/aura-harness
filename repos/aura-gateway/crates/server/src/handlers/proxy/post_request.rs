@@ -90,14 +90,16 @@ pub(super) fn spawn_post_request_tasks(
                 &client,
                 &billing_url,
                 &billing_key,
-                &event_id,
-                &user_id,
-                &provider,
-                &model,
-                input_tokens,
-                output_tokens,
-                cost_cents,
-                Some(metadata),
+                billing::LlmUsage {
+                    event_id: &event_id,
+                    user_id: &user_id,
+                    provider: &provider,
+                    model: &model,
+                    input_tokens,
+                    output_tokens,
+                    cost_cents,
+                    metadata: Some(metadata),
+                },
             )
             .await
             {

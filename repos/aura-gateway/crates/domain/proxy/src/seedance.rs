@@ -7,7 +7,7 @@
 //! Base URL: https://ark.ap-southeast.bytepluses.com/api/v3
 //! Auth: Bearer token via ARK_API_KEY
 
-use super::video_types::{VideoModelConfig, VideoStreamEvent};
+use super::video_types::{VideoModelConfig, VideoStreamEvent, VideoTaskRequest};
 
 const SEEDANCE_API_BASE: &str = "https://ark.ap-southeast.bytepluses.com/api/v3";
 const POLL_INTERVAL_MS: u64 = 10_000; // 10s (from official SDK examples)
@@ -96,13 +96,16 @@ pub fn cost_cents(model: &str, resolution: &str, ratio: &str, duration: u8) -> i
 pub async fn create_task(
     client: &reqwest::Client,
     api_key: &str,
-    prompt: &str,
-    model: &str,
-    aspect_ratio: &str,
-    duration_seconds: u8,
-    resolution: &str,
-    generate_audio: bool,
+    request: &VideoTaskRequest<'_>,
 ) -> Result<String, String> {
+    let VideoTaskRequest {
+        prompt,
+        model,
+        aspect_ratio,
+        duration_seconds,
+        resolution,
+        generate_audio,
+    } = *request;
     let url = format!("{SEEDANCE_API_BASE}/contents/generations/tasks");
 
     // Field name translations: our internal names → Seedance API names

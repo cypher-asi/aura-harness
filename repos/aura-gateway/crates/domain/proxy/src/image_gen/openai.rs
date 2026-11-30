@@ -7,14 +7,16 @@ use super::*;
 pub async fn generate_openai(
     client: &reqwest::Client,
     api_key: &str,
-    prompt: &str,
-    size: &str,
-    model: &str,
-    quality: Option<&str>,
-    images: Option<&[ImageInput]>,
-    _is_iteration: bool,
+    request: &OpenAiImageRequest<'_>,
 ) -> Result<GeneratedImage, String> {
-    let has_images = images.map_or(false, |imgs| !imgs.is_empty());
+    let OpenAiImageRequest {
+        prompt,
+        size,
+        model,
+        quality,
+        images,
+    } = *request;
+    let has_images = images.is_some_and(|imgs| !imgs.is_empty());
 
     if has_images {
         generate_openai_edit(
@@ -144,15 +146,17 @@ async fn generate_openai_edit(
 pub async fn generate_openai_stream(
     client: &reqwest::Client,
     api_key: &str,
-    prompt: &str,
-    size: &str,
-    model: &str,
-    quality: Option<&str>,
-    images: Option<&[ImageInput]>,
-    _is_iteration: bool,
+    request: &OpenAiImageRequest<'_>,
     event_tx: tokio::sync::mpsc::Sender<ImageStreamEvent>,
 ) -> Result<GeneratedImage, String> {
-    let has_images = images.map_or(false, |imgs| !imgs.is_empty());
+    let OpenAiImageRequest {
+        prompt,
+        size,
+        model,
+        quality,
+        images,
+    } = *request;
+    let has_images = images.is_some_and(|imgs| !imgs.is_empty());
 
     // Send start event
     let _ = event_tx

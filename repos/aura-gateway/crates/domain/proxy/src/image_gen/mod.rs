@@ -33,6 +33,17 @@ fn default_size() -> String {
     "1024x1024".to_string()
 }
 
+/// What to ask OpenAI's image API for: reference `images`, when present
+/// and non-empty, turn the request into an edit.
+#[derive(Debug, Clone, Copy)]
+pub struct OpenAiImageRequest<'a> {
+    pub prompt: &'a str,
+    pub size: &'a str,
+    pub model: &'a str,
+    pub quality: Option<&'a str>,
+    pub images: Option<&'a [ImageInput]>,
+}
+
 /// Image input — either a URL or base64 data URL.
 #[derive(Debug, Deserialize, Clone)]
 #[serde(untagged)]

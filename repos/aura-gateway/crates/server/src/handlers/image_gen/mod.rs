@@ -168,7 +168,7 @@ pub async fn generate_image(
                 input.is_iteration,
             )
             .await
-            .map_err(|e| AppError::ProviderError(e))?
+            .map_err(AppError::ProviderError)?
         }
         _ => {
             let api_key = state
@@ -178,15 +178,16 @@ pub async fn generate_image(
             image_gen::generate_openai(
                 &state.http_client,
                 api_key,
-                &input.prompt,
-                &input.size,
-                model,
-                input.quality.as_deref(),
-                input.images.as_deref(),
-                input.is_iteration,
+                &image_gen::OpenAiImageRequest {
+                    prompt: &input.prompt,
+                    size: &input.size,
+                    model,
+                    quality: input.quality.as_deref(),
+                    images: input.images.as_deref(),
+                },
             )
             .await
-            .map_err(|e| AppError::ProviderError(e))?
+            .map_err(AppError::ProviderError)?
         }
     };
 
@@ -235,11 +236,13 @@ pub async fn generate_image(
                 &client,
                 &billing_url,
                 &billing_key,
-                &uuid::Uuid::new_v4().to_string(),
-                &user_id,
-                &provider_owned,
-                &model_owned,
-                cost_cents,
+                &billing::ImageUsage {
+                    event_id: &uuid::Uuid::new_v4().to_string(),
+                    user_id: &user_id,
+                    provider: &provider_owned,
+                    model: &model_owned,
+                    cost_cents,
+                },
             )
             .await
             {
@@ -272,19 +275,21 @@ pub async fn generate_image(
                     &client,
                     &url,
                     &token,
-                    &pid,
-                    &uid,
-                    "image",
-                    &asset,
-                    None,
-                    Some(&orig),
-                    name.as_deref(),
-                    Some(&prompt),
-                    pm.as_deref(),
-                    &m,
-                    &p,
-                    is_iter,
-                    parent.as_deref(),
+                    &storage::NewArtifact {
+                        project_id: &pid,
+                        created_by: &uid,
+                        artifact_type: "image",
+                        asset_url: &asset,
+                        thumbnail_url: None,
+                        original_url: Some(&orig),
+                        name: name.as_deref(),
+                        prompt: Some(&prompt),
+                        prompt_mode: pm.as_deref(),
+                        model: &m,
+                        provider: &p,
+                        is_iteration: is_iter,
+                        parent_id: parent.as_deref(),
+                    },
                 )
                 .await;
             });
@@ -305,6 +310,11 @@ pub async fn generate_image(
     };
 
     Ok(Json(response).into_response())
+}
+
+/// GET /v1/generate-image/config — Available models and ETAs.
+pub async fn generate_image_config(_auth: AuthUser) -> Json<image_gen::ImageGenConfig> {
+    Json(image_gen::get_config())
 }
 
 #[cfg(test)]
@@ -339,9 +349,4 @@ mod pricing_tests {
     fn prices_gemini_flash_image_at_its_current_per_image_rate() {
         assert_eq!(image_cost_cents("gemini-nano-banana", "1024x1024", None), 5);
     }
-}
-
-/// GET /v1/generate-image/config — Available models and ETAs.
-pub async fn generate_image_config(_auth: AuthUser) -> Json<image_gen::ImageGenConfig> {
-    Json(image_gen::get_config())
 }

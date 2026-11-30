@@ -115,11 +115,13 @@ pub async fn generate_3d_stream(
             &gen_state.http_client,
             &gen_state.z_billing_url,
             &gen_state.z_billing_api_key,
-            &uuid::Uuid::new_v4().to_string(),
-            &gen_user_id,
-            "tripo",
-            "tripo-v2",
-            tripo::IMAGE_TO_3D_COST_CENTS,
+            &billing::ImageUsage {
+                event_id: &uuid::Uuid::new_v4().to_string(),
+                user_id: &gen_user_id,
+                provider: "tripo",
+                model: "tripo-v2",
+                cost_cents: tripo::IMAGE_TO_3D_COST_CENTS,
+            },
         )
         .await;
 
@@ -200,19 +202,21 @@ pub async fn generate_3d_stream(
                                 &gen_state.http_client,
                                 surl,
                                 stok,
-                                pid,
-                                &gen_user_id,
-                                "model",
-                                glb_url,
-                                Some(image_url.as_str()),
-                                None,
-                                gen_name.as_deref(),
-                                gen_prompt.as_deref(),
-                                None,
-                                "tripo-v2",
-                                "tripo",
-                                false,
-                                gen_parent_id.as_deref(),
+                                &storage::NewArtifact {
+                                    project_id: pid,
+                                    created_by: &gen_user_id,
+                                    artifact_type: "model",
+                                    asset_url: glb_url,
+                                    thumbnail_url: Some(image_url.as_str()),
+                                    original_url: None,
+                                    name: gen_name.as_deref(),
+                                    prompt: gen_prompt.as_deref(),
+                                    prompt_mode: None,
+                                    model: "tripo-v2",
+                                    provider: "tripo",
+                                    is_iteration: false,
+                                    parent_id: gen_parent_id.as_deref(),
+                                },
                             )
                             .await;
                         }

@@ -54,10 +54,8 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 
-      # Warns rather than fails until the gateway's existing clippy
-      # warnings are cleared; then add `-- -D warnings`.
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --locked
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
         run: cargo test --workspace --locked

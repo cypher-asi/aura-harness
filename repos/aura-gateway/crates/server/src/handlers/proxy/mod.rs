@@ -200,36 +200,36 @@ pub async fn messages(
 
     let provider_request_id = upstream_request_id(&upstream_resp);
 
-    if is_streaming {
-        return handle_streaming(
-            auth,
-            state,
-            requested_model,
-            provider,
-            openai_api,
-            provider_name,
-            upstream_resp,
-            provider_request_id,
-            session_ctx,
-            user_content,
-            request_start,
-        )
-        .await;
-    }
-
-    handle_non_streaming(
-        auth,
-        state,
-        requested_model,
-        provider_name,
+    let call = UpstreamCall {
+        model: requested_model,
+        provider,
         openai_api,
+        provider_name,
         upstream_resp,
         provider_request_id,
         session_ctx,
         user_content,
         request_start,
-    )
-    .await
+    };
+    if is_streaming {
+        return handle_streaming(auth, state, call).await;
+    }
+    handle_non_streaming(auth, state, call).await
+}
+
+/// A successful upstream response and what the streaming and
+/// non-streaming handlers need to bill, store and return it.
+struct UpstreamCall<'a> {
+    /// The model the caller asked for (not the upstream alias).
+    model: &'a str,
+    provider: providers::Provider,
+    openai_api: providers::OpenAiApi,
+    provider_name: &'a str,
+    upstream_resp: reqwest::Response,
+    provider_request_id: String,
+    session_ctx: Option<storage::SessionContext>,
+    user_content: String,
+    request_start: std::time::Instant,
 }
 
 fn resolve_provider_api_key(

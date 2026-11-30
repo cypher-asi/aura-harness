@@ -125,7 +125,7 @@ pub async fn poll_task(
         match status {
             "success" => {
                 let output = data.pointer("/data/output");
-                let glb_url = output.and_then(|o| extract_glb_url(o));
+                let glb_url = output.and_then(extract_glb_url);
                 let poly_count = data
                     .pointer("/data/output/pbr_model/poly_count")
                     .and_then(|v| v.as_u64());
@@ -206,8 +206,7 @@ pub async fn check_task_status(
         .to_string();
 
     let glb_url = if status == "success" {
-        data.pointer("/data/output")
-            .and_then(|o| extract_glb_url(o))
+        data.pointer("/data/output").and_then(extract_glb_url)
     } else {
         None
     };
@@ -295,6 +294,6 @@ fn extract_glb_url(output: &serde_json::Value) -> Option<String> {
         return None;
     }
 
-    candidates.sort_by(|a, b| b.1.cmp(&a.1));
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.1));
     Some(candidates[0].0.clone())
 }
