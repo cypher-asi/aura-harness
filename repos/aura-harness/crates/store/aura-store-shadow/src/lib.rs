@@ -52,22 +52,9 @@ mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
-pub use domains::Channels;
-pub use domains::CloudState;
-pub use domains::FileCheckpointMeta;
-pub use domains::GateLearning;
-pub use domains::MergeQueues;
-pub use domains::OwedReports;
-pub use domains::Registry;
-pub use domains::Workflows;
-pub use domains::{integrations, Integrations};
-pub use domains::{
-    BlobSource, Domain, DomainCheck, DomainFinding, DomainReport, LocalBlob, LocalRow, MAX_CHUNK,
-};
-pub use domains::{Families, FamilyTable, SETTINGS};
-pub use domains::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
-pub use domains::{Limits, Sessions};
-pub use domains::{RecordRowOf, Traces, TRACE_RETENTION};
+// Every store's domain, from its own slot in `domains/mod.rs`, so adding
+// a store changes no line here.
+pub use domains::*;
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
 pub use sync::{AgentReport, ShadowSync, DOMAIN_EVERY, PRIMARY_LEASE};

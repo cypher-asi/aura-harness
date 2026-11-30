@@ -28,8 +28,13 @@ const PUT_BATCH: usize = 500;
 /// and adds none. A new table takes the next free code, in its own PR,
 /// and goes in [`Table::ALL`], [`Table::code`], [`Table::name`] and the
 /// pinned list in this module's tests.
+///
+/// Every list of tables here is one per line, sorted by code, with a
+/// trailing comma, and none carries a count: a new table adds one line
+/// to each and changes none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Table {
+    // One per line, sorted by code.
     /// The registry's agents, keyed by agent id
     Agents,
     /// The registry's projects, keyed by project id
@@ -102,7 +107,8 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 30] = [
+    // One per line, sorted by code.
+    pub const ALL: &'static [Self] = &[
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -138,6 +144,7 @@ impl Table {
     /// The table's stable code, stored as `kind`.
     #[must_use]
     pub const fn code(self) -> i16 {
+        // One per line, sorted by code.
         match self {
             Self::Agents => 1,
             Self::Projects => 2,
@@ -178,6 +185,7 @@ impl Table {
     /// The table's name in section 2.2.
     #[must_use]
     pub const fn name(self) -> &'static str {
+        // One per line, sorted by code.
         match self {
             Self::Agents => "agents",
             Self::Projects => "projects",
@@ -348,7 +356,8 @@ mod tests {
     /// `kind` and never changes once it lands.
     #[test]
     fn every_store_keeps_its_assigned_code() {
-        const ASSIGNED: [(i16, &str); 30] = [
+        // One per line, sorted by code.
+        const ASSIGNED: &[(i16, &str)] = &[
             (1, "agents"),
             (2, "projects"),
             (3, "registry_meta"),

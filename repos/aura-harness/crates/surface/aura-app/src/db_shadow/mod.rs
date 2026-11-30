@@ -22,10 +22,7 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{
-    CheckedHeads, Domain, Families, HistoryAndRules, Integrations, MergeQueues, PgReads, Registry,
-    Sessions, ShadowSync,
-};
+use aura_store_shadow::{CheckedHeads, Domain, PgReads, ShadowSync};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -177,36 +174,53 @@ impl Run {
     }
 }
 
-/// The stores copied besides the record, in the order of their tables'
-/// codes (`aura_db::Table`; `docs/postgres-migration.md`, phase 5), of
-/// `store` and the files of its data dir `data_dir`; `secondary` when it
-/// is opened as a RocksDB secondary (`aura db verify`).
+/// The stores copied besides the record, in section 7's order
+/// (`docs/postgres-migration.md`, phase 5), of `store` and the files of
+/// its data dir `data_dir`; `secondary` when it is opened as a RocksDB
+/// secondary (`aura db verify`).
 pub(crate) fn domains(
     store: &Arc<RocksStore>,
     data_dir: &Path,
     secondary: bool,
 ) -> Vec<Arc<dyn Domain>> {
+    use aura_store_shadow as shadow;
     let registry = if secondary {
-        Registry::secondary(Arc::clone(store))
+        shadow::Registry::secondary(Arc::clone(store))
     } else {
-        Registry::new(Arc::clone(store))
+        shadow::Registry::new(Arc::clone(store))
     };
+    // One slot per store, sorted by code (`aura_db::Table`). A store adds
+    // its line under its own slot's comment, naming its domain through
+    // `shadow::`, and changes no other line, so stores landing in
+    // parallel merge cleanly.
     vec![
+        // 1-3: registry
         Arc::new(registry),
-        Arc::new(Families::settings(Arc::clone(store))),
-        Arc::new(aura_store_shadow::Channels::new(Arc::clone(store))),
-        Arc::new(aura_store_shadow::Workflows::new(Arc::clone(store))),
-        Arc::new(HistoryAndRules::new(data_dir)),
-        Arc::new(aura_store_shadow::OwedReports::of_store(store)),
-        Arc::new(Integrations::new(store, data_dir)),
-        Arc::new(aura_store_shadow::GateLearning::of_store(store)),
-        Arc::new(Sessions::new(store, data_dir)),
-        Arc::new(aura_store_shadow::FileCheckpointMeta::of_store(store)),
-        Arc::new(aura_store_shadow::CloudState::in_dir(
-            crate::event_loop::cloud_home(),
-        )),
-        Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
-        Arc::new(aura_store_shadow::Traces::new(Arc::clone(store), |entry| {
+        // 4-5: agent settings
+        Arc::new(shadow::Families::settings(Arc::clone(store))),
+        // 6: memories
+        // 7-9: channels
+        Arc::new(shadow::Channels::new(Arc::clone(store))),
+        // 10-12: workflows
+        Arc::new(shadow::Workflows::new(Arc::clone(store))),
+        // 13-14: process history and approval rules
+        Arc::new(shadow::HistoryAndRules::new(data_dir)),
+        // 15: owed reports
+        Arc::new(shadow::OwedReports::of_store(store)),
+        // 16-17: integrations
+        Arc::new(shadow::Integrations::new(store, data_dir)),
+        // 18-19: Gate's learning data
+        Arc::new(shadow::GateLearning::of_store(store)),
+        // 20-21: sessions and chat notes
+        Arc::new(shadow::Sessions::new(store, data_dir)),
+        // 22: file checkpoints
+        Arc::new(shadow::FileCheckpointMeta::of_store(store)),
+        // 25-27: cloud state
+        Arc::new(shadow::CloudState::in_dir(crate::event_loop::cloud_home())),
+        // 40-41: merge queue
+        Arc::new(shadow::MergeQueues::new(Arc::clone(store), secondary)),
+        // 110-112: traces
+        Arc::new(shadow::Traces::new(Arc::clone(store), |entry| {
             serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()
         })),
     ]

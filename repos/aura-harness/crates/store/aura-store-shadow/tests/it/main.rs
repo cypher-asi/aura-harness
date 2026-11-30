@@ -4,21 +4,54 @@
 // Integration-test crate: test code may unwrap/expect.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod channels;
+// The shared code's tests: one per line, sorted by name.
 mod checked;
-mod checkpoints;
-mod cloud;
 mod domains;
-mod gate;
-mod history;
-mod integrations;
-mod merge_queue;
-mod owed;
 mod pg;
 mod primary;
 mod reads;
-mod sessions;
 mod sync;
-mod traces;
 mod verify;
+
+// The stores' tests, one slot each, sorted by code (`aura_db::Table`). A
+// store adds its `mod` line under its own slot's comment and changes no
+// other line, so stores landing in parallel merge cleanly.
+
+// 1-3: registry
+
+// 4-5: agent settings
+
+// 6: memories
+
+// 7-9: channels
+mod channels;
+
+// 10-12: workflows
 mod workflows;
+
+// 13-14: process history and approval rules
+mod history;
+
+// 15: owed reports
+mod owed;
+
+// 16-17: integrations
+mod integrations;
+
+// 18-19: Gate's learning data
+mod gate;
+
+// 20-21: sessions and chat notes
+mod sessions;
+
+// 22: file checkpoints
+mod checkpoints;
+
+// 25-27: cloud state
+mod cloud;
+
+// 40-41: merge queue
+mod merge_queue;
+
+// 110-112: traces
+mod traces;

@@ -1,9 +1,8 @@
 ### Phase 5 stores land together
 
-##### Changed
+##### Added
 
 - The channels, workflows, owed reports, integrations, file checkpoint
   metadata and traces copies land in one merge, each under its code in
-  `aura_db::Table`. The stores the sync copies besides the record are
-  listed, and synced, in the order of their tables' codes; the docs list
-  every store copied so far.
+  `aura_db::Table` and in its own slot of the shared lists; section 7.1
+  of `docs/postgres-migration.md` lists each as copied and verified.
