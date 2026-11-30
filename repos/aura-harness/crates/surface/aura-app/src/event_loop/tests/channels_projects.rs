@@ -145,16 +145,6 @@ pub(super) fn errors(sent: &[(Option<String>, UiCommand)]) -> Vec<String> {
         .collect()
 }
 
-/// Whether `sent` shows the tasks of channel `channel_id`.
-pub(super) fn sent_channel_tasks(sent: &[(Option<String>, UiCommand)], channel_id: &str) -> bool {
-    sent.iter().any(|(_, c)| {
-        matches!(
-            c,
-            UiCommand::SetChannelTasks { channel_id: id, .. } if id == channel_id
-        )
-    })
-}
-
 /// Whether `sent` points the Sandbox panel anywhere.
 pub(super) fn sent_sandbox_root(sent: &[(Option<String>, UiCommand)]) -> bool {
     sent.iter()
@@ -175,7 +165,7 @@ fn channel_folder(fixture: &Fixture, slug: &str) -> PathBuf {
 }
 
 /// After `#site` moved from A to B: the coordinator reopened in B, and
-/// the UI was sent B's folder, the channel's tasks and lists under B.
+/// the UI was sent B's folder and lists under B.
 fn assert_moved_to_b(
     fixture: &Fixture,
     state: &LoopState<'_>,
@@ -192,8 +182,6 @@ fn assert_moved_to_b(
     assert!(!Arc::ptr_eq(&session.kernel, before), "a new session");
     assert_eq!(session.kernel.agent_workspace(), site.b_folder);
     assert!(sent_sandbox_root_at(sent, &site.b_folder), "{sent:?}");
-    // The open channel's tasks are read again from where it works now.
-    assert!(sent_channel_tasks(sent, &site.channel_id), "{sent:?}");
     let (projects, rows, channels) = last_lists(sent);
     let (projects, rows) = (
         projects.expect("the projects are sent"),
@@ -233,7 +221,6 @@ fn assert_cleared(
         channel_folder
     );
     assert!(sent_sandbox_root_at(sent, &channel_folder), "{sent:?}");
-    assert!(sent_channel_tasks(sent, &site.channel_id), "{sent:?}");
     let (_, rows, channels) = last_lists(sent);
     let rows = rows.expect("the agent list is sent");
     for agent in [coordinator, member] {

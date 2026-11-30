@@ -51,17 +51,11 @@ pub(crate) fn join_parent_channel(
         .flatten();
     write_member(store, &mut registry, &channel_id, &member, own)?;
     registry.mark_channel_members([child_id]);
-    let workspace = registry.project_folder(child_id);
     lock(&hub.channel_members).insert(child_id);
     if !has_known_project(&registry, &channel) {
         lock(&hub.hidden_members).insert(child_id);
     }
     drop(registry);
-    if let Some(workspace) = workspace {
-        hub.factory
-            .tasks
-            .join_channel(&channel_id, child_id, workspace);
-    }
     info!(
         channel_id = %channel_id,
         agent = %child_id.to_hex(),
@@ -201,7 +195,6 @@ pub(crate) fn add_agent(
     })?;
     let agent_id = agent.agent_id();
     registry.mark_channel_members([agent_id]);
-    let workspace = registry.project_folder(agent_id);
     lock(&hub.channel_members).insert(agent_id);
     if !has_known_project(&registry, &channel) {
         lock(&hub.hidden_members).insert(agent_id);
@@ -211,11 +204,6 @@ pub(crate) fn add_agent(
         lock(&hub.cloud_members).insert(agent_id);
     }
     drop(registry);
-    if let Some(workspace) = workspace {
-        hub.factory
-            .tasks
-            .join_channel(&channel_id, agent_id, workspace);
-    }
     info!(
         channel_id = %channel_id,
         agent = %agent_id.to_hex(),

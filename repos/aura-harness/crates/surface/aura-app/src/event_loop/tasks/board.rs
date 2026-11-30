@@ -382,57 +382,11 @@ impl TaskBoard {
         }
     }
 
-    /// Show the tasks of the channel `id`, whose members work in
-    /// `members`, and show them again whenever one of them changes.
-    pub(crate) async fn open_channel(&self, id: String, members: HashMap<AgentId, PathBuf>) {
-        let command = {
-            let mut board = lock(&self.board);
-            let open = OpenChannel { id, members };
-            let command = channel_command(&board, &open);
-            board.channel = Some(open);
-            command
-        };
-        self.send(command).await;
-    }
-
-    /// No channel is on screen any more.
-    pub(crate) fn close_channel(&self) {
-        lock(&self.board).channel = None;
-    }
-
-    /// `agent`, working in `workspace`, joined channel `channel_id`: when
-    /// that channel is on screen, its tasks count from now on.
-    pub(crate) fn join_channel(&self, channel_id: &str, agent: AgentId, workspace: PathBuf) {
-        if let Some(open) = lock(&self.board).channel.as_mut() {
-            if open.id == channel_id {
-                open.members.insert(agent, workspace);
-            }
-        }
-    }
-
-    /// Show the tasks of the channel on screen again when the agent with
-    /// hex id `agent_hex` is one of its members.
-    async fn refresh_channel(&self, agent_hex: &str) {
-        let command = {
-            let board = lock(&self.board);
-            match board.channel.as_ref() {
-                Some(open) if open.has_member(agent_hex) => channel_command(&board, open),
-                _ => return,
-            }
-        };
-        self.send(command).await;
-    }
-
-    async fn send(&self, command: UiCommand) {
-        if let Some((commands, _)) = &self.ui {
-            let _ = commands.send(command).await;
-        }
-    }
-
-    /// Show `view`, kept in `workspace`, when the agent on screen works
-    /// there, and in the channel on screen when its agent is a member.
+    /// Show `view`, kept in `workspace`, in the TASKS tab of the agent on
+    /// screen when it works there, whichever agent's task it is: a member
+    /// working in the folder of the channel on screen shows in the
+    /// channel's TASKS.
     pub(super) async fn show(&self, (workspace, view): (PathBuf, TaskView)) {
-        self.refresh_channel(&view.agent_id).await;
         self.send_if_here(&workspace, UiCommand::UpsertTask(view))
             .await;
     }

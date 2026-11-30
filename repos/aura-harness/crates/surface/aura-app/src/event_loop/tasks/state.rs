@@ -1,4 +1,4 @@
-//! The board's state: each agent's current task, the open channel, and tasks set aside.
+//! The board's state: each agent's current task, and tasks set aside.
 
 use super::*;
 
@@ -102,38 +102,16 @@ pub(super) struct Board {
     pub(super) recovered: HashSet<PathBuf>,
     /// Workspaces whose tasks are set aside ([`TaskBoard::set_aside`])
     pub(super) aside: HashMap<PathBuf, Aside>,
-    /// The channel on screen, whose tasks are shown again as they change
-    pub(super) channel: Option<OpenChannel>,
 }
 
-/// The channel on screen: its id and the workspace of each member.
-pub(super) struct OpenChannel {
-    pub(super) id: String,
-    pub(super) members: HashMap<AgentId, PathBuf>,
-}
-
-impl OpenChannel {
-    pub(super) fn has_member(&self, agent_hex: &str) -> bool {
-        self.members.keys().any(|agent| agent.to_hex() == agent_hex)
-    }
-}
-
-/// Every task of the agents in `members`, each a channel member with its
-/// workspace, newest first. A workspace several members share is read
-/// once; tasks of agents outside the channel are left out.
-pub(super) fn channel_tasks(
-    aside: &HashMap<PathBuf, Aside>,
-    members: &HashMap<AgentId, PathBuf>,
-) -> Vec<TaskView> {
-    let agents: HashSet<String> = members.keys().map(AgentId::to_hex).collect();
-    let workspaces: HashSet<&PathBuf> = members.values().collect();
-    let mut seen: HashSet<(&PathBuf, String)> = HashSet::new();
+/// Every task kept in the folders `dirs` by the agents with the hex ids
+/// `agents`, newest first; tasks of other agents are left out.
+fn channel_tasks(dirs: &[PathBuf], agents: &HashSet<String>) -> Vec<TaskView> {
+    let mut seen: HashSet<(usize, String)> = HashSet::new();
     let mut records: Vec<TaskRecord> = Vec::new();
-    for workspace in workspaces {
-        for record in load_from(&tasks_dir(aside, workspace)) {
-            if agents.contains(&record.view.agent_id)
-                && seen.insert((workspace, record.view.id.clone()))
-            {
+    for (at, dir) in dirs.iter().enumerate() {
+        for record in load_from(dir) {
+            if agents.contains(&record.view.agent_id) && seen.insert((at, record.view.id.clone())) {
                 records.push(record);
             }
         }
@@ -142,34 +120,12 @@ pub(super) fn channel_tasks(
     records.into_iter().map(|record| record.view).collect()
 }
 
-/// The command that shows `open`'s tasks.
-pub(super) fn channel_command(board: &Board, open: &OpenChannel) -> UiCommand {
-    UiCommand::SetChannelTasks {
-        channel_id: open.id.clone(),
-        tasks: channel_tasks(&board.aside, &open.members),
-    }
-}
-
-/// Show the CHANNEL tab the tasks of every member of channel
-/// `channel_id`, and keep showing them as they change until the channel
-/// is closed ([`TaskBoard::close_channel`]). A member works in its own
-/// folder, else the one of the agents that spawned it or its project's,
-/// else the workspace of its running kernel; a member with none has no
-/// tasks to show.
-///
-/// # Errors
-/// Returns an error if the channel's members cannot be read.
-pub(crate) async fn send_channel(hub: &AgentHub, channel_id: &str) -> anyhow::Result<()> {
-    let workspaces = member_workspaces(hub, channel_id).await?;
-    hub.factory
-        .tasks
-        .open_channel(channel_id.to_string(), workspaces)
-        .await;
-    Ok(())
-}
-
-/// Every task of channel `channel_id`'s members, newest first, as its
-/// CHANNEL tab shows them, without showing anything.
+/// Every task of channel `channel_id`'s members, newest first. A member
+/// works in its own folder, else the one of the agents that spawned it
+/// or its project's, else the workspace of its running kernel; a member
+/// with none has no tasks. A workspace several members share is read
+/// once, on a blocking thread, with the board unlocked: a channel's
+/// tasks can be many files.
 ///
 /// # Errors
 /// Returns an error if the channel's members cannot be read.
@@ -178,11 +134,19 @@ pub(crate) async fn channel_task_views(
     channel_id: &str,
 ) -> anyhow::Result<Vec<TaskView>> {
     let workspaces = member_workspaces(hub, channel_id).await?;
-    let board = lock(&hub.factory.tasks.board);
-    Ok(channel_tasks(&board.aside, &workspaces))
+    let agents: HashSet<String> = workspaces.keys().map(AgentId::to_hex).collect();
+    let dirs: Vec<PathBuf> = {
+        let board = lock(&hub.factory.tasks.board);
+        let distinct: HashSet<&PathBuf> = workspaces.values().collect();
+        distinct
+            .into_iter()
+            .map(|workspace| tasks_dir(&board.aside, workspace))
+            .collect()
+    };
+    Ok(tokio::task::spawn_blocking(move || channel_tasks(&dirs, &agents)).await?)
 }
 
-/// Where each member of channel `channel_id` works ([`send_channel`]).
+/// Where each member of channel `channel_id` works ([`channel_task_views`]).
 async fn member_workspaces(
     hub: &AgentHub,
     channel_id: &str,

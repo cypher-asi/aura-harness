@@ -1,4 +1,5 @@
 use super::inbox::{INBOX_ROOM, MAX_BATCH};
+use super::pacing::LONGEST_HOLD;
 use super::*;
 use crate::shell::keys::Press;
 use crate::shell::tests::{stage, Stage};
@@ -6,9 +7,16 @@ use aura_ui::events::UiCommand;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use winit::event::Ime;
 
 fn status(n: usize) -> UiCommand {
     UiCommand::SetStatus(n.to_string())
+}
+
+/// The messages in the chat on screen.
+fn chat(stage: &Stage) -> Vec<String> {
+    let messages = stage.shell.tabs.front().tui.messages();
+    messages.iter().map(|m| m.content().to_string()).collect()
 }
 
 #[test]
@@ -89,10 +97,6 @@ async fn commands_left_for_want_of_time_go_before_the_inbox() {
     let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
     let mut intake = Intake::new(inbox);
     let reply = |text: &str| UiCommand::AppendText(text.to_string());
-    let chat = |stage: &Stage| -> Vec<String> {
-        let messages = stage.shell.tabs.front().tui.messages();
-        messages.iter().map(|m| m.content().to_string()).collect()
-    };
     let turn = [
         UiCommand::TurnStarted {
             prompt: Some("go".to_string()),
@@ -194,6 +198,48 @@ fn a_key_is_drawn_within_a_pace() {
     stage.shell.key_pressed(&Press::typing("a"), pressed);
     let (wake_at, frame) = pacer.next(&stage.shell, pressed, true);
     assert!(frame || wake_at <= pressed + PACE);
+}
+
+#[tokio::test]
+async fn the_frame_that_shows_a_key_goes_before_the_commands_waiting() {
+    let mut stage = stage();
+    let (tx, rx) = mpsc::channel(8);
+    let inbox = Arc::new(Inbox::default());
+    let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
+    let mut pacer = Pacer::new(Intake::new(inbox), PACE);
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(pacer.next(&stage.shell, now, true).1);
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+    let said = |text: &str| UiCommand::TurnStarted {
+        prompt: Some(text.to_string()),
+    };
+    // Typed text, as a key's event can't be made outside winit.
+    let typed = WindowEvent::Ime(Ime::Commit("a".to_string()));
+
+    tx.send(said("go")).await.unwrap();
+    tokio::time::sleep(PACE).await;
+    pacer.heard(&typed);
+    stage.shell.key_pressed(&Press::typing("a"), Instant::now());
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(chat(&stage).is_empty(), "the command waits");
+    assert!(pacer.next(&stage.shell, now, true).1, "for the key's frame");
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+    pacer.catch_up(&mut stage.shell);
+    assert_eq!(chat(&stage), ["go"]);
+
+    // Input with no frame between holds them up for a while only.
+    tx.send(said("on")).await.unwrap();
+    tokio::time::sleep(PACE).await;
+    pacer.heard(&typed);
+    stage.shell.key_pressed(&Press::typing("b"), Instant::now());
+    pacer.catch_up(&mut stage.shell);
+    assert_eq!(chat(&stage), ["go"]);
+    tokio::time::sleep(LONGEST_HOLD).await;
+    pacer.catch_up(&mut stage.shell);
+    assert_eq!(chat(&stage), ["go", "on"]);
+
+    drop(tx);
+    pump.await.unwrap();
 }
 
 #[tokio::test]
