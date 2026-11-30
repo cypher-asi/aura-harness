@@ -1,0 +1,254 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-harness/**'
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/aura-harness/**'
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
+      - '!repos/*/changelog.d/**'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+permissions:
+  contents: read
+
+# The harness is a Cargo workspace of its own (docs/monorepo.md, section
+# 10.2); it uses `repos/aura-db` by path, so a change there runs it too.
+defaults:
+  run:
+    working-directory: repos/aura-harness
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Format check
+  # ---------------------------------------------------------------------------
+  fmt:
+    name: cargo fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+  # ---------------------------------------------------------------------------
+  # Lint
+  # ---------------------------------------------------------------------------
+  clippy:
+    name: cargo clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  # ---------------------------------------------------------------------------
+  # Tests
+  # ---------------------------------------------------------------------------
+  test:
+    name: cargo test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+
+      - name: cargo test
+        run: cargo test --workspace --all-features
+
+  # ---------------------------------------------------------------------------
+  # MSRV (Minimum Supported Rust Version) check — must match
+  # `rust-version` in repos/aura-harness/Cargo.toml. The whole workspace is
+  # checked, `aura-desktop` included; the root `aura` binary is checked
+  # again without its default `desktop` feature, as servers and containers
+  # build it.
+  # ---------------------------------------------------------------------------
+  msrv:
+    name: cargo check (MSRV 1.88.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@1.88.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+          key: msrv-1.88.0
+
+      - name: cargo check --workspace --locked (MSRV)
+        run: |
+          cargo check --workspace --all-targets --locked
+          cargo check -p aura --no-default-features --all-targets --locked
+
+  # ---------------------------------------------------------------------------
+  # License / dependency policy
+  # ---------------------------------------------------------------------------
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --locked
+
+      - name: cargo deny check
+        run: cargo deny check
+
+  # ---------------------------------------------------------------------------
+  # Security advisories.
+  #
+  # Phase 9 rationale (see deny.toml [advisories] block): we keep
+  # `continue-on-error: true` so a day-one upstream advisory disclosure
+  # does not break the workspace build; in exchange `cargo deny check`
+  # enforces a 30-day patch window via the [advisories] config block.
+  # Operators must clear new advisories within 30 days or they become a
+  # `cargo deny check` failure (which IS hard-fail in this workflow).
+  # ---------------------------------------------------------------------------
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    # Phase 9: deliberate soft-fail. The hard-fail gate is `cargo deny
+    # check`, which honours the 30-day advisory window in deny.toml.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: cargo audit
+        run: cargo audit
+
+  # ---------------------------------------------------------------------------
+  # Phase 9: unused-workspace-dependency check (`cargo machete`).
+  #
+  # Hard-fails when any workspace crate declares a dependency that is
+  # never imported. Prevents accidental fan-out as the layered
+  # architecture splits/recombines crates.
+  # ---------------------------------------------------------------------------
+  machete:
+    name: cargo machete
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+
+      - name: Install cargo-machete
+        run: cargo install cargo-machete --locked
+
+      # `workspace-hack` depends on crates only to turn their features on.
+      - name: cargo machete
+        run: cargo machete --skip workspace-hack
+
+  # ---------------------------------------------------------------------------
+  # `workspace-hack` up to date (`cargo hakari`).
+  #
+  # Every crate depends on `workspace-hack`, which lists every feature the
+  # workspace turns on in a dependency, so `cargo build`, `cargo test` and
+  # `-p` runs build each dependency one way. A dependency change it doesn't
+  # list splits those builds again; regenerate with
+  # `cargo hakari generate && cargo hakari manage-deps`.
+  # ---------------------------------------------------------------------------
+  hakari:
+    name: cargo hakari
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-hakari
+        run: cargo install cargo-hakari --locked
+
+      - name: workspace-hack up to date
+        run: |
+          cargo hakari generate --diff
+          cargo hakari manage-deps --dry-run
+          cargo hakari verify

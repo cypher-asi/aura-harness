@@ -1,0 +1,61 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: aura-db
+
+# aura-db, the Postgres data layer, a Cargo workspace of its own in
+# `repos/aura-db` (docs/monorepo.md, section 10.7). Runs only when it
+# changes; the harness's own CI (ci.yml) runs too, as it uses aura-db by
+# path. It builds with no database (`SQLX_OFFLINE`; it uses no `query!`
+# macros yet), and its live tests skip themselves without
+# `AURA_DB_TEST_URL`.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/aura-db.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/aura-db.yml'
+      - '!repos/*/changelog.d/**'
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-db
+
+jobs:
+  check:
+    name: fmt, clippy and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-db
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --locked

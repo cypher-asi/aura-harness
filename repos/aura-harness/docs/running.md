@@ -90,10 +90,10 @@ The headless node and `aura-node` are router-only.
 
 ## Docker
 
-The [`Dockerfile`](../Dockerfile) builds the workspace from the repo root:
+The [`Dockerfile`](../Dockerfile) builds the harness. Its build context is the repo's top, not this folder, since it needs `rust-toolchain.toml` and `repos/aura-db`; run it from the top:
 
 ```sh
-docker build -t aura .
+docker build -f repos/aura-harness/Dockerfile -t aura .
 docker run -p 8080:8080 aura
 ```
 
@@ -101,7 +101,7 @@ The image runs `aura run --ui none` as a non-root user, listens on `:8080`, and 
 
 ## Hosted deployment (Render)
 
-Use [`Dockerfile.render`](../Dockerfile.render). It binds to `0.0.0.0:10000`, exposes `/health`, and is published by the `Publish GHCR image` workflow as `ghcr.io/cypher-asi/aura-harness:<tag>`. Non-loopback services should require bearer auth:
+Use [`Dockerfile.render`](../Dockerfile.render), built from the repo's top as well (`docker build -f repos/aura-harness/Dockerfile.render .`). It binds to `0.0.0.0:10000`, exposes `/health`, and is published by the `Publish GHCR image` workflow as `ghcr.io/cypher-asi/aura-harness:<tag>`. Non-loopback services should require bearer auth:
 
 ```sh
 AURA_LISTEN_ADDR=0.0.0.0:10000
