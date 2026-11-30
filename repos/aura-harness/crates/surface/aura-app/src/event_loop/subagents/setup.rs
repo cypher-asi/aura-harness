@@ -41,13 +41,16 @@ impl AgentHub {
         parts
             .registry
             .mark_channel_members(channel_sets.members.iter().copied());
-        Arc::new_cyclic(|hub: &Weak<Self>| {
+        let plan_fallbacks = PlanFallbacks::saved(&parts.registry);
+        let hub = Arc::new_cyclic(|hub: &Weak<Self>| {
             let dispatcher: Arc<dyn SubagentDispatchHook> =
                 Arc::new(TerminalSubagentDispatcher { hub: hub.clone() });
             let mut factory = factory(dispatcher);
             factory.tasks = tasks;
             Self::assemble(parts, factory, channel_sets, notices, notice_rx)
-        })
+        });
+        hub.status.plan_fallbacks.restore(plan_fallbacks);
+        hub
     }
 
     /// The hub `parts` describe, spawning through `factory`, with the

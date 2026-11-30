@@ -87,6 +87,7 @@ fn agent_row(
         subtitle: agent.subtitle.clone(),
         archived_at: agent.archived_at,
         spawned_by: agent.spawned_by.clone(),
+        plan_limit_fallback: agent.plan_limit_fallback.clone(),
     }
 }
 
@@ -181,6 +182,7 @@ fn agent_of(record: AgentRecord, zns_of: &HashMap<AgentId, String>) -> Registere
         subtitle: record.subtitle,
         archived_at: record.archived_at,
         spawned_by: record.spawned_by,
+        plan_limit_fallback: record.plan_limit_fallback,
         legacy_member_of: None,
         id: IdCache::default(),
     }
@@ -234,6 +236,7 @@ fn row_matches(
         subtitle,
         archived_at,
         spawned_by,
+        plan_limit_fallback,
     } = stored;
     *agent_id == agent.agent_id()
         && *zns_id == agent.zns_id
@@ -251,6 +254,7 @@ fn row_matches(
         && *subtitle == agent.subtitle
         && *archived_at == agent.archived_at
         && *spawned_by == agent.spawned_by
+        && *plan_limit_fallback == agent.plan_limit_fallback
 }
 
 /// `file`'s projects and meta as rows.

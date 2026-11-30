@@ -203,6 +203,7 @@ pub(crate) fn domains(
         // 4-5: agent settings
         Arc::new(shadow::Families::settings(Arc::clone(store))),
         // 6: memories
+        Arc::new(shadow::Memories::new(Arc::clone(store))),
         // 7-9: channels
         Arc::new(shadow::Channels::new(Arc::clone(store))),
         // 10-12: workflows

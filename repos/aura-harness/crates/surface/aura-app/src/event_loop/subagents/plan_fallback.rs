@@ -2,11 +2,15 @@
 //! where its `claude/*` calls go once the Claude plan's limit is reached,
 //! and, for its rows, whether they run on their zOS twins now.
 //!
-//! The default is `AURA_PLAN_LIMIT_FALLBACK`; `/model fallback` sets an
-//! agent's own until the app restarts. A row's mark lasts until the
-//! plan's reset time, or until a call says it went back to the plan.
+//! The default is `AURA_PLAN_LIMIT_FALLBACK`, read at startup. An agent's
+//! `/model fallback` choice wins over it, `zos` and `off` alike, and is
+//! kept on the agent's registry row (the `agents` family of the
+//! agent-state database), so it is back after a restart
+//! ([`PlanFallbacks::saved`]). A row's mark lasts until the plan's reset
+//! time, or until a call says it went back to the plan; it is not kept.
 
 use super::{lock, AgentHub};
+use crate::agent_registry::{AgentRegistry, AgentRegistryError};
 use crate::event_loop::agent_events::AgentUi;
 use aura_core_types::AgentId;
 use aura_model::plan_fallback::ROW_TEXT;
@@ -56,6 +60,20 @@ impl PlanFallbacks {
         lock(&self.chosen).insert(agent, fallback);
     }
 
+    /// The choices kept on `registry`'s agents, for [`Self::restore`].
+    pub(crate) fn saved(registry: &AgentRegistry) -> Vec<(AgentId, PlanLimitFallback)> {
+        registry
+            .agents()
+            .iter()
+            .filter_map(|agent| Some((agent.agent_id(), agent.plan_limit_fallback()?)))
+            .collect()
+    }
+
+    /// Put back the agents' kept `choices`; each wins over the default.
+    pub(crate) fn restore(&self, choices: Vec<(AgentId, PlanLimitFallback)>) {
+        lock(&self.chosen).extend(choices);
+    }
+
     /// Note what `notice` says of `agent`'s calls. Returns whether its
     /// row changes, which is also when its chat should hear of it.
     pub(crate) fn note(&self, agent: AgentId, notice: &PlanFallbackNotice) -> bool {
@@ -78,6 +96,20 @@ impl PlanFallbacks {
             }
             None => None,
         }
+    }
+}
+
+impl AgentHub {
+    /// Make `fallback` `agent`'s own and keep it on its registry row, so
+    /// it outlasts a restart. The choice applies from now even when it
+    /// can't be kept; the error says why it wasn't.
+    pub(crate) fn choose_plan_fallback(
+        &self,
+        agent: AgentId,
+        fallback: PlanLimitFallback,
+    ) -> Result<(), AgentRegistryError> {
+        self.status.plan_fallbacks.choose(agent, fallback);
+        lock(&self.registry).set_plan_limit_fallback(agent, Some(fallback))
     }
 }
 
@@ -131,6 +163,25 @@ mod tests {
         assert_eq!(fallbacks.of(a), PlanLimitFallback::Zos);
         assert!(fallbacks.is_chosen(a));
         assert_eq!(fallbacks.of(b), PlanLimitFallback::Off);
+    }
+
+    #[test]
+    fn a_restored_choice_wins_over_the_default_off_too() {
+        let fallbacks = PlanFallbacks::new(PlanLimitFallback::Zos);
+        let (off, on, never) = (
+            AgentId::new([1; 32]),
+            AgentId::new([2; 32]),
+            AgentId::new([3; 32]),
+        );
+        fallbacks.restore(vec![
+            (off, PlanLimitFallback::Off),
+            (on, PlanLimitFallback::Zos),
+        ]);
+        assert_eq!(fallbacks.of(off), PlanLimitFallback::Off);
+        assert!(fallbacks.is_chosen(off));
+        assert_eq!(fallbacks.of(on), PlanLimitFallback::Zos);
+        assert_eq!(fallbacks.of(never), PlanLimitFallback::Zos, "the default");
+        assert!(!fallbacks.is_chosen(never));
     }
 
     #[test]

@@ -34,7 +34,7 @@ By default a `claude/*` turn that hits the Claude plan's 5-hour or weekly limit 
 
 The twin's calls are recorded under the twin (`aura-X`) and priced at the model's list price, like any aura-router call. A reply's footer and `/cost` count them under aura-router, the zOS account, not under the Claude plan; the cost of the turn, the session and the agent's work includes them.
 
-There is no fallback, and the turn fails exactly as before, when it is off, when zOS isn't signed in (`/login`), or for any model outside `claude/*`. If the twin fails too, the turn fails with the twin's error. A `/model fallback` choice lasts until the app restarts; the variable is the lasting setting.
+There is no fallback, and the turn fails exactly as before, when it is off, when zOS isn't signed in (`/login`), or for any model outside `claude/*`. If the twin fails too, the turn fails with the twin's error. A `/model fallback` choice is kept with the agent (on its row in the agent registry, in the agent-state database under the data directory), so it is still there after the app restarts. It wins over `AURA_PLAN_LIMIT_FALLBACK` either way: an agent that chose `off` stays off with the variable at `zos`, and one that chose `zos` keeps it with the variable unset. The variable is the default for agents that never chose.
 
 Cloud agents behave the same: the hub sends each agent's choice with its turn (`ModelSelection.plan_limit_fallback`), together with the zOS token it already sends for `aura-*` models, so the machine needs no secret of its own. Without a zOS sign-in on the hub there is no token, and no fallback.
 

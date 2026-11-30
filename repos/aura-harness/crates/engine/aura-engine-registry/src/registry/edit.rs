@@ -2,6 +2,7 @@
 //! and reordering.
 
 use aura_core_types::AgentId;
+use aura_model::PlanLimitFallback;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -84,6 +85,25 @@ impl AgentRegistry {
             return Err(AgentRegistryError::NoSuchAgent { agent_id });
         };
         self.file.agents[index].subtitle = Some(subtitle.to_string());
+        self.persist()
+    }
+
+    /// Keep `fallback` as `agent_id`'s own `/model fallback` choice, or
+    /// drop its choice for `None`, so it follows the app's default again.
+    ///
+    /// # Errors
+    /// Returns an error if the agent is unknown or the registry cannot be
+    /// written.
+    pub fn set_plan_limit_fallback(
+        &mut self,
+        agent_id: AgentId,
+        fallback: Option<PlanLimitFallback>,
+    ) -> Result<(), AgentRegistryError> {
+        let Some(index) = self.position(agent_id) else {
+            return Err(AgentRegistryError::NoSuchAgent { agent_id });
+        };
+        self.file.agents[index].plan_limit_fallback =
+            fallback.map(|fallback| fallback.as_str().to_string());
         self.persist()
     }
 
