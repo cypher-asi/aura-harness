@@ -8,7 +8,9 @@ use axum::Json;
 
 use aura_gateway_auth::{AuthUser, AuthUserOrGuest};
 use aura_gateway_core::AppError;
-use aura_gateway_proxy::video_types::{VideoGenConfig, VideoMeta, VideoStreamEvent};
+use aura_gateway_proxy::video_types::{
+    VideoGenConfig, VideoMeta, VideoStreamEvent, VideoTaskRequest,
+};
 use aura_gateway_proxy::{billing, seedance, storage, veo};
 
 use crate::state::AppState;
@@ -126,12 +128,14 @@ pub async fn generate_video_stream(
             let task_id = match seedance::create_task(
                 &gen_state.http_client,
                 &api_key,
-                &prompt,
-                &model,
-                &aspect_ratio,
-                duration_seconds,
-                &resolution,
-                generate_audio,
+                &VideoTaskRequest {
+                    prompt: &prompt,
+                    model: &model,
+                    aspect_ratio: &aspect_ratio,
+                    duration_seconds,
+                    resolution: &resolution,
+                    generate_audio,
+                },
             )
             .await
             {
@@ -223,11 +227,13 @@ pub async fn generate_video_stream(
                 &gen_state.http_client,
                 &gen_state.z_billing_url,
                 &gen_state.z_billing_api_key,
-                &uuid::Uuid::new_v4().to_string(),
-                &gen_user_id,
-                provider,
-                &model,
-                cost_cents,
+                &billing::ImageUsage {
+                    event_id: &uuid::Uuid::new_v4().to_string(),
+                    user_id: &gen_user_id,
+                    provider,
+                    model: &model,
+                    cost_cents,
+                },
             )
             .await;
 
@@ -240,19 +246,21 @@ pub async fn generate_video_stream(
                         &gen_state.http_client,
                         surl,
                         stok,
-                        pid,
-                        &gen_user_id,
-                        "video",
-                        &video_url,
-                        None,
-                        None,
-                        gen_name.as_deref(),
-                        Some(&prompt),
-                        None,
-                        &model,
-                        provider,
-                        false,
-                        None,
+                        &storage::NewArtifact {
+                            project_id: pid,
+                            created_by: &gen_user_id,
+                            artifact_type: "video",
+                            asset_url: &video_url,
+                            thumbnail_url: None,
+                            original_url: None,
+                            name: gen_name.as_deref(),
+                            prompt: Some(&prompt),
+                            prompt_mode: None,
+                            model: &model,
+                            provider,
+                            is_iteration: false,
+                            parent_id: None,
+                        },
                     )
                     .await;
                 }
@@ -285,12 +293,14 @@ pub async fn generate_video_stream(
             let operation_name = match veo::create_task(
                 &gen_state.http_client,
                 &api_key,
-                &prompt,
-                &model,
-                &aspect_ratio,
-                duration_seconds,
-                &resolution,
-                generate_audio,
+                &VideoTaskRequest {
+                    prompt: &prompt,
+                    model: &model,
+                    aspect_ratio: &aspect_ratio,
+                    duration_seconds,
+                    resolution: &resolution,
+                    generate_audio,
+                },
             )
             .await
             {
@@ -386,11 +396,13 @@ pub async fn generate_video_stream(
                 &gen_state.http_client,
                 &gen_state.z_billing_url,
                 &gen_state.z_billing_api_key,
-                &uuid::Uuid::new_v4().to_string(),
-                &gen_user_id,
-                "google",
-                &model,
-                cost_cents,
+                &billing::ImageUsage {
+                    event_id: &uuid::Uuid::new_v4().to_string(),
+                    user_id: &gen_user_id,
+                    provider: "google",
+                    model: &model,
+                    cost_cents,
+                },
             )
             .await;
 
@@ -403,19 +415,21 @@ pub async fn generate_video_stream(
                         &gen_state.http_client,
                         surl,
                         stok,
-                        pid,
-                        &gen_user_id,
-                        "video",
-                        &video_url,
-                        None,
-                        None,
-                        gen_name.as_deref(),
-                        Some(&prompt),
-                        None,
-                        &model,
-                        "google",
-                        false,
-                        None,
+                        &storage::NewArtifact {
+                            project_id: pid,
+                            created_by: &gen_user_id,
+                            artifact_type: "video",
+                            asset_url: &video_url,
+                            thumbnail_url: None,
+                            original_url: None,
+                            name: gen_name.as_deref(),
+                            prompt: Some(&prompt),
+                            prompt_mode: None,
+                            model: &model,
+                            provider: "google",
+                            is_iteration: false,
+                            parent_id: None,
+                        },
                     )
                     .await;
                 }

@@ -53,6 +53,7 @@ pub use processes::{
 pub use rocks_store::FaultAt;
 pub use rocks_store::NativeMemory;
 pub use rocks_store::RocksStore;
+pub use rocks_store::WriteGate;
 /// Re-exported so callers can stage rows of several stores (e.g.
 /// [`AgentStore::stage`]) into one atomic batch.
 pub use rocksdb::WriteBatch;

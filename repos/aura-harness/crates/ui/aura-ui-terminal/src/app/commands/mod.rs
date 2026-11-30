@@ -146,6 +146,7 @@ impl App {
             UiCommand::SetApiStatus { active, .. } => {
                 self.account.api_active = active;
             }
+            UiCommand::SetDbSync(line) => self.account.db_sync = line,
             UiCommand::SetModels {
                 options,
                 current,

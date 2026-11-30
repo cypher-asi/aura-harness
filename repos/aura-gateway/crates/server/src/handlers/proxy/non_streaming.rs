@@ -6,15 +6,19 @@ use super::*;
 pub(super) async fn handle_non_streaming(
     auth: AuthUser,
     state: AppState,
-    model: &str,
-    provider_name: &str,
-    openai_api: providers::OpenAiApi,
-    upstream_resp: reqwest::Response,
-    provider_request_id: String,
-    session_ctx: Option<storage::SessionContext>,
-    user_content: String,
-    request_start: std::time::Instant,
+    call: UpstreamCall<'_>,
 ) -> Result<Response, AppError> {
+    let UpstreamCall {
+        model,
+        provider: _,
+        openai_api,
+        provider_name,
+        upstream_resp,
+        provider_request_id,
+        session_ctx,
+        user_content,
+        request_start,
+    } = call;
     let response_bytes = upstream_resp
         .bytes()
         .await
@@ -147,12 +151,14 @@ pub(super) async fn handle_non_streaming(
                     &url,
                     &token,
                     &ctx,
-                    &user_id,
-                    &user_content,
-                    &assistant_content,
-                    None,
-                    input_tokens,
-                    output_tokens,
+                    &storage::SessionEvents {
+                        user_id: &user_id,
+                        user_content: &user_content,
+                        assistant_content: &assistant_content,
+                        thinking: None,
+                        input_tokens,
+                        output_tokens,
+                    },
                 )
                 .await;
             });

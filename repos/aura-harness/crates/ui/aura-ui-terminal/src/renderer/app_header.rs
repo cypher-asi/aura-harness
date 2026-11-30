@@ -74,7 +74,9 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 }
 
 /// `● local` when signed out, otherwise the one sign-in that serves the
-/// chat's model: `● CLAUDE MAX 20X`.
+/// chat's model: `● CLAUDE MAX 20X`. While the Postgres sync's database
+/// is offline its line comes first: `Database offline, 3 changes waiting
+/// to sync · ● CLAUDE MAX 20X`.
 /// It follows the model as it changes; when no sign-in serves it (a local
 /// model, say) the first one is shown. The dot reflects API connectivity.
 fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
@@ -112,7 +114,15 @@ fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
         })
         .unwrap_or(0);
 
-    let mut spans = vec![Span::styled(icon, Style::default().fg(icon_color))];
+    let mut spans = Vec::new();
+    if let Some(line) = app.db_sync() {
+        spans.push(Span::styled(
+            line,
+            Style::default().fg(theme.colors.warning),
+        ));
+        spans.push(Span::styled(" · ", Style::default().fg(theme.colors.faint)));
+    }
+    spans.push(Span::styled(icon, Style::default().fg(icon_color)));
     if let Some((_, segment)) = segments.into_iter().nth(active) {
         spans.extend(segment);
     }

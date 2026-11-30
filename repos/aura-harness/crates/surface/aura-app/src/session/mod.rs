@@ -269,9 +269,9 @@ fn agent_side(
 ) -> anyhow::Result<(HubSide, LoopSide, event_loop::FlowInbox)> {
     let tools = agent_tools(args.allow_unrestricted_full_access);
     let (config, auth, models) = select_model()?;
-    // Postgres shadow or read mode, when asked for: needs the store and
-    // the sign-in, both known here; does nothing in the default `off`.
-    let record_reads = crate::db_shadow::start(&workspace.store, &auth.owner());
+    // Postgres shadow, read or primary mode, when asked for: needs the
+    // store and the sign-in, both known here; does nothing in `off`.
+    let record_reads = start_db_sync(workspace, &auth, cmd_tx);
     let agent_loop = AgentLoop::new(config.clone());
     let (process_manager, process_completions) = background_process_manager();
     // `mock` for explicit test / offline mode; otherwise the routed
@@ -308,6 +308,20 @@ fn agent_side(
         cloud_store: Arc::clone(&workspace.store) as Arc<dyn aura_store_db::Store>,
     };
     Ok((hub, run, flow_inbox))
+}
+
+/// Start `AURA_DB_MODE`'s sync for the workspace's store; the store the
+/// app reads records with in read and primary modes.
+fn start_db_sync(
+    workspace: &Workspace,
+    auth: &AuthManager,
+    cmd_tx: &mpsc::Sender<UiCommand>,
+) -> Option<Arc<dyn aura_store_db::ReadStore>> {
+    let around = crate::db_shadow::Surroundings {
+        data_dir: &workspace.data_dir,
+        ui: cmd_tx,
+    };
+    crate::db_shadow::start(&workspace.store, &auth.owner(), &around)
 }
 
 /// The agent config, sign-in state and model terminal agents start with.

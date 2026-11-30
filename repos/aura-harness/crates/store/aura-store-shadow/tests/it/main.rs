@@ -6,6 +6,7 @@
 
 mod checked;
 mod pg;
+mod primary;
 mod reads;
 mod sync;
 mod verify;

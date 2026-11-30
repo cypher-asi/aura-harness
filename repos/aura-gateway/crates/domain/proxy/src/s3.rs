@@ -17,7 +17,7 @@ impl S3Config {
         let bucket = std::env::var("S3_BUCKET_NAME").ok()?;
         let region = std::env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".to_string());
 
-        let config = aws_config::from_env()
+        let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
             .region(aws_config::Region::new(region.clone()))
             .load()
             .await;
@@ -83,7 +83,7 @@ impl S3Config {
             .body(bytes.into())
             .content_type(content_type)
             .metadata("userId", user_id)
-            .metadata("uploadedAt", &chrono::Utc::now().to_rfc3339())
+            .metadata("uploadedAt", chrono::Utc::now().to_rfc3339())
             .send()
             .await
             .map_err(|e| format!("S3 upload failed: {e}"))?;
@@ -185,7 +185,7 @@ impl S3Config {
             .body(bytes.into())
             .content_type(content_type)
             .metadata("userId", user_id)
-            .metadata("uploadedAt", &chrono::Utc::now().to_rfc3339())
+            .metadata("uploadedAt", chrono::Utc::now().to_rfc3339())
             .send()
             .await
             .map_err(|e| format!("S3 upload failed: {e}"))?;

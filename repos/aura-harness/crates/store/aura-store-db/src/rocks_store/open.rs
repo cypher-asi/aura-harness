@@ -9,7 +9,7 @@ use rocksdb::{
     MultiThreaded, Options,
 };
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tracing::{debug, warn};
 
 /// The column families this version of the store knows about, in the
@@ -100,6 +100,7 @@ impl RocksStore {
             processing_claim_lock: Mutex::new(()),
             append_locks: (0..APPEND_SHARDS).map(|_| Mutex::new(())).collect(),
             cipher,
+            write_gate: OnceLock::new(),
         })
     }
 
@@ -152,6 +153,7 @@ impl RocksStore {
             processing_claim_lock: Mutex::new(()),
             append_locks: (0..APPEND_SHARDS).map(|_| Mutex::new(())).collect(),
             cipher,
+            write_gate: OnceLock::new(),
         })
     }
 

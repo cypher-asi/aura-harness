@@ -25,3 +25,8 @@ cd repos/aura-gateway && cargo run         # the gateway, on :3000
 One `rust-toolchain.toml` at the top pins the toolchain for every project.
 The merge queue checks each change with `.aura/queue-check.sh`, which runs
 the checks of the projects it touches.
+
+The CI workflows are kept in `.github/ci-workflows/`, which agents can
+push; a maintainer installs them into `.github/workflows/` with
+`bash scripts/install-ci-workflows.sh`, which opens a PR
+([monorepo.md, 10.10](docs/monorepo.md)).

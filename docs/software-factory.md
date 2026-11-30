@@ -1000,6 +1000,51 @@ It is only a warning:
 An entry is told once per head, target tip and file set, so the same
 conflict found again stays quiet.
 
+## 14. The coordinator replaces a stuck cloud machine
+
+A member whose machine's node refuses every claim ("Connection refused
+(os error 111)") can't work until the machine is replaced. The user can
+do it with `/cloud destroy` twice and `/cloud`; the channel's
+coordinator can now do it itself (`coordinator_view/machines/`,
+`cloud/replace.rs`).
+
+- **`cloud_status { agent }`**: the member's machine, its state and any
+  error, whether its shell can be reached, its free disk, whether the
+  member is working, starting or moving, when it was last replaced, and
+  the uncommitted files and unpushed commits on it. It changes nothing.
+- **`cloud_replace { agent, reason, accept_loss? }`**: destroy the
+  machine and start the member on a fresh one, in one step. It runs the
+  same code as `/cloud destroy` then `/cloud` (`destroy_reported`,
+  `place_reported`), so the member keeps its id, records, owed reports
+  and project. The fresh machine starts clean, from what is shipped, as
+  a member's first start does.
+
+What a replace is refused for:
+
+| Refused when | Why |
+|---|---|
+| the member isn't in the coordinator's own channel | scope: the caller is found by its id, never by an argument |
+| it doesn't run on a cloud machine of its own, or another user's machine holds it | nothing of this app's to replace |
+| it is working, starting or moving | a running turn or start isn't cut short |
+| its machine was replaced less than an hour ago | rate limit, kept in memory, cleared by a restart |
+| its machine holds uncommitted or unpushed work, or can't be read | unless `accept_loss: true`; the answer lists the files and commits |
+
+The unsaved-work check reads the machine's shell over boxd's exec API
+(`CloudHub::unsaved_work`): `git status --porcelain` and the commits on
+no remote, within 60 s, without waking the machine or claiming its node,
+so a machine whose node refuses connections is still read. A machine
+that sleeps or doesn't answer counts as unread: only what the hub saved
+at its last sleep is known, and the answer says so. The coordinator is
+told to ask the user before it passes `accept_loss`.
+
+Every replace shows "Machine replaced by COO2: <reason>" in the
+member's chat, follows the start on its row, and posts to the channel
+when it starts and when it ends. A fresh machine that fails to start
+fails or holds the member as any failed member start does.
+
+The tools are registered when the app starts: a build with them needs a
+restart before coordinators get them.
+
 ## Defaults chosen
 
 | Question | Default |

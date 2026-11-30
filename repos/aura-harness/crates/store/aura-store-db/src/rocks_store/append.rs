@@ -107,6 +107,7 @@ impl RocksStore {
         runtime_capabilities: Option<&RuntimeCapabilityInstall>,
         clear_runtime_capabilities: bool,
     ) -> Result<(), StoreError> {
+        self.check_write_gate(agent_id)?;
         let mut batch = WriteBatch::default();
         self.append_record_and_head_to_batch(&mut batch, agent_id, next_seq, entry)?;
         self.apply_runtime_capability_ops_to_batch(
@@ -135,6 +136,7 @@ impl RocksStore {
         runtime_capabilities: Option<&RuntimeCapabilityInstall>,
         clear_runtime_capabilities: bool,
     ) -> Result<(), StoreError> {
+        self.check_write_gate(agent_id)?;
         let cf_meta = self.cf(cf::AGENT_META)?;
         let cf_inbox = self.cf(cf::INBOX)?;
 
@@ -247,15 +249,51 @@ impl WriteStore for RocksStore {
         if entries.is_empty() {
             return Ok(());
         }
+        self.check_write_gate(agent_id)?;
+        self.append_batch_internal(agent_id, base_seq, entries)
+    }
 
+    /// The cloud mirror's path: not gated, since the machine's kernel is
+    /// the agent's single writer while it runs there (`docs/invariants.md`,
+    /// *Declared Exceptions*).
+    #[instrument(skip(self, entries), fields(agent_id = %agent_id, base_seq, count = entries.len()))]
+    fn append_replica_batch(
+        &self,
+        agent_id: AgentId,
+        base_seq: u64,
+        entries: &[RecordEntry],
+    ) -> Result<(), StoreError> {
+        for (expected, entry) in (base_seq..).zip(entries) {
+            if entry.seq != expected {
+                return Err(StoreError::SequenceMismatch {
+                    expected,
+                    actual: entry.seq,
+                });
+            }
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        self.append_batch_internal(agent_id, base_seq, entries)
+    }
+}
+
+impl RocksStore {
+    /// Commit `entries` from `base_seq` in one batch, after the head
+    /// check; the gate, if any, was asked already.
+    fn append_batch_internal(
+        &self,
+        agent_id: AgentId,
+        base_seq: u64,
+        entries: &[RecordEntry],
+    ) -> Result<(), StoreError> {
         let cf_record = self.cf(cf::RECORD)?;
         let cf_meta = self.cf(cf::AGENT_META)?;
 
         let mut batch = WriteBatch::default();
         let head_seq_key = AgentMetaKey::head_seq(agent_id);
 
-        for (i, entry) in entries.iter().enumerate() {
-            let seq = base_seq + i as u64;
+        for (seq, entry) in (base_seq..).zip(entries) {
             let entry_bytes = self.seal_value(serde_json::to_vec(entry)?)?;
             let record_key = RecordKey::new(agent_id, seq);
             batch.put_cf(&cf_record, record_key.encode(), entry_bytes);

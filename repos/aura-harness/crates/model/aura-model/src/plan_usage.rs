@@ -9,10 +9,16 @@
 //!   are what Claude Code reads; Anthropic does not document them. API-key
 //!   headers (`anthropic-ratelimit-tokens-*`, ...) describe per-minute
 //!   organization limits, not a plan, and are not read.
+//!   Of a refused call, `-status`, `-representative-claim` and `-reset`
+//!   say which window ran out, and `-overage-status` (`allowed`,
+//!   `allowed_warning`, `rejected`), `-overage-disabled-reason` and
+//!   `-overage-reset` whether the account's extra usage (Claude Max
+//!   "overage") still serves it.
 //! - ChatGPT plans: `x-codex-{primary,secondary}-used-percent` (0 to 100),
 //!   `-window-minutes` and `-reset-at` (Unix seconds), or the older
 //!   `-reset-after-seconds`, as the Codex CLI reads them.
 
+use crate::ExtraUsageRefusal;
 use aura_core_types::{Plan, PlanUsage};
 use reqwest::header::HeaderMap;
 
@@ -87,12 +93,95 @@ fn claude(headers: &HeaderMap) -> Vec<PlanUsage> {
 }
 
 /// What a Claude plan's headers say of a refused call: whether the plan
-/// refused it, the window that ran out and when that resets.
+/// refused it, the window that ran out, when that resets and whether
+/// extra usage carries the account past it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ClaudeLimit {
     pub(crate) rejected: bool,
     pub(crate) window: Option<String>,
     pub(crate) resets_at: Option<u64>,
+    pub(crate) overage: Overage,
+}
+
+/// What `-overage-status` says of the account's extra usage (Claude
+/// Max "overage"), which may serve calls past the plan's limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Overage {
+    /// No overage header, or a status not known here.
+    Unknown,
+    /// `allowed` or `allowed_warning`: extra usage serves the account,
+    /// so a refusal is a short throttle, not a spent plan.
+    Allowed,
+    /// `rejected`: extra usage did not serve the call either, why
+    /// (`-overage-disabled-reason`) and when it resets
+    /// (`-overage-reset`).
+    Rejected {
+        refusal: ExtraUsageRefusal,
+        resets_at: Option<u64>,
+    },
+}
+
+impl ClaudeLimit {
+    /// Whether extra usage serves the account past the plan's limits.
+    pub(crate) fn on_extra_usage(&self) -> bool {
+        self.overage == Overage::Allowed
+    }
+
+    /// Why extra usage refused the call, when it did.
+    pub(crate) fn extra_usage_refusal(&self) -> Option<ExtraUsageRefusal> {
+        match self.overage {
+            Overage::Rejected { refusal, .. } => Some(refusal),
+            Overage::Unknown | Overage::Allowed => None,
+        }
+    }
+
+    /// When the account can work again: the window's reset, or extra
+    /// usage's when that comes first.
+    pub(crate) fn back_at(&self) -> Option<u64> {
+        let overage_reset = match self.overage {
+            Overage::Rejected { resets_at, .. } => resets_at,
+            Overage::Unknown | Overage::Allowed => None,
+        };
+        match (self.resets_at, overage_reset) {
+            (Some(window), Some(overage)) => Some(window.min(overage)),
+            (window, overage) => window.or(overage),
+        }
+    }
+}
+
+fn overage(headers: &HeaderMap) -> Overage {
+    let unified = |field: &str| text(headers, &format!("{UNIFIED_PREFIX}{field}"));
+    match unified("overage-status") {
+        Some("allowed" | "allowed_warning") => Overage::Allowed,
+        Some("rejected") => Overage::Rejected {
+            refusal: ExtraUsageRefusal::from_reason(unified("overage-disabled-reason")),
+            resets_at: unified("overage-reset").and_then(unix_seconds),
+        },
+        _ => Overage::Unknown,
+    }
+}
+
+/// Most `unified-*` headers [`unified_headers`] lists, and the longest
+/// value it keeps, so a misbehaving upstream can't flood the log.
+const MAX_LOGGED_HEADERS: usize = 32;
+const MAX_LOGGED_VALUE_CHARS: usize = 64;
+
+/// Every `anthropic-ratelimit-unified-*` header as `name=value`, sorted
+/// and joined by `, `; empty when there are none. These are rate-limit
+/// readings, not credentials, so they are safe to log.
+pub(crate) fn unified_headers(headers: &HeaderMap) -> String {
+    let mut pairs: Vec<String> = headers
+        .iter()
+        .filter(|(name, _)| name.as_str().starts_with(UNIFIED_PREFIX))
+        .map(|(name, value)| {
+            let value = value.to_str().unwrap_or("<non-ascii>").trim();
+            let value: String = value.chars().take(MAX_LOGGED_VALUE_CHARS).collect();
+            format!("{name}={value}")
+        })
+        .collect();
+    pairs.sort();
+    pairs.truncate(MAX_LOGGED_HEADERS);
+    pairs.join(", ")
 }
 
 /// The Claude plan limit `headers` report; `None` when they carry no
@@ -130,6 +219,7 @@ pub(crate) fn claude_limit(headers: &HeaderMap) -> Option<ClaudeLimit> {
         rejected,
         window,
         resets_at,
+        overage: overage(headers),
     })
 }
 
@@ -179,160 +269,4 @@ fn window_name(minutes: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use reqwest::header::{HeaderName, HeaderValue};
-
-    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
-        let mut map = HeaderMap::new();
-        for (name, value) in pairs {
-            map.insert(
-                HeaderName::from_bytes(name.as_bytes()).unwrap(),
-                HeaderValue::from_str(value).unwrap(),
-            );
-        }
-        map
-    }
-
-    fn window(plan: Plan, window: &str, used: f64, resets_at: Option<u64>) -> PlanUsage {
-        PlanUsage {
-            plan,
-            window: window.to_string(),
-            used,
-            resets_at,
-        }
-    }
-
-    #[test]
-    fn claude_unified_windows_are_read() {
-        let map = headers(&[
-            ("anthropic-ratelimit-unified-status", "allowed"),
-            ("anthropic-ratelimit-unified-reset", "1764554400"),
-            ("anthropic-ratelimit-unified-7d-utilization", "0.53"),
-            ("anthropic-ratelimit-unified-5h-utilization", "0.018"),
-            ("anthropic-ratelimit-unified-5h-reset", "1764554400"),
-            ("anthropic-ratelimit-unified-5h-status", "allowed"),
-            ("anthropic-ratelimit-unified-7d_opus-utilization", "0.2"),
-            ("anthropic-ratelimit-tokens-remaining", "40000"),
-            ("x-request-id", "req_1"),
-        ]);
-        assert_eq!(
-            from_headers(&map, 0),
-            [
-                window(Plan::Claude, "5h", 0.018, Some(1_764_554_400)),
-                window(Plan::Claude, "7d", 0.53, None),
-                window(Plan::Claude, "7d_opus", 0.2, None),
-            ]
-        );
-    }
-
-    #[test]
-    fn chatgpt_codex_windows_are_read() {
-        let map = headers(&[
-            ("x-codex-primary-used-percent", "12.5"),
-            ("x-codex-primary-window-minutes", "300"),
-            ("x-codex-primary-reset-at", "1704069000"),
-            ("x-codex-secondary-used-percent", "80"),
-            ("x-codex-secondary-window-minutes", "10080"),
-            ("x-codex-secondary-reset-after-seconds", "600"),
-        ]);
-        assert_eq!(
-            from_headers(&map, 1_000),
-            [
-                window(Plan::Chatgpt, "5h", 0.125, Some(1_704_069_000)),
-                window(Plan::Chatgpt, "7d", 0.8, Some(1_600)),
-            ]
-        );
-        let no_window = headers(&[("x-codex-primary-used-percent", "3")]);
-        assert_eq!(
-            from_headers(&no_window, 0),
-            [window(Plan::Chatgpt, "primary", 0.03, None)]
-        );
-        assert_eq!(window_name(90), "90m");
-        assert_eq!(window_name(1440), "1d");
-    }
-
-    #[test]
-    fn missing_headers_give_no_reading() {
-        assert!(from_headers(&HeaderMap::new(), 0).is_empty());
-        let api_key_only = headers(&[
-            ("anthropic-ratelimit-tokens-limit", "80000"),
-            ("anthropic-ratelimit-requests-remaining", "49"),
-            ("x-ratelimit-remaining-tokens", "1000"),
-            ("retry-after", "3"),
-        ]);
-        assert!(from_headers(&api_key_only, 0).is_empty());
-        let reset_without_usage = headers(&[
-            ("anthropic-ratelimit-unified-5h-reset", "1764554400"),
-            ("x-codex-primary-window-minutes", "300"),
-        ]);
-        assert!(from_headers(&reset_without_usage, 0).is_empty());
-        let all_zero = headers(&[("x-codex-primary-used-percent", "0")]);
-        assert!(from_headers(&all_zero, 0).is_empty());
-    }
-
-    #[test]
-    fn a_refused_claude_call_names_the_window_that_ran_out() {
-        let claimed = headers(&[
-            ("anthropic-ratelimit-unified-status", "rejected"),
-            ("anthropic-ratelimit-unified-reset", "1764554400"),
-            (
-                "anthropic-ratelimit-unified-representative-claim",
-                "seven_day",
-            ),
-            ("anthropic-ratelimit-unified-7d-utilization", "1.02"),
-            ("anthropic-ratelimit-unified-7d-reset", "1764900000"),
-        ]);
-        let limit = claude_limit(&claimed).unwrap();
-        assert!(limit.rejected);
-        assert_eq!(limit.window.as_deref(), Some("7d"));
-        assert_eq!(
-            limit.resets_at,
-            Some(1_764_900_000),
-            "the window's own reset"
-        );
-
-        let by_status = headers(&[
-            ("anthropic-ratelimit-unified-5h-utilization", "0.4"),
-            ("anthropic-ratelimit-unified-7d_opus-utilization", "1.0"),
-            ("anthropic-ratelimit-unified-7d_opus-status", "rejected"),
-            ("anthropic-ratelimit-unified-reset", "1764554400"),
-        ]);
-        let limit = claude_limit(&by_status).unwrap();
-        assert!(limit.rejected, "a refused window refuses the call");
-        assert_eq!(limit.window.as_deref(), Some("7d_opus"));
-        assert_eq!(limit.resets_at, Some(1_764_554_400), "the overall reset");
-
-        let by_use = headers(&[
-            ("anthropic-ratelimit-unified-5h-utilization", "1.1"),
-            ("anthropic-ratelimit-unified-7d-utilization", "0.9"),
-        ]);
-        let limit = claude_limit(&by_use).unwrap();
-        assert!(!limit.rejected, "nothing said the plan refused it");
-        assert_eq!(limit.window.as_deref(), Some("5h"));
-
-        assert_eq!(claim_window("seven_day_sonnet"), "7d_sonnet");
-        assert_eq!(claim_window("five_hour"), "5h");
-        assert!(claude_limit(&headers(&[("retry-after", "30")])).is_none());
-    }
-
-    #[test]
-    fn malformed_values_give_no_reading_for_that_window() {
-        let map = headers(&[
-            ("anthropic-ratelimit-unified-5h-utilization", "lots"),
-            ("anthropic-ratelimit-unified-7d-utilization", "-0.1"),
-            ("anthropic-ratelimit-unified-1d-utilization", "NaN"),
-            ("anthropic-ratelimit-unified--utilization", "0.5"),
-            ("anthropic-ratelimit-unified-a-b-utilization", "0.5"),
-            ("anthropic-ratelimit-unified-7d_sonnet-utilization", "0.4"),
-            ("anthropic-ratelimit-unified-7d_sonnet-reset", "soon"),
-            ("x-codex-primary-used-percent", "12%"),
-            ("x-codex-secondary-used-percent", "inf"),
-        ]);
-        assert_eq!(
-            from_headers(&map, 0),
-            [window(Plan::Claude, "7d_sonnet", 0.4, None)],
-            "a bad reset drops only the reset"
-        );
-    }
-}
+mod tests;

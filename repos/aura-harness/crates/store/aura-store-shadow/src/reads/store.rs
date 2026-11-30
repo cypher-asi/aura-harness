@@ -111,6 +111,10 @@ impl ReadStore for PgReads {
         self.local.is_agent_processing(agent_id)
     }
 
+    fn turn_refusal(&self, agent_id: AgentId) -> Option<String> {
+        self.local.turn_refusal(agent_id)
+    }
+
     fn memory_book(&self, agent_id: AgentId) -> Result<MemoryBook, StoreError> {
         self.local.memory_book(agent_id)
     }

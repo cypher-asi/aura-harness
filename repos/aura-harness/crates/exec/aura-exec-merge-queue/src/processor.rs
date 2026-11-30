@@ -416,6 +416,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| QueueError::Corrupt(format!("queue file task failed: {e}")))?
 }
 
+mod access;
 mod actions;
 mod batch;
 mod import;

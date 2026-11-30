@@ -70,13 +70,16 @@ pub fn cost_cents(model: &str, resolution: &str, duration_seconds: u8) -> i64 {
 pub async fn create_task(
     client: &reqwest::Client,
     api_key: &str,
-    prompt: &str,
-    model: &str,
-    aspect_ratio: &str,
-    duration_seconds: u8,
-    resolution: &str,
-    _generate_audio: bool,
+    request: &VideoTaskRequest<'_>,
 ) -> Result<String, String> {
+    let VideoTaskRequest {
+        prompt,
+        model,
+        aspect_ratio,
+        duration_seconds,
+        resolution,
+        generate_audio: _,
+    } = *request;
     let url = format!("{VEO_API_BASE}/models/{model}:predictLongRunning");
 
     let body = serde_json::json!({

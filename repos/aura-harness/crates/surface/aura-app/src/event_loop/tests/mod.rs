@@ -68,6 +68,7 @@ mod provider;
 mod provider_factory;
 mod queue_edits;
 mod recovery;
+mod refused_turns;
 mod restart;
 mod rewinding;
 mod stall_fixes;

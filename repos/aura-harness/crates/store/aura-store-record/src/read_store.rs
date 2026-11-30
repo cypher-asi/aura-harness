@@ -229,6 +229,14 @@ pub trait ReadStore: Send + Sync {
     /// Returns error if the read fails.
     fn is_agent_processing(&self, agent_id: AgentId) -> Result<bool, StoreError>;
 
+    /// Why a new turn of `agent_id` shouldn't start now, or `None` when it
+    /// may: the agent is read-only here, or too much is waiting to sync
+    /// (`AURA_DB_MODE=primary`). A store with no such limits never
+    /// refuses.
+    fn turn_refusal(&self, _agent_id: AgentId) -> Option<String> {
+        None
+    }
+
     /// The memories `agent_id` has now and the imports applied. Folds the
     /// agent's record by default; a store that keeps an index of them
     /// reads that.

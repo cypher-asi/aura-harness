@@ -43,11 +43,13 @@ async fn uses_requested_aura_model_for_model_aware_credit_check() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::PAYMENT_REQUIRED);
 
-    let requests = recorded_requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0]["required_cents"], 0);
-    assert_eq!(requests[0]["provider"], "openai");
-    assert_eq!(requests[0]["model"], "aura-gpt-5-5");
+    {
+        let requests = recorded_requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["required_cents"], 0);
+        assert_eq!(requests[0]["provider"], "openai");
+        assert_eq!(requests[0]["model"], "aura-gpt-5-5");
+    }
 
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
         .await

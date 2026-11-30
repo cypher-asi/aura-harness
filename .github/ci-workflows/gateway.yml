@@ -1,0 +1,61 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: Gateway
+
+# aura-gateway, a Cargo workspace of its own in `repos/aura-gateway`
+# (docs/monorepo.md, section 10.2). Runs only when it changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-gateway/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/gateway.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/aura-gateway/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/gateway.yml'
+      - '!repos/*/changelog.d/**'
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-gateway
+
+jobs:
+  check:
+    name: fmt, clippy and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-gateway
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --locked

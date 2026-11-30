@@ -114,7 +114,7 @@ impl ShadowSync {
     }
 
     /// Every agent Postgres has a head for in this tenant, with its seq.
-    async fn remote_heads(&self) -> Result<Vec<(AgentId, u64)>, ShadowError> {
+    pub(crate) async fn remote_heads(&self) -> Result<Vec<(AgentId, u64)>, ShadowError> {
         let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
         let found = heads(&mut tx).await?;
         Ok(found

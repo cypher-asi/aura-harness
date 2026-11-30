@@ -9,6 +9,18 @@ use serde::{Deserialize, Serialize};
 // Request deserialization
 // ---------------------------------------------------------------------------
 
+/// The task a video provider's `create_task` submits. Providers that
+/// cannot generate audio ignore `generate_audio`.
+#[derive(Debug, Clone, Copy)]
+pub struct VideoTaskRequest<'a> {
+    pub prompt: &'a str,
+    pub model: &'a str,
+    pub aspect_ratio: &'a str,
+    pub duration_seconds: u8,
+    pub resolution: &'a str,
+    pub generate_audio: bool,
+}
+
 /// Video generation request from the client.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

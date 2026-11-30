@@ -70,6 +70,35 @@ impl SessionContext {
     }
 }
 
+/// A user prompt and the assistant's response, stored as two session events.
+#[derive(Debug, Clone, Copy)]
+pub struct SessionEvents<'a> {
+    pub user_id: &'a str,
+    pub user_content: &'a str,
+    pub assistant_content: &'a str,
+    pub thinking: Option<&'a str>,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// A generated artifact (image, video, 3D model) to record in aura-storage.
+#[derive(Debug, Clone, Copy)]
+pub struct NewArtifact<'a> {
+    pub project_id: &'a str,
+    pub created_by: &'a str,
+    pub artifact_type: &'a str,
+    pub asset_url: &'a str,
+    pub thumbnail_url: Option<&'a str>,
+    pub original_url: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub prompt: Option<&'a str>,
+    pub prompt_mode: Option<&'a str>,
+    pub model: &'a str,
+    pub provider: &'a str,
+    pub is_iteration: bool,
+    pub parent_id: Option<&'a str>,
+}
+
 /// Store a user prompt and assistant response as session events (fire-and-forget).
 ///
 /// Calls POST /internal/events for each event. Returns early without
@@ -81,13 +110,16 @@ pub async fn store_events(
     storage_url: &str,
     token: &str,
     ctx: &SessionContext,
-    user_id: &str,
-    user_content: &str,
-    assistant_content: &str,
-    thinking: Option<&str>,
-    input_tokens: u64,
-    output_tokens: u64,
+    events: &SessionEvents<'_>,
 ) {
+    let SessionEvents {
+        user_id,
+        user_content,
+        assistant_content,
+        thinking,
+        input_tokens,
+        output_tokens,
+    } = *events;
     let Some(session_id) = ctx.session_id.as_deref() else {
         tracing::debug!("Skipping event storage: no x-aura-session-id header");
         return;
@@ -175,20 +207,23 @@ pub async fn store_artifact(
     client: &reqwest::Client,
     storage_url: &str,
     token: &str,
-    project_id: &str,
-    created_by: &str,
-    artifact_type: &str,
-    asset_url: &str,
-    thumbnail_url: Option<&str>,
-    original_url: Option<&str>,
-    name: Option<&str>,
-    prompt: Option<&str>,
-    prompt_mode: Option<&str>,
-    model: &str,
-    provider: &str,
-    is_iteration: bool,
-    parent_id: Option<&str>,
+    artifact: &NewArtifact<'_>,
 ) -> Option<String> {
+    let NewArtifact {
+        project_id,
+        created_by,
+        artifact_type,
+        asset_url,
+        thumbnail_url,
+        original_url,
+        name,
+        prompt,
+        prompt_mode,
+        model,
+        provider,
+        is_iteration,
+        parent_id,
+    } = *artifact;
     let url = format!("{storage_url}/internal/artifacts");
 
     let result = client
@@ -319,12 +354,14 @@ mod tests {
             "http://127.0.0.1:1", // unreachable on purpose
             "tok",
             &ctx,
-            "user-1",
-            "user content",
-            "assistant content",
-            None,
-            10,
-            5,
+            &SessionEvents {
+                user_id: "user-1",
+                user_content: "user content",
+                assistant_content: "assistant content",
+                thinking: None,
+                input_tokens: 10,
+                output_tokens: 5,
+            },
         )
         .await;
         // Reaching here without panic = early-return path worked.

@@ -5,6 +5,7 @@
 
 mod agent_state;
 mod append;
+mod gate;
 mod inbox;
 mod open;
 mod record_scan;

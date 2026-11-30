@@ -21,6 +21,7 @@
 //! - Taking, renewing and the fenced push are serialized in this process
 //!   (one async lock), so a renewal never races this queue's own landing.
 
+use crate::credentials::{GitCredentials, Login};
 use crate::error::QueueError;
 use crate::git;
 use chrono::{DateTime, Duration, Utc};
@@ -115,6 +116,8 @@ pub struct RemoteLease {
     /// When set, the lease is taken from no one (or from an expired
     /// owner) only while this is `true`: a hub whose runner lands
     takeover: Option<Arc<AtomicBool>>,
+    /// The GitHub login its pushes and reads use ([`crate::credentials`])
+    credentials: Option<Arc<dyn GitCredentials>>,
 }
 
 impl std::fmt::Debug for RemoteLease {
@@ -140,7 +143,36 @@ impl RemoteLease {
             clock: Arc::new(Utc::now),
             held: Mutex::new(None),
             takeover: None,
+            credentials: None,
         }
+    }
+
+    /// This lease, read and moved with `credentials` (the token the
+    /// queue's `gh` uses) instead of git's own credential helpers.
+    #[must_use]
+    pub fn with_git_credentials(mut self, credentials: Arc<dyn GitCredentials>) -> Self {
+        self.credentials = Some(credentials);
+        self
+    }
+
+    /// `git <args>` against the remote, with the login when there is one.
+    async fn remote_git(&self, args: &[&str]) -> Result<git::GitOutput, QueueError> {
+        let login = Login::of(self.credentials.as_deref()).await;
+        let options = git::Options {
+            author: None,
+            login: login.as_ref(),
+        };
+        git::run_with(&self.top, args, self.git_timeout, options).await
+    }
+
+    /// [`Self::remote_git`], failing on a non-zero exit.
+    async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
+        let login = Login::of(self.credentials.as_deref()).await;
+        let options = git::Options {
+            author: None,
+            login: login.as_ref(),
+        };
+        git::ok_with(&self.top, args, self.git_timeout, options).await
     }
 
     /// This lease, dated by `clock` instead.
@@ -299,7 +331,7 @@ impl RemoteLease {
             &target_spec,
             &lease_spec,
         ];
-        let pushed = git::run(&self.top, &args, self.git_timeout).await?;
+        let pushed = self.remote_git(&args).await?;
         let fenced = fenced_outcome(&pushed);
         match fenced {
             Some(Fenced::Pushed) => *held = Some(Held { sha, record }),
@@ -314,12 +346,9 @@ impl RemoteLease {
 
     /// The lease on the remote now, if any.
     async fn read(&self) -> Result<Option<Held>, QueueError> {
-        let listed = git::ok(
-            &self.top,
-            &["ls-remote", &self.remote, LEASE_REF],
-            self.git_timeout,
-        )
-        .await?;
+        let listed = self
+            .remote_ok(&["ls-remote", &self.remote, LEASE_REF])
+            .await?;
         let Some(sha) = listed.lines().find_map(|line| {
             let (sha, name) = line.split_once('\t')?;
             (name == LEASE_REF).then(|| sha.to_string())
@@ -328,7 +357,7 @@ impl RemoteLease {
         };
         let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
         let args = [&git::FETCH_ARGS[..], &[&self.remote, &spec]].concat();
-        git::ok(&self.top, &args, self.git_timeout).await?;
+        self.remote_ok(&args).await?;
         let message = git::ok(
             &self.top,
             &["log", "-1", "--format=%B", &sha],
@@ -362,7 +391,7 @@ impl RemoteLease {
         let lease = format!("--force-with-lease={LEASE_REF}:{expected}");
         let spec = format!("{sha}:{LEASE_REF}");
         let args = ["push", "--porcelain", &lease, &self.remote, &spec];
-        let pushed = git::run(&self.top, &args, self.git_timeout).await?;
+        let pushed = self.remote_git(&args).await?;
         if pushed.ok {
             return Ok(true);
         }

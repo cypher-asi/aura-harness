@@ -113,6 +113,39 @@ impl Circle {
     }
 }
 
+/// The member of the channel `coordinator` runs that `target` names (by
+/// code, name or hex id), and its code or name.
+///
+/// # Errors
+/// Why not: `coordinator` runs no channel, or `target` names no member
+/// of its channel (another channel's, the coordinator itself, a project
+/// agent).
+pub(crate) async fn channel_member(
+    hub: &Arc<AgentHub>,
+    coordinator: AgentId,
+    target: &str,
+) -> Result<(AgentId, String), String> {
+    let not_coordinator =
+        || "only a channel's coordinator acts on its members' machines".to_string();
+    let circle = circle(hub, coordinator).await.ok_or_else(not_coordinator)?;
+    if !circle.coordinates() {
+        return Err(not_coordinator());
+    }
+    let Some(peer) = circle.find(target) else {
+        return Err(format!(
+            "no member of your channel is named `{}`",
+            target.trim()
+        ));
+    };
+    if peer.relation != Relation::Member {
+        return Err(format!(
+            "{} is not a member of your channel",
+            peer.agent.full()
+        ));
+    }
+    Ok((peer.agent.agent_id, peer.agent.short().to_string()))
+}
+
 /// The circle of `caller`; `None` for an agent the registry doesn't have,
 /// a channel member's subagent, or an agent in no channel that another
 /// spawned. A channel's own agents always have one, however they joined

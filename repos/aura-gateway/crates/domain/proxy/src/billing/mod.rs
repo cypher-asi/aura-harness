@@ -26,6 +26,30 @@ pub struct UsageResponse {
     pub transaction_id: String,
 }
 
+/// A flat-cost image (or video, or 3D model) generation to debit.
+#[derive(Debug, Clone, Copy)]
+pub struct ImageUsage<'a> {
+    pub event_id: &'a str,
+    pub user_id: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub cost_cents: i64,
+}
+
+/// LLM token usage to debit. `cost_cents`, when set, overrides z-billing's
+/// own pricing; `metadata` is passed through as is.
+#[derive(Debug, Clone)]
+pub struct LlmUsage<'a> {
+    pub event_id: &'a str,
+    pub user_id: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_cents: Option<i64>,
+    pub metadata: Option<serde_json::Value>,
+}
+
 /// Usage metric for LLM tokens.
 #[derive(Debug, Serialize)]
 pub struct LlmMetric {
