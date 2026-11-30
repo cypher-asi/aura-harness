@@ -144,14 +144,30 @@ fn indicator_share(indicator: &Indicator) -> String {
 }
 
 fn share_of(part: ContextPart, tokens: u64, theme: &Theme) -> ContextShare {
-    let (_, color) = cell(part, theme);
+    let (glyph, color) = cell(part, theme);
     ContextShare {
         label: part.label(),
         tokens: format_tokens(tokens),
         weight: tokens,
-        color: rgba(color),
+        color: shaded(rgba(color), rgba(theme.colors.background), glyph),
         row: part != ContextPart::Free,
     }
+}
+
+/// `color` taken toward `ground` as far as `glyph` is a lighter shade
+/// than `█`, so parts of one colour that the bar tells apart by glyph
+/// differ on the ring too.
+fn shaded(color: [u8; 4], ground: [u8; 4], glyph: &str) -> [u8; 4] {
+    let keep: u16 = match glyph {
+        "▓" => 70,
+        "▒" => 45,
+        _ => 100,
+    };
+    let mix = |at: usize| {
+        let mixed = (u16::from(color[at]) * keep + u16::from(ground[at]) * (100 - keep)) / 100;
+        u8::try_from(mixed).unwrap_or(u8::MAX)
+    };
+    [mix(0), mix(1), mix(2), color[3]]
 }
 
 /// `color` as opaque RGBA. Named colours take the usual ANSI bytes.
@@ -202,5 +218,20 @@ mod tests {
             anchor(Rect::new(0, 0, 4, 2), Rect::new(0, 0, 4, 2), 5),
             None
         );
+    }
+
+    #[test]
+    fn no_two_parts_look_alike_in_the_bar_or_on_the_ring() {
+        let theme = Theme::cyber();
+        let mut bar: Vec<(&str, Color)> = Vec::new();
+        let mut ring: Vec<[u8; 4]> = Vec::new();
+        for part in ContextPart::ALL {
+            let look = cell(part, &theme);
+            let color = share_of(part, 1, &theme).color;
+            assert!(!bar.contains(&look), "{part:?} looks like another in the bar");
+            assert!(!ring.contains(&color), "{part:?} looks like another on the ring");
+            bar.push(look);
+            ring.push(color);
+        }
     }
 }

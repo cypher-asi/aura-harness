@@ -101,7 +101,7 @@ pub fn popup_block<'a>(title: Option<&str>, hint: Option<&str>, theme: &Theme) -
     if let Some(title) = title {
         block = block.title(Line::from(Span::styled(
             format!(" {title} "),
-            Style::default().fg(colors.primary),
+            Style::default().fg(colors.text),
         )));
     }
     if let Some(hint) = hint {

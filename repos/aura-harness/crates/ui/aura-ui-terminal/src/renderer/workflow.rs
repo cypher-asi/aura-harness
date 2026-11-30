@@ -14,7 +14,7 @@ use crate::app::workflow::WorkflowPanel;
 use crate::app::{OpenWorkflow, PanelFocus, PanelLink};
 use crate::canvas::term::{self, subtitle, title};
 use crate::canvas::{duration, Node, NodeKind, Placement};
-use crate::components::detail_row;
+use crate::components::{cell_style, detail_row, list_primary, CellState};
 use crate::{App, Theme};
 use chrono::{Local, TimeZone};
 use ratatui::layout::Rect;
@@ -172,7 +172,7 @@ fn secret_lines(
         return;
     }
     let muted = Style::default().fg(theme.colors.muted);
-    let button = Style::default().fg(theme.colors.foreground);
+    let button = Style::default().fg(theme.colors.text);
     let mut push_button = |lines: &mut Vec<Line<'static>>, label: &'static str, link| {
         lines.push(Line::from(vec![
             Span::raw("  "),
@@ -187,7 +187,7 @@ fn secret_lines(
     lines.push(Line::raw(""));
     match workflow.secret.clone() {
         Some(secret) => {
-            let value = Style::default().fg(theme.colors.foreground);
+            let value = Style::default().fg(theme.colors.text);
             lines.push(Line::from(vec![
                 Span::styled(format!("  {:<10}", "url"), muted),
                 Span::styled(secret.url, value),
@@ -252,9 +252,9 @@ fn history_lines(
         )));
     }
     for (at, run) in workflow.runs.iter().enumerate() {
-        let selected = at == workflow.selected_run;
-        let bg = selected.then_some(theme.colors.selection);
-        let fill = bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
+        let state = CellState::of(at == workflow.selected_run, false);
+        let cell = cell_style(theme, state, list_primary(theme));
+        let fill = cell.bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
         let took = duration(run.seconds(now_ms));
         let room = width.saturating_sub(6 + took.len());
         let name: String = run.ignition.chars().take(room).collect();
@@ -262,19 +262,13 @@ fn history_lines(
         lines.push(Line::from(vec![
             Span::styled("  ", fill),
             run.status.dot().span(theme).patch_style(fill),
-            Span::styled(
-                format!("  {name}{}{took} ", " ".repeat(pad)),
-                fill.fg(theme.colors.foreground),
-            ),
+            Span::styled("  ", fill),
+            Span::styled(name, cell.text),
+            Span::styled(" ".repeat(pad), fill),
+            Span::styled(format!("{took} "), fill.fg(cell.time)),
         ]));
         let when = ago(run.started_ms, now_ms);
-        lines.push(detail_row(
-            width,
-            "",
-            &when,
-            (bg, Style::default().fg(theme.colors.muted)),
-            theme,
-        ));
+        lines.push(detail_row(width, "", &when, (cell.bg, cell.text), theme));
     }
     lines
 }
@@ -312,7 +306,7 @@ fn log_lines(
             step.status.dot().span(theme),
             Span::styled(
                 format!(" {} ", step.agent_code),
-                Style::default().fg(theme.colors.foreground),
+                Style::default().fg(theme.colors.text),
             ),
             Span::styled(format!("{kind}  {took}"), muted),
         ]));
@@ -352,7 +346,7 @@ fn settings_lines(workflow: &OpenWorkflow, theme: &Theme) -> Vec<Line<'static>> 
                 format!("  {label:<10}"),
                 Style::default().fg(theme.colors.muted),
             ),
-            Span::styled(value, Style::default().fg(theme.colors.foreground)),
+            Span::styled(value, Style::default().fg(theme.colors.text)),
         ])
     };
     match &node.kind {

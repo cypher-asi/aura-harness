@@ -104,15 +104,15 @@ fn title(form: &ChannelForm) -> String {
     }
 }
 
-/// A field's label, lit while the field has the cursor, muted when it
-/// cannot take it.
+/// A field's label: lit while the field has the cursor, in the content
+/// gray while it can take it, muted when it cannot.
 fn label_line(form: &ChannelForm, field: ChannelField, theme: &Theme) -> Line<'static> {
     let focused = form.focus() == field;
     let marker = if focused { "› " } else { "  " };
     let color = if focused {
         theme.colors.primary
     } else if form.is_focusable(field) {
-        theme.colors.secondary
+        theme.colors.text
     } else {
         theme.colors.muted
     };

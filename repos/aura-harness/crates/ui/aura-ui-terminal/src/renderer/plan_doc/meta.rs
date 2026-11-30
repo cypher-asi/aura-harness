@@ -78,7 +78,7 @@ fn fact_rows(facts: &[Fact], width: usize, theme: &Theme) -> Vec<Line<'static>> 
 fn pair_spans(fact: &Fact, value: String, room: usize, theme: &Theme) -> Vec<Span<'static>> {
     let label_style = Style::default().fg(theme.colors.muted);
     let value_style = Style::default().fg(match fact.tone {
-        FactTone::Plain => theme.colors.secondary,
+        FactTone::Plain => theme.colors.text,
         FactTone::Muted => theme.colors.muted,
         FactTone::Error => theme.colors.error,
     });

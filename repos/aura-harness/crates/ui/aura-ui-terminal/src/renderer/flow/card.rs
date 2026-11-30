@@ -10,11 +10,13 @@ use crate::Theme;
 use ratatui::style::{Color, Style};
 
 impl Canvas<'_> {
+    /// A card's frame is chrome, `faint`; a card linked to the selected
+    /// one is a step up, in `muted`, and the selected one white.
     fn border(&self, standing: Standing) -> Style {
         match standing {
             Standing::Selected => Style::default().fg(self.theme.colors.primary),
-            Standing::Linked => Style::default().fg(self.theme.colors.secondary),
-            Standing::Other => self.muted(),
+            Standing::Linked => self.muted(),
+            Standing::Other => Style::default().fg(self.theme.colors.faint),
         }
     }
 
@@ -81,11 +83,7 @@ impl Canvas<'_> {
         let head = if selected {
             self.selection()
         } else {
-            let style = Style::default().fg(self.theme.colors.foreground);
-            match node.kind {
-                FlowKind::Prompt | FlowKind::Reply => style,
-                _ => style,
-            }
+            Style::default().fg(self.theme.colors.text)
         };
         self.line_fill(card, 1, head);
         self.text(x + 2, y + 1, &node.label, w - 4, head);

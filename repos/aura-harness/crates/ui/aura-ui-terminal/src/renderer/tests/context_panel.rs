@@ -93,16 +93,16 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
     );
     assert!(rows[top + 2].contains('█'), "the bar:\n{screen}");
     let parts = [
-        ("System prompt", "3.0k"),
-        ("Tools", "8.0k"),
-        ("MCP tools", "1.0k"),
-        ("Subagents", "500"),
-        ("Messages", "37.5k"),
+        ("█", "System prompt", "3.0k"),
+        ("█", "Tools", "8.0k"),
+        ("▓", "MCP tools", "1.0k"),
+        ("▓", "Subagents", "500"),
+        ("█", "Messages", "37.5k"),
     ];
     assert_eq!(bottom - top - 3, parts.len(), "a row a part:\n{screen}");
-    for (row, (part, tokens)) in rows[top + 3..bottom].iter().zip(parts) {
+    for (row, (glyph, part, tokens)) in rows[top + 3..bottom].iter().zip(parts) {
         assert!(
-            row.contains(&format!("■ {part}")) && row.contains(&format!("{tokens} │")),
+            row.contains(&format!("{glyph} {part}")) && row.contains(&format!("{tokens} │")),
             "{part}: {row:?}"
         );
     }

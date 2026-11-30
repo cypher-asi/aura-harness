@@ -98,6 +98,14 @@ fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
     );
 }
 
+#[test]
+fn test_the_tree_guides_are_chrome_in_the_faint_gray() {
+    let mut app = members_app();
+    let buffer = render_buffer(&mut app, 140);
+    let (_, elbow) = find_cell(&buffer, row_of(&buffer, "SB12"), "└──").unwrap();
+    assert_eq!(elbow.fg, Some(test_theme().colors.faint));
+}
+
 /// [`members_app`] with the coordinator's chat on screen, so each member's
 /// chat is held off screen as it is in a channel.
 fn coordinator_app() -> crate::App {

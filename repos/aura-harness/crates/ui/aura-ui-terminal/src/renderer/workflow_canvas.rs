@@ -44,10 +44,7 @@ pub(super) fn render_workflow(
     let now = Local::now();
     let muted = Style::default().fg(theme.colors.muted);
     let lines = vec![
-        Line::styled(
-            row.name.clone(),
-            Style::default().fg(theme.colors.foreground),
-        ),
+        Line::styled(row.name.clone(), Style::default().fg(theme.colors.text)),
         Line::styled(
             format!("{} · {}", ignition_text(row), next_run_text(row, &now)),
             muted,

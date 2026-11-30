@@ -14,8 +14,13 @@ fn only_the_placing_user_manages_a_cloud_agent() {
         refusal_for(&alice, Some("Alice".into()), &bob).as_deref(),
         Some("Placed by Alice; sign in as Alice to manage it.")
     );
+    assert_eq!(
+        refusal_for(&Owner::Local, None, &bob),
+        None,
+        "a machine placed while signed out stays manageable after sign-in"
+    );
     assert!(
-        refusal_for(&Owner::Local, None, &bob).is_some_and(|note| note.contains("local profile"))
+        refusal_for(&bob, None, &Owner::Local).is_some_and(|note| note.contains("another user"))
     );
 }
 

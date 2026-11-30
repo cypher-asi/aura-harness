@@ -92,7 +92,7 @@ fn values_are_plain_unless_flagged_quiet_or_failed() {
     assert_eq!(
         colors,
         [
-            Some(c.foreground),
+            Some(c.text),
             Some(c.success),
             Some(c.muted),
             Some(c.error)
@@ -128,10 +128,7 @@ fn a_marked_item_colors_only_its_glyph() {
     let lines = info.into_lines();
     assert_eq!(text(&lines[0]), "  ✓ read    on   rule");
     assert_eq!(span(&lines[0], "✓").style.fg, Some(theme.colors.success));
-    assert_eq!(
-        span(&lines[0], "read").style.fg,
-        Some(theme.colors.foreground)
-    );
+    assert_eq!(span(&lines[0], "read").style.fg, Some(theme.colors.text));
     assert_eq!(
         span(&lines[0], "on   rule").style.fg,
         Some(theme.colors.muted)
@@ -230,7 +227,7 @@ fn a_link_is_an_indented_plain_line_whose_index_comes_back() {
     );
     assert!(text(&lines[at]).ends_with('…'));
     let link = &lines[at].spans[1];
-    assert_eq!(link.style.fg, Some(theme.colors.foreground));
+    assert_eq!(link.style.fg, Some(theme.colors.text));
     assert!(link.style.add_modifier.contains(Modifier::UNDERLINED));
     assert!(!link.style.add_modifier.contains(Modifier::BOLD));
 }
@@ -276,7 +273,7 @@ fn an_agent_link_fact_lights_in_the_accent_only_on_hover() {
     let lit = info.agent_link_fact("Agent", "RUS201", true);
     let lines = info.into_lines();
     let value = |at: usize| lines[at].spans.last().unwrap().style;
-    assert_eq!(value(rest).fg, Some(theme.colors.foreground));
+    assert_eq!(value(rest).fg, Some(theme.colors.text));
     assert!(!value(rest).add_modifier.contains(Modifier::UNDERLINED));
     assert_eq!(value(lit).fg, Some(theme.colors.success));
     assert!(value(lit).add_modifier.contains(Modifier::UNDERLINED));

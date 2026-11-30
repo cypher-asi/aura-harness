@@ -28,8 +28,9 @@ pub struct Holder {
     pub project: String,
     /// Display name.
     pub name: String,
-    /// Owner tag of the user the agent belongs to. Agents only see and
-    /// mail agents of the same owner.
+    /// Owner tag of the user the agent belongs to. Agents see and mail
+    /// agents of the same owner. A machine placed by this computer's
+    /// local profile also reaches the user signed in here.
     pub owner: String,
 }
 
@@ -115,12 +116,36 @@ impl Directory {
     /// does not hold itself. Other users' agents are never listed.
     #[must_use]
     pub fn peers_for(&self, node: &str, project: &str) -> Vec<MeshPeer> {
+        self.peers_matching(node, project, |left, right| left == right)
+    }
+
+    /// [`Self::peers_for`], and also this computer's local-profile agents
+    /// when `node` belongs to the user signed in as `current` (and the
+    /// reverse). Two zOS users still see none of each other's agents.
+    #[must_use]
+    pub fn peers_for_operator(
+        &self,
+        node: &str,
+        project: &str,
+        current: &aura_core_auth::Owner,
+    ) -> Vec<MeshPeer> {
+        self.peers_matching(node, project, |left, right| {
+            crate::names::one_operator(current, left, right)
+        })
+    }
+
+    fn peers_matching(
+        &self,
+        node: &str,
+        project: &str,
+        same: impl Fn(&str, &str) -> bool,
+    ) -> Vec<MeshPeer> {
         let owner = self.owner_of_node(node);
         self.agents
             .lock()
             .iter()
             .filter(|(_, holder)| holder.project == project && holder.node != node)
-            .filter(|(_, holder)| owner.as_deref() == Some(holder.owner.as_str()))
+            .filter(|(_, holder)| owner.as_deref().is_some_and(|tag| same(tag, &holder.owner)))
             .map(|(agent, holder)| MeshPeer {
                 agent_id: agent.clone(),
                 name: holder.name.clone(),

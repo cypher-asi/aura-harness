@@ -57,6 +57,52 @@ async fn mail_never_crosses_users() {
 }
 
 #[tokio::test]
+async fn a_signed_in_user_still_manages_a_machine_placed_while_signed_out() {
+    let (hub, _fake, _dir) = hub();
+    hub.set_current_owner(alice());
+    let coordinator = AgentId::new([1; 32]);
+    hub.note_local(coordinator, "coordinator", "p1");
+    let machine = AgentId::new([4; 32]);
+    place_cloud(&hub, machine, "aura-local", &Owner::Local);
+
+    let router = HubRouter(Arc::downgrade(&hub));
+    assert!(router.name_of(machine).is_some());
+    router
+        .route(RemoteMail {
+            from: coordinator,
+            from_name: "coordinator".into(),
+            to: machine,
+            kind: MessageKind::Request,
+            thread: ThreadId("t1".into()),
+            subject: "s".into(),
+            text: "hi".into(),
+        })
+        .expect("wake, kill and mail reach a local-profile machine");
+    let err = ack_error(
+        hub.take_mail(&mail_to(machine, "aura-local", coordinator, 1))
+            .await,
+    );
+    assert!(
+        err.as_deref().is_some_and(|e| !e.contains("another user")),
+        "{err:?}"
+    );
+
+    let MeshFrame::Directory { peers } = hub.directory_frame("aura-local", "p1") else {
+        panic!("not a directory");
+    };
+    assert!(
+        peers
+            .iter()
+            .any(|peer| peer.agent_id == coordinator.to_hex()),
+        "the machine still sees who is signed in here: {peers:?}"
+    );
+
+    let bob_cloud = AgentId::new([3; 32]);
+    place_cloud(&hub, bob_cloud, "aura-bob", &bob());
+    assert_eq!(router.name_of(bob_cloud), None);
+}
+
+#[tokio::test]
 async fn an_agent_that_was_never_placed_recalls_to_nothing() {
     let (hub, _fake, _dir) = hub();
     let agent = AgentId::new([5; 32]);

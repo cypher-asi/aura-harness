@@ -75,7 +75,9 @@ impl Pen<'_, '_> {
     }
 
     /// The background and the border of a card, its border colored by
-    /// where it stands to the selection.
+    /// where it stands to the selection: chrome, `faint`, a step up in
+    /// `muted` when linked to the selected card, the selection's color
+    /// on it.
     fn card_frame(
         &mut self,
         standing: Standing,
@@ -86,8 +88,8 @@ impl Pen<'_, '_> {
         let colors = self.colors();
         let border = match standing {
             Standing::Selected => colors.primary,
-            Standing::Linked => colors.secondary.mix(colors.bg, 0.3),
-            Standing::Other => colors.muted.mix(colors.bg, 0.45),
+            Standing::Linked => colors.muted,
+            Standing::Other => colors.faint,
         };
         let out = &mut self.out.under;
         fill(out, left, top, right - left, bottom - top, colors.bg);

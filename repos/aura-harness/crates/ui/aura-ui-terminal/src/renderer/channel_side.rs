@@ -214,7 +214,7 @@ fn member_rows<'a>(
     let cloud = super::agents::cloud_mark(app, member);
     let name_row = tree_row(
         width,
-        (&guides, theme.colors.muted),
+        (&guides, theme.colors.faint),
         member_icon(app, (member, index), theme),
         (
             member_name(member),

@@ -34,7 +34,9 @@ const GREEK_BELOW: f32 = 0.5;
 pub struct Colors {
     fg: Color,
     bg: Color,
+    text: Color,
     muted: Color,
+    faint: Color,
     primary: Color,
     secondary: Color,
     success: Color,
@@ -52,7 +54,9 @@ impl Colors {
         Self {
             fg: color(c.foreground),
             bg: palette.bg,
+            text: palette.text,
             muted: palette.muted,
+            faint: palette.faint,
             primary: palette.accent,
             secondary: color(c.secondary),
             success: color(c.success),
@@ -277,7 +281,9 @@ impl Pen<'_, '_> {
 
     /// A wire's color: the selection's when it joins the selected card;
     /// for a wire giving an agent its work, how the work went once it
-    /// came back; else its kind's.
+    /// came back; else its kind's, a gray a step up from the one before:
+    /// the flow in `faint`, spawns and links in `muted`, messages in the
+    /// content gray, and returns in the accent.
     fn wire_color(&self, wire: &Wire, hot: bool) -> Color {
         let colors = self.colors();
         if hot {
@@ -289,10 +295,10 @@ impl Pen<'_, '_> {
             _ => {}
         }
         match wire.kind {
-            WireKind::Next | WireKind::Spine => colors.muted.mix(colors.bg, 0.25),
-            WireKind::Spawn | WireKind::Link => colors.secondary,
+            WireKind::Next | WireKind::Spine => colors.faint,
+            WireKind::Spawn | WireKind::Link => colors.muted,
+            WireKind::Message => colors.text,
             WireKind::Return => colors.success,
-            WireKind::Message => colors.warning,
         }
     }
 

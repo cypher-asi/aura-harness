@@ -175,7 +175,7 @@ fn header_line(
         Span::styled("⏵ ", Style::default().fg(colors.faint)),
         Span::styled(
             format!("{} queued", app.queue().len()),
-            Style::default().fg(colors.foreground),
+            Style::default().fg(colors.text),
         ),
     ];
     for count in rows::counts(app.queue()) {

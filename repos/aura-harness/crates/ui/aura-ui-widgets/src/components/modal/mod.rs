@@ -232,10 +232,7 @@ impl<'t> Modal<'t> {
     fn draw_frame(&self, buf: &mut Buffer, frame: Rect) {
         let colors = &self.theme.colors;
         buf.set_style(frame, Style::default().bg(colors.background));
-        let title = Span::styled(
-            format!(" {} ", self.title),
-            Style::default().fg(colors.primary),
-        );
+        let title = Span::styled(format!(" {} ", self.title), Style::default().fg(colors.text));
         let mut block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(self.border_color()))

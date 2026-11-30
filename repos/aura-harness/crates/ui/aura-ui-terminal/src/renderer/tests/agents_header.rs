@@ -295,9 +295,11 @@ fn test_hovered_activity_header_keeps_status_color() {
     });
 
     let theme = test_theme();
+    let resting = find_cell(&buffer, row, "read_file").unwrap().1.fg;
     let buffer = render_buffer(&mut app, 120);
     let (_, name) = find_cell(&buffer, row, "read_file").unwrap();
-    assert_eq!(name.fg, Some(theme.colors.secondary));
+    assert_eq!(name.fg, Some(theme.colors.text));
+    assert_ne!(name.fg, resting, "the hover brightens the name");
     assert!(!name.add_modifier.contains(Modifier::UNDERLINED));
     let (_, mark) = find_cell(&buffer, row, "✗").unwrap();
     assert_eq!(mark.fg, Some(theme.colors.error));

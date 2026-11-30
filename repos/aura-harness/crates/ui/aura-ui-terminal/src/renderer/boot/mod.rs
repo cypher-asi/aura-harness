@@ -205,7 +205,7 @@ fn header(console: &BootConsole, expanded: bool, spinner: &str, theme: &Theme) -
     }
     spans.push(Span::styled(
         console.title.clone(),
-        Style::default().fg(theme.colors.primary),
+        Style::default().fg(theme.colors.text),
     ));
     if let Some(machine) = console.fact("machine") {
         spans.push(Span::styled(format!("  ·  {machine}"), faint));
@@ -348,7 +348,7 @@ fn fact_lines(console: &BootConsole, width: usize, theme: &Theme) -> Vec<Line<'s
             lines.push(Line::from(vec![
                 Span::raw(BODY),
                 Span::styled(lead, Style::default().fg(theme.colors.muted)),
-                Span::styled(row, Style::default().fg(theme.colors.secondary)),
+                Span::styled(row, Style::default().fg(theme.colors.text)),
             ]));
         }
     }

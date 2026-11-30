@@ -226,7 +226,7 @@ confined, no live prompts. The header's `MODE/APPROVAL` info stays
 The INBOX tab lists the threads of mail between the agents of the run,
 the most recently active first. A thread row starts with the unread dot
 `●` in the accent (`success`, a space once read) and the fold arrow
-`▸`/`▾`, then the subject, bold while unread, and its `(count)`; the
+`▸`/`▾`, then the subject and its `(count)`; the
 participants (`Lead ↔ scout`) and the `HH:MM` of its newest message sit
 on the right. An unfolded thread lists its messages under it, indented:
 an optional `↩` for replies, `from → to`, a preview cut to fit and the
@@ -267,8 +267,8 @@ copied back.
 
 Opening a thread or a message shows the conversation over the chat,
 headed `THREAD <subject>` with its message count. Each message has a
-`▸`/`▾ from → to · HH:MM` header (` · reply` for replies), bold on the
-selection when highlighted; a folded message shows a `muted` preview
+`▸`/`▾ from → to · HH:MM` header (` · reply` for replies), on the
+selection fill when highlighted; a folded message shows a preview
 after its header, an unfolded one its text indented two columns. `n`/`p`
 move between messages, ⏎ or Space folds one, `e`/`c` unfold or fold
 them all, and Esc closes the view.
@@ -522,28 +522,28 @@ What the rows are depends on what the tab shows:
     the pointer: no text on QUEUE is bold, a failure's reason included.
 
 ```text
-boxd · aura-re36-3f9c              title     bold foreground
+boxd · aura-re36-3f9c              title     text
 ● ready · up 2h 14m                status    the accent
 
-RESOURCES  1 near full             section   secondary, then a muted note
+RESOURCES  1 near full             section   text, then a muted note
   Region    fra                    fact      muted label, value cut with …
   Disk      █████████░ 91%         bar       the accent, the rest faint
   ✓ read_file   on   per tool      marked    only the glyph colored
-  `cargo test` commands            item      foreground, then a muted detail
+  `cargo test` commands            item      text, then a muted detail
 ● MERGED  a1b2c3d                 marked    a status dot, then a section
-  aura/feat-parser                 link      foreground, underlined
+  aura/feat-parser                 link      text, underlined
 
 [p] pull changes  [s] sleep        actions   primary keys, muted labels
 ```
 
-- **Sections**: titled in `secondary`, regular weight, flush left, with
+- **Sections**: titled in `text`, regular weight, flush left, with
   one blank row before each but the first. Everything under a title is
   indented two columns.
 - **Facts**: a `muted` label in a ten-column label column, then the
   value, cut with `…`. The RECORD and PROCESS views use fourteen columns
   and wrap long values under themselves. A fact without a value shows a
   `muted` `—`.
-- **Values** are `foreground`; ids, hashes and `none` are `muted`; what
+- **Values** are `text`; ids, hashes and `none` are `muted`; what
   failed is `error`. Only a value that needs attention takes the accent
   (`yolo`, a disk 90% full, a verdict still pending). Section titles,
   labels and the header's info cell never do.
@@ -568,7 +568,7 @@ under a fold arrow, then the timeline, newest first.
 
 - **Sync**: `↑` `↓` `↕` in `warning` while the branch and its upstream
   are apart, `✓` in the accent when they aren't, `○` with no upstream.
-- **Changes**: the status letter in `warning` while any of the change is
+- **Changes**: the status letter in `text` while any of the change is
   unstaged, in the accent once all of it is staged, `error` for a
   conflict and `muted` for untracked files.
 - **Events**: glyphs are `muted` but for what is live: a commit not
@@ -610,21 +610,21 @@ under a fold arrow, then the timeline, newest first.
 - **Context card**: the pointer on the ring opens a card above the input
   box, right-aligned with it and standing on its divider. Like the `/`
   menu it has a `CONTEXT` title and a hint, `click for details`, in its
-  bottom border. Inside are `25% full`, in `foreground` until the share
+  bottom border. Inside are `25% full`, in `text` until the share
   warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
   an estimate), then the stacked bar and a row per part with tokens,
-  the part's `■` in its colour beside its name, its tokens at the right.
-  Free space has no row; the bar shows it. A short chat drops part rows
-  from the end, and with no room for the share and the bar there is no
-  card. The menus and modals draw over it.
+  the part's glyph in its colour beside its name, its tokens at the
+  right. Free space has no row; the bar shows it. A short chat drops
+  part rows from the end, and with no room for the share and the bar
+  there is no card. The menus and modals draw over it.
 
 ```text
          ┌ CONTEXT ───────────────────────────────┐
          │ 25% full           50.0k / 200k tokens │
          │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
-         │ ■ System prompt                   3.0k │
-         │ ■ Tools                           8.0k │
-         │ ■ Messages                       37.5k │
+         │ █ System prompt                   3.0k │
+         │ █ Tools                           8.0k │
+         │ █ Messages                       37.5k │
          └───────────────────── click for details ┘
 ├─────────────────────────────────────────────────┤
 │  →  Add a follow-up                      ◔ 25%  │
@@ -637,10 +637,15 @@ under a fold arrow, then the timeline, newest first.
     as wide as the body.
   - **PARTS**: one row per part with any tokens: system prompt, tools,
     MCP tools, subagents, skills, messages, free space. Each row is the
-    part's `■` in its colour, its name, its tokens and its share of the
-    window in `muted`. The bar draws each part's share in the same
-    colour (`secondary`, `primary`, `pending`, `warning`, `text`,
-    `success`), and free space as `░` in `faint`.
+    part's glyph in its colour, its name, its tokens and its share of
+    the window in `muted`. The bar draws each part's share in the same
+    glyph and colour. There are fewer colours than parts, so parts of
+    one colour differ by glyph: messages `█` and subagents `▓` in the
+    accent; tools `█`, MCP tools `▓` and skills `▒` in `text`; the
+    system prompt `█` and memory `▓` in `muted`; free space `░` in
+    `faint`. The desktop's ring takes a `▓` part's colour 30% of the
+    way to the background, and a `▒` part's 55%, so they differ there
+    too.
   - **PROJECT INSTRUCTIONS**: the instruction files, when known.
 
   Before any call has been counted, USED is the loop's estimate, and it
@@ -673,7 +678,7 @@ under a fold arrow, then the timeline, newest first.
   (`LOADING_DELAY`), so a quick load never flickers. After that its first
   row is a `muted` spinner and `Loading…`. From 1 s
   (`LOADING_CLEAR_AFTER`) the row says what the chat waits for, in
-  `foreground`, with a `muted` ` · 3s` elapsed time after it:
+  `text`, with a `muted` ` · 3s` elapsed time after it:
   `Reconnecting to cloud machine…` or `Starting cloud machine…` (with
   ` · <step>` when the agent's row has one), `Restoring after restart…`
   until the session's startup is done, else `Loading chat history…`. The
@@ -705,7 +710,7 @@ under a fold arrow, then the timeline, newest first.
   │  directly.                                     │
   ```
 
-  The banner is drawn in `primary` and takes the biggest form that fits
+  The banner is drawn in `text` and takes the biggest form that fits
   the width and the rows left after the welcome. Widest is the figlet
   "Sub-Zero" style (`renderer/channel_welcome/subzero.rs`): 5 rows of
   plain ASCII strokes, `/\ \` slanting down to a `\/_/` shadow under an
@@ -714,8 +719,8 @@ under a fold arrow, then the timeline, newest first.
   "wilder world" 123). Below that the built-in 3×5 pixel font
   (`font.rs`): large (`██` pixels, 5 rows), small
   (half blocks `▀▄█`, 3 rows), small broken after the slug's hyphens
-  (at most 3 lines, a blank row apart), and the plain `#slug` in bold
-  `foreground`, cut with `…`. The welcome is `text` and its last line
+  (at most 3 lines, a blank row apart), and the plain `#slug`, cut
+  with `…`. The welcome is `text` and its last line
   `muted`. Its words are prose, as posts are, so the desktop sets them
   in its proportional face; the banner stays on the grid, where the
   Sub-Zero style's `/ \ _ " . ~ -` are set one to a cell like any
@@ -764,8 +769,9 @@ under a fold arrow, then the timeline, newest first.
   for 15.0s from <the running step>` in its header, `warning` past a
   minute or once the step takes longer than usual.
 - **Live tail**: while a turn runs, the working line flush with the
-  reply: `⬢` in `success`, the label bold `foreground`, the elapsed time
-  `muted`. The to-do list is never part of the conversation.
+  reply: `⬢` in `success`, the label `foreground` (a shimmer from
+  `muted` while spinners animate), the elapsed time `muted`. The to-do
+  list is never part of the conversation.
 - **Wheel gestures**: a burst of wheel notches stays with the panel it
   started in (the to-do drawer's rows, the input's text, or a panel)
   until it pauses for 200 ms (`GESTURE_GAP`), even if the layout moves
@@ -773,7 +779,7 @@ under a fold arrow, then the timeline, newest first.
   dropped, never given to the panel now under the pointer.
 - **List drawers**: the to-do drawer and the queued-messages panel above
   the input share one look (`renderer::list_drawer`): a header row with a
-  `faint` mark and a `foreground` count at the left, `muted` counts after
+  `faint` mark and a `text` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
   pointer) while items are left out, then the panel's buttons; under it
   two rows per item, the first in `list_primary` (or its state's own
@@ -797,9 +803,9 @@ under a fold arrow, then the timeline, newest first.
   a turn and between turns, a drawer sits under the Chat body in the
   same column of borders, above the benchmark and queue panels. In an
   open channel it shows the coordinator's list. Its
-  header is `⬢` `faint`, then `Working` bold `foreground` with `on N
-  active` `secondary` during a turn, or `N active` bold `foreground` when
-  idle, then `· N done`, `· N closed` and `· N dropped` in `muted` when
+  header is `⬢` `faint`, then `Working` in `text` with `on N active`
+  `muted` during a turn, or `N active` in `text` when idle, then
+  `· N done`, `· N closed` and `· N dropped` in `muted` when
   there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
@@ -909,15 +915,15 @@ under a fold arrow, then the timeline, newest first.
 - A plan opened from the TASKS tab, a `create_plan` or `read_file` step
   in the chat, or the sandbox tree reads as a document over the chat
   panel, never as its source: no frontmatter, no generated-header marker.
-- **Title** bold `foreground`; **overview** `muted`; the `TODOS` label
-  bold `muted` with its `closed/total`; todos drawn as everywhere else
+- **Title** `text`; **overview** `muted`; the `TODOS` label `muted`
+  with its `closed/total`; todos drawn as everywhere else
   (`☒ ▣ ☐`, struck through when cancelled); a `faint` rule; then the body
   set like a reply. The text uses the chat's own column, with the same
   side padding, width limit and centering, so it does not move sideways
   when a plan opens over the chat.
 - **Plan header**: under the title, after a blank row, come the plan's
   facts as `label value` pairs. The label is `muted` and the value
-  `secondary`. An id is `muted` and a failed status is `error`. Pairs
+  `text`. An id is `muted` and a failed status is `error`. Pairs
   sit two columns apart. Who and when start one group: created,
   updated, by, asked by, assigned. Status, machine, branch, PR, project
   and model start a second group on a row of its own. A pair that does
@@ -974,7 +980,7 @@ column with its panel; the agents panel stays.
   what it was given and gave, then `open chat`, underlined, which opens
   the agent. A selected node shows its settings as `label  value` rows.
   A webhook ignition's settings show its URL and secret once, when the
-  secret is made: the secret in bold, `Shown once: only its hash is
+  secret is made: the secret in `text`, `Shown once: only its hash is
   kept` under it in `warning`, and a `[ copy secret ]` button (or `c`).
   After that only `[ regenerate secret ]` (or `g`), which makes a new one.
   Esc goes back to the runs, then closes the workflow.
@@ -1070,8 +1076,10 @@ let (icon, color) = match status {
 
 - Use the accent for a panel border, a tab's fill, a selection, a
   section title, or as a way to emphasize a sentence. Bold is not used
-- Use blue. The accent replaces it. ANSI blue in a program's own output
-  is drawn as the accent; other hues in that output stay
+- Use blue. The accent replaces it. Blue in a program's own output, in
+  any of its codes (`34`, `94`, 256-color or 24-bit), is drawn as the
+  accent, and a blue background as `surface_hover`, where its text still
+  reads; other hues in that output stay
 - Use arbitrary RGB values not in the palette
 - Use italics outside markdown emphasis
 - Use color as the only indicator (add icons too)
