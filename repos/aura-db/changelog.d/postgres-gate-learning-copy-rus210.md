@@ -2,4 +2,4 @@
 
 ##### Added
 
-- `Table::GateAttempts` (13) and `Table::GateReplayCriteria` (14).
+- `Table::GateAttempts` (18) and `Table::GateReplayCriteria` (19).
