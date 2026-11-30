@@ -244,6 +244,8 @@ struct HubSide {
     provider: Arc<dyn ModelProvider + Send + Sync>,
     permissions: event_loop::Permissions,
     process_manager: Arc<ProcessManager>,
+    /// What agents' records are read with, in `AURA_DB_MODE=read`
+    record_reads: Option<Arc<dyn aura_store_db::ReadStore>>,
 }
 
 /// What [`launch`] runs the event loop on, besides the hub.
@@ -267,9 +269,9 @@ fn agent_side(
 ) -> anyhow::Result<(HubSide, LoopSide, event_loop::FlowInbox)> {
     let tools = agent_tools(args.allow_unrestricted_full_access);
     let (config, auth, models) = select_model()?;
-    // Postgres shadow mode, when asked for: needs the store and the
-    // sign-in, both known here; does nothing in the default `off`.
-    crate::db_shadow::start(&workspace.store, &auth.owner());
+    // Postgres shadow or read mode, when asked for: needs the store and
+    // the sign-in, both known here; does nothing in the default `off`.
+    let record_reads = crate::db_shadow::start(&workspace.store, &auth.owner());
     let agent_loop = AgentLoop::new(config.clone());
     let (process_manager, process_completions) = background_process_manager();
     // `mock` for explicit test / offline mode; otherwise the routed
@@ -293,6 +295,7 @@ fn agent_side(
         provider: selection.provider,
         permissions,
         process_manager,
+        record_reads,
     };
     let run = LoopSide {
         agent_loop,
@@ -346,6 +349,7 @@ fn hub_setup(
         registry: workspace.registry,
         definitions: workspace.definitions,
         store: workspace.store,
+        record_reads: side.record_reads,
         provider: side.provider,
         tool_config,
         base: event_loop::TurnBase {

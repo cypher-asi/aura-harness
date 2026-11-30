@@ -90,6 +90,9 @@ pub(crate) struct HubSetup {
     pub registry: AgentRegistry,
     pub definitions: AgentDefinitions,
     pub store: Arc<aura_store_db::RocksStore>,
+    /// What the app reads agents' records with, when not `store`: the
+    /// Postgres reader of `AURA_DB_MODE=read`. The kernels use `store`.
+    pub record_reads: Option<Arc<dyn aura_store_db::ReadStore>>,
     pub provider: Arc<dyn ModelProvider + Send + Sync>,
     pub tool_config: ToolConfig,
     pub base: event_loop::TurnBase,
@@ -385,7 +388,7 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
         },
         move |dispatcher| {
             kernels
-                .into_factory(setup.store, dispatcher)
+                .into_factory(setup.store, setup.record_reads, dispatcher)
                 .with_checkpoints(checkpoints)
                 .with_post_edit_check(setup.post_edit_check, check_commands)
                 .with_record_observer(copied_observer)

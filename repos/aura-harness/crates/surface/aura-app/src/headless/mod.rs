@@ -394,6 +394,7 @@ fn hub_setup(parts: HubParts<'_>) -> HubSetup {
         registry: parts.stores.registry,
         definitions: parts.stores.definitions,
         store: parts.stores.store,
+        record_reads: None,
         provider: parts.provider,
         tool_config: parts.tool_config,
         base: parts.base,

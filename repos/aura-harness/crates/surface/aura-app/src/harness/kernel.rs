@@ -30,18 +30,20 @@ pub(super) struct KernelParts {
 }
 
 impl KernelParts {
-    /// The kernel factory over `store`, whose kernels hand their `task`
-    /// calls to `dispatcher`.
+    /// The kernel factory reading agents' records with `reads`, else
+    /// `store`, whose kernels hand their `task` calls to `dispatcher`.
     pub(super) fn into_factory(
         self,
         store: Arc<aura_store_db::RocksStore>,
+        reads: Option<Arc<dyn aura_store_db::ReadStore>>,
         dispatcher: Arc<dyn SubagentDispatchHook>,
     ) -> event_loop::KernelFactory {
         let files = self.files.clone();
         let build = Box::new(move |agent_id, parent_chain, folder| {
             self.kernel(&dispatcher, agent_id, parent_chain, folder)
         });
-        event_loop::KernelFactory::new(store, build).with_file_checkpoints(files)
+        let reads = reads.unwrap_or(store as Arc<dyn aura_store_db::ReadStore>);
+        event_loop::KernelFactory::new(reads, build).with_file_checkpoints(files)
     }
 
     /// Register the tools only the app has: todos, `assign`, `load_skill`

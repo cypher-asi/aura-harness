@@ -207,6 +207,7 @@ fn hub_setup(
         registry,
         definitions: AgentDefinitions::load_or_seed(data).unwrap(),
         store,
+        record_reads: None,
         provider,
         tool_config,
         base: TurnBase {
