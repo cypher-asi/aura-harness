@@ -33,16 +33,28 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
+    /// `summary/{run}`
+    TraceRuns,
+    /// Each trace run's steps, rewards and record rows, keyed
+    /// `{run}/{kind}/{n}`; a record row equal to its record entry is a
+    /// reference to it (D6)
+    TraceSteps,
+    /// The runs of each owner, keyed `{owner}/{run}`, empty bodies
+    TraceIndex,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::TraceRuns,
+        Self::TraceSteps,
+        Self::TraceIndex,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -54,6 +66,9 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            Self::TraceRuns => 110,
+            Self::TraceSteps => 111,
+            Self::TraceIndex => 112,
         }
     }
 
@@ -66,6 +81,9 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::TraceRuns => "trace_runs",
+            Self::TraceSteps => "trace_steps",
+            Self::TraceIndex => "trace_index",
         }
     }
 }

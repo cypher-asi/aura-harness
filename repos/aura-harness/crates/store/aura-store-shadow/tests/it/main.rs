@@ -10,4 +10,5 @@ mod pg;
 mod primary;
 mod reads;
 mod sync;
+mod traces;
 mod verify;

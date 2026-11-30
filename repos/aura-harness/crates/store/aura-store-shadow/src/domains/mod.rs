@@ -22,11 +22,13 @@
 mod families;
 mod registry;
 mod sync;
+mod traces;
 mod verify;
 
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use registry::Registry;
 pub use sync::DomainReport;
+pub use traces::{RecordRowOf, Traces, RETENTION as TRACE_RETENTION};
 pub use verify::{DomainCheck, DomainFinding};
 
 #[cfg(doc)]

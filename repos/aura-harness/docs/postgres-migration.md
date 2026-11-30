@@ -168,7 +168,9 @@ user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
-`runtime_capabilities` 4, `user_tool_defaults` 5. Bodies are
+`runtime_capabilities` 4, `user_tool_defaults` 5; the traces, the 11th
+store, take a block of their own so stores landing at once don't
+collide: `trace_runs` 110, `trace_steps` 111, `trace_index` 112. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -422,6 +424,7 @@ starting. Local data is never deleted and nothing is copied down.
 |---|---|---|
 | Registry | `agents`, `projects`, `registry_meta` | copied and verified |
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
+| Traces | `trace_runs`, `trace_steps`, `trace_index` (the `runs/` bundles stay files) | copied and verified; a record row equal to what its record entry derives to is a reference `{"record_ref":{agent_id, seq}}` to `record_entries` instead of a copy (D6), any other in full; runs that started over 90 days ago leave the copy, never the local store |
 
 The order of the rest: agent memories, channels, workflows, process history and approval rules, owed
 reports, integrations, sessions and chat notes (with blobs), file
