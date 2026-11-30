@@ -3,20 +3,31 @@
 
 use crate::event_loop::subagents::AgentHub;
 use aura_core_types::AgentId;
+use aura_exec_merge_queue::credentials::GitCredentials;
 use aura_exec_merge_queue::forge::{Forge, GhForge};
-use aura_exec_merge_queue::RepoPaths;
+use aura_exec_merge_queue::{GitIntegrator, RepoPaths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::info;
 
 /// The forge the PRs of the repo at `top` live on: GitHub through `gh`
 /// (its own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`) when `origin` is on
-/// github.com; `None` lands entries by push.
-pub(super) async fn forge_of(top: &Path) -> Option<Arc<dyn Forge>> {
+/// github.com; `None` lands entries by push. It is also the queue's git
+/// login: pushes sign in with the token its `gh` uses.
+pub(super) async fn forge_of(top: &Path) -> Option<Arc<GhForge>> {
     let slug = aura_exec_merge_queue::forge::origin_slug(top).await?;
     info!(repo = %slug, "The merge queue lands this repo through its pull requests");
     let forge = GhForge::new(slug).with_token_source(Arc::new(github_token));
     Some(Arc::new(forge))
+}
+
+/// `integrator` landing through `gh`'s PRs, and signing its git in with
+/// the token `gh` uses rather than whatever credential helper git finds:
+/// one GitHub login for the whole queue.
+pub(super) fn on_github(integrator: GitIntegrator, gh: &Arc<GhForge>) -> GitIntegrator {
+    integrator
+        .with_forge(Arc::clone(gh) as Arc<dyn Forge>)
+        .with_git_credentials(Arc::clone(gh) as Arc<dyn GitCredentials>)
 }
 
 /// The token the queue's `gh` gets, in the REPO tab's order: none while

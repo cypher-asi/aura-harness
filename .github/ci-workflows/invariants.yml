@@ -1,0 +1,58 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: Invariants
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/**'
+      - '.github/workflows/invariants.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/**'
+      - '.github/workflows/invariants.yml'
+      - '!repos/*/changelog.d/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-harness
+
+jobs:
+  rg-bands:
+    name: rg-band enforcement
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # ripgrep is already present on ubuntu-latest runners, but pin it
+      # so future image changes don't silently disable the check.
+      - name: Ensure ripgrep is installed
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ripgrep
+          fi
+          rg --version
+
+      - name: Run invariant band checks
+        run: bash scripts/check_invariants.sh
+
+  file-size:
+    name: 500-line file limit
+    runs-on: ubuntu-latest
+    # From the repo's top: the limit covers every project under `repos/`.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check Rust file sizes
+        run: bash repos/aura-harness/scripts/check_file_size.sh

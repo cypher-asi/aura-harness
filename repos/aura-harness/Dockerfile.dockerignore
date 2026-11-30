@@ -1,0 +1,19 @@
+# Used by BuildKit for `Dockerfile` in place of a `.dockerignore`: the
+# build context is the repo's top (docs/monorepo.md, section 10.10), so
+# everything is left out but what the builder copies.
+*
+!rust-toolchain.toml
+!repos/aura-db/Cargo.toml
+!repos/aura-db/crates/
+!repos/aura-harness/Cargo.toml
+!repos/aura-harness/Cargo.lock
+!repos/aura-harness/src/
+!repos/aura-harness/crates/
+!repos/aura-harness/workspace-hack/
+**/target/
+**/.data/
+**/.env
+**/*.log
+**/*.swp
+**/*.swo
+**/*~

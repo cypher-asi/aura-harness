@@ -1,6 +1,7 @@
 //! Moving the target to a checked merge without a forge: a non-forced
 //! push to the remote's target, or a compare-and-swap of a local one.
 
+use super::access::push_failed;
 use super::{checkout_of, GitIntegrator, Step, Stop, TARGET_REF};
 use crate::entry::MergeEntry;
 use crate::git;
@@ -28,7 +29,6 @@ fn lease_lost() -> Hold {
 impl GitIntegrator {
     /// Move the target branch from `target` to `landing`.
     pub(super) async fn land(&self, entry: &MergeEntry, landing: &str, target: &str) -> Step<()> {
-        let timeout = self.config.git_timeout;
         let branch = format!("refs/heads/{}", self.config.target);
         let Some(remote) = entry.remote.as_deref() else {
             return self.land_local(&branch, landing, target).await;
@@ -37,12 +37,9 @@ impl GitIntegrator {
             return self.land_fenced(lease, remote, landing, &branch).await;
         }
         let spec = format!("{landing}:{branch}");
-        let pushed = match git::run(
-            &self.repo.top,
-            &["push", "--porcelain", remote, &spec],
-            timeout,
-        )
-        .await
+        let pushed = match self
+            .remote_git(&["push", "--porcelain", remote, &spec])
+            .await
         {
             Ok(pushed) => pushed,
             // A push cut off by its timeout may have landed all the same.
@@ -63,10 +60,7 @@ impl GitIntegrator {
         {
             return Err(Stop::Moved);
         }
-        Err(Stop::fail(
-            FailureKind::Other,
-            format!("pushing to {remote}: {}", pushed.stderr),
-        ))
+        Err(push_failed(&format!("pushing to {remote}"), &pushed.stderr))
     }
 
     /// Move the remote's `branch` to `landing` in one push with a renewal
@@ -133,11 +127,9 @@ impl GitIntegrator {
 
     /// The tip of the remote's target when it holds `commit`.
     pub(super) async fn remote_holds(&self, remote: &str, commit: &str) -> Option<String> {
-        let timeout = self.config.git_timeout;
-        let top = &self.repo.top;
         let spec = format!("+refs/heads/{}:{TARGET_REF}", self.config.target);
         let args = [&git::FETCH_ARGS[..], &[remote, &spec]].concat();
-        git::ok(top, &args, timeout).await.ok()?;
+        self.remote_ok(&args).await.ok()?;
         self.holds(TARGET_REF, commit).await
     }
 
@@ -169,9 +161,7 @@ impl GitIntegrator {
                 .await
                 .ok();
         };
-        let listed = git::ok(top, &["ls-remote", remote, &branch], timeout)
-            .await
-            .ok()?;
+        let listed = self.remote_ok(&["ls-remote", remote, &branch]).await.ok()?;
         listed.lines().find_map(|line| {
             let (sha, name) = line.split_once('\t')?;
             (name == branch).then(|| sha.to_string())

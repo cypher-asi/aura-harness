@@ -32,6 +32,7 @@
 
 use crate::batch::BatchOutcome;
 use crate::config::{Landing, QueueConfig};
+use crate::credentials::GitCredentials;
 use crate::entry::{short_sha, MergeEntry};
 use crate::error::QueueError;
 use crate::forge::Forge;
@@ -45,12 +46,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use crate::repo::RepoPaths;
+pub use access::LOGIN_EXPIRED;
 
+pub(crate) mod access;
 mod batch;
 mod checking;
 mod diagnose;
 mod land;
 mod pull_request;
+mod remote;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -94,6 +98,13 @@ pub trait Integrator: Send + Sync {
     async fn own_landing(&self) -> Ownership {
         Ownership::Owned
     }
+
+    /// The hold to keep while a push would be refused for the queue's
+    /// GitHub login ([`LOGIN_EXPIRED`]); `None` when it would work, or
+    /// can't be told.
+    async fn push_access(&self) -> Option<Hold> {
+        None
+    }
 }
 
 /// Why landing stopped.
@@ -112,8 +123,14 @@ impl Stop {
 }
 
 impl From<QueueError> for Stop {
+    /// A git call GitHub refused for the login holds the queue; any
+    /// other error fails the entry.
     fn from(error: QueueError) -> Self {
-        Self::fail(FailureKind::Other, error.to_string())
+        let said = error.to_string();
+        if access::refused_login(&said) {
+            return Self::Hold(Box::new(access::login_hold(&said)));
+        }
+        Self::fail(FailureKind::Other, said)
     }
 }
 
@@ -140,6 +157,8 @@ pub struct GitIntegrator {
     /// The landing lease every push to the remote target is fenced on,
     /// when several queues share the repo
     lease: Option<Arc<RemoteLease>>,
+    /// The GitHub login its fetches and pushes use ([`remote`])
+    credentials: Option<Arc<dyn GitCredentials>>,
     /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
     check_env: Vec<(String, String)>,
     /// Whether the checks running now test a batch: they get
@@ -159,6 +178,7 @@ impl GitIntegrator {
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
             lease: None,
+            credentials: None,
             check_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
         }
@@ -249,12 +269,8 @@ impl GitIntegrator {
         let target_ref = if let Some(remote) = entry.remote.as_deref() {
             let target_spec = format!("+refs/heads/{target}:{TARGET_REF}");
             let entry_spec = format!("+refs/heads/{}:{ENTRY_REF}", entry.branch);
-            git::ok(
-                top,
-                &[&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat(),
-                timeout,
-            )
-            .await?;
+            self.remote_ok(&[&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat())
+                .await?;
             TARGET_REF.to_string()
         } else {
             format!("refs/heads/{target}")
@@ -384,26 +400,6 @@ impl GitIntegrator {
     }
 }
 
-impl GitIntegrator {
-    /// The target's tip, when `entry`'s branch is gone from its remote and
-    /// its commit is on the target.
-    async fn landed_and_gone(&self, entry: &MergeEntry) -> Option<String> {
-        let remote = entry.remote.as_deref()?;
-        let branch = format!("refs/heads/{}", entry.branch);
-        let listed = git::ok(
-            &self.repo.top,
-            &["ls-remote", remote, &branch],
-            self.config.git_timeout,
-        )
-        .await
-        .ok()?;
-        if !listed.trim().is_empty() {
-            return None;
-        }
-        self.landed(entry).await
-    }
-}
-
 #[async_trait]
 impl Integrator for GitIntegrator {
     async fn landed(&self, entry: &MergeEntry) -> Option<String> {
@@ -426,6 +422,10 @@ impl Integrator for GitIntegrator {
 
     async fn integrate_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
         self.land_batch(entries).await
+    }
+
+    async fn push_access(&self) -> Option<Hold> {
+        self.check_push_access().await
     }
 
     async fn own_landing(&self) -> Ownership {
