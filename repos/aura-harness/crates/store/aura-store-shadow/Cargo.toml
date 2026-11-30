@@ -19,18 +19,51 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+# A store's own dependencies, one slot per store, sorted by code
+# (`aura_db::Table`): add yours under your store's comment and change no
+# other line, so stores landing in parallel merge cleanly.
+# 1-3: registry
+# 4-5: agent settings
+# 6: memories
+# 7-9: channels
+# 10-12: workflows
+# 13-14: process history and approval rules
+# 15: owed reports
+# 16-17: integrations
+# 18-19: Gate's learning data
+# 20-21: sessions and chat notes
 # Packs the blob chunks of section 2.4 before they are sealed.
 zstd = { workspace = true }
+# 22: file checkpoints
+# 25-27: cloud state
+# 40-41: merge queue
+# 110-112: traces
 
 [dev-dependencies]
-# The merge queue's own writer, so the copy's tests read files exactly as
-# the queue keeps them. A dev-dependency only: the store layer can't use
-# the exec layer.
-aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 chrono = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
+# A store's own test dependencies, one slot per store, sorted by code, as
+# above.
+# 1-3: registry
+# 4-5: agent settings
+# 6: memories
+# 7-9: channels
+# 10-12: workflows
+# 13-14: process history and approval rules
+# 15: owed reports
+# 16-17: integrations
+# 18-19: Gate's learning data
+# 20-21: sessions and chat notes
+# 22: file checkpoints
+# 25-27: cloud state
+# 40-41: merge queue
+# The merge queue's own writer, so the copy's tests read files exactly as
+# the queue keeps them. A dev-dependency only: the store layer can't use
+# the exec layer.
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
+# 110-112: traces
 
 [lints]
 workspace = true

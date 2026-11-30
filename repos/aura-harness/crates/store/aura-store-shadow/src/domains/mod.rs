@@ -19,27 +19,61 @@
 //! - A copy that is behind (rows not sent yet, changed or deleted since)
 //!   verifies clean; only a row that isn't what its digest says does not.
 
+// The shared code: one per line, sorted by name.
 mod blobs;
-mod cloud;
-mod families;
-mod gate;
-mod history;
-mod merge_queue;
-mod registry;
-mod sessions;
 mod sync;
 mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
-pub use cloud::CloudState;
-pub use families::{Families, FamilyTable, SETTINGS};
-pub use gate::GateLearning;
-pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
-pub use merge_queue::MergeQueues;
-pub use registry::Registry;
-pub use sessions::{Limits, Sessions};
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};
+
+// The stores, one slot each, sorted by code (`aura_db::Table`). A store
+// adds its `mod` and `pub use` lines under its own slot's comment and
+// changes no other line, so stores landing in parallel merge cleanly;
+// `lib.rs` re-exports all of it, so it needs no line there.
+
+// 1-3: registry
+mod registry;
+pub use registry::Registry;
+
+// 4-5: agent settings
+mod families;
+pub use families::{Families, FamilyTable, SETTINGS};
+
+// 6: memories
+
+// 7-9: channels
+
+// 10-12: workflows
+
+// 13-14: process history and approval rules
+mod history;
+pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
+
+// 15: owed reports
+
+// 16-17: integrations
+
+// 18-19: Gate's learning data
+mod gate;
+pub use gate::GateLearning;
+
+// 20-21: sessions and chat notes
+mod sessions;
+pub use sessions::{Limits, Sessions};
+
+// 22: file checkpoints
+
+// 25-27: cloud state
+mod cloud;
+pub use cloud::CloudState;
+
+// 40-41: merge queue
+mod merge_queue;
+pub use merge_queue::MergeQueues;
+
+// 110-112: traces
 
 #[cfg(doc)]
 use crate::ShadowSync;

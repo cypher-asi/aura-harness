@@ -52,11 +52,9 @@ mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
-pub use domains::{
-    BlobSource, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families,
-    FamilyTable, GateLearning, HistoryAndRules, Limits, LocalBlob, LocalRow, MergeQueues, Registry,
-    Sessions, APPROVALS_FILE, MAX_CHUNK, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
-};
+// Every store's domain, from its own slot in `domains/mod.rs`, so adding
+// a store changes no line here.
+pub use domains::*;
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
 pub use sync::{AgentReport, ShadowSync, DOMAIN_EVERY, PRIMARY_LEASE};
