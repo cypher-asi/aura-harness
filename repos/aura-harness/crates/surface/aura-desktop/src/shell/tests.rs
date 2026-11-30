@@ -1,6 +1,7 @@
 use super::*;
 use crate::raster;
 use aura_ui::events::AgentSummary;
+use aura_ui_terminal::{AnimationPace, Load};
 use std::time::Duration;
 
 pub(super) struct Stage {
@@ -22,6 +23,8 @@ pub(super) fn stage() -> Stage {
     shell.ticked = now;
     shell.animated = now;
     shell.blink_from = now;
+    // Frames take real time and the clock here is made up.
+    shell.stats.load = Load::fixed(AnimationPace::Twice);
     Stage {
         shell,
         events: events_rx,
@@ -287,6 +290,42 @@ fn an_agent_at_work_in_a_tab_behind_leaves_the_tab_in_front_still() {
     stage.shell.frame(stage.now);
     stage.pass(ANIMATION);
     assert!(!stage.shell.dirty(), "nothing in front moved halfway");
+}
+
+#[test]
+fn a_busy_window_steps_its_animation_only_with_the_tick() {
+    let mut stage = stage();
+    stage.shell.stats.load = Load::fixed(AnimationPace::Once);
+    stage.seed(true);
+    stage.shell.focused(false, stage.now);
+    stage.pass(TICK);
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "no steps between ticks while the window has no time for them"
+    );
+}
+
+#[test]
+fn a_notification_steps_the_animation_twice_with_the_tick() {
+    let mut stage = stage();
+    stage.seed(true);
+    stage.shell.focused(false, stage.now);
+    stage.shell.copied(3, Ok(()));
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "a step under a notification draws everything, so none between ticks"
+    );
+    let frame = stage.shell.tabs.front().tui.animation_frame();
+    stage.pass(TICK);
+    assert_eq!(
+        stage.shell.tabs.front().tui.animation_frame(),
+        frame.wrapping_add(2),
+        "the tick takes both steps, so the animation keeps its speed"
+    );
 }
 
 #[test]

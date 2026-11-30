@@ -99,7 +99,8 @@ impl App {
     }
 
     /// The text to copy once per copy request: text asked for outright,
-    /// else the selected text in `buffer` (the frame just drawn).
+    /// else the selected text in `buffer` (the frame just drawn), with
+    /// the glyphs the desktop animates as they show.
     pub fn take_copy_text(&mut self, buffer: &Buffer) -> Option<String> {
         let selection = std::mem::take(&mut self.select.copy_requested);
         if let Some(text) = self.select.copy_pending_text.take() {
@@ -110,6 +111,7 @@ impl App {
         }
         self.select.copy_label = None;
         let text = self.select.selection.as_ref()?.text(buffer);
+        let text = crate::animation::unhold(text, self.ticks.animation_frame);
         (!text.is_empty()).then_some(text)
     }
 

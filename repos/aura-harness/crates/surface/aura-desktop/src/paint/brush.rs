@@ -6,11 +6,11 @@ use crate::scene::{fill, CellPx, GlyphKind, Layers, Motion, Quad};
 use crate::shapes;
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
-use aura_ui_terminal::animation::{HELD_AURA, HELD_SPINNER};
+use aura_ui_terminal::animation::{HELD_AURA, HELD_SPINNER, SHIMMER_MARK};
 use aura_ui_terminal::{ContentRun, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
-use ratatui::style::{Color as TermColor, Modifier};
+use ratatui::style::Modifier;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
@@ -43,10 +43,10 @@ impl Look {
         if m.contains(Modifier::DIM) {
             fg = fg.mix(bg, 0.45);
         }
-        // A held shimmer stores its highlight as the background and a
-        // rapid blink. The background is the mark, not a fill. Tool output
-        // that blinks without its own background is left alone.
-        let sweep = m.contains(Modifier::RAPID_BLINK) && cell.bg != TermColor::Reset;
+        // A held shimmer stores its highlight as the background, and says
+        // so in its underline color. The background is the mark, not a
+        // fill.
+        let sweep = cell.underline_color == SHIMMER_MARK;
         let hi = if sweep {
             grid::color(cell.bg, palette.fg)
         } else {

@@ -4,6 +4,7 @@
 //! harness on a test screen, so the harness times the pacing users get.
 
 use crate::components::syntax;
+use crate::pace::{AnimationPace, Load};
 use crate::App;
 use std::io;
 use std::time::{Duration, Instant};
@@ -13,11 +14,6 @@ use std::time::{Duration, Instant};
 const MAX_EVENTS_PER_FRAME: usize = 256;
 /// Time between the app's ticks. Housekeeping runs on this cadence.
 const TICK: Duration = Duration::from_millis(50);
-/// Time between steps of a loading animation while something is moving.
-/// Half a tick: the tick steps it once, and the loop steps it again in
-/// between, so spinners and the working line are not stuck at 20 frames
-/// a second.
-const ANIMATION: Duration = Duration::from_millis(25);
 /// Least time between two frames, so what the agents change on screen
 /// shows up to 60 times a second.
 const MIN_FRAME: Duration = Duration::from_millis(16);
@@ -73,12 +69,16 @@ pub trait Screen {
 pub struct Pacing {
     /// Least time between two frames
     pub min_frame: Duration,
+    /// The loading animation's pace throughout, or `None` for the pace
+    /// the loop's load calls for
+    pub animation: Option<AnimationPace>,
 }
 
 impl Default for Pacing {
     fn default() -> Self {
         Self {
             min_frame: MIN_FRAME,
+            animation: None,
         }
     }
 }
@@ -113,8 +113,6 @@ pub fn run_with(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::
 /// least time between frames.
 pub(super) struct Pace {
     pub(super) ticked: Instant,
-    /// When the loading animation last stepped.
-    pub(super) animated: Instant,
     pub(super) drawn: Option<Instant>,
     pub(super) took: Duration,
     pub(super) min_frame: Duration,
@@ -123,13 +121,6 @@ pub(super) struct Pace {
 impl Pace {
     pub(super) fn next_tick(&self) -> Instant {
         self.ticked + TICK
-    }
-
-    /// When the loading animation may step between ticks: half a tick
-    /// after its last step, and no sooner than the next frame, so slow
-    /// frames step it at the tick's pace only.
-    pub(super) fn next_animation(&self) -> Instant {
-        (self.animated + ANIMATION).max(self.next_frame())
     }
 
     /// When the next frame may be drawn: `min_frame` after the last, or
@@ -141,31 +132,58 @@ impl Pace {
     }
 }
 
+/// How busy the loop keeps, which sets the loading animation's pace
+/// unless one is `fixed`: the time from one look for input to the next
+/// is work.
+struct Busy {
+    load: Load,
+    /// When the last look for input ended
+    looked: Instant,
+}
+
+impl Busy {
+    fn new(fixed: Option<AnimationPace>) -> Self {
+        let now = Instant::now();
+        Self {
+            load: fixed.map_or(Load::new(now), Load::fixed),
+            looked: now,
+        }
+    }
+
+    fn pace(&mut self) -> AnimationPace {
+        self.load.pace(Instant::now())
+    }
+
+    /// Look for input on `screen` for up to `wait`.
+    fn poll(&mut self, screen: &mut impl Screen, wait: Duration) -> io::Result<bool> {
+        self.load.add(self.looked.elapsed());
+        let ready = screen.poll(wait);
+        self.looked = Instant::now();
+        ready
+    }
+}
+
 fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result<()> {
     let mut pace = Pace {
         ticked: Instant::now(),
-        animated: Instant::now(),
         drawn: None,
         took: Duration::ZERO,
         min_frame: pacing.min_frame,
     };
+    let mut busy = Busy::new(pacing.animation);
     // The agents' commands go first, so the records loaded at startup
     // show on the first frame.
     let mut tick = true;
     let mut input = false;
     let mut taken = Instant::now();
     loop {
-        // The app ticks after input and on the tick. A tick steps the
-        // loading animation once; while something is moving it also steps
-        // halfway between ticks, so that animation runs at twice the
-        // tick. Frames in between only show what the agents changed.
+        // The app ticks after input and on the tick, stepping the loading
+        // animation at the pace the loop's load leaves room for. Frames
+        // in between only show what the agents changed.
         if tick || Instant::now() >= pace.next_tick() {
+            app.set_animation_pace(busy.pace());
             tick_app(app, input, &mut taken);
-            let now = Instant::now();
-            pace.ticked = now;
-            pace.animated = now;
-        } else if app.animating() && Instant::now() >= pace.next_animation() {
-            step_animation(app, &mut pace);
+            pace.ticked = Instant::now();
         }
         if screen.before_frame(app)? {
             continue;
@@ -187,7 +205,7 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
         // Wait for input until the next tick or frame, then take every
         // event already queued before drawing again, so a burst of wheel
         // ticks or key repeats costs one frame instead of one frame each.
-        tick = wait_for_input(screen, app, &pace, &mut taken)?;
+        tick = wait_for_input(screen, app, &pace, &mut busy, &mut taken)?;
         input = tick;
         if !tick {
             continue;
@@ -219,36 +237,26 @@ fn tick_app(app: &mut App, input: bool, taken: &mut Instant) {
     *taken = Instant::now();
 }
 
-/// Step the loading animation halfway to the next tick. A tick restarts
-/// `pace.animated`, so one step is all that is ever owed.
-fn step_animation(app: &mut App, pace: &mut Pace) {
-    pace.animated += ANIMATION;
-    app.step_animation();
-}
-
-/// Wait for input until the next tick, the next step of a loading
-/// animation, or the next frame once the agents' commands change what is
-/// on screen, applying the commands as they arrive and noting when in
-/// `taken`. Returns whether input is waiting.
+/// Wait for input until the next tick, or the next frame once the agents'
+/// commands change what is on screen, applying the commands as they
+/// arrive and noting when in `taken`. Returns whether input is waiting.
 fn wait_for_input(
     screen: &mut impl Screen,
     app: &mut App,
     pace: &Pace,
+    busy: &mut Busy,
     taken: &mut Instant,
 ) -> io::Result<bool> {
     loop {
-        let mut until = if app.redraw_pending() {
+        let until = if app.redraw_pending() {
             pace.next_tick().min(pace.next_frame())
         } else {
             pace.next_tick()
         };
-        if app.animating() {
-            until = until.min(pace.next_animation());
-        }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             // Frames slower than the loop's pace still let input in.
-            return screen.poll(Duration::ZERO);
+            return busy.poll(screen, Duration::ZERO);
         }
         // Behind on the agents' commands, take more as soon as input has
         // been looked for.
@@ -257,7 +265,7 @@ fn wait_for_input(
         } else {
             left.min(COMMAND_POLL)
         };
-        if screen.poll(wait)? {
+        if busy.poll(screen, wait)? {
             return Ok(true);
         }
         app.receive_commands();

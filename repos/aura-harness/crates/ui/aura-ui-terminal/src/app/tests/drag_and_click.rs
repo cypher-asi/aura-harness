@@ -332,6 +332,26 @@ fn test_drag_selects_chat_text_and_requests_copy() {
 }
 
 #[test]
+fn a_held_spinner_is_copied_as_the_glyph_it_stands_for() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    use ratatui::{buffer::Buffer, style::Style};
+    let (mut app, _rx) = app_with_agent_areas();
+    app.set_chat_text_area(Rect::new(23, 4, 54, 8));
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 80, 14));
+    let shown = format!("{} Thinking…", crate::animation::HELD_SPINNER_MARK);
+    buffer.set_string(23, 4, shown, Style::default());
+
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 23, 4));
+    app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 200, 4));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 200, 4));
+    let spinner = crate::animation::braille_frame(app.animation_frame());
+    assert_eq!(
+        app.take_copy_text(&buffer),
+        Some(format!("{spinner} Thinking…"))
+    );
+}
+
+#[test]
 fn test_copy_notice_sits_then_expires() {
     let mut app = App::new();
     app.notify_copied(4, &Ok(()));

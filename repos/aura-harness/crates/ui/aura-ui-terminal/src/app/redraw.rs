@@ -1,6 +1,7 @@
 //! Notifications, cancelling, ticks and redraws.
 
 use super::*;
+use crate::pace::AnimationPace;
 
 impl App {
     /// Clear the current notification.
@@ -87,8 +88,9 @@ impl App {
         shown
     }
 
-    /// What a tick does once the agents' commands are in, and one step of
-    /// the animations. `shown` is a notification that was on screen.
+    /// What a tick does once the agents' commands are in, and the
+    /// animations' steps at the pace set. `shown` is a notification that
+    /// was on screen.
     fn finish_tick(&mut self, shown: bool) {
         self.redraw_highlighted_code();
         if self.ticks.sandbox_stale && self.panels.sandbox_visible {
@@ -109,13 +111,44 @@ impl App {
         } else {
             self.ticks.processing_since = None;
         }
-        self.advance_animation(shown, false);
+        for _ in 0..self.tick_steps(shown) {
+            self.advance_animation(shown, false);
+        }
     }
 
     /// Draw spinners, the working line's light and aura rings as still
     /// marks, so the desktop can move them by retouching quads.
     pub fn set_instanced_motion(&mut self, on: bool) {
         self.ticks.instanced = on;
+    }
+
+    /// How often the loading animation steps from the next tick on.
+    pub fn set_animation_pace(&mut self, pace: AnimationPace) {
+        self.ticks.pace = pace;
+    }
+
+    /// Whether the host takes the loading animation's second step of a
+    /// tick between ticks ([`Self::step_animation`]): at full pace, while
+    /// that step only retouches quads.
+    #[must_use]
+    pub fn steps_between_ticks(&self) -> bool {
+        self.ticks.pace == AnimationPace::Twice && self.animates_in_place() && self.animating()
+    }
+
+    /// The steps the animations take on this tick: two at full pace
+    /// unless the host takes the second between ticks, and none every
+    /// other tick at the slowest while only the loading animation moves.
+    fn tick_steps(&mut self, shown: bool) -> usize {
+        match self.ticks.pace {
+            AnimationPace::Twice if self.animates_in_place() => 1,
+            AnimationPace::Twice => 2,
+            AnimationPace::Once => 1,
+            AnimationPace::EveryOther => {
+                let skip = !self.ticks.skipped && !shown && !self.cells_move();
+                self.ticks.skipped = skip;
+                usize::from(!skip)
+            }
+        }
     }
 
     /// Whether the last step only moved a spinner, a working line's light
@@ -150,8 +183,8 @@ impl App {
     }
 
     /// Advance spinners, the working line's light and the other
-    /// frame-counted animations one step between ticks, so the loading
-    /// animation while an agent works is not stuck at the tick's pace.
+    /// frame-counted animations by the second step of a tick, taken
+    /// halfway to the next while [`Self::steps_between_ticks`].
     pub fn step_animation(&mut self) {
         self.advance_animation(self.notifications.current.is_some(), true);
     }
@@ -161,21 +194,7 @@ impl App {
     /// out for this step. On the desktop a step between ticks retouches
     /// the quads already on screen when only the loading animation moves.
     fn advance_animation(&mut self, shown: bool, between: bool) {
-        let turns = if shown || self.animates_every_tick() {
-            true
-        } else if self.spinners_turning() {
-            let due = self.ticks.spinner_wait == 0;
-            self.ticks.spinner_wait = if due {
-                SPINNER_TICKS - 1
-            } else {
-                self.ticks.spinner_wait - 1
-            };
-            due
-        } else {
-            self.ticks.spinner_wait = 0;
-            false
-        };
-        if turns {
+        if shown || self.animating() {
             self.ticks.animation_frame = self.ticks.animation_frame.wrapping_add(1);
             if between && self.animates_in_place() {
                 self.ticks.motion = true;

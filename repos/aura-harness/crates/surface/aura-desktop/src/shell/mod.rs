@@ -14,6 +14,8 @@
 //! agent works, the loading animation also steps halfway between ticks.
 //! That step retouches the spinner, shimmer and aura quads already on
 //! screen, one instanced draw, instead of rendering the interface again.
+//! As the window's thread gets busier the animation slows, to a step a
+//! tick and then every other tick ([`Stats::pace`]).
 //! The shell redraws when the tab in front changes; otherwise it wakes
 //! once a second to catch the ticks up, and at the edges of the cursor's
 //! blink. Commands from the session redraw only when they change the tab
@@ -334,6 +336,7 @@ impl Shell {
         if owed >= due {
             let started = Instant::now();
             let marks = self.bar_marks();
+            self.pace_animation(now);
             let animating = self.animating();
             let ticks = u32::try_from(owed.min(MAX_OWED)).unwrap_or(1);
             self.ticked = if owed > MAX_OWED {
@@ -367,6 +370,15 @@ impl Shell {
         }
         if self.blinking() && self.cursor_on(now) != self.cursor_shown {
             self.dirty = true;
+        }
+    }
+
+    /// Set every tab's loading animation to the pace the window's thread
+    /// has time for.
+    fn pace_animation(&mut self, now: Instant) {
+        let pace = self.stats.pace(now);
+        for tab in self.tabs.iter_mut() {
+            tab.tui.set_animation_pace(pace);
         }
     }
 
@@ -518,9 +530,11 @@ impl Shell {
     }
 
     /// Whether the loading animation steps between ticks: the shell ticks
-    /// at full pace and the tab in front shows something moving.
+    /// at full pace, and the tab in front shows something moving that a
+    /// retouch of its quads can step. Fades and notifications step twice
+    /// with the tick instead, so they cost no frames between.
     fn animating(&self) -> bool {
-        self.busy() && self.tabs.front().tui.animating()
+        self.busy() && self.tabs.front().tui.steps_between_ticks()
     }
 
     /// Whether the cursor is on screen and blinking.

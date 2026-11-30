@@ -1,4 +1,5 @@
 use super::*;
+use crate::pace::AnimationPace;
 
 #[test]
 fn test_agents_column_visible_by_default() {
@@ -282,6 +283,39 @@ fn a_tick_asks_for_a_frame_only_while_something_moves() {
         "a spinner steps on every tick, wherever the agent is"
     );
     assert_eq!(app.animation_frame(), frame + 1);
+}
+
+#[test]
+fn the_pace_sets_the_steps_a_tick_takes() {
+    let (mut app, _rx) = app_with_agents();
+    let mut working = agent("bb", "Researcher");
+    working.running = true;
+    app.process_command(UiCommand::SetAgents(vec![
+        agent("aa", "Terminal Agent"),
+        working,
+    ]));
+    let steps = |app: &mut App| {
+        let frame = app.animation_frame();
+        app.tick();
+        app.animation_frame().wrapping_sub(frame)
+    };
+
+    app.set_animation_pace(AnimationPace::Twice);
+    assert_eq!(steps(&mut app), 2, "the terminal takes both with the tick");
+    app.set_instanced_motion(true);
+    assert!(app.steps_between_ticks());
+    assert_eq!(steps(&mut app), 1, "the desktop takes one between ticks");
+
+    app.set_animation_pace(AnimationPace::EveryOther);
+    assert!(!app.steps_between_ticks());
+    let taken: Vec<_> = (0..4).map(|_| steps(&mut app)).collect();
+    assert_eq!(taken, [0, 1, 0, 1]);
+    app.notify_copied(3, &Ok(()));
+    assert_eq!(
+        [steps(&mut app), steps(&mut app)],
+        [1, 1],
+        "a notification draws out on every tick"
+    );
 }
 
 #[test]

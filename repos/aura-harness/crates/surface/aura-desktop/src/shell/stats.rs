@@ -12,7 +12,11 @@
 //! their `show` is left out of it). The first frame also reports how
 //! long after launch it was shown, which is the cold-start number to
 //! watch.
+//!
+//! The same busy time, measured whether or not it is logged, sets the
+//! loading animation's pace ([`Stats::pace`]).
 
+use aura_ui_terminal::{AnimationPace, Load};
 use std::time::{Duration, Instant};
 
 const REPORT_EVERY: Duration = Duration::from_secs(5);
@@ -62,16 +66,19 @@ pub struct Stats {
     rows: usize,
     /// Time in `shows` spent on another thread
     away: Duration,
+    /// How busy the window's thread keeps
+    pub(super) load: Load,
 }
 
 impl Stats {
     #[must_use]
     pub fn new(launched: Instant) -> Self {
+        let now = Instant::now();
         Self {
             enabled: std::env::var_os("AURA_DESKTOP_PERF").is_some(),
             launched,
             first_frame: true,
-            since: Instant::now(),
+            since: now,
             updates: Span::default(),
             renders: Span::default(),
             paints: Span::default(),
@@ -80,11 +87,19 @@ impl Stats {
             retouched: 0,
             rows: 0,
             away: Duration::ZERO,
+            load: Load::new(now),
         }
+    }
+
+    /// The loading animation's pace for how busy the window's thread
+    /// has kept lately.
+    pub fn pace(&mut self, now: Instant) -> AnimationPace {
+        self.load.pace(now)
     }
 
     /// Something the window was told took `d` to handle.
     pub fn update(&mut self, d: Duration) {
+        self.load.add(d);
         if self.enabled {
             self.updates.add(d);
         }
@@ -93,6 +108,7 @@ impl Stats {
     /// A frame took `render` to render the terminal UI and `paint` to
     /// turn into quads, `rows` grid rows of them anew.
     pub fn frame(&mut self, render: Duration, paint: Duration, rows: usize) {
+        self.load.add(render + paint);
         if self.enabled {
             self.renders.add(render);
             self.paints.add(paint);
@@ -103,6 +119,7 @@ impl Stats {
     /// A frame kept the grid and took `paint` to retouch the quads that
     /// move.
     pub fn retouched(&mut self, paint: Duration) {
+        self.load.add(paint);
         self.retouched = self.retouched.saturating_add(1);
         if self.enabled {
             self.paints.add(paint);
@@ -112,6 +129,22 @@ impl Stats {
     /// The frame was drawn and shown in `d`, or was the one on screen
     /// again and not shown (`None`).
     pub fn shown(&mut self, d: Option<Duration>) {
+        if let Some(d) = d {
+            self.load.add(d);
+        }
+        self.count_shown(d);
+    }
+
+    /// A frame was drawn and shown in `d` by the thread that shows
+    /// frames, which kept the window's thread free meanwhile.
+    pub fn shown_away(&mut self, d: Duration) {
+        self.count_shown(Some(d));
+        if self.enabled {
+            self.away += d;
+        }
+    }
+
+    fn count_shown(&mut self, d: Option<Duration>) {
         if d.is_some() && std::mem::take(&mut self.first_frame) {
             tracing::info!(
                 target: "aura_desktop::perf",
@@ -125,15 +158,6 @@ impl Stats {
         match d {
             Some(d) => self.shows.add(d),
             None => self.same += 1,
-        }
-    }
-
-    /// A frame was drawn and shown in `d` by the thread that shows
-    /// frames, which kept the window's thread free meanwhile.
-    pub fn shown_away(&mut self, d: Duration) {
-        self.shown(Some(d));
-        if self.enabled {
-            self.away += d;
         }
     }
 

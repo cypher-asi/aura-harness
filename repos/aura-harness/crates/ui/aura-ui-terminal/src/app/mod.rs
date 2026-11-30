@@ -214,11 +214,6 @@ use crate::events::MAX_RECORDS;
 /// past its top or bottom.
 const SELECTION_SCROLL_EVERY: Duration = Duration::from_millis(40);
 
-/// Animation steps per spinner step when a spinner is all that moves.
-/// One, so an agent, task or process at work turns as fast wherever it
-/// shows, not only on the chat in front.
-const SPINNER_TICKS: usize = 1;
-
 /// Most rows the chat scrolls in one step under a dragged selection; it
 /// scrolls a row per row the pointer is past the edge, up to this.
 const SELECTION_SCROLL_MOST: u16 = 8;
