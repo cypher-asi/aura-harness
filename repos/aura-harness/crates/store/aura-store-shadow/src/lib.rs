@@ -1,7 +1,8 @@
-//! Shadow sync: the local store stays the truth and the only thing read,
-//! and a background task copies its records to Postgres
-//! (`AURA_DB_MODE=shadow`, `docs/postgres-migration.md` section 8,
-//! phase 2).
+//! Shadow sync: a background task copies the local store's records to
+//! Postgres (`AURA_DB_MODE=shadow`, `docs/postgres-migration.md` section
+//! 8, phase 2), and, in `AURA_DB_MODE=read`, the app's record scans come
+//! back from that copy where it is known to be right (phase 3). The local
+//! store stays the truth and the only thing written.
 //!
 //! - [`ShadowSync::sync_agent`] sends the entries Postgres doesn't have
 //!   yet, in order, in batches, through `aura-db`'s record store, which
@@ -11,24 +12,36 @@
 //!   entry by entry, down to the bytes. [`ShadowSync::verify_all`] runs
 //!   it on every agent either side has, for `aura db verify`; neither
 //!   writes anything.
-//! - [`ShadowSync::run`] does both on a timer until told to stop.
+//! - [`ShadowSync::run`] syncs on a timer until told to stop; with
+//!   [`ShadowSync::with_checked`] it verifies each agent before trusting
+//!   it, and keeps [`CheckedHeads`] for the reader.
+//! - [`PgReads`] is the local store as a `ReadStore`, with scans below an
+//!   agent's checked head read from Postgres, falling back to local on
+//!   any error.
 //!
 //! # Invariants
 //!
 //! - Nothing here writes to the local store or slows its commits: local
 //!   reads run on the blocking pool, and a failed sync only logs.
 //! - Bodies are sealed before they leave (D4): a store without a cipher
-//!   is refused. They are sealed with the local store's key for now; the
-//!   per-org data key replaces it before anything reads them back.
+//!   is refused. They are sealed with the local store's key for now, so
+//!   only the device that sent them can read them back, which is all
+//!   read mode does; the per-org data key replaces it before another
+//!   device reads them.
 //! - The sync is idempotent: entries already in Postgres are not sent
 //!   again, and a retried batch is skipped there.
+//! - A read returns what the local store would; see [`PgReads`].
 //!
 //! Layer: store
 
+mod checked;
 mod kind;
+mod reads;
 mod sync;
 mod verify;
 
+pub use checked::CheckedHeads;
+pub use reads::{PgReads, PAUSE};
 pub use sync::{AgentReport, ShadowSync};
 pub use verify::{Finding, Verification, VerifyReport};
 

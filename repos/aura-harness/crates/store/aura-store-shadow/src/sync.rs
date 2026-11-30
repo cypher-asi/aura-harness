@@ -1,6 +1,6 @@
 //! [`ShadowSync`]: copy each agent's record to Postgres.
 
-use crate::{kind, ShadowError};
+use crate::{kind, CheckedHeads, ShadowError};
 use aura_core_types::{AgentId, RecordEntry};
 use aura_db::{
     acquire_writer, append, head, AgentKey, Lease, PgPool, RecordRow, Tenant, TenantTx, Uuid,
@@ -39,6 +39,8 @@ pub struct ShadowSync {
     pub(crate) tenant: Tenant,
     pub(crate) cipher: Arc<SealCipher>,
     writer: Uuid,
+    /// Set in read mode: what each pass verified, for the reader
+    pub(crate) checked: Option<CheckedHeads>,
 }
 
 impl ShadowSync {
@@ -54,7 +56,18 @@ impl ShadowSync {
             tenant,
             cipher,
             writer: Uuid::now_v7(),
+            checked: None,
         })
+    }
+
+    /// This sync, keeping `checked` up to date for a reader
+    /// (`AURA_DB_MODE=read`): an agent is verified the first time a pass
+    /// sees it, and trusted up to what is synced after that, until a
+    /// pass for it fails.
+    #[must_use]
+    pub fn with_checked(mut self, checked: CheckedHeads) -> Self {
+        self.checked = Some(checked);
+        self
     }
 
     /// Send `agent`'s entries that Postgres doesn't have, in order. Takes
@@ -101,7 +114,8 @@ impl ShadowSync {
     }
 
     /// Sync every agent the local store has a record for. One agent's
-    /// failure doesn't stop the others.
+    /// failure doesn't stop the others. With [`Self::with_checked`], each
+    /// agent goes through [`Self::sync_trusting`].
     pub async fn sync_all(&self) -> Vec<Result<AgentReport, ShadowError>> {
         let agents = match self.blocking(|store| store.agents_with_records()).await {
             Ok(agents) => agents,
@@ -109,7 +123,11 @@ impl ShadowSync {
         };
         let mut reports = Vec::with_capacity(agents.len());
         for agent in agents {
-            reports.push(self.sync_agent(agent).await);
+            let report = match &self.checked {
+                Some(checked) => self.sync_trusting(agent, checked).await,
+                None => self.sync_agent(agent).await,
+            };
+            reports.push(report);
         }
         reports
     }

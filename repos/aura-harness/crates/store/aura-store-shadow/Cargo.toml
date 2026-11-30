@@ -1,6 +1,6 @@
 [package]
 name = "aura-store-shadow"
-description = "Shadow sync: copy the local store's records to Postgres (AURA_DB_MODE=shadow), reading only locally"
+description = "Shadow sync: copy the local store's records to Postgres (AURA_DB_MODE=shadow), and read them back where verified (AURA_DB_MODE=read)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

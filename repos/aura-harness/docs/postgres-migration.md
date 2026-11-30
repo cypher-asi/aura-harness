@@ -6,8 +6,9 @@ the design assumes a `main` production branch and a `dev` branch for
 development and tests. Phase 1 added `aura-db` with tenancy and the
 record store; Phase 2 (#270, #273) copies each agent's record to
 Postgres in `AURA_DB_MODE=shadow`; Phase 3 adds `aura db verify`, which
-compares that copy with the local store. Nothing reads from Postgres
-yet.
+compares that copy with the local store, and `AURA_DB_MODE=read`, in
+which the app reads agents' records from that copy where it is verified,
+falling back to local.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -342,14 +343,25 @@ as each moves (Phase 5).
 ## 8. Rollout
 
 Each phase is a few small PRs that keep main green, behind
-`AURA_DB_MODE=off|shadow|primary` (default `off`).
+`AURA_DB_MODE=off|shadow|read|primary` (default `off`). `read` is
+`shadow` plus record reads from the copy: the sync verifies each agent's
+whole record once per start, then trusts it up to what it has synced
+(`CheckedHeads`), and drops the agent on any failed pass. The app's record
+store (`KernelFactory.store`, what the UI reads agents' records with) is
+then a `PgReads`: scans below an agent's checked head come from Postgres,
+each row opened and matched to its seq and hash, and the rest from local;
+a timeout (500 ms), a database error or a bad row reads locally, a bad row
+drops the trust, and a timeout or error pauses Postgres reads for 30 s.
+Postgres is queried on a thread of its own (`aura-db-reads`) with its own
+runtime and pool, since `ReadStore` is synchronous. Writes, the kernels'
+own store and `aura -p` stay local.
 
 | Phase | What | Mode |
 |---|---|---|
 | 0 | `aura-db`, `aura db check` (#245) | off |
 | 1 | Tenancy (orgs, users, personal orgs, RLS, `TenantTx`, `aura db migrate`), then the record store with its invariant tests | off |
 | 2 | The flusher in shadow: local stays the truth, Postgres gets a copy, a checker compares them | shadow |
-| 3 | `aura db verify` for the record (the shadow sync imports it, section 7); then the app reads records from Postgres, falling back to local | shadow |
+| 3 | `aura db verify` for the record (the shadow sync imports it, section 7); then the app reads records from Postgres, falling back to local | shadow, read |
 | 4 | Postgres is the truth; the local store becomes the buffer and cache | primary |
 | 5 | Each file store of section 1.2 moves, one domain per PR, through the buffer, each with its import and verification (section 7) | primary |
 | 6 | The hub writes for cloud agents, including the new sync of node memories and skills (section 5) | primary |

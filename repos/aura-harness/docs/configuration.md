@@ -196,7 +196,7 @@ For a local Postgres, run `docker compose -f repos/aura-db/dev-postgres/compose.
 | `AURA_DB_ACQUIRE_TIMEOUT_SECS` | `10` | Longest a caller waits for a free connection. |
 | `AURA_DB_IDLE_TIMEOUT_SECS` | `600` | How long an idle connection is kept. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | `30000` | Longest one statement runs, set on every connection. |
-| `AURA_DB_MODE` | `off` | `off`: nothing goes to Postgres. `shadow`: everything is still written and read locally, and a background sync copies each agent's record to Postgres, sealed; a failed sync only logs and retries. `primary` is not built yet and is refused. Shadow mode runs in the terminal and desktop app (not `aura -p`), needs a zOS sign-in (your personal organization is the tenant), and copies every five seconds. |
+| `AURA_DB_MODE` | `off` | `off`: nothing goes to Postgres. `shadow`: everything is still written and read locally, and a background sync copies each agent's record to Postgres, sealed; a failed sync only logs and retries. `read`: what `shadow` does, and the app's reads of agents' records (opening an agent, its chat, the side panels and lists) come from Postgres for the entries this run has verified there, falling back to the local store on a timeout (500 ms), a database error or a row that isn't right; after a timeout or a database error Postgres reads pause for 30 seconds. Each agent's whole record is compared once per start before it is trusted, a full background read of both sides. Writes, the kernels and `aura -p` stay local. `primary` is not built yet and is refused. Shadow and read mode run in the terminal and desktop app (not `aura -p`), need a zOS sign-in (your personal organization is the tenant), and sync every five seconds. |
 
 ## Node runtime
 

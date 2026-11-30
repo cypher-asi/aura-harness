@@ -19,6 +19,8 @@ pub struct TestDb {
     pub admin: PgPool,
     /// As the ordinary role, in the schema: what the app is
     pub app: PgPool,
+    /// How to connect as the ordinary role, in the schema
+    pub app_options: PgConnectOptions,
     schema: String,
     role: String,
     root: PgPool,
@@ -77,14 +79,16 @@ impl TestDb {
              GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {schema} TO {role}"
         );
         admin.execute(grant.as_str()).await.expect("grant");
+        let app_options = in_schema(base.username(&role).password("test"));
         let app = PgPoolOptions::new()
             .max_connections(8)
-            .connect_with(in_schema(base.username(&role).password("test")))
+            .connect_with(app_options.clone())
             .await
             .expect("connect as the app role");
         Some(Self {
             admin,
             app,
+            app_options,
             schema,
             role,
             root,
