@@ -92,6 +92,33 @@ fn markdown_heading_is_content_text() {
 }
 
 #[test]
+fn operators_are_code_and_list_bullets_meta_and_neither_red() {
+    let theme = Theme::cyber();
+    let lines = highlight_all(file_syntax("lib.rs"), "let ok = !start(&options)?;\n");
+    for operator in ["!", "&", "?"] {
+        let color = lines[0]
+            .iter()
+            .find(|s| s.content.contains(operator))
+            .and_then(|s| s.style.fg);
+        assert_eq!(
+            color,
+            Some(theme.colors.foreground),
+            "{operator}: {:?}",
+            lines[0]
+        );
+    }
+    let lines = highlight_all(file_syntax("README.md"), "- one\n* two\n");
+    for line in &lines {
+        let bullet = line
+            .iter()
+            .find(|s| s.content.trim() == "-" || s.content.trim() == "*");
+        let color = bullet.and_then(|s| s.style.fg);
+        assert_eq!(color, Some(theme.colors.muted), "{line:?}");
+    }
+    assert_ne!(theme.colors.muted, theme.colors.error);
+}
+
+#[test]
 fn unknown_extension_is_plain_and_exact() {
     let theme = Theme::cyber();
     let syntax = syntax_for_path(Path::new("notes.zzunknown"), "just words");

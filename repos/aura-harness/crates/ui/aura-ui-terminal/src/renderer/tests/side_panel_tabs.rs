@@ -212,7 +212,7 @@ fn test_tasks_tab_lists_plans_with_their_todos_above_their_tasks() {
     assert!(rows[auth + 1].contains('●'));
     assert!(rows[auth + 2].contains("done"), "{}", rows[auth + 2]);
     assert!(
-        rows[auth + 3].contains("●  Write the login handler"),
+        rows[auth + 3].contains("◐  Write the login handler"),
         "{}",
         rows[auth + 3]
     );
@@ -252,7 +252,7 @@ fn test_tasks_tab_lines_todos_up_under_their_plans_fold_arrow() {
     // task under a todo is indented, one level.
     let arrow = last_column(&rows, auth, '▾');
     assert_eq!(last_column(&rows, auth + 1, '●'), arrow);
-    assert_eq!(last_column(&rows, auth + 3, '●'), arrow);
+    assert_eq!(last_column(&rows, auth + 3, '◐'), arrow);
     assert_eq!(last_column(&rows, auth + 5, '●'), arrow + 2);
     let parser = row_with(&rows, "Parser cleanup");
     assert_eq!(

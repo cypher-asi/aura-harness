@@ -82,7 +82,7 @@ fn a_dialog_is_centered_framed_and_padded() {
     let inside = &buf[(20, 12)];
     assert_eq!(inside.bg, theme.colors.background);
     let title = &buf[(10, 8)];
-    assert_eq!(title.fg, theme.colors.primary);
+    assert_eq!(title.fg, theme.colors.text);
     assert!(!title.modifier.contains(Modifier::BOLD));
     assert_eq!(buf[(8, 8)].fg, theme.colors.muted);
     assert_eq!(buf[(0, 0)].bg, theme.colors.background, "the rest too");
@@ -240,6 +240,6 @@ fn a_menu_frame_has_the_dialog_title_and_its_keys_below() {
     ratatui::widgets::Widget::render(block, buf.area, &mut buf);
     assert!(row(&buf, 0).starts_with("┌ COMMANDS ─"), "{}", row(&buf, 0));
     assert!(row(&buf, 3).ends_with("─ Esc close ┘"), "{}", row(&buf, 3));
-    assert_eq!(buf[(2, 0)].fg, theme.colors.primary);
+    assert_eq!(buf[(2, 0)].fg, theme.colors.text);
     assert_eq!(buf[(30, 3)].fg, theme.colors.muted);
 }

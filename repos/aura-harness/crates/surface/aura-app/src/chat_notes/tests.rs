@@ -156,6 +156,61 @@ fn a_console_left_running_by_another_process_shows_as_stopped() {
 }
 
 #[test]
+fn a_running_console_rebuilt_here_shows_each_steps_progress_and_wait_from_when_they_came() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = AgentId::generate();
+    let notes = ChatNotes::new(dir.path());
+    let progress = |done| BootUpdate::Progress {
+        key: "snapshot".into(),
+        done,
+        total: 3,
+    };
+    let waiting = |what: Option<&str>| BootUpdate::Waiting {
+        key: "snapshot".into(),
+        what: what.map(Into::into),
+        limit_ms: Some(5_400_000),
+    };
+    let builder = BootUpdate::Fact {
+        key: "Builder".into(),
+        value: "aura-proj-1-build".into(),
+    };
+    for (ms, update) in [
+        (1_000, stage("create", BootStageState::Running)),
+        (2_000, stage("create", BootStageState::Done { ms: 1_000 })),
+        (3_000, stage("snapshot", BootStageState::Running)),
+        (4_000, progress(1)),
+        (5_000, waiting(Some("boxd is creating the builder"))),
+        (6_000, progress(2)),
+        (7_000, waiting(Some("`cargo test` on the builder"))),
+        (8_000, builder.clone()),
+    ] {
+        notes.record_at(agent, &boot("b1", update), ms);
+    }
+
+    let history = notes.chat(agent)[0].boot.clone().unwrap();
+    assert_eq!(
+        history.updates[3..],
+        [
+            builder,
+            waiting(Some("`cargo test` on the builder")),
+            progress(2)
+        ],
+        "a wait reworded keeps when it began"
+    );
+    assert_eq!(history.at_ms, [1_000, 2_000, 3_000, 8_000, 5_000, 6_000]);
+
+    notes.record_at(agent, &boot("b1", waiting(None)), 9_000);
+    let history = notes.chat(agent)[0].boot.clone().unwrap();
+    assert_eq!(history.updates.last(), Some(&progress(2)), "the wait ended");
+
+    let done = stage("snapshot", BootStageState::Done { ms: 7_000 });
+    notes.record_at(agent, &boot("b1", done.clone()), 10_000);
+    let history = notes.chat(agent)[0].boot.clone().unwrap();
+    assert_eq!(history.updates.last(), Some(&done), "{:?}", history.updates);
+    assert_eq!(history.at_ms.last(), Some(&10_000));
+}
+
+#[test]
 fn a_console_keeps_its_newest_log_lines() {
     let dir = tempfile::tempdir().unwrap();
     let agent = AgentId::generate();

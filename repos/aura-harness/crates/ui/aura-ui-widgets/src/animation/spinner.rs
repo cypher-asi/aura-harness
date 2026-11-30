@@ -19,10 +19,12 @@ pub fn braille_frame_str(frame: usize) -> &'static str {
     BRAILLE_FRAMES[frame % BRAILLE_FRAMES.len()]
 }
 
-/// A private-use mark standing in for a spinner the desktop retouches.
-pub const HELD_SPINNER: char = '\u{E000}';
-/// The two private-use marks standing in for an aura ring's cells.
-pub const HELD_AURA: [char; 2] = ['\u{E001}', '\u{E002}'];
+/// The mark standing in for a spinner the desktop retouches: a Unicode
+/// noncharacter, which no text holds, where a private-use mark could be
+/// a Nerd Font icon.
+pub const HELD_SPINNER: char = '\u{FDD0}';
+/// The two noncharacters standing in for an aura ring's cells.
+pub const HELD_AURA: [char; 2] = ['\u{FDD1}', '\u{FDD2}'];
 const WAVE_FRAMES: &[&str] = &[
     "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂",
 ];

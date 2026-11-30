@@ -10,9 +10,12 @@
 //!
 //! A boot console is kept as its updates. Its log lines wait in memory and
 //! are written, the newest [`KEPT_LOG_LINES`] of them, before its next
-//! step changes and when it ends; progress is not kept. A console that
-//! never ended (the app closed during it) shows as stopped, unless it is
-//! still running in this process.
+//! step changes and when it ends. Progress and waits are about the moment
+//! and are not written: the latest of each running step is held in memory
+//! with when it came, so a chat rebuilt while its console runs still shows
+//! how far each step is and how long it has waited. A console that never
+//! ended (the app closed during it) shows as stopped, unless it is still
+//! running in this process.
 
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
@@ -20,7 +23,7 @@ use aura_ui::events::{BootHistory, BootLogLine, BootUpdate, MessageData, Message
 use aura_ui::UiCommand;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -59,15 +62,67 @@ enum Note {
     Boot { id: String, update: BootUpdate },
 }
 
-/// The log lines of a running console not written yet.
+/// The log lines of a running console not written yet, and what its
+/// running steps show of the moment.
 #[derive(Debug, Default)]
 struct OpenConsole {
     lines: VecDeque<BootLogLine>,
     /// Lines that came and went before being written
     dropped: usize,
+    /// By step key
+    moment: BTreeMap<String, StepMoment>,
+}
+
+/// A running step's latest progress and its wait, each with when it came
+/// (ms since the epoch); a wait reworded keeps when it began.
+#[derive(Debug, Default)]
+struct StepMoment {
+    progress: Option<(u64, BootUpdate)>,
+    waiting: Option<(u64, BootUpdate)>,
 }
 
 impl OpenConsole {
+    /// Hold what `update`, sent at `ts_ms`, shows of the moment. A step
+    /// changing state drops its own: its wait has ended, and progress
+    /// shows only while it runs and starts over when it runs again.
+    fn note_moment(&mut self, update: &BootUpdate, ts_ms: u64) {
+        match update {
+            BootUpdate::Progress { key, .. } => {
+                self.moment.entry(key.clone()).or_default().progress =
+                    Some((ts_ms, update.clone()));
+            }
+            BootUpdate::Waiting {
+                key, what: Some(_), ..
+            } => {
+                let step = self.moment.entry(key.clone()).or_default();
+                let since = step.waiting.as_ref().map_or(ts_ms, |(at, _)| *at);
+                step.waiting = Some((since, update.clone()));
+            }
+            BootUpdate::Waiting {
+                key, what: None, ..
+            } => {
+                if let Some(step) = self.moment.get_mut(key) {
+                    step.waiting = None;
+                }
+            }
+            BootUpdate::Stage { key, .. } => {
+                self.moment.remove(key);
+            }
+            _ => {}
+        }
+    }
+
+    /// What the running steps show of the moment, oldest first.
+    fn moment(&self) -> Vec<(u64, BootUpdate)> {
+        let mut updates: Vec<(u64, BootUpdate)> = self
+            .moment
+            .values()
+            .flat_map(|step| step.progress.iter().chain(&step.waiting).cloned())
+            .collect();
+        updates.sort_by_key(|(at, _)| *at);
+        updates
+    }
+
     fn keep(&mut self, lines: &[BootLogLine]) {
         self.lines.extend(lines.iter().cloned());
         while self.lines.len() > KEPT_LOG_LINES {
@@ -95,7 +150,8 @@ impl OpenConsole {
 
     fn take(&mut self) -> Option<Vec<BootLogLine>> {
         let pending = self.pending();
-        *self = Self::default();
+        self.lines.clear();
+        self.dropped = 0;
         pending
     }
 }
@@ -126,9 +182,14 @@ impl ChatNotes {
     /// Keep what `command`, sent to `agent`'s chat, adds to it, if it is a
     /// note.
     pub fn record(&self, agent: AgentId, command: &UiCommand) {
+        self.record_at(agent, command, now_ms());
+    }
+
+    /// [`Self::record`], for `command` sent at `ts_ms`.
+    fn record_at(&self, agent: AgentId, command: &UiCommand, ts_ms: u64) {
         let mut open = self.open.lock();
         let notes = match command {
-            UiCommand::Boot { id, update } => boot_notes(&mut open, id, update),
+            UiCommand::Boot { id, update } => boot_notes(&mut open, id, update, ts_ms),
             _ => match command.chat_notice() {
                 Some(text) => vec![Note::Notice { text }],
                 None => return,
@@ -137,7 +198,6 @@ impl ChatNotes {
         if notes.is_empty() {
             return;
         }
-        let ts_ms = now_ms();
         let entries: Vec<Entry> = notes
             .into_iter()
             .map(|note| Entry { ts_ms, note })
@@ -176,10 +236,17 @@ impl ChatNotes {
     }
 }
 
-/// What a console's `update` adds to its notes. Log lines wait for the
-/// next step or the end; progress and waiting lines are not kept.
-fn boot_notes(open: &mut HashMap<String, OpenConsole>, id: &str, update: &BootUpdate) -> Vec<Note> {
+/// What a console's `update`, sent at `ts_ms`, adds to its notes. Log
+/// lines wait for the next step or the end; progress and waits are only
+/// held while the console runs.
+fn boot_notes(
+    open: &mut HashMap<String, OpenConsole>,
+    id: &str,
+    update: &BootUpdate,
+    ts_ms: u64,
+) -> Vec<Note> {
     let console = open.entry(id.to_string()).or_default();
+    console.note_moment(update, ts_ms);
     let boot = |update| Note::Boot {
         id: id.to_string(),
         update,
@@ -255,6 +322,8 @@ enum FoldedKind {
     Boot {
         id: String,
         updates: Vec<BootUpdate>,
+        /// When each of `updates` came
+        at_ms: Vec<u64>,
     },
 }
 
@@ -278,6 +347,7 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
                         kind: FoldedKind::Boot {
                             id: id.clone(),
                             updates: Vec::new(),
+                            at_ms: Vec::new(),
                         },
                         entries: Vec::new(),
                     });
@@ -286,8 +356,9 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
                 let note = &mut folded[index];
                 note.last_ms = entry.ts_ms;
                 note.entries.push(at);
-                if let FoldedKind::Boot { updates, .. } = &mut note.kind {
+                if let FoldedKind::Boot { updates, at_ms, .. } = &mut note.kind {
                     updates.push(update.clone());
+                    at_ms.push(entry.ts_ms);
                 }
             }
         }
@@ -297,8 +368,9 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
 
 impl Folded {
     /// The chat message of this note. A console that never ended goes on
-    /// with the lines it has shown since its last write while it still
-    /// runs in this process (`open`), and shows as stopped otherwise.
+    /// with the lines it has shown since its last write and what its steps
+    /// show of the moment while it still runs in this process (`open`),
+    /// and shows as stopped otherwise.
     fn into_message(self, open: &HashMap<String, OpenConsole>) -> MessageData {
         let at = Some(self.first_ms);
         match self.kind {
@@ -306,15 +378,33 @@ impl Folded {
                 timestamp_ms: at,
                 ..MessageData::new(MessageRole::System, text)
             },
-            FoldedKind::Boot { id, mut updates } => {
+            FoldedKind::Boot {
+                id,
+                mut updates,
+                mut at_ms,
+            } => {
                 let ended = matches!(updates.last(), Some(BootUpdate::End { .. }));
                 let running = open.get(&id).filter(|_| !ended);
+                let mut more = |update, ms| {
+                    updates.push(update);
+                    at_ms.push(ms);
+                };
                 match running {
-                    Some(console) => updates.extend(console.pending().map(BootUpdate::Log)),
-                    None if !ended => updates.push(BootUpdate::End {
-                        ok: false,
-                        summary: INTERRUPTED.to_string(),
-                    }),
+                    Some(console) => {
+                        if let Some(lines) = console.pending() {
+                            more(BootUpdate::Log(lines), self.last_ms);
+                        }
+                        for (ms, update) in console.moment() {
+                            more(update, ms);
+                        }
+                    }
+                    None if !ended => more(
+                        BootUpdate::End {
+                            ok: false,
+                            summary: INTERRUPTED.to_string(),
+                        },
+                        self.last_ms,
+                    ),
                     None => {}
                 }
                 MessageData {
@@ -322,6 +412,7 @@ impl Folded {
                     boot: Some(BootHistory {
                         id,
                         updates,
+                        at_ms,
                         elapsed_ms: running
                             .is_none()
                             .then(|| self.last_ms.saturating_sub(self.first_ms)),

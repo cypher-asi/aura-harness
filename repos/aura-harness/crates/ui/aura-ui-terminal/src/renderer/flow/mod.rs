@@ -30,12 +30,7 @@ use crate::app::flow::layout::{FlowLayout, Wire, CARD_WIDTH};
 use crate::app::flow::{FlowMode, FlowState, FlowView};
 use crate::components::truncate_record_info;
 use crate::{App, Theme};
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Modifier, Style},
-    Frame,
-};
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 use wires::{LEFT, RIGHT};

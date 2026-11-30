@@ -127,7 +127,9 @@ impl CloudHub {
     /// mail ([`crate::mesh::Directory::peers_for`]), with the agents its
     /// own agents reach listed as held by the hub.
     pub(super) fn directory_frame(&self, node: &str, project: &str) -> MeshFrame {
-        let mut peers = self.directory.peers_for(node, project);
+        let mut peers = self
+            .directory
+            .peers_for_operator(node, project, &self.current_owner());
         let held = self.directory.held_by(node);
         let reach = self.reach.lock();
         for reached in held.iter().filter_map(|hex| reach.get(hex)).flatten() {

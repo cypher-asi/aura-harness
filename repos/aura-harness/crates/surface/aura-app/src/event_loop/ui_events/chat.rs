@@ -47,8 +47,26 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             let agent_id = state.agent_or_active(&agent_id);
             submit(state, agent_id, Work::Build { path }).await;
         }
+        UiEvent::CondenseNow {
+            agent_id,
+            step,
+            text,
+        } => condense_now(state, agent_id, step, text),
         // `domain_of` routes no other event here.
         _ => {}
+    }
+}
+
+/// Have the title model shorten the line `text` of `agent_id`'s step
+/// `step`, through that agent's own kernel. A cloud member's writer is
+/// its machine's kernel, which nothing here may write for, so its row
+/// keeps the line it cut.
+fn condense_now(state: &LoopState<'_>, agent_id: String, step: String, text: String) {
+    let Ok(agent) = AgentId::from_hex(&agent_id) else {
+        return;
+    };
+    if !state.cloud.node_writes(agent) {
+        state.hub.condense_now(agent, agent_id, step, text);
     }
 }
 

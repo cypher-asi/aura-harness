@@ -228,7 +228,7 @@ fn agent_lines<'a>(
     let end = AgentRowEnd::definition(width, (code, CODE_WIDTH));
     let first = tree_row(
         width,
-        (&guides, theme.colors.muted),
+        (&guides, theme.colors.faint),
         icon,
         (&agent.name, None),
         cell,

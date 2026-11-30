@@ -5,7 +5,7 @@ use crate::app::{FormField, WorkChoice, AUTO_CLASSIFIER, BY_DIFFICULTY, DEFAULT_
 use crate::events::BenchCost;
 use crate::{App, Theme};
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

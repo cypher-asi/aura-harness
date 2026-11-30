@@ -2,39 +2,23 @@
 //! the fingerprint holds and boxd still has it, built otherwise.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use aura_core_protocol::cloud::SnapshotOrigin;
 use aura_core_types::time::now_ms;
 
 use super::binary::LocalBinary;
 use super::build::{Build, Step};
+use super::project::Wanted;
 use super::source::fingerprint_at;
 use super::{
     base_fingerprint, base_packages, default_build_command, AuraBinary, SnapshotBuilder,
-    SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT,
+    SnapshotRecord, SHORT_STEP_TIMEOUT,
 };
-use crate::boot::{human_bytes, BootReporter, BootStage};
-use crate::boxd::CALL_TIMEOUT;
-use crate::delta::{self, BuildSource, HistoryBundle};
+use crate::boot::BootReporter;
 use crate::error::{CloudError, CloudResult};
-use crate::exec_errors::is_transient;
 use crate::names::{self, BASE_SNAPSHOT};
 use crate::provider::MachineOrigin;
-
-/// What a project snapshot is built from.
-#[derive(Clone)]
-struct ProjectSource {
-    /// The base snapshot the builder is made from.
-    base: String,
-    /// The fingerprint it is built for.
-    fingerprint: String,
-    /// The project's history at HEAD.
-    history: HistoryBundle,
-    /// The build run on it.
-    command: String,
-    /// The aura build the base has.
-    base_build: Option<String>,
-}
 
 impl SnapshotBuilder {
     /// Whether `record` is current for `fingerprint` and still on boxd.
@@ -44,18 +28,10 @@ impl SnapshotBuilder {
         fingerprint: &str,
         boot: &BootReporter,
     ) -> CloudResult<bool> {
-        let Some(record) = record.filter(|r| r.fingerprint == fingerprint) else {
-            return Ok(false);
-        };
-        Ok(boot
-            .wait(
-                BootStage::Snapshot,
-                format!("boxd is looking up snapshot {}", record.name),
-                Some(CALL_TIMEOUT),
-                self.provider.snapshot(&record.name),
-            )
-            .await?
-            .is_some_and(|snapshot| snapshot.is_ready()))
+        match record.filter(|r| r.fingerprint == fingerprint) {
+            Some(record) => self.on_boxd(record, boot).await,
+            None => Ok(false),
+        }
     }
 
     /// The base snapshot, built when missing or stale.
@@ -158,14 +134,16 @@ impl SnapshotBuilder {
             project: None,
             ledger: &ledger,
         };
-        let version = self.build(build, boot).await?;
+        let built = self.build(build, boot).await?;
         let record = SnapshotRecord {
             name: BASE_SNAPSHOT.into(),
             fingerprint,
             commit: None,
-            version,
+            version: built.version,
             built_ms: origin.built_ms,
             aura_build,
+            warm: 0,
+            crates: None,
         };
         self.store(BASE_SNAPSHOT, record.clone()).await?;
         Ok(record)
@@ -179,7 +157,7 @@ impl SnapshotBuilder {
     /// When the project is not a git repository with a commit, or a
     /// build step fails.
     pub async fn ensure_project(
-        &self,
+        self: &Arc<Self>,
         project_id: &str,
         project_dir: &Path,
         build_command: Option<&str>,
@@ -196,14 +174,16 @@ impl SnapshotBuilder {
     }
 
     /// [`Self::ensure_project`], showing what it finds and builds on
-    /// `boot`.
+    /// `boot`. When only the lockfiles changed since the project's last
+    /// snapshot, that one is returned while the next builds in the
+    /// background (`reuse.rs`).
     ///
     /// # Errors
     ///
     /// When the project is not a git repository with a commit, or a
     /// build step fails.
     pub async fn ensure_project_reported(
-        &self,
+        self: &Arc<Self>,
         project_id: &str,
         project_dir: &Path,
         build_command: Option<&str>,
@@ -228,99 +208,53 @@ impl SnapshotBuilder {
                 return Ok(record);
             }
         }
-        self.refuse_failed_again(project_id, &fingerprint, &from.commit, force)?;
+        let wanted = Wanted {
+            project_id: project_id.to_string(),
+            project_dir: project_dir.to_path_buf(),
+            base,
+            command,
+            default: build_command.is_none(),
+            fingerprint,
+            from,
+        };
+        if let Some(last) = current.as_ref().filter(|_| !force) {
+            if self.fit_to_start_from(last, &wanted, boot).await? {
+                return Ok(self.start_from_last(last.clone(), wanted, boot));
+            }
+        }
+        self.build_now(wanted, current.as_ref(), force, boot).await
+    }
+
+    /// Build `wanted` on the base while the start waits, `current` being
+    /// the project's snapshot it replaces. Remembers and returns it.
+    async fn build_now(
+        &self,
+        wanted: Wanted,
+        current: Option<&SnapshotRecord>,
+        force: bool,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        let Wanted {
+            project_id,
+            fingerprint,
+            from,
+            ..
+        } = &wanted;
+        self.refuse_failed_again(project_id, fingerprint, &from.commit, force)?;
         boot.fact(
             "snapshot",
             format!(
                 "{}: building ({})",
                 names::project_snapshot(project_id),
-                rebuild_reason(current.as_ref(), &fingerprint, force)
+                rebuild_reason(current, fingerprint, force)
             ),
         );
-        boot.fact("build command", command.clone());
-        let history = bundle_history(project_dir, &from, boot).await?;
-        let source = ProjectSource {
-            base: base.name,
-            fingerprint: fingerprint.clone(),
-            history,
-            command,
-            base_build: base.aura_build,
-        };
+        boot.fact("build command", wanted.command.clone());
+        let crates = current.and_then(|record| record.crates);
+        let source = self.project_source(&wanted, crates, boot).await?;
         let outcome = self.build_project_retried(project_id, source, boot).await;
-        self.remember_build(project_id, (&fingerprint, &from.commit), &outcome);
-        outcome
-    }
-
-    /// [`Self::build_project`], once more on a fresh builder when the
-    /// first build failed for the machine's sake, not the code's
-    /// ([`is_transient`]): killed for memory, out of disk, a download.
-    async fn build_project_retried(
-        &self,
-        project_id: &str,
-        source: ProjectSource,
-        boot: &BootReporter,
-    ) -> CloudResult<SnapshotRecord> {
-        let again = source.clone();
-        match self.build_project(project_id, source, boot).await {
-            Err(err) if is_transient(&err) => {
-                tracing::warn!(project = project_id, error = %err, "snapshot build failed for the machine; trying once more");
-                boot.fact(
-                    "snapshot",
-                    format!("the build failed for its machine, trying once more: {err}"),
-                );
-                self.build_project(project_id, again, boot).await
-            }
-            outcome => outcome,
-        }
-    }
-
-    /// Build `project_id`'s snapshot from `source`: its history cloned on
-    /// a machine made from the base, then its build. Remembers and
-    /// returns it.
-    async fn build_project(
-        &self,
-        project_id: &str,
-        source: ProjectSource,
-        boot: &BootReporter,
-    ) -> CloudResult<SnapshotRecord> {
-        let ProjectSource {
-            base,
-            fingerprint,
-            history,
-            command,
-            base_build,
-        } = source;
-        let clone = crate::workspace::clone_snapshot(&history.commit, history.upstream.as_deref())?;
-        let commit = history.commit;
-        let name = names::project_snapshot(project_id);
-        let steps = project_steps(history.bytes, clone, &command);
-        let origin = SnapshotOrigin {
-            name: name.clone(),
-            fingerprint: fingerprint.clone(),
-            commit: Some(commit.clone()),
-            built_ms: now_ms(),
-        };
-        let ledger = names::project_ledger(project_id);
-        let build = Build {
-            snapshot: &name,
-            origin: MachineOrigin::Snapshot(base),
-            packages: Vec::new(),
-            steps,
-            manifest: &origin,
-            project: Some(project_id),
-            ledger: &ledger,
-        };
-        let version = self.build(build, boot).await?;
-        boot.fact("snapshot", format!("{name} v{version} (built)"));
-        let record = SnapshotRecord {
-            name,
-            fingerprint,
-            commit: Some(commit),
-            version,
-            built_ms: origin.built_ms,
-            // A project snapshot is built on its base: its aura.
-            aura_build: base_build,
-        };
+        self.remember_build(project_id, (fingerprint, &from.commit), &outcome);
+        let record = outcome?;
         self.store(project_id, record.clone()).await?;
         Ok(record)
     }
@@ -343,54 +277,6 @@ fn base_steps(local: Option<LocalBinary>, home: &Path) -> CloudResult<Vec<Step>>
         steps.push(Step::CheckBinary { source: local.path });
     }
     Ok(steps)
-}
-
-/// The project's history at `from` as a git bundle, made off the async
-/// runtime and shown on `boot`.
-async fn bundle_history(
-    dir: &Path,
-    from: &BuildSource,
-    boot: &BootReporter,
-) -> CloudResult<HistoryBundle> {
-    let dir = dir.to_path_buf();
-    let from = from.clone();
-    let history = boot
-        .wait(
-            BootStage::Snapshot,
-            "bundling the project's history",
-            None,
-            tokio::task::spawn_blocking(move || delta::bundle_source(&dir, &from)),
-        )
-        .await
-        .map_err(|err| CloudError::io("bundle project", std::io::Error::other(err)))??;
-    boot.fact(
-        "history",
-        format!(
-            "{} at {}",
-            human_bytes(history.bytes.len() as u64),
-            history.commit.chars().take(12).collect::<String>()
-        ),
-    );
-    Ok(history)
-}
-
-/// The steps of a project build: the history `bundle` uploaded and
-/// cloned by the `clone` script, then `command` in the workspace.
-fn project_steps(bundle: Vec<u8>, clone: String, command: &str) -> Vec<Step> {
-    vec![
-        Step::Upload {
-            path: crate::workspace::SNAPSHOT_BUNDLE.into(),
-            bytes: bundle,
-        },
-        Step::Run {
-            command: clone,
-            timeout: SHORT_STEP_TIMEOUT,
-        },
-        Step::Run {
-            command: format!("set -e; cd \"$AURA_WORKSPACE\"; {command}"),
-            timeout: STEP_TIMEOUT,
-        },
-    ]
 }
 
 /// What of aura the base snapshot's fingerprint holds: its version and

@@ -93,17 +93,19 @@ impl Chrome {
         let (palette, line) = (pen.palette, pen.line);
         let mut rect = boxed.rect;
         rect.y += pen.top;
-        let filled = match boxed.kind {
-            Kind::Title => true,
-            Kind::Tab(tab) => bar.active == Some(tab),
+        let ink = match boxed.kind {
+            Kind::Title => {
+                outline(&mut out.under, rect, palette.faint, line);
+                palette.text
+            }
+            Kind::Tab(tab) => {
+                let lit = (bar.active == Some(tab), self.hover == Some(Hit::Tab(tab)));
+                tab_box(&mut out.under, rect, lit, &palette, line)
+            }
         };
-        let over = matches!(boxed.kind, Kind::Tab(tab) if self.hover == Some(Hit::Tab(tab)));
-        let lit = (filled, over, bar.focused);
-        let ink = tab_box(&mut out.under, rect, lit, &palette, line);
         let middle = Point::new(rect.center_x(), rect.center_y());
         let label = Label {
             text: &boxed.text,
-            face: Face::mono(filled),
             color: rgba(ink),
             ..pen.plain
         };
@@ -130,11 +132,7 @@ impl Chrome {
     ) {
         let (mut rect, tab) = icon;
         rect.y += pen.top;
-        let lit = (
-            bar.active == Some(tab),
-            self.hover == Some(Hit::Tab(tab)),
-            bar.focused,
-        );
+        let lit = (bar.active == Some(tab), self.hover == Some(Hit::Tab(tab)));
         let ink = tab_box(&mut out.under, rect, lit, &pen.palette, pen.line);
         // As wide as the window boxes' glyphs: their arm each way.
         let arm = (pen.unit * 0.55).round();
@@ -174,31 +172,12 @@ impl Chrome {
         text: &mut TextSystem,
         out: &mut Layers,
     ) {
-        let (palette, line) = (pen.palette, pen.line);
         let (mut rect, on) = scope;
         rect.y += pen.top;
-        let over = self.hover == Some(Hit::Scope(bar.pane));
-        let ink = if on && bar.focused {
-            fill(
-                &mut out.under,
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-                palette.selection,
-            );
-            palette.fg
-        } else if on || over {
-            let edge = if over { palette.muted } else { palette.faint };
-            outline(&mut out.under, rect, edge, line);
-            palette.fg
-        } else {
-            outline(&mut out.under, rect, palette.faint, line);
-            palette.muted
-        };
+        let lit = (on, self.hover == Some(Hit::Scope(bar.pane)));
+        let ink = tab_box(&mut out.under, rect, lit, &pen.palette, pen.line);
         let label = Label {
             text: SideScope::BUTTON,
-            face: Face::mono(on),
             color: rgba(ink),
             ..pen.plain
         };
@@ -249,34 +228,24 @@ fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
     text.write(&mut out.over, &label, end);
 }
 
-/// A tab's box: filled with the selection while the tab is shown and its
-/// bar has focus, otherwise outlined, brighter under the pointer. Gives
-/// the ink of what is drawn in it.
-fn tab_box(
+/// A tab's box: outlined in the accent while the tab is shown, whether or
+/// not its bar has focus, with the label in the content gray; shaded under
+/// the pointer; otherwise outlined faintly with a muted label. Gives the
+/// ink of what is drawn in it.
+pub(super) fn tab_box(
     out: &mut Vec<Quad>,
     rect: Rectangle,
-    (shown, over, focused): (bool, bool, bool),
+    (shown, over): (bool, bool),
     palette: &Palette,
     line: f32,
 ) -> Color {
-    if shown && focused {
-        fill(
-            out,
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            palette.selection,
-        );
-        palette.fg
-    } else if shown {
-        outline(out, rect, palette.faint, line);
-        palette.fg
-    } else if over {
-        outline(out, rect, palette.muted, line);
-        palette.fg
-    } else {
-        outline(out, rect, palette.faint, line);
-        palette.muted
+    if shown {
+        outline(out, rect, palette.accent, line);
+        return palette.text;
     }
+    if over {
+        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
+    }
+    outline(out, rect, palette.faint, line);
+    palette.muted
 }

@@ -1,6 +1,5 @@
-//! New, other work for a member that did some starts on a fresh
-//! conversation; a follow-up on the same work carries it on; the
-//! coordinator's `fresh` decides over both.
+//! Work for a member that did some carries its conversation on, as it
+//! fixes or tweaks its task; the coordinator's `fresh` starts it over.
 
 use super::super::*;
 use super::support::{code_of, new_channel, start, to_member};
@@ -90,7 +89,7 @@ async fn a_new_members_first_task_is_never_fresh() {
 }
 
 #[tokio::test]
-async fn other_work_starts_fresh_and_a_follow_up_carries_on() {
+async fn a_fix_or_tweak_carries_the_conversation_on() {
     let Member {
         fixture,
         coordinator,
@@ -103,8 +102,8 @@ async fn other_work_starts_fresh_and_a_follow_up_carries_on() {
         "the same subject is a follow-up"
     );
     assert!(
-        assign_again(&fixture, coordinator, member, "Build the login page", None).await,
-        "other work starts fresh"
+        !assign_again(&fixture, coordinator, member, "Fix the footer links", None).await,
+        "a fix under another subject builds on what it did"
     );
 }
 
@@ -150,7 +149,16 @@ async fn taking_up_a_fresh_assignment_says_so_once() {
         _notices: _keep_notices,
         _mail: _keep_mail,
     } = member_after("Review the footer").await;
-    assert!(assign_again(&fixture, coordinator, member, "Build the login page", None).await);
+    assert!(
+        assign_again(
+            &fixture,
+            coordinator,
+            member,
+            "Build the login page",
+            Some(true)
+        )
+        .await
+    );
     let prompt = {
         let state = lock(&fixture.hub.inbox.state);
         let owed = state

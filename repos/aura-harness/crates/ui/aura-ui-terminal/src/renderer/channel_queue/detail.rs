@@ -63,7 +63,7 @@ pub(super) fn detail_doc(
     entry_lines(&mut info, queue, entry, theme, &mut marks);
     // `← QUEUE` sits at the left edge, above the document Info built:
     // every line Info numbered moves down by the two put before it.
-    let style = Style::default().fg(theme.colors.foreground);
+    let style = Style::default().fg(theme.colors.text);
     let back = Line::styled(BACK, underlined(style, back_hovered));
     let mut lines = vec![back, Line::default()];
     lines.extend(info.into_lines());

@@ -314,7 +314,7 @@ pub struct CloudHub {
     store: Arc<dyn Store>,
     ledger: Arc<StoreLedger>,
     fleet: Arc<VmFleet>,
-    snapshots: SnapshotBuilder,
+    snapshots: Arc<SnapshotBuilder>,
     costs: CostModel,
     directory: Directory,
     mail: MailBook,

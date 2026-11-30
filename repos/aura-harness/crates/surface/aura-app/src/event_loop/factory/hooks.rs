@@ -59,13 +59,13 @@ pub(crate) const PLANNING_FIRST: &str = "Planning first: this turn researches th
 pub(crate) const BUILDING_PLAN: &str = "Plan written: building it now.";
 
 /// A task reached `agent` through its inbox: a channel member plans it
-/// first, once its work starts.
+/// first, once its work starts, and is archived once it is done.
 pub(crate) fn on_assignment(state: &LoopState<'_>, agent: AgentId) {
     if !takes_tasks(&state.hub, agent) {
         return;
     }
     info!(%agent, "Software factory: the task starts with a plan");
-    state.hub.factory_flows.assign(agent);
+    state.hub.factory_flows.hand_out(agent);
 }
 
 /// Whether `agent` is a channel member that works on tasks: any member
@@ -387,8 +387,8 @@ async fn leave_plan_mode(state: &LoopState<'_>, agent: AgentId) {
     modes::leave_plan_mode_of(&state.hub, agent).await;
 }
 
-/// Whether another member of a channel, not its coordinator, works in
-/// `folder` too.
+/// Whether another member of a channel, not its coordinator nor one
+/// archived, works in `folder` too.
 fn shares_folder(hub: &AgentHub, agent: AgentId, folder: &Path) -> bool {
     let members: Vec<AgentId> = lock(&hub.channel_members).iter().copied().collect();
     let registry = lock(&hub.registry);
@@ -396,10 +396,11 @@ fn shares_folder(hub: &AgentHub, agent: AgentId, folder: &Path) -> bool {
         .into_iter()
         .filter(|other| *other != agent)
         .any(|other| {
-            let coordinator = registry.find(other).is_some_and(|found| {
-                crate::event_loop::channels::is_coordinator(found.definition.as_deref())
+            let works = registry.find(other).is_some_and(|found| {
+                !found.archived
+                    && !crate::event_loop::channels::is_coordinator(found.definition.as_deref())
             });
-            !coordinator && registry.project_folder(other).as_deref() == Some(folder)
+            works && registry.project_folder(other).as_deref() == Some(folder)
         })
 }
 

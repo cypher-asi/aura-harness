@@ -37,10 +37,10 @@ pub(crate) fn is_coordinator_agent(hub: &AgentHub, agent_id: AgentId) -> bool {
 /// Plan `text` in a new member of the channel `coordinator` runs: add the
 /// member, put its chat on screen, and give it `text` with `images` as
 /// its task, which plans first in plan mode, then is built and shipped
-/// without anyone asking. An empty `text` leaves it waiting in plan mode
-/// for the request. Plan mode holds only on this computer, so in a
-/// channel whose agents run in the cloud the planner stays here, and its
-/// chat says so.
+/// without anyone asking; the member is archived once it is done. An
+/// empty `text` leaves it waiting in plan mode for the request. Plan mode
+/// holds only on this computer, so in a channel whose agents run in the
+/// cloud the planner stays here, and its chat says so.
 ///
 /// The channels list goes out before the member comes on screen: the UI
 /// keeps a channel open only for one of its members, so it must know the
@@ -77,7 +77,7 @@ pub(crate) async fn start_planner(
             .send(system_message(PLANS_HERE.to_string()))
             .await;
     }
-    state.hub.factory_flows.assign(planner);
+    state.hub.factory_flows.hand_out(planner);
     if text.trim().is_empty() {
         modes::enter_plan_mode(state, planner, &kernel, PLANNER_WAITS).await;
     } else {

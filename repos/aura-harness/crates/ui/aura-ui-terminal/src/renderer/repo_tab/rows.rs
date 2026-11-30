@@ -283,15 +283,15 @@ const fn sync_icon(view: &RepoView, theme: &Theme) -> (&'static str, Color) {
     }
 }
 
-/// A change's status letter: in the accent once wholly staged, in
-/// `warning` while some of it isn't, `error` on a conflict.
+/// A change's status letter: in the accent once wholly staged, in the
+/// content gray while some of it isn't, `error` on a conflict.
 const fn change_icon(change: &RepoChange, theme: &Theme) -> (&'static str, Color) {
     let colors = &theme.colors;
     let color = match change.kind {
         ChangeKind::Conflicted => colors.error,
         ChangeKind::Untracked => colors.muted,
         _ if change.staged && !change.unstaged => colors.success,
-        _ => colors.warning,
+        _ => colors.text,
     };
     (change.kind.letter(), color)
 }

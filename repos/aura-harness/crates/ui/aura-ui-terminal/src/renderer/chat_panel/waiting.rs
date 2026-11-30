@@ -28,7 +28,7 @@ pub(super) fn waiting_line(app: &App, wait: &ChatWaiting, theme: &Theme) -> Line
         ChatWaiting::Brief => Line::from(vec![spinner, Span::styled(crate::app::LOADING, muted)]),
         ChatWaiting::Long { stage, elapsed } => Line::from(vec![
             spinner,
-            Span::styled(stage.clone(), Style::default().fg(theme.colors.foreground)),
+            Span::styled(stage.clone(), Style::default().fg(theme.colors.text)),
             Span::styled(format!(" · {}", format_elapsed(*elapsed)), muted),
         ]),
         ChatWaiting::Empty(note) => Line::from(Span::styled(*note, muted)),

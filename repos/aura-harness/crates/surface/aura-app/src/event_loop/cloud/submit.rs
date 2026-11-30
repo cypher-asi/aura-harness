@@ -181,8 +181,8 @@ async fn run_prompt(
     shown: bool,
 ) {
     let ui = AgentUi::new(state.commands.clone(), agent);
-    // This turn answers what its prompt asks; new, other work starts on a
-    // fresh conversation.
+    // This turn answers what its prompt asks; work assigned as fresh
+    // starts on a fresh conversation.
     if crate::event_loop::inbox::take_up(&state.hub, agent, &prompt.text) {
         crate::event_loop::inbox::fresh::fresh_cloud(state, agent).await;
     }

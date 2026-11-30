@@ -28,6 +28,10 @@ const FINGERPRINT_FILES: &[&str] = &[
     "requirements.txt",
 ];
 
+/// Of [`FINGERPRINT_FILES`], those naming the toolchain: a build's output
+/// is only worth building on while they hold.
+const TOOLCHAIN_FILES: &[&str] = &["rust-toolchain.toml", "rust-toolchain"];
+
 /// Fingerprint of the base snapshot.
 #[must_use]
 pub fn base_fingerprint(size: MachineSize, aura_version: &str) -> String {
@@ -83,13 +87,19 @@ fn sub_projects(project: &Path) -> Vec<String> {
 /// The files whose contents decide `project`'s snapshot: the top's, then
 /// each sub-project's lockfiles.
 fn fingerprint_files(project: &Path) -> Vec<String> {
-    let mut files: Vec<String> = FINGERPRINT_FILES.iter().map(|f| (*f).to_string()).collect();
+    in_each_folder(project, FINGERPRINT_FILES)
+}
+
+/// `project`'s toolchain files: the top's, then each sub-project's.
+pub(super) fn toolchain_files(project: &Path) -> Vec<String> {
+    in_each_folder(project, TOOLCHAIN_FILES)
+}
+
+/// `names` at `project`'s top, then in each of its sub-projects.
+fn in_each_folder(project: &Path, names: &[&str]) -> Vec<String> {
+    let mut files: Vec<String> = names.iter().map(|f| (*f).to_string()).collect();
     for folder in sub_projects(project) {
-        files.extend(
-            FINGERPRINT_FILES
-                .iter()
-                .map(|file| format!("{folder}/{file}")),
-        );
+        files.extend(names.iter().map(|file| format!("{folder}/{file}")));
     }
     files
 }
@@ -127,11 +137,8 @@ fn fingerprint_with(
 /// Cargo workspaces in its own folder.
 #[must_use]
 pub fn default_build_command(project: &Path) -> String {
-    let workspaces: Vec<String> = sub_projects(project)
-        .into_iter()
-        .filter(|folder| project.join(folder).join("Cargo.toml").is_file())
-        .collect();
-    if !project.join("Cargo.toml").is_file() && !workspaces.is_empty() {
+    let workspaces = build_folders(project);
+    if !workspaces.is_empty() {
         return workspaces
             .iter()
             .map(|folder| {
@@ -149,4 +156,17 @@ pub fn default_build_command(project: &Path) -> String {
     } else {
         "true".into()
     }
+}
+
+/// The folders whose Cargo workspaces [`default_build_command`] builds in
+/// turn: those of a repo of projects with no workspace at its top; none
+/// otherwise.
+pub(super) fn build_folders(project: &Path) -> Vec<String> {
+    if project.join("Cargo.toml").is_file() {
+        return Vec::new();
+    }
+    sub_projects(project)
+        .into_iter()
+        .filter(|folder| project.join(folder).join("Cargo.toml").is_file())
+        .collect()
 }

@@ -67,6 +67,9 @@ pub(crate) struct SavedFlow {
     /// It had a turn under way when saved
     #[serde(default)]
     pub running: bool,
+    /// Its task was handed out to it (see `FlowRecord`)
+    #[serde(default)]
+    pub handed_out: bool,
 }
 
 /// What the file keeps of `state`'s flows. A prompt is kept only where a
@@ -89,6 +92,7 @@ pub(in crate::event_loop) fn saved_flows(state: &LoopState<'_>) -> Vec<SavedFlow
                 prompt,
                 pending: record.pending,
                 running: running(record.agent),
+                handed_out: record.handed_out,
             }
         })
         .collect()
@@ -111,6 +115,7 @@ pub(in crate::event_loop) fn put_back(
                 plan: flow.plan,
                 prompt: flow.prompt,
                 pending: flow.pending,
+                handed_out: flow.handed_out,
             };
             Some((record, flow.running))
         })

@@ -8,9 +8,9 @@
 //!           ┌ CONTEXT ───────────────────────────────┐
 //!           │ 25% full           50.0k / 200k tokens │
 //!           │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
-//!           │ ■ System prompt                   3.0k │
-//!           │ ■ Tools                           8.0k │
-//!           │ ■ Messages                       37.5k │
+//!           │ █ System prompt                   3.0k │
+//!           │ █ Tools                           8.0k │
+//!           │ █ Messages                       37.5k │
 //!           └───────────────────── click for details ┘
 //!                                              ◔ 25%
 //! ```
@@ -117,10 +117,10 @@ fn summary(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
     };
     let used = format!("{estimate}{}", format_tokens(usage.used));
     let Some((percent, window)) = usage.percent().zip(usage.window) else {
-        let style = Style::default().fg(theme.colors.foreground);
+        let style = Style::default().fg(theme.colors.text);
         return Line::from(Span::styled(format!("{used} tokens"), style));
     };
-    let share = alarm_color(Some(percent), theme).unwrap_or(theme.colors.foreground);
+    let share = alarm_color(Some(percent), theme).unwrap_or(theme.colors.text);
     spread(
         Span::styled(format!("{percent}% full"), Style::default().fg(share)),
         Span::styled(
@@ -131,13 +131,13 @@ fn summary(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
     )
 }
 
-/// `■ Messages        37.5k`: the part's colour and name, and its tokens
-/// at the right.
+/// `█ Messages        37.5k`: the part's glyph in its colour, its name,
+/// and its tokens at the right.
 fn part_row(part: ContextPart, tokens: u64, width: usize, theme: &Theme) -> Line<'static> {
-    let (_, color) = cell(part, theme);
+    let (glyph, color) = cell(part, theme);
     let name = Line::from(vec![
-        Span::styled("■ ", Style::default().fg(color)),
-        Span::styled(part.label(), Style::default().fg(theme.colors.foreground)),
+        Span::styled(format!("{glyph} "), Style::default().fg(color)),
+        Span::styled(part.label(), Style::default().fg(theme.colors.text)),
     ]);
     let tokens = Span::styled(
         format_tokens(tokens),

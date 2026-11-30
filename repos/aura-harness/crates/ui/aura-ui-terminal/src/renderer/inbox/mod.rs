@@ -9,10 +9,10 @@
 //! ```
 //!
 //! A thread row is the unread dot in the accent color (or a space), the
-//! fold arrow, the subject (bold while unread) and its muted message
-//! count, with the participants and the time of its newest message muted
-//! at the right. The messages of an unfolded thread follow it, indented,
-//! as `from → to`, a preview and the time each was sent.
+//! fold arrow, the subject and its muted message count, with the
+//! participants and the time of its newest message muted at the right.
+//! The messages of an unfolded thread follow it, indented, as
+//! `from → to`, a preview and the time each was sent.
 
 use super::chrome::{Body, ScrollView};
 use super::side_list::{name_style, render_empty, Tone};
@@ -22,7 +22,7 @@ use crate::app::{HoverTarget, InboxRow, PanelFocus};
 use crate::components::{cell_style, truncate_record_info, CellState};
 use crate::events::MailView;
 use crate::{App, Theme};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{layout::Rect, text::Line, Frame};
 

@@ -69,6 +69,7 @@ fn paint_on(
         bar: &bar,
         chrome: &chrome,
         slide: None,
+        slides: &[],
         canvas: None,
         workflow: None,
         context: None,

@@ -19,16 +19,16 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// The member of the open channel whose own chat is on screen: the
-    /// active agent, when it is a member and not the coordinator.
+    /// active agent, when it is a member, archived or not, and not the
+    /// coordinator. A member archived as its task is done keeps its chat.
     #[must_use]
     pub(crate) fn member_chat(&self) -> Option<&AgentSummary> {
         let channel = self.open_channel()?;
         if channel.coordinator_id == self.active_agent_id {
             return None;
         }
-        channel
-            .members
-            .iter()
+        (channel.members.iter())
+            .chain(&channel.archived_members)
             .find(|member| member.id == self.active_agent_id)
     }
 
@@ -61,11 +61,11 @@ impl App {
     }
 
     /// Open the chat of member `index` of the open channel, highlighting
-    /// its row. The coordinator's row goes back to the channel's chat.
+    /// its row; past the members, an archived one's, which stays
+    /// archived. The coordinator's row goes back to the channel's chat.
     pub(in crate::app) fn open_channel_member(&mut self, index: usize) {
         let Some(id) = self
-            .open_channel()
-            .and_then(|channel| channel.members.get(index))
+            .channel_member_at(index)
             .map(|member| member.id.clone())
         else {
             return;

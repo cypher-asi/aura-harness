@@ -219,6 +219,18 @@ pub enum UiCommand {
         subject: String,
     },
 
+    /// A short line of what an agent is doing, written by the title model
+    /// for one live step. The members row shows it while that step is
+    /// still the one under way.
+    SetNowLine {
+        /// Agent the line is about (hex id)
+        agent_id: String,
+        /// The tool use id the line names
+        step: String,
+        /// The line, a few words
+        line: String,
+    },
+
     /// A command for the chat of one agent. Agents work in parallel, so
     /// anything an agent's turn sends is addressed to it; the UI applies it
     /// to that agent's chat whether or not it is on screen.

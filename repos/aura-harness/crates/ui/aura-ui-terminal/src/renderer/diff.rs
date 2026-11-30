@@ -6,7 +6,7 @@ use super::{more_label, MoreRows};
 use crate::components::{DiffBlock, DiffView, MessageRole, MoreSection};
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 
@@ -41,7 +41,7 @@ pub(super) fn diff_message_lines(
     let mut lines = prefixed_lines(
         (prompt, prompt_color),
         &block.title,
-        theme.colors.foreground,
+        theme.colors.text,
         width,
         Measure::GRID,
     );
@@ -52,7 +52,7 @@ pub(super) fn diff_message_lines(
         let mut header = vec![
             Span::styled(
                 view.path().to_string(),
-                Style::default().fg(theme.colors.foreground),
+                Style::default().fg(theme.colors.text),
             ),
             Span::raw("  "),
         ];

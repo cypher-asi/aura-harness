@@ -5,7 +5,7 @@
 //! after room for the welcome: the figlet Sub-Zero style ([`subzero`])
 //! on one line, then the block font's [`Size::Large`], then
 //! [`Size::Small`], then small lines broken after the slug's hyphens,
-//! then the plain `#slug` in bold. It never draws past the area.
+//! then the plain `#slug`. It never draws past the area.
 
 mod font;
 mod subzero;
@@ -23,7 +23,7 @@ use font::Size;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     Frame,
 };
@@ -37,7 +37,7 @@ const MAX_BANNER_LINES: usize = 3;
 enum Banner {
     /// Pixel art, a string per row, its lines a blank row apart
     Art(Vec<String>),
-    /// The plain `#slug`, in bold, cut to fit
+    /// The plain `#slug`, cut to fit
     Plain(String),
 }
 
@@ -135,20 +135,15 @@ fn welcome_lines(
     lines
 }
 
-/// The banner's rows: its pixel art in `primary`, or the plain `#slug` in
-/// bold.
+/// The banner's rows, its pixel art or the plain `#slug`, in `text`.
 fn banner_lines(banner: Banner, theme: &Theme) -> Vec<Line<'static>> {
+    let style = Style::default().fg(theme.colors.text);
     match banner {
-        Banner::Art(rows) => {
-            let art = Style::default().fg(theme.colors.primary);
-            rows.into_iter()
-                .map(|row| Line::from(Span::styled(row, art)))
-                .collect()
-        }
-        Banner::Plain(text) => {
-            let bold = Style::default().fg(theme.colors.foreground);
-            vec![Line::from(Span::styled(text, bold))]
-        }
+        Banner::Art(rows) => rows
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, style)))
+            .collect(),
+        Banner::Plain(text) => vec![Line::from(Span::styled(text, style))],
     }
 }
 

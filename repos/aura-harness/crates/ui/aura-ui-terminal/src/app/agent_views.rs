@@ -126,13 +126,31 @@ impl App {
     /// held for it; `None` when none is held.
     #[must_use]
     pub(crate) fn chat_messages_of(&self, agent_id: &str) -> Option<&VecDeque<Message>> {
+        self.agent_chat(agent_id).map(|(messages, _)| messages)
+    }
+
+    /// `agent_id`'s messages and the reply streaming into them, on screen
+    /// or held. `None` when no chat is held.
+    pub(crate) fn agent_chat(&self, agent_id: &str) -> Option<(&VecDeque<Message>, &str)> {
         if agent_id == self.active_agent_id {
-            return Some(&self.messages);
+            return Some((&self.messages, &self.chat.streaming_content));
         }
         self.switching
             .views
             .get(agent_id)
-            .map(|view| &view.messages)
+            .map(|view| (&view.messages, view.streaming_content.as_str()))
+    }
+
+    /// [`Self::agent_chat`]'s messages, to change in a test.
+    #[cfg(test)]
+    pub(crate) fn agent_messages_mut(&mut self, agent_id: &str) -> Option<&mut VecDeque<Message>> {
+        if agent_id == self.active_agent_id {
+            return Some(&mut self.messages);
+        }
+        self.switching
+            .views
+            .get_mut(agent_id)
+            .map(|view| &mut view.messages)
     }
 
     /// Exchange the chat on screen with `view`.

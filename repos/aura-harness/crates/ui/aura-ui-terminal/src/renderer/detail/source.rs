@@ -8,7 +8,7 @@ use crate::app::file_view::FileBody;
 use crate::app::vim::{Align, Vim};
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

@@ -87,6 +87,21 @@ fn with_the_hub_down_saved_cloud_agents_and_their_spawns_are_marked_cloud() {
         (PlacementView::Local, None),
         "not saved: local"
     );
+
+    let signed_in = Owner::Zos {
+        user_id: "me".into(),
+    };
+    let as_me = |agent| badge(&placement_state(None, &shared, agent, &signed_in));
+    assert_eq!(
+        as_me(s.placed),
+        (PlacementView::Cloud, None),
+        "placed while signed out, still manageable"
+    );
+    assert_eq!(
+        as_me(s.member),
+        (PlacementView::Cloud, Some("Alice".to_string())),
+        "another zOS user stays locked"
+    );
 }
 
 #[test]

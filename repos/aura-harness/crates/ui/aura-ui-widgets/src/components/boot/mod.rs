@@ -30,6 +30,12 @@ pub fn boot_duration(ms: u64) -> String {
     }
 }
 
+/// The instant `ms` (since the epoch) was, if it is past.
+fn instant_at(ms: u64) -> Option<Instant> {
+    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).ok()?;
+    Instant::now().checked_sub(Duration::from_millis(now.checked_sub(ms)?))
+}
+
 /// How long `wait` has gone on, against its limit: `42.0s of 3m 00s`,
 /// or `42.0s` without one.
 #[must_use]
@@ -156,21 +162,17 @@ impl BootConsole {
 
     /// The console `history` describes, begun at `begun_ms` (ms since the
     /// epoch; now when unknown). One that ended keeps how long it took;
-    /// one still running carries on with the next update for its id.
+    /// one still running carries on with the next update for its id, its
+    /// running steps and waits timed from when their updates came.
     #[must_use]
     pub fn replay(history: &BootHistory, begun_ms: Option<u64>) -> Self {
         let mut console = Self::new(&history.id, "Cloud machine");
-        let ago = begun_ms.and_then(|at| {
-            let now = u64::try_from(chrono::Utc::now().timestamp_millis()).ok()?;
-            now.checked_sub(at)
-        });
-        if let Some(started) =
-            ago.and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms)))
-        {
+        if let Some(started) = begun_ms.and_then(instant_at) {
             console.started = started;
         }
-        for update in history.updates.iter().cloned() {
-            console.apply(update);
+        for (i, update) in history.updates.iter().cloned().enumerate() {
+            let at = history.at_ms.get(i).copied().and_then(instant_at);
+            console.apply_at(update, at.unwrap_or_else(Instant::now));
         }
         if let (Some(outcome), Some(ms)) = (console.outcome.as_mut(), history.elapsed_ms) {
             outcome.elapsed_ms = ms;

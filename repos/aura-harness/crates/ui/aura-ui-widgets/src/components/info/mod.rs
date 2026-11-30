@@ -4,14 +4,14 @@
 //! panels that list things draw [`super::list_row`] rows instead.
 //!
 //! ```text
-//! boxd · aura-re36-3f9c              title     bold foreground
+//! boxd · aura-re36-3f9c              title     text
 //! ● ready · up 2h 14m                status    the accent
 //!
-//! RESOURCES  1 near full             section   secondary, then a muted note
+//! RESOURCES  1 near full             section   text, then a muted note
 //!   Region    fra                    fact      muted label, value cut with …
 //!   Disk      █████████░ 91%         bar       the accent, the rest faint
 //!   ✓ read_file   on   per tool      marked    only the glyph colored
-//!   `cargo test` commands            item      foreground, then a muted detail
+//!   `cargo test` commands            item      text, then a muted detail
 //!
 //! [p] pull changes  [s] sleep        actions   primary keys, muted labels
 //! ```
@@ -41,7 +41,7 @@ const MIN_DETAIL: usize = 4;
 /// How a fact's value is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
-    /// `foreground`: most values.
+    /// `text`: most values.
     Plain,
     /// `muted`: ids, hashes and `none`.
     Quiet,
@@ -63,7 +63,7 @@ impl Value {
 
     fn style(self, theme: &Theme) -> Style {
         Style::default().fg(match self {
-            Self::Plain => theme.colors.foreground,
+            Self::Plain => theme.colors.text,
             Self::Quiet => theme.colors.muted,
             Self::Flag => theme.colors.success,
             Self::Error => theme.colors.error,
@@ -417,7 +417,7 @@ impl<'t> Info<'t> {
     }
 
     fn plain(&self) -> Style {
-        Style::default().fg(self.theme.colors.foreground)
+        Style::default().fg(self.theme.colors.text)
     }
 
     fn muted(&self) -> Style {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::raster;
 use aura_ui::events::AgentSummary;
+use aura_ui_terminal::{AnimationPace, Load};
 use std::time::Duration;
 
 pub(super) struct Stage {
@@ -22,6 +23,8 @@ pub(super) fn stage() -> Stage {
     shell.ticked = now;
     shell.animated = now;
     shell.blink_from = now;
+    // Frames take real time and the clock here is made up.
+    shell.stats.load = Load::fixed(AnimationPace::Twice);
     Stage {
         shell,
         events: events_rx,
@@ -166,6 +169,7 @@ pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
         bar: &shell.bar,
         chrome: &shell.chrome,
         slide: shell.glide.slide(&shell.tabs.front().tui),
+        slides: shell.tabs.front().tui.text_slides(),
         canvas: super::refresh::canvas_of(shell.tabs.front(), &shell.tui_theme, shell.palette),
         workflow: None,
         context: shell.context.as_ref(),
@@ -245,8 +249,8 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     stage.pass(Duration::from_millis(1));
     assert!(stage.shell.dirty(), "a step turns the spinners");
     stage.shell.frame(stage.now);
-    assert!(
-        stage.shell.reused_grid,
+    assert_eq!(
+        stage.shell.stats.retouched, 1,
         "that step retouches the quads already on screen"
     );
 
@@ -259,6 +263,69 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     // After a night asleep it does not spin through the night.
     stage.pass(Duration::from_secs(8 * 60 * 60));
     assert_eq!(stage.shell.deadline(stage.now), stage.now + ANIMATION);
+}
+
+#[test]
+fn an_agent_at_work_in_a_tab_behind_leaves_the_tab_in_front_still() {
+    let mut stage = stage();
+    let (events, _asked) = mpsc::channel(64);
+    let restore = vec![vec!["a1".to_owned()], vec!["a3".to_owned()]];
+    stage.shell.tabs = Tabs::new(events, stage.shell.tabs.settings(), restore);
+    stage.shell.commands([UiCommand::SetAgents(vec![
+        agent("a1", "agent01", true),
+        agent("a3", "agent03", false),
+    ])]);
+    stage.shell.tabs.focus(1);
+    assert!(!stage.shell.tabs.front().busy(), "a3 in front is idle");
+    assert!(stage.shell.tabs.iter().any(Tab::busy), "a1 behind works");
+    stage.shell.focused(false, stage.now);
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "the agent behind keeps the ticks coming, with no steps between"
+    );
+
+    stage.pass(TICK);
+    stage.shell.frame(stage.now);
+    stage.pass(ANIMATION);
+    assert!(!stage.shell.dirty(), "nothing in front moved halfway");
+}
+
+#[test]
+fn a_busy_window_steps_its_animation_only_with_the_tick() {
+    let mut stage = stage();
+    stage.shell.stats.load = Load::fixed(AnimationPace::Once);
+    stage.seed(true);
+    stage.shell.focused(false, stage.now);
+    stage.pass(TICK);
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "no steps between ticks while the window has no time for them"
+    );
+}
+
+#[test]
+fn a_notification_steps_the_animation_twice_with_the_tick() {
+    let mut stage = stage();
+    stage.seed(true);
+    stage.shell.focused(false, stage.now);
+    stage.shell.copied(3, Ok(()));
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "a step under a notification draws everything, so none between ticks"
+    );
+    let frame = stage.shell.tabs.front().tui.animation_frame();
+    stage.pass(TICK);
+    assert_eq!(
+        stage.shell.tabs.front().tui.animation_frame(),
+        frame.wrapping_add(2),
+        "the tick takes both steps, so the animation keeps its speed"
+    );
 }
 
 #[test]

@@ -119,6 +119,7 @@ fn pacing_from_env() -> frames::Pacing {
     ms.and_then(|ms| ms.parse().ok())
         .map_or_else(frames::Pacing::default, |ms| frames::Pacing {
             min_frame: Duration::from_millis(ms),
+            ..frames::Pacing::default()
         })
 }
 

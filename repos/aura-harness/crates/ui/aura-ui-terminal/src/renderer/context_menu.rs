@@ -12,7 +12,7 @@
 use super::hud::truncate;
 use super::text::display_width;
 use crate::app::{AppState, MenuTarget, SubmenuEntry, WorkspaceTarget};
-use crate::components::{cell_style, popup_block, CellState};
+use crate::components::{fill_style, popup_block, CellState};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -236,7 +236,7 @@ fn setting_label(app: &App, target: &MenuTarget, key: &str) -> String {
 /// A row of a menu, lit across when it is the highlighted one.
 fn row_line(theme: &Theme, text: String, selected: bool) -> Line<'static> {
     let state = CellState::of(false, selected);
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.foreground));
+    let cell = fill_style(theme, state, Style::default().fg(theme.colors.foreground));
     let style = cell.bg.map_or(cell.text, |bg| cell.text.bg(bg));
     Line::styled(text, style)
 }

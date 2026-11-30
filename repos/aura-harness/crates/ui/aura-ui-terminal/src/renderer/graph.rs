@@ -13,7 +13,7 @@ use crate::events::{TraceNode, TraceNodeStatus};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{Clear, Paragraph},
     Frame,

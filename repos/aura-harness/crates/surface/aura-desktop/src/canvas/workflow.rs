@@ -19,6 +19,7 @@ use crate::text::{Align, Face, Label, Shaping, TextSystem};
 use aura_ui_terminal::canvas::{
     CanvasRect, Gesture, Hit, Node, NodeKind, Placement, RunStatus, Selected,
 };
+use aura_ui_terminal::components::StatusDot;
 use aura_ui_terminal::HostedWorkflow;
 use unicode_width::UnicodeWidthStr;
 
@@ -308,16 +309,17 @@ impl Pen<'_, '_> {
             .hosted
             .run
             .and_then(|run| run.status_of(&node.id));
-        let (word, color) = status.map_or(("idle", colors.muted), |s| status_look(s, colors));
+        let idle = (StatusDot::Off.glyph(), "idle", colors.muted);
+        let (glyph, word, color) = status.map_or(idle, |s| status_look(s, colors));
         let size = self.size;
         let at = |row: f32| (left + 2.0 * size.0, top + row * size.1);
-        self.write(&head, at(1.0), colors.fg, true);
-        self.write(&second, at(2.0), colors.muted, false);
-        self.write(&format!("\u{25cf} {word}"), at(3.0), color, false);
+        self.write(&head, at(1.0), colors.fg);
+        self.write(&second, at(2.0), colors.muted);
+        self.write(&format!("{glyph} {word}"), at(3.0), color);
     }
 
     /// `text` with its top left at pixel `(x, y)`; a bar when zoomed out.
-    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color, bold: bool) {
+    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color) {
         let at = Point::new(x.round(), y.round());
         if self.zoom < GREEK_BELOW {
             let width = (text.width() as f32 * self.size.0).round();
@@ -329,7 +331,7 @@ impl Pen<'_, '_> {
         }
         let label = Label {
             text,
-            face: Face::mono(bold),
+            face: Face::mono(false),
             size: (self.metrics.font_size * self.zoom * 2.0).round() / 2.0,
             line_height: self.size.1,
             shaping: Shaping::Advanced,
@@ -342,15 +344,16 @@ impl Pen<'_, '_> {
     }
 }
 
-/// How a run's status of a node reads: its word and its color.
-const fn status_look(status: RunStatus, colors: Colors) -> (&'static str, Color) {
-    match status {
-        RunStatus::Pending => ("pending", colors.pending),
-        RunStatus::Running => ("running", colors.warning),
-        RunStatus::Ok => ("done", colors.success),
-        RunStatus::Failed => ("failed", colors.error),
-        RunStatus::Cancelled => ("cancelled", colors.muted),
-    }
+/// How a run's status of a node reads: the shared status dot's glyph, as
+/// the terminal draws it, its word and its color.
+const fn status_look(status: RunStatus, colors: Colors) -> (&'static str, &'static str, Color) {
+    let color = match status {
+        RunStatus::Pending => colors.pending,
+        RunStatus::Running | RunStatus::Ok => colors.success,
+        RunStatus::Failed => colors.error,
+        RunStatus::Cancelled => colors.muted,
+    };
+    (status.dot().glyph(), status.label(), color)
 }
 
 #[cfg(test)]

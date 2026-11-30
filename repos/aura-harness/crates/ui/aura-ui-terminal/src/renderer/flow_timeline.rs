@@ -23,12 +23,7 @@ use crate::app::format::format_cost;
 use crate::components::truncate_record_info;
 use crate::events::TraceNodeStatus;
 use crate::{App, Theme};
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Modifier, Style},
-    Frame,
-};
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 

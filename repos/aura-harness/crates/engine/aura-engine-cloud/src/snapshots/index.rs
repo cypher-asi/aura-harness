@@ -28,6 +28,18 @@ pub struct SnapshotRecord {
     /// build before its first claim when they differ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aura_build: Option<String>,
+    /// Builds in a row made on the snapshot before (keeping its build
+    /// output) since the last one made on the base.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub warm: u32,
+    /// The crates the last build on the base compiled: about what the
+    /// next one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crates: Option<u64>,
+}
+
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The snapshots built, by key

@@ -22,7 +22,7 @@ fn foreign_label(
 ) -> Option<String> {
     let hub = cloud?;
     let owner = hub.owner_of(agent)?;
-    (owner != *current).then(|| owner_label(hub, agent))
+    (!current.manages(&owner)).then(|| owner_label(hub, agent))
 }
 
 /// The agent placed on the machine `agent` runs on: the one that spawned
@@ -78,7 +78,7 @@ fn saved_state(
         asleep: false,
         machine_state: None,
         cloud_ready: crate::integrations::cloud::cloud_configured(),
-        owner: (saved.owner != *current)
+        owner: (!current.manages(&saved.owner))
             .then(|| owner_text(Some(&saved.owner), saved.owner_name.clone())),
     }
 }

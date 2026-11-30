@@ -223,7 +223,7 @@ fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
     let c = &theme.colors;
     for (title, glyph, color, said) in [
         ("queued-one", "●", c.muted, "queued Nov 27 2024"),
-        ("testing-one", "●", c.warning, "testing · "),
+        ("testing-one", "◐", c.success, "testing · "),
         ("landed-one", "●", c.success, "landed Nov 27 2024"),
         ("failed-one", "●", c.error, "failed Nov 27 2024"),
         ("parked-one", "○", c.muted, "parked · queued"),
@@ -331,7 +331,7 @@ fn test_queue_tab_has_no_bold_and_only_its_dots_colored() {
                 break;
             }
             assert!(!cell.modifier.contains(Modifier::BOLD), "bold at {x},{y}");
-            if cell.symbol().trim().is_empty() || ["●", "○"].contains(&cell.symbol()) {
+            if cell.symbol().trim().is_empty() || ["●", "◐", "○"].contains(&cell.symbol()) {
                 continue;
             }
             assert!(
