@@ -18,9 +18,14 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+# Holding the opened integration credentials while they are read.
+zeroize = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
+# Writing integration credentials the way the app does, so a change to
+# that file's format fails the integrations domain's tests.
+aura-engine-integrations = { path = "../../engine/aura-engine-integrations" }
 chrono = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }

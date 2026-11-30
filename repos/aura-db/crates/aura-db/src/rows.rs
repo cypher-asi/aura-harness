@@ -33,16 +33,24 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Each integration's settings (config values, who may use it),
+    /// keyed by integration id
+    Integrations,
+    /// Each integration's credential, keyed by integration id; only ever
+    /// a sealed body
+    IntegrationSecrets,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::Integrations,
+        Self::IntegrationSecrets,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -54,6 +62,9 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            // 6 to 19 are left to the stores section 7.1 copies first.
+            Self::Integrations => 20,
+            Self::IntegrationSecrets => 21,
         }
     }
 
@@ -66,6 +77,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::Integrations => "integrations",
+            Self::IntegrationSecrets => "integration_secrets",
         }
     }
 }

@@ -20,11 +20,13 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 mod families;
+pub mod integrations;
 mod registry;
 mod sync;
 mod verify;
 
 pub use families::{Families, FamilyTable, SETTINGS};
+pub use integrations::Integrations;
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

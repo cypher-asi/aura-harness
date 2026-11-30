@@ -1401,6 +1401,7 @@ version = "0.1.0"
 dependencies = [
  "aura-core-types",
  "aura-db",
+ "aura-engine-integrations",
  "aura-store-db",
  "aura-store-record",
  "chrono",
@@ -1412,6 +1413,7 @@ dependencies = [
  "tracing",
  "uuid",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]

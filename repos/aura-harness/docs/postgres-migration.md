@@ -11,8 +11,8 @@ which the app reads agents' records from that copy where it is verified,
 falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
 write-ahead buffer (section 4). Phase 5 copies the other stores, one per
-PR (section 7.1): the registry and the agent settings are copied and
-verified so far.
+PR (section 7.1): the registry, the agent settings and the integrations
+are copied and verified so far.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -422,9 +422,10 @@ starting. Local data is never deleted and nothing is copied down.
 |---|---|---|
 | Registry | `agents`, `projects`, `registry_meta` | copied and verified |
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
+| Integrations | `integrations`, `integration_secrets` | copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9) |
 
 The order of the rest: agent memories, channels, workflows, process history and approval rules, owed
-reports, integrations, sessions and chat notes (with blobs), file
+reports, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, Gate's attempts, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
