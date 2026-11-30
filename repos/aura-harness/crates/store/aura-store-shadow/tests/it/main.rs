@@ -6,6 +6,7 @@
 
 mod checked;
 mod checkpoints;
+mod cloud;
 mod domains;
 mod gate;
 mod history;

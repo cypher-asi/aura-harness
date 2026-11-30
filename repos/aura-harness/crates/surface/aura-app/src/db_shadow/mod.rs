@@ -196,6 +196,9 @@ pub(crate) fn domains(
         Arc::new(HistoryAndRules::new(data_dir)),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
         Arc::new(aura_store_shadow::FileCheckpointMeta::of_store(store)),
+        Arc::new(aura_store_shadow::CloudState::in_dir(
+            crate::event_loop::cloud_home(),
+        )),
         Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
     ]
 }
