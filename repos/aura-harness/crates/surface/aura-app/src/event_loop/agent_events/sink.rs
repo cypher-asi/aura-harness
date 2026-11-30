@@ -377,7 +377,15 @@ impl TurnEventSink for UiCommandSink {
             (PROGRESS_CONTEXT_SUMMARIZED, Some(message)) => {
                 self.ui.send(UiCommand::Compacted(message)).await;
             }
-            (PROGRESS_TODOS_UPDATED | PROGRESS_CONTEXT_SUMMARIZED, None) => {}
+            (aura_agent::PROGRESS_PLAN_FALLBACK, Some(message)) => {
+                self.show_plan_fallback(&message).await;
+            }
+            (
+                PROGRESS_TODOS_UPDATED
+                | PROGRESS_CONTEXT_SUMMARIZED
+                | aura_agent::PROGRESS_PLAN_FALLBACK,
+                None,
+            ) => {}
             (_, Some(message)) => self.ui.send(UiCommand::SetStatus(message)).await,
             (_, None) => {
                 let status = match tool_name {
@@ -409,4 +417,19 @@ impl TurnEventSink for UiCommandSink {
 
     // `StepComplete` and `ToolComplete` use the default no-op impls; the
     // TUI derives UI transitions from the events above.
+}
+
+impl UiCommandSink {
+    /// Show the plan-limit fallback `message` (a notice as JSON) tells of
+    /// in the chat and on the agent's rows.
+    async fn show_plan_fallback(&self, message: &str) {
+        match serde_json::from_str::<aura_agent::PlanFallbackNotice>(message) {
+            Ok(notice) => {
+                let hub = self.plan.hub.hub();
+                let rows = hub.as_deref().map(|hub| (hub, self.plan.agent));
+                crate::event_loop::subagents::show_plan_fallback(rows, &self.ui, &notice).await;
+            }
+            Err(e) => debug!(error = %e, "Unreadable plan fallback notice"),
+        }
+    }
 }

@@ -336,3 +336,20 @@ fn test_notification_types() {
     assert_ne!(NotificationType::Success, NotificationType::Warning);
     assert_ne!(NotificationType::Warning, NotificationType::Error);
 }
+
+#[test]
+fn model_fallback_asks_for_the_plan_limit_fallback() {
+    let (mut app, mut rx) = app_with_models(Some("alice"));
+    app.handle_command("/model fallback zos");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::SetPlanFallback(Some(value))) if value == "zos"
+    ));
+    app.handle_command("/model fallback");
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::SetPlanFallback(None))));
+    app.handle_command("/model Fallback  off ");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::SetPlanFallback(Some(value))) if value == "off"
+    ));
+}

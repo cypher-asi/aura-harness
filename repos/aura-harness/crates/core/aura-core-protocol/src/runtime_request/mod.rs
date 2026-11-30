@@ -362,6 +362,12 @@ pub struct ModelSelection {
     /// `chat_title`. Absent when the chat needs no title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_model: Option<String>,
+    /// Where a `claude/*` call goes once its plan's limit is reached:
+    /// `"zos"` retries it on its aura-router twin, billed to the zOS
+    /// account of `auth_jwt`, until the plan resets; `"off"` fails it.
+    /// Absent leaves it to the harness's `AURA_PLAN_LIMIT_FALLBACK`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_limit_fallback: Option<String>,
 }
 
 /// "Where the agent runs."

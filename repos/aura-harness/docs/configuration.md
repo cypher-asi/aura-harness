@@ -22,10 +22,19 @@ Cloud LLM traffic billed to the zOS account goes through the AURA router (proxy)
 | `AURA_GENERATION_STREAM_IDLE_TIMEOUT_SECS` | `300` | Maximum quiet window while proxying generation SSE from the router before emitting `STREAM_IDLE_TIMEOUT`. |
 | `AURA_LLM_MAX_RETRIES` | `8` | Per-model retry budget before falling back. |
 | `AURA_LLM_MAX_RETRY_WAIT_SECS` | `300` | Longest wait a rate-limited (429) model call retries through. A provider asking to wait longer, like a Claude or ChatGPT plan's 5-hour or weekly limit, ends the turn at once with the limit and when it resets. |
+| `AURA_PLAN_LIMIT_FALLBACK` | `off` | `zos` continues a `claude/*` model whose Claude plan hit its limit on the same model through aura-router (`claude/X` → `aura-X`), billed to your zOS account, until the plan resets. Needs a zOS sign-in. See [Plan-limit fallback](#plan-limit-fallback). |
 | `AURA_DISABLE_PROMPT_CACHING` | — | `1` / `true` / `yes` disables prompt-caching directives. |
 | `AURA_PROMPT_CACHE_TTL` | `5m` | `1h` keeps Anthropic prompt-cache entries for an hour instead of five minutes, so a session that pauses between turns still gets cache hits. Writes cost more than with the 5-minute cache. Read once at startup. |
 
 Further optional tuning (read by `AnthropicConfig::from_env`): `AURA_LLM_BACKOFF_INITIAL_MS` (`250`), `AURA_LLM_BACKOFF_CAP_MS` (`30000`), `AURA_LLM_MIN_REQUEST_INTERVAL_MS` (`0` = disabled), `AURA_LLM_EMERGENCY_BODY_CAP_BYTES` (`524288`; `0` disables), `AURA_LLM_CLOUDFLARE_MAX_RETRIES` (`3`).
+
+### Plan-limit fallback
+
+By default a `claude/*` turn that hits the Claude plan's 5-hour or weekly limit ends with the limit and when it resets. With `AURA_PLAN_LIMIT_FALLBACK=zos`, or `/model fallback zos` for the agent on screen (`/model fallback off` turns it off again, `/model fallback` says what it is), the refused call is retried once on the model's aura-router twin with the same conversation, billed to the zOS account. The chat says "Claude plan limit reached; continuing on zOS credits" once, and the agent's row says so until the plan's reset time. Until then its calls go straight to the twin; the first call after it goes back to the plan, and the chat says so.
+
+There is no fallback, and the turn fails exactly as before, when it is off, when zOS isn't signed in (`/login`), or for any model outside `claude/*`. If the twin fails too, the turn fails with the twin's error. A `/model fallback` choice lasts until the app restarts; the variable is the lasting setting.
+
+Cloud agents behave the same: the hub sends each agent's choice with its turn (`ModelSelection.plan_limit_fallback`), together with the zOS token it already sends for `aura-*` models, so the machine needs no secret of its own. Without a zOS sign-in on the hub there is no token, and no fallback.
 
 ## Agent mode
 

@@ -29,6 +29,7 @@ pub struct ModelRequestBuilder {
     prompt_cache_key: Option<String>,
     prompt_cache_retention: Option<PromptCacheRetention>,
     cache_salt: Option<String>,
+    plan_limit_fallback: Option<crate::PlanLimitFallback>,
     metadata: ModelRequestMetadata,
 }
 
@@ -57,6 +58,7 @@ impl ModelRequestBuilder {
             prompt_cache_key: None,
             prompt_cache_retention: None,
             cache_salt: None,
+            plan_limit_fallback: None,
             metadata: ModelRequestMetadata::default(),
         }
     }
@@ -187,6 +189,13 @@ impl ModelRequestBuilder {
         self
     }
 
+    /// Set the [`ModelRequest::plan_limit_fallback`].
+    #[must_use]
+    pub const fn plan_limit_fallback(mut self, fallback: Option<crate::PlanLimitFallback>) -> Self {
+        self.plan_limit_fallback = fallback;
+        self
+    }
+
     #[must_use]
     pub const fn request_kind(mut self, kind: ModelRequestKind) -> Self {
         self.metadata.kind = Some(kind);
@@ -246,6 +255,7 @@ impl ModelRequestBuilder {
                 .map(aura_core_protocol::clamp_prompt_cache_key),
             prompt_cache_retention: self.prompt_cache_retention,
             cache_salt: self.cache_salt,
+            plan_limit_fallback: self.plan_limit_fallback,
             metadata: self.metadata,
         })
     }

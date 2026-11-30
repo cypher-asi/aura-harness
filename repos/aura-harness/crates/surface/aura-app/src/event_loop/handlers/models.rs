@@ -86,6 +86,57 @@ fn needs_local_probe(models: &crate::model_selection::ModelSelection, typed: &st
             && models.resolve(typed).is_none_or(|id| is_local(&id)))
 }
 
+/// `/model fallback [zos|off]` for the agent on screen: report where its
+/// `claude/*` calls go at the plan's limit, or set it.
+pub(in crate::event_loop) async fn handle_set_plan_fallback(
+    state: &mut LoopState<'_>,
+    value: Option<&str>,
+) {
+    let command = plan_fallback_reply(state, value);
+    let _ = state.commands.send(command).await;
+}
+
+/// What `/model fallback` with `value` does and says.
+fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand {
+    use aura_model::PlanLimitFallback;
+    let fallbacks = &state.hub.status.plan_fallbacks;
+    let agent = state.active;
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        let now = fallbacks.of(agent);
+        let whose = if fallbacks.is_chosen(agent) {
+            "this agent's"
+        } else {
+            "the default (AURA_PLAN_LIMIT_FALLBACK)"
+        };
+        return system_message(format!(
+            "Plan-limit fallback: {} ({whose}). `/model fallback zos` continues a              claude/* model on its aura-router twin, billed to zOS, once the Claude plan's              limit is reached; `/model fallback off` stops there.",
+            now.as_str()
+        ));
+    };
+    let Some(fallback) = PlanLimitFallback::parse(value) else {
+        return UiCommand::ShowWarning(format!(
+            "Unknown plan-limit fallback: {value}. Use zos or off."
+        ));
+    };
+    fallbacks.choose(agent, fallback);
+    info!(agent = %agent, fallback = fallback.as_str(), "Plan-limit fallback set");
+    let signed_in = state.auth.vault().zos_session().is_some()
+        || state.agent_loop.config().auth_token.is_some();
+    match fallback {
+        PlanLimitFallback::Zos if !signed_in => UiCommand::ShowWarning(
+            "Plan-limit fallback: zos, but zOS is not signed in, so a Claude plan limit still              ends the turn. Sign in with /login."
+                .to_string(),
+        ),
+        PlanLimitFallback::Zos => UiCommand::ShowSuccess(
+            "Plan-limit fallback: zos. At the Claude plan's limit this agent continues on              zOS credits until the plan resets."
+                .to_string(),
+        ),
+        PlanLimitFallback::Off => UiCommand::ShowSuccess(
+            "Plan-limit fallback: off. A Claude plan limit ends the turn.".to_string(),
+        ),
+    }
+}
+
 /// Pin the thinking level of the next turns to `level`, or hand it back
 /// to each model for `None`.
 pub(in crate::event_loop) async fn handle_set_thinking(

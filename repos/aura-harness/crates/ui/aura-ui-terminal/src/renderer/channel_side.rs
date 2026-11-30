@@ -234,6 +234,16 @@ fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme
     }
 }
 
+/// What a member's second row warns of while its work goes on: that its
+/// calls run on zOS credits after the Claude plan's limit, or that its
+/// machine is low on disk.
+fn warning_status(member: &AgentSummary) -> Option<String> {
+    member
+        .plan_fallback
+        .clone()
+        .or_else(|| member.low_disk.as_deref().map(low_disk_status))
+}
+
 /// What a member's first row calls it: the permanent agent it is an
 /// instance of, `subagent` for a subagent of none, else its name.
 fn member_name(member: &AgentSummary) -> &str {
@@ -276,8 +286,8 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
     if let Some(step) = &member.start_step {
         return (super::member_tooltip::step_status(step), theme.colors.muted);
     }
-    if let Some(free) = &member.low_disk {
-        return (low_disk_status(free), theme.colors.warning);
+    if let Some(said) = warning_status(member) {
+        return (said, theme.colors.warning);
     }
     if let Some(said) = update_failed_line(app, member, theme) {
         return said;

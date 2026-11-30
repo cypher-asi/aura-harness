@@ -74,6 +74,10 @@ pub struct Session {
     /// Model that titles the chat from the next turn's prompt, from
     /// `ModelSelection::title_model`; taken by that turn.
     pub(crate) title_model: Option<String>,
+    /// Where the turn's `claude/*` calls go at the plan's limit, as the
+    /// hub chose for the agent (`ModelSelection::plan_limit_fallback`);
+    /// `None` leaves it to this node's `AURA_PLAN_LIMIT_FALLBACK`.
+    pub(crate) plan_limit_fallback: Option<aura_model::PlanLimitFallback>,
     /// Maximum agentic steps per turn.
     pub(crate) max_turns: u32,
     /// Installed tools registered for this session.
@@ -193,6 +197,7 @@ impl Session {
             temperature: None,
             user_thinking_effort: None,
             title_model: None,
+            plan_limit_fallback: None,
             max_turns: aura_core_types::MAX_TURNS,
             installed_tools: Vec::new(),
             installed_integrations: Vec::new(),
@@ -320,6 +325,7 @@ impl Session {
             max_context_tokens: Some(self.context_window_tokens),
             stream_timeout: agent_loop_stream_timeout(),
             auth_token: self.auth_token.clone(),
+            plan_limit_fallback: self.plan_limit_fallback,
             upstream_provider_family: None,
             // Chat picker's thinking-level selection hard-pins effort
             // for the whole turn; `None` keeps the internal taper.

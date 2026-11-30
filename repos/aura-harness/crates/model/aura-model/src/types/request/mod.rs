@@ -92,6 +92,10 @@ pub struct ModelRequest {
     /// writes it as a short inert marker into the earliest prompt content
     /// it caches; `None` sends the request exactly as without this field.
     pub cache_salt: Option<String>,
+    /// Where a `claude/*` call goes once its plan's limit is reached
+    /// ([`crate::plan_fallback`]); `None` leaves it to the provider's
+    /// default (`AURA_PLAN_LIMIT_FALLBACK`).
+    pub plan_limit_fallback: Option<crate::PlanLimitFallback>,
     /// Optional request-contract metadata used by provider-bound validation.
     pub metadata: ModelRequestMetadata,
 }

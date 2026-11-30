@@ -24,6 +24,7 @@ async fn forward(events: Vec<AgentLoopEvent>) -> (Vec<UiCommand>, ForwarderState
         workspace: PathBuf::new(),
         building: None,
         build: Build::WhenAsked,
+        hub: crate::event_loop::HubLink::default(),
     };
     let ui = AgentUi::new(commands, agent);
     let state = forward_agent_events(events_rx, ui, None, None, plan, None).await;

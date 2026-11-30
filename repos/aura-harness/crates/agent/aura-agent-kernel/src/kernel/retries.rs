@@ -23,7 +23,8 @@ impl Retries {
         let outer = DEBUG_RETRY_OBSERVER.try_with(Arc::clone).ok();
         let seen = Arc::clone(&self.0);
         let observer: RetryObserver = Arc::new(move |info: RetryInfo| {
-            {
+            // A call served by its plan's zOS twin is no retry.
+            if info.plan_fallback.is_none() {
                 let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
                 seen.count = seen.count.saturating_add(1);
                 seen.last = Some(info.clone());

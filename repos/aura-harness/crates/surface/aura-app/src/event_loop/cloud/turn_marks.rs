@@ -62,6 +62,21 @@ fn says_waiting(event: &RemoteEvent) -> bool {
     matches!(event, RemoteEvent::Status(status) if status == crate::cloud::hub::WAITING)
 }
 
+/// Show the plan-limit fallback `event` tells of, if it is one, in the
+/// chat and on the agent's rows. Returns whether it was.
+pub(super) async fn shows_plan_fallback(
+    ui: &AgentUi,
+    extras: &super::forward::TurnExtras,
+    event: &RemoteEvent,
+) -> bool {
+    let RemoteEvent::PlanFallback(notice) = event else {
+        return false;
+    };
+    let rows = extras.waiting.as_ref().map(|mark| (&*mark.hub, mark.agent));
+    crate::event_loop::subagents::show_plan_fallback(rows, ui, notice).await;
+    true
+}
+
 /// A boot console's title when the machine wakes.
 pub(super) const WAKING: &str = "Waking cloud machine";
 

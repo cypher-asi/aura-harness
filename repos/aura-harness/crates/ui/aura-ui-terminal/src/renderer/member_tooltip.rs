@@ -65,6 +65,11 @@ fn full_status(member: &AgentSummary) -> Option<String> {
     if member.starting {
         return Some(starting_status(member));
     }
+    if let Some(said) = &member.plan_fallback {
+        return Some(format!(
+            "{said} until the Claude plan resets; /model fallback off stops it"
+        ));
+    }
     member.start_step.as_ref().map(step_status)
 }
 

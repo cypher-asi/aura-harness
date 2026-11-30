@@ -51,6 +51,10 @@ pub const ERROR_INSUFFICIENT_CREDITS: &str = "insufficient_credits";
 /// until later; `message` says which, and when it resets.
 pub const ERROR_LIMIT_REACHED: &str = "limit_reached";
 
+/// Progress stage of a `claude/*` call served by its plan's zOS twin, or
+/// back on the plan: its message is an [`PlanFallbackNotice`] as JSON.
+pub const PROGRESS_PLAN_FALLBACK: &str = aura_model::plan_fallback::PLAN_FALLBACK_STAGE;
+pub use aura_model::PlanFallbackNotice;
 pub use mapper::{map_agent_loop_event, TurnEventSink};
 pub use types::{AgentLoopEvent, TurnEvent};
 pub use wire::DebugEvent;

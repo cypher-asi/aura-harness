@@ -9,7 +9,8 @@ mod process_rows;
 mod session;
 
 pub(in crate::event_loop) use models::{
-    announce_models, handle_select_model, handle_set_thinking, show_system_message, system_message,
+    announce_models, handle_select_model, handle_set_plan_fallback, handle_set_thinking,
+    show_system_message, system_message,
 };
 pub(in crate::event_loop) use process_rows::{handle_kill_process, turn_summary};
 pub(in crate::event_loop) use session::{handle_init_project, handle_new_session, handle_resume};
@@ -107,6 +108,7 @@ fn turn_plan(session: &AgentSession) -> TurnPlan {
             .then(|| session.active_plan.clone())
             .flatten(),
         build: session.plan_build,
+        hub: session.hub.clone(),
     }
 }
 
