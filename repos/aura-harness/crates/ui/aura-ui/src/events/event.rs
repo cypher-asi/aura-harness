@@ -248,6 +248,11 @@ pub enum UiEvent {
     /// `None` lets each model pick its own
     SetThinking(Option<String>),
 
+    /// User set where the agent on screen's `claude/*` calls go once the
+    /// Claude plan's limit is reached (`/model fallback zos|off`); `None`
+    /// asks what it is
+    SetPlanFallback(Option<String>),
+
     /// User confirmed killing the process with this [`ProcessSummary::id`]
     KillProcess(String),
 

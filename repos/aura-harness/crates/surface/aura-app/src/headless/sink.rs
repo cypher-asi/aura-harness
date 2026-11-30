@@ -259,6 +259,18 @@ impl TurnEventSink for HeadlessSink {
                 self.output
                     .event(&StreamEvent::Compacted { message: &message });
             }
+            aura_agent::PROGRESS_PLAN_FALLBACK => {
+                match serde_json::from_str::<aura_agent::PlanFallbackNotice>(&message) {
+                    Ok(notice) => tracing::warn!(
+                        model = %notice.model,
+                        twin = %notice.twin,
+                        restored = notice.restored,
+                        "{}",
+                        notice.chat_text(aura_core_types::time::now_ms() / 1000)
+                    ),
+                    Err(e) => debug!(error = %e, "Unreadable plan fallback notice"),
+                }
+            }
             _ => {}
         }
     }

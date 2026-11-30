@@ -40,6 +40,8 @@ pub(crate) struct AgentStatus {
     update_failed: Mutex<HashMap<AgentId, String>>,
     /// Cloud agents whose machine is low on disk, and what it has free
     low_disk: Mutex<HashMap<AgentId, String>>,
+    /// Each agent's plan-limit fallback, and which run on their zOS twins
+    pub(crate) plan_fallbacks: super::plan_fallback::PlanFallbacks,
 }
 
 /// A start's, a reconnect's or an update's plan, by stage key, what it
@@ -328,6 +330,10 @@ impl AgentHub {
         // Beside what it does: an old node still runs its turns.
         row.update_failed = self.status.update_failed(agent_id);
         row.low_disk = self.status.low_disk(agent_id);
+        row.plan_fallback = self
+            .status
+            .plan_fallbacks
+            .row_text(agent_id, aura_core_types::time::now_ms() / 1000);
         match live {
             LiveState::Failed { why, .. } => row.error = Some(why),
             LiveState::Starting(step) => {

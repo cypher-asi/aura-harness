@@ -336,6 +336,7 @@ impl AgentHub {
     ) -> (AgentLoopConfig, Vec<ToolDefinition>) {
         let top_level = lock(&self.registry).is_top_level_agent(agent_id);
         let (mut config, tools) = self.ranked_turn(definition, workspace, top_level);
+        config.plan_limit_fallback = Some(self.status.plan_fallbacks.of(agent_id));
         if self.mode_of(agent_id) == PermissionMode::Plan {
             config.system_prompt.push_str("\n\n");
             config
@@ -384,6 +385,7 @@ impl AgentHub {
                 .map(|tool| tool.name)
                 .filter(|name| kept.iter().all(|tool| &tool.name != name))
                 .collect(),
+            plan_limit_fallback: Some(self.status.plan_fallbacks.of(agent_id).as_str().to_string()),
             ..TurnAsk::default()
         }
     }

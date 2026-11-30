@@ -124,6 +124,7 @@ fn a_timeout_names_the_retry_it_was_waiting_on() {
         model: "claude-opus-4-7".to_string(),
         status: Some(529),
         message: Some("Overloaded".to_string()),
+        plan_fallback: None,
     };
     let report = ErrorReport::timed_out(Duration::from_secs(120), Some(&retry));
     assert_eq!(report.kind, ErrorKind::Timeout);

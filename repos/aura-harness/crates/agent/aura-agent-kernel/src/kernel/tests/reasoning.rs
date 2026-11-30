@@ -91,6 +91,7 @@ impl ModelProvider for OverloadedThenSilent {
             model: "test-model".to_string(),
             status: Some(529),
             message: Some("Overloaded".to_string()),
+            plan_fallback: None,
         });
         std::future::pending().await
     }

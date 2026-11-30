@@ -4,7 +4,7 @@
 //! from the record as the hub copies it.
 
 pub(super) use super::turn_marks::WaitingMark;
-use super::turn_marks::{console_kind, wakes};
+use super::turn_marks::{console_kind, shows_plan_fallback, wakes};
 use super::*;
 
 /// Applies a cloud chat's title.
@@ -206,6 +206,9 @@ pub(super) async fn forward(
             }
             continue;
         }
+        if shows_plan_fallback(ui, extras, &event).await {
+            continue;
+        }
         if let Some(mark) = &extras.waiting {
             mark.see(&event).await;
         }
@@ -354,6 +357,7 @@ impl<'a> TurnChat<'a> {
             RemoteEvent::Boot(_)
             | RemoteEvent::Title(_)
             | RemoteEvent::Copied
+            | RemoteEvent::PlanFallback(_)
             | RemoteEvent::CopyFailed(_) => {}
             // `close_open` ended the reply the call wrote.
             RemoteEvent::ModelCallEnd => {}

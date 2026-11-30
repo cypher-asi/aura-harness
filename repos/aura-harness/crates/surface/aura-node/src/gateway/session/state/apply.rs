@@ -133,6 +133,11 @@ impl Session {
             self.max_turns = max_turns;
         }
         self.title_model = model.title_model.filter(|m| !m.trim().is_empty());
+        // Every turn says it again, so a choice switched off is off.
+        self.plan_limit_fallback = model
+            .plan_limit_fallback
+            .as_deref()
+            .and_then(aura_model::PlanLimitFallback::parse);
     }
 
     fn apply_capabilities(&mut self, agent_capabilities: AgentCapabilities) {

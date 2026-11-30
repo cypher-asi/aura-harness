@@ -5,7 +5,9 @@ use super::drop_marks::drop_line_at;
 use super::{agent_badge, draw_list, split_pinned, working_icon, FAILED_ICON};
 use crate::components::mark_drop;
 pub(in crate::renderer) use crate::components::DROP_RAIL;
-use crate::components::{cell_style, format_ago, list_row, tree_row, CellState, StatusIcon};
+use crate::components::{
+    cell_style, format_ago, list_row, tree_row, CellState, RowBadge, StatusIcon,
+};
 use crate::renderer::chrome::ScrollView;
 use crate::{
     animation::AURA_WIDTH,
@@ -319,7 +321,7 @@ impl<'s> Swarm<'s> {
         let ago = agent.last_active_ms.map(|ms| format_ago(ms, self.now_ms));
         let name = if agent.error.is_some() {
             Style::default().fg(crate::renderer::failure_color(theme))
-        } else if agent.waiting_for_sign_in {
+        } else if agent.waiting_for_sign_in || agent.plan_fallback.is_some() {
             Style::default().fg(theme.colors.warning)
         } else if agent.depth == 0 {
             crate::components::list_primary(theme)
@@ -345,6 +347,7 @@ impl<'s> Swarm<'s> {
         let cloud = super::cloud_mark(app, agent);
         let active = app.cloud_agent_active(agent);
         let badge = agent_badge(self.theme, (agent.plan_mode, active), cloud.as_ref());
+        let badge = with_zos_badge(badge, agent.plan_fallback.is_some(), theme);
         let end = AgentRowEnd::agent(ago.as_deref());
         tree_row(
             self.width,
@@ -453,3 +456,28 @@ fn project_label(agent: &crate::events::AgentSummary) -> String {
         .map_or_else(|| agent.name.clone(), ToString::to_string)
         .to_uppercase()
 }
+
+/// What an agent's row says after its name while its Claude plan's
+/// limit is reached and its calls run on zOS credits: `badge`, with
+/// [`ZOS_BADGE`] in the warning color in its free slot, if it has one.
+fn with_zos_badge<'b>(
+    badge: Option<RowBadge<'b>>,
+    on_zos: bool,
+    theme: &Theme,
+) -> Option<RowBadge<'b>> {
+    if !on_zos {
+        return badge;
+    }
+    let zos = (ZOS_BADGE, theme.colors.warning);
+    match badge {
+        None => Some(RowBadge::new(zos.0, zos.1)),
+        Some(badge) if badge.then.is_none() => Some(RowBadge {
+            then: Some(zos),
+            ..badge
+        }),
+        full => full,
+    }
+}
+
+/// The mark of an agent on zOS credits after its plan's limit.
+pub(in crate::renderer) const ZOS_BADGE: &str = " zOS";

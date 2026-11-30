@@ -135,7 +135,8 @@ pub fn routed_provider(
         .with_sse_for_all_models()
         .with_reasoning_origin(ReasoningOrigin::Local);
     let router = AnthropicProvider::new(router_cfg)?;
-    let mut routed = RoutedProvider::new(Arc::new(local), Arc::new(router));
+    let mut routed = RoutedProvider::new(Arc::new(local), Arc::new(router))
+        .with_plan_limit_fallback(crate::PlanLimitFallback::from_env());
     if let Some(resolver) = subscriptions {
         let claude = AnthropicProvider::new(AnthropicConfig::anthropic_direct())?
             .without_router_body_extensions();

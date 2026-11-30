@@ -62,6 +62,7 @@ impl LoopState {
             .tool_choice(tool_choice)
             .thinking_effort(thinking_effort)
             .auth_token(config.auth_token.clone())
+            .plan_limit_fallback(config.plan_limit_fallback)
             .upstream_provider_family(config.upstream_provider_family.clone())
             .aura_project_id(config.aura_project_id.clone())
             .aura_agent_id(config.aura_agent_id.clone())

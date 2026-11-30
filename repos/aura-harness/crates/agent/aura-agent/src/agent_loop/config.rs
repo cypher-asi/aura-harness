@@ -70,6 +70,10 @@ pub struct AgentLoopConfig {
     pub model: String,
     /// JWT auth token for proxy routing.
     pub auth_token: Option<String>,
+    /// Where a `claude/*` call goes once its plan's limit is reached
+    /// (`/model fallback`); `None` leaves it to the provider's default
+    /// (`AURA_PLAN_LIMIT_FALLBACK`).
+    pub plan_limit_fallback: Option<aura_model::PlanLimitFallback>,
     /// Optional upstream provider family hint for managed proxy routing.
     pub upstream_provider_family: Option<String>,
     /// Tool names the user wants prioritized for the current turn.
@@ -341,6 +345,7 @@ impl AgentLoopConfig {
             system_prompt: String::new(),
             model: model.into(),
             auth_token: None,
+            plan_limit_fallback: None,
             upstream_provider_family: None,
             tool_hints: None,
             aura_project_id: None,

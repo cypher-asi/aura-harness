@@ -68,7 +68,11 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::TogglePlan(_) | E::RequestPolicies(_) => Domain::Permissions,
         E::ShowStatus | E::ShowGate | E::OpenGraph(_) | E::OpenFlow(_) => Domain::Views,
         E::ListRuns | E::LabelStep { .. } | E::ShowHelp | E::ShowHistory(_) => Domain::Views,
-        E::Clear | E::NewSession | E::SelectModel(_) | E::SetThinking(_) => Domain::Session,
+        E::Clear
+        | E::NewSession
+        | E::SelectModel(_)
+        | E::SetThinking(_)
+        | E::SetPlanFallback(_) => Domain::Session,
         E::Resume { .. } | E::InitProject { .. } | E::Rewind { .. } => Domain::Session,
         E::Diff { .. } | E::Compare { .. } | E::Bench { .. } => Domain::Session,
         E::Log { .. } | E::KillProcess(_) | E::Repo { .. } => Domain::Session,

@@ -125,6 +125,11 @@ pub struct AgentSummary {
     /// warns of it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_disk: Option<String>,
+    /// Set while its Claude plan's limit is reached and its `claude/*`
+    /// calls continue on their aura-router twins, billed to zOS, until the
+    /// plan resets: what its row says of it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_fallback: Option<String>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

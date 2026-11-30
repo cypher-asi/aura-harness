@@ -1,0 +1,3 @@
+### Added
+
+- Opt-in fallback when a Claude plan hits its limit: with `AURA_PLAN_LIMIT_FALLBACK=zos`, or `/model fallback zos` for one agent, a `claude/X` call refused by the plan's limit is retried once on `aura-X` through aura-router, billed to zOS, with the same conversation. The agent keeps using it until the plan's reset time, then goes back to the plan. The chat and the agent's row say "Claude plan limit reached; continuing on zOS credits". It is off by default, and never used without a zOS sign-in. Cloud agents get the same through the hub, which sends each agent's choice with its turn (`ModelSelection.plan_limit_fallback`) along with the zOS token.

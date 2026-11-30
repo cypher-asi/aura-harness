@@ -18,6 +18,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::SetThinking(level) => {
             handlers::handle_set_thinking(state, level.as_deref()).await;
         }
+        UiEvent::SetPlanFallback(value) => {
+            handlers::handle_set_plan_fallback(state, value.as_deref()).await;
+        }
         UiEvent::Resume { agent_id, index } => {
             let agent_id = state.agent_or_active(&agent_id);
             handlers::handle_resume(state, agent_id, index).await;

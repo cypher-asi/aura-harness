@@ -20,6 +20,9 @@ pub struct TurnAsk {
     pub title_model: Option<String>,
     /// The zOS session's token, for models behind its proxy.
     pub auth_jwt: Option<String>,
+    /// Where the agent's `claude/*` calls go once the plan's limit is
+    /// reached (`zos` or `off`); `None` leaves it to the node.
+    pub plan_limit_fallback: Option<String>,
     /// What the agent's turns add to the node's prompt, as they would
     /// here: its project's instructions, its permanent agent, plan mode,
     /// its channel. `None` leaves the node's prompt as it is.
@@ -56,6 +59,7 @@ pub(super) fn chat_request(agent: AgentId, ask: &TurnAsk) -> RuntimeRequest {
         model: ModelSelection {
             id: ask.model.clone(),
             title_model: ask.title_model.clone(),
+            plan_limit_fallback: ask.plan_limit_fallback.clone(),
             ..ModelSelection::default()
         },
         workspace: WorkspaceLocation {

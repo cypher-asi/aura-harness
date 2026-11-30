@@ -26,6 +26,8 @@ pub struct KernelFactory {
     /// Scratch folder of each agent whose commands get their own: a
     /// `/compare` run's agents, and the agents opened under them
     pub(super) run_scratches: Mutex<HashMap<AgentId, RunScratch>>,
+    /// The hub, which sessions show their turns' plan-limit fallbacks on
+    pub(crate) hub: crate::event_loop::HubLink,
 }
 
 impl KernelFactory {
@@ -41,7 +43,30 @@ impl KernelFactory {
             tasks: Arc::default(),
             cache_salts: Mutex::default(),
             run_scratches: Mutex::default(),
+            hub: crate::event_loop::HubLink::default(),
         }
+    }
+
+    /// The post-edit check of `agent`'s session on `kernel`, if sessions
+    /// get one.
+    fn post_edit_check_for(&self, kernel: &Kernel, agent: AgentId) -> Option<PostEditCheck> {
+        self.post_edit_check.as_ref().map(|(config, commands)| {
+            let check = PostEditCheck::new(kernel.agent_workspace(), config.clone())
+                .with_notifier(check_notifier(commands.clone(), agent));
+            // The check builds where the run's own commands do, so the
+            // arms of a comparison don't share its output either.
+            match kernel.run_scratch() {
+                Some(scratch) => check.with_run_scratch(scratch.clone()),
+                None => check,
+            }
+        })
+    }
+
+    /// Give sessions `hub`, once it exists.
+    #[must_use]
+    pub fn with_hub(mut self, hub: crate::event_loop::HubLink) -> Self {
+        self.hub = hub;
+        self
     }
 
     /// Scope the prompt cache of `agent`'s kernels, and of the kernels of
@@ -173,21 +198,13 @@ impl KernelFactory {
             kernel = kernel.with_run_scratch(scratch);
         }
         let kernel = Arc::new(kernel);
-        let post_edit_check = self.post_edit_check.as_ref().map(|(config, commands)| {
-            let check = PostEditCheck::new(kernel.agent_workspace(), config.clone())
-                .with_notifier(check_notifier(commands.clone(), identity.agent_id));
-            // The check builds where the run's own commands do, so the
-            // arms of a comparison don't share its output either.
-            match kernel.run_scratch() {
-                Some(scratch) => check.with_run_scratch(scratch.clone()),
-                None => check,
-            }
-        });
+        let post_edit_check = self.post_edit_check_for(&kernel, identity.agent_id);
         // A finished plan is not picked back up; the next `/plan` writes
         // a new one.
         let active_plan = latest_plan_path_in(tail.entries())
             .filter(|path| !plan_mode::is_finished_plan(&kernel.agent_workspace(), path));
         let mut session = AgentSession {
+            hub: self.hub.clone(),
             identity,
             model_gateway: KernelModelGateway::new(kernel.clone()),
             tool_gateway: KernelToolGateway::new(kernel.clone()),
