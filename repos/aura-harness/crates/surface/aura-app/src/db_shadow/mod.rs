@@ -196,6 +196,7 @@ pub(crate) fn domains(
         Arc::new(registry),
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(aura_store_shadow::Channels::new(Arc::clone(store))),
+        Arc::new(aura_store_shadow::Workflows::new(Arc::clone(store))),
         Arc::new(HistoryAndRules::new(data_dir)),
         Arc::new(Sessions::new(store, data_dir)),
         Arc::new(Integrations::new(store, data_dir)),

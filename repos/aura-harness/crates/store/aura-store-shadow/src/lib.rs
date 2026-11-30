@@ -61,6 +61,8 @@ pub use domains::{
     HistoryAndRules, LocalRow, MergeQueues, OwedReports, Registry, APPROVALS_FILE,
     Channels, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
     GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, APPROVALS_FILE,
+    CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
+    GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, Workflows, APPROVALS_FILE,
     PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
     CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
     FileCheckpointMeta, GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry,
