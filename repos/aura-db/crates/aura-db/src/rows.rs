@@ -33,15 +33,15 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
-    /// The Processes tab's finished rows, keyed by start time and id
-    ProcessHistory,
-    /// The "always allow" approval rules, one row
-    ApprovalRules,
 }
 
 impl Table {
@@ -52,10 +52,10 @@ impl Table {
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
-        Self::GateAttempts,
-        Self::GateReplayCriteria,
         Self::ProcessHistory,
         Self::ApprovalRules,
+        Self::GateAttempts,
+        Self::GateReplayCriteria,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -69,10 +69,11 @@ impl Table {
             Self::UserToolDefaults => 5,
             // 6 to 12 are taken by the memories, channels and workflows
             // copies in flight (section 7.1).
-            Self::GateAttempts => 13,
-            Self::GateReplayCriteria => 14,
-            Self::ProcessHistory => 15,
-            Self::ApprovalRules => 16,
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
+            // 15 to 17 are kept for the owed reports and integrations.
+            Self::GateAttempts => 18,
+            Self::GateReplayCriteria => 19,
         }
     }
 
@@ -85,10 +86,10 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
-            Self::GateAttempts => "gate_attempts",
-            Self::GateReplayCriteria => "gate_replay_criteria",
             Self::ProcessHistory => "process_history",
             Self::ApprovalRules => "approval_rules",
+            Self::GateAttempts => "gate_attempts",
+            Self::GateReplayCriteria => "gate_replay_criteria",
         }
     }
 }
