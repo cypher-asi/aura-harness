@@ -373,3 +373,31 @@ fn records_without_a_route_are_put_down_to_the_model_they_name() {
     assert_eq!(labels, ["aura-router", "local"]);
     assert_eq!(sources[1].cost_usd, None, "local calls are not priced");
 }
+
+/// After the Claude plan's limit, the zOS fallback's calls are recorded
+/// under the model's aura-router twin: they are counted as zOS usage at
+/// the model's list price, not as the plan's.
+#[test]
+fn calls_on_the_plans_zos_twin_are_counted_as_aura_router_usage() {
+    let agent = AgentId::generate();
+    let mut calls = TurnCalls::default();
+    for tx in [
+        prompt(
+            agent,
+            Route::turn("claude/claude-opus-4-7", RouteReason::Pinned),
+        ),
+        routed_call(agent, "claude-opus-4-7", "claude/claude-opus-4-7", 100),
+        routed_call(agent, "claude-opus-4-7", "aura-claude-opus-4-7", 100),
+    ] {
+        calls.see(&tx);
+    }
+    let footer = calls.footer().unwrap();
+    let labels: Vec<&str> = footer.sources.iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(labels, ["Claude plan", "aura-router"]);
+    let usage = aura_model::Usage::new(1_000, 100);
+    let list_price = aura_model::model_catalog::estimate_cost_usd("claude/claude-opus-4-7", &usage);
+    assert!(list_price.is_some_and(|cost| cost > 0.0));
+    assert_eq!(footer.sources[1].cost_usd, list_price);
+    assert_eq!(footer.sources[1].unpriced_calls, 0);
+    assert_eq!(footer.sources[1].tokens, 1_100);
+}

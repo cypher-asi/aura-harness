@@ -80,23 +80,25 @@ impl Kernel {
             }
         };
 
+        let route = retries.route(model.as_str());
         let payload_bytes =
-            Self::reasoning_payload(&response, &model, purpose, thinking_effort, started)?;
+            Self::reasoning_payload(&response, &route, purpose, thinking_effort, started)?;
         let entry = self.append_reasoning_entry(payload_bytes)?;
         Ok(ReasonResult { entry, response })
     }
 
-    /// Serialize the `Reasoning` record payload for a successful call.
+    /// Serialize the `Reasoning` record payload for a successful call
+    /// that went to `route` (see [`Retries::route`]).
     fn reasoning_payload(
         response: &ModelResponse,
-        model: &ModelName,
+        route: &str,
         purpose: Option<ModelCallPurpose>,
         thinking_effort: Option<ThinkingEffort>,
         started: std::time::Instant,
     ) -> Result<Vec<u8>, crate::KernelError> {
         let mut reasoning_payload = serde_json::json!({
             "model": response.trace.model,
-            "route": model,
+            "route": route,
             "stop_reason": format!("{:?}", response.stop_reason),
             "input_tokens": response.usage.input_tokens,
             "output_tokens": response.usage.output_tokens,
@@ -224,7 +226,7 @@ impl Kernel {
             started,
             plan_usage: Vec::new(),
             thinking_effort,
-            route: model.to_string(),
+            route: retries.route(model.as_str()),
         };
 
         Ok((handle, stream))

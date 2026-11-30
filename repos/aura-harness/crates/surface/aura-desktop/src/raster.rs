@@ -9,7 +9,7 @@
 //! A tall frame is cut into bands of rows, each painted by a thread of
 //! its own with every quad cut to the band.
 
-use crate::scene::{Fill, Motion, Quad, Scene};
+use crate::scene::{Fill, Quad, Scene};
 use crate::text::Atlas;
 use std::num::NonZeroUsize;
 use std::ops::Range;
@@ -245,6 +245,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 mod tests {
     use super::*;
     use crate::geom::Rectangle;
+    use crate::scene::Motion;
     use crate::shapes;
     use crate::text::{Face, Shaping, TextSystem};
 

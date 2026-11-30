@@ -377,3 +377,27 @@ fn a_failed_call_shares_the_row_of_its_model_s_answers() {
     assert_eq!((rows[0].calls, rows[0].unpriced_calls), (3, 0));
     assert_eq!((rows[0].input_tokens, rows[0].output_tokens), (3_000, 300));
 }
+
+/// The zOS fallback's calls, recorded under the plan model's aura-router
+/// twin, get a priced row of their own beside the plan's.
+#[test]
+fn calls_on_the_plans_zos_twin_get_their_own_priced_row() {
+    let tokens = || usage(1_000, 100, None, Some(0));
+    let rows = tally([
+        routed("claude-opus-4-7", "claude/claude-opus-4-7", tokens()),
+        routed("claude-opus-4-7", "aura-claude-opus-4-7", tokens()),
+    ]);
+    let shown: Vec<(&str, u32, u32)> = (rows.iter())
+        .map(|r| (r.model.as_str(), r.calls, r.unpriced_calls))
+        .collect();
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(
+        shown.contains(&("claude/claude-opus-4-7", 1, 0)),
+        "{shown:?}"
+    );
+    assert!(shown.contains(&("aura-claude-opus-4-7", 1, 0)), "{shown:?}");
+    let list_price = estimate_cost_usd("claude-opus-4-7", &tokens()).unwrap();
+    for row in &rows {
+        assert!((row.cost_usd - list_price).abs() < 1e-12, "{row:?}");
+    }
+}
