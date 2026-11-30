@@ -23,6 +23,7 @@ use super::subagents::lock;
 use super::turns::{Prompt, Request, Work};
 use super::LoopState;
 use aura_core_types::AgentId;
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -64,8 +65,8 @@ impl Gathering {
             return false;
         }
         let mut ends = lock(&self.ends);
-        if !ends.contains_key(&agent) {
-            ends.insert(agent, Instant::now() + window);
+        if let Entry::Vacant(slot) = ends.entry(agent) {
+            slot.insert(Instant::now() + window);
             self.wake.notify_one();
         }
         true
