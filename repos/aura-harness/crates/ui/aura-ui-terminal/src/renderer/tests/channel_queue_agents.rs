@@ -1,6 +1,6 @@
 //! QUEUE's agent codes as links: the code at the right end of an entry's
 //! first row is the chat's agent link (#175) when the app can open that
-//! agent, underlined in the accent with its tip under the pointer, and a
+//! agent, underlined in the accent under the pointer, and a
 //! click opens it; one it can't open stays plain. The branch link is
 //! unchanged beside it.
 
@@ -50,7 +50,7 @@ fn code_cell(buffer: &Buffer, title: &str, code: &str) -> (u16, u16) {
 }
 
 #[test]
-fn test_an_agent_the_app_can_open_lights_in_the_accent_with_its_tip() {
+fn test_an_agent_the_app_can_open_lights_in_the_accent_without_a_label() {
     let (mut app, _rx) = app();
     let theme = test_theme();
     let buffer = draw(&mut app);
@@ -72,11 +72,10 @@ fn test_an_agent_the_app_can_open_lights_in_the_accent_with_its_tip() {
         );
         assert_eq!(cell.fg, theme.colors.success, "the accent at {x}");
     }
-    let tip: String = (0..lit.area.width)
+    let below: String = (0..lit.area.width)
         .map(|x| lit[(x, at.1 + 1)].symbol())
         .collect();
-    // The side panel is narrow: the tip is cut to it, as the chat cuts it.
-    assert!(tip.contains("RE36 · rust-engineer"), "{tip}");
+    assert!(!below.contains("rust-engineer"), "no hover label: {below}");
 
     // The title beside it is no link: the entry lights, the code does not.
     let (title, _) = find_cell(&lit, at.1, "lexer").unwrap();

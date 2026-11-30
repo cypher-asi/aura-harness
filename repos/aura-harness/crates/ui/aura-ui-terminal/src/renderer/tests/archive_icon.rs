@@ -50,12 +50,19 @@ fn clicking_the_box_opens_archive_and_keeps_it_lit() {
         let buffer = render_buffer(&mut app, 140);
         let (column, row) = box_cell(&buffer);
         let lit = buffer[(column, row)].style();
-        assert!(lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
+        let colors = test_theme().colors;
+        assert!(!lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
+        assert_eq!(lit.fg, Some(colors.text));
+        let edge = (0..column)
+            .rev()
+            .find(|&x| buffer[(x, row)].symbol() == "│")
+            .expect("the tab edge");
+        assert_eq!(buffer[(edge, row)].fg, colors.success);
     }
 }
 
 #[test]
-fn the_box_is_named_archive_while_the_pointer_is_over_it() {
+fn the_box_is_not_named_while_the_pointer_is_over_it() {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 140);
     let (column, row) = box_cell(&buffer);
@@ -63,9 +70,10 @@ fn the_box_is_named_archive_while_the_pointer_is_over_it() {
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     assert_eq!(app.hover(), Some(HoverTarget::AgentTab(AgentsTab::Archive)));
     let buffer = render_buffer(&mut app, 140);
-    let (name_at, name) = find_cell(&buffer, row + 2, "Archive").expect("the tooltip");
-    assert_eq!(name.bg, Some(test_theme().colors.surface_hover));
-    assert!(name_at <= column, "{name_at} {column}");
+    assert!(
+        find_cell(&buffer, row + 2, "Archive").is_none(),
+        "no hover label"
+    );
 }
 
 #[test]

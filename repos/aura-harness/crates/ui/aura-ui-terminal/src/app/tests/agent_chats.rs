@@ -277,15 +277,10 @@ fn a_tick_asks_for_a_frame_only_while_something_moves() {
     assert!(app.take_redraw(), "a working agent's spinner turns");
     let frame = app.animation_frame();
     app.tick();
-    app.tick();
-    assert!(!app.take_redraw(), "spinners alone turn every few ticks");
-    assert_eq!(
-        app.animation_frame(),
-        frame,
-        "and step one frame when they do"
+    assert!(
+        app.take_redraw(),
+        "a spinner steps on every tick, wherever the agent is"
     );
-    app.tick();
-    assert!(app.take_redraw());
     assert_eq!(app.animation_frame(), frame + 1);
 }
 

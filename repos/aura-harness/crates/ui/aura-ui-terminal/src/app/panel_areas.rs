@@ -37,8 +37,8 @@ pub(crate) struct InputView {
 /// Screen areas of the content panels from the last rendered frame.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PanelAreas {
-    /// The context ring and its share at the right end of the input box,
-    /// as last drawn
+    /// The context ring and its share at the bottom right of the chat
+    /// text, as last drawn
     pub context_ring: Option<Rect>,
     /// Agents panel (including border)
     pub swarm: Option<Rect>,

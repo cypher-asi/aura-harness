@@ -201,7 +201,7 @@ fn push_tab(spans: &mut Vec<Span<'static>>, label: String, is_picked: bool, them
             label,
             Style::default()
                 .fg(theme.colors.success)
-                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                .add_modifier(Modifier::UNDERLINED),
         ));
         spans.push(Span::styled(
             " ×",
@@ -315,7 +315,7 @@ fn status_line(view: &BenchView, width: usize, lit: Option<usize>, theme: &Theme
     };
     let mut spans = under_way(
         phase,
-        Style::default().fg(color).add_modifier(Modifier::BOLD),
+        Style::default().fg(color),
         lit,
         (theme.colors.muted, theme.colors.foreground),
     );

@@ -23,7 +23,7 @@ fn a_section_title_is_gray_regular_and_flush_left() {
     assert_eq!(lines.len(), 1, "no blank row above the first section");
     assert_eq!(text(&lines[0]), "STATUS  2/12");
     let title = span(&lines[0], "STATUS");
-    assert_eq!(title.style.fg, Some(theme.colors.secondary));
+    assert_eq!(title.style.fg, Some(theme.colors.text));
     assert!(!title.style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(span(&lines[0], "2/12").style.fg, Some(theme.colors.muted));
 }

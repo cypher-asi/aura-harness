@@ -13,9 +13,7 @@ pub(in crate::renderer) fn chat_spans<'a>(text: &'a str, theme: &Theme) -> Vec<S
     if ranges.is_empty() {
         return prose_spans(text, theme);
     }
-    let accent = Style::default()
-        .fg(theme.colors.success)
-        .add_modifier(Modifier::BOLD);
+    let accent = Style::default().fg(theme.colors.success);
     let mut spans = Vec::new();
     let mut last = 0;
     for range in ranges {

@@ -5,13 +5,14 @@ use super::*;
 // ============================================================================
 
 #[test]
-fn headings_drop_hashes_and_are_bold() {
+fn headings_drop_hashes_and_read_as_content() {
     let lines = render("# Title\n### Sub ###\n#hashtag", 40);
     assert_eq!(texts(&lines), ["Title", "", "Sub", "", "#hashtag"]);
-    assert!(has(lines[0].spans[0].style, Modifier::BOLD));
-    assert!(has(lines[0].spans[0].style, Modifier::UNDERLINED));
-    assert!(has(lines[2].spans[0].style, Modifier::BOLD));
-    assert_eq!(lines[2].spans[0].style.fg, Some(theme().colors.foreground));
+    let heading = lines[0].spans[0].style;
+    assert!(!has(heading, Modifier::BOLD));
+    assert!(!has(heading, Modifier::UNDERLINED));
+    assert_eq!(heading.fg, Some(theme().colors.text));
+    assert_eq!(lines[2].spans[0].style.fg, Some(theme().colors.text));
     assert!(!has(lines[4].spans[0].style, Modifier::BOLD));
 }
 
@@ -100,16 +101,21 @@ fn blank_lines_between_blocks_are_prose() {
 }
 
 #[test]
-fn bold_body_text_is_brighter_than_the_body() {
+fn bold_body_text_stays_the_content_gray() {
     let theme = theme();
     let body = Style::default().fg(theme.colors.text);
     let spans = parse_inline("plain **strong** [**link**](https://x.dev)", body, &theme);
-    assert_eq!(span_style(&spans, "plain ").fg, Some(theme.colors.text));
-    assert_eq!(
-        span_style(&spans, "strong").fg,
-        Some(theme.colors.foreground)
-    );
-    assert_eq!(span_style(&spans, "link").fg, Some(theme.colors.muted));
+    let holding = |word: &str| {
+        spans
+            .iter()
+            .find(|span| span.content.contains(word))
+            .unwrap_or_else(|| panic!("no {word:?} in {spans:?}"))
+            .style
+    };
+    assert_eq!(holding("plain").fg, Some(theme.colors.text));
+    assert_eq!(holding("strong").fg, Some(theme.colors.text));
+    assert!(!has(holding("strong"), Modifier::BOLD));
+    assert_eq!(holding("link").fg, Some(theme.colors.muted));
 }
 
 #[test]
@@ -163,9 +169,10 @@ fn list_lookalikes_are_paragraphs() {
 fn wrapping_happens_after_parsing_so_markers_never_split() {
     let lines = render("aaaa **bold words that wrap** end", 12);
     assert_eq!(texts(&lines), ["aaaa bold", "words that", "wrap end"]);
-    for line in &lines[..2] {
-        assert!(line.spans.iter().any(|s| has(s.style, Modifier::BOLD)));
-    }
+    assert!(lines.iter().all(|line| line
+        .spans
+        .iter()
+        .all(|span| !has(span.style, Modifier::BOLD))));
 }
 
 #[test]

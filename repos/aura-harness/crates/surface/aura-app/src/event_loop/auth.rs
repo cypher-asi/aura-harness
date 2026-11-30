@@ -283,8 +283,25 @@ async fn await_pasted_code(
     .await;
 }
 
+fn browser_notice(kind: ProviderKind, how: &str, url: &str, user_code: Option<&str>) -> String {
+    match user_code {
+        Some(code) => format!(
+            "{how} and enter this code to sign in to {}:\n{code}\n{url}\n\
+             Waiting for that sign-in to finish.",
+            kind.label()
+        ),
+        None => format!(
+            "{how} to sign in to {}:\n{url}\nWaiting for the browser to finish \
+             (on another machine? use /login {} paste).",
+            kind.label(),
+            kind.id()
+        ),
+    }
+}
+
 /// Browser sign-in: show the URL and wait for the redirect in the
-/// background, reporting through `outcomes`.
+/// background, reporting through `outcomes`. A device-code sign-in uses
+/// the same wait: the code is on screen and nothing is pasted back.
 async fn await_browser(
     state: &mut LoopState<'_>,
     kind: ProviderKind,
@@ -293,16 +310,7 @@ async fn await_browser(
     pending: PendingLink,
     outcomes: &mpsc::Sender<LinkOutcome>,
 ) {
-    show_system_message(
-        state,
-        format!(
-            "{how} to sign in to {}:\n{url}\nWaiting for the browser to finish \
-             (on another machine? use /login {} paste).",
-            kind.label(),
-            kind.id()
-        ),
-    )
-    .await;
+    show_system_message(state, browser_notice(kind, how, url, pending.user_code())).await;
     let auth = state.auth.clone();
     let outcomes = outcomes.clone();
     tokio::spawn(async move {

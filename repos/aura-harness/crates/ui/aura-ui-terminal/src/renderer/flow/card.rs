@@ -22,7 +22,6 @@ impl Canvas<'_> {
         Style::default()
             .bg(self.theme.colors.selection)
             .fg(self.theme.colors.on_selection)
-            .add_modifier(Modifier::BOLD)
     }
 
     pub(super) fn card(&mut self, card: usize, standing: Standing) {
@@ -84,7 +83,7 @@ impl Canvas<'_> {
         } else {
             let style = Style::default().fg(self.theme.colors.foreground);
             match node.kind {
-                FlowKind::Prompt | FlowKind::Reply => style.add_modifier(Modifier::BOLD),
+                FlowKind::Prompt | FlowKind::Reply => style,
                 _ => style,
             }
         };
@@ -140,9 +139,7 @@ impl Canvas<'_> {
         parts.push((glyph, Style::default().fg(glyph_color)));
         parts.push((
             self.flow.card_kind_label(card),
-            Style::default()
-                .fg(kind_color(node.kind, self.theme))
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(kind_color(node.kind, self.theme)),
         ));
         let end = rect.right() - 1;
         let mut at = rect.x + 1;

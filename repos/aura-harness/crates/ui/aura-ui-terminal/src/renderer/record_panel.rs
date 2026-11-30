@@ -171,9 +171,7 @@ fn record_line<'a>(
     theme: &Theme,
 ) -> Line<'a> {
     let line_style = if highlighted {
-        Style::default()
-            .fg(theme.colors.primary)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(theme.colors.primary)
     } else {
         Style::default().fg(theme.colors.muted)
     };
@@ -260,9 +258,7 @@ fn status_span<'a>(status: RecordStatus, highlighted: bool, theme: &Theme) -> Sp
         RecordStatus::None => (" · ", theme.colors.muted),
     };
     let status_style = if highlighted {
-        Style::default()
-            .fg(status_color)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(status_color)
     } else {
         Style::default().fg(status_color)
     };

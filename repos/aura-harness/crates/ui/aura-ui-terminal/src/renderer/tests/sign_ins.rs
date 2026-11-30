@@ -215,7 +215,13 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
     });
     let rows = render_rows(&mut app, 160);
     let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
-    assert!(input.contains("◔ 20%  │"), "{input:?}");
+    assert!(!input.contains('◔'), "{input:?}");
+    let ring = app.context_ring_area().expect("the ring");
+    let chars: Vec<char> = rows[usize::from(ring.y)].chars().collect();
+    assert_eq!(
+        columns(&chars, usize::from(ring.x), usize::from(ring.right())),
+        "◔ 20%"
+    );
     let status = &rows[rows.len() - 1];
     assert!(
         status.contains("Claude Haiku 4.5 · auto thinking"),

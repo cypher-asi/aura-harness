@@ -195,9 +195,7 @@ fn run_text<'a>(state: &'a LogState, id: &str, theme: &Theme) -> Option<RowText<
     let run = state.run(id)?;
     Some(RowText {
         label: run.title.as_str(),
-        label_style: Style::default()
-            .fg(theme.colors.secondary)
-            .add_modifier(Modifier::BOLD),
+        label_style: Style::default().fg(theme.colors.secondary),
         summary: run.detail.as_str(),
         summary_style: muted,
         right: String::new(),
@@ -216,10 +214,7 @@ fn turn_text<'a>(
     let muted = Style::default().fg(theme.colors.muted);
     let text = Style::default().fg(theme.colors.text);
     let turn = state.turn(id, n)?;
-    spans.push(Span::styled(
-        format!("Turn {n}  "),
-        text.add_modifier(Modifier::BOLD),
-    ));
+    spans.push(Span::styled(format!("Turn {n}  "), text));
     let (label, summary) = if turn.prompt.is_empty() {
         (turn.detail.as_str(), "")
     } else {

@@ -1,6 +1,6 @@
 //! TASKS tab: the work agents did or are doing, grouped under the plan it
 //! works on, the groups under the day they last moved on, headed in
-//! muted capitals as the Archive heads its days. Each plan's header shows
+//! content gray capitals as the Archive heads its days. Each plan's header shows
 //! its todo progress, then its todos. Work of no listed plan goes last in
 //! each day, under `No Plan`. Requests have no row: their todo items are
 //! listed, and a task handed out sits one level under the todo or item it
@@ -32,7 +32,8 @@ use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, PanelFocus};
 use crate::components::{
-    cell_style, format_ago, list_row, truncate_record_info, CellState, StatusIcon, ROW_INSET,
+    cell_style, content_text, format_ago, list_row, truncate_record_info, CellState, StatusIcon,
+    ROW_INSET,
 };
 use crate::events::{PlanView, TaskState, TaskView, TodoView};
 use crate::{App, Theme};
@@ -199,15 +200,15 @@ fn row_line(
     }
 }
 
-/// The header of `day`, from the icon column on, in muted capitals as
-/// the Archive draws its days. It is named as of now, so `TODAY` turns
+/// The header of `day`, from the icon column on, in content gray capitals
+/// as the Archive draws its days. It is named as of now, so `TODAY` turns
 /// `YESTERDAY` at midnight with nothing else changing.
 fn day_line(day: Option<NaiveDate>, width: usize, theme: &Theme) -> Line<'static> {
     let label = day_name(day, Local::now().date_naive()).to_uppercase();
     let label = truncate_record_info(&label, width.saturating_sub(2 * ROW_INSET));
     Line::from(Span::styled(
         format!("{:ROW_INSET$}{label}", ""),
-        Style::default().fg(theme.colors.muted),
+        content_text(theme),
     ))
 }
 

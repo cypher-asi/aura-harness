@@ -11,9 +11,17 @@ use std::time::{Duration, Instant};
 /// Most queued input events handled between two frames, so a flood of
 /// input still lets the screen update.
 const MAX_EVENTS_PER_FRAME: usize = 256;
-/// Time between the app's ticks; spinners and other animations step once
-/// a tick.
+/// Time between the app's ticks. Housekeeping runs on this cadence.
 const TICK: Duration = Duration::from_millis(50);
+/// Time between steps of a loading animation while something is moving.
+/// Half a tick: the tick steps it once, and the loop steps it again in
+/// between, so spinners and the working line are not stuck at 20 frames
+/// a second.
+const ANIMATION: Duration = Duration::from_millis(25);
+/// Most animation steps caught up in one go. After the machine slept, the
+/// loading animation picks up where it was instead of spinning through
+/// the gap.
+const MAX_ANIMATION_CATCHUP: u128 = 4;
 /// Least time between two frames, so what the agents change on screen
 /// shows up to 60 times a second.
 const MIN_FRAME: Duration = Duration::from_millis(16);
@@ -109,6 +117,8 @@ pub fn run_with(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::
 /// least time between frames.
 pub(super) struct Pace {
     pub(super) ticked: Instant,
+    /// When the loading animation last stepped.
+    pub(super) animated: Instant,
     pub(super) drawn: Option<Instant>,
     pub(super) took: Duration,
     pub(super) min_frame: Duration,
@@ -117,6 +127,10 @@ pub(super) struct Pace {
 impl Pace {
     pub(super) fn next_tick(&self) -> Instant {
         self.ticked + TICK
+    }
+
+    pub(super) fn next_animation(&self) -> Instant {
+        self.animated + ANIMATION
     }
 
     /// When the next frame may be drawn: `min_frame` after the last, or
@@ -131,6 +145,7 @@ impl Pace {
 fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result<()> {
     let mut pace = Pace {
         ticked: Instant::now(),
+        animated: Instant::now(),
         drawn: None,
         took: Duration::ZERO,
         min_frame: pacing.min_frame,
@@ -141,11 +156,17 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
     let mut input = false;
     let mut taken = Instant::now();
     loop {
-        // The app ticks after input and on the tick, which steps its
-        // animations; frames in between only show what the agents changed.
+        // The app ticks after input and on the tick. A tick steps the
+        // loading animation once; while something is moving it also steps
+        // halfway between ticks, so that animation runs at twice the
+        // tick. Frames in between only show what the agents changed.
         if tick || Instant::now() >= pace.next_tick() {
             tick_app(app, input, &mut taken);
-            pace.ticked = Instant::now();
+            let now = Instant::now();
+            pace.ticked = now;
+            pace.animated = now;
+        } else if app.animating() && Instant::now() >= pace.next_animation() {
+            step_animation(app, &mut pace);
         }
         if screen.before_frame(app)? {
             continue;
@@ -199,10 +220,27 @@ fn tick_app(app: &mut App, input: bool, taken: &mut Instant) {
     *taken = Instant::now();
 }
 
-/// Wait for input until the next tick, or until the next frame once the
-/// agents' commands change what is on screen, applying the commands as
-/// they arrive and noting when in `taken`. Returns whether input is
-/// waiting.
+/// Step the loading animation through the intervals owed since it last
+/// stepped, at most [`MAX_ANIMATION_CATCHUP`], and move `pace` up to the
+/// step it reached. A long gap snaps to now so a sleep does not play out.
+fn step_animation(app: &mut App, pace: &mut Pace) {
+    let late = Instant::now().saturating_duration_since(pace.animated);
+    let owed = late.as_millis() / ANIMATION.as_millis();
+    let steps = u32::try_from(owed.min(MAX_ANIMATION_CATCHUP).max(1)).unwrap_or(1);
+    if owed > MAX_ANIMATION_CATCHUP {
+        pace.animated = Instant::now();
+    } else {
+        pace.animated += ANIMATION * steps;
+    }
+    for _ in 0..steps {
+        app.step_animation();
+    }
+}
+
+/// Wait for input until the next tick, the next step of a loading
+/// animation, or the next frame once the agents' commands change what is
+/// on screen, applying the commands as they arrive and noting when in
+/// `taken`. Returns whether input is waiting.
 fn wait_for_input(
     screen: &mut impl Screen,
     app: &mut App,
@@ -210,11 +248,14 @@ fn wait_for_input(
     taken: &mut Instant,
 ) -> io::Result<bool> {
     loop {
-        let until = if app.redraw_pending() {
+        let mut until = if app.redraw_pending() {
             pace.next_tick().min(pace.next_frame())
         } else {
             pace.next_tick()
         };
+        if app.animating() {
+            until = until.min(pace.next_animation());
+        }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(false);

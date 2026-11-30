@@ -79,15 +79,10 @@ fn code_style(base: Style, theme: &Theme) -> Style {
     base.fg(theme.colors.secondary).bg(theme.colors.surface)
 }
 
-/// Bold body text is drawn brighter than the body so it reads as emphasis;
-/// bold inside links, code or colored headings keeps its color.
-fn emphasis_style(base: Style, modifier: Modifier, theme: &Theme) -> Style {
-    let style = base.add_modifier(modifier);
-    if modifier.contains(Modifier::BOLD) && base.fg == Some(theme.colors.text) {
-        style.fg(theme.colors.foreground)
-    } else {
-        style
-    }
+/// Emphasis is italic only. Bold is not used, so a strong span keeps the
+/// weight of the text around it.
+fn emphasis_style(base: Style, modifier: Modifier, _theme: &Theme) -> Style {
+    base.add_modifier(modifier.difference(Modifier::BOLD))
 }
 
 /// Links are gray (`muted`), like the other clickable text, and not
@@ -286,8 +281,8 @@ fn emphasis(text: &str, i: usize) -> Option<(&str, Modifier, usize)> {
     let modifier = match (delimiter, run) {
         (b'~', 2) => Modifier::CROSSED_OUT,
         (b'*' | b'_', 1) => Modifier::ITALIC,
-        (b'*' | b'_', 2) => Modifier::BOLD,
-        (b'*' | b'_', 3) => Modifier::BOLD | Modifier::ITALIC,
+        (b'*' | b'_', 2) => Modifier::empty(),
+        (b'*' | b'_', 3) => Modifier::ITALIC,
         _ => return None,
     };
     let intraword_ok = delimiter != b'_';

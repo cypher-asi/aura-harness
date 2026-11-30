@@ -10,8 +10,7 @@
 //! whole project's items rather than the active agent's ends in a `*`
 //! box, filled like a shown tab while it is on, left of its expand box.
 //! A tab shown as its icon, HOST's computer or BENCH's wrench, has a
-//! square box left of that, lit as the other tabs are, and shows its name
-//! in a box under it while the pointer is over it.
+//! square box left of that, lit as the other tabs are.
 //!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.

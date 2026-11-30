@@ -2,7 +2,6 @@
 //! tabs under its header bar.
 
 mod below;
-pub(super) mod link_tip;
 mod links;
 mod live_tail;
 mod prose;
@@ -82,20 +81,21 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
     if empty {
         clear_chat_rows(app, padded);
         render_empty(frame, padded, &app.app_empty_message(), theme);
-        return;
-    }
-
-    let tail = if terminal {
-        LiveTail::default()
     } else {
-        live_tail(app, theme)
-    };
-    if render_waiting(frame, app, padded, (terminal, &tail), theme) {
-        return;
+        let tail = if terminal {
+            LiveTail::default()
+        } else {
+            live_tail(app, theme)
+        };
+        if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
+            let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
+            render_chat_scroll(frame, app, (area, padded), (&rows, is_focused), theme);
+        }
     }
-
-    let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
-    render_chat_scroll(frame, app, (area, padded), (&rows, is_focused), theme);
+    // The terminal pane has no chat text to sit beside.
+    if !app.terminal_pane() {
+        super::context_indicator::place(frame, app, theme, body, padded);
+    }
 }
 
 /// The chat bar's expand button in `cell`.

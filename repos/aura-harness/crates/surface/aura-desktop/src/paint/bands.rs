@@ -184,35 +184,43 @@ impl Painter {
                 origin: brush.origin,
             };
             let cache = self.tall_rows.at(band.tall);
-            let quads = piece_quads(cache, &mut stretched, cells, columns);
+            let quads = piece_quads(cache, &mut stretched, cells, columns, &row.content);
             self.frame.extend_clipped(quads, at, clip);
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, &row.content);
             self.frame.extend_clipped(quads, at, clip);
         }
         if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {
-            let quads = piece_quads(&mut self.rows, brush, row.cells, columns);
+            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[]);
             self.top.extend_lowered(quads, row.top);
         }
     }
 }
 
 /// The quads of the piece `columns` of a row of `cells`, kept in `cache`
-/// and painted with `brush` the first time, with no prose.
+/// and painted with `brush` the first time, with no prose. `content` is
+/// the row's content-face columns.
 fn piece_quads<'c>(
     cache: &'c mut RowCache,
     brush: &mut Brush<'_>,
     cells: &[Cell],
     columns: &Range<usize>,
+    content: &[Range<usize>],
 ) -> &'c Layers {
-    cache.row(columns.start, &cells[columns.clone()], None, |out| {
-        let looks = brush.looks(cells);
-        let row = Row {
-            cells,
-            looks: &looks,
-        };
-        brush.piece(out, &row, columns.clone(), None);
-    })
+    cache.row(
+        columns.start,
+        &cells[columns.clone()],
+        None,
+        content,
+        |out| {
+            let looks = brush.looks(cells);
+            let row = Row {
+                cells,
+                looks: &looks,
+            };
+            brush.piece(out, &row, columns.clone(), None, content);
+        },
+    )
 }
 
 /// The grid cell drawn at `cell` once `bands` are stretched: `cell` is

@@ -9,7 +9,7 @@
 //! A tall frame is cut into bands of rows, each painted by a thread of
 //! its own with every quad cut to the band.
 
-use crate::scene::{Fill, Quad, Scene};
+use crate::scene::{Fill, Motion, Quad, Scene};
 use crate::text::Atlas;
 use std::num::NonZeroUsize;
 use std::ops::Range;
@@ -313,6 +313,7 @@ mod tests {
             fill: Fill::Mask,
             u: slot.u,
             v: slot.v,
+            motion: Motion::Still,
         });
         let mut pixels = Vec::new();
         paint(&scene, text.atlas(), &mut pixels);

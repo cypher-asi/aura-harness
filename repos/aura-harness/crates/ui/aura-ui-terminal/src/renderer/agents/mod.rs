@@ -70,7 +70,6 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
             AgentsTab::Workflows => workflows::render_workflows(frame, area, body, app, theme),
         }
     }
-    header::render_icon_tooltip(frame, bar, &header, theme);
 }
 
 /// The agents panel's header in `bar`: the labelled tabs, then the icon
@@ -88,12 +87,7 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
         AgentsTab::layout,
     );
     let icon_tab = |(tab, cell): (AgentsTab, Option<Rect>)| {
-        tab.icon().map(|icon| header::IconTab {
-            tab,
-            icon,
-            tooltip: tab.tooltip(),
-            cell,
-        })
+        tab.icon().map(|icon| header::IconTab { tab, icon, cell })
     };
     let mut cells = [None; AgentsTab::ICON_TABS.len()];
     for (slot, cell) in cells.iter_mut().zip(end.leads.iter().copied().map(Some)) {

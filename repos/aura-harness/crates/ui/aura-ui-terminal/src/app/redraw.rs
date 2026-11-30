@@ -87,9 +87,8 @@ impl App {
         shown
     }
 
-    /// What a tick does once the agents' commands are in, and the turn of
-    /// the animations: every tick while something moves or `shown`, every
-    /// few while only spinners do.
+    /// What a tick does once the agents' commands are in, and one step of
+    /// the animations. `shown` is a notification that was on screen.
     fn finish_tick(&mut self, shown: bool) {
         self.redraw_highlighted_code();
         if self.ticks.sandbox_stale && self.panels.sandbox_visible {
@@ -110,6 +109,58 @@ impl App {
         } else {
             self.ticks.processing_since = None;
         }
+        self.advance_animation(shown, false);
+    }
+
+    /// Draw spinners, the working line's light and aura rings as still
+    /// marks, so the desktop can move them by retouching quads.
+    pub fn set_instanced_motion(&mut self, on: bool) {
+        self.ticks.instanced = on;
+    }
+
+    /// Whether the last step only moved a spinner, a working line's light
+    /// or an aura ring. Cleared when read.
+    pub fn take_motion(&mut self) -> bool {
+        std::mem::take(&mut self.ticks.motion)
+    }
+
+    /// Whether a loading animation can move by retouching quads. Fades,
+    /// slides and the placement switch still change the cells themselves.
+    #[must_use]
+    pub fn animates_in_place(&self) -> bool {
+        self.ticks.instanced && !self.cells_move()
+    }
+
+    /// Something on screen changes with the frame besides a spinner, the
+    /// working line's light and an aura ring.
+    fn cells_move(&self) -> bool {
+        self.chat_fading().is_some()
+            || self.chat_jumping()
+            || self.code_coloring()
+            || self
+                .messages
+                .iter()
+                .rev()
+                .any(|message| message.is_live_boot())
+            || self.log.fading().is_some()
+            || self.placement_switch_animating()
+            || self.selection_scrolling()
+            || self.notifications.current.is_some()
+    }
+
+    /// Advance spinners, the working line's light and the other
+    /// frame-counted animations one step. A tick does this, and the hosts
+    /// do it again between ticks so the loading animation while an agent
+    /// works is not stuck at the tick's pace. `shown` is a notification
+    /// that was on screen, which still draws out for this step.
+    ///
+    /// `between` is a step that is not a tick. On the desktop those steps
+    /// retouch the quads already on screen.
+    pub fn step_animation(&mut self) {
+        self.advance_animation(self.notifications.current.is_some(), true);
+    }
+
+    fn advance_animation(&mut self, shown: bool, between: bool) {
         let turns = if shown || self.animates_every_tick() {
             true
         } else if self.spinners_turning() {
@@ -126,7 +177,11 @@ impl App {
         };
         if turns {
             self.ticks.animation_frame = self.ticks.animation_frame.wrapping_add(1);
-            self.ticks.redraw = true;
+            if between && self.animates_in_place() {
+                self.ticks.motion = true;
+            } else {
+                self.ticks.redraw = true;
+            }
         }
     }
 
@@ -233,9 +288,12 @@ impl App {
         self.agents
             .iter()
             .any(|agent| agent.running || at_a_step(agent))
-            || self
-                .open_channel()
-                .is_some_and(|channel| channel.members.iter().any(at_a_step))
+            || self.open_channel().is_some_and(|channel| {
+                channel
+                    .members
+                    .iter()
+                    .any(|member| self.agent_thinking(member) || at_a_step(member))
+            })
             || self
                 .task_list
                 .tasks()

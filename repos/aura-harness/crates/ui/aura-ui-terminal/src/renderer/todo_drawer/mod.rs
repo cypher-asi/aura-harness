@@ -45,7 +45,6 @@ use super::chrome::{border_color, PAD_SIDE};
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
-use super::text::display_width;
 use crate::app::{AppState, PanelFocus};
 use crate::events::TodoState;
 use crate::{App, Theme};
@@ -65,7 +64,7 @@ fn maximize_button(app: &App, theme: &Theme) -> (&'static str, ratatui::style::C
     } else {
         MAXIMIZE_GLYPH
     };
-    let color = if app.todo_maximize_tooltip().is_some() {
+    let color = if app.todo_maximize_hovered() {
         theme.colors.foreground
     } else {
         theme.colors.muted
@@ -149,28 +148,6 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     }
     draw_rows(frame, app, (header, inner.bottom(), room), theme);
     app.note_todo_more(more);
-    draw_maximize_tooltip(frame, app, area, theme);
-}
-
-/// The maximize button's name under it while the pointer is over it,
-/// shaded as a hovered button, as a panel header's icon tabs show theirs.
-fn draw_maximize_tooltip(frame: &mut Frame, app: &App, area: Rect, theme: &Theme) {
-    let Some((cell, name)) = app.todo_maximize_tooltip() else {
-        return;
-    };
-    let row = cell.y + 1;
-    if row >= area.bottom() {
-        return;
-    }
-    let text = format!(" {name} ");
-    let width = u16::try_from(display_width(&text))
-        .unwrap_or(u16::MAX)
-        .min(cell.right().saturating_sub(area.x));
-    let tip = Rect::new(cell.right().saturating_sub(width), row, width, 1);
-    let style = Style::default()
-        .bg(theme.colors.surface_hover)
-        .fg(theme.colors.foreground);
-    frame.render_widget(Paragraph::new(Line::from(Span::styled(text, style))), tip);
 }
 
 /// Nothing under the header was drawn: no history row, items or rows to

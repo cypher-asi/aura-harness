@@ -99,20 +99,6 @@ fn agent_links_name_their_agent() {
 }
 
 #[test]
-fn the_tooltip_says_kind_and_status() {
-    let mut working = agent("a1", "RUS207");
-    working.definition = Some("rust-engineer".to_string());
-    working.running = true;
-    assert_eq!(agent_status(&working, false), "working");
-    let mut failed = working.clone();
-    failed.error = Some("boom".to_string());
-    assert_eq!(agent_status(&failed, false), "failed");
-    let idle = agent("b2", "FEN6");
-    assert_eq!(agent_status(&idle, false), "idle");
-    assert_eq!(agent_status(&idle, true), "archived");
-}
-
-#[test]
 fn text_around_a_code_may_be_any_unicode() {
     let codes = codes();
     assert_eq!(

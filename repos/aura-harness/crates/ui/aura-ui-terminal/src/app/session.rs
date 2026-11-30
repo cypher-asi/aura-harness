@@ -156,8 +156,10 @@ impl App {
     /// Get the current spinner character for animations.
     #[must_use]
     pub fn spinner_char(&self) -> &'static str {
-        const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-        SPINNER_FRAMES[self.ticks.animation_frame % SPINNER_FRAMES.len()]
+        if self.ticks.instanced {
+            return crate::animation::HELD_SPINNER_MARK;
+        }
+        crate::animation::braille_frame_str(self.ticks.animation_frame)
     }
 
     /// Frames drawn so far, to step animations by.
@@ -169,7 +171,11 @@ impl App {
     /// Current frame of the ring shown beside thinking agents.
     #[must_use]
     pub fn aura_frame(&self) -> (String, ratatui::style::Color) {
-        crate::animation::aura_ring(self.ticks.animation_frame)
+        let (glyph, color) = crate::animation::aura_ring(self.ticks.animation_frame);
+        if self.ticks.instanced {
+            return (crate::animation::HELD_AURA_MARK.to_string(), color);
+        }
+        (glyph, color)
     }
 
     /// Get the records list.

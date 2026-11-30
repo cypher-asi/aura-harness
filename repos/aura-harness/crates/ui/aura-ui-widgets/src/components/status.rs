@@ -86,12 +86,7 @@ impl StatusBar {
                 format!("  {status_icon} "),
                 Style::default().fg(status_color),
             ),
-            Span::styled(
-                &self.status,
-                Style::default()
-                    .fg(status_color)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(&self.status, Style::default().fg(status_color)),
         ]
     }
 

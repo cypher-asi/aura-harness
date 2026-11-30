@@ -9,16 +9,13 @@ for status.
 
 | Color      | Hex Code  | RGB               | Rust Constant | Usage                                  |
 |------------|-----------|-------------------|---------------|----------------------------------------|
-| Cyan/Green | `#01f4cb` | `(1, 244, 203)`   | `CYAN`        | Status, the focused panel's border     |
-| Blue       | `#01a4f4` | `(1, 164, 244)`   | `BLUE`        | Warnings, waiting states, flags        |
-| Purple     | `#cb01f4` | `(203, 1, 244)`   | `PURPLE`      | Syntax highlighting only               |
-| Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Errors, danger                         |
-| White      | terminal  | `Color::White`    | `WHITE`       | Titles, what the user typed            |
-| Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Reply text                             |
-| Off-white  | `#e6e6e6` | `(230, 230, 230)` | `OFF_WHITE`   | First lines of list items              |
-| Silver     | `#b3b3b3` | `(179, 179, 179)` | `SILVER`      | Hovered labels, to-do counts           |
-| Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Secondary text, prompts                |
-| Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Borders at rest, markers, separators   |
+| Cyan/Green | `#01f4cb` | `(1, 244, 203)`   | `CYAN`        | The accent: status, the selected tab's border |
+| Purple     | `#cb01f4` | `(203, 1, 244)`   | `PURPLE`      | Syntax keywords only, regular weight   |
+| Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Failures only                          |
+| White      | terminal  | `Color::White`    | `WHITE`       | The user's own words, and text on a selection fill |
+| Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Content: both lines of a panel item, replies, titles |
+| Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Meta: times, counts, ids, prompts, qualifiers |
+| Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Chrome: borders, rules, tree guides, the footer |
 | Black      | `#191919` | `(25, 25, 25)`    | `BLACK`       | Background                             |
 | Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces (user prompt band)     |
 | Graphite   | `#2e2e2e` | `(46, 46, 46)`    | `GRAPHITE`    | Hover fill                             |
@@ -32,21 +29,21 @@ themes keep working:
 | Theme Field     | Cyber      | When to Use                                          |
 |-----------------|------------|------------------------------------------------------|
 | `background`    | Black      | The main background                                  |
-| `foreground`    | White      | Titles, the user's messages, the item being worked on |
-| `text`          | Light gray | The agent's replies, what is being typed             |
-| `primary`       | White      | Headings and emphasis                                |
-| `secondary`     | Silver     | Hovered labels, the to-do count                      |
-| `success`       | Cyan       | Live and working status (`●`, `⬢`), focused borders, non-agent modes |
-| `warning`       | Blue       | Warnings, waiting on approval                        |
-| `error`         | Red        | Errors, failed steps, danger actions                 |
+| `foreground`    | White      | The user's own words, and any text on a selection fill |
+| `text`          | Light gray | Both lines of a panel item, replies, titles, section titles |
+| `primary`       | White      | Text sitting on a fill                               |
+| `secondary`     | Gray       | The same step as `muted`. Not a separate text color  |
+| `success`       | Cyan       | The accent: a status glyph, a selected tab's border, a value that needs the eye |
+| `warning`       | Cyan       | The same accent as `success`. There is no blue       |
+| `error`         | Red        | Failures only                                        |
 | `pending`       | White      | Pending states                                       |
-| `muted`         | Gray       | Secondary text, prompts                              |
-| `faint`         | Dim gray   | Borders at rest, step markers, separators            |
+| `muted`         | Gray       | Terminal-face meta: times, counts, ids, prompts, inactive tabs, the qualifier after a name |
+| `faint`         | Dim gray   | Chrome, not sentences: every panel border, rules, tree guides, the footer |
 | `surface`       | Dark gray  | Raised rows                                          |
-| `surface_hover` | Graphite   | Hovered rows and tabs                                |
-| `selection`     | Slate      | The selected row and the focused active tab          |
-| `on_selection`  | White      | Text on `selection`                                  |
-| `list_primary`  | Off-white  | The first line of a list item: a name, kind or title (`#e6e6e6`) |
+| `surface_hover` | Graphite   | Hovered rows and inactive tabs. Hover changes the fill only |
+| `selection`     | Slate      | The selected row's fill                              |
+| `on_selection`  | White      | The words and the meta on a selected row             |
+| `list_primary`  | Light gray | The same gray as `text`                              |
 
 ## Usage Guidelines
 
@@ -54,22 +51,31 @@ themes keep working:
 
 - No italics in UI chrome: steps, hints, notices and counts are upright.
   Italics are kept for markdown emphasis in replies.
-- Bold is for titles and headings, the active tab, the live tail's
-  `Working` and status label, and the to-do being worked on. Prompts,
-  project names, code block labels and the section titles of panel
-  bodies are regular weight. A channel's INFO, QUEUE and HISTORY have
-  nothing bold.
+- Nothing is bold. Not titles, headings, the active tab, markdown
+  strong, syntax keywords, or an ANSI bold. A program's own bold is
+  drawn at regular weight. The content face and the four grays do the
+  separating.
+
+### Faces
+
+- The content face draws both lines of a panel item, at the grid's size,
+  left-aligned in the columns they already occupy. Chat prose keeps its
+  larger size and its wrap.
+- The terminal face draws code, the terminal pane, tool output, and
+  meta: times, counts, ids, prompts, tree guides, and the qualifier
+  after a name.
 
 ### Status Indicators
 
 - **Ready (`●`)** and **working (`⬢`)**: `success`
 - **Status dot**: an entry's state as one glyph in one color, the text
-  beside it uncolored. Filled `●` means it is there: `success` done or
-  connected, `warning` under way, `muted` waiting, `error` failed. Hollow
+  beside it uncolored. Filled `●` means it is there: `success` done,
+  connected, or under way (the accent; there is no separate blue),
+  `muted` waiting, `error` failed. Hollow
   `○` in `muted` means not there or not set up. Every dot comes from
   `components::StatusDot` (a channel's QUEUE, the Integrations panel),
   so a state looks the same everywhere.
-- **Waiting (`◐`)**: `warning`
+- **Waiting (`◐`)**: the accent (`success`)
 - **Error (`✗`)**: `error`
 - **Failed agent**: an agent that errored out is drawn in the Stop
   button's red until a new start or turn begins, never beside one: its
@@ -132,8 +138,9 @@ themes keep working:
   progress bar. The BENCH list's dot is the one exception: it is the
   shared `StatusDot`, so a running benchmark is `Busy`, as anything
   under way is.
-- **To-dos**: `☐` pending in `muted`, `◐` in progress in bold
-  `foreground`, `✓` done in `faint`, `⊘` cancelled in `faint` and struck
+- **To-dos**: the words are content gray. The marker carries the state:
+  `☐` pending in `muted`, `◐` in progress in the accent, `✓` done in
+  `faint`, `⊘` cancelled in `faint` and struck
   through, `–` closed (settled with nothing to prove it done) in `faint`. Each state has its own shape, never only a fill, so an item in
   progress can't read as checked: no filled or crossed boxes. Past ten,
   the rest are counted on a `muted` `+N more` row. The TASKS tab
@@ -153,9 +160,8 @@ themes keep working:
 
 ### Borders and Panels
 
-- **Focused panel**: `success` border, and the input box's while the
-  Chat panel has focus
-- **Unfocused panel**: `faint` border
+- **Every panel**: `faint` border, focused or not, and the input box's
+  the same way. The accent is not a panel border
 - **Menus**: `muted` border
 - **The to-do drawer, queue and benchmark panels**: the Chat panel's
   border, focused or not, joined to it by `├`/`┤`
@@ -268,9 +274,10 @@ after its header, an unfolded one its text indented two columns. `n`/`p`
 move between messages, ⏎ or Space folds one, `e`/`c` unfold or fold
 them all, and Esc closes the view.
 
-- **Frame and dividers**: the panel's border color
-- **Active tab**: bold. While the panel is focused it is filled with `selection` and labelled in `on_selection`; otherwise the label is `foreground` with no fill
-- **Hovered tab**: `surface_hover` fill with a `secondary` label
+- **Frame and dividers**: `faint`, whether or not the panel is focused
+- **Selected tab**: an accent border around the cell, focused or not.
+  The label is content gray, with no fill and no bold
+- **Hovered inactive tab**: `surface_hover` fill with a `muted` label
 - **Other tabs**: `muted` label, no fill
 - **Info cell**: no fill; counts and `MODE/APPROVAL` in `muted`, unread mail and trace issues in `warning`
 
@@ -409,14 +416,16 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. ↑↓ move the
   selection and ⏎ opens it.
-- **First lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
+- **Both lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
   ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
-  drawer, the queued-messages panel, TASKS and the file lists): the name, kind or title in
-  `list_primary`, a step off white, through `components::list_primary`.
-  A name with a color of its own meaning keeps it (failed red, sign-in
-  `warning`, a stopped or nested item `muted`, a to-do in progress
-  white and bold). Selected rows draw it in `on_selection`, hovered rows
-  keep it on `surface_hover`, and second lines stay `muted`.
+  drawer, the queued-messages panel, TASKS and the file lists): the name
+  and the line under it are content gray (`text`, the same color as
+  `list_primary`) in the content face, through `components::list_primary`
+  and `as_content`. A name keeps a color of its own meaning only for a
+  failure (`error`) or the accent. Meta beside them stays on the
+  terminal face in `muted`: the time at the right edge, a count, an id,
+  and the qualifier after a name. Selected rows draw the words and that
+  meta in `on_selection` on the slate fill. Hover changes the fill only.
 - **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
   one row each; a task, a to-do and an item take two: its mark (the
   shared status dot: `●` pending in `muted`, the aura while a task runs
@@ -1060,15 +1069,20 @@ let (icon, color) = match status {
 
 ### Don't
 
-- Use the accent for borders, tabs, selections, section titles or a
-  header's info cell
+- Use the accent for a panel border, a tab's fill, a selection, a
+  section title, or as a way to emphasize a sentence. Bold is not used
+- Use blue. The accent replaces it. ANSI blue in a program's own output
+  is drawn as the accent; other hues in that output stay
 - Use arbitrary RGB values not in the palette
 - Use italics outside markdown emphasis
 - Use color as the only indicator (add icons too)
 
 ## The Desktop Window
 
-`aura-desktop` paints the same cell grid, so it follows this guide. Its
+`aura-desktop` paints the same cell grid, so it follows this guide. Panel
+item lines marked as content are drawn in the proportional face at the
+grid size, in the columns they already occupy; prose keeps its own size.
+Its
 own title bars and window tabs take their colors from `grid::Palette`:
 the focused active box is filled with `selection`, boxes at rest are
 outlined in `faint`, hovered ones in `muted`, and the busy bar under a
@@ -1082,13 +1096,15 @@ and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
 
-The context ring is exact on the desktop (`App::set_host_rings`): in
-place of the quarter glyph the terminal UI writes a private-use
-character for each percent, which the window draws as Cursor's progress
-ring, a faint track in the ring's colour with the arc in full colour
-over it, clockwise from the top. It is as tall as the text's capitals,
-centred across its cell and the blank one after it. The pointer leaving
-the window ends any hover, so the context card closes with it.
+The context ring sits at the bottom right of the chat text, in the
+margin beside it. On the desktop (`App::set_host_rings`) those cells
+stay blank and the window draws the ring and its card itself: Cursor's
+progress ring, a faint track in the ring's colour with the arc in full
+colour over it, clockwise from the top, as tall as the text's capitals,
+and above it a panel of how full the window is. A terminal shows the
+quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those cells, and the same
+card as a popup. The pointer leaving the window ends any hover, so the
+card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

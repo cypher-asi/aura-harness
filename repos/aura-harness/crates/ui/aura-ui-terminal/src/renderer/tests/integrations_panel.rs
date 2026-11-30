@@ -78,7 +78,14 @@ fn clicking_the_plug_opens_integrations_and_lights_it() {
     let buffer = render_buffer(&mut app, 140);
     let (column, row) = plug_cell(&buffer);
     let lit = buffer[(column, row)].style();
-    assert!(lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
+    let colors = test_theme().colors;
+    assert!(!lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
+    assert_eq!(lit.fg, Some(colors.text));
+    let edge = (0..column)
+        .rev()
+        .find(|&x| buffer[(x, row)].symbol() == "│")
+        .expect("the tab edge");
+    assert_eq!(buffer[(edge, row)].fg, colors.success);
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     assert_eq!(
         app.hover(),

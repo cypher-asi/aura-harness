@@ -546,11 +546,9 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tracing",
  "url",
- "uuid",
  "workspace-hack",
 ]
 
@@ -1400,7 +1398,9 @@ name = "aura-store-shadow"
 version = "0.1.0"
 dependencies = [
  "aura-core-types",
+ "aura-core-workflows",
  "aura-db",
+ "aura-engine-integrations",
  "aura-exec-merge-queue",
  "aura-store-db",
  "aura-store-record",
@@ -1413,6 +1413,7 @@ dependencies = [
  "tracing",
  "uuid",
  "workspace-hack",
+ "zeroize",
  "zstd",
 ]
 

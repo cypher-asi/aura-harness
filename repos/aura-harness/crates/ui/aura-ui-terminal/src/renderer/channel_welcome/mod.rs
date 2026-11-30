@@ -146,9 +146,7 @@ fn banner_lines(banner: Banner, theme: &Theme) -> Vec<Line<'static>> {
                 .collect()
         }
         Banner::Plain(text) => {
-            let bold = Style::default()
-                .fg(theme.colors.foreground)
-                .add_modifier(Modifier::BOLD);
+            let bold = Style::default().fg(theme.colors.foreground);
             vec![Line::from(Span::styled(text, bold))]
         }
     }

@@ -96,18 +96,6 @@ impl AgentsTab {
         }
     }
 
-    /// The name shown beside a tab drawn as an icon while the pointer is
-    /// over it, which its icon alone does not spell out.
-    #[must_use]
-    pub const fn tooltip(self) -> Option<&'static str> {
-        match self {
-            Self::Archive => Some("Archive"),
-            Self::Bench => Some("Bench"),
-            Self::Integrations => Some("Integrations"),
-            _ => None,
-        }
-    }
-
     /// The next tab (`forward`) or the one before, wrapping, for Left /
     /// Right: in the order the bar draws them, the labels then the icons.
     pub(in crate::app) const fn shifted(self, forward: bool) -> Self {

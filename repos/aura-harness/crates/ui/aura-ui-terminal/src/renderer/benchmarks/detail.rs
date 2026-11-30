@@ -75,7 +75,7 @@ impl Detail<'_> {
     }
 
     pub(super) fn bold(&self) -> Style {
-        self.text().add_modifier(Modifier::BOLD)
+        self.text()
     }
 
     pub(super) fn cell(&self, s: String) -> Cell {

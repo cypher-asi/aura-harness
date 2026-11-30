@@ -23,7 +23,6 @@ pub(in crate::renderer) fn show_input(
         render_input(frame, area, app, theme)
     };
     app.set_input_stop_area(drawn.stop);
-    app.set_context_ring_area(drawn.ring);
     app.set_input_wrap_width(drawn.wrap_width);
     app.set_input_rows(drawn.rows);
 }

@@ -276,8 +276,8 @@ mod tests {
         let theme = Theme::cyber();
         let lines = host_lines(&view(), false, 80, &theme);
         let title = &lines[0].spans[0];
-        assert_eq!(title.style.fg, Some(theme.colors.foreground));
-        assert!(title.style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(title.style.fg, Some(theme.colors.text));
+        assert!(!title.style.add_modifier.contains(Modifier::BOLD));
         let disk = lines
             .iter()
             .find(|line| line.spans.iter().any(|span| span.content.contains("Disk")))

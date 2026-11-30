@@ -372,7 +372,7 @@ fn a_leading_plan_command_is_drawn_in_the_accent() {
     let spans = super::super::input::chat_spans("/plan add @src/a.rs", &theme);
     assert_eq!(spans[0].content, "/plan");
     assert_eq!(spans[0].style.fg, Some(accent));
-    assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));
+    assert!(!spans[0].style.add_modifier.contains(Modifier::BOLD));
     assert!(spans[1..].iter().all(|s| s.style.fg != Some(accent)));
     assert!(spans
         .iter()

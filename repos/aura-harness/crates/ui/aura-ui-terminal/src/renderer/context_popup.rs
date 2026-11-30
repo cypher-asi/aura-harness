@@ -1,7 +1,8 @@
-//! The card of what fills the context, above the input box while the
-//! pointer is on the context ring at its right end: how full the window
-//! is, the CONTEXT panel's stacked bar and a row per part. A click on the
-//! ring opens the panel itself.
+//! The card of what fills the context, above the ring at the bottom right
+//! of the chat text while the pointer is on it: how full the window is,
+//! the CONTEXT panel's stacked bar and a row per part. A click on the
+//! ring opens the panel itself. A front end that draws the ring itself
+//! draws this card too, so none of it is written into the grid.
 //!
 //! ```text
 //!           ┌ CONTEXT ───────────────────────────────┐
@@ -11,8 +12,7 @@
 //!           │ ■ Tools                           8.0k │
 //!           │ ■ Messages                       37.5k │
 //!           └───────────────────── click for details ┘
-//! ├──────────────────────────────────────────────────┤
-//! │  →  Add a follow-up                       ◔ 25%  │
+//!                                              ◔ 25%
 //! ```
 //!
 //! Free space has no row; the bar shows it. On a short chat the part rows
@@ -47,7 +47,7 @@ const FRAME_COLUMNS: u16 = 4;
 /// Draw the card over the bottom of `chat`, the Chat column's body, while
 /// the pointer is on the ring and no modal hides it.
 pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
-    if app.hover() != Some(HoverTarget::ContextRing) || app.modal().is_some() {
+    if app.host_rings() || app.hover() != Some(HoverTarget::ContextRing) || app.modal().is_some() {
         return;
     }
     let (Some(ring), Some(usage)) = (app.context_ring_area(), app.context_usage()) else {
@@ -70,20 +70,29 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// Where the card goes: at the right of `chat`, its bottom border on the
-/// row above the divider over the input box's first row, where `ring` is,
-/// with `parts` rows under the bar, fewer when the chat is short. `None`
+/// Where the card goes: its bottom border on the row above `ring`, its
+/// right edge on the ring's, kept inside `chat`, with `parts` rows under
+/// the bar and fewer when the chat above the ring is short. `None`
 /// without room for the share and the bar.
 fn card_area(chat: Rect, ring: Rect, parts: usize) -> Option<Rect> {
-    let width = WIDTH.min(chat.width);
-    let divider = ring.y.checked_sub(1)?;
+    let floor = ring.y;
     let height = u16::try_from(parts)
         .unwrap_or(u16::MAX)
         .saturating_add(BASE_ROWS)
-        .min(divider.saturating_sub(chat.y));
-    (width >= MIN_WIDTH && height >= BASE_ROWS).then(|| Rect {
-        x: chat.right() - width,
-        y: divider - height,
+        .min(floor.saturating_sub(chat.y));
+    if height < BASE_ROWS {
+        return None;
+    }
+    let right = ring.right().min(chat.right());
+    let mut width = WIDTH.min(chat.width);
+    let mut x = right.saturating_sub(width);
+    if x < chat.x {
+        x = chat.x;
+        width = width.min(chat.right().saturating_sub(x));
+    }
+    (width >= MIN_WIDTH).then(|| Rect {
+        x,
+        y: floor - height,
         width,
         height,
     })
@@ -158,17 +167,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_card_stands_on_the_divider_at_the_right_and_gives_up_part_rows_first() {
+    fn the_card_stands_on_the_ring_at_its_right_and_gives_up_part_rows_first() {
         let chat = Rect::new(10, 2, 100, 20);
-        // The ring on the input box's first row, under the divider on row 22.
         let ring = Rect::new(100, 23, 5, 1);
-        assert_eq!(card_area(chat, ring, 5), Some(Rect::new(68, 13, 42, 9)));
+        assert_eq!(card_area(chat, ring, 5), Some(Rect::new(63, 14, 42, 9)));
         assert_eq!(
             card_area(Rect { y: 16, ..chat }, ring, 5),
-            Some(Rect::new(68, 16, 42, 6)),
-            "two part rows on a short chat"
+            Some(Rect::new(63, 16, 42, 7)),
+            "the share, the bar and three part rows on a short chat"
         );
-        assert_eq!(card_area(Rect { y: 19, ..chat }, ring, 5), None);
+        assert_eq!(card_area(Rect { y: 20, ..chat }, ring, 5), None);
         assert_eq!(
             card_area(Rect { width: 30, ..chat }, ring, 5).map(|area| (area.x, area.width)),
             Some((10, 30))

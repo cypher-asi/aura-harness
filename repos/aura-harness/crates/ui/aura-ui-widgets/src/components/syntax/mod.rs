@@ -34,7 +34,7 @@
 //! concatenates to exactly that line, so callers can restyle them by
 //! character position (cursor, search matches).
 
-use crate::themes::{Theme, BLUE, CYAN, GRAY, PURPLE, RED};
+use crate::themes::{Theme, CYAN, GRAY, PURPLE, RED};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::path::Path;
@@ -169,14 +169,12 @@ impl Role {
         let fg = |color| Style::default().fg(color);
         match self {
             Self::Plain | Self::Key => fg(theme.colors.foreground),
-            Self::Keyword => fg(PURPLE).add_modifier(Modifier::BOLD),
-            Self::Tag => fg(PURPLE),
+            Self::Keyword | Self::Tag => fg(PURPLE),
             Self::Operator => fg(RED),
             Self::String | Self::Type => fg(CYAN),
             Self::Comment => fg(GRAY),
-            Self::Constant | Self::Function | Self::Property | Self::Link => fg(BLUE),
-            Self::Heading => fg(theme.colors.primary).add_modifier(Modifier::BOLD),
-            Self::Bold => fg(theme.colors.foreground).add_modifier(Modifier::BOLD),
+            Self::Constant | Self::Function | Self::Property | Self::Link => fg(CYAN),
+            Self::Heading | Self::Bold => fg(theme.colors.text),
             Self::Italic => fg(theme.colors.foreground).add_modifier(Modifier::ITALIC),
             Self::Inserted => fg(theme.colors.success),
             Self::Deleted => fg(theme.colors.error),

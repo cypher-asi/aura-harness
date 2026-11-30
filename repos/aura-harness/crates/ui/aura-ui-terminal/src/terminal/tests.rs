@@ -62,6 +62,7 @@ fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
     let ms = Duration::from_millis;
     let pace = |took| frames::Pace {
         ticked: now,
+        animated: now,
         drawn: Some(now),
         took,
         min_frame: frames::Pacing::default().min_frame,
@@ -88,7 +89,12 @@ fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
     assert_eq!(
         pace(ms(1)).next_tick(),
         now + ms(50),
-        "animations keep their pace"
+        "ticks keep their pace"
+    );
+    assert_eq!(
+        pace(ms(1)).next_animation(),
+        now + ms(25),
+        "a loading animation steps twice a tick"
     );
     let first = frames::Pace {
         drawn: None,

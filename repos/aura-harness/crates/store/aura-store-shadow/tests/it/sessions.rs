@@ -143,7 +143,7 @@ async fn a_tampered_chunk_is_bad_refuses_primary_and_a_repair_puts_it_right() {
     sync.sync_domains().await.remove(0).unwrap();
 
     sqlx::query(
-        "UPDATE blobs SET body = overlay(body PLACING '\\x00'::bytea FROM 30 FOR 1) \
+        "UPDATE blobs SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE chunk = 2",
     )
     .execute(&db.admin)
@@ -179,7 +179,7 @@ async fn a_tampered_row_is_bad() {
     let sync = syncing(&db, &store, sessions(&store, dir.path())).await;
     sync.sync_domains().await.remove(0).unwrap();
 
-    sqlx::query("UPDATE keyed_rows SET body = overlay(body PLACING '\\x00'::bytea FROM 30 FOR 1)")
+    sqlx::query("UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255)")
         .execute(&db.admin)
         .await
         .unwrap();

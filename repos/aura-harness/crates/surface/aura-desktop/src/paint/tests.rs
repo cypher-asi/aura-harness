@@ -37,6 +37,7 @@ impl Stage {
             cols: COLS,
             rows: ROWS,
             prose: &[],
+            content: &[],
             panes: &[],
             bands: &[],
             cursor: self.cursor,
@@ -47,6 +48,7 @@ impl Stage {
             slide: None,
             canvas: None,
             workflow: None,
+            context: None,
         }
     }
 }

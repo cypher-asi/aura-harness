@@ -60,17 +60,6 @@ impl PaneTab {
         }
     }
 
-    /// The name a bar shows beside the tab while the pointer is over it,
-    /// for the tabs drawn as an icon: BENCH's wrench and HOST's computer.
-    #[must_use]
-    pub const fn tooltip(self) -> Option<&'static str> {
-        match self {
-            Self::Agents(tab) => tab.tooltip(),
-            Self::Side(tab) => tab.tooltip(),
-            Self::Chat(_) | Self::Records(_) => None,
-        }
-    }
-
     const fn pane(self) -> Pane {
         match self {
             Self::Agents(_) => Pane::Agents,

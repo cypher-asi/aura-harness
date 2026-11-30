@@ -10,9 +10,10 @@ pub struct LoginArgs {
     /// models billed to your OpenRouter credits.
     #[arg(default_value = "zos")]
     pub provider: String,
-    /// Paste the code shown by the provider instead of using a local
-    /// browser redirect (for SSH and headless machines). For
-    /// `openrouter`, an existing `sk-or-` API key may be pasted instead.
+    /// Headless sign-in instead of a local browser redirect. Claude and
+    /// OpenRouter show a code to paste (OpenRouter also accepts an
+    /// `sk-or-` API key). ChatGPT shows a device code and waits for it
+    /// to be approved.
     #[arg(long)]
     pub paste: bool,
 }

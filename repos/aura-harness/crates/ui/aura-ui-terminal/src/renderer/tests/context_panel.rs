@@ -1,4 +1,4 @@
-//! The context ring at the right end of the input box, the card the
+//! The context ring at the bottom right of the chat text, the card the
 //! pointer on it opens and the CONTEXT panel a click opens.
 
 use super::*;
@@ -41,11 +41,15 @@ fn rows_with<'a>(rows: &'a [String], needle: &str) -> Vec<&'a String> {
 }
 
 #[test]
-fn test_the_input_box_ends_in_a_ring_that_fills_with_the_window() {
+fn test_the_ring_sits_at_the_bottom_right_of_the_chat_text() {
     let mut app = app_with_context();
     let rows = render_rows(&mut app, 170);
-    let y = rows.len() - INPUT_FROM_BOTTOM;
-    assert!(rows[y].contains("  ◔ 25%  │"), "{:?}", rows[y]);
+    let input = rows.len() - INPUT_FROM_BOTTOM;
+    assert!(
+        !rows[input].contains('◔'),
+        "the input leaves it out: {:?}",
+        rows[input]
+    );
     assert!(
         !rows[rows.len() - 1].contains("context"),
         "the footer leaves it out: {:?}",
@@ -53,11 +57,17 @@ fn test_the_input_box_ends_in_a_ring_that_fills_with_the_window() {
     );
 
     let ring = app.context_ring_area().expect("the ring's area");
-    assert_eq!((usize::from(ring.y), ring.width, ring.height), (y, 5, 1));
-    let chars: Vec<char> = rows[y].chars().collect();
+    assert!(usize::from(ring.y) < input, "above the input");
+    assert_eq!((ring.width, ring.height), (5, 1));
+    let chars: Vec<char> = rows[usize::from(ring.y)].chars().collect();
     assert_eq!(
         columns(&chars, usize::from(ring.x), usize::from(ring.right())),
         "◔ 25%"
+    );
+    assert_eq!(
+        chars[usize::from(ring.x) - 1],
+        ' ',
+        "a column clear of the text"
     );
 }
 
@@ -73,9 +83,9 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
     let top = line_with(&rows, "┌ CONTEXT ");
     let bottom = line_with(&rows, "click for details ┘");
     assert_eq!(
-        bottom + 2,
+        bottom + 1,
         usize::from(ring.y),
-        "the card stands on the input box's divider:\n{screen}"
+        "the card stands on the row above the ring:\n{screen}"
     );
     assert!(
         rows[top + 1].contains("25% full") && rows[top + 1].contains("50.0k / 200k tokens"),
@@ -100,14 +110,14 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
         !screen.contains("Free space"),
         "the bar shows it:\n{screen}"
     );
-    let (_, _, right) = chat_panel(&rows);
+    let right = usize::from(ring.right()) - 1;
     assert_eq!(
         (
             rows[top].chars().nth(right),
             rows[bottom].chars().nth(right)
         ),
         (Some('┐'), Some('┘')),
-        "right-aligned with the input box:\n{screen}"
+        "right-aligned with the ring:\n{screen}"
     );
 
     // It goes with the pointer.
@@ -117,46 +127,59 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
 }
 
 #[test]
-fn test_while_busy_the_ring_sits_left_of_the_stop_button() {
+fn test_while_busy_the_stop_button_does_not_share_its_row_with_the_ring() {
     let mut app = with_context(app_with_model(None));
     submit_message(&mut app, "hi");
     assert!(app.is_busy());
     let rows = render_rows(&mut app, 170);
     let y = rows.len() - INPUT_FROM_BOTTOM;
-    assert!(rows[y].contains("  ◔ 25%  ■ Stop  │"), "{:?}", rows[y]);
+    assert!(rows[y].contains("■ Stop"), "{:?}", rows[y]);
+    assert!(!rows[y].contains('◔'), "{:?}", rows[y]);
+    let ring = app.context_ring_area().expect("the ring stays on the chat");
+    assert!(usize::from(ring.y) < y);
 }
 
 #[test]
-fn test_a_narrow_box_drops_the_ring_before_the_stop_button() {
+fn test_the_ring_is_never_drawn_in_the_input_box() {
     let mut app = with_context(app_with_model(None));
     submit_message(&mut app, "hi");
-    let mut button_alone = false;
     for width in 20..=100 {
-        render_rows(&mut app, width);
-        let (ring, stop) = (app.context_ring_area(), app.input_stop_area());
-        assert!(
-            ring.is_none() || stop.is_some(),
-            "the ring goes first at {width}"
-        );
-        button_alone |= ring.is_none() && stop.is_some();
+        let rows = render_rows(&mut app, width);
+        if rows.len() <= INPUT_FROM_BOTTOM {
+            continue;
+        }
+        let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
+        assert!(!input.contains('◔'), "{width}: {input:?}");
     }
-    assert!(button_alone, "some box has room for the button alone");
-    let rows = render_rows(&mut app, 170);
-    assert!(app.context_ring_area().is_some(), "{rows:#?}");
 }
 
 #[test]
-fn test_a_front_end_that_draws_rings_gets_the_exact_share() {
+fn test_a_front_end_that_draws_rings_gets_a_blank_anchor_and_the_share() {
     let mut app = app_with_context();
     app.set_host_rings(true);
     let buffer = render_buffer(&mut app, 170);
     let ring = app.context_ring_area().expect("the ring's area");
-    let glyph = buffer[(ring.x, ring.y)].symbol().chars().next();
-    assert_eq!(glyph.and_then(crate::context_ring_percent), Some(25));
-    let share: String = (ring.x + 1..ring.right())
+    let cells: String = (ring.x..ring.right())
         .map(|x| buffer[(x, ring.y)].symbol())
         .collect();
-    assert_eq!(share, " 25%");
+    assert_eq!(cells, " ".repeat(usize::from(ring.width)));
+    let shown = app.context_indicator().expect("the snapshot");
+    assert_eq!(shown.percent, Some(25));
+    assert_eq!(shown.share, "25%");
+    assert!(
+        shown.summary_left.contains("25% full"),
+        "{:?}",
+        shown.summary_left
+    );
+    assert!(!shown.hovered);
+
+    mouse_at(&mut app, MouseEventKind::Moved, (ring.x, ring.y));
+    let screen = render_rows(&mut app, 170).join("\n");
+    assert!(
+        !screen.contains("click for details"),
+        "the front end draws the card: {screen}"
+    );
+    assert!(app.context_indicator().expect("the snapshot").hovered);
 }
 
 #[test]

@@ -257,7 +257,7 @@ fn render_entry(
     let mut first = vec![
         lead(base),
         Span::styled(rows::MARK, base.fg(colors.faint)),
-        Span::styled(text, base.fg(text_fg)),
+        Span::styled(text, crate::components::as_content(theme, base.fg(text_fg))),
         Span::styled(" ".repeat(pad), base),
     ];
     if show_actions {
@@ -282,28 +282,29 @@ fn detail_line(
     let fg = if look.selected {
         theme.colors.on_selection
     } else {
-        theme.colors.muted
+        theme.colors.text
     };
     let indent = display_width(rows::MARK);
     let room = usize::from(width).saturating_sub(1 + indent + 1);
     Line::from(vec![
         lead,
         Span::styled(" ".repeat(indent), base),
-        Span::styled(truncate(&rows::detail(item), room), base.fg(fg)),
+        Span::styled(
+            truncate(&rows::detail(item), room),
+            crate::components::as_content(theme, base.fg(fg)),
+        ),
     ])
 }
 
 /// The row's background, if any, and its text color.
-fn row_colors(look: RowLook, editable: bool, theme: &Theme) -> (Option<Color>, Color) {
+fn row_colors(look: RowLook, _editable: bool, theme: &Theme) -> (Option<Color>, Color) {
     let colors = &theme.colors;
     if look.selected {
         (Some(colors.selection), colors.on_selection)
     } else if look.lit {
-        (Some(colors.surface_hover), colors.foreground)
-    } else if editable {
-        (None, colors.list_primary)
+        (Some(colors.surface_hover), colors.text)
     } else {
-        (None, colors.muted)
+        (None, colors.text)
     }
 }
 

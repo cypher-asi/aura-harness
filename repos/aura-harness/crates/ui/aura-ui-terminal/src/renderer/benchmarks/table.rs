@@ -289,12 +289,7 @@ pub(super) fn section_rule(title: &str, width: usize, theme: &Theme) -> Line<'st
     let rest = width.saturating_sub(display_width(&title) + 4);
     Line::from(vec![
         Span::styled("── ", faint),
-        Span::styled(
-            title,
-            Style::default()
-                .fg(theme.colors.text)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(title, Style::default().fg(theme.colors.text)),
         Span::styled(format!(" {}", "─".repeat(rest)), faint),
     ])
 }

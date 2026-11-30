@@ -1,5 +1,4 @@
 use super::*;
-use crate::scene::Layers;
 use aura_ui_terminal::{AgentsTab, ChatTab, RecordsTab, SidePanelTab};
 use ratatui::style::Color as TermColor;
 
@@ -319,45 +318,6 @@ fn benchs_wrench_is_a_square_tab_box_at_the_agents_bars_right_end() {
 }
 
 #[test]
-fn an_icon_tab_is_named_under_it_only_while_the_pointer_is_over_it() {
-    let (model, bench) = agents_with_bench();
-    let mut chrome = Chrome::default();
-    chrome.update(model, None);
-    let middle = chrome.spot(bench).expect("drawn");
-    let tip = |chrome: &Chrome| {
-        let mut out = Layers::default();
-        crate::text::with(|text| chrome.tooltip_quads(text, &mut out, 0.0));
-        out
-    };
-    assert_eq!(tip(&chrome), Layers::default(), "nothing until hovered");
-
-    chrome.point(Some(middle));
-    assert_eq!(chrome.hover(), Some(Hit::Tab(bench)));
-    let out = tip(&chrome);
-    assert!(!out.over.is_empty(), "the name's glyphs");
-    let (icon, _) = chrome.layout.bars[0].icon_tab.expect("drawn");
-    let backdrop = out.under.first().expect("the box under the name");
-    let icon_bottom = icon.y + icon.height;
-    assert!(
-        backdrop.y as f32 > icon_bottom,
-        "{backdrop:?} under {icon:?}"
-    );
-    let right = backdrop.right() as f32;
-    assert!(
-        (right - (icon.x + icon.width)).abs() <= 1.0,
-        "{backdrop:?} {icon:?}"
-    );
-    assert!(backdrop.w as f32 > icon.width, "wider than the icon");
-
-    // A labelled tab has no name to show.
-    let workflows = chrome
-        .spot(PaneTab::Agents(AgentsTab::Workflows))
-        .expect("drawn");
-    chrome.point(Some(workflows));
-    assert_eq!(tip(&chrome), Layers::default());
-}
-
-#[test]
 fn dragging_a_divider_moves_its_share() {
     let mut chrome = Chrome::default();
     let model = four_panes();
@@ -467,5 +427,4 @@ fn the_archive_box_is_the_first_of_three_icon_boxes() {
     assert!(last.rect.x + last.rect.width < boxed.x, "after the labels");
     let middle = Point::new(boxed.center_x(), boxed.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Tab(archive)));
-    assert_eq!(archive.tooltip(), Some("Archive"));
 }

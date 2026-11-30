@@ -1,13 +1,12 @@
-//! `ModelRequest` → Responses API body for Sign in with ChatGPT.
+//! `ModelRequest` → Responses API body for a ChatGPT plan.
 //!
-//! The ChatGPT preview rejects sampling and limit fields
-//! (`max_output_tokens`, `temperature`, `top_p`, ...), requires
-//! `store: false` with streaming, and only accepts function tools nested
-//! inside a `namespace` tool.
+//! The Codex backend rejects sampling and limit fields
+//! (`max_output_tokens`, `temperature`, `top_p`, ...), and requires
+//! `store: false` with streaming. Tools are flat functions.
 
 use serde_json::{json, Map, Value};
 
-use super::{reasoning_items, TOOL_NAMESPACE};
+use super::reasoning_items;
 use crate::{cache_scope, ContentBlock, ModelRequest, Role, ToolChoice, ToolResultContent};
 
 /// Build the JSON body for `POST /responses`.
@@ -28,27 +27,7 @@ pub(super) fn request_body(request: &ModelRequest) -> Value {
     }
     body.insert("input".into(), Value::Array(input_items(request)));
     if !request.tools.is_empty() {
-        let tools: Vec<Value> = request
-            .tools
-            .iter()
-            .map(|tool| {
-                json!({
-                    "type": "function",
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.input_schema,
-                })
-            })
-            .collect();
-        body.insert(
-            "tools".into(),
-            json!([{
-                "type": "namespace",
-                "name": TOOL_NAMESPACE,
-                "description": cache_scope::closing("Aura harness tools", salt),
-                "tools": tools,
-            }]),
-        );
+        body.insert("tools".into(), Value::Array(function_tools(request, salt)));
         body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
         body.insert(
             "parallel_tool_calls".into(),
@@ -61,13 +40,34 @@ pub(super) fn request_body(request: &ModelRequest) -> Value {
     Value::Object(body)
 }
 
+/// Flat function tools. The cache salt closes the last description so
+/// two scopes diverge before the first cached token of the tool list.
+fn function_tools(request: &ModelRequest, salt: Option<&str>) -> Vec<Value> {
+    let mut tools: Vec<Value> = request
+        .tools
+        .iter()
+        .map(|tool| {
+            json!({
+                "type": "function",
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.input_schema,
+            })
+        })
+        .collect();
+    if let Some(last) = tools.last_mut() {
+        let description = last["description"].as_str().unwrap_or("").to_string();
+        last["description"] = json!(cache_scope::closing(&description, salt));
+    }
+    tools
+}
+
 fn tool_choice(choice: &ToolChoice) -> Value {
     match choice {
         ToolChoice::Auto => json!("auto"),
         ToolChoice::None => json!("none"),
-        // Naming a namespaced tool is not part of the preview contract;
-        // forcing *a* call is the closest supported behaviour.
-        ToolChoice::Required | ToolChoice::Tool { .. } => json!("required"),
+        ToolChoice::Required => json!("required"),
+        ToolChoice::Tool { name } => json!({"type": "function", "name": name}),
     }
 }
 
@@ -140,7 +140,6 @@ fn assistant_items(blocks: &[ContentBlock], items: &mut Vec<Value>) {
             })),
             ContentBlock::ToolUse { id, name, input } => items.push(json!({
                 "type": "function_call",
-                "namespace": TOOL_NAMESPACE,
                 "call_id": id,
                 "name": name,
                 "arguments": input.to_string(),

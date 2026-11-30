@@ -67,7 +67,7 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
             Some(colors.list_primary),
             "{state:?}"
         );
-        assert_eq!(detail.spans[1].style.fg, Some(colors.muted));
+        assert_eq!(detail.spans[1].style.fg, Some(colors.text));
     }
     let [dropped, _] = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
     assert_eq!(dropped.spans[1].style, name_style(Tone::Settled, &theme));

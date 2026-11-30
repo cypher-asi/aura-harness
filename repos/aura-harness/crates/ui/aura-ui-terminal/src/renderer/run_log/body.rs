@@ -29,9 +29,7 @@ fn field_lines(
     let mut lines = Vec::new();
     for (label, value) in fields {
         let style = if accent == Some(label.as_str()) {
-            Style::default()
-                .fg(theme.colors.primary)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(theme.colors.primary)
         } else {
             Style::default().fg(theme.colors.text)
         };
@@ -56,9 +54,7 @@ fn section_lines(section: &LogSection, width: usize, theme: &Theme) -> Vec<Line<
         Span::styled("── ", faint),
         Span::styled(
             section.title.clone(),
-            Style::default()
-                .fg(theme.colors.muted)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.colors.muted),
         ),
     ])];
     let inner = width.saturating_sub(2).max(8);

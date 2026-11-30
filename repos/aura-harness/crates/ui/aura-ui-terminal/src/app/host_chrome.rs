@@ -1,6 +1,7 @@
 //! What the front end (host) draws or decides itself: the panels' title
-//! bars, the GRAPH canvas and the context ring, the dividers between
-//! panels, the host's workspaces and where each agent runs.
+//! bars, the GRAPH canvas, the context ring at the bottom right of the
+//! chat text, the dividers between panels, the host's workspaces and
+//! where each agent runs.
 
 use super::{context_menu, host_tab, PaneChrome, PaneSplits};
 
@@ -11,7 +12,7 @@ pub(crate) struct HostChrome {
     pub(crate) chrome: bool,
     /// Whether the front end draws the GRAPH tab's canvas itself
     pub(crate) canvas: bool,
-    /// Whether the front end draws the context ring at its exact share
+    /// Whether the front end draws the context ring and its card itself
     pub(crate) rings: bool,
     /// What each panel's title bar showed in the last frame, for a front
     /// end that draws them

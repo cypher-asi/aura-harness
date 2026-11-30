@@ -221,9 +221,7 @@ impl DiffView {
         let block = Block::default()
             .title(Span::styled(
                 &title,
-                Style::default()
-                    .fg(theme.colors.secondary)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(theme.colors.secondary),
             ))
             .borders(Borders::ALL)
             .border_type(theme.border_style.to_border_type())

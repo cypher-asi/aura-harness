@@ -1,10 +1,12 @@
 use super::*;
 use crate::fake::FakeProvider;
+use aura_core_auth::CHATGPT_ACCOUNT_HEADER;
 
 /// Plans per owner: their current bearer, or an error.
 #[derive(Default)]
 pub(crate) struct FakeCredentials {
     pub tokens: Mutex<HashMap<(Owner, ProviderKind), Result<String, String>>>,
+    pub accounts: Mutex<HashMap<(Owner, ProviderKind), String>>,
 }
 
 impl FakeCredentials {
@@ -56,6 +58,14 @@ impl PlanCredentials for FakeCredentials {
             system_preamble: (kind == ProviderKind::Claude).then(|| "You are Claude Code".into()),
         })
     }
+
+    fn owner_headers(&self, owner: &Owner, kind: ProviderKind) -> Vec<(String, String)> {
+        self.accounts
+            .lock()
+            .get(&(owner.clone(), kind))
+            .map(|id| vec![(CHATGPT_ACCOUNT_HEADER.into(), id.clone())])
+            .unwrap_or_default()
+    }
 }
 
 fn alice() -> Owner {
@@ -90,7 +100,7 @@ async fn an_owner_gets_three_host_bound_secrets_unlinked_ones_included() {
     assert_eq!(fake.secret_value(&names[1]).as_deref(), Some(UNLINKED));
     assert_eq!(fake.secret_value(&names[2]).as_deref(), Some(UNLINKED));
     assert_eq!(secrets[&names[0]].domains, ["api.anthropic.com"]);
-    assert_eq!(secrets[&names[1]].domains, ["api.openai.com"]);
+    assert_eq!(secrets[&names[1]].domains, ["chatgpt.com"]);
     assert_eq!(secrets[&names[2]].domains, ["openrouter.ai"]);
     assert!(secrets.values().all(|s| s.replace_in == ["headers"]));
     let status = sync.status(&alice());
@@ -175,4 +185,26 @@ fn templates_carry_headers_and_never_a_token() {
     assert_eq!(templates[0].env, sync.secret_names(&alice())[0]);
     let json = serde_json::to_string(&templates).expect("json");
     assert!(!json.contains("sk-ant-secret"));
+}
+
+#[test]
+fn chatgpt_template_carries_the_account_id() {
+    let (sync, _fake, creds) = sync();
+    creds
+        .accounts
+        .lock()
+        .insert((alice(), ProviderKind::Chatgpt), "acct-1".into());
+    let templates = sync.templates(&alice());
+    let chatgpt = templates
+        .iter()
+        .find(|t| t.provider == "chatgpt")
+        .expect("chatgpt");
+    assert_eq!(
+        chatgpt
+            .headers
+            .iter()
+            .find(|(name, _)| name == CHATGPT_ACCOUNT_HEADER)
+            .map(|(_, value)| value.as_str()),
+        Some("acct-1")
+    );
 }

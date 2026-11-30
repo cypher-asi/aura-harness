@@ -9,6 +9,12 @@ use std::time::Instant;
 pub(crate) struct Ticks {
     /// Animation frame counter for spinners
     pub(crate) animation_frame: usize,
+    /// The desktop retouches spinner, shimmer and aura quads in place, so
+    /// those glyphs stay put in the cells.
+    pub(crate) instanced: bool,
+    /// The last step moved only those glyphs. The desktop redraws the
+    /// quads it already has instead of the whole interface.
+    pub(crate) motion: bool,
     /// Ticks until spinners turn again while nothing else animates
     pub(crate) spinner_wait: usize,
     /// Whether the screen may look different since the host last drew
@@ -38,6 +44,8 @@ impl Default for Ticks {
     fn default() -> Self {
         Self {
             animation_frame: 0,
+            instanced: false,
+            motion: false,
             spinner_wait: 0,
             redraw: true,
             plain: None,

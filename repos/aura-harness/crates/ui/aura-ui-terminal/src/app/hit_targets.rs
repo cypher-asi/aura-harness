@@ -15,7 +15,7 @@ pub(crate) enum HoverTarget {
     ExpandChat,
     /// The stop button in the input box, shown while a turn runs.
     StopTurn,
-    /// The context ring at the right end of the input box; the card of
+    /// The context ring at the bottom right of the chat text; the card of
     /// what fills the context shows above it while the pointer is on it.
     ContextRing,
     /// The placement switch at the right end of the footer.

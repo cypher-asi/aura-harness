@@ -52,7 +52,7 @@ impl Theme {
                 primary: Color::White,
                 secondary: Color::Rgb(136, 136, 136),
                 success: Color::Green,
-                warning: Color::Yellow,
+                warning: Color::Green,
                 error: Color::Red,
                 pending: Color::Rgb(136, 136, 136),
                 muted: Color::Rgb(136, 136, 136),
@@ -61,7 +61,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 52),
                 selection: Color::White,
                 on_selection: Color::Rgb(26, 26, 26),
-                list_primary: Color::Rgb(225, 225, 225),
+                list_primary: Color::Rgb(210, 210, 210),
             },
         )
     }
@@ -78,7 +78,7 @@ impl Theme {
                 primary: Color::Rgb(0, 255, 0),
                 secondary: Color::Rgb(0, 128, 0),
                 success: Color::Rgb(0, 255, 0),
-                warning: Color::Rgb(0, 200, 0),
+                warning: Color::Rgb(0, 255, 0),
                 error: Color::Rgb(200, 0, 0),
                 pending: Color::Rgb(0, 180, 0),
                 muted: Color::Rgb(0, 100, 0),
@@ -87,7 +87,7 @@ impl Theme {
                 surface_hover: Color::Rgb(0, 36, 0),
                 selection: Color::Rgb(0, 255, 0),
                 on_selection: Color::Black,
-                list_primary: Color::Rgb(0, 225, 0),
+                list_primary: Color::Rgb(0, 200, 0),
             },
         )
     }
@@ -101,10 +101,10 @@ impl Theme {
                 background: Color::Rgb(26, 26, 46),
                 foreground: Color::White,
                 text: Color::Rgb(220, 220, 232),
-                primary: Color::Rgb(255, 46, 151),  // hot pink
-                secondary: Color::Rgb(0, 212, 255), // electric blue
-                success: Color::Rgb(57, 255, 20),   // neon green
-                warning: Color::Rgb(255, 230, 109), // sunset yellow
+                primary: Color::Rgb(255, 46, 151), // hot pink
+                secondary: Color::Rgb(136, 136, 136),
+                success: Color::Rgb(57, 255, 20), // neon green
+                warning: Color::Rgb(57, 255, 20),
                 error: Color::Rgb(255, 20, 147),    // deep pink
                 pending: Color::Rgb(180, 100, 255), // lavender
                 muted: Color::Rgb(136, 136, 136),
@@ -113,7 +113,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 84),
                 selection: Color::Rgb(255, 46, 151),
                 on_selection: Color::Rgb(26, 26, 46),
-                list_primary: Color::Rgb(232, 232, 242),
+                list_primary: Color::Rgb(220, 220, 232),
             },
         )
     }
@@ -157,15 +157,12 @@ impl Default for Theme {
 ///
 /// | Color       | Hex Code | Usage                              |
 /// |-------------|----------|------------------------------------|
-/// | Cyan/Green  | #01f4cb  | The accent: status, success        |
-/// | Blue        | #01a4f4  | Info, links                        |
-/// | Red         | #e06c75  | Errors, danger                     |
-/// | White       | #ffffff  | Titles, emphasized text            |
-/// | Off-white   | #e6e6e6  | First line of a list item          |
-/// | Light gray  | #f2f2f2  | Body text of chat replies          |
-/// | Silver      | #b3b3b3  | Secondary text                     |
-/// | Gray        | #808080  | Muted text, secondary info         |
-/// | Dim gray    | #5a5a5a  | Borders, markers, the footer       |
+/// | Cyan/Green  | #01f4cb  | The accent: status, the selected tab |
+/// | Red         | #e06c75  | Failures                           |
+/// | White       | #ffffff  | The user's words, text on a fill   |
+/// | Light gray  | #f2f2f2  | Content: item lines, replies, titles |
+/// | Gray        | #808080  | Meta: times, counts, ids, prompts  |
+/// | Dim gray    | #5a5a5a  | Chrome: borders, rules, guides     |
 /// | Graphite    | #191919  | Background, around a dialog too    |
 /// | Dark gray   | #242424  | List cell, shaded messages         |
 /// | Charcoal    | #2e2e2e  | List cell under the pointer        |
@@ -177,16 +174,17 @@ pub struct ThemeColors {
     pub background: Color,
     /// Foreground/primary text color (#ffffff white)
     pub foreground: Color,
-    /// Body text of chat replies, a step softer than `foreground` so bold
-    /// text and headings stand out (#f2f2f2 light gray)
+    /// Content text: both lines of a panel item, replies and titles
+    /// (#f2f2f2 light gray)
     pub text: Color,
-    /// Titles, the user's text and other emphasis (#ffffff white)
+    /// The user's own words, and text on a selection fill (#ffffff white)
     pub primary: Color,
-    /// Secondary text, a step below `text` (#b3b3b3 silver)
+    /// Meta text, the same job as `muted` (#808080 gray). Not a separate
+    /// shade.
     pub secondary: Color,
-    /// Success and status glyphs, the theme's accent (#01f4cb cyan/green)
+    /// The accent: status glyphs and the selected tab's border (#01f4cb)
     pub success: Color,
-    /// Warning/info color - blue (#01a4f4)
+    /// The accent, same as `success`. Waiting and ready share it.
     pub warning: Color,
     /// Error/danger color - red (#e06c75)
     pub error: Color,
@@ -205,10 +203,7 @@ pub struct ThemeColors {
     pub selection: Color,
     /// Text on the selected list row (#ffffff white)
     pub on_selection: Color,
-    /// The first line of a list item: a channel's name, an agent's kind
-    /// or name, an item's title. A step off white, so lists read softer
-    /// than titles while staying the brightest thing in the panel
-    /// (#e6e6e6 off-white)
+    /// The content gray, same as `text`. Both lines of a panel item.
     pub list_primary: Color,
 }
 
@@ -269,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn list_primary_is_off_white_and_reads_clearly_in_every_theme() {
+    fn list_primary_is_the_content_gray_and_reads_clearly_in_every_theme() {
         for theme in [
             Theme::cyber(),
             Theme::minimal(),
@@ -284,6 +279,8 @@ mod tests {
                 let ratio = contrast(colors.list_primary, bg);
                 assert!(ratio >= 7.0, "{}: {ratio:.1}:1 on {what}", theme.name);
             }
+            assert_eq!(colors.list_primary, colors.text, "{}", theme.name);
+            assert_eq!(colors.warning, colors.success, "{}", theme.name);
             assert_ne!(colors.list_primary, colors.foreground, "{}", theme.name);
             assert!(
                 luminance(colors.list_primary) < luminance(colors.foreground),
@@ -293,7 +290,7 @@ mod tests {
         }
         assert_eq!(
             Theme::cyber().colors.list_primary,
-            Color::Rgb(230, 230, 230)
+            Color::Rgb(242, 242, 242)
         );
     }
 

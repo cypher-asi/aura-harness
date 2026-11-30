@@ -121,9 +121,7 @@ fn layout(
     let width = width.max(1);
     let mut laid = Laid::default();
 
-    let title = Style::default()
-        .fg(theme.colors.foreground)
-        .add_modifier(Modifier::BOLD);
+    let title = Style::default().fg(theme.colors.foreground);
     let (lines, prose) =
         render_markdown_flow(&escape_heading(&doc.title), width, title, theme, measure);
     laid.extend(lines, prose);
@@ -154,9 +152,7 @@ fn layout(
 fn push_todos(laid: &mut Laid, doc: &PlanDoc, (width, measure): (usize, Measure), theme: &Theme) {
     laid.gap();
     let (closed, total) = doc.progress();
-    let label = Style::default()
-        .fg(theme.colors.muted)
-        .add_modifier(Modifier::BOLD);
+    let label = Style::default().fg(theme.colors.muted);
     laid.push(Line::from(vec![
         Span::styled("TODOS", label),
         Span::styled(

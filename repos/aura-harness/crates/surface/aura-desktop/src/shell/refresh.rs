@@ -43,6 +43,9 @@ impl Shell {
         tui.set_list_pitch(self.metrics.list_pitch());
         // This frame shows whatever changed so far.
         tui.take_redraw();
+        // Spinners, the working line and aura rings stay put in the cells
+        // while nothing else is moving, so this render can be reused.
+        let _hold = aura_ui_terminal::animation::hold_glyphs(tui.animates_in_place());
         // The grid backend's error type is `Infallible`.
         let Ok(frame) = tab
             .terminal
@@ -53,9 +56,14 @@ impl Shell {
         self.cells.clone_from(&frame.buffer.content);
         (self.cols, self.rows) = (cols, rows);
         tui.prose_rows().clone_into(&mut self.prose);
+        tui.content_runs().clone_into(&mut self.content);
         self.panes.clear();
         self.panes
             .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));
+        self.context = tui
+            .host_rings()
+            .then(|| tui.context_indicator().cloned())
+            .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
         let model = chrome::Model::new(tui.pane_chrome(), tui.side_toggle_area(), frame.buffer, at);
         self.chrome.update(model, self.pointer.on_grid);

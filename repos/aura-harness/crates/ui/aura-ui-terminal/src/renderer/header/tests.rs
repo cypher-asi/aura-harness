@@ -46,26 +46,31 @@ fn tabs_sit_between_dividers_that_join_the_frame() {
 }
 
 #[test]
-fn the_active_tab_is_filled_with_inverted_text() {
+fn the_selected_tab_is_outlined_in_the_accent() {
     let colors = Theme::cyber().colors;
     let focused = draw(40, 10, &chat_header(40, true, Some(1)));
     let active = focused[(1, 1)].style();
-    assert_eq!(active.bg, Some(colors.selection));
-    assert_eq!(active.fg, Some(colors.on_selection));
+    assert_eq!(active.bg, Some(Color::Reset));
+    assert_eq!(active.fg, Some(colors.text));
+    assert!(!active.add_modifier.contains(Modifier::BOLD));
+    // The first tab's frame, focused or not. The panel's far corner stays faint.
+    assert_eq!(focused[(0, 0)].style().fg, Some(colors.success));
+    assert_eq!(focused[(0, 1)].style().fg, Some(colors.success));
+    assert_eq!(focused[(20, 1)].style().fg, Some(colors.success));
+    assert_eq!(focused[(39, 0)].style().fg, Some(colors.faint));
     let hovered = focused[(25, 1)].style();
     assert_eq!(hovered.bg, Some(colors.surface_hover));
-    assert_eq!(hovered.fg, Some(colors.secondary));
+    assert_eq!(hovered.fg, Some(colors.muted));
 
     let unfocused = draw(40, 10, &chat_header(40, false, None));
     let active = unfocused[(1, 1)].style();
     assert_eq!(active.bg, Some(Color::Reset));
-    assert_eq!(active.fg, Some(colors.foreground));
-    assert!(active.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(active.fg, Some(colors.text));
+    assert!(!active.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(unfocused[(0, 0)].style().fg, Some(colors.success));
     let idle = unfocused[(25, 1)].style();
     assert_eq!(idle.bg, Some(Color::Reset));
     assert_eq!(idle.fg, Some(colors.muted));
-    assert_eq!(unfocused[(0, 0)].style().fg, Some(colors.faint));
-    assert_eq!(focused[(0, 0)].style().fg, Some(colors.success));
 }
 
 #[test]
@@ -309,7 +314,6 @@ fn side_header(
         icon_tab: Some(IconTab {
             tab: SidePanelTab::Host,
             icon: SidePanelTab::Host.icon().unwrap(),
-            tooltip: SidePanelTab::Host.tooltip(),
             cell: end.icon,
         }),
         focused: false,
@@ -337,8 +341,9 @@ fn scoped_bars_end_in_a_star_button_lit_while_on() {
     assert_eq!(off[(32, 1)].style().fg, Some(colors.muted));
 
     let on = draw_side(35, (true, false), (true, SidePanelTab::Sandbox));
-    assert_eq!(on[(32, 1)].style().fg, Some(colors.foreground));
-    assert!(on[(32, 1)].style().add_modifier.contains(Modifier::BOLD));
+    assert_eq!(on[(32, 1)].style().fg, Some(colors.text));
+    assert!(!on[(32, 1)].style().add_modifier.contains(Modifier::BOLD));
+    assert_eq!(on[(30, 1)].style().fg, Some(colors.success));
 
     let narrow = side_end(16, (true, false));
     assert_eq!((narrow.tabs, narrow.icon, narrow.scope), (16, None, None));
@@ -352,10 +357,12 @@ fn hosts_icon_is_a_tab_lit_while_shown_and_centered() {
     assert_eq!(off[(27, 1)].style().fg, Some(colors.muted));
     let shown = draw_side(35, (true, false), (false, SidePanelTab::Host));
     for x in 26..30 {
-        let fg = shown[(x, 1)].style().fg;
-        assert_eq!(fg, Some(colors.foreground), "column {x}");
+        let style = shown[(x, 1)].style();
+        assert_eq!(style.fg, Some(colors.text), "column {x}");
+        assert!(!style.add_modifier.contains(Modifier::BOLD), "column {x}");
     }
-    assert!(shown[(27, 1)].style().add_modifier.contains(Modifier::BOLD));
+    assert_eq!(shown[(25, 1)].style().fg, Some(colors.success));
+    assert_eq!(shown[(30, 1)].style().fg, Some(colors.success));
     assert_eq!(
         shown[(6, 1)].style().fg,
         Some(colors.muted),

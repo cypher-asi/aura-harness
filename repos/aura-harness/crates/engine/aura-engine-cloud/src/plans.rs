@@ -51,7 +51,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
     match kind {
         ProviderKind::Claude => Some("api.anthropic.com"),
-        ProviderKind::Chatgpt => Some("api.openai.com"),
+        ProviderKind::Chatgpt => Some("chatgpt.com"),
         ProviderKind::OpenRouter => Some("openrouter.ai"),
         ProviderKind::Local | ProviderKind::Zos => None,
     }
@@ -81,6 +81,12 @@ pub trait PlanCredentials: Send + Sync {
 
     /// The headers and preamble `kind` requests need (bearer empty).
     fn shape(&self, kind: ProviderKind) -> Option<InferenceCredential>;
+
+    /// Headers that belong to this owner's link, on top of [`Self::shape`].
+    /// ChatGPT's account id is per user, so it cannot live on the shape.
+    fn owner_headers(&self, _owner: &Owner, _kind: ProviderKind) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// One plan's state for an owner, for the HOST tab.
@@ -126,8 +132,14 @@ impl std::fmt::Debug for PlanSync {
     }
 }
 
-fn hash(value: &str) -> [u8; 32] {
-    *blake3::hash(value.as_bytes()).as_bytes()
+/// Digest of the host and the secret value, so a host change rewrites
+/// the secret even when the token itself did not.
+fn hash(host: &str, value: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(host.as_bytes());
+    hasher.update(&[0]);
+    hasher.update(value.as_bytes());
+    *hasher.finalize().as_bytes()
 }
 
 impl PlanSync {
@@ -167,13 +179,15 @@ impl PlanSync {
             .filter_map(|kind| {
                 let env = names::plan_secret(&tag, &self.install, *kind)?;
                 let shape = self.credentials.shape(*kind);
+                let mut headers = shape
+                    .as_ref()
+                    .map(|s| s.headers.clone())
+                    .unwrap_or_default();
+                headers.extend(self.credentials.owner_headers(owner, *kind));
                 Some(PlanTemplate {
                     provider: kind.id().to_string(),
                     env,
-                    headers: shape
-                        .as_ref()
-                        .map(|s| s.headers.clone())
-                        .unwrap_or_default(),
+                    headers,
                     system_preamble: shape.and_then(|s| s.system_preamble),
                     placeholder: None,
                 })
@@ -245,17 +259,18 @@ impl PlanSync {
         let tag = names::owner_tag(owner);
         let owners = self.owners.lock();
         let state = owners.get(&tag);
-        let unlinked = hash(UNLINKED);
         PLAN_KINDS
             .iter()
             .filter_map(|kind| {
+                let host = plan_host(*kind)?;
+                let unlinked = hash(host, UNLINKED);
                 Some(PlanStatus {
                     kind: *kind,
                     linked: state
                         .and_then(|s| s.hashes.get(kind))
                         .is_some_and(|h| *h != unlinked),
                     synced_ms: state.and_then(|s| s.synced_ms.get(kind).copied()),
-                    host: plan_host(*kind)?,
+                    host,
                     error: state.and_then(|s| s.error.clone()),
                 })
             })
@@ -362,7 +377,7 @@ impl PlanSync {
         let Some(host) = plan_host(kind) else {
             return Ok(());
         };
-        let digest = hash(value);
+        let digest = hash(host, value);
         let unchanged = self
             .owners
             .lock()

@@ -1,8 +1,8 @@
 //! The title bars as quads.
 
 use super::glyphs::{archive_box, computer, corners, hamburger, plug, wrench};
-use super::{BarLayout, Boxed, Chrome, Hit, Info, Kind, SIDE};
-use crate::geom::{rgba, Color, Point, Rectangle, Size};
+use super::{BarLayout, Boxed, Chrome, Hit, Info, Kind};
+use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
 use crate::tab_bar::{
@@ -12,7 +12,6 @@ use crate::tab_bar::{
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
 use aura_ui_terminal::{AgentsTab, PaneTab, SideScope};
-use unicode_width::UnicodeWidthStr;
 
 /// What every section of the bars is drawn with.
 struct Pen {
@@ -147,53 +146,6 @@ impl Chrome {
             _ => computer,
         };
         glyph(&mut out.under, rect, (arm, pen.line), ink);
-    }
-
-    /// The name of the tab drawn as an icon under the pointer, in a box
-    /// under the icon's, their right edges lined up. It covers the grid
-    /// below the bar, so it goes in `out`, a layer painted after the rest
-    /// of the frame.
-    pub fn tooltip_quads(&self, text: &mut TextSystem, out: &mut Layers, top: f32) {
-        let Some(Hit::Tab(tab)) = self.hover else {
-            return;
-        };
-        let Some(name) = tab.tooltip() else {
-            return;
-        };
-        let icon = self
-            .layout
-            .bars
-            .iter()
-            .find_map(|bar| bar.icons().find(|&(_, icon)| icon == tab));
-        let (Some((icon, _)), Some(pen)) = (icon, self.pen(top)) else {
-            return;
-        };
-        let width = ((name.width() as f32 + 2.0 * SIDE) * pen.unit).round();
-        let gap = (pen.unit * 0.4).round().max(2.0);
-        let rect = Rectangle::new(
-            Point::new(
-                (icon.x + icon.width - width).max(0.0),
-                icon.y + icon.height + gap + pen.top,
-            ),
-            Size::new(width, icon.height),
-        );
-        let palette = pen.palette;
-        fill(
-            &mut out.under,
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            palette.bg,
-        );
-        outline(&mut out.under, rect, palette.muted, pen.line);
-        let label = Label {
-            text: name,
-            color: rgba(palette.fg),
-            ..pen.plain
-        };
-        let middle = Point::new(rect.center_x(), rect.center_y());
-        text.write(&mut out.over, &label, middle);
     }
 
     /// The close box and its cross.
