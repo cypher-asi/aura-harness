@@ -21,6 +21,13 @@ use uuid::Uuid;
 const PUT_BATCH: usize = 500;
 
 /// The store a keyed row belongs to: a table of section 2.2.
+///
+/// This enum is the one place a `kind` code is assigned. Every Phase 5
+/// store's tables are listed here, built or not, so stores written in
+/// parallel never pick the same number: a store's PR uses its variants
+/// and adds none. A new table takes the next free code, in its own PR,
+/// and goes in [`Table::ALL`], [`Table::code`], [`Table::name`] and the
+/// pinned list in this module's tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Table {
     /// The registry's agents, keyed by agent id
@@ -33,20 +40,46 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Each agent's memories, folded from its record
+    AgentMemories,
+    /// The channels, with their slugs and project links
+    Channels,
+    /// The channels' members and their reverse index
+    ChannelMembers,
+    /// The channels' posts, by channel and seq
+    ChannelPosts,
+    /// The workflows, with their versions and schedules
+    Workflows,
+    /// The workflows' runs
+    WorkflowRuns,
+    /// The workflow runs' events, by run and seq
+    WorkflowRunEvents,
     /// The Processes tab's finished rows, keyed by start time and id
     ProcessHistory,
     /// The "always allow" approval rules, one row
     ApprovalRules,
+    /// The inbox's owed reports
+    OwedReports,
+    /// The integrations' settings
+    Integrations,
+    /// The integrations' keys, already sealed locally
+    IntegrationSecrets,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
-    /// Each agent's session checkpoints and its `current` pointer, keyed
-    /// `<agent hex>/<started_ms>` and `<agent hex>/current`
+    /// Each agent's session checkpoints
     Sessions,
-    /// Each agent's chat notes, keyed by agent hex
+    /// Each agent's chat notes
     ChatNotes,
+    /// Each agent's file checkpoint manifests (the copies of the edited
+    /// files stay files)
+    FileCheckpoints,
+    /// Each trace run's metadata
+    TraceRuns,
+    /// Each trace run's steps
+    TraceSteps,
     /// The hub's cloud placements, keyed by `<field>/<entry>`
     CloudPlacements,
     /// The hub's snapshot index, keyed by `<field>/<entry>`
@@ -64,18 +97,31 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 29] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::AgentMemories,
+        Self::Channels,
+        Self::ChannelMembers,
+        Self::ChannelPosts,
+        Self::Workflows,
+        Self::WorkflowRuns,
+        Self::WorkflowRunEvents,
         Self::ProcessHistory,
         Self::ApprovalRules,
+        Self::OwedReports,
+        Self::Integrations,
+        Self::IntegrationSecrets,
         Self::GateAttempts,
         Self::GateReplayCriteria,
         Self::Sessions,
         Self::ChatNotes,
+        Self::FileCheckpoints,
+        Self::TraceRuns,
+        Self::TraceSteps,
         Self::CloudPlacements,
         Self::CloudSnapshots,
         Self::CloudSavedPatches,
@@ -92,22 +138,30 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 12 are taken by the memories, channels and workflows
-            // copies in flight (section 7.1).
+            Self::AgentMemories => 6,
+            Self::Channels => 7,
+            Self::ChannelMembers => 8,
+            Self::ChannelPosts => 9,
+            Self::Workflows => 10,
+            Self::WorkflowRuns => 11,
+            Self::WorkflowRunEvents => 12,
             Self::ProcessHistory => 13,
             Self::ApprovalRules => 14,
-            // 15 to 17 are kept for the owed reports and integrations.
+            Self::OwedReports => 15,
+            Self::Integrations => 16,
+            Self::IntegrationSecrets => 17,
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
             Self::Sessions => 20,
             Self::ChatNotes => 21,
-            // 22 to 24 are kept for the file checkpoints and traces
-            // copies, which come before the cloud state.
+            Self::FileCheckpoints => 22,
+            Self::TraceRuns => 23,
+            Self::TraceSteps => 24,
             Self::CloudPlacements => 25,
             Self::CloudSnapshots => 26,
             Self::CloudSavedPatches => 27,
-            // The merge queue's codes sit apart from the stores numbered
-            // in order (section 7.1), which other PRs add in parallel.
+            // The merge queue landed apart from the stores numbered in
+            // order, and a landed code doesn't move.
             Self::MergeQueues => 40,
             Self::MergeHistory => 41,
         }
@@ -122,12 +176,25 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::AgentMemories => "memories",
+            Self::Channels => "channels",
+            Self::ChannelMembers => "channel_members",
+            Self::ChannelPosts => "channel_posts",
+            Self::Workflows => "workflows",
+            Self::WorkflowRuns => "workflow_runs",
+            Self::WorkflowRunEvents => "workflow_run_events",
             Self::ProcessHistory => "process_history",
             Self::ApprovalRules => "approval_rules",
+            Self::OwedReports => "owed_reports",
+            Self::Integrations => "integrations",
+            Self::IntegrationSecrets => "integration_secrets",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
+            Self::FileCheckpoints => "file_checkpoints",
+            Self::TraceRuns => "trace_runs",
+            Self::TraceSteps => "trace_steps",
             Self::CloudPlacements => "cloud_placements",
             Self::CloudSnapshots => "cloud_snapshots",
             Self::CloudSavedPatches => "cloud_saved_patches",
@@ -265,5 +332,45 @@ mod tests {
         assert!(Table::ALL.iter().all(|t| t.code() > 0));
         let sorted: Vec<i16> = Table::ALL.iter().map(|t| t.code()).collect();
         assert!(sorted.windows(2).all(|w| w[0] < w[1]), "ALL in code order");
+    }
+
+    /// The codes assigned to every Phase 5 store (section 7.1). A store's
+    /// PR that reuses or moves a code fails here: a code is stored as
+    /// `kind` and never changes once it lands.
+    #[test]
+    fn every_store_keeps_its_assigned_code() {
+        const ASSIGNED: [(i16, &str); 29] = [
+            (1, "agents"),
+            (2, "projects"),
+            (3, "registry_meta"),
+            (4, "runtime_capabilities"),
+            (5, "user_tool_defaults"),
+            (6, "memories"),
+            (7, "channels"),
+            (8, "channel_members"),
+            (9, "channel_posts"),
+            (10, "workflows"),
+            (11, "workflow_runs"),
+            (12, "workflow_run_events"),
+            (13, "process_history"),
+            (14, "approval_rules"),
+            (15, "owed_reports"),
+            (16, "integrations"),
+            (17, "integration_secrets"),
+            (18, "gate_attempts"),
+            (19, "gate_replay_criteria"),
+            (20, "sessions"),
+            (21, "chat_notes"),
+            (22, "file_checkpoints"),
+            (23, "trace_runs"),
+            (24, "trace_steps"),
+            (25, "cloud_placements"),
+            (26, "cloud_snapshots"),
+            (27, "cloud_saved_patches"),
+            (40, "merge_queues"),
+            (41, "merge_history"),
+        ];
+        let actual: Vec<(i16, &str)> = Table::ALL.iter().map(|t| (t.code(), t.name())).collect();
+        assert_eq!(actual, ASSIGNED);
     }
 }

@@ -169,12 +169,32 @@ settings, placements and the like) share one table, `keyed_rows (org_id,
 user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
-stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
-`runtime_capabilities` 4, `user_tool_defaults` 5, `process_history` 13,
-`approval_rules` 14, `gate_attempts` 18, `gate_replay_criteria` 19,
-`sessions` 20, `chat_notes` 21, `cloud_placements` 25, `cloud_snapshots`
-26, `cloud_saved_patches` 27; the merge queue's `merge_queues` 40 and
-`merge_history` 41, numbered apart from the stores added in order. Bodies are
+stable codes). `rows.rs` is the one place a code is assigned: every
+Phase 5 store's tables are listed there, built or not, and a test pins
+the list, so stores written in parallel can't share a code.
+
+| Codes | Store | Tables |
+|---|---|---|
+| 1-5 | Registry, agent settings | `agents`, `projects`, `registry_meta`, `runtime_capabilities`, `user_tool_defaults` |
+| 6 | Memories | `memories` |
+| 7-9 | Channels | `channels`, `channel_members`, `channel_posts` |
+| 10-12 | Workflows | `workflows`, `workflow_runs`, `workflow_run_events` |
+| 13-14 | Process history, approvals | `process_history`, `approval_rules` |
+| 15 | Owed reports | `owed_reports` |
+| 16-17 | Integrations | `integrations`, `integration_secrets` |
+| 18-19 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` |
+| 20-21 | Sessions | `sessions`, `chat_notes` |
+| 22 | File checkpoints | `file_checkpoints` |
+| 23-24 | Traces | `trace_runs`, `trace_steps` |
+| 25-27 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` |
+| 40-41 | Merge queue | `merge_queues`, `merge_history` |
+
+The merge queue landed at 40 and 41 before the list, and a landed code
+doesn't move. Before the list, some branches copied rows under other
+codes (Gate's at 13 and 14 for a while). Those rows exist only in dev
+databases, since the mode's default is `off`: reset such a database's
+`keyed_rows`, and the next pass copies every store again under its code.
+Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
