@@ -246,15 +246,18 @@ done <<<"$gh_subcommands"
 run_band "§1" "\"gh\" as a program outside the declared gh call sites" \
     '(PathBuf::from|String::from|OsStr::new|OsString::from)\("gh"\)|[a-z_]+:\s*"gh"\.(to_string|to_owned|into)\(\)|with_gh\("gh"|Command::new\(&?(self\.)?gh\)' \
     '^(crates/surface/aura-app/src/event_loop/repo/github\.rs|crates/engine/aura-engine-integrations/src/builtin/github\.rs|crates/engine/aura-engine-integrations/src/manifest\.rs|crates/exec/aura-exec-merge-queue/src/forge/gh\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+# `forge/gh/token.rs` runs `gh auth token` through the same `gh` method:
+# the local sign-in's token for the queue's own git; it writes nothing.
 forge_file='crates/exec/aura-exec-merge-queue/src/forge/gh.rs'
-forge_subcommands=$(sed '/^#\[cfg(test)\]/,$d' "$forge_file" \
+forge_files=("$forge_file" 'crates/exec/aura-exec-merge-queue/src/forge/gh/token.rs')
+forge_subcommands=$(for file in "${forge_files[@]}"; do sed '/^#\[cfg(\(all(\)\?test/,$d' "$file"; done \
     | rg -U -o -r '$1 $2' '\bgh\(\s*&\[\s*"([^"]+)",\s*"([^"]+)"' || true)
 if [[ -z "$forge_subcommands" ]]; then
     report "§1" "no gh subcommands found to check in ${forge_file}" "$forge_file"
 fi
 while IFS= read -r subcommand; do
     [[ -z "$subcommand" ]] && continue
-    if [[ ! "$subcommand" =~ ^(pr\ (list|view|create|comment|close|merge)|api\ --method)$ ]]; then
+    if [[ ! "$subcommand" =~ ^(pr\ (list|view|create|comment|close|merge)|api\ --method|auth\ token)$ ]]; then
         report "§1" "gh ${subcommand} is not a subcommand the merge queue declares" "$forge_file"
     fi
 done <<<"$forge_subcommands"

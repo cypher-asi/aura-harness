@@ -23,6 +23,7 @@ use aura_config::{QueueRunnerConfig, RunnerIdle};
 use aura_engine_cloud::github::RepoRef;
 use aura_engine_cloud::hub::CloudHub;
 use aura_engine_cloud::BootReporter;
+use aura_exec_merge_queue::credentials::GitCredentials;
 use aura_exec_merge_queue::lease::{LeaseTimes, RemoteLease};
 use aura_exec_merge_queue::runner::{LinkState, RunnerLink};
 use aura_exec_merge_queue::{
@@ -88,8 +89,12 @@ pub(super) struct PollJob {
 
 impl RunnerHook {
     /// The hook of `repo`, when `AURA_QUEUE_RUNNER` is on; `None` leaves
-    /// the queue exactly as it was.
-    pub(super) fn from_env(repo: &RepoPaths) -> Option<Arc<Self>> {
+    /// the queue exactly as it was. Its lease signs in with `credentials`
+    /// when given, as the hub's pushes do.
+    pub(super) fn from_env(
+        repo: &RepoPaths,
+        credentials: Option<Arc<dyn GitCredentials>>,
+    ) -> Option<Arc<Self>> {
         let config = match QueueRunnerConfig::from_env() {
             Ok(config) if config.enabled => config,
             Ok(_) => return None,
@@ -98,21 +103,28 @@ impl RunnerHook {
                 return None;
             }
         };
-        let hook = Arc::new(Self::new(config, repo));
+        let hook = Arc::new(Self::new(config, repo, credentials));
         lock(&HOOKS).push(Arc::downgrade(&hook));
         Some(hook)
     }
 
-    fn new(config: QueueRunnerConfig, repo: &RepoPaths) -> Self {
+    fn new(
+        config: QueueRunnerConfig,
+        repo: &RepoPaths,
+        credentials: Option<Arc<dyn GitCredentials>>,
+    ) -> Self {
         // The hub lands until its runner is up.
         let gate = Arc::new(AtomicBool::new(true));
-        let lease = RemoteLease::new(
+        let mut lease = RemoteLease::new(
             repo.top.clone(),
             "origin",
             &hub_owner(repo),
             LeaseTimes::default(),
         )
         .with_takeover_gate(Arc::clone(&gate));
+        if let Some(credentials) = credentials {
+            lease = lease.with_git_credentials(credentials);
+        }
         Self {
             config,
             lease: Arc::new(lease),
@@ -418,7 +430,7 @@ mod tests {
             enabled: true,
             ..QueueRunnerConfig::default()
         };
-        let hook = RunnerHook::new(config, &repo);
+        let hook = RunnerHook::new(config, &repo, None);
         assert!(hook.gate.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(hook.lease.owner(), hub_owner(&repo));
     }
