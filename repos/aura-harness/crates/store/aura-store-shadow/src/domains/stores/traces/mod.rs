@@ -15,7 +15,6 @@ mod dedupe;
 mod keys;
 mod retention;
 
-
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Traces::new(Arc::clone(at.store), at.record_row))
 }
@@ -27,6 +26,7 @@ use crate::domains::RecordRowOf;
 pub use retention::RETENTION;
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_core_types::AgentId;
 use aura_db::Table;
 use aura_store_db::{cf, RocksStore};
@@ -36,7 +36,6 @@ use retention::{cutoff_ms, RunStarts};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use crate::domains::{Opening, Store};
 
 /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
 /// `summary/{run}`.

@@ -31,12 +31,12 @@ fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
 mod tests;
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::agents::{AgentStore, RegistrySnapshot};
 use aura_store_db::{RocksStore, SealCipher};
 use std::path::Path;
 use std::sync::Arc;
-use crate::domains::{Opening, Store};
 
 /// Each repo's merge queue file as stored, keyed by a hash of the repo's
 /// common git dir.

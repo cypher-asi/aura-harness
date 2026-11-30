@@ -23,13 +23,13 @@
 //! next pass tries again. Nothing here writes or deletes a local file.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::RocksStore;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// Gate's attempt log, one row per line, keyed by line number.
@@ -55,7 +55,6 @@ pub const CRITERIA_FILE: &str = "gate/replay_criteria.json";
 /// The largest file read; a bigger one fails the listing rather than
 /// fill memory.
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
-
 
 /// Gate's learning data in one data dir.
 #[derive(Debug, Clone)]
@@ -169,7 +168,6 @@ fn criteria_rows(criteria: &[u8]) -> Result<Vec<LocalRow>, String> {
         })
         .collect()
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(GateLearning::of_store(at.store))

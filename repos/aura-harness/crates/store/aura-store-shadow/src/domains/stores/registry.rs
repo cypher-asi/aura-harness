@@ -3,11 +3,11 @@
 //! imports after the record.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::agents::{AgentStore, RegistrySnapshot};
 use aura_store_db::RocksStore;
 use std::sync::Arc;
-use crate::domains::{Opening, Store};
 
 /// The registry's agents, keyed by agent id.
 pub const AGENTS: Table = Table::new(1, "agents");
@@ -107,7 +107,6 @@ fn rows_of(snapshot: &RegistrySnapshot) -> Result<Vec<LocalRow>, String> {
     Ok(rows)
 }
 
-
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     let store = Arc::clone(at.store);
     Arc::new(if at.secondary {
@@ -160,15 +159,7 @@ mod tests {
         };
         let rows = rows_of(&snapshot).unwrap();
         let tables: Vec<Table> = rows.iter().map(|row| row.table).collect();
-        assert_eq!(
-            tables,
-            [
-                AGENTS,
-                AGENTS,
-                PROJECTS,
-                REGISTRY_META
-            ]
-        );
+        assert_eq!(tables, [AGENTS, AGENTS, PROJECTS, REGISTRY_META]);
         assert_eq!(rows[0].key, derive_agent_id("a").as_bytes());
         let back: AgentRecord = serde_json::from_slice(&rows[1].plain).unwrap();
         assert_eq!(back, snapshot.agents[1]);

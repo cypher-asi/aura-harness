@@ -166,10 +166,7 @@ fn a_repos_rows_are_its_queue_file_then_its_lines() {
     let rows = repo_rows(&cipher(), &common).unwrap();
     let key = repo_key(&cipher(), &common);
     let tables: Vec<Table> = rows.iter().map(|row| row.table).collect();
-    assert_eq!(
-        tables,
-        [MERGE_QUEUES, MERGE_HISTORY, MERGE_HISTORY]
-    );
+    assert_eq!(tables, [MERGE_QUEUES, MERGE_HISTORY, MERGE_HISTORY]);
     assert_eq!(rows[0].key, key);
     assert_eq!(rows[2].key, line_key(&key, 1));
     assert_eq!(rows[2].plain, b"b");

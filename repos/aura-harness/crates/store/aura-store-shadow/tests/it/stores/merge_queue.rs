@@ -4,11 +4,12 @@
 
 use crate::pg::TestDb;
 use crate::sync::local;
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_exec_merge_queue::{MergeRequest, Origin, QueueState, QueueStore, QueuedPush, RunOutcome};
 use aura_store_db::agents::{AgentStore, ProjectRecord, RegistryDiff};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{Domain, DomainFinding, MergeQueues, ShadowSync};
+use aura_store_shadow::stores::merge_queue::{MergeQueues, MERGE_HISTORY, MERGE_QUEUES};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use chrono::DateTime;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -100,11 +101,11 @@ fn the_rows_are_the_queue_file_and_its_committed_history_as_stored() {
         .split(|&b| b == b'\n')
         .filter(|l| !l.is_empty())
         .collect();
-    assert_eq!(rows[0].table, Table::MergeQueues);
+    assert_eq!(rows[0].table, MERGE_QUEUES);
     assert_eq!(rows[0].plain, file);
     let copied: Vec<&[u8]> = rows[1..].iter().map(|row| row.plain.as_slice()).collect();
     assert_eq!(copied, lines);
-    assert!(rows[1..].iter().all(|row| row.table == Table::MergeHistory));
+    assert!(rows[1..].iter().all(|row| row.table == MERGE_HISTORY));
 }
 
 #[tokio::test]

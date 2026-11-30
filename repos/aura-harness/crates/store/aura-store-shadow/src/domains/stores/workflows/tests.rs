@@ -135,6 +135,6 @@ fn a_row_over_the_cap_is_refused_by_table_and_key() {
 #[test]
 fn the_tables_are_its_families_tables() {
     let tables: Vec<Table> = FAMILIES.iter().map(|&(_, table)| table).collect();
-    assert_eq!(tables, TABLES);
+    assert_eq!(tables, STORE.tables);
     assert_eq!(MAX_ROW_BYTES, 8 * 1024 * 1024);
 }

@@ -4,11 +4,12 @@
 
 use crate::pg::TestDb;
 use crate::sync::local;
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{
-    Domain, DomainFinding, HistoryAndRules, ShadowSync, APPROVALS_FILE, PROCESS_HISTORY_FILE,
+use aura_store_shadow::stores::history::{
+    HistoryAndRules, APPROVALS_FILE, APPROVAL_RULES, PROCESS_HISTORY, PROCESS_HISTORY_FILE,
 };
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -75,10 +76,7 @@ async fn syncing(db: &TestDb, store: &Arc<RocksStore>, dir: &Path) -> ShadowSync
 
 async fn copied_rows(db: &TestDb) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM keyed_rows WHERE kind = ANY($1)")
-        .bind(vec![
-            Table::ProcessHistory.code(),
-            Table::ApprovalRules.code(),
-        ])
+        .bind(vec![PROCESS_HISTORY.code(), APPROVAL_RULES.code()])
         .fetch_one(&db.admin)
         .await
         .unwrap()
@@ -131,7 +129,7 @@ async fn an_interrupted_copy_lands_nothing_and_resumes_without_repeats() {
          RETURN NEW; END $$; \
          CREATE TRIGGER fail_rules BEFORE INSERT OR UPDATE ON keyed_rows \
          FOR EACH ROW EXECUTE FUNCTION fail_rules()",
-        Table::ApprovalRules.code()
+        APPROVAL_RULES.code()
     );
     sqlx::raw_sql(&trigger).execute(&db.admin).await.unwrap();
 
@@ -176,7 +174,7 @@ async fn verify_is_clean_behind_and_bad_and_a_repair_puts_it_right() {
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1",
     )
-    .bind(Table::ProcessHistory.code())
+    .bind(PROCESS_HISTORY.code())
     .execute(&db.admin)
     .await
     .unwrap();
@@ -222,10 +220,7 @@ async fn postgres_sees_neither_commands_nor_folders() {
 
     let rows: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> =
         sqlx::query_as("SELECT row_key, digest, body FROM keyed_rows WHERE kind = ANY($1)")
-            .bind(vec![
-                Table::ProcessHistory.code(),
-                Table::ApprovalRules.code(),
-            ])
+            .bind(vec![PROCESS_HISTORY.code(), APPROVAL_RULES.code()])
             .fetch_all(&db.admin)
             .await
             .unwrap();

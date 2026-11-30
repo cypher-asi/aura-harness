@@ -8,11 +8,12 @@ use aura_store_db::agents::{derive_agent_id, AgentRecord};
 use aura_store_db::{
     ChannelStore, MemberRecord, MemberRole, NewChannel, NewPost, PostAuthor, RocksStore,
 };
-use aura_store_shadow::{Channels, Domain, DomainFinding, ShadowSync};
+use aura_store_shadow::stores::channels::{Channels, CHANNELS, CHANNEL_MEMBERS, CHANNEL_POSTS};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use chrono::DateTime;
 use std::sync::Arc;
 
-const KINDS: [Table; 3] = [Table::Channels, Table::ChannelMembers, Table::ChannelPosts];
+const KINDS: [Table; 3] = [CHANNELS, CHANNEL_MEMBERS, CHANNEL_POSTS];
 
 /// A copied row as stored: kind, key, digest and sealed body.
 type StoredRow = (i16, Vec<u8>, Vec<u8>, Vec<u8>);
@@ -112,7 +113,7 @@ async fn the_first_copy_sends_every_row_once_then_only_changes() {
     let first = sync.sync_domains().await.remove(0).unwrap();
     assert_eq!(first.domain, "channels");
     assert_eq!((first.sent, first.deleted), (first.rows, 0));
-    assert_eq!(copied(&db, writer, Table::ChannelPosts).await, 3);
+    assert_eq!(copied(&db, writer, CHANNEL_POSTS).await, 3);
     let again = sync.sync_domains().await.remove(0).unwrap();
     assert_eq!(
         (again.sent, again.deleted),
@@ -139,8 +140,8 @@ async fn the_first_copy_sends_every_row_once_then_only_changes() {
     channels.remove_member(&id, &helper).unwrap();
     let less = sync.sync_domains().await.remove(0).unwrap();
     assert_eq!((less.sent, less.deleted), (0, 2));
-    assert_eq!(copied(&db, writer, Table::ChannelPosts).await, 4);
-    assert_eq!(copied(&db, writer, Table::ChannelMembers).await, 2);
+    assert_eq!(copied(&db, writer, CHANNEL_POSTS).await, 4);
+    assert_eq!(copied(&db, writer, CHANNEL_MEMBERS).await, 2);
     db.close().await;
 }
 
@@ -157,11 +158,11 @@ async fn an_interrupted_copy_resumes_without_repeats() {
     let first = sync.sync_domains().await.remove(0).unwrap();
 
     // An earlier copy cut short: some rows never landed.
-    let posts = local_keys(&store, Table::ChannelPosts);
+    let posts = local_keys(&store, CHANNEL_POSTS);
     let lost = vec![posts[0].clone(), posts[2].clone()];
     sqlx::query("DELETE FROM keyed_rows WHERE writer_id = $1 AND kind = $2 AND row_key = ANY($3)")
         .bind(writer)
-        .bind(Table::ChannelPosts.code())
+        .bind(CHANNEL_POSTS.code())
         .bind(&lost)
         .execute(&db.admin)
         .await
@@ -228,12 +229,12 @@ async fn a_tampered_post_is_a_mismatch_refuses_primary_and_a_repair_resends_it()
     sync.sync_domains().await.remove(0).unwrap();
     assert!(sync.primary_check().await.is_ok());
 
-    let tampered = local_keys(&store, Table::ChannelPosts).remove(1);
+    let tampered = local_keys(&store, CHANNEL_POSTS).remove(1);
     sqlx::query(
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::ChannelPosts.code())
+    .bind(CHANNEL_POSTS.code())
     .bind(&tampered)
     .execute(&db.admin)
     .await

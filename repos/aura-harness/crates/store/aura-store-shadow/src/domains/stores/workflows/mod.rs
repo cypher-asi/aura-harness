@@ -33,10 +33,10 @@
 //! pass catches up. Nothing here writes or deletes a local row.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::{cf, RocksStore};
 use std::sync::Arc;
-use crate::domains::{Opening, Store};
 
 /// The workflows, with their versions and schedules.
 pub const WORKFLOWS: Table = Table::new(10, "workflows");
@@ -58,7 +58,6 @@ pub const FAMILIES: &[(&str, Table)] = &[
     (cf::WORKFLOW_RUNS, WORKFLOW_RUNS),
     (cf::WORKFLOW_RUN_EVENTS, WORKFLOW_RUN_EVENTS),
 ];
-
 
 /// The largest row body copied inline: one `blobs` chunk (section 2.4).
 pub const MAX_ROW_BYTES: usize = 8 * 1024 * 1024;
@@ -115,7 +114,6 @@ fn check_size(table: Table, key: &[u8], len: usize, limit: usize) -> Result<(), 
         String::from_utf8_lossy(key)
     ))
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Workflows::new(Arc::clone(at.store)))

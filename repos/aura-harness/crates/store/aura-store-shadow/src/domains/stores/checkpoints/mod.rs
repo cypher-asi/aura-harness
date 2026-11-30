@@ -30,6 +30,7 @@
 //! pass tries again.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_core_types::AgentId;
 use aura_db::Table;
 use aura_store_db::RocksStore;
@@ -37,7 +38,6 @@ use std::ffi::OsStr;
 use std::fs::{File, ReadDir};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// Each agent's file checkpoint manifests (the copies of the edited files
@@ -57,7 +57,6 @@ pub const CHECKPOINTS_DIR: &str = "checkpoints";
 /// The largest manifest read (D8's limit); a bigger one fails the listing
 /// rather than fill memory.
 pub const MAX_MANIFEST_BYTES: u64 = 50 * 1024 * 1024;
-
 
 /// The file checkpoint metadata kept in one data dir.
 #[derive(Debug, Clone)]
@@ -213,7 +212,6 @@ fn read_capped(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     }
     Ok(Some(bytes))
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(FileCheckpointMeta::of_store(at.store))

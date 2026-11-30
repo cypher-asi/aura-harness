@@ -27,10 +27,10 @@
 //! locally.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::{cf, RocksStore};
 use std::sync::Arc;
-use crate::domains::{Opening, Store};
 
 /// Each agent's memories, folded from its record.
 pub const AGENT_MEMORIES: Table = Table::new(6, "memories");
@@ -41,7 +41,6 @@ pub const STORE: Store = Store {
     tables: &[AGENT_MEMORIES],
     open,
 };
-
 
 /// The memories of one local store.
 pub struct Memories {
@@ -81,7 +80,6 @@ impl Domain for Memories {
             .collect())
     }
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Memories::new(Arc::clone(at.store)))

@@ -32,13 +32,13 @@
 //! a local file.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_core_types::AgentId;
 use aura_db::Table;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// The hub's cloud placements, keyed by `<field>/<entry>`.
@@ -70,7 +70,6 @@ pub const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The largest saved patch copied; a bigger one stays a file only.
 pub const MAX_PATCH_BYTES: u64 = 50 * 1024 * 1024;
-
 
 /// The hub's cloud state in one cloud home.
 #[derive(Debug, Clone)]
@@ -248,7 +247,6 @@ fn saved_patch(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
         Read::Bytes(bytes) => Ok(Some(bytes)),
     }
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(CloudState::in_dir(at.cloud_home))

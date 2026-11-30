@@ -255,7 +255,10 @@ mod tests {
             .map(|row| (row.key.as_slice(), row.plain.as_slice()))
             .collect();
         assert_eq!(agents, [(&b"a"[..], &b"1"[..]), (b"b", b"2")]);
-        assert_eq!(grouped[&crate::domains::stores::registry::PROJECTS][0].digest, vec![b'1'; 32]);
+        assert_eq!(
+            grouped[&crate::domains::stores::registry::PROJECTS][0].digest,
+            vec![b'1'; 32]
+        );
         assert_eq!(grouped.len(), 2);
     }
 }

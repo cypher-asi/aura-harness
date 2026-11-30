@@ -5,9 +5,12 @@
 use crate::pg::TestDb;
 use crate::sync::local;
 use aura_core_types::AgentId;
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{CloudState, Domain, DomainFinding, ShadowSync};
+use aura_store_shadow::stores::cloud::{
+    CloudState, CLOUD_PLACEMENTS, CLOUD_SAVED_PATCHES, CLOUD_SNAPSHOTS,
+};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -83,9 +86,9 @@ async fn cloud_rows(db: &TestDb, writer: Uuid) -> i64 {
         "SELECT count(*) FROM keyed_rows WHERE writer_id = $1 AND kind IN ($2, $3, $4)",
     )
     .bind(writer)
-    .bind(Table::CloudPlacements.code())
-    .bind(Table::CloudSnapshots.code())
-    .bind(Table::CloudSavedPatches.code())
+    .bind(CLOUD_PLACEMENTS.code())
+    .bind(CLOUD_SNAPSHOTS.code())
+    .bind(CLOUD_SAVED_PATCHES.code())
     .fetch_one(&db.admin)
     .await
     .unwrap()
@@ -149,7 +152,7 @@ async fn an_interrupted_copy_lands_nothing_and_resumes_without_repeats() {
 
     // A pass cut off after some rows landed: drop two of them.
     sqlx::query("DELETE FROM keyed_rows WHERE kind = $1 AND row_key = ANY($2)")
-        .bind(Table::CloudPlacements.code())
+        .bind(CLOUD_PLACEMENTS.code())
         .bind(vec![b"install".to_vec(), b"projects/p1".to_vec()])
         .execute(&db.admin)
         .await
@@ -204,7 +207,7 @@ async fn a_tampered_row_is_a_mismatch_refuses_primary_and_a_repair_resends_it() 
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::CloudPlacements.code())
+    .bind(CLOUD_PLACEMENTS.code())
     .bind(&key)
     .execute(&db.admin)
     .await

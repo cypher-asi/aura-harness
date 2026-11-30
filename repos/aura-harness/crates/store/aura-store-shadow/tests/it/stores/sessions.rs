@@ -8,9 +8,8 @@ use crate::pg::TestDb;
 use crate::sync::local;
 use aura_db::{ensure_personal_org, Table, Uuid};
 use aura_store_db::{RocksStore, SealCipher};
-use aura_store_shadow::{
-    BlobSource, Domain, DomainFinding, Limits, LocalRow, Sessions, ShadowSync,
-};
+use aura_store_shadow::stores::sessions::{Limits, Sessions, CHAT_NOTES, SESSION_CHECKPOINTS};
+use aura_store_shadow::{BlobSource, Domain, DomainFinding, LocalRow, ShadowSync};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -81,7 +80,7 @@ async fn the_first_copy_sends_rows_and_chunks_once_and_verifies_clean() {
         .fetch_all(&db.admin)
         .await
         .unwrap();
-    let (sessions, notes) = (Table::Sessions.code(), Table::ChatNotes.code());
+    let (sessions, notes) = (SESSION_CHECKPOINTS.code(), CHAT_NOTES.code());
     assert_eq!(kinds, [sessions, sessions, notes]);
 
     let again = sync.sync_domains().await.remove(0).unwrap();

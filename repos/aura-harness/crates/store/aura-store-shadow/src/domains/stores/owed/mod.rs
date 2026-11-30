@@ -22,13 +22,13 @@
 //! next pass tries again. Nothing here writes or deletes a local file.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::RocksStore;
 use serde_json::Value;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// The inbox's owed reports.
@@ -47,7 +47,6 @@ pub const OWED_FILE: &str = "inbox-owed.json";
 /// The largest file read, the app's own limit (`MAX_BYTES`): a bigger
 /// one fails the listing.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-
 
 /// The owed reports kept in one data dir.
 #[derive(Debug, Clone)]
@@ -153,7 +152,6 @@ fn owed_row(at: usize, entry: &Value) -> Result<LocalRow, String> {
         plain,
     })
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(OwedReports::of_store(at.store))

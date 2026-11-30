@@ -191,7 +191,11 @@ mod tests {
     #[test]
     fn the_first_bad_row_is_named_by_table_and_key() {
         let mut found = check(0, 0);
-        note_bad(&mut found, crate::domains::stores::registry::PROJECTS, b"p1");
+        note_bad(
+            &mut found,
+            crate::domains::stores::registry::PROJECTS,
+            b"p1",
+        );
         note_bad(&mut found, crate::domains::stores::registry::AGENTS, b"a");
         assert_eq!(found.bad, 2);
         assert_eq!(found.first_bad.as_deref(), Some("projects/7031"));

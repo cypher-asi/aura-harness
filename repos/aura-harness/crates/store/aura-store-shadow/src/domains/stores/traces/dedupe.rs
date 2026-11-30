@@ -14,11 +14,10 @@
 //!   each with the bytes it was made for, and a hit needs equal bytes.
 
 use crate::domains::RecordRowOf;
-use aura_core_types::{AgentId, RecordEntry};
+use aura_core_types::AgentId;
 use aura_store_db::{ReadStore as _, RocksStore, StoreError};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-
 
 /// The record rows of one store, deduped against its record.
 pub(super) struct Dedupe {

@@ -15,7 +15,6 @@
 mod listing;
 pub(crate) mod stored;
 
-
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Sessions::new(at.store, at.data_dir))
 }
@@ -27,6 +26,7 @@ pub use stored::Limits;
 
 use crate::domains::blobs::{BlobSource, LocalBlob};
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::{RocksStore, SealCipher};
 use listing::Found;
@@ -36,8 +36,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 use stored::{read_stored, Stored};
-use crate::domains::{Opening, Store};
-use std::sync::Arc;
 
 /// Each agent's session checkpoints.
 pub const SESSION_CHECKPOINTS: Table = Table::new(20, "sessions");
@@ -50,7 +48,6 @@ pub const STORE: Store = Store {
     tables: &[SESSION_CHECKPOINTS, CHAT_NOTES],
     open,
 };
-
 
 /// A file's manifest, kept while its length and modified time stay.
 #[derive(Debug, Clone)]

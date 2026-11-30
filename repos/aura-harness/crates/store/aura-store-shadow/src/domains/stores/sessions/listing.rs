@@ -4,6 +4,7 @@
 //! Anything else (a checkpoint's temporary file, a folder not named by an
 //! agent id) is no row.
 
+use super::{CHAT_NOTES, SESSION_CHECKPOINTS};
 use aura_core_types::AgentId;
 use aura_db::Table;
 use std::io::ErrorKind;

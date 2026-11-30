@@ -11,7 +11,10 @@ use aura_core_workflows::{
 use aura_db::{ensure_personal_org, Table, Uuid};
 use aura_store_db::workflows::{ScheduleState, WorkflowStore};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{Domain, DomainFinding, ShadowSync, Workflows};
+use aura_store_shadow::stores::workflows::{
+    Workflows, WORKFLOWS, WORKFLOW_RUNS, WORKFLOW_RUN_EVENTS,
+};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use std::sync::Arc;
 
 fn nightly() -> Workflow {
@@ -92,11 +95,7 @@ async fn copied(db: &TestDb, writer: Uuid, table: Table) -> i64 {
 
 async fn copied_all(db: &TestDb, writer: Uuid) -> i64 {
     let mut total = 0;
-    for table in [
-        Table::Workflows,
-        Table::WorkflowRuns,
-        Table::WorkflowRunEvents,
-    ] {
+    for table in [WORKFLOWS, WORKFLOW_RUNS, WORKFLOW_RUN_EVENTS] {
         total += copied(db, writer, table).await;
     }
     total
@@ -127,7 +126,7 @@ async fn the_first_copy_sends_every_row_once_then_only_what_changed() {
         (7, 2, 0),
         "the new event and the run's summary"
     );
-    assert_eq!(copied(&db, writer, Table::WorkflowRunEvents).await, 3);
+    assert_eq!(copied(&db, writer, WORKFLOW_RUN_EVENTS).await, 3);
     assert_eq!(copied_all(&db, writer).await, 7);
     db.close().await;
 }
@@ -144,7 +143,7 @@ async fn an_interrupted_copy_lands_nothing_and_resumes_without_repeats() {
     // The events table, the pass's last, refuses its rows.
     let refuse = format!(
         "ALTER TABLE keyed_rows ADD CONSTRAINT no_run_events CHECK (kind <> {})",
-        Table::WorkflowRunEvents.code()
+        WORKFLOW_RUN_EVENTS.code()
     );
     sqlx::query(&refuse).execute(&db.admin).await.unwrap();
     assert!(sync.sync_domains().await.remove(0).is_err());
@@ -222,7 +221,7 @@ async fn a_tampered_row_is_a_mismatch_refuses_primary_and_a_repair_resends_it() 
          WHERE writer_id = $1 AND kind = $2 AND row_key = $3",
     )
     .bind(writer)
-    .bind(Table::WorkflowRunEvents.code())
+    .bind(WORKFLOW_RUN_EVENTS.code())
     .bind(b"run-1/0000000001".to_vec())
     .execute(&db.admin)
     .await
@@ -304,13 +303,9 @@ async fn a_deleted_workflow_leaves_the_copy_its_runs_stay_and_local_rows_are_unt
     let gone = sync.sync_domains().await.remove(0).unwrap();
     assert_eq!((gone.sent, gone.deleted), (0, 2), "its w/ and t/ rows");
     assert_eq!(domain.rows().unwrap(), deleted);
-    assert_eq!(
-        copied(&db, writer, Table::Workflows).await,
-        1,
-        "its version"
-    );
-    assert_eq!(copied(&db, writer, Table::WorkflowRuns).await, 2);
-    assert_eq!(copied(&db, writer, Table::WorkflowRunEvents).await, 2);
+    assert_eq!(copied(&db, writer, WORKFLOWS).await, 1, "its version");
+    assert_eq!(copied(&db, writer, WORKFLOW_RUNS).await, 2);
+    assert_eq!(copied(&db, writer, WORKFLOW_RUN_EVENTS).await, 2);
     assert_eq!(
         workflows.runs(&id, None, 10).unwrap().len(),
         1,

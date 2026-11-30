@@ -26,10 +26,10 @@
 //!   sealed vault, which this never reads.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::{RocksStore, SealCipher};
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// Each integration's settings, keyed by integration id.
@@ -164,7 +164,6 @@ fn not_json(path: &Path, err: &serde_json::Error) -> String {
         err.column()
     )
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Integrations::in_data_dir(at.data_dir))

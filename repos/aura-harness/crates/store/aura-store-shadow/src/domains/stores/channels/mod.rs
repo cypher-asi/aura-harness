@@ -32,10 +32,10 @@
 //! locally.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use aura_store_db::{cf, RocksStore};
 use std::sync::Arc;
-use crate::domains::{Opening, Store};
 
 /// The channels, with their slugs and project links.
 pub const CHANNELS: Table = Table::new(7, "channels");
@@ -57,7 +57,6 @@ const FAMILIES: [(&str, Table); 3] = [
     (cf::CHANNEL_MEMBERS, CHANNEL_MEMBERS),
     (cf::CHANNEL_POSTS, CHANNEL_POSTS),
 ];
-
 
 /// The channels of one local store.
 pub struct Channels {
@@ -97,7 +96,6 @@ impl Domain for Channels {
         Ok(rows)
     }
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(Channels::new(Arc::clone(at.store)))

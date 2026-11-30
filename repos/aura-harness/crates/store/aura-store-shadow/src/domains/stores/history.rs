@@ -23,12 +23,12 @@
 //! `aura db verify`.
 
 use crate::domains::{Domain, LocalRow};
+use crate::domains::{Opening, Store};
 use aura_db::Table;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use crate::domains::{Opening, Store};
 use std::sync::Arc;
 
 /// The Processes tab's finished rows, keyed by start time and id.
@@ -152,7 +152,6 @@ fn rules_row(bytes: Vec<u8>) -> Result<LocalRow, String> {
         plain: bytes,
     })
 }
-
 
 fn open(at: &Opening<'_>) -> Arc<dyn Domain> {
     Arc::new(HistoryAndRules::new(at.data_dir))

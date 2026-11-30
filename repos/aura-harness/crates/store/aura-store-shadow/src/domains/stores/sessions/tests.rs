@@ -105,7 +105,10 @@ fn the_listing_finds_checkpoints_the_pointer_and_notes_only() {
         assert_eq!(rel_path(file.table, &file.key).unwrap(), file.rel);
     }
     assert_eq!(rel_path(SESSION_CHECKPOINTS, &format!("{AGENT}/017")), None);
-    assert_eq!(rel_path(crate::domains::stores::registry::AGENTS, AGENT), None);
+    assert_eq!(
+        rel_path(crate::domains::stores::registry::AGENTS, AGENT),
+        None
+    );
 }
 
 #[test]

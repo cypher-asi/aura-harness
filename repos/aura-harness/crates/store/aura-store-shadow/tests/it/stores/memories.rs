@@ -5,9 +5,10 @@ use crate::pg::TestDb;
 use crate::sync::local;
 use aura_core_types::memory::{MemoryAuthor, MemoryChange, MemoryPayload};
 use aura_core_types::{AgentId, MemoryId, RecordEntry, Transaction};
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_store_db::{RocksStore, WriteStore as _};
-use aura_store_shadow::{Domain, DomainFinding, Memories, ShadowSync};
+use aura_store_shadow::stores::memories::{Memories, AGENT_MEMORIES};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -44,7 +45,7 @@ async fn syncing(db: &TestDb, store: &Arc<RocksStore>, writer: Uuid) -> ShadowSy
 async fn copied(db: &TestDb, writer: Uuid) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM keyed_rows WHERE writer_id = $1 AND kind = $2")
         .bind(writer)
-        .bind(Table::AgentMemories.code())
+        .bind(AGENT_MEMORIES.code())
         .fetch_one(&db.admin)
         .await
         .unwrap()
@@ -141,7 +142,7 @@ async fn a_tampered_memory_is_bad_refuses_primary_and_a_repair_resends_it() {
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::AgentMemories.code())
+    .bind(AGENT_MEMORIES.code())
     .bind(key(agent, id))
     .execute(&db.admin)
     .await

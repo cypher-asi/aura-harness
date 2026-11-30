@@ -60,9 +60,7 @@ fn each_criteria_entry_is_a_row_of_compact_json() {
             (b"w task-b", b"{\"items\":[1,2]}"),
         ]
     );
-    assert!(rows
-        .iter()
-        .all(|row| row.table == GATE_REPLAY_CRITERIA));
+    assert!(rows.iter().all(|row| row.table == GATE_REPLAY_CRITERIA));
     assert_eq!(criteria_rows(file).unwrap(), rows, "the same every pass");
 }
 
@@ -90,14 +88,7 @@ fn both_files_are_listed() {
     write(dir.path(), CRITERIA_FILE, b"{\"w t\": 1}");
     let rows = GateLearning::in_data_dir(dir.path()).rows().unwrap();
     let tables: Vec<Table> = rows.iter().map(|row| row.table).collect();
-    assert_eq!(
-        tables,
-        [
-            GATE_ATTEMPTS,
-            GATE_ATTEMPTS,
-            GATE_REPLAY_CRITERIA
-        ]
-    );
+    assert_eq!(tables, [GATE_ATTEMPTS, GATE_ATTEMPTS, GATE_REPLAY_CRITERIA]);
 }
 
 #[test]

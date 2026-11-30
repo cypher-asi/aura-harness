@@ -5,9 +5,10 @@
 use crate::pg::TestDb;
 use crate::sync::local;
 use aura_core_types::AgentId;
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{Domain, DomainFinding, FileCheckpointMeta, ShadowSync};
+use aura_store_shadow::stores::checkpoints::{FileCheckpointMeta, FILE_CHECKPOINTS};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -69,7 +70,7 @@ async fn syncing(db: &TestDb, store: &Arc<RocksStore>, writer: Uuid) -> ShadowSy
 async fn checkpoint_rows(db: &TestDb, writer: Uuid) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM keyed_rows WHERE writer_id = $1 AND kind = $2")
         .bind(writer)
-        .bind(Table::FileCheckpoints.code())
+        .bind(FILE_CHECKPOINTS.code())
         .fetch_one(&db.admin)
         .await
         .unwrap()
@@ -135,7 +136,7 @@ async fn an_interrupted_copy_lands_nothing_and_resumes_without_repeats() {
 
     // Rows lost from the copy are sent again, and only those.
     sqlx::query("DELETE FROM keyed_rows WHERE kind = $1 AND row_key = ANY($2)")
-        .bind(Table::FileCheckpoints.code())
+        .bind(FILE_CHECKPOINTS.code())
         .bind(vec![key(AGENT, 100), key(OTHER, 150)])
         .execute(&db.admin)
         .await
@@ -192,7 +193,7 @@ async fn a_tampered_row_is_a_mismatch_refuses_primary_and_a_repair_resends_it() 
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::FileCheckpoints.code())
+    .bind(FILE_CHECKPOINTS.code())
     .bind(key(AGENT, 200))
     .execute(&db.admin)
     .await
@@ -231,7 +232,7 @@ async fn bodies_leave_sealed_and_digests_are_keyed() {
          ORDER BY row_key",
     )
     .bind(writer)
-    .bind(Table::FileCheckpoints.code())
+    .bind(FILE_CHECKPOINTS.code())
     .fetch_all(&db.admin)
     .await
     .unwrap();

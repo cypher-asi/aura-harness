@@ -5,10 +5,13 @@
 
 use crate::pg::TestDb;
 use crate::sync::local;
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_engine_integrations::{IntegrationId, SealedSecrets, Secret, SecretStore as _};
 use aura_store_db::{RocksStore, SealCipher};
-use aura_store_shadow::{integrations, Domain, DomainFinding, Integrations, ShadowSync};
+use aura_store_shadow::stores::integrations::{
+    self, Integrations, INTEGRATIONS, INTEGRATION_SECRETS,
+};
+use aura_store_shadow::{Domain, DomainFinding, ShadowSync};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -21,7 +24,7 @@ const BOXD_NEW: &str = "boxd_live-test-key-rotated-555";
 const KEY: [u8; 32] = [7; 32];
 
 fn folder(data_dir: &Path) -> std::path::PathBuf {
-    data_dir.join(aura_store_shadow::integrations::DIR)
+    data_dir.join(aura_store_shadow::stores::integrations::DIR)
 }
 
 /// Store `secret` for `id` the way the app does.
@@ -71,8 +74,8 @@ async fn copied(db: &TestDb) -> Vec<(i16, Vec<u8>, Vec<u8>, Vec<u8>)> {
         "SELECT kind, row_key, digest, body FROM keyed_rows \
          WHERE kind IN ($1, $2) ORDER BY kind, row_key",
     )
-    .bind(Table::Integrations.code())
-    .bind(Table::IntegrationSecrets.code())
+    .bind(INTEGRATIONS.code())
+    .bind(INTEGRATION_SECRETS.code())
     .fetch_all(&db.admin)
     .await
     .unwrap()
@@ -141,7 +144,7 @@ async fn the_first_copy_is_sealed_and_sent_once() {
     }
     let file = rows
         .iter()
-        .find(|(kind, ..)| *kind == Table::IntegrationSecrets.code())
+        .find(|(kind, ..)| *kind == INTEGRATION_SECRETS.code())
         .unwrap();
     assert_eq!(file.1, integrations::SECRETS_KEY);
     let stored = cipher.open(&file.3).unwrap();
@@ -251,7 +254,7 @@ async fn verify_finds_a_clean_copy_one_behind_and_a_bad_row() {
         "UPDATE keyed_rows SET body = set_byte(body, 30, get_byte(body, 30) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::IntegrationSecrets.code())
+    .bind(INTEGRATION_SECRETS.code())
     .bind(integrations::SECRETS_KEY)
     .execute(&db.admin)
     .await

@@ -76,7 +76,7 @@ fn a_missing_home_lists_nothing() {
     let state = CloudState::in_dir(home.path().join("cloud"));
     assert_eq!(state.rows().unwrap(), []);
     assert_eq!(state.name(), "cloud");
-    assert_eq!(state.tables(), TABLES);
+    assert_eq!(state.tables(), STORE.tables);
 }
 
 #[test]

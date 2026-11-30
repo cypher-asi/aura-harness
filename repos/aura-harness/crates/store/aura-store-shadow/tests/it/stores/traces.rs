@@ -5,9 +5,10 @@
 use crate::pg::TestDb;
 use crate::sync::{commit, local};
 use aura_core_types::{AgentId, RecordEntry};
-use aura_db::{ensure_personal_org, Table, Uuid};
+use aura_db::{ensure_personal_org, Uuid};
 use aura_store_db::{RocksStore, TraceStore};
-use aura_store_shadow::{Domain, DomainFinding, LocalRow, ShadowSync, Traces};
+use aura_store_shadow::stores::traces::{Traces, TRACE_INDEX, TRACE_RUNS, TRACE_STEPS};
+use aura_store_shadow::{Domain, DomainFinding, LocalRow, ShadowSync};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -73,9 +74,9 @@ async fn copied(db: &TestDb) -> Vec<(i16, Vec<u8>, Vec<u8>, Vec<u8>)> {
          ORDER BY kind, row_key",
     )
     .bind(vec![
-        Table::TraceRuns.code(),
-        Table::TraceSteps.code(),
-        Table::TraceIndex.code(),
+        TRACE_RUNS.code(),
+        TRACE_STEPS.code(),
+        TRACE_INDEX.code(),
     ])
     .fetch_all(&db.admin)
     .await
@@ -108,7 +109,7 @@ async fn the_traces_are_copied_once_and_a_resumed_copy_repeats_nothing() {
 
     // A copy part way: some rows never landed, and a run is new since.
     sqlx::query("DELETE FROM keyed_rows WHERE kind = $1")
-        .bind(Table::TraceSteps.code())
+        .bind(TRACE_STEPS.code())
         .execute(&db.admin)
         .await
         .unwrap();
@@ -144,7 +145,7 @@ async fn a_tampered_step_is_bad_refuses_primary_and_a_repair_puts_it_right() {
         "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255) \
          WHERE kind = $1 AND row_key = $2",
     )
-    .bind(Table::TraceSteps.code())
+    .bind(TRACE_STEPS.code())
     .bind(step.as_bytes())
     .execute(&db.admin)
     .await
@@ -208,7 +209,7 @@ async fn record_rows_equal_to_their_entries_are_copied_as_references() {
         .await
         .into_iter()
         .filter(|(kind, key, ..)| {
-            *kind == Table::TraceSteps.code() && key.starts_with(format!("{run}/r/").as_bytes())
+            *kind == TRACE_STEPS.code() && key.starts_with(format!("{run}/r/").as_bytes())
         })
         .map(|(.., body)| serde_json::from_slice(&cipher.open(&body).unwrap()).unwrap())
         .collect();
