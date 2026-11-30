@@ -39,11 +39,14 @@ impl KernelParts {
         dispatcher: Arc<dyn SubagentDispatchHook>,
     ) -> event_loop::KernelFactory {
         let files = self.files.clone();
+        let hub = self.hub.clone();
         let build = Box::new(move |agent_id, parent_chain, folder| {
             self.kernel(&dispatcher, agent_id, parent_chain, folder)
         });
         let reads = reads.unwrap_or(store as Arc<dyn aura_store_db::ReadStore>);
-        event_loop::KernelFactory::new(reads, build).with_file_checkpoints(files)
+        event_loop::KernelFactory::new(reads, build)
+            .with_file_checkpoints(files)
+            .with_hub(hub)
     }
 
     /// Register the tools only the app has: todos, `assign`, `load_skill`

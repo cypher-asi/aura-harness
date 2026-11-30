@@ -107,6 +107,38 @@ fn soft_errors_and_model_retries_reach_the_user() {
     );
     assert_eq!(map_outbound(progress("model_retrying", None)), None);
     assert_eq!(map_outbound(progress("todos_updated", Some("[]"))), None);
+    let notice = aura_agent::PlanFallbackNotice {
+        model: "claude/claude-opus-4-7".into(),
+        twin: "aura-claude-opus-4-7".into(),
+        until: 42,
+        restored: false,
+    };
+    let json = serde_json::to_string(&notice).expect("json");
+    assert_eq!(
+        map_outbound(progress(aura_agent::PROGRESS_PLAN_FALLBACK, Some(&json))),
+        Some(RemoteEvent::PlanFallback(notice))
+    );
+    assert_eq!(
+        map_outbound(progress(
+            aura_agent::PROGRESS_PLAN_FALLBACK,
+            Some("not json")
+        )),
+        None
+    );
+}
+
+#[test]
+fn a_turn_carries_its_agents_plan_limit_fallback() {
+    let request = chat_request(AgentId::new([1; 32]), &TurnAsk::default());
+    assert_eq!(request.model.plan_limit_fallback, None, "the node's own");
+    let ask = TurnAsk {
+        plan_limit_fallback: Some("zos".into()),
+        auth_jwt: Some("zos-jwt".into()),
+        ..TurnAsk::default()
+    };
+    let request = chat_request(AgentId::new([1; 32]), &ask);
+    assert_eq!(request.model.plan_limit_fallback.as_deref(), Some("zos"));
+    assert_eq!(request.auth_jwt.as_deref(), Some("zos-jwt"));
 }
 
 #[test]

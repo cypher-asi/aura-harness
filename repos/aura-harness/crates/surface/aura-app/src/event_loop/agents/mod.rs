@@ -95,6 +95,8 @@ pub struct AgentSession {
     pub plan_build: plan_mode::Build,
     /// Where its work is kept as tasks
     pub tasks: Arc<TaskBoard>,
+    /// The hub its turns show their plan-limit fallbacks on
+    pub hub: crate::event_loop::HubLink,
 }
 
 impl AgentSession {

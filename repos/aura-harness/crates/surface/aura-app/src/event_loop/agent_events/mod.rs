@@ -149,6 +149,8 @@ pub(crate) struct TurnPlan {
     /// How a plan the turn writes gets built, which its plan-ready note
     /// says
     pub build: Build,
+    /// The hub the agent's rows are on
+    pub hub: crate::event_loop::HubLink,
 }
 
 /// Tokens and estimated cost of one model call, for the reply footer:

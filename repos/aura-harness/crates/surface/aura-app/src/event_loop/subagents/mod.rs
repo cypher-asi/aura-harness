@@ -92,6 +92,8 @@ use tracing::{debug, info, warn};
 
 mod accounting;
 mod lists;
+mod plan_fallback;
+pub(crate) use plan_fallback::show_plan_fallback;
 mod running;
 mod setup;
 mod skills;

@@ -302,6 +302,10 @@ fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_mode
     event_tx.map(|tx| {
         let tx = tx.clone();
         Arc::new(move |info: aura_model::RetryInfo| {
+            if let Some(notice) = &info.plan_fallback {
+                send_plan_fallback(&tx, notice);
+                return;
+            }
             let progress = AgentLoopEvent::Progress {
                 stage: "model_retrying".to_string(),
                 tool_name: None,
@@ -326,9 +330,65 @@ fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_mode
     })
 }
 
+/// Tell the turn's events that a call ran on its plan's zOS twin, or
+/// went back to the plan: a [`PLAN_FALLBACK_STAGE`] progress frame with
+/// the notice as JSON, which nothing waits out.
+///
+/// [`PLAN_FALLBACK_STAGE`]: aura_model::plan_fallback::PLAN_FALLBACK_STAGE
+fn send_plan_fallback(tx: &Sender<AgentLoopEvent>, notice: &aura_model::PlanFallbackNotice) {
+    let message = match serde_json::to_string(notice) {
+        Ok(json) => json,
+        Err(e) => {
+            tracing::warn!(error = %e, "Unwritable plan fallback notice");
+            return;
+        }
+    };
+    let progress = AgentLoopEvent::Progress {
+        stage: aura_model::plan_fallback::PLAN_FALLBACK_STAGE.to_string(),
+        tool_name: None,
+        elapsed_ms: None,
+        message: Some(message),
+    };
+    if let Err(e) = tx.try_send(progress) {
+        tracing::warn!("plan fallback event channel full or closed: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_on_the_zos_twin_is_a_plan_fallback_frame_not_a_retry() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let observer = retry_observer(Some(&tx)).expect("an observer for a turn with events");
+        let notice = aura_model::PlanFallbackNotice {
+            model: "claude/claude-opus-4-7".to_string(),
+            twin: "aura-claude-opus-4-7".to_string(),
+            until: 42,
+            restored: false,
+        };
+        observer(aura_model::RetryInfo {
+            reason: aura_model::plan_fallback::REASON_FALLBACK.to_string(),
+            attempt: 1,
+            wait_ms: 0,
+            provider: "aura-router".to_string(),
+            model: notice.twin.clone(),
+            status: None,
+            message: None,
+            plan_fallback: Some(notice.clone()),
+        });
+        match rx.try_recv() {
+            Ok(AgentLoopEvent::Progress { stage, message, .. }) => {
+                assert_eq!(stage, crate::events::PROGRESS_PLAN_FALLBACK);
+                let sent: aura_model::PlanFallbackNotice =
+                    serde_json::from_str(&message.unwrap()).unwrap();
+                assert_eq!(sent, notice);
+            }
+            other => panic!("expected the plan fallback frame, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "no retry line, no debug retry");
+    }
 
     #[test]
     fn a_provider_retry_shows_what_it_waits_out() {
@@ -342,6 +402,7 @@ mod tests {
             model: "claude-opus-4-6".to_string(),
             status: Some(529),
             message: Some("Overloaded".to_string()),
+            plan_fallback: None,
         });
         match rx.try_recv() {
             Ok(AgentLoopEvent::Progress { stage, message, .. }) => {

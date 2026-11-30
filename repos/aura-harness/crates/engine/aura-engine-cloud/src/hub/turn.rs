@@ -82,6 +82,9 @@ pub enum RemoteEvent {
     /// here is an earlier turn's, or none. Sent once the turn ended,
     /// before the stream closes.
     CopyFailed(String),
+    /// A `claude/*` call of the turn ran on its zOS twin because the
+    /// plan's limit was reached, or went back to the plan.
+    PlanFallback(aura_agent::PlanFallbackNotice),
 }
 
 impl CloudHub {
@@ -439,6 +442,11 @@ pub fn map_outbound(message: OutboundMessage) -> Option<RemoteEvent> {
         // What the model's provider waits out before it tries again.
         OutboundMessage::Progress(progress) if progress.stage == "model_retrying" => {
             RemoteEvent::Status(progress.message?)
+        }
+        OutboundMessage::Progress(progress)
+            if progress.stage == aura_agent::PROGRESS_PLAN_FALLBACK =>
+        {
+            RemoteEvent::PlanFallback(serde_json::from_str(&progress.message?).ok()?)
         }
         _ => return None,
     })

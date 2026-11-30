@@ -63,6 +63,7 @@ mod memories;
 mod messages;
 mod offline_cloud;
 mod open_plan;
+mod plan_fallback;
 mod provider;
 mod provider_factory;
 mod queue_edits;

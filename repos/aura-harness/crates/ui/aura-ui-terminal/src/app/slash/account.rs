@@ -19,8 +19,15 @@ impl App {
         true
     }
 
-    /// `/model`: open the selector; `/model <name>`: pick that model.
+    /// `/model`: open the selector; `/model <name>`: pick that model;
+    /// `/model fallback [zos|off]`: where the agent's `claude/*` calls go
+    /// once the Claude plan's limit is reached.
     fn model_command(&mut self, arg: &str) {
+        if let Some(value) = plan_fallback_arg(arg) {
+            let value = (!value.is_empty()).then(|| value.to_string());
+            self.send_command_event(UiEvent::SetPlanFallback(value));
+            return;
+        }
         if arg.is_empty() {
             self.open_model_selector();
         } else {
@@ -211,4 +218,10 @@ fn plan_provider(arg: &str) -> Option<&'static str> {
         "openrouter" | "open-router" | "or" => Some("openrouter"),
         _ => None,
     }
+}
+
+/// What follows `fallback` in `/model fallback …`, when `arg` is that.
+fn plan_fallback_arg(arg: &str) -> Option<&str> {
+    let (word, rest) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    word.eq_ignore_ascii_case("fallback").then(|| rest.trim())
 }

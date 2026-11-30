@@ -34,6 +34,7 @@ mod mock;
 pub mod model_alias;
 pub mod model_catalog;
 pub mod openai_responses;
+pub mod plan_fallback;
 pub mod plan_models;
 pub mod plan_usage;
 pub mod provider_factory;
@@ -64,6 +65,7 @@ pub use anthropic::{AnthropicConfig, AnthropicProvider, ENV_FALLBACK_MODEL};
 pub use error::ReasonerError;
 pub use error_report::{ErrorKind, ErrorReport};
 pub use limit::{window_label, LimitReached};
+pub use plan_fallback::{PlanFallbackNotice, PlanLimitFallback};
 pub use response_stream::{
     response_stream_from_event_stream, response_stream_from_response, OutputItem, ResponseEvent,
     ResponseEventStream, StreamError, StreamPhase,
@@ -94,6 +96,10 @@ pub struct RetryInfo {
     pub status: Option<u16>,
     /// What the failed attempt was told, shortened.
     pub message: Option<String>,
+    /// Set instead of a retry when a `claude/*` call ran on its zOS twin
+    /// after the plan's limit, or went back to the plan
+    /// ([`crate::plan_fallback`]); nothing waits then.
+    pub plan_fallback: Option<PlanFallbackNotice>,
 }
 
 /// Trait-object callback type used by [`DEBUG_RETRY_OBSERVER`]. Agents
