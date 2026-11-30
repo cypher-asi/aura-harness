@@ -12,4 +12,5 @@ mod primary;
 mod reads;
 mod stores;
 mod sync;
+mod union_merge;
 mod verify;
