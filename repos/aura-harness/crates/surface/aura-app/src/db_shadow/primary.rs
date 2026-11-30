@@ -23,6 +23,13 @@ pub(super) async fn enter(
     ui: &mpsc::Sender<UiCommand>,
     stopped: &watch::Receiver<bool>,
 ) -> ShadowSync {
+    // Put right any copied row that isn't the local one first: the check
+    // then judges the copy primary would start on.
+    for report in sync.repair_domains().await {
+        if let Err(err) = report {
+            tracing::warn!(error = %err, "a store's copy couldn't be put right before the check");
+        }
+    }
     let refused = match sync.primary_check().await {
         Ok(_) => {
             let status = SyncStatus::default();

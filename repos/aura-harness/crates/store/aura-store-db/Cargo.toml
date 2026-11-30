@@ -22,6 +22,9 @@ tracing = { workspace = true }
 # under the per-agent DEK released by the KBS after attestation.
 aes-gcm = { workspace = true }
 zeroize = { workspace = true }
+# Keyed digests of plain values, for the Postgres copy's change
+# detection (SealCipher::digest).
+blake3 = { workspace = true }
 # Secret metadata timestamps (Swarm TEE phase 6 vault).
 chrono = { workspace = true }
 serde = { workspace = true }

@@ -18,6 +18,9 @@
 //! - [`PgReads`] is the local store as a `ReadStore`, with scans below an
 //!   agent's checked head read from Postgres, falling back to local on
 //!   any error.
+//! - [`Domain`]s (phase 5) are the stores besides the record: each pass
+//!   of [`DOMAIN_EVERY`] sends their changed rows as keyed rows, and
+//!   [`ShadowSync::verify_all`] compares them too.
 //! - [`ShadowSync::primary`] (`AURA_DB_MODE=primary`, phase 4) keeps a
 //!   [`SyncStatus`] each pass: which agents this device may write, whether
 //!   Postgres answers and how much waits in the local buffer. The status
@@ -40,6 +43,7 @@
 //! Layer: store
 
 mod checked;
+mod domains;
 mod kind;
 mod primary;
 mod reads;
@@ -48,9 +52,10 @@ mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
+pub use domains::{Domain, DomainCheck, DomainFinding, DomainReport, LocalRow, Registry};
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
-pub use sync::{AgentReport, ShadowSync, PRIMARY_LEASE};
+pub use sync::{AgentReport, ShadowSync, DOMAIN_EVERY, PRIMARY_LEASE};
 pub use verify::{Finding, Verification, VerifyReport};
 
 use aura_core_types::AgentId;
@@ -92,6 +97,10 @@ pub enum ShadowError {
         seq: u64,
         why: String,
     },
+
+    /// A domain's local rows couldn't be read or sealed.
+    #[error("the {domain} store: {why}")]
+    Domain { domain: &'static str, why: String },
 
     /// A blocking local read was cancelled or panicked.
     #[error("a local read stopped: {0}")]

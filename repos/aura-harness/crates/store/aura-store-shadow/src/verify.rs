@@ -4,7 +4,7 @@
 //! has. Both only read, on both sides.
 
 use crate::sync::{ShadowSync, BATCH, BATCH_ROWS};
-use crate::ShadowError;
+use crate::{DomainCheck, DomainFinding, ShadowError};
 use aura_core_types::{AgentId, RecordEntry};
 use aura_db::{head, heads, scan, AgentKey, TenantTx};
 use aura_store_record::ReadStore;
@@ -65,15 +65,25 @@ pub struct VerifyReport {
     /// Agents that couldn't be read, or `None` for a read of the whole
     /// list
     pub failed: Vec<(Option<AgentId>, ShadowError)>,
+    /// Every domain of `ShadowSync::with_domains`, in its order
+    pub domains: Vec<DomainCheck>,
+    /// Domains that couldn't be read, by name
+    pub domain_failures: Vec<(&'static str, ShadowError)>,
 }
 
 impl VerifyReport {
     /// Whether nothing is wrong: every copy matches or is behind, no
-    /// agent is only in Postgres, and every read worked.
+    /// agent is only in Postgres, no domain has a bad row, and every read
+    /// worked.
     #[must_use]
     pub fn is_clean(&self) -> bool {
         self.only_in_postgres.is_empty()
             && self.failed.is_empty()
+            && self.domain_failures.is_empty()
+            && self
+                .domains
+                .iter()
+                .all(|check| check.finding() != DomainFinding::Bad)
             && self
                 .checked
                 .iter()
@@ -82,10 +92,22 @@ impl VerifyReport {
 }
 
 impl ShadowSync {
-    /// Compare every agent's record in Postgres with the local one, and
-    /// find the agents only Postgres has. One agent's failure doesn't
-    /// stop the others.
+    /// Compare every agent's record in Postgres with the local one, find
+    /// the agents only Postgres has, and compare every domain. One
+    /// agent's or domain's failure doesn't stop the others.
     pub async fn verify_all(&self) -> VerifyReport {
+        let mut report = self.verify_records().await;
+        for check in self.verify_domains().await {
+            match check {
+                Ok(check) => report.domains.push(check),
+                Err(failure) => report.domain_failures.push(failure),
+            }
+        }
+        report
+    }
+
+    /// The record's part of [`Self::verify_all`].
+    async fn verify_records(&self) -> VerifyReport {
         let mut report = VerifyReport::default();
         let local = match self.blocking(|store| store.agents_with_records()).await {
             Ok(agents) => agents,

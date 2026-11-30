@@ -11,6 +11,8 @@
 //!   runs for (`docs/postgres-migration.md`, section 2.5).
 //! - [`append`], [`head`], [`scan`] and the writer lease: the kernel
 //!   record, with its invariants (section 3.1).
+//! - [`put_keyed`], [`keyed_rows`] and [`Table`]: the small stores of
+//!   phase 5, each row a sealed body under its key, per writer.
 //!
 //! This is the Postgres layer; `aura-store-db` is the local RocksDB store.
 //!
@@ -31,6 +33,7 @@ mod mode;
 mod pool;
 mod queries;
 mod record;
+mod rows;
 mod signin;
 mod tenant;
 mod url;
@@ -42,6 +45,7 @@ pub use pool::{check, connect, migrate, ServerInfo};
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };
+pub use rows::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table};
 pub use signin::{ensure_personal_org, find_personal_org};
 pub use tenant::{members, org, Member, Org, Tenant, TenantTx};
 pub use url::DatabaseUrl;

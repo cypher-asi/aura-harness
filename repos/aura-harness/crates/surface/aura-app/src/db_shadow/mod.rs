@@ -16,11 +16,13 @@
 mod primary;
 mod writer;
 
+pub(crate) use writer::existing_writer_id;
+
 use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{CheckedHeads, PgReads, ShadowSync};
+use aura_store_shadow::{CheckedHeads, Domain, PgReads, Registry, ShadowSync};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -166,9 +168,16 @@ impl Run {
             .map_err(|e| e.to_string())?;
         let sync = ShadowSync::new(Arc::clone(&self.store), pool, tenant)
             .map_err(|e| e.to_string())?
-            .with_writer(writer);
+            .with_writer(writer)
+            .with_domains(domains(&self.store));
         Ok((sync, tenant))
     }
+}
+
+/// The stores copied besides the record, in section 7's order
+/// (`docs/postgres-migration.md`, phase 5).
+fn domains(store: &Arc<RocksStore>) -> Vec<Arc<dyn Domain>> {
+    vec![Arc::new(Registry::new(Arc::clone(store)))]
 }
 
 /// Start `reads`' own connection, on its thread, as `tenant`. A failure

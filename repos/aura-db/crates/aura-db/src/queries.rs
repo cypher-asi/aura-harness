@@ -7,7 +7,13 @@
 /// Tables whose rows belong to one org: a statement on one must filter or
 /// bind `org_id`.
 #[cfg(test)]
-pub(crate) const TENANT_TABLES: &[&str] = &["orgs", "org_members", "agent_heads", "record_entries"];
+pub(crate) const TENANT_TABLES: &[&str] = &[
+    "orgs",
+    "org_members",
+    "agent_heads",
+    "record_entries",
+    "keyed_rows",
+];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
 pub(crate) const SET_TENANT: &str = "SELECT set_config('app.org_id', $1, true), \
@@ -93,6 +99,27 @@ pub(crate) const HEADS: &str = "SELECT agent_id, head_seq, head_hash FROM agent_
 pub(crate) const SCAN: &str = "SELECT seq, tx_hash, prev_hash, kind, body FROM record_entries \
      WHERE org_id = $1 AND agent_id = $2 AND seq >= $3 ORDER BY seq LIMIT $4";
 
+/// One writer's rows of one kind: key and digest, by key.
+pub(crate) const KEYED_DIGESTS: &str = "SELECT row_key, digest FROM keyed_rows \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 ORDER BY row_key";
+
+/// One writer's rows of one kind, whole, by key.
+pub(crate) const KEYED_ROWS: &str = "SELECT row_key, digest, body FROM keyed_rows \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 ORDER BY row_key";
+
+/// Put rows of one kind for one writer, replacing those with the same key.
+pub(crate) const PUT_KEYED: &str = "INSERT INTO keyed_rows \
+     (org_id, user_id, writer_id, kind, row_key, digest, body) \
+     SELECT $1, $2, $3, $4, t.row_key, t.digest, t.body \
+     FROM UNNEST($5::bytea[], $6::bytea[], $7::bytea[]) AS t(row_key, digest, body) \
+     ON CONFLICT (org_id, writer_id, kind, row_key) DO UPDATE \
+     SET user_id = EXCLUDED.user_id, digest = EXCLUDED.digest, body = EXCLUDED.body, \
+         updated_at = now()";
+
+/// Delete rows of one kind for one writer, by key.
+pub(crate) const DELETE_KEYED: &str = "DELETE FROM keyed_rows \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND row_key = ANY($4::bytea[])";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -126,6 +153,10 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("HEAD", HEAD),
     ("HEADS", HEADS),
     ("SCAN", SCAN),
+    ("KEYED_DIGESTS", KEYED_DIGESTS),
+    ("KEYED_ROWS", KEYED_ROWS),
+    ("PUT_KEYED", PUT_KEYED),
+    ("DELETE_KEYED", DELETE_KEYED),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];

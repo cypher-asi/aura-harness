@@ -145,7 +145,32 @@ fn refusal(report: &VerifyReport) -> Option<String> {
             report.failed.len()
         ));
     }
+    parts.extend(domain_parts(report));
     Some(format!("verify didn't pass: {}", parts.join("; ")))
+}
+
+/// The domains' part of the refusal: each with a bad row, and each that
+/// couldn't be read.
+fn domain_parts(report: &VerifyReport) -> Vec<String> {
+    let mut parts: Vec<String> = report
+        .domains
+        .iter()
+        .filter(|check| check.bad > 0)
+        .map(|check| {
+            let first = check.first_bad.as_deref().unwrap_or("?");
+            format!(
+                "the {} copy has {} bad row(s), first {first}",
+                check.domain, check.bad
+            )
+        })
+        .collect();
+    parts.extend(
+        report
+            .domain_failures
+            .iter()
+            .map(|(domain, err)| format!("the {domain} store couldn't be compared: {err}")),
+    );
+    parts
 }
 
 #[cfg(test)]
@@ -178,6 +203,16 @@ mod tests {
             checked: vec![check(3, 3, Some(2)), check(2, 4, None)],
             only_in_postgres: vec![(AgentId::new([2; 32]), 9)],
             failed: vec![(None, ShadowError::Task("stopped".to_string()))],
+            domains: vec![crate::DomainCheck {
+                domain: "registry",
+                local_rows: 2,
+                remote_rows: 2,
+                matching: 1,
+                to_sync: 0,
+                bad: 1,
+                first_bad: Some("agents/01".to_string()),
+            }],
+            domain_failures: vec![("projects", ShadowError::Task("gone".to_string()))],
         };
         let why = refusal(&report).unwrap();
         for part in [
@@ -185,6 +220,8 @@ mod tests {
             "1 agent(s) are behind Postgres",
             "1 agent(s) are only in Postgres",
             "1 read(s) failed, first the agent list: a local read stopped: stopped",
+            "the registry copy has 1 bad row(s), first agents/01",
+            "the projects store couldn't be compared: a local read stopped: gone",
         ] {
             assert!(why.contains(part), "{why}");
         }

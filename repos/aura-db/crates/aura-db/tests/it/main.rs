@@ -7,5 +7,6 @@
 
 mod live;
 mod record;
+mod rows;
 mod support;
 mod tenancy;
