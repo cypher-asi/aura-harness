@@ -69,6 +69,9 @@ pub(crate) struct LoopState {
     /// ([`Self::reason_less`]).
     pub(crate) effort_lowered: u8,
     pub(crate) last_context_tokens_estimate: Option<u64>,
+    /// Whether this turn already compacted its history (see
+    /// `context::compact_if_needed`).
+    pub(crate) compacted_this_turn: bool,
     pub(crate) messages: History,
     pub(crate) build_baseline: Option<BuildBaseline>,
     /// Per-iteration net file-op accumulator. Reset at the top of
@@ -151,6 +154,7 @@ impl LoopState {
             build_cooldown: 0,
             effort_lowered: 0,
             last_context_tokens_estimate: None,
+            compacted_this_turn: false,
             messages: messages.into(),
             build_baseline: None,
             turn_diff: turn_diff::TurnDiff::default(),

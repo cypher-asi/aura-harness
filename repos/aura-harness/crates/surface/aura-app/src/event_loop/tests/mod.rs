@@ -49,6 +49,7 @@ mod gate_learning;
 mod gate_records;
 mod gate_review;
 mod gate_routing;
+mod gathered_messages;
 mod helpers;
 mod idle_sessions;
 mod inbox;

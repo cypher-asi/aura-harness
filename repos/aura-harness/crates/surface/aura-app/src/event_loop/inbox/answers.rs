@@ -89,14 +89,55 @@ pub(crate) fn give_up_seen(
             .collect(),
     };
     let why = capped(why, STOPPED_CHARS);
-    for (owed, said) in dropped {
-        reply(
-            hub,
-            agent_id,
-            &owed,
-            Outcome::Stopped,
-            &stopped(&why, said.as_deref()),
-        );
+    tell_stopped(hub, agent_id, dropped, &why);
+}
+
+/// One stopped reply per sender, listing every request it was owed.
+/// A failed turn that owed several reports used to wake the sender once
+/// per report.
+struct StoppedGroup {
+    from: AgentId,
+    items: Vec<(Owed, Option<String>)>,
+}
+
+fn tell_stopped(
+    hub: &AgentHub,
+    agent_id: AgentId,
+    dropped: Vec<(Owed, Option<String>)>,
+    why: &str,
+) {
+    let mut groups: Vec<StoppedGroup> = Vec::new();
+    for item in dropped {
+        let from = item.0.from;
+        if let Some(group) = groups.iter_mut().find(|group| group.from == from) {
+            group.items.push(item);
+        } else {
+            groups.push(StoppedGroup {
+                from,
+                items: vec![item],
+            });
+        }
+    }
+    for group in groups {
+        let items = group.items;
+        if items.len() == 1 {
+            let (owed, said) = &items[0];
+            reply(
+                hub,
+                agent_id,
+                owed,
+                Outcome::Stopped,
+                &stopped(why, said.as_deref()),
+            );
+            continue;
+        }
+        let said_last = items.iter().find_map(|(_, said)| said.as_deref());
+        let mut body = stopped(why, said_last);
+        body.push_str("\n\nThis covers every request it still owed:\n");
+        for (owed, _) in &items {
+            body.push_str(&format!("- {}\n", owed.subject));
+        }
+        reply(hub, agent_id, &items[0].0, Outcome::Stopped, &body);
     }
 }
 
@@ -109,9 +150,12 @@ pub(crate) fn give_up_all(hub: &AgentHub, agent_id: AgentId, why: &str) {
         .owed
         .remove(&agent_id)
         .unwrap_or_default();
-    for owed in owed.iter().filter(|owed| !owed.withdrawn) {
-        reply(hub, agent_id, owed, Outcome::Stopped, &stopped(&why, None));
-    }
+    let dropped = owed
+        .into_iter()
+        .filter(|owed| !owed.withdrawn)
+        .map(|owed| (owed, None))
+        .collect();
+    tell_stopped(hub, agent_id, dropped, &why);
 }
 
 /// Tell the senders of `owed`, requests `agent_id` owed, that no answer
@@ -119,9 +163,13 @@ pub(crate) fn give_up_all(hub: &AgentHub, agent_id: AgentId, why: &str) {
 /// back is dropped without a word: the sender knows.
 pub(super) fn give_up_owed(hub: &AgentHub, agent_id: AgentId, owed: &[Owed], why: &str) {
     let why = capped(why, STOPPED_CHARS);
-    for owed in owed.iter().filter(|owed| !owed.withdrawn) {
-        reply(hub, agent_id, owed, Outcome::Stopped, &stopped(&why, None));
-    }
+    let dropped = owed
+        .iter()
+        .filter(|owed| !owed.withdrawn)
+        .cloned()
+        .map(|owed| (owed, None))
+        .collect();
+    tell_stopped(hub, agent_id, dropped, &why);
 }
 
 /// Why an archived agent's owed work won't be answered.

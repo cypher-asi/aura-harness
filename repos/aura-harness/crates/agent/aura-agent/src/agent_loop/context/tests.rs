@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 /// kill switch. Sibling tests that call `compact_if_needed`
 /// read the same config, so any toggle has
 /// to be coordinated to keep parallel-test runs deterministic.
-fn env_lock() -> &'static Mutex<()> {
+pub(super) fn env_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
 }

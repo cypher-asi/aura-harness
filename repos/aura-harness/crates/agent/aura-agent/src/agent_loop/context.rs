@@ -1,8 +1,7 @@
 //! Context management: compaction, checkpoints, and budget warnings.
 
 use aura_context_compaction::{
-    self as compaction, CompactionAction, CompactionInput, CompactionPolicy, SummaryInput,
-    SummaryOutput,
+    self as compaction, CompactionInput, CompactionPolicy, SummaryInput, SummaryOutput,
 };
 use aura_model::{ModelRequestKind, ToolDefinition};
 use tokio::sync::mpsc::Sender;
@@ -19,6 +18,10 @@ use super::context_contents;
 use super::decisions;
 use super::streaming;
 use super::{AgentLoopConfig, LoopState};
+
+mod pass;
+
+use pass::{keep_or_undo, runs_a_pass, tokens_after, Before};
 
 #[derive(Debug)]
 pub(super) enum CompactionOutcome {
@@ -192,7 +195,13 @@ fn recompute_breakdown(
 /// [`AgentLoopConfig::request_kind`] forward through the bootstrap →
 /// continuation transition so the compaction policy doesn't keep
 /// applying the bootstrap body cap to every post-bootstrap turn.
-#[allow(clippy::cast_precision_loss)]
+///
+/// Any change to an older message makes the provider bill the whole
+/// history at its cache-write price again, so a turn compacts at most once
+/// (more only once the window is nearly full, at the policy's
+/// `summary_at`), and a local pass is kept only when it cuts at least
+/// [`pass::MIN_LOCAL_CUT_PERCENT`] of the messages; otherwise it is undone and
+/// the older history is summarized instead.
 pub(super) fn compact_if_needed(
     config: &AgentLoopConfig,
     state: &mut LoopState,
@@ -211,41 +220,42 @@ pub(super) fn compact_if_needed(
         return CompactionOutcome::None;
     };
 
-    let estimated_tokens = current_context_tokens(state);
-    state.result.estimated_context_tokens = estimated_tokens;
-    let reserved_tokens = reserved_output_tokens(config, max_ctx);
-    let raw_message_bytes = state.messages.chars();
-    let request_kind = effective_compaction_request_kind(config, iteration);
-
-    if pre_compact_blocked(config, estimated_tokens) {
+    let before = Before {
+        tokens: current_context_tokens(state),
+        chars: state.messages.chars(),
+    };
+    state.result.estimated_context_tokens = before.tokens;
+    if pre_compact_blocked(config, before.tokens) {
         recompute_breakdown(config, state, tools);
         return CompactionOutcome::None;
     }
 
+    let history = state.messages.clone();
+    let compacted = state.compacted_this_turn;
     let input = CompactionInput {
         messages: &mut state.messages,
         policy: CompactionPolicy {
-            current_context_tokens: Some(estimated_tokens),
-            raw_message_bytes: Some(raw_message_bytes),
-            request_kind: Some(request_kind),
-            ..CompactionPolicy::new(Some(max_ctx), estimated_tokens, reserved_tokens)
+            current_context_tokens: Some(before.tokens),
+            raw_message_bytes: Some(before.chars),
+            request_kind: Some(effective_compaction_request_kind(config, iteration)),
+            ..CompactionPolicy::new(
+                Some(max_ctx),
+                before.tokens,
+                reserved_output_tokens(config, max_ctx),
+            )
         },
     };
-    if let Some(trigger) = config.compaction_trigger {
-        if compaction::effective_pressure(&input) < trigger {
-            recompute_breakdown(config, state, tools);
-            return CompactionOutcome::None;
-        }
+    let pressure = compaction::effective_pressure(&input);
+    if !runs_a_pass(config, input.policy.summary_at, pressure, compacted) {
+        recompute_breakdown(config, state, tools);
+        return CompactionOutcome::None;
     }
     let report = compaction::compact_messages(input);
-    let outcome = match report.action {
-        CompactionAction::Applied(tier) => CompactionOutcome::Applied(tier),
-        CompactionAction::NeedsSummary(input) => CompactionOutcome::NeedsSummary(input),
-        CompactionAction::None => CompactionOutcome::None,
-    };
+    let outcome = keep_or_undo(state, history, report);
 
     if !matches!(outcome, CompactionOutcome::None) {
-        record_compaction(config, state, &outcome, estimated_tokens, max_ctx);
+        state.compacted_this_turn = true;
+        record_compaction(config, state, tools, &outcome, before, max_ctx);
     }
 
     recompute_breakdown(config, state, tools);
@@ -273,13 +283,16 @@ fn pre_compact_blocked(config: &AgentLoopConfig, estimated_tokens: u64) -> bool 
 fn record_compaction(
     config: &AgentLoopConfig,
     state: &mut LoopState,
+    tools: &[ToolDefinition],
     outcome: &CompactionOutcome,
-    estimated_tokens: u64,
+    before: Before,
     max_ctx: u64,
 ) {
     dup_audit::audit_tool_result_duplicates(&state.messages, "compact_if_needed.post_splice");
     sanitize::validate_and_repair(&mut state.messages);
-    let compacted_tokens = heuristic_context_tokens(&state.messages);
+    let estimated_tokens = before.tokens;
+    let compacted_tokens = tokens_after(config, tools, before, state.messages.chars())
+        .max(heuristic_context_tokens(&state.messages));
     state.last_context_tokens_estimate = Some(compacted_tokens);
     state.result.estimated_context_tokens = compacted_tokens;
     let tier = match outcome {
@@ -316,7 +329,10 @@ pub(super) fn apply_summary_output(
         recompute_breakdown(config, state, tools);
         return false;
     }
-    let before_tokens = current_context_tokens(state);
+    let before = Before {
+        tokens: current_context_tokens(state),
+        chars: state.messages.chars(),
+    };
     let report = compaction::Compactor::new().apply_summary(&mut state.messages, summary);
     if !report.reduced() {
         recompute_breakdown(config, state, tools);
@@ -325,12 +341,13 @@ pub(super) fn apply_summary_output(
 
     dup_audit::audit_tool_result_duplicates(&state.messages, "apply_summary_output.post_splice");
     sanitize::validate_and_repair(&mut state.messages);
-    let compacted_tokens = heuristic_context_tokens(&state.messages);
+    let compacted_tokens = tokens_after(config, tools, before, state.messages.chars())
+        .max(heuristic_context_tokens(&state.messages));
     state.last_context_tokens_estimate = Some(compacted_tokens);
     state.result.estimated_context_tokens = compacted_tokens;
     state.decide(decisions::compaction(
         "summary",
-        before_tokens,
+        before.tokens,
         compacted_tokens,
         config.max_context_tokens.unwrap_or_default(),
     ));

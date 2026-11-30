@@ -97,7 +97,7 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
         prompt.contains(&format!("- {} reviewer", code_of(&fixture, member))),
         "{prompt}"
     );
-    assert!(prompt.contains(": free\n"), "{prompt}");
+    assert!(prompt.contains("in <members_now>"), "{prompt}");
     for rule in [
         "You don't do the work",
         "with `assign`",
@@ -109,17 +109,53 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
     }
     assert!(prompt.ends_with("</channel>"));
 
+    let outsider = lock(&fixture.hub.registry).active().agent_id();
+    assert_eq!(channel_prompt(&fixture.hub, outsider), None);
+    assert_eq!(members_now(&fixture.hub, outsider), None);
+    assert_eq!(
+        members_now(&fixture.hub, member),
+        None,
+        "only the coordinator hears what members are doing"
+    );
+}
+
+#[tokio::test]
+async fn the_coordinator_block_stays_the_same_while_members_come_and_go_from_work() {
+    let mut fixture = fixture("Looks good.");
+    let channel = create_channel(&fixture.hub, new_channel("site"))
+        .await
+        .unwrap();
+    let lead = channel.coordinator;
+    assert_eq!(members_now(&fixture.hub, lead), None, "no members yet");
+    let member = add_member(&fixture, lead, "reviewer");
+    let code = code_of(&fixture, member);
+    let block = channel_prompt(&fixture.hub, lead).unwrap();
+    assert_eq!(
+        members_now(&fixture.hub, lead).unwrap(),
+        format!("<members_now>\n- {code}: free\n</members_now>")
+    );
+
     lock(&fixture.hub.registry)
         .set_title(member, "Review the footer")
         .unwrap();
-    let prompt = channel_prompt(&fixture.hub, channel.coordinator).unwrap();
-    assert!(
-        prompt.contains(": free, last on \"Review the footer\"\n"),
-        "a member's title says what it was on: {prompt}"
-    );
+    lock(&fixture.hub.cloud_turns).insert(member);
+    spawn_under(&mut fixture, member).await;
 
-    let outsider = lock(&fixture.hub.registry).active().agent_id();
-    assert_eq!(channel_prompt(&fixture.hub, outsider), None);
+    assert_eq!(
+        channel_prompt(&fixture.hub, lead).unwrap(),
+        block,
+        "the system prompt's block is byte for byte the same, so its cache holds"
+    );
+    assert_eq!(
+        members_now(&fixture.hub, lead).unwrap(),
+        format!(
+            "<members_now>\n- {code}: working on \"Review the footer\", 1 subagent(s)\n</members_now>"
+        )
+    );
+    lock(&fixture.hub.cloud_turns).remove(&member);
+    assert!(members_now(&fixture.hub, lead)
+        .unwrap()
+        .contains(&format!("- {code}: free, last on \"Review the footer\"")));
 }
 
 #[tokio::test]

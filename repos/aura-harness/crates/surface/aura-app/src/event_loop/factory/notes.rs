@@ -71,6 +71,7 @@ pub(super) fn failure_prompt(entry: &MergeEntry, target: &str) -> String {
     let fix = match kind {
         FailureKind::Conflict => "resolve the conflicts in those files and build it",
         FailureKind::Check => "make the build and the failing tests pass",
+        FailureKind::Cancelled => "leave the branch as it is",
         FailureKind::Refused | FailureKind::Other => "fix what the reason says",
     };
     prompt.push_str(&format!(
