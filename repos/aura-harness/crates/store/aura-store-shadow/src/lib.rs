@@ -18,6 +18,11 @@
 //! - [`PgReads`] is the local store as a `ReadStore`, with scans below an
 //!   agent's checked head read from Postgres, falling back to local on
 //!   any error.
+//! - [`ShadowSync::primary`] (`AURA_DB_MODE=primary`, phase 4) keeps a
+//!   [`SyncStatus`] each pass: which agents this device may write, whether
+//!   Postgres answers and how much waits in the local buffer. The status
+//!   is the local store's write gate; [`ShadowSync::primary_check`] is
+//!   the verify the mode starts only after.
 //!
 //! # Invariants
 //!
@@ -36,13 +41,16 @@
 
 mod checked;
 mod kind;
+mod primary;
 mod reads;
+mod status;
 mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
 pub use reads::{PgReads, PAUSE};
-pub use sync::{AgentReport, ShadowSync};
+pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
+pub use sync::{AgentReport, ShadowSync, PRIMARY_LEASE};
 pub use verify::{Finding, Verification, VerifyReport};
 
 use aura_core_types::AgentId;
