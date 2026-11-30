@@ -168,8 +168,8 @@ user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
-`runtime_capabilities` 4, `user_tool_defaults` 5, `gate_attempts` 13,
-`gate_replay_criteria` 14. Bodies are
+`runtime_capabilities` 4, `user_tool_defaults` 5, `gate_attempts` 18,
+`gate_replay_criteria` 19. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's

@@ -33,17 +33,17 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
-    /// Gate's attempt log, one row per line, keyed by line number
-    GateAttempts,
-    /// The acceptance criteria written for Gate's replays, keyed by
-    /// writer and request
-    GateReplayCriteria,
     /// Each integration's settings (config values, who may use it),
     /// keyed by integration id
     Integrations,
     /// Each integration's credential, keyed by integration id; only ever
     /// a sealed body
     IntegrationSecrets,
+    /// Gate's attempt log, one row per line, keyed by line number
+    GateAttempts,
+    /// The acceptance criteria written for Gate's replays, keyed by
+    /// writer and request
+    GateReplayCriteria,
 }
 
 impl Table {
@@ -54,10 +54,10 @@ impl Table {
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
-        Self::GateAttempts,
-        Self::GateReplayCriteria,
         Self::Integrations,
         Self::IntegrationSecrets,
+        Self::GateAttempts,
+        Self::GateReplayCriteria,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -69,14 +69,12 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 12 are taken by the memories, channels and workflows
-            // copies in flight (section 7.1).
-            Self::GateAttempts => 13,
-            Self::GateReplayCriteria => 14,
-            // 15 to 19 are left to the stores section 7.1 copies before
-            // integrations.
-            Self::Integrations => 20,
-            Self::IntegrationSecrets => 21,
+            // 6 to 15 are taken by the copies in flight before these
+            // (section 7.1).
+            Self::Integrations => 16,
+            Self::IntegrationSecrets => 17,
+            Self::GateAttempts => 18,
+            Self::GateReplayCriteria => 19,
         }
     }
 
@@ -89,10 +87,10 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
-            Self::GateAttempts => "gate_attempts",
-            Self::GateReplayCriteria => "gate_replay_criteria",
             Self::Integrations => "integrations",
             Self::IntegrationSecrets => "integration_secrets",
+            Self::GateAttempts => "gate_attempts",
+            Self::GateReplayCriteria => "gate_replay_criteria",
         }
     }
 }
