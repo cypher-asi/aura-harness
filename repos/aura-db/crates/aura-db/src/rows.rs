@@ -29,11 +29,21 @@ pub enum Table {
     Projects,
     /// The registry's settings, one row
     RegistryMeta,
+    /// Each agent's runtime capability ledger, keyed by agent id
+    RuntimeCapabilities,
+    /// Each user's tool permission defaults, keyed by user id
+    UserToolDefaults,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 3] = [Self::Agents, Self::Projects, Self::RegistryMeta];
+    pub const ALL: [Self; 5] = [
+        Self::Agents,
+        Self::Projects,
+        Self::RegistryMeta,
+        Self::RuntimeCapabilities,
+        Self::UserToolDefaults,
+    ];
 
     /// The table's stable code, stored as `kind`.
     #[must_use]
@@ -42,6 +52,8 @@ impl Table {
             Self::Agents => 1,
             Self::Projects => 2,
             Self::RegistryMeta => 3,
+            Self::RuntimeCapabilities => 4,
+            Self::UserToolDefaults => 5,
         }
     }
 
@@ -52,6 +64,8 @@ impl Table {
             Self::Agents => "agents",
             Self::Projects => "projects",
             Self::RegistryMeta => "registry_meta",
+            Self::RuntimeCapabilities => "runtime_capabilities",
+            Self::UserToolDefaults => "user_tool_defaults",
         }
     }
 }
