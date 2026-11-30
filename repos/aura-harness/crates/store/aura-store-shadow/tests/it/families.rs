@@ -165,3 +165,50 @@ async fn a_channel_its_members_and_its_posts_are_copied_and_new_posts_follow() {
     assert_finding(&sync, DomainFinding::Match).await;
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_workflow_and_its_runs_are_copied_and_a_deleted_one_goes() {
+    use aura_core_workflows::{
+        Graph, IgnitionFireKind, RunEvent, RunId, Workflow, WorkflowId, WorkflowVersion,
+    };
+    use aura_store_db::workflows::WorkflowStore;
+
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let (_dir, store) = local();
+    let workflows = WorkflowStore::for_store(&store);
+    let id = WorkflowId::new("nightly").unwrap();
+    workflows
+        .create(&Workflow {
+            id: id.clone(),
+            name: "Nightly".to_string(),
+            description: String::new(),
+            version: WorkflowVersion(1),
+            enabled: false,
+            graph: Graph::default(),
+            project_id: None,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+        })
+        .unwrap();
+    let started = RunEvent::Started {
+        run_id: RunId::new("run-1").unwrap(),
+        workflow_id: id.clone(),
+        version: WorkflowVersion(1),
+        fired_by: IgnitionFireKind::Manual,
+        at_ms: 5,
+    };
+    workflows.record(&[started], 10).unwrap();
+    let sync = syncing(&db, &store, &aura_store_shadow::WORKFLOWS).await;
+
+    let first = sync.sync_domains().await.remove(0).unwrap();
+    assert_eq!(first.domain, "workflows");
+    assert!(first.rows >= 3 && first.sent == first.rows, "{first:?}");
+    assert_finding(&sync, DomainFinding::Match).await;
+    assert!(workflows.delete(&id).unwrap());
+    let gone = sync.sync_domains().await.remove(0).unwrap();
+    assert!(gone.deleted >= 1, "{gone:?}");
+    assert_finding(&sync, DomainFinding::Match).await;
+    db.close().await;
+}

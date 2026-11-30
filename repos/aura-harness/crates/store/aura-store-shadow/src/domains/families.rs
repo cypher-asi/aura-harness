@@ -54,8 +54,24 @@ pub const CHANNELS: FamilyGroup = FamilyGroup {
     tables: &[Table::Channels, Table::ChannelMembers, Table::ChannelPosts],
 };
 
+/// The workflows (#238): each definition with its versions and schedule,
+/// its runs, and their events.
+pub const WORKFLOWS: FamilyGroup = FamilyGroup {
+    name: "workflows",
+    families: &[
+        (cf::WORKFLOWS, Table::Workflows),
+        (cf::WORKFLOW_RUNS, Table::WorkflowRuns),
+        (cf::WORKFLOW_RUN_EVENTS, Table::WorkflowRunEvents),
+    ],
+    tables: &[
+        Table::Workflows,
+        Table::WorkflowRuns,
+        Table::WorkflowRunEvents,
+    ],
+};
+
 /// Every group, in section 7.1's order.
-pub const GROUPS: &[&FamilyGroup] = &[&SETTINGS, &MEMORIES, &CHANNELS];
+pub const GROUPS: &[&FamilyGroup] = &[&SETTINGS, &MEMORIES, &CHANNELS, &WORKFLOWS];
 
 /// Whole column families of one local store, as one domain.
 pub struct Families {

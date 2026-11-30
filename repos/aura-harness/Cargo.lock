@@ -1400,6 +1400,7 @@ name = "aura-store-shadow"
 version = "0.1.0"
 dependencies = [
  "aura-core-types",
+ "aura-core-workflows",
  "aura-db",
  "aura-store-db",
  "aura-store-record",

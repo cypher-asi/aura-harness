@@ -41,11 +41,17 @@ pub enum Table {
     ChannelMembers,
     /// The channels' posts, keyed by channel and seq as stored
     ChannelPosts,
+    /// The workflows, with their versions and schedules, keyed as stored
+    Workflows,
+    /// The workflows' runs, keyed as stored
+    WorkflowRuns,
+    /// The workflow runs' events, keyed by run and seq as stored
+    WorkflowRunEvents,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -55,6 +61,9 @@ impl Table {
         Self::Channels,
         Self::ChannelMembers,
         Self::ChannelPosts,
+        Self::Workflows,
+        Self::WorkflowRuns,
+        Self::WorkflowRunEvents,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -70,6 +79,9 @@ impl Table {
             Self::Channels => 7,
             Self::ChannelMembers => 8,
             Self::ChannelPosts => 9,
+            Self::Workflows => 10,
+            Self::WorkflowRuns => 11,
+            Self::WorkflowRunEvents => 12,
         }
     }
 
@@ -86,6 +98,9 @@ impl Table {
             Self::Channels => "channels",
             Self::ChannelMembers => "channel_members",
             Self::ChannelPosts => "channel_posts",
+            Self::Workflows => "workflows",
+            Self::WorkflowRuns => "workflow_runs",
+            Self::WorkflowRunEvents => "workflow_run_events",
         }
     }
 }
