@@ -19,6 +19,7 @@ const NAME: &str = "Claude";
 const REDIRECT: LoopbackRedirect = LoopbackRedirect {
     host: "localhost",
     path: "/callback",
+    ports: &[],
 };
 
 #[derive(Deserialize)]

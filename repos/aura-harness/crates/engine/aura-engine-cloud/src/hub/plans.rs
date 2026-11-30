@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::plans::PlanCredentials;
 use async_trait::async_trait;
 use aura_auth::AuthManager;
-use aura_core_auth::{AuthError, InferenceCredential, Owner, ProviderKind};
+use aura_core_auth::{AuthError, InferenceCredential, Owner, ProviderKind, CHATGPT_ACCOUNT_HEADER};
 
 /// Plan credentials from the vault, for any user who has linked plans
 /// here (not only the one signed in).
@@ -37,5 +37,20 @@ impl PlanCredentials for VaultPlans {
 
     fn shape(&self, kind: ProviderKind) -> Option<InferenceCredential> {
         self.0.credential_shape(kind)
+    }
+
+    fn owner_headers(&self, owner: &Owner, kind: ProviderKind) -> Vec<(String, String)> {
+        if kind != ProviderKind::Chatgpt {
+            return Vec::new();
+        }
+        let subject = self
+            .0
+            .vault()
+            .link(owner, kind)
+            .map(|link| link.subject)
+            .filter(|subject| !subject.is_empty());
+        subject
+            .map(|id| vec![(CHATGPT_ACCOUNT_HEADER.to_string(), id)])
+            .unwrap_or_default()
     }
 }

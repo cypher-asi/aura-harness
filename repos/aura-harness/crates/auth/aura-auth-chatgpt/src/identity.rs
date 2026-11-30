@@ -52,7 +52,9 @@ pub(crate) fn verify(
     .map_err(|_| invalid())?
     .claims;
     let multi_audience = claims.aud.as_array().is_some_and(|a| a.len() > 1);
-    if nonce.is_some_and(|n| n != claims.nonce)
+    // Codex's authorize endpoint does not echo a nonce. A token that
+    // carries one must match; a token without one is still accepted.
+    if nonce.is_some_and(|n| !claims.nonce.is_empty() && n != claims.nonce)
         || claims.sub.is_empty()
         || claims.azp.as_ref().is_some_and(|a| a != client)
         || (multi_audience && claims.azp.as_deref() != Some(client))
@@ -62,15 +64,33 @@ pub(crate) fn verify(
     Ok(claims)
 }
 
+fn payload(id_token: &str) -> Option<Value> {
+    let segment = id_token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(segment.trim_end_matches('='))
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn claim_str(claims: &Value, key: &str) -> Option<String> {
+    claims[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
 /// `chatgpt_plan_type` (e.g. `plus`, `pro`) from an id_token. The
 /// signature is not checked: only pass tokens [`verify`] already accepted.
 pub(crate) fn plan_type(id_token: &str) -> Option<String> {
-    let payload = id_token.split('.').nth(1)?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(payload.trim_end_matches('='))
-        .ok()?;
-    let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    claims[crate::AUTH_CLAIM]["chatgpt_plan_type"]
-        .as_str()
-        .map(str::to_owned)
+    let claims = payload(id_token)?;
+    claim_str(&claims[crate::AUTH_CLAIM], "chatgpt_plan_type")
+}
+
+/// `chatgpt_account_id` from an id_token, at the top level or under
+/// [`crate::AUTH_CLAIM`]. The signature is not checked: only pass tokens
+/// [`verify`] already accepted.
+pub(crate) fn account_id(id_token: &str) -> Option<String> {
+    let claims = payload(id_token)?;
+    claim_str(&claims, "chatgpt_account_id")
+        .or_else(|| claim_str(&claims[crate::AUTH_CLAIM], "chatgpt_account_id"))
 }

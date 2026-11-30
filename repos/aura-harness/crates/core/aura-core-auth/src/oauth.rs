@@ -141,7 +141,7 @@ pub struct LinkGrant {
     pub plan_enabled: bool,
 }
 
-/// A loopback redirect served by an ephemeral local listener.
+/// A loopback redirect served by a local listener.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopbackRedirect {
     /// Host written into the redirect URI (`127.0.0.1` or `localhost`).
@@ -149,6 +149,37 @@ pub struct LoopbackRedirect {
     pub host: &'static str,
     /// Callback path, e.g. `/callback`.
     pub path: &'static str,
+    /// Ports to try, in order. Empty binds an OS-assigned port.
+    pub ports: &'static [u16],
+}
+
+/// A device-code sign-in the caller polls until the user approves it.
+///
+/// `device_auth_id` is a secret: it is redacted in [`Debug`].
+#[derive(Clone)]
+pub struct DeviceLogin {
+    /// Page where the user enters [`Self::user_code`].
+    pub verification_url: String,
+    /// Code the user types on that page.
+    pub user_code: String,
+    /// Server id for the poll. Secret.
+    pub device_auth_id: String,
+    /// OAuth client the code was issued to.
+    pub client_id: String,
+    /// Seconds between polls.
+    pub interval_secs: u64,
+}
+
+impl fmt::Debug for DeviceLogin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceLogin")
+            .field("verification_url", &self.verification_url)
+            .field("user_code", &self.user_code)
+            .field("device_auth_id", &"<redacted>")
+            .field("client_id", &self.client_id)
+            .field("interval_secs", &self.interval_secs)
+            .finish()
+    }
 }
 
 /// How the provider returns the authorization code.

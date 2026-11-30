@@ -233,7 +233,7 @@ fn cloud_views_name_their_owner_and_plans() {
             kind: ProviderKind::Chatgpt,
             linked: false,
             synced_ms: Some(1_000),
-            host: "api.openai.com",
+            host: "chatgpt.com",
             error: None,
         },
     ];
@@ -248,7 +248,7 @@ fn cloud_views_name_their_owner_and_plans() {
         models,
         vec![
             "Claude: linked · token synced 3m ago · api.anthropic.com".to_string(),
-            "ChatGPT: not linked · /login chatgpt · api.openai.com".to_string(),
+            "ChatGPT: not linked · /login chatgpt · chatgpt.com".to_string(),
         ]
     );
     assert_eq!(view.sections[1].title, "MODELS");

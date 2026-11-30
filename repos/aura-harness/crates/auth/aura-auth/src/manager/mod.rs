@@ -5,8 +5,8 @@ use crate::identity::Identity;
 use crate::vault::Vault;
 use aura_auth_kit::LoopbackListener;
 use aura_core_auth::{
-    AuthError as ProviderError, AuthorizationRequest, IdentityProvider, LinkedAccount, Owner,
-    ProviderKind, StoredSession, SubscriptionProvider,
+    AuthError as ProviderError, AuthorizationRequest, DeviceLogin, IdentityProvider, LinkedAccount,
+    Owner, ProviderKind, StoredSession, SubscriptionProvider,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -20,7 +20,8 @@ const REFRESH_MARGIN_SECS: i64 = 60;
 pub enum LinkMode {
     /// Browser redirects to a local callback listener.
     Browser,
-    /// User pastes the code shown by the provider (headless machines).
+    /// Headless sign-in. Most providers show a code to paste; a provider
+    /// with device-code sign-in shows a code and is polled instead.
     Paste,
 }
 
@@ -31,6 +32,8 @@ pub struct PendingLink {
     url: String,
     request: AuthorizationRequest,
     listener: Option<LoopbackListener>,
+    /// Set when paste mode is a device code the manager polls.
+    device: Option<DeviceLogin>,
 }
 
 impl PendingLink {
@@ -49,7 +52,13 @@ impl PendingLink {
     /// Whether [`AuthManager::finish_link`] needs pasted input.
     #[must_use]
     pub fn needs_paste(&self) -> bool {
-        self.listener.is_none()
+        self.listener.is_none() && self.device.is_none()
+    }
+
+    /// Code the user types on the device page, when this is a device sign-in.
+    #[must_use]
+    pub fn user_code(&self) -> Option<&str> {
+        self.device.as_ref().map(|login| login.user_code.as_str())
     }
 }
 
@@ -58,6 +67,7 @@ impl PendingLink {
 pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
     match provider {
         ProviderKind::Claude => Some(aura_auth_claude::TERMS_NOTICE),
+        ProviderKind::Chatgpt => Some(aura_auth_chatgpt::TERMS_NOTICE),
         _ => None,
     }
 }
@@ -117,15 +127,12 @@ impl AuthManager {
     ///
     /// # Errors
     ///
-    /// Fails when the home directory, HTTP client or ChatGPT host id
-    /// is unavailable.
+    /// Fails when the home directory or HTTP client is unavailable.
     pub fn new() -> Result<Self, AuthError> {
         let vault = Vault::default_location()?;
-        let host_id =
-            aura_auth_chatgpt::load_or_create_host_id(&vault.root().join("chatgpt-host"))?;
         Ok(
             Self::with_identity(vault, Arc::new(aura_auth_zos::ZosIdentity::new()?))
-                .with_subscription(Arc::new(aura_auth_chatgpt::ChatgptProvider::new(host_id)))
+                .with_subscription(Arc::new(aura_auth_chatgpt::ChatgptProvider::new()))
                 .with_subscription(Arc::new(aura_auth_claude::ClaudeProvider::new()))
                 .with_subscription(Arc::new(aura_auth_openrouter::OpenRouterProvider::new())),
         )

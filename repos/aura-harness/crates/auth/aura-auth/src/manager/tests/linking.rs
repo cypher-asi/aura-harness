@@ -87,3 +87,26 @@ async fn zos_login_scopes_links_and_move_reassigns() {
     manager.login_zos("bob", "pw").await.unwrap();
     assert!(manager.links().is_empty(), "other user never sees them");
 }
+
+#[tokio::test]
+async fn device_paste_polls_instead_of_asking_for_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, _) = manager(
+        dir.path(),
+        FakeSub {
+            device: true,
+            expires_in: 3600,
+            ..FakeSub::default()
+        },
+    );
+    let pending = manager
+        .begin_link(ProviderKind::Claude, LinkMode::Paste)
+        .await
+        .unwrap();
+    assert!(!pending.needs_paste());
+    assert_eq!(pending.user_code(), Some("ABCD-EFGH"));
+    assert!(pending.url().contains("/device"));
+    let link = manager.finish_link(pending, None).await.unwrap();
+    assert_eq!(link.label, "me@example.com");
+    assert!(manager.summary().can_use(ProviderKind::Claude));
+}

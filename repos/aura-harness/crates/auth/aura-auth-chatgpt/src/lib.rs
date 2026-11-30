@@ -2,36 +2,49 @@
 //!
 //! Layer: auth
 //!
-//! Personal ChatGPT plan access via OpenAI's "Sign in with ChatGPT"
-//! token-sharing contract: PKCE authorization against
-//! `auth.openai.com` with a loopback callback, dynamic client
-//! registration (`dynamic_agent_client` + `ext_agent_host_id`), id_token
-//! verification against the issuer's JWKS, and rotating refresh.
+//! ChatGPT plan access through the OAuth client used by Codex: PKCE
+//! authorization on `auth.openai.com`, a `127.0.0.1` callback on the
+//! two ports Codex allowlists (1455, then 1457), a device-code flow for
+//! machines without that callback, and inference against the Codex
+//! Responses API.
 //!
-//! Mirrors `aura-chatgpt` in the AURA app, minus its database: the
-//! caller persists [`aura_core_auth::LinkedAccount`] and tokens.
+//! OpenAI does not publish this flow for third-party clients; its terms
+//! may restrict subscription use outside Codex. Every endpoint, header
+//! and the client id live in this file so they can be updated in one place.
 
 #![forbid(unsafe_code)]
 
-mod host;
+mod device;
 mod identity;
 mod provider;
 
-pub use host::load_or_create_host_id;
 pub use provider::ChatgptProvider;
 
+/// Public OAuth client id used by Codex.
+pub const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 /// Production authority.
 pub const AUTH_BASE: &str = "https://auth.openai.com";
-/// Resource the tokens are minted for; also the inference API base.
-pub const RESOURCE: &str = "https://api.openai.com/v1";
+/// Authorization endpoint.
+pub const AUTHORIZE_URL: &str = "https://auth.openai.com/oauth/authorize";
+/// Token endpoint (code exchange and refresh).
+pub const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+/// Redirect registered for the device-code exchange.
+pub const DEVICE_REDIRECT: &str = "https://auth.openai.com/deviceauth/callback";
 /// Scopes requested at sign-in.
 pub const SCOPE: &str =
-    "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-/// Scope that grants plan inference usage.
-pub const PLAN_SCOPE: &str = "chatgpt.tokens.use.direct";
-/// Placeholder client id that asks OpenAI to issue a per-install client.
-pub const DYNAMIC_CLIENT: &str = "dynamic_agent_client";
-/// id_token claim namespace that carries `chatgpt_plan_type`.
+    "openid profile email offline_access api.connectors.read api.connectors.invoke";
+/// id_token claim namespace that carries the plan and account id.
 pub const AUTH_CLAIM: &str = "https://api.openai.com/auth";
+/// `originator` the Codex edge requires. See [`TERMS_NOTICE`].
+pub const ORIGINATOR: &str = "codex_cli_rs";
+/// `User-Agent` paired with [`ORIGINATOR`]. A default client is rejected.
+pub const USER_AGENT: &str = "codex_cli_rs/0.0.0";
+/// Codex Responses API base. Requests are `POST {base}/responses`.
+pub const API_BASE: &str = "https://chatgpt.com/backend-api/codex";
 /// Where users can check plan usage.
 pub const USAGE_URL: &str = "https://chatgpt.com/settings/usage";
+/// Ports Codex allowlists for the loopback redirect, in try order.
+pub const REDIRECT_PORTS: &[u16] = &[1455, 1457];
+/// Shown before sign-in so users accept the terms risk knowingly.
+pub const TERMS_NOTICE: &str = "ChatGPT plan access uses the sign-in flow built for Codex. \
+OpenAI's terms may not allow plan use in other apps, and the flow can change without notice.";

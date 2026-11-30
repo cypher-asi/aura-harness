@@ -10,7 +10,7 @@ use aura_core_auth::{
     SubscriptionProvider,
 };
 
-use aura_core_auth::{CallbackParams, LoopbackRedirect, RedirectStrategy};
+use aura_core_auth::{CallbackParams, DeviceLogin, LoopbackRedirect, RedirectStrategy};
 
 use chrono::Duration;
 
@@ -44,6 +44,7 @@ impl IdentityProvider for FakeZos {
 #[derive(Default)]
 struct FakeSub {
     loopback: bool,
+    device: bool,
     refreshes: AtomicUsize,
     expires_in: i64,
     /// How long before sign-in its tokens were issued.
@@ -86,9 +87,29 @@ impl SubscriptionProvider for FakeSub {
             loopback: self.loopback.then_some(LoopbackRedirect {
                 host: "127.0.0.1",
                 path: "/callback",
+                ports: &[],
             }),
             manual: Some("https://example.test/code"),
         }
+    }
+
+    fn uses_device_code(&self) -> bool {
+        self.device
+    }
+
+    async fn start_device(&self, client_id: &str) -> Result<DeviceLogin, ProviderError> {
+        Ok(DeviceLogin {
+            verification_url: "https://example.test/device".into(),
+            user_code: "ABCD-EFGH".into(),
+            device_auth_id: "dev-1".into(),
+            client_id: client_id.to_string(),
+            interval_secs: 1,
+        })
+    }
+
+    async fn complete_device(&self, login: &DeviceLogin) -> Result<LinkGrant, ProviderError> {
+        assert_eq!(login.user_code, "ABCD-EFGH");
+        Ok(grant("access-0", self.expires_in, self.issued_ago))
     }
 
     fn client_id(&self, previous: Option<&str>) -> String {

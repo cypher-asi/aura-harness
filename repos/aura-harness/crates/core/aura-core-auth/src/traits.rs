@@ -1,8 +1,8 @@
 //! Contracts implemented by each auth-method crate.
 
 use crate::{
-    AuthError, AuthorizationRequest, CallbackParams, InferenceCredential, LinkGrant, LinkedAccount,
-    OAuthTokens, ProviderKind, RedirectStrategy, StoredSession,
+    AuthError, AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant,
+    LinkedAccount, OAuthTokens, ProviderKind, RedirectStrategy, StoredSession,
 };
 use async_trait::async_trait;
 
@@ -30,6 +30,28 @@ pub trait SubscriptionProvider: Send + Sync {
 
     /// How the provider delivers the authorization code.
     fn redirect(&self) -> RedirectStrategy;
+
+    /// Whether paste mode is a device code this provider polls, rather
+    /// than a code the user pastes.
+    fn uses_device_code(&self) -> bool {
+        false
+    }
+
+    /// Start that device-code sign-in.
+    async fn start_device(&self, _client_id: &str) -> Result<DeviceLogin, AuthError> {
+        Err(AuthError::Invalid(format!(
+            "{} has no device-code sign-in",
+            self.kind().label()
+        )))
+    }
+
+    /// Poll `login` until the user approves it or the attempt fails.
+    async fn complete_device(&self, _login: &DeviceLogin) -> Result<LinkGrant, AuthError> {
+        Err(AuthError::Invalid(format!(
+            "{} has no device-code sign-in",
+            self.kind().label()
+        )))
+    }
 
     /// Client id for a new attempt. `previous` is the id issued to an
     /// earlier attempt or to the link being reconnected.

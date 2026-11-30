@@ -20,6 +20,7 @@ const NAME: &str = "OpenRouter";
 const REDIRECT: LoopbackRedirect = LoopbackRedirect {
     host: "localhost",
     path: "/callback",
+    ports: &[],
 };
 
 /// Keys do not expire on their own; this keeps the manager from
