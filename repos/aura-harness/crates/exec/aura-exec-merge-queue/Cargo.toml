@@ -18,6 +18,8 @@ async-trait = { workspace = true }
 chrono = { workspace = true }
 # The queue's work folder under the user's cache folder
 dirs = { workspace = true }
+# The union files' patterns (`union_files`), gitattributes-style.
+glob = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -9,7 +9,15 @@
 //! check_timeout_secs = 3600          # per check
 //! land = "pull_request"              # or "push"; see [`Landing`]
 //! batch = 4                          # entries tested together; 1 = one at a time
+//! union = ["docs/stores.md"]         # files the queue merges by union
 //! ```
+//!
+//! `union` names files that branches only add lines to: when an entry's
+//! merge conflicts only in those (and generated files), the queue keeps
+//! both sides' lines and checks the result ([`crate::union_files`]).
+//! Marking them `merge=union` in `.gitattributes` does the same, and also
+//! makes agents' own merges of the target clean, so prefer that; this key
+//! covers only the queue's merge.
 //!
 //! Without a file, the checks are inferred from the repo's files
 //! ([`infer_checks`]).
@@ -144,6 +152,16 @@ pub fn target_in(text: &str) -> Option<String> {
         .filter(|target| !target.trim().is_empty())
 }
 
+/// The `union` patterns a config file's `text` names; none when it names
+/// none or doesn't parse.
+#[must_use]
+pub fn union_in(text: &str) -> Vec<String> {
+    ConfigFile::parse(text, CONFIG_PATH)
+        .ok()
+        .and_then(|file| file.union)
+        .unwrap_or_default()
+}
+
 /// The optional fields of `.aura/merge-queue.toml`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -154,6 +172,9 @@ struct ConfigFile {
     check_timeout_secs: Option<u64>,
     land: Option<Landing>,
     batch: Option<usize>,
+    /// Read by [`union_in`] from the target's commit when a merge
+    /// conflicts, not kept in [`QueueConfig`]
+    union: Option<Vec<String>>,
 }
 
 impl ConfigFile {

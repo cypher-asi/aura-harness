@@ -77,6 +77,7 @@ pub mod scan;
 mod state;
 mod store;
 mod target;
+pub mod union_files;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
 pub use checks::{BASE_ENV, BATCH_ENV};
@@ -95,3 +96,4 @@ pub use state::{
 };
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
+pub use union_files::UnionFiles;
