@@ -8,6 +8,7 @@ mod checked;
 mod checkpoints;
 mod domains;
 mod gate;
+mod merge_queue;
 mod pg;
 mod primary;
 mod reads;

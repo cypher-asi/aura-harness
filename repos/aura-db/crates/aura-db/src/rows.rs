@@ -41,11 +41,17 @@ pub enum Table {
     /// The terminal's file checkpoint metadata: each turn's manifest,
     /// keyed by agent id and the turn's start (ms, big-endian)
     FileCheckpoints,
+    /// Each repo's merge queue file as stored, keyed by a hash of the
+    /// repo's common git dir
+    MergeQueues,
+    /// Each repo's merge history, one committed line per row, keyed by
+    /// the repo's key and the line's index
+    MergeHistory,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -54,6 +60,8 @@ impl Table {
         Self::GateAttempts,
         Self::GateReplayCriteria,
         Self::FileCheckpoints,
+        Self::MergeQueues,
+        Self::MergeHistory,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -72,6 +80,10 @@ impl Table {
             // 20 and 21 are kept for the sessions and chat notes copy
             // (section 7.1, store 9).
             Self::FileCheckpoints => 22,
+            // The merge queue's codes sit apart from the stores numbered
+            // in order (section 7.1), which other PRs add in parallel.
+            Self::MergeQueues => 40,
+            Self::MergeHistory => 41,
         }
     }
 
@@ -87,6 +99,8 @@ impl Table {
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
             Self::FileCheckpoints => "file_checkpoints",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
         }
     }
 }

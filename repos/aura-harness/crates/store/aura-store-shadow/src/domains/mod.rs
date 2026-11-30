@@ -22,6 +22,7 @@
 mod checkpoints;
 mod families;
 mod gate;
+mod merge_queue;
 mod registry;
 mod sync;
 mod verify;
@@ -29,6 +30,7 @@ mod verify;
 pub use checkpoints::FileCheckpointMeta;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
+pub use merge_queue::MergeQueues;
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

@@ -22,7 +22,9 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{CheckedHeads, Domain, Families, PgReads, Registry, ShadowSync};
+use aura_store_shadow::{
+    CheckedHeads, Domain, Families, MergeQueues, PgReads, Registry, ShadowSync,
+};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -188,6 +190,7 @@ pub(crate) fn domains(store: &Arc<RocksStore>, secondary: bool) -> Vec<Arc<dyn D
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
         Arc::new(aura_store_shadow::FileCheckpointMeta::of_store(store)),
+        Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
     ]
 }
 
