@@ -77,3 +77,27 @@ fn a_reader_that_cannot_connect_reads_locally() {
     let again = reads.connect(tenant(), || async { Err(DbError::NotConfigured) });
     assert!(matches!(again, Err(ShadowError::Task(_))), "once only");
 }
+
+/// Refuses every turn of one agent.
+struct Busy(AgentId);
+
+impl aura_store_db::WriteGate for Busy {
+    fn refuse_append(&self, _agent_id: AgentId) -> Option<String> {
+        None
+    }
+
+    fn refuse_turn(&self, agent_id: AgentId) -> Option<String> {
+        (agent_id == self.0).then(|| "busy".to_string())
+    }
+}
+
+#[test]
+fn turn_refusals_are_the_local_stores() {
+    let agent = AgentId::new([3; 32]);
+    let (_dir, store) = local(agent, 1);
+    let reads = PgReads::new(Arc::clone(&store), CheckedHeads::default()).unwrap();
+    assert_eq!(reads.turn_refusal(agent), None);
+    store.set_write_gate(Arc::new(Busy(agent))).unwrap();
+    assert_eq!(reads.turn_refusal(agent).as_deref(), Some("busy"));
+    assert_eq!(reads.turn_refusal(AgentId::new([4; 32])), None);
+}

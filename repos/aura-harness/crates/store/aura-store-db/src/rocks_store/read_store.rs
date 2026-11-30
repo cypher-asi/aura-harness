@@ -96,6 +96,10 @@ impl ReadStore for RocksStore {
         self.indexed_memory_book(agent_id)
     }
 
+    fn turn_refusal(&self, agent_id: AgentId) -> Option<String> {
+        self.gate_turn_refusal(agent_id)
+    }
+
     #[instrument(skip(self, tx), fields(agent_id = %tx.agent_id, hash = %tx.hash))]
     fn enqueue_tx(&self, tx: &Transaction) -> Result<(), StoreError> {
         let cf_inbox = self.cf(cf::INBOX)?;
