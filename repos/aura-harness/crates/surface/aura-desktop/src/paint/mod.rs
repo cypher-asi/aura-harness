@@ -11,7 +11,8 @@
 //!
 //! Every background, line and shape of the frame comes before any of its
 //! text: text is never covered by the background of the row below it.
-//! A tooltip comes after all of it, so it covers the text under it.
+//! What is drawn over a list band comes after all of it, so it covers the
+//! text under it.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -99,7 +100,8 @@ pub struct Painter {
     tall_rows: bands::TallRows,
     basis: Option<Basis>,
     frame: Layers,
-    /// What covers the rest of the frame, text included: a tooltip
+    /// What covers the rest of the frame, text included: rows drawn over
+    /// a list band
     top: Layers,
     scratch: Layers,
     scene: Scene,
@@ -180,7 +182,6 @@ impl Painter {
             workflow.quads(brush.text, metrics, grid, &mut self.frame);
         }
         view.chrome.quads(brush.text, &mut self.frame, bar);
-        view.chrome.tooltip_quads(brush.text, &mut self.top, bar);
 
         let on_grid = |at: &Position| at.x < view.cols && at.y < view.rows;
         if let Some(at) = view.cursor.filter(on_grid) {

@@ -143,14 +143,6 @@ pub(super) fn render_channel_members(
         first: first * CHANNEL_MEMBER_ROWS,
     };
     body.draw(frame, lines, view, theme);
-    let rows = body.rows();
-    super::member_tooltip::render_member_tooltip(
-        frame,
-        rows,
-        (&channel.members, &shown, first),
-        app,
-        theme,
-    );
 }
 
 /// Member `index` of `members`, on two rows: the permanent agent it is an

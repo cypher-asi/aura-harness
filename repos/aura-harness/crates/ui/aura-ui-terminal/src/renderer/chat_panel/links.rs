@@ -8,9 +8,7 @@
 //! the pointer finds it.
 
 use super::prose::ColumnMap;
-use crate::app::agent_links::agent_link_id;
-use crate::app::{App, HoverTarget, LinkHit};
-use crate::Theme;
+use crate::app::{HoverTarget, LinkHit};
 use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
 
 /// The rows of `hits` among the `height` from conversation line `start`,
@@ -72,37 +70,6 @@ pub(super) fn underline_hovered(
             }
         }
     }
-}
-
-/// While the pointer is on an agent code, a one-row box under it (over
-/// it on the chat's last row) saying the agent's code, kind and status,
-/// as of now: `RUS207 · rust-engineer · working`. Drawn on `hits`, the
-/// links on screen, in `padded`, the chat's text from line `start`.
-pub(super) fn agent_tooltip(
-    buffer: &mut Buffer,
-    app: &App,
-    hits: &[LinkHit],
-    (padded, start): (Rect, usize),
-    theme: &Theme,
-) {
-    let Some(HoverTarget::Link(link)) = app.hover() else {
-        return;
-    };
-    let Some(hit) = hits.iter().find(|hit| hit.link == link) else {
-        return;
-    };
-    let Some(label) = agent_link_id(&hit.url).and_then(|id| app.agent_link_label(id)) else {
-        return;
-    };
-    let Some(row) = hit
-        .line
-        .checked_sub(start)
-        .and_then(|row| u16::try_from(row).ok())
-    else {
-        return;
-    };
-    let at = (padded.x.saturating_add(hit.x), padded.y.saturating_add(row));
-    super::link_tip::draw_link_tip(buffer, &label, at, padded, theme);
 }
 
 #[cfg(test)]

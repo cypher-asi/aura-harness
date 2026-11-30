@@ -40,7 +40,6 @@
 //! nothing is bold. Without a queue, or with nothing in it, a note says
 //! where merges come from.
 
-use super::chat_panel::link_tip::draw_link_tip;
 use super::chrome::{pad_sides, Body, ScrollView};
 use crate::app::{HoverTarget, PanelFocus, QueueLink, QUEUE_ROWS};
 use crate::components::{CellState, Info, StatusDot, Value};
@@ -244,12 +243,8 @@ fn draw_doc(
         .enumerate()
         .filter_map(|(at, line)| Some((at, line_area(*line, rows, first)?)))
         .collect();
-    let tip = agents::hovered_tip(app, &links);
     app.set_channel_queue_marks(links, times, doc.due.map(|due| Instant::now() + due));
     body.draw_document(frame, doc.lines, first, theme);
-    if let Some((label, at)) = tip {
-        draw_link_tip(frame.buffer_mut(), &label, at, rows, theme);
-    }
 }
 
 /// The lines above the list, or what an empty queue says, `width`
@@ -392,11 +387,7 @@ fn render_list(
         let text = Line::styled(older_merges(queue.older), style);
         frame.render_widget(Paragraph::new(text), pad_sides(note));
     }
-    let tip = agents::hovered_tip(app, &links);
     app.set_channel_queue_marks(links, Vec::new(), due.map(|due| Instant::now() + due));
-    if let Some((label, at)) = tip {
-        draw_link_tip(frame.buffer_mut(), &label, at, list_area, theme);
-    }
 }
 
 /// How entry `index` is lit: highlighted while the panel has the focus,

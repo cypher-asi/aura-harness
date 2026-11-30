@@ -68,7 +68,7 @@ fn clicking_the_wrench_opens_bench_and_lights_it() {
 }
 
 #[test]
-fn the_wrench_is_named_bench_while_the_pointer_is_over_it() {
+fn the_wrench_is_not_named_while_the_pointer_is_over_it() {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 120);
     assert!(
@@ -83,12 +83,8 @@ fn the_wrench_is_named_bench_while_the_pointer_is_over_it() {
     let (column, row) = wrench_cell(&buffer);
     let colors = test_theme().colors;
     assert_eq!(buffer[(column, row)].style().bg, Some(colors.surface_hover));
-    // Under the bar, its right end under the wrench's cell.
-    let (name_at, name) = find_cell(&buffer, row + 2, "Bench").expect("the tooltip");
-    assert_eq!(name.bg, Some(colors.surface_hover));
-    assert_eq!(name.fg, Some(colors.foreground));
     assert!(
-        name_at <= column && column < name_at + 7,
-        "{name_at} {column}"
+        (0..buffer.area.height).all(|y| find_cell(&buffer, y, "Bench").is_none()),
+        "no hover label"
     );
 }

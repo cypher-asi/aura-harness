@@ -471,8 +471,6 @@ impl App {
 }
 
 mod maximize;
-#[cfg(test)]
-pub(crate) use maximize::{MAXIMIZE, RESTORE};
 mod paging;
 
 /// The agent `assignee` names among `agents`: the one with that code, else

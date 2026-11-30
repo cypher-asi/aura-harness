@@ -4,7 +4,6 @@
 
 use super::super::rows::MAX_LOADED_ROWS;
 use super::*;
-use crate::app::{MAXIMIZE, RESTORE};
 
 /// `count` open to-dos, the first in progress.
 fn open_list(count: usize) -> UiCommand {
@@ -152,7 +151,7 @@ fn scrolling_a_maximized_drawer_loads_the_rest_as_it_comes_into_view() {
 }
 
 #[test]
-fn the_button_names_itself_under_the_pointer() {
+fn the_button_does_not_name_itself_under_the_pointer() {
     let mut app = App::new();
     app.process_command(open_list(60));
     let normal = screen(&mut app);
@@ -160,7 +159,7 @@ fn the_button_names_itself_under_the_pointer() {
     press(&mut app, at, MouseEventKind::Moved);
     let hovered = screen(&mut app);
     assert!(
-        hovered[at.1 + 1].contains(MAXIMIZE),
+        !hovered[at.1 + 1].contains("Maximize"),
         "{:?}",
         hovered[at.1 + 1]
     );
@@ -170,7 +169,7 @@ fn the_button_names_itself_under_the_pointer() {
     press(&mut app, at, MouseEventKind::Moved);
     let hovered = screen(&mut app);
     assert!(
-        hovered[at.1 + 1].contains(RESTORE),
+        !hovered[at.1 + 1].contains("Restore"),
         "{:?}",
         hovered[at.1 + 1]
     );

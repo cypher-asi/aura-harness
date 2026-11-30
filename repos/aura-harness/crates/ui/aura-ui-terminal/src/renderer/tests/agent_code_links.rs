@@ -1,5 +1,5 @@
 //! Agent codes in the chat as links: drawn in the accent color, underlined
-//! with a tooltip under the pointer, and opening their agent's chat.
+//! under the pointer, and opening their agent's chat.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -68,7 +68,7 @@ fn a_code_in_a_code_block_stays_plain() {
 }
 
 #[test]
-fn hovering_a_code_underlines_it_and_says_what_the_agent_is_doing() {
+fn hovering_a_code_underlines_it_without_a_label() {
     let mut app = chat("Ask RUS207 about it.");
     let buffer = render_buffer(&mut app, WIDTH);
     let (x, y) = cell_after(&buffer, "Ask ", "RUS207");
@@ -79,10 +79,10 @@ fn hovering_a_code_underlines_it_and_says_what_the_agent_is_doing() {
     for column in x..x + 6 {
         assert!(buffer[(column, y)].modifier.contains(Modifier::UNDERLINED));
     }
-    let tip: String = (0..buffer.area.width)
+    let below: String = (0..buffer.area.width)
         .map(|column| buffer[(column, y + 1)].symbol().to_string())
         .collect();
-    assert!(tip.contains("RUS207 · rust-engineer · working"), "{tip}");
+    assert!(!below.contains("rust-engineer"), "no hover label: {below}");
 }
 
 #[test]

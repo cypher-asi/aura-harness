@@ -2,7 +2,6 @@
 //! tabs under its header bar.
 
 mod below;
-pub(super) mod link_tip;
 mod links;
 mod live_tail;
 mod prose;
