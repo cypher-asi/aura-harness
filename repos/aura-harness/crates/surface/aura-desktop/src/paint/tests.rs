@@ -48,6 +48,7 @@ impl Stage {
             slide: None,
             canvas: None,
             workflow: None,
+            context: None,
         }
     }
 }

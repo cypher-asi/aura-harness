@@ -1096,13 +1096,15 @@ and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
 
-The context ring is exact on the desktop (`App::set_host_rings`): in
-place of the quarter glyph the terminal UI writes a private-use
-character for each percent, which the window draws as Cursor's progress
-ring, a faint track in the ring's colour with the arc in full colour
-over it, clockwise from the top. It is as tall as the text's capitals,
-centred across its cell and the blank one after it. The pointer leaving
-the window ends any hover, so the context card closes with it.
+The context ring sits at the bottom right of the chat text, in the
+margin beside it. On the desktop (`App::set_host_rings`) those cells
+stay blank and the window draws the ring and its card itself: Cursor's
+progress ring, a faint track in the ring's colour with the arc in full
+colour over it, clockwise from the top, as tall as the text's capitals,
+and above it a panel of how full the window is. A terminal shows the
+quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those cells, and the same
+card as a popup. The pointer leaving the window ends any hover, so the
+card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

@@ -71,6 +71,7 @@ fn paint_on(
         slide: None,
         canvas: None,
         workflow: None,
+        context: None,
     };
     let quads = painter.paint_with(&view, text).quads.clone();
     let top = (tab_bar::height(&metrics) + metrics.origin(view.size, COLS).y) as i32;

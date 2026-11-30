@@ -330,6 +330,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             slide: None,
             canvas: None,
             workflow: None,
+            context: None,
         };
         painter.paint_with(&view, &mut text);
         generations.push(text.atlas().generation());

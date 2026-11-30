@@ -140,6 +140,9 @@ pub struct Shell {
     rows: u16,
     /// Its rows of chat prose, set in the proportional face
     prose: Vec<ProseRow>,
+    /// The context ring the desktop draws over the chat text, when the
+    /// tab asked for it
+    context: Option<aura_ui_terminal::ContextIndicator>,
     /// Panel item lines set in the proportional face
     content: Vec<aura_ui_terminal::ContentRun>,
     /// Where its panels are, in cells
@@ -202,6 +205,7 @@ impl Shell {
             cols: 0,
             rows: 0,
             prose: Vec::new(),
+            context: None,
             content: Vec::new(),
             panes: Vec::new(),
             cursor: None,
@@ -457,6 +461,7 @@ impl Shell {
                 self.pointer.on_grid,
                 &self.metrics,
             ),
+            context: self.context.as_ref(),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);

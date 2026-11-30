@@ -68,6 +68,9 @@ pub struct View<'a> {
     pub canvas: Option<Canvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
+    /// The context ring and its card, over the blank cells at the bottom
+    /// right of the chat text
+    pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
 }
 
 /// The chat's body, part of a row up from where its cells are.
@@ -184,6 +187,10 @@ impl Painter {
             workflow.quads(brush.text, metrics, grid, &mut self.frame);
         }
         view.chrome.quads(brush.text, &mut self.frame, bar);
+        if let Some(indicator) = view.context {
+            let grid = Point::new(origin.x, bar + origin.y);
+            crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
+        }
 
         let on_grid = |at: &Position| at.x < view.cols && at.y < view.rows;
         if let Some(at) = view.cursor.filter(on_grid) {

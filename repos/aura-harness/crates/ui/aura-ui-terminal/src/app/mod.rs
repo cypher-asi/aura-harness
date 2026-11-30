@@ -149,6 +149,7 @@ pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
 pub(crate) use context_menu::{MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
+pub use context_panel::{ContextIndicator, ContextShare};
 pub use detail::DetailView;
 use detail_state::DetailState;
 use file_view::FileView;
@@ -357,6 +358,9 @@ pub struct App {
     pub(super) context_menu: Option<context_menu::ContextMenu>,
     /// Usage, todos and jobs of the agent on screen
     pub(super) hud: Hud,
+    /// The context ring at the bottom right of the chat text, when a
+    /// front end draws it itself
+    context_indicator: Option<context_panel::ContextIndicator>,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,
     /// The benchmark progress panel above the input

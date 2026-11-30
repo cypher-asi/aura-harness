@@ -57,6 +57,10 @@ impl Shell {
         self.panes.clear();
         self.panes
             .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));
+        self.context = tui
+            .host_rings()
+            .then(|| tui.context_indicator().cloned())
+            .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
         let model = chrome::Model::new(tui.pane_chrome(), tui.side_toggle_area(), frame.buffer, at);
         self.chrome.update(model, self.pointer.on_grid);

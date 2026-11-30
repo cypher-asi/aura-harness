@@ -15,6 +15,7 @@ mod chat_panel;
 mod chrome;
 mod columns;
 mod command;
+mod context_indicator;
 mod context_menu;
 mod context_popup;
 mod detail;
@@ -130,6 +131,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.clear_chat_scroll();
         app.clear_list_bands();
         app.set_context_ring_area(None);
+        app.set_context_indicator(None);
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
         let chat = render_content_panels(frame, panels, app, theme);
         app.capture_list_bands(frame.buffer_mut());
