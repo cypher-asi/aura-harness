@@ -18,8 +18,7 @@ pub(in crate::event_loop) async fn handle_create(state: &mut LoopState<'_>, new:
 /// or out of the Projects tree. A project change is refused while the
 /// coordinator runs a turn; once it is made, the coordinator's session,
 /// which works in the old folder, is dropped so its next turn opens in
-/// the new one, and the open channel's tasks are read again from where
-/// its members work now.
+/// the new one.
 pub(in crate::event_loop) async fn handle_update(
     state: &mut LoopState<'_>,
     channel_id: &str,
@@ -38,16 +37,6 @@ pub(in crate::event_loop) async fn handle_update(
     };
     if updated.moved {
         reopen_coordinator(state, updated.coordinator).await;
-        if state.open_channel.as_deref() == Some(channel_id) {
-            if let Err(error) = crate::event_loop::tasks::send_channel(&state.hub, channel_id).await
-            {
-                warn!(
-                    channel_id,
-                    error = %format!("{error:#}"),
-                    "Could not show the channel's tasks after its project changed"
-                );
-            }
-        }
     }
     state.hub.send_agent_list().await;
 }
@@ -68,10 +57,10 @@ pub(super) async fn reopen_coordinator(state: &mut LoopState<'_>, coordinator: A
 }
 
 /// `UiEvent::OpenChannel`: make the channel's coordinator the active
-/// agent, as selecting it would, and show the channel's tasks. A UI that
-/// put the coordinator on screen itself asked for it just before
-/// (`SelectAgent` or `FocusAgent`), so it is active already and its chat
-/// is not loaded a second time.
+/// agent, as selecting it would, which shows the tasks of the folder it
+/// works in. A UI that put the coordinator on screen itself asked for it
+/// just before (`SelectAgent` or `FocusAgent`), so it is active already
+/// and its chat is not loaded a second time.
 pub(in crate::event_loop) async fn handle_open(state: &mut LoopState<'_>, channel_id: &str) {
     crate::event_loop::factory::service::show_channel(channel_id);
     let channel = match open_channel_record(&state.hub, channel_id).await {
@@ -84,20 +73,12 @@ pub(in crate::event_loop) async fn handle_open(state: &mut LoopState<'_>, channe
     if state.active != channel.coordinator {
         crate::event_loop::agents::handle_select_agent(state, &channel.coordinator.to_hex()).await;
     }
-    state.open_channel = Some(channel.id.clone());
-    if let Err(error) = crate::event_loop::tasks::send_channel(&state.hub, &channel.id).await {
-        warn!(
-            channel_id = %channel.id,
-            error = %format!("{error:#}"),
-            "Could not show the channel's tasks"
-        );
-    }
+    state.open_channel = Some(channel.id);
 }
 
 /// `UiEvent::CloseChannel`: no channel is open any more.
 pub(in crate::event_loop) fn handle_close(state: &mut LoopState<'_>) {
     state.open_channel = None;
-    state.hub.factory.tasks.close_channel();
 }
 
 /// `UiEvent::ArchiveChannel`: archive it, closing it when it is open.

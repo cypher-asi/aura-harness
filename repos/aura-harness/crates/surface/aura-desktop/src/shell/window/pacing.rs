@@ -7,6 +7,11 @@ use crate::scene::Scene;
 use crate::shell::screen::Showing;
 use crate::shell::Shell;
 use std::time::{Duration, Instant};
+use winit::event::{Ime, WindowEvent};
+
+/// Longest the session's commands wait for frames that show input, so a
+/// flood of input doesn't hold them up.
+pub(super) const LONGEST_HOLD: Duration = Duration::from_millis(50);
 
 pub(super) struct Pacer {
     intake: Intake,
@@ -21,6 +26,11 @@ pub(super) struct Pacer {
     /// Whether the next frame is shown even when it is the one on screen
     /// again: the window's pixels are gone, or never were
     pub(super) stale: bool,
+    /// Whether input came since the last frame
+    input: bool,
+    /// Since when the session's commands have waited for frames that
+    /// show input
+    held: Option<Instant>,
 }
 
 impl Pacer {
@@ -32,17 +42,61 @@ impl Pacer {
             drawn: None,
             pace,
             stale: true,
+            input: false,
+            held: None,
         }
     }
 
-    /// Apply the commands waiting, a few milliseconds' worth, and catch
-    /// the shell up with the clock. Returns the time it was caught up to.
+    /// Note `event` if it is input: a key or text typed, a click or the
+    /// wheel.
+    pub(super) fn heard(&mut self, event: &WindowEvent) {
+        let input = match event {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => event.state.is_pressed(),
+            WindowEvent::Ime(Ime::Commit(_))
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. } => true,
+            _ => false,
+        };
+        self.input |= input;
+    }
+
+    /// Apply the commands waiting, a few milliseconds' worth, unless they
+    /// wait for the frame that shows input, and catch the shell up with
+    /// the clock. Returns the time it was caught up to.
     pub(super) fn catch_up(&mut self, shell: &mut Shell) -> Instant {
-        // The session's commands go after the input that came with them.
-        self.intake.apply(shell);
+        let now = Instant::now();
+        if self.holds(shell, now) {
+            self.held.get_or_insert(now);
+        } else {
+            // The session's commands go after the input that came with
+            // them.
+            self.held = None;
+            self.intake.apply(shell);
+        }
         let now = Instant::now();
         shell.advance(now);
         now
+    }
+
+    /// Whether the session's commands wait for the frame due now, which
+    /// shows input: applying them first would put off the frame, unless
+    /// they have waited [`LONGEST_HOLD`] already.
+    fn holds(&self, shell: &Shell, now: Instant) -> bool {
+        self.input
+            && shell.dirty()
+            && self.due(now) <= now
+            && self
+                .held
+                .is_none_or(|since| now.saturating_duration_since(since) < LONGEST_HOLD)
+    }
+
+    /// When the next frame may be drawn: a pace after the last.
+    fn due(&self, now: Instant) -> Instant {
+        self.drawn.map_or(now, |drawn| drawn + self.pace)
     }
 
     /// When the loop is to wake if nothing happens before, and whether to
@@ -50,12 +104,13 @@ impl Pacer {
     /// can be shown (`ready`), and the pace since the last has passed.
     pub(super) fn next(&mut self, shell: &Shell, now: Instant, ready: bool) -> (Instant, bool) {
         let mut wake_at = shell.deadline(now);
-        if self.intake.behind() {
+        if self.intake.behind() && self.held.is_none() {
             // Go on with them once input that came meanwhile is handled.
+            // Held, they go on once the frame that shows it is drawn.
             wake_at = now;
         }
         if shell.dirty() && !self.asked && ready {
-            let due = self.drawn.map_or(now, |drawn| drawn + self.pace);
+            let due = self.due(now);
             if due <= now {
                 self.asked = true;
                 return (wake_at, true);
@@ -73,6 +128,7 @@ impl Pacer {
         show: impl FnOnce(&Scene) -> anyhow::Result<Showing>,
     ) -> Option<anyhow::Result<Showing>> {
         let asked = std::mem::take(&mut self.asked);
+        self.input = false;
         let now = Instant::now();
         self.drawn = Some(now);
         let scene = shell.frame(now);

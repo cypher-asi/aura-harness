@@ -430,3 +430,48 @@ async fn a_plan_shows_in_the_tasks_of_the_agent_on_screen_in_its_folder() {
     tasks.show_plan(elsewhere.path(), plan).await;
     assert!(rx.try_recv().is_err(), "a plan of another folder");
 }
+
+#[tokio::test]
+async fn a_members_task_shows_in_the_tasks_of_the_agent_on_screen_in_its_folder() {
+    let (here, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (tasks, mut rx, shown) = board();
+    let (coordinator, member, away) = (agent(1), agent(2), agent(3));
+    shown.set(coordinator);
+    tasks.send_all(coordinator, here.path()).await;
+    while rx.try_recv().is_ok() {}
+
+    tasks.begin_request(
+        member,
+        here.path().to_path_buf(),
+        "Member",
+        "Fix it",
+        None,
+        false,
+    );
+    tasks.touch(member).await;
+    let sent: Vec<(String, TaskView)> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|command| match command {
+            UiCommand::ForAgent { agent_id, command } => match *command {
+                UiCommand::UpsertTask(view) => Some((agent_id, view)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(!sent.is_empty(), "the member's task is shown");
+    for (to, view) in &sent {
+        assert_eq!(*to, coordinator.to_hex());
+        assert_eq!(view.agent_id, member.to_hex());
+    }
+
+    tasks.begin_request(
+        away,
+        elsewhere.path().to_path_buf(),
+        "Away",
+        "Fix it",
+        None,
+        false,
+    );
+    tasks.touch(away).await;
+    assert!(upserts(&mut rx).is_empty(), "a task of another folder");
+}

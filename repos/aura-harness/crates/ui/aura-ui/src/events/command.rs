@@ -459,12 +459,6 @@ pub enum UiCommand {
     /// The session finished what it does at startup in the background
     StartupDone,
 
-    /// Every task of a channel's agents, newest first
-    SetChannelTasks {
-        /// Channel id
-        channel_id: String,
-        tasks: Vec<TaskView>,
-    },
     /// A new post in a channel
     ChannelPost {
         /// Channel id
