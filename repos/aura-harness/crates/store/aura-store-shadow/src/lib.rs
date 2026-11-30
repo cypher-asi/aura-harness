@@ -53,9 +53,7 @@ mod verify;
 
 pub use checked::CheckedHeads;
 pub use domains::{
-    BlobSource, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families,
-    FamilyTable, GateLearning, HistoryAndRules, Limits, LocalBlob, LocalRow, MergeQueues, Registry,
-    Sessions, APPROVALS_FILE, MAX_CHUNK, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
+    APPROVALS_FILE, BlobSource, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, GateLearning, HistoryAndRules, Limits, LocalBlob, LocalRow, MAX_CHUNK, MergeQueues, PROCESS_HISTORY_FILE, RULES_KEY, RecordRowOf, Registry, SETTINGS, Sessions, TRACE_RETENTION, Traces,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

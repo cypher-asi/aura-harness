@@ -15,4 +15,5 @@ mod primary;
 mod reads;
 mod sessions;
 mod sync;
+mod traces;
 mod verify;

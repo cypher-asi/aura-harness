@@ -28,6 +28,7 @@ mod merge_queue;
 mod registry;
 mod sessions;
 mod sync;
+mod traces;
 mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
@@ -39,6 +40,7 @@ pub use merge_queue::MergeQueues;
 pub use registry::Registry;
 pub use sessions::{Limits, Sessions};
 pub use sync::DomainReport;
+pub use traces::{RecordRowOf, Traces, RETENTION as TRACE_RETENTION};
 pub use verify::{DomainCheck, DomainFinding};
 
 #[cfg(doc)]
