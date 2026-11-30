@@ -7,6 +7,7 @@
 mod checked;
 mod domains;
 mod gate;
+mod merge_queue;
 mod owed;
 mod pg;
 mod primary;
