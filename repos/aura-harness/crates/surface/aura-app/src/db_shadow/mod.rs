@@ -200,21 +200,29 @@ pub(crate) fn domains(
         Arc::new(shadow::Families::settings(Arc::clone(store))),
         // 6: memories
         // 7-9: channels
+        Arc::new(shadow::Channels::new(Arc::clone(store))),
         // 10-12: workflows
+        Arc::new(shadow::Workflows::new(Arc::clone(store))),
         // 13-14: process history and approval rules
         Arc::new(shadow::HistoryAndRules::new(data_dir)),
         // 15: owed reports
+        Arc::new(shadow::OwedReports::of_store(store)),
         // 16-17: integrations
+        Arc::new(shadow::Integrations::new(store, data_dir)),
         // 18-19: Gate's learning data
         Arc::new(shadow::GateLearning::of_store(store)),
         // 20-21: sessions and chat notes
         Arc::new(shadow::Sessions::new(store, data_dir)),
         // 22: file checkpoints
+        Arc::new(shadow::FileCheckpointMeta::of_store(store)),
         // 25-27: cloud state
         Arc::new(shadow::CloudState::in_dir(crate::event_loop::cloud_home())),
         // 40-41: merge queue
         Arc::new(shadow::MergeQueues::new(Arc::clone(store), secondary)),
         // 110-112: traces
+        Arc::new(shadow::Traces::new(Arc::clone(store), |entry| {
+            serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()
+        })),
     ]
 }
 

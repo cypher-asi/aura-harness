@@ -24,15 +24,19 @@ mod verify;
 // 6: memories
 
 // 7-9: channels
+mod channels;
 
 // 10-12: workflows
+mod workflows;
 
 // 13-14: process history and approval rules
 mod history;
 
 // 15: owed reports
+mod owed;
 
 // 16-17: integrations
+mod integrations;
 
 // 18-19: Gate's learning data
 mod gate;
@@ -41,6 +45,7 @@ mod gate;
 mod sessions;
 
 // 22: file checkpoints
+mod checkpoints;
 
 // 25-27: cloud state
 mod cloud;
@@ -49,3 +54,4 @@ mod cloud;
 mod merge_queue;
 
 // 110-112: traces
+mod traces;

@@ -105,7 +105,7 @@ async fn a_tampered_row_is_bad_refuses_primary_and_a_repair_puts_it_right() {
     sync.sync_domains().await.remove(0).unwrap();
     assert!(sync.primary_check().await.is_ok());
 
-    sqlx::query("UPDATE keyed_rows SET body = overlay(body PLACING '\\x00'::bytea FROM 30 FOR 1)")
+    sqlx::query("UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 255)")
         .execute(&db.admin)
         .await
         .unwrap();

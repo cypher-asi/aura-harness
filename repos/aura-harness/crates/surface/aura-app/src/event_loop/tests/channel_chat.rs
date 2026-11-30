@@ -142,15 +142,22 @@ async fn the_coordinators_next_turn_starts_with_the_channel_activity_once() {
     let prompts = user_texts(&state, coordinator);
     assert_eq!(prompts.len(), 2, "{prompts:?}");
     let digest = &prompts[0];
+    assert!(digest.starts_with("<members_now>\n"), "{digest}");
     assert!(
-        digest.starts_with("Channel activity since your last turn:\n"),
+        digest.contains("</members_now>\nChannel activity since your last turn:\n"),
         "{digest}"
     );
     assert!(digest.contains(&format!("user: {asked}")), "{digest}");
     assert!(digest.contains(&format!("{code} ")), "{digest}");
     assert!(digest.contains(": Done."), "{digest}");
     assert!(digest.ends_with("\n\nwhat is the status?"), "{digest}");
-    assert_eq!(prompts[1], "and now?", "nothing new since the last turn");
+    let again = &prompts[1];
+    assert!(again.starts_with("<members_now>\n"), "{again}");
+    assert!(again.ends_with("</members_now>\n\nand now?"), "{again}");
+    assert!(
+        !again.contains("Channel activity"),
+        "nothing new since the last turn: {again}"
+    );
 }
 
 #[tokio::test]

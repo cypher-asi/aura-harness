@@ -473,27 +473,27 @@ that add a dependency can still both touch `Cargo.lock`.
 
 - **Memories** (6: `memories`). Not copied yet.
 
-- **Channels** (7-9: `channels`, `channel_members`, `channel_posts`). Not copied yet.
+- **Channels** (7-9: `channels`, `channel_members`, `channel_posts`). Copied and verified, each family's rows as stored; each pass lists every post and sends only the new ones. `channels` holds the slugs, legacy project links, seen marks and post summaries too, and `channel_members` the reverse index.
 
-- **Workflows** (10-12: `workflows`, `workflow_runs`, `workflow_run_events`). Not copied yet.
+- **Workflows** (10-12: `workflows`, `workflow_runs`, `workflow_run_events`). Copied and verified, each family's rows as stored; a run sends its changed summary and new events. `workflows` holds the versions, schedules and webhooks too, and `workflow_runs` the run index. A row over 8 MB (one `blobs` chunk, section 2.4) fails the pass until `blobs` is built; run events hold summaries, so none comes near it.
 
 - **Process history and approval rules** (13-14: `process_history`, `approval_rules`). Copied and verified from the data dir's `process_history.json` (a row per finished process, keyed by start time and row id) and `approvals.json` (one row, the file as stored, so no project folder is in the clear).
 
-- **Owed reports** (15: `owed_reports`). Not copied yet.
+- **Owed reports** (15: `owed_reports`). Copied and verified: each entry of `D/inbox-owed.json`'s `owed` list, keyed `<agent hex>/<id>`, as compact JSON; an answered report leaves the copy at the next pass. The file's pending inbox (queued work, undelivered mail, running turns, threads, parked agents, flows) is Phase 6's. A file that doesn't parse fails the pass rather than delete the copy's rows.
 
-- **Integrations** (16-17: `integrations`, `integration_secrets`). Not copied yet.
+- **Integrations** (16-17: `integrations`, `integration_secrets`). Copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9).
 
 - **Gate's learning data** (18-19: `gate_attempts`, `gate_replay_criteria`). Copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows.
 
 - **Sessions and chat notes** (20-21: `sessions`, `chat_notes`, and their large values in `blobs`). Copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash.
 
-- **File checkpoints** (22: `file_checkpoints`). Not copied yet.
+- **File checkpoints** (22: `file_checkpoints`). Copied and verified: each turn manifest `checkpoints/<agent>/turns/<ms>.json` by agent id and start (ms), as stored; the copies of edited files under `blobs/` stay files (D7). A manifest that can't be read fails the pass rather than delete the copy's rows.
 
 - **Cloud state** (25-27: `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches`). Copied and verified, from the hub's `AURA_HOME/cloud`: each entry of `placements.json` and `snapshots.json` by `<field>/<entry>` (`agents/<hex>`, `records/<key>`; a field that isn't an object, `install`, by its name), as compact JSON; each agent's `at-sleep.json` by its agent id, as stored. An index file that doesn't parse fails the pass rather than delete the copy's rows; a saved patch over 50 MiB stays a file only (D8). Git bundles, recovery patches, build logs and the cloud build stay files (D7).
 
 - **Merge queue** (40-41: `merge_queues`, `merge_history`). Copied and verified; the queue runs from its files under its file locks as before; in Phase 5 it is only copied and verified: its file locks stay, and a row lock is a separate change, opt-in behind its own setting, once primary has run cleanly for a while.
 
-- **Traces** (110-112: `trace_runs`, `trace_steps`, `trace_index`). Not copied yet.
+- **Traces** (110-112: `trace_runs`, `trace_steps`, `trace_index`). Copied and verified, each family's rows as stored, with two changes (D6): a run that started more than 90 days ago leaves the copy (the local store keeps it), and a record row that is exactly what its record entry derives to is copied as a reference to that entry.
 
 **The merge queue's copy.** The repos are those of the folders the
 registry knows (every project's and agent's), each one's common git dir
