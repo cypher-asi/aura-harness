@@ -20,6 +20,7 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 mod families;
+mod files;
 mod registry;
 mod sync;
 mod verify;
@@ -27,6 +28,7 @@ mod verify;
 pub use families::{
     Families, FamilyGroup, FamilyTable, CHANNELS, GROUPS, MEMORIES, SETTINGS, WORKFLOWS,
 };
+pub use files::{FileGroup, FileTable, Files, DATA_DIR_GROUPS, HUB_FILES, MAX_FILE};
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

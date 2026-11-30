@@ -11,8 +11,7 @@ which the app reads agents' records from that copy where it is verified,
 falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
 write-ahead buffer (section 4). Phase 5 copies the other stores, one per
-PR (section 7.1): the registry, the agent settings, the memories, the
-channels and the workflows are copied and verified so far.
+PR; section 7.1 lists the stores copied and verified so far.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -170,7 +169,8 @@ is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `runtime_capabilities` 4, `user_tool_defaults` 5, `memories` 6,
 `channels` 7, `channel_members` 8, `channel_posts` 9, `workflows` 10,
-`workflow_runs` 11, `workflow_run_events` 12. Bodies are
+`workflow_runs` 11, `workflow_run_events` 12, `process_history` 13,
+`approval_rules` 14. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -427,8 +427,9 @@ starting. Local data is never deleted and nothing is copied down.
 | Memories | `memories` (from `agent_memories`; the node's `memory_*` wait for phase 6) | copied and verified |
 | Channels | `channels` (with slugs and project links), `channel_members` (with the reverse index), `channel_posts` | copied and verified; posts as keyed rows, each pass listing them all |
 | Workflows | `workflows` (with versions and schedules), `workflow_runs`, `workflow_run_events` | copied and verified |
+| Hub files | `process_history`, `approval_rules` (`D/process_history.json`, `D/approvals.json`, each file one row, sealed on the way in) | copied and verified |
 
-The order of the rest: process history and approval rules, owed
+The order of the rest: owed
 reports, integrations, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, Gate's attempts, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file

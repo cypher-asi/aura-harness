@@ -47,11 +47,15 @@ pub enum Table {
     WorkflowRuns,
     /// The workflow runs' events, keyed by run and seq as stored
     WorkflowRunEvents,
+    /// The hub's PROCESSES history, one row
+    ProcessHistory,
+    /// The hub's approval rules, one row
+    ApprovalRules,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -64,6 +68,8 @@ impl Table {
         Self::Workflows,
         Self::WorkflowRuns,
         Self::WorkflowRunEvents,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -82,6 +88,8 @@ impl Table {
             Self::Workflows => 10,
             Self::WorkflowRuns => 11,
             Self::WorkflowRunEvents => 12,
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
         }
     }
 
@@ -101,6 +109,8 @@ impl Table {
             Self::Workflows => "workflows",
             Self::WorkflowRuns => "workflow_runs",
             Self::WorkflowRunEvents => "workflow_run_events",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
         }
     }
 }
