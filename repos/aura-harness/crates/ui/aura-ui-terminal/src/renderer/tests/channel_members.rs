@@ -294,6 +294,45 @@ fn a_line_too_wide_for_its_row_is_sent_to_be_shortened_once_the_tool_has_run_a_w
 }
 
 #[test]
+fn a_line_is_not_sent_while_its_arguments_still_stream_in() {
+    use std::time::Duration;
+    let (tx, mut events) = tokio::sync::mpsc::channel(64);
+    let mut app = coordinator_app().with_event_sender(tx);
+    let long =
+        r#"{"command":"cargo test -p aura-ui-terminal --lib renderer::tests::channel_members"}"#;
+    let streaming = long.strip_suffix('}').expect("a JSON object");
+    app.process_command(to("r2", tool("t1", "run_command", streaming)));
+    app.age_tools("r2", Duration::from_secs(2));
+    let status = r2_status(&mut app);
+    assert!(status.contains("Ran cargo"), "{status}");
+    assert!(asked(&mut app, &mut events).is_empty());
+
+    app.process_command(to(
+        "r2",
+        crate::events::UiCommand::UpdateToolArgs {
+            id: "t1".into(),
+            args: long.into(),
+        },
+    ));
+    let sent = asked(&mut app, &mut events);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+}
+
+#[test]
+fn the_agent_on_screen_names_its_own_step() {
+    use crate::events::UiCommand;
+    let mut app = coordinator_app();
+    let mut channels = app.channels().to_vec();
+    let coordinator = channels[0].members.iter_mut().find(|m| m.id == "co");
+    coordinator.expect("co is a member").running = true;
+    app.process_command(UiCommand::SetChannels(channels));
+    app.process_command(tool("t1", "read_file", r#"{"path":"src/lexer.rs"}"#));
+    let rows = render_rows(&mut app, 140);
+    let status = &rows[row_with(&rows, "CO") + 1];
+    assert!(status.contains("Read lexer.rs"), "{status}");
+}
+
+#[test]
 fn a_start_steps_clock_changes_its_row_without_a_swipe() {
     use crate::events::{StartStep, UiCommand};
     let mut app = coordinator_app();
