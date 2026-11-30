@@ -132,3 +132,4 @@ mod diff;
 mod durability;
 mod faults;
 mod round_trip;
+mod secondary;

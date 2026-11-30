@@ -35,9 +35,33 @@ pub(super) async fn writer_id(data_dir: &Path) -> Result<Uuid, String> {
     }
 }
 
+/// The data dir's writer id when it has one; creates nothing.
+///
+/// # Errors
+/// The file can't be read, or doesn't hold an id.
+pub(crate) async fn existing_writer_id(data_dir: &Path) -> Result<Option<Uuid>, String> {
+    let path = data_dir.join(WRITER_FILENAME);
+    match tokio::fs::read_to_string(&path).await {
+        Ok(text) => Uuid::parse_str(text.trim())
+            .map(Some)
+            .map_err(|e| format!("{} doesn't hold a writer id: {e}", path.display())),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("reading {}: {err}", path.display())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_existing_id_is_read_and_a_missing_one_is_not_made() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(existing_writer_id(dir.path()).await.unwrap(), None);
+        assert!(!dir.path().join(WRITER_FILENAME).exists());
+        let made = writer_id(dir.path()).await.unwrap();
+        assert_eq!(existing_writer_id(dir.path()).await.unwrap(), Some(made));
+    }
 
     #[tokio::test]
     async fn the_id_is_made_once_and_kept() {

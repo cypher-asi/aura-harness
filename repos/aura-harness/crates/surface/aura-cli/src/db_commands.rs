@@ -4,7 +4,7 @@
 //! compares the copy in Postgres with the local store.
 
 use crate::cli::{DbCommand, DbSubcommand};
-use aura_app::db_verify::{Finding, VerifyReport};
+use aura_app::db_verify::{DomainCheck, DomainFinding, Finding, VerifyReport};
 use aura_core_types::AgentId;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -101,7 +101,53 @@ fn render(report: &VerifyReport) -> String {
         report.only_in_postgres.len(),
         report.failed.len(),
     );
+    render_domains(&mut out, report);
     out
+}
+
+/// One line per store besides the record, then a summary, when any.
+fn render_domains(out: &mut String, report: &VerifyReport) {
+    if report.domains.is_empty() && report.domain_failures.is_empty() {
+        return;
+    }
+    let mut counts = [0_usize; 3];
+    for check in &report.domains {
+        let (slot, line) = domain_line(check);
+        counts[slot] += 1;
+        let _ = writeln!(out, "{}  {line}", check.domain);
+    }
+    for (domain, err) in &report.domain_failures {
+        let _ = writeln!(out, "{domain}  COULD NOT READ: {err}");
+    }
+    let [matching, behind, bad] = counts;
+    let _ = writeln!(
+        out,
+        "{} stores: {matching} match, {behind} behind, {bad} with bad rows, {} unreadable",
+        report.domains.len() + report.domain_failures.len(),
+        report.domain_failures.len(),
+    );
+}
+
+fn domain_line(check: &DomainCheck) -> (usize, String) {
+    let rows = check.local_rows;
+    match check.finding() {
+        DomainFinding::Match => (0, format!("match, {rows} rows")),
+        DomainFinding::Behind => (
+            1,
+            format!(
+                "behind: {} of {rows} rows to sync (not synced yet)",
+                check.to_sync
+            ),
+        ),
+        DomainFinding::Bad => (
+            2,
+            format!(
+                "BAD ROWS: {} in Postgres aren't what they say, first {}",
+                check.bad,
+                check.first_bad.as_deref().unwrap_or("?")
+            ),
+        ),
+    }
 }
 
 /// The database's config, or why there is none.
@@ -162,7 +208,7 @@ mod tests {
                 check(4, 2, 7, None),
             ],
             only_in_postgres: vec![(AgentId::new([5; 32]), 8)],
-            failed: Vec::new(),
+            ..VerifyReport::default()
         };
         let text = render(&report);
         let lines: Vec<&str> = text.lines().collect();
@@ -177,6 +223,50 @@ mod tests {
             lines[5],
             "5 agents: 1 match, 1 behind, 1 mismatched, 1 ahead, 1 only in Postgres, 0 unreadable"
         );
+    }
+
+    fn store(domain: &'static str, to_sync: u64, bad: u64) -> DomainCheck {
+        DomainCheck {
+            domain,
+            local_rows: 4,
+            remote_rows: 4,
+            matching: 4 - to_sync - bad,
+            to_sync,
+            bad,
+            first_bad: (bad > 0).then(|| "agents/01".to_string()),
+        }
+    }
+
+    #[test]
+    fn the_stores_get_a_line_each_and_a_summary() {
+        let report = VerifyReport {
+            domains: vec![
+                store("registry", 0, 0),
+                store("settings", 2, 0),
+                store("x", 0, 1),
+            ],
+            ..VerifyReport::default()
+        };
+        let text = render(&report);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5, "{text}");
+        assert_eq!(lines[1], "registry  match, 4 rows");
+        assert_eq!(
+            lines[2],
+            "settings  behind: 2 of 4 rows to sync (not synced yet)"
+        );
+        assert!(lines[3].contains("BAD ROWS: 1 in Postgres"), "{text}");
+        assert!(lines[3].ends_with("first agents/01"), "{text}");
+        assert_eq!(
+            lines[4],
+            "3 stores: 1 match, 1 behind, 1 with bad rows, 0 unreadable"
+        );
+    }
+
+    #[test]
+    fn without_stores_there_is_no_store_summary() {
+        let text = render(&VerifyReport::default());
+        assert!(!text.contains("stores:"), "{text}");
     }
 
     #[test]

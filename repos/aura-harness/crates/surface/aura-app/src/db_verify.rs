@@ -1,6 +1,7 @@
 //! `aura db verify`: compare the copy of every agent's record in Postgres
 //! with the local store (`docs/postgres-migration.md`, section 8, phase
-//! 3).
+//! 3), and the copy of each store moved besides it (phase 5), which is
+//! this data dir's own: the one its `.aura-db-writer` names.
 //!
 //! # Invariants
 //!
@@ -15,8 +16,8 @@ use anyhow::Context as _;
 use aura_core_auth::Owner;
 use aura_db::{DbConfig, Tenant};
 use aura_store_db::RocksStore;
-use aura_store_shadow::ShadowSync;
-pub use aura_store_shadow::{Finding, Verification, VerifyReport};
+use aura_store_shadow::{Domain, Registry, ShadowSync};
+pub use aura_store_shadow::{DomainCheck, DomainFinding, Finding, Verification, VerifyReport};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,8 +46,11 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
         .tempdir()
         .context("making a scratch folder")?;
     let store = open_local(data_dir, scratch.path()).await?;
+    let writer = crate::db_shadow::existing_writer_id(data_dir)
+        .await
+        .map_err(anyhow::Error::msg)?;
     let pool = aura_db::connect(config).await?;
-    let report = verify_with(Arc::clone(&store), &pool, &user_id).await;
+    let report = verify_with(Arc::clone(&store), &pool, &user_id, writer).await;
     pool.close().await;
     // The secondary logs into `scratch`: close it before that goes.
     drop(store);
@@ -59,11 +63,18 @@ async fn verify_with(
     store: Arc<RocksStore>,
     pool: &aura_db::PgPool,
     zos_user: &str,
+    writer: Option<aura_db::Uuid>,
 ) -> anyhow::Result<VerifyReport> {
     let tenant: Tenant = aura_db::find_personal_org(pool, zos_user)
         .await?
         .ok_or_else(|| anyhow::anyhow!("{NO_ORG}"))?;
-    let sync = ShadowSync::new(store, pool.clone(), tenant)?;
+    // A data dir that never synced has no writer id: a fresh one has no
+    // rows, so its stores read as not copied yet.
+    let writer = writer.unwrap_or_else(aura_db::Uuid::now_v7);
+    let domains: Vec<Arc<dyn Domain>> = vec![Arc::new(Registry::secondary(Arc::clone(&store)))];
+    let sync = ShadowSync::new(store, pool.clone(), tenant)?
+        .with_writer(writer)
+        .with_domains(domains);
     Ok(sync.verify_all().await)
 }
 

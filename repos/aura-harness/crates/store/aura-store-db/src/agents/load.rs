@@ -6,10 +6,39 @@ use super::{
 };
 use crate::cf;
 use aura_core_types::AgentId;
-use rocksdb::{IteratorMode, SnapshotWithThreadMode};
+use rocksdb::{BoundColumnFamily, DBIteratorWithThreadMode, IteratorMode, SnapshotWithThreadMode};
 use serde::de::DeserializeOwned;
+use std::sync::Arc;
 
 type Snapshot<'a> = SnapshotWithThreadMode<'a, Db>;
+
+/// What the registry is read from: one snapshot, or the database as it
+/// stands (a secondary, which can't take a snapshot and sees no writes
+/// after it opened anyway).
+enum View<'a> {
+    Snapshot(Snapshot<'a>),
+    Latest(&'a Db),
+}
+
+impl View<'_> {
+    fn iter<'b>(&'b self, cf: &Arc<BoundColumnFamily<'_>>) -> DBIteratorWithThreadMode<'b, Db> {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.iterator_cf(cf, IteratorMode::Start),
+            Self::Latest(db) => db.iterator_cf(cf, IteratorMode::Start),
+        }
+    }
+
+    fn get(
+        &self,
+        cf: &Arc<BoundColumnFamily<'_>>,
+        key: &[u8],
+    ) -> Result<Option<Vec<u8>>, rocksdb::Error> {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.get_cf(cf, key),
+            Self::Latest(db) => db.get_cf(cf, key),
+        }
+    }
+}
 
 impl AgentStore {
     /// Every row, agents and projects sorted by `position` (ties by key),
@@ -19,18 +48,33 @@ impl AgentStore {
     /// Surfaces store, unsealing and decoding failures. Rows that break
     /// the key invariants are skipped, not errors (see the module docs).
     pub fn load(&self) -> Result<RegistrySnapshot, AgentStoreError> {
-        let snapshot = self.db.snapshot();
+        self.load_from(&View::Snapshot(self.db.snapshot()))
+    }
+
+    /// [`Self::load`] without a snapshot, for a store opened as a RocksDB
+    /// secondary (`RocksStore::open_secondary`), which can't take one. A
+    /// secondary sees the database as it was when it opened, so its rows
+    /// are as consistent as a snapshot's; on a primary, rows written
+    /// during the read may be half seen.
+    ///
+    /// # Errors
+    /// As [`Self::load`].
+    pub fn load_latest(&self) -> Result<RegistrySnapshot, AgentStoreError> {
+        self.load_from(&View::Latest(&self.db))
+    }
+
+    fn load_from(&self, view: &View<'_>) -> Result<RegistrySnapshot, AgentStoreError> {
         Ok(RegistrySnapshot {
-            agents: self.load_agents(&snapshot)?,
-            projects: self.load_projects(&snapshot)?,
-            meta: self.load_meta(&snapshot)?,
+            agents: self.load_agents(view)?,
+            projects: self.load_projects(view)?,
+            meta: self.load_meta(view)?,
         })
     }
 
-    fn load_agents(&self, snapshot: &Snapshot<'_>) -> Result<Vec<AgentRecord>, AgentStoreError> {
+    fn load_agents(&self, view: &View<'_>) -> Result<Vec<AgentRecord>, AgentStoreError> {
         let cf = self.cf(cf::AGENTS)?;
         let mut agents = Vec::new();
-        for item in snapshot.iterator_cf(&cf, IteratorMode::Start) {
+        for item in view.iter(&cf) {
             let (key, value) = item.map_err(|source| AgentStoreError::Backend {
                 context: "reading agents".to_string(),
                 source,
@@ -58,13 +102,10 @@ impl AgentStore {
         Ok(agents)
     }
 
-    fn load_projects(
-        &self,
-        snapshot: &Snapshot<'_>,
-    ) -> Result<Vec<ProjectRecord>, AgentStoreError> {
+    fn load_projects(&self, view: &View<'_>) -> Result<Vec<ProjectRecord>, AgentStoreError> {
         let cf = self.cf(cf::PROJECTS)?;
         let mut projects = Vec::new();
-        for item in snapshot.iterator_cf(&cf, IteratorMode::Start) {
+        for item in view.iter(&cf) {
             let (key, value) = item.map_err(|source| AgentStoreError::Backend {
                 context: "reading projects".to_string(),
                 source,
@@ -81,11 +122,10 @@ impl AgentStore {
         Ok(projects)
     }
 
-    fn load_meta(&self, snapshot: &Snapshot<'_>) -> Result<Option<RegistryMeta>, AgentStoreError> {
+    fn load_meta(&self, view: &View<'_>) -> Result<Option<RegistryMeta>, AgentStoreError> {
         let cf = self.cf(cf::REGISTRY_META)?;
         let get = |key: &[u8]| {
-            snapshot
-                .get_cf(&cf, key)
+            view.get(&cf, key)
                 .map_err(|source| AgentStoreError::Backend {
                     context: format!("reading registry meta {}", String::from_utf8_lossy(key)),
                     source,

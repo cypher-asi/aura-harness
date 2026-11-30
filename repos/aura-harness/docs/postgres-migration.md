@@ -1,6 +1,6 @@
 # Moving all state to Postgres
 
-Status: **decided, Phase 4 built for the record.** D1-D10 are decided
+Status: **decided, Phase 4 built for the record, Phase 5 in progress.** D1-D10 are decided
 (section 10); D11 (PlanetScale plan and region) waits on the user, and
 until then the design assumes a `main` production branch and a `dev`
 branch for development and tests. Phase 1 added `aura-db` with tenancy
@@ -10,7 +10,8 @@ compares that copy with the local store, and `AURA_DB_MODE=read`, in
 which the app reads agents' records from that copy where it is verified,
 falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
-write-ahead buffer (section 4). The other domains follow in Phase 5.
+write-ahead buffer (section 4). Phase 5 copies the other stores, one per
+PR (section 7.1): the registry is copied and verified so far.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -158,7 +159,20 @@ registry, channels, workflows and memory.
 | `gate_attempts` | `(org_id, attempt_id)` | `gate/attempts.jsonl` |
 | `secrets` | `(org_id, user_id, name)` | `secrets` family |
 | `blobs` | `(org_id, hash, chunk)` | large tool output, bundles (section 2.4) |
-| `import_progress` | `(org_id, user_id, source)` | the import's checkpoint (section 7) |
+| `import_progress` | `(org_id, user_id, source)` | not built: the copy is the import (section 7.1) |
+
+**As built (Phase 5).** The small, mutable stores (the registry,
+settings, placements and the like) share one table, `keyed_rows (org_id,
+user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
+writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
+is the table of the list above (`aura_db::Table`, a closed enum with
+stable codes): `agents` 1, `projects` 2, `registry_meta` 3. Bodies are
+sealed, so separate tables would give the server nothing more to filter
+on, and one shape keeps every statement a fixed constant that the
+tenancy test checks. `writer_id` is the copying data directory's
+`.aura-db-writer`: until the per-org key, a row opens only on the device
+that sealed it, so each data directory keeps its own copy and none
+deletes another's.
 
 The merge queue's file locks become a row lock per repo (`SELECT ... FOR
 UPDATE` on `merge_queues`, with a lease so a crashed holder's lapses).
@@ -379,7 +393,40 @@ so the app may be running, with its log in a temporary folder; in
 Postgres the tenant is looked up, never created, and no lease is taken.
 A store that isn't encrypted yet or is part way through it is refused.
 The other domains get their import and verification in their own PRs,
-as each moves (Phase 5).
+as each moves (Phase 5, section 7.1).
+
+### 7.1 The other stores (Phase 5)
+
+The copy is the import here too, so `import_progress` isn't built. Each
+store is a `Domain` of `aura-store-shadow` that lists its local rows,
+each a plain body under its key. Every sixth pass of the sync (30 s) is a
+pass of the domains: each row's digest (BLAKE3, keyed with a key derived
+from the store key, so it says nothing without it) is compared with the
+copy's, the rows that differ are sealed and upserted, and the rows gone
+locally are deleted, one transaction per store. A pass sends only what
+differs, so an interrupted one resumes and repeats nothing. The first
+pass of a run, and the pass before primary's check, also open every
+copied row and send again any that isn't the local one, which puts right
+a copy damaged in Postgres.
+
+`aura db verify` gives a line per store after the agents' lines (match;
+behind, with the rows still to sync; or bad rows, the first named by
+table and key), then a summary. A store that is behind (rows not sent
+yet, or changed or deleted since) is clean; a copied row that doesn't
+open to the value its digest names is not, and keeps primary from
+starting. Local data is never deleted and nothing is copied down.
+
+| Store | Tables | Status |
+|---|---|---|
+| Registry | `agents`, `projects`, `registry_meta` | copied and verified |
+
+The order of the rest: runtime capabilities and tool defaults, agent
+memories, channels, workflows, process history and approval rules, owed
+reports, integrations, sessions and chat notes (with blobs), file
+checkpoint metadata, traces, Gate's attempts, cloud state, and last the
+merge queue, which in Phase 5 is only copied and verified: its file
+locks stay, and a row lock is a separate change, opt-in behind its own
+setting, once primary has run cleanly for a while.
 
 ## 8. Rollout
 

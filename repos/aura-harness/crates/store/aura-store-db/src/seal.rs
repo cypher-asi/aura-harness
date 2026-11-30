@@ -83,7 +83,12 @@ pub enum SealError {
 /// [`new`]: SealCipher::new
 pub struct SealCipher {
     aead: Aes256Gcm,
+    /// Keys [`Self::digest`]: derived from the DEK, never the DEK itself.
+    digest_key: Zeroizing<[u8; 32]>,
 }
+
+/// The BLAKE3 context [`SealCipher::digest`]'s key is derived under.
+const DIGEST_CONTEXT: &str = "aura 2026 store-value digest v1";
 
 impl SealCipher {
     /// Build a cipher from a raw 256-bit DEK.
@@ -91,7 +96,17 @@ impl SealCipher {
     pub fn new(key: &[u8; 32]) -> Self {
         Self {
             aead: Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key)),
+            digest_key: Zeroizing::new(blake3::derive_key(DIGEST_CONTEXT, key)),
         }
+    }
+
+    /// A keyed hash of `plain`: equal for equal values under one key,
+    /// and meaningless without it, so it can sit in the clear next to the
+    /// sealed value (the Postgres copy finds changed rows by it). Its key
+    /// is derived from this cipher's, not the same.
+    #[must_use]
+    pub fn digest(&self, plain: &[u8]) -> [u8; 32] {
+        *blake3::keyed_hash(&self.digest_key, plain).as_bytes()
     }
 
     /// Generate a fresh random 256-bit key from the OS CSPRNG.
@@ -165,6 +180,19 @@ impl std::fmt::Debug for SealCipher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_digest_is_stable_per_key_and_hides_the_value() {
+        let (a, b) = (SealCipher::new(&[1; 32]), SealCipher::new(&[2; 32]));
+        assert_eq!(a.digest(b"row"), SealCipher::new(&[1; 32]).digest(b"row"));
+        assert_ne!(a.digest(b"row"), a.digest(b"rows"));
+        assert_ne!(
+            a.digest(b"row"),
+            b.digest(b"row"),
+            "another key, another digest"
+        );
+        assert_ne!(a.digest(b"row"), *blake3::hash(b"row").as_bytes());
+    }
 
     fn test_cipher() -> SealCipher {
         SealCipher::new(&[7u8; 32])

@@ -1,0 +1,188 @@
+//! Keyed rows: the small, mutable stores of section 1 (the registry, an
+//! agent's settings, placements...), each row a sealed body under its
+//! natural key, copied by one data directory (`docs/postgres-migration.md`,
+//! section 8, phase 5).
+//!
+//! # Invariants
+//!
+//! - Every row is the tenant's and one writer's: each query binds both,
+//!   so one data directory's copy never reads or deletes another's.
+//! - [`Table`] is closed: the kind codes are stable and never reused.
+//! - [`put_keyed`] and [`delete_keyed`] run in the caller's [`TenantTx`],
+//!   so a pass lands whole or not at all.
+//! - Bodies are opaque: the harness seals them; `digest` is its keyed
+//!   hash of the plain body.
+
+use crate::tenant::failed;
+use crate::{queries, DbError, TenantTx};
+use uuid::Uuid;
+
+/// Most rows sent in one statement.
+const PUT_BATCH: usize = 500;
+
+/// The store a keyed row belongs to: a table of section 2.2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Table {
+    /// The registry's agents, keyed by agent id
+    Agents,
+    /// The registry's projects, keyed by project id
+    Projects,
+    /// The registry's settings, one row
+    RegistryMeta,
+}
+
+impl Table {
+    /// Every table, in code order.
+    pub const ALL: [Self; 3] = [Self::Agents, Self::Projects, Self::RegistryMeta];
+
+    /// The table's stable code, stored as `kind`.
+    #[must_use]
+    pub const fn code(self) -> i16 {
+        match self {
+            Self::Agents => 1,
+            Self::Projects => 2,
+            Self::RegistryMeta => 3,
+        }
+    }
+
+    /// The table's name in section 2.2.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Agents => "agents",
+            Self::Projects => "projects",
+            Self::RegistryMeta => "registry_meta",
+        }
+    }
+}
+
+/// One keyed row: its key, the keyed hash of its plain body, and the
+/// sealed body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyedRow {
+    pub key: Vec<u8>,
+    pub digest: Vec<u8>,
+    pub body: Vec<u8>,
+}
+
+/// The keys and digests of `writer`'s rows of `table`, by key.
+///
+/// # Errors
+/// [`DbError::Query`] when the statement fails.
+pub async fn keyed_digests(
+    tx: &mut TenantTx,
+    writer: Uuid,
+    table: Table,
+) -> Result<Vec<(Vec<u8>, Vec<u8>)>, DbError> {
+    let org_id = tx.tenant().org_id;
+    sqlx::query_as(queries::KEYED_DIGESTS)
+        .bind(org_id)
+        .bind(writer)
+        .bind(table.code())
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| failed("read keyed digests", &e))
+}
+
+/// `writer`'s rows of `table`, whole, by key.
+///
+/// # Errors
+/// [`DbError::Query`] when the statement fails.
+pub async fn keyed_rows(
+    tx: &mut TenantTx,
+    writer: Uuid,
+    table: Table,
+) -> Result<Vec<KeyedRow>, DbError> {
+    let org_id = tx.tenant().org_id;
+    let rows: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = sqlx::query_as(queries::KEYED_ROWS)
+        .bind(org_id)
+        .bind(writer)
+        .bind(table.code())
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| failed("read keyed rows", &e))?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, digest, body)| KeyedRow { key, digest, body })
+        .collect())
+}
+
+/// Put `rows` in `writer`'s `table`, replacing rows with the same key,
+/// in `tx`, which the caller commits.
+///
+/// # Errors
+/// [`DbError::InvalidBatch`] for a digest that isn't 32 bytes;
+/// [`DbError::Query`] when a statement fails.
+pub async fn put_keyed(
+    tx: &mut TenantTx,
+    writer: Uuid,
+    table: Table,
+    rows: &[KeyedRow],
+) -> Result<(), DbError> {
+    if let Some(row) = rows.iter().find(|row| row.digest.len() != 32) {
+        return Err(DbError::InvalidBatch {
+            agent: table.name().to_string(),
+            why: format!("a digest of {} bytes, not 32", row.digest.len()),
+        });
+    }
+    let tenant = tx.tenant();
+    for batch in rows.chunks(PUT_BATCH) {
+        let keys: Vec<&[u8]> = batch.iter().map(|r| r.key.as_slice()).collect();
+        let digests: Vec<&[u8]> = batch.iter().map(|r| r.digest.as_slice()).collect();
+        let bodies: Vec<&[u8]> = batch.iter().map(|r| r.body.as_slice()).collect();
+        sqlx::query(queries::PUT_KEYED)
+            .bind(tenant.org_id)
+            .bind(tenant.user_id)
+            .bind(writer)
+            .bind(table.code())
+            .bind(keys)
+            .bind(digests)
+            .bind(bodies)
+            .execute(tx.conn())
+            .await
+            .map_err(|e| failed("put keyed rows", &e))?;
+    }
+    Ok(())
+}
+
+/// Delete `writer`'s rows of `table` with these `keys`, in `tx`.
+///
+/// # Errors
+/// [`DbError::Query`] when the statement fails.
+pub async fn delete_keyed(
+    tx: &mut TenantTx,
+    writer: Uuid,
+    table: Table,
+    keys: &[Vec<u8>],
+) -> Result<(), DbError> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let org_id = tx.tenant().org_id;
+    sqlx::query(queries::DELETE_KEYED)
+        .bind(org_id)
+        .bind(writer)
+        .bind(table.code())
+        .bind(keys)
+        .execute(tx.conn())
+        .await
+        .map_err(|e| failed("delete keyed rows", &e))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_table_has_its_own_code_and_name() {
+        let codes: HashSet<i16> = Table::ALL.iter().map(|t| t.code()).collect();
+        let names: HashSet<&str> = Table::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(codes.len(), Table::ALL.len());
+        assert_eq!(names.len(), Table::ALL.len());
+        assert!(Table::ALL.iter().all(|t| t.code() > 0));
+        let sorted: Vec<i16> = Table::ALL.iter().map(|t| t.code()).collect();
+        assert!(sorted.windows(2).all(|w| w[0] < w[1]), "ALL in code order");
+    }
+}
