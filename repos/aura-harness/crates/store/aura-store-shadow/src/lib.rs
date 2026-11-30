@@ -59,6 +59,8 @@ pub use domains::{
     APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
     Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, GateLearning,
     HistoryAndRules, LocalRow, MergeQueues, OwedReports, Registry, APPROVALS_FILE,
+    Channels, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
+    GateLearning, HistoryAndRules, LocalRow, MergeQueues, Registry, APPROVALS_FILE,
     PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
 };
 pub use reads::{PgReads, PAUSE};

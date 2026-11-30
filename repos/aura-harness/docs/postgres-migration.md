@@ -21,6 +21,10 @@ cloud state are copied and verified so far, and so is the merge queue,
 out of order.
 data, the process history and approval rules, and the owed reports are
 copied and verified so far, and so is the merge queue, out of order.
+PR (section 7.1): the registry, the agent settings, the channels,
+Gate's learning data, the process history and approval rules, and the
+cloud state are copied and verified so far, and so is the merge queue,
+out of order.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -207,6 +211,12 @@ stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `approval_rules` 14, `owed_reports` 15, `gate_attempts` 18,
 `gate_replay_criteria` 19; the merge queue's `merge_queues` 40 and
 `merge_history` 41, numbered apart from the stores added in order. Bodies are
+`runtime_capabilities` 4, `user_tool_defaults` 5, `channels` 7,
+`channel_members` 8, `channel_posts` 9, `process_history` 13,
+`approval_rules` 14, `gate_attempts` 18, `gate_replay_criteria` 19,
+`cloud_placements` 25, `cloud_snapshots` 26, `cloud_saved_patches` 27;
+the merge queue's `merge_queues` 40 and `merge_history` 41, numbered
+apart from the stores added in order. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -473,6 +483,7 @@ starting. Local data is never deleted and nothing is copied down.
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
 | Sessions and chat notes | `sessions`, `chat_notes`, `blobs` | copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash |
 | Integrations | `integrations`, `integration_secrets` | copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9) |
+| Channels | `channels` (with slugs, legacy project links, seen marks and post summaries), `channel_members` (with the reverse index), `channel_posts` | copied and verified, each family's rows as stored; each pass lists every post and sends only the new ones |
 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
 | Process history and approval rules | `process_history`, `approval_rules` | copied and verified from the data dir's `process_history.json` (a row per finished process, keyed by start time and row id) and `approvals.json` (one row, the file as stored, so no project folder is in the clear) |
 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` | copied and verified, from the hub's `AURA_HOME/cloud`: each entry of `placements.json` and `snapshots.json` by `<field>/<entry>` (`agents/<hex>`, `records/<key>`; a field that isn't an object, `install`, by its name), as compact JSON; each agent's `at-sleep.json` by its agent id, as stored. An index file that doesn't parse fails the pass rather than delete the copy's rows; a saved patch over 50 MiB stays a file only (D8). Git bundles, recovery patches, build logs and the cloud build stay files (D7) |
@@ -480,6 +491,8 @@ starting. Local data is never deleted and nothing is copied down.
 
 The order of the rest: agent memories, channels, workflows, owed
 reports, sessions and chat notes (with blobs), file
+The order of the rest: agent memories, workflows, owed
+reports, integrations, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, and last the
 | Owed reports | `owed_reports` | copied and verified: each entry of `D/inbox-owed.json`'s `owed` list, keyed `<agent hex>/<id>`, as compact JSON; an answered report leaves the copy at the next pass. The file's pending inbox (queued work, undelivered mail, running turns, threads, parked agents, flows) is Phase 6's. A file that doesn't parse fails the pass rather than delete the copy's rows |
 | Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |

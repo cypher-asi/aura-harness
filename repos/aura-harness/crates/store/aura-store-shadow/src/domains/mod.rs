@@ -20,6 +20,7 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 mod blobs;
+mod channels;
 mod cloud;
 mod families;
 mod gate;
@@ -34,6 +35,7 @@ mod traces;
 mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
+pub use channels::Channels;
 pub use cloud::CloudState;
 pub use families::{Families, FamilyTable, SETTINGS};
 pub use gate::GateLearning;
