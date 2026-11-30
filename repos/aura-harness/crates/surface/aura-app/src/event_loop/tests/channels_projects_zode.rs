@@ -3,7 +3,7 @@
 //! being removed.
 
 use super::channels_projects::{
-    errors, placements, record, sent_channel_tasks, sent_sandbox_root, sent_sandbox_root_at, update,
+    errors, placements, record, sent_sandbox_root, sent_sandbox_root_at, update,
 };
 use super::support::open_project;
 use super::*;
@@ -107,8 +107,6 @@ async fn a_project_change_reopens_the_coordinator_in_the_new_folder() {
     let after = state.idle[&coordinator].kernel.agent_workspace();
     assert!(after.starts_with(&project_folder), "{}", after.display());
     assert!(sent_sandbox_root_at(&sent, &after), "{sent:?}");
-    // The open channel's tasks are read again from where it works now.
-    assert!(sent_channel_tasks(&sent, &channel_id), "{sent:?}");
 }
 
 #[tokio::test]

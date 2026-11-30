@@ -150,3 +150,28 @@ fn a_spawned_run_is_linked_to_the_call_in_the_parents_live_graph() {
     assert!(sent, "the parent's graph view hears about the link");
     traces.close_all();
 }
+
+#[tokio::test]
+async fn a_node_changed_while_the_ui_is_behind_arrives_once_in_its_last_state() {
+    let (tx, mut rx) = mpsc::channel(1);
+    tx.try_send(UiCommand::ChatReady).unwrap();
+    let upsert = graph_sender("r".into(), AgentId::generate(), tx);
+    let mut graph = RunGraph::new(&RunMeta::new("m", RunSource::Tui));
+    for label in ["one", "two", "three"] {
+        graph.nodes[0].label = label.into();
+        upsert(&graph, &["run".to_string()]);
+    }
+
+    assert!(matches!(rx.recv().await, Some(UiCommand::ChatReady)));
+    let Some(UiCommand::ForAgent { command, .. }) = rx.recv().await else {
+        panic!("the held node is sent once there is room");
+    };
+    let UiCommand::GraphUpsert { run_id, nodes } = *command else {
+        panic!("an upsert");
+    };
+    assert_eq!(run_id, "r");
+    let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
+    assert_eq!(labels, ["three"]);
+    tokio::task::yield_now().await;
+    assert!(rx.try_recv().is_err(), "and only once");
+}

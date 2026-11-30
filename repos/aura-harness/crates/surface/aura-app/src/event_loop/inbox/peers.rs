@@ -122,11 +122,48 @@ impl Circle {
 pub(crate) fn circle_of(hub: &AgentHub, caller: AgentId) -> Option<Circle> {
     let channel = read_channel(hub, caller);
     let registry = lock(&hub.registry);
+    let hidden = lock(&hub.hidden_members);
+    circle_in(&registry, &hidden, caller, channel.as_ref())
+}
+
+/// The circle of each of `agents` that has one ([`circle_of`]), reading
+/// each channel they are in once and locking the registry once for them
+/// all. Reads the channel store synchronously, as [`circle_of`] does.
+pub(crate) fn circles_of(hub: &AgentHub, agents: &[AgentId]) -> Vec<(AgentId, Circle)> {
+    let mut channels: HashMap<String, Option<(ChannelRecord, Vec<MemberRecord>)>> = HashMap::new();
+    let mut theirs: Vec<(AgentId, Option<String>)> = Vec::with_capacity(agents.len());
+    for &agent in agents {
+        let channel_id = channel_id_of(hub, agent);
+        if let Some(id) = channel_id.as_ref().filter(|id| !channels.contains_key(*id)) {
+            channels.insert(id.clone(), read_members(hub, agent, id));
+        }
+        theirs.push((agent, channel_id));
+    }
+    let registry = lock(&hub.registry);
+    let hidden = lock(&hub.hidden_members);
+    theirs
+        .into_iter()
+        .filter_map(|(agent, channel_id)| {
+            let channel = channel_id.and_then(|id| channels.get(&id)?.as_ref());
+            Some((agent, circle_in(&registry, &hidden, agent, channel)?))
+        })
+        .collect()
+}
+
+/// The circle of `caller` ([`circle_of`]), with the registry and the
+/// hidden members locked, `channel` being the one it is in with its
+/// members.
+fn circle_in(
+    registry: &AgentRegistry,
+    hidden: &HashSet<AgentId>,
+    caller: AgentId,
+    channel: Option<&(ChannelRecord, Vec<MemberRecord>)>,
+) -> Option<Circle> {
     let me = registry.find(caller)?;
-    let in_channel = channel.as_ref().is_some_and(|(channel, members)| {
+    let in_channel = channel.is_some_and(|(channel, members)| {
         channel.coordinator == caller
             || members.iter().any(|member| {
-                member.agent_id == caller && channels::is_channel_agent(&registry, member)
+                member.agent_id == caller && channels::is_channel_agent(registry, member)
             })
     });
     // A member's subagent is no channel agent: it reaches what its own
@@ -135,13 +172,12 @@ pub(crate) fn circle_of(hub: &AgentHub, caller: AgentId) -> Option<Circle> {
     if !in_channel && !registry.is_top_level_agent(caller) {
         return None;
     }
-    let hidden = lock(&hub.hidden_members);
     let mut peers: Vec<Peer> = Vec::new();
     let mut slot = None;
-    if let Some((channel, members)) = &channel {
+    if let Some((channel, members)) = channel {
         let coordinates = channel.coordinator == caller;
         slot = Some((channel.slug.clone(), coordinates));
-        peers = channel_peers(&registry, caller, channel, members);
+        peers = channel_peers(registry, caller, channel, members);
         if coordinates {
             return Some(Circle {
                 me: Named::of(me),
@@ -155,7 +191,7 @@ pub(crate) fn circle_of(hub: &AgentHub, caller: AgentId) -> Option<Circle> {
         .as_deref()
         .filter(|_| !hidden.contains(&caller))
     {
-        add_project_peers(&registry, &hidden, caller, project, &mut peers);
+        add_project_peers(registry, hidden, caller, project, &mut peers);
     }
     Some(Circle {
         me: Named::of(me),
@@ -167,15 +203,33 @@ pub(crate) fn circle_of(hub: &AgentHub, caller: AgentId) -> Option<Circle> {
 /// The channel `agent` is in, if it isn't archived, with its members;
 /// `None` when it can't be read (logged).
 fn read_channel(hub: &AgentHub, agent: AgentId) -> Option<(ChannelRecord, Vec<MemberRecord>)> {
+    let channel_id = channel_id_of(hub, agent)?;
+    read_members(hub, agent, &channel_id)
+}
+
+/// The id of the channel `agent` is in, when it is a channel member;
+/// `None` when it can't be read (logged).
+fn channel_id_of(hub: &AgentHub, agent: AgentId) -> Option<String> {
     if !lock(&hub.channel_members).contains(&agent) {
         return None;
     }
     let store = hub.channels.as_ref()?;
+    store.channel_of(&agent).unwrap_or_else(|error| {
+        warn!(agent = %agent.to_hex(), %error, "Could not read an agent's channel for its peers");
+        None
+    })
+}
+
+/// Channel `channel_id`, `agent`'s, if it isn't archived, with its
+/// members; `None` when it can't be read (logged).
+fn read_members(
+    hub: &AgentHub,
+    agent: AgentId,
+    channel_id: &str,
+) -> Option<(ChannelRecord, Vec<MemberRecord>)> {
+    let store = hub.channels.as_ref()?;
     let read = || -> Result<_, aura_store_db::ChannelError> {
-        let Some(channel_id) = store.channel_of(&agent)? else {
-            return Ok(None);
-        };
-        let Some(channel) = store.get(&channel_id)?.filter(|c| !c.archived) else {
+        let Some(channel) = store.get(channel_id)?.filter(|c| !c.archived) else {
             return Ok(None);
         };
         let members = store.members(&channel.id)?;
@@ -230,6 +284,7 @@ fn add_project_peers(
     project: &str,
     peers: &mut Vec<Peer>,
 ) {
+    let listed: HashSet<AgentId> = peers.iter().map(|peer| peer.agent.agent_id).collect();
     for agent in registry.agents() {
         let id = agent.agent_id();
         let reachable = id != caller
@@ -241,7 +296,7 @@ fn add_project_peers(
             && !agent.is_compare_arm()
             && !hidden.contains(&id)
             && registry.is_top_level_agent(id)
-            && !peers.iter().any(|peer| peer.agent.agent_id == id);
+            && !listed.contains(&id);
         if reachable {
             peers.push(Peer {
                 agent: Named::of(agent),
