@@ -63,6 +63,10 @@ pub(crate) struct LoopState {
     pub(crate) submit_plan_called: bool,
     pub(crate) checkpoint_emitted: bool,
     pub(crate) exploration_compaction_done: bool,
+    /// Transcript size the last compaction attempt left. Another attempt
+    /// waits until the transcript grows about 10% past it, so a trim that
+    /// saves nothing is not retried on every sampling iteration.
+    pub(crate) compaction_baseline_chars: Option<usize>,
     pub(crate) build_cooldown: usize,
     /// How many steps below the policy's effort the rest of the run
     /// reasons at, once replies ran out of room before they acted
@@ -148,6 +152,7 @@ impl LoopState {
             submit_plan_called: false,
             checkpoint_emitted,
             exploration_compaction_done: false,
+            compaction_baseline_chars: None,
             build_cooldown: 0,
             effort_lowered: 0,
             last_context_tokens_estimate: None,

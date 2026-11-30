@@ -29,8 +29,8 @@ use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::{
-    Enqueued, GitIntegrator, Hold, HoldKind, Limits, MergeEntry, MergeQueue, MergeRequest,
-    MergeStatus, Origin, QueueConfig, QueueEvent, RepoPaths,
+    Enqueued, FailureKind, GitIntegrator, Hold, HoldKind, Limits, MergeEntry, MergeQueue,
+    MergeRequest, MergeStatus, Origin, QueueConfig, QueueEvent, RepoPaths,
 };
 use aura_ui::UiCommand;
 use std::collections::HashMap;
@@ -367,6 +367,16 @@ impl QueueService {
             return;
         };
         let line = outcome_line(entry);
+        if entry
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.kind == FailureKind::Cancelled)
+        {
+            AgentUi::new(self.commands.clone(), agent)
+                .send(system_message(line))
+                .await;
+            return;
+        }
         if entry.status == MergeStatus::Failed {
             let notice = Notice {
                 to: agent,

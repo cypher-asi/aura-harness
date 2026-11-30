@@ -51,6 +51,9 @@ pub(crate) enum Hold {
     },
     /// Its turn failed on transient trouble; retry `attempt` is due at `due`
     Turn { why: String, attempt: u32, due: u64 },
+    /// A plan or credit limit ran out. It goes on once a model call
+    /// works again (`cleared`), not on a timer.
+    PlanLimit { why: String, cleared: bool },
     /// Its cloud start failed; retry `attempt` is due at `due`
     Start {
         why: String,
@@ -70,6 +73,7 @@ impl Hold {
                 cleared,
                 ..
             } => *cleared && now >= *not_before,
+            Self::PlanLimit { cleared, .. } => *cleared,
             Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
         }
     }
@@ -148,6 +152,18 @@ impl Recovery {
         Some((attempt, wait))
     }
 
+    /// Hold `agent`, whose plan or credits ran out (`why`), until a model
+    /// call works again. No timer: probing would spend the same limit.
+    pub(crate) fn pause_for_plan(&self, agent: AgentId, why: &str) {
+        self.state().held.insert(
+            agent,
+            Hold::PlanLimit {
+                why: why.to_string(),
+                cleared: false,
+            },
+        );
+    }
+
     /// Hold `agent`, whose cloud start failed because of `why` (its
     /// project's doing when `blocked`), for a retry. The attempt and the
     /// wait before it, or `None` past the cap: then it fails, and so does
@@ -196,6 +212,7 @@ impl Recovery {
         state.turn_retries.remove(&agent);
         state.resumed.remove(&agent);
         clear_sign_ins(&mut state);
+        clear_plan_limits(&mut state);
     }
 
     /// The user signed in: every sign-in pause is cleared.
@@ -275,6 +292,14 @@ impl Recovery {
 fn clear_sign_ins(state: &mut State) {
     for hold in state.held.values_mut() {
         if let Hold::SignIn { cleared, .. } = hold {
+            *cleared = true;
+        }
+    }
+}
+
+fn clear_plan_limits(state: &mut State) {
+    for hold in state.held.values_mut() {
+        if let Hold::PlanLimit { cleared, .. } = hold {
             *cleared = true;
         }
     }

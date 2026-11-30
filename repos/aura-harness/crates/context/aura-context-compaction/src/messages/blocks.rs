@@ -15,7 +15,10 @@ pub fn truncate_content(
     head_chars: Option<usize>,
     tail_chars: Option<usize>,
 ) -> String {
-    if content.len() <= max_chars {
+    // Already cut once: a second pass would recount the omitted
+    // characters (and a byte budget used as a char count drifts on
+    // non-ASCII), so the same text would never settle.
+    if content.contains("[...content truncated (") || content.len() <= max_chars {
         return content.to_string();
     }
 
@@ -147,5 +150,20 @@ pub fn compact_older_messages(messages: &mut [Message], config: &CompactionConfi
         for block in &mut msg.content {
             compact_content_block(block, config, params.head_chars, params.tail_chars);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_content;
+
+    #[test]
+    fn truncating_twice_is_the_same_text() {
+        let ascii = "a".repeat(2_000);
+        let once = truncate_content(&ascii, 200, None, None);
+        assert_eq!(once, truncate_content(&once, 200, None, None));
+        let utf = "é".repeat(2_000);
+        let once = truncate_content(&utf, 80, None, None);
+        assert_eq!(once, truncate_content(&once, 80, None, None));
     }
 }
