@@ -33,6 +33,10 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// Gate's attempt log, one row per line, keyed by line number
     GateAttempts,
     /// The acceptance criteria written for Gate's replays, keyed by
@@ -57,12 +61,14 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
         Self::GateAttempts,
         Self::GateReplayCriteria,
         Self::MergeQueues,
@@ -81,8 +87,11 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 17 are taken by the copies in flight before this one
-            // (section 7.1).
+            // 6 to 12 are taken by the memories, channels and workflows
+            // copies in flight (section 7.1).
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
+            // 15 to 17 are kept for the owed reports and integrations.
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
             // The merge queue's codes sit apart from the stores numbered
@@ -104,6 +113,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
             Self::MergeQueues => "merge_queues",
