@@ -163,15 +163,19 @@ fn a_mismatch_is_warned_about_and_the_history_kept() {
 fn a_fresh_queue_commits_the_whole_lines_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let history = History::new(dir.path());
-    assert_eq!(history.committed().unwrap(), HistoryMark::default());
+    assert_eq!(history.committed().unwrap(), Committed::default());
     let mark = history
-        .append(HistoryMark::default(), &[entry(1), entry(2)])
+        .append(HistoryMark::default(), &[entry(3), entry(9), entry(5)])
         .unwrap();
-    assert_eq!(history.committed().unwrap(), mark);
+    let whole = Committed {
+        mark,
+        highest_seq: 9,
+    };
+    assert_eq!(history.committed().unwrap(), whole);
     let path = dir.path().join(HISTORY_FILE);
     let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-    file.write_all(b"{\"torn").unwrap();
-    assert_eq!(history.committed().unwrap(), mark, "a torn line isn't");
+    file.write_all(b"{\"id\":\"q99\"").unwrap();
+    assert_eq!(history.committed().unwrap(), whole, "a torn line isn't");
 }
 
 /// What `run` returned, and the warnings it logged.
