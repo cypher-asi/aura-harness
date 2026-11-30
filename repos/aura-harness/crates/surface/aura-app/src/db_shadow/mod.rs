@@ -24,6 +24,7 @@ use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
 use aura_store_shadow::{
     CheckedHeads, Domain, Families, HistoryAndRules, MergeQueues, PgReads, Registry, Sessions,
+    CheckedHeads, Domain, Families, HistoryAndRules, Integrations, MergeQueues, PgReads, Registry,
     ShadowSync,
 };
 use aura_ui::UiCommand;
@@ -196,6 +197,7 @@ pub(crate) fn domains(
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(HistoryAndRules::new(data_dir)),
         Arc::new(Sessions::new(store, data_dir)),
+        Arc::new(Integrations::new(store, data_dir)),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
         Arc::new(aura_store_shadow::CloudState::in_dir(
             crate::event_loop::cloud_home(),

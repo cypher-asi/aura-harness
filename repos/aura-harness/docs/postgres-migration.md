@@ -15,6 +15,10 @@ PR (section 7.1): the registry, the agent settings, Gate's learning
 data, the process history and approval rules, the sessions with their
 chat notes, and the cloud state are copied and verified so far, and so is
 the merge queue, out of order.
+PR (section 7.1): the registry, the agent settings, the integrations,
+Gate's learning data, the process history and approval rules, and the
+cloud state are copied and verified so far, and so is the merge queue,
+out of order.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -461,13 +465,14 @@ starting. Local data is never deleted and nothing is copied down.
 | Registry | `agents`, `projects`, `registry_meta` | copied and verified |
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
 | Sessions and chat notes | `sessions`, `chat_notes`, `blobs` | copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash |
+| Integrations | `integrations`, `integration_secrets` | copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9) |
 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
 | Process history and approval rules | `process_history`, `approval_rules` | copied and verified from the data dir's `process_history.json` (a row per finished process, keyed by start time and row id) and `approvals.json` (one row, the file as stored, so no project folder is in the clear) |
 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` | copied and verified, from the hub's `AURA_HOME/cloud`: each entry of `placements.json` and `snapshots.json` by `<field>/<entry>` (`agents/<hex>`, `records/<key>`; a field that isn't an object, `install`, by its name), as compact JSON; each agent's `at-sleep.json` by its agent id, as stored. An index file that doesn't parse fails the pass rather than delete the copy's rows; a saved patch over 50 MiB stays a file only (D8). Git bundles, recovery patches, build logs and the cloud build stay files (D7) |
 | Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |
 
 The order of the rest: agent memories, channels, workflows, owed
-reports, integrations, sessions and chat notes (with blobs), file
+reports, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
