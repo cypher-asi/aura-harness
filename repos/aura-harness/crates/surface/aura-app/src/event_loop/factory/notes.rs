@@ -89,7 +89,7 @@ pub(super) fn failure_prompt(entry: &MergeEntry, target: &str) -> String {
 /// The chat line for an agent whose entry waits because the queue holds.
 pub(super) fn held_line(entry: &MergeEntry, hold: &Hold) -> String {
     let why = match hold.kind {
-        HoldKind::ForgeUnavailable => "GitHub can't be reached",
+        HoldKind::ForgeUnavailable => "GitHub can't be reached or refused the queue's login",
         HoldKind::TargetBroken => "the target branch itself fails its checks",
         HoldKind::LeaseLost => "another merge queue of this repo is landing now",
     };

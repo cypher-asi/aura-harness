@@ -272,12 +272,9 @@ impl GitIntegrator {
             return Ok(());
         };
         let spec = format!("{landing}:refs/heads/{}", entry.branch);
-        let pushed = git::run(
-            &self.repo.top,
-            &["push", "--porcelain", remote, &spec],
-            self.config.git_timeout,
-        )
-        .await?;
+        let pushed = self
+            .remote_git(&["push", "--porcelain", remote, &spec])
+            .await?;
         if pushed.ok {
             return Ok(());
         }
@@ -288,12 +285,9 @@ impl GitIntegrator {
         {
             return Err(Stop::Moved);
         }
-        Err(Stop::fail(
-            FailureKind::Other,
-            format!(
-                "pushing the tested merge to {}: {}",
-                entry.branch, pushed.stderr
-            ),
+        Err(super::access::push_failed(
+            &format!("pushing the tested merge to {}", entry.branch),
+            &pushed.stderr,
         ))
     }
 
@@ -318,12 +312,9 @@ impl GitIntegrator {
         let branch = format!("refs/heads/{}", entry.branch);
         let lease = format!("--force-with-lease={branch}:{expected}");
         let spec = format!(":{branch}");
-        let deleted = git::run(
-            &self.repo.top,
-            &["push", "--porcelain", &lease, remote, &spec],
-            self.config.git_timeout,
-        )
-        .await;
+        let deleted = self
+            .remote_git(&["push", "--porcelain", &lease, remote, &spec])
+            .await;
         match deleted {
             Ok(out) if out.ok => {
                 tracing::info!(branch = %entry.branch, "Deleted the merged branch");

@@ -125,7 +125,7 @@ impl GitIntegrator {
             let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
             args.push(remote);
             args.extend(specs.iter().map(String::as_str));
-            git::ok(&self.repo.top, &args, self.config.git_timeout).await?;
+            self.remote_ok(&args).await?;
         }
         self.resolve(&reference).await?.ok_or_else(|| {
             Stop::fail(

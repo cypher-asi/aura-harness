@@ -14,6 +14,7 @@ mod landed_entries;
 mod lease;
 mod overlap;
 mod pull_requests;
+mod push_auth;
 mod runner;
 mod runner_hold;
 mod runner_hub;
