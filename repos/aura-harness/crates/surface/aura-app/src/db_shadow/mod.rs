@@ -22,9 +22,7 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{
-    CheckedHeads, Domain, Families, HistoryAndRules, MergeQueues, PgReads, Registry, ShadowSync,
-};
+use aura_store_shadow::{CheckedHeads, Domain, PgReads, ShadowSync};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -185,20 +183,37 @@ pub(crate) fn domains(
     data_dir: &Path,
     secondary: bool,
 ) -> Vec<Arc<dyn Domain>> {
+    use aura_store_shadow as shadow;
     let registry = if secondary {
-        Registry::secondary(Arc::clone(store))
+        shadow::Registry::secondary(Arc::clone(store))
     } else {
-        Registry::new(Arc::clone(store))
+        shadow::Registry::new(Arc::clone(store))
     };
+    // One slot per store, sorted by code (`aura_db::Table`). A store adds
+    // its line under its own slot's comment, naming its domain through
+    // `shadow::`, and changes no other line, so stores landing in
+    // parallel merge cleanly.
     vec![
+        // 1-3: registry
         Arc::new(registry),
-        Arc::new(Families::settings(Arc::clone(store))),
-        Arc::new(HistoryAndRules::new(data_dir)),
-        Arc::new(aura_store_shadow::GateLearning::of_store(store)),
-        Arc::new(aura_store_shadow::CloudState::in_dir(
-            crate::event_loop::cloud_home(),
-        )),
-        Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
+        // 4-5: agent settings
+        Arc::new(shadow::Families::settings(Arc::clone(store))),
+        // 6: memories
+        // 7-9: channels
+        // 10-12: workflows
+        // 13-14: process history and approval rules
+        Arc::new(shadow::HistoryAndRules::new(data_dir)),
+        // 15: owed reports
+        // 16-17: integrations
+        // 18-19: Gate's learning data
+        Arc::new(shadow::GateLearning::of_store(store)),
+        // 20-21: sessions and chat notes
+        // 22: file checkpoints
+        // 25-27: cloud state
+        Arc::new(shadow::CloudState::in_dir(crate::event_loop::cloud_home())),
+        // 40-41: merge queue
+        Arc::new(shadow::MergeQueues::new(Arc::clone(store), secondary)),
+        // 110-112: traces
     ]
 }
 
