@@ -27,6 +27,7 @@
 //! - [`integrate`]: landing one entry with git, through its PR when the
 //!   repo is on a [`forge`].
 //! - [`forge`]: the PRs of a repo on GitHub.
+//! - [`credentials`]: the GitHub login the queue's git pushes with.
 //! - [`failure`]: the failing tests and their output, from a check's log.
 //! - [`report`]: an entry's PR, why it failed, and why the queue holds.
 //! - [`resolve`]: settling a merge that conflicted only in generated files.
@@ -44,6 +45,7 @@ pub mod changelog;
 mod checks;
 mod config;
 pub mod conflict_probe;
+pub mod credentials;
 mod entry;
 mod error;
 pub mod failure;
@@ -83,7 +85,7 @@ pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
 };
 pub use error::QueueError;
-pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths};
+pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};

@@ -334,8 +334,8 @@ Left, each waiting for the user or for someone with the access:
 
 - **The `repos/` layout** (section 10): moved, in one PR of three
   commits (the `git mv`s by `.aura/move-to-repos.sh`, the fixes, the
-  docs). Left from it: the CI workflows (10.10) and the Render switch
-  (10.9), for the user.
+  docs). Left from it: the CI workflows (10.10, one command) and the
+  Render switch (10.9), for the user; then the shims go (10.12).
 
 - **The Render switch (D4).** Point the gateway's Render service at this
   repo (Root Directory `gateway`, build `cargo build --release -p
@@ -623,7 +623,8 @@ through the shim it still picks the checks of each of the three
 projects under `repos/`. A change to the shims alone runs no check.
 They can go once `.aura/merge-queue.toml` (which names
 `.aura/queue-check.sh` from the move on), the project's build and test
-commands in Aura and the CI workflows (10.10) name the new paths.
+commands in Aura and the CI workflows (10.10) name the new paths; 10.12
+is that PR, ready.
 
 ### 10.5 History
 
@@ -737,13 +738,13 @@ The user handed the open decisions to COO2, who settled them:
 | D9 | Each project keeps its own Cargo workspace; no root workspace. `aura-db` is a library the harness depends on by path |
 | D10 | Top-level `docs/` keeps `monorepo.md`, `software-factory.md` and an index; the rest moves with the harness (10.1) |
 | D11 | COO2 holds the queue for the move PR when it is ready (10.6) |
-| D12 | The user pastes the CI workflows (10.10) and makes the Render switch (10.9) after the move; `aura-db.yml` is pasted once `aura-db/` has a crate |
+| D12 | The user installs the CI workflows with `bash scripts/install-ci-workflows.sh` (10.10) and makes the Render switch (10.9) after the move |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
 | D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
 | D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |
 | D16 | The harness depends on `aura-db` by path, never the other way; `aura-db` uses no harness crate and no `workspace-hack` |
 | D17 | The `aws_config` replacement lands before the move; axum 0.8 after it |
-| D18 | No harness Render service is assumed: if one deploys `Dockerfile.render`, its context and Dockerfile path become `repos/aura-harness` the day of the move (the user) |
+| D18 | No harness Render service is assumed: if one deploys `Dockerfile.render`, its Dockerfile path becomes `repos/aura-harness/Dockerfile.render` the day of the move, with the repo's top as context (10.10; the user) |
 | D19 | `.cursor/`, `.aura/` and `.github/` stay at the top; their paths gain `repos/<project>/` in the move PR |
 | D20 | The PR title on a QUEUE entry: the branch slug until the queue records PR titles (a follow-up) |
 | axum | The gateway moves to axum 0.8 after the move, in a PR of its own |
@@ -756,7 +757,7 @@ The user handed the open decisions to COO2, who settled them:
   prompts commit 2 edits gets conflicts its agent must resolve.
 - External links break: GitHub URLs to files, other repos' references
   (aura-os, docs) and anyone's scripts that call paths here.
-- Until the CI workflows are pasted they run at the top and fail. They
+- Until the CI workflows are installed (10.10) they run at the top and fail. They
   are billing-locked, so nobody sees it, but they must be in before CI
   is turned back on.
 
@@ -790,132 +791,66 @@ The Root Directory is also the working folder, so the default
 4. Once it has served for a day: archive `cypher-asi/aura-router`
    (Settings → Archive) with a README line pointing here.
 
-### 10.10 CI workflows, ready to paste (user, after the move)
+### 10.10 CI workflows: one command (user, after the move)
 
-Agents can't push `.github/workflows/`, so these wait for the user. Each
-runs its project from its folder and only when that project changes.
+Agents can't push `.github/workflows/` (their GitHub App has no
+workflows permission), so the finished workflows live in
+`.github/ci-workflows/`, which agents can push, and one command, run by
+you with your own git, installs them. From an up-to-date checkout of
+this repo:
 
-**`ci.yml`**: add, under `on:` and as a top-level key, then keep every
-job as it is:
-
-```yaml
-on:
-  push:
-    branches: [main]
-    paths: ['repos/aura-harness/**', 'repos/aura-db/**', 'rust-toolchain.toml', '.github/workflows/ci.yml']
-  pull_request:
-    branches: [main]
-    paths: ['repos/aura-harness/**', 'repos/aura-db/**', 'rust-toolchain.toml', '.github/workflows/ci.yml']
-
-defaults:
-  run:
-    working-directory: repos/aura-harness
+```sh
+bash scripts/install-ci-workflows.sh
 ```
 
-and give each `Swatinem/rust-cache@v2` step
-`with: { workspaces: repos/aura-harness }` (the MSRV job keeps its `key`
-next to it).
+It fetches `main`, writes each `.github/ci-workflows/*.yml` to
+`.github/workflows/` on a branch `install-ci-workflows`, shows the diff
+and asks `Commit and push to origin/install-ci-workflows? [y/N]`. On
+`y` it commits as you, pushes the branch and opens the PR with `gh`
+when `gh` is logged in; else it prints the `gh pr create` command and
+the compare link. Merge that PR as any other.
 
-**`invariants.yml`**: the same `on:` paths and `defaults` as `ci.yml`;
-the file-size job runs from the top instead, so it covers every project:
+- **It never pushes `main`.** It pushes only
+  `<commit>:refs/heads/install-ci-workflows` and refuses a branch named
+  `main`, `master` or the base. It works in a throwaway index, so your
+  checkout, its branch and any local changes are untouched.
+- **It is safe to run twice.** When `main` already has the workflows it
+  says so and changes nothing; when the branch has them it commits
+  nothing and only shows or opens the PR. After a template changes it
+  adds one commit to the existing branch, never a force-push.
+- **Options:** `--yes` skips the question, `--no-pr` only prints the PR
+  command, `--branch`, `--base` and `--remote` name others.
+- **Over HTTPS** GitHub asks for the `workflow` scope to push workflow
+  files: `gh auth refresh -s workflow`, then run it again. SSH needs
+  nothing more.
 
-```yaml
-  file-size:
-    name: 500-line file limit
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check Rust file sizes
-        run: bash repos/aura-harness/scripts/check_file_size.sh
-```
+To change a workflow later, an agent edits `.github/ci-workflows/` and
+you run the command again. Each workflow runs its project from its
+folder and only when that project changes (`paths`, with
+`!repos/*/changelog.d/**` as the ignore: GitHub takes no `paths-ignore`
+next to `paths`, and the harness compiles some `.md` files, so Markdown
+as a whole can't be ignored):
 
-**`security.yml`**: the same `on:` paths, and the two actions pointed
-at the harness:
+| Workflow | Runs from | Runs when these change |
+|---|---|---|
+| `ci.yml` | `repos/aura-harness` | the harness, `repos/aura-db` (used by path), `rust-toolchain.toml` |
+| `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
+| `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
+| `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |
+| `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
+| `gateway.yml` (new) | `repos/aura-gateway`; clippy warns until its warnings are cleared, then add `-- -D warnings` | the gateway, the toolchain |
+| `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
 
-```yaml
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          arguments: --all-features
-          manifest-path: repos/aura-harness/Cargo.toml
-```
+Each workflow also runs when its own file changes. The image builds
+from the repo's top, not `repos/aura-harness` as D18 first said:
+`Dockerfile.render` needs the top's `rust-toolchain.toml` and
+`repos/aura-db`, which the harness uses by path. Its builder copies
+those in the repo's layout, and `Dockerfile.render.dockerignore` keeps
+the context to them. Build it by hand with
+`docker build -f repos/aura-harness/Dockerfile.render .` from the top.
 
-```yaml
-      - uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: repos/aura-harness
-```
-
-**`publish-ghcr.yml`**: in the build step,
-
-```yaml
-          context: repos/aura-harness
-          file: repos/aura-harness/Dockerfile.render
-```
-
-**`eval-live.yml`**: the run step and the secret,
-
-```yaml
-    env:
-      AURA_GATEWAY_JWT: ${{ secrets.AURA_ROUTER_JWT }}
-    defaults:
-      run:
-        working-directory: repos/aura-harness
-```
-
-**New `gateway.yml`**:
-
-```yaml
-name: Gateway
-
-on:
-  push:
-    branches: [main]
-    paths: ['repos/aura-gateway/**', 'rust-toolchain.toml', '.github/workflows/gateway.yml']
-  pull_request:
-    branches: [main]
-    paths: ['repos/aura-gateway/**', 'rust-toolchain.toml', '.github/workflows/gateway.yml']
-
-env:
-  CARGO_TERM_COLOR: always
-
-permissions:
-  contents: read
-
-defaults:
-  run:
-    working-directory: repos/aura-gateway
-
-jobs:
-  check:
-    name: fmt, clippy and test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-gateway
-      - name: cargo fmt --check
-        run: cargo fmt --all -- --check
-      - name: cargo clippy
-        run: cargo clippy --workspace --all-targets
-      - name: cargo test
-        run: cargo test --workspace --locked
-```
-
-(`clippy` warns rather than fails here, until the gateway's existing
-warnings are cleared; then add `-- -D warnings`.)
-
-**New `aura-db.yml`**: `gateway.yml` with `aura-gateway` replaced by
-`aura-db` and `SQLX_OFFLINE: true` added under `env`; its tests that
-need a database are skipped without `DATABASE_URL`.
+Once the workflows are on `main`, the root shims (10.4a) can go: see
+10.12.
 
 ### 10.11 The PRs, in order
 
@@ -923,7 +858,38 @@ need a database are skipped without `DATABASE_URL`.
    PR, with tests that the config is the same.
 2. **The move** (10.5), with the queue held (10.6). Its three commits:
    the `git mv`s, the fixes, the docs and CODEOWNERS.
-3. **Right after, the user:** the workflows (10.10) and the Render
-   switch (10.9); then aura-router is archived.
+3. **Right after, the user:** the workflows
+   (`bash scripts/install-ci-workflows.sh`, 10.10) and the Render switch
+   (10.9); then aura-router is archived.
 4. **`aura-db` as a project** (10.7), if RUS205's crate was not yet one.
 5. **axum 0.8 in the gateway**, a PR of its own.
+6. **The root shims removed** (10.12), once the workflows are on `main`.
+
+### 10.12 Follow-up: remove the root shims (ready, after 10.10)
+
+The hand-offs in `scripts/` (10.4a) stay only while something names the
+old paths. When all of these hold, they can go:
+
+- the workflows on `main` are the ones from 10.10 (a run of
+  `bash scripts/install-ci-workflows.sh` says "already on origin/main");
+- `main`'s `.aura/merge-queue.toml` names `.aura/queue-check.sh` (it
+  does since the move);
+- the project's build and test commands in Aura name
+  `.aura/queue-check.sh` or `cd repos/<project> && ...`, not
+  `scripts/queue-check.sh`.
+
+The PR, for any agent once the user confirms the last point:
+
+1. Delete `scripts/queue-check.sh`, `scripts/check_file_size.sh`,
+   `scripts/check_invariants.sh` and `scripts/eval-live.sh`. Keep
+   `scripts/install-ci-workflows.sh`.
+2. In `repos/aura-harness/crates/exec/aura-exec-merge-queue/src/failure.rs`,
+   the rerun hint names `bash scripts/queue-check.sh test`: make it
+   `bash .aura/queue-check.sh test`, with its test.
+3. In `.aura/queue-check.sh`, `TOP_NO_CRATE`'s `scripts/[^/]*\.sh$` stays,
+   so the install script still runs no check.
+4. Replace 10.4a's table with one line saying the shims were removed,
+   and drop "the old `scripts/*.sh` paths are hand-offs" from 10.6.
+5. Search for leftovers: `git grep -nE 'bash scripts/(queue-check|check_file_size|check_invariants|eval-live)'`
+   outside `.aura/plans/` and the changelogs; each should name the new
+   path.

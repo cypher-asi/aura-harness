@@ -242,14 +242,14 @@ impl QueueService {
         let mut integrator = GitIntegrator::new(repo.clone(), config.clone());
         let forge = forge_of(&repo.top).await;
         if let Some(forge) = &forge {
-            integrator = integrator.with_forge(Arc::clone(forge));
+            integrator = super::repos::on_github(integrator, forge);
         }
         // Each merge commit credits its agent and the user, as local
         // agents' own commits do.
         integrator = integrator.with_credit(Arc::new(|code: Option<&str>| {
             crate::integrations::get()?.local_credit(code)
         }));
-        let runner = super::runner::RunnerHook::from_env(&repo);
+        let runner = super::runner::RunnerHook::from_env(&repo, forge.clone().map(|gh| gh as _));
         if let Some(runner) = &runner {
             integrator = integrator.with_lease(runner.lease());
         }

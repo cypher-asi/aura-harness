@@ -95,6 +95,7 @@ pub mod store;
 #[doc(hidden)]
 pub mod test_support;
 mod turn;
+mod unsaved;
 mod update_outcome;
 
 pub use self::busy::WAITING;
@@ -107,6 +108,7 @@ pub use self::reconnect::{RECONNECTED, RECONNECTING, RECONNECTS_AT_ONCE, RECONNE
 pub use self::request::{cloud_policy, TurnAsk, TurnSkills};
 pub use self::skills::SkillsDelivery;
 pub use self::turn::{map_outbound, RemoteEvent, WORKING};
+pub use self::unsaved::UnsavedWork;
 pub use self::update_outcome::UpdateNotice;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

@@ -440,3 +440,13 @@ fn run_command(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, comman
         .await;
     });
 }
+
+/// The plan a model id is served by (`claude/...`, `chatgpt/...`,
+/// `openrouter/...`), if any.
+pub(super) fn plan_of_model(model: &str) -> Option<aura_core_auth::ProviderKind> {
+    let (prefix, _) = model.split_once('/')?;
+    prefix
+        .parse::<aura_core_auth::ProviderKind>()
+        .ok()
+        .filter(|kind| aura_engine_cloud::plans::plan_host(*kind).is_some())
+}

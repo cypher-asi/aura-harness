@@ -144,31 +144,64 @@ pub(super) fn place(
     tokio::spawn(async move {
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
-        let result = start_within(START_TIMEOUT, hub.place(request, &boot)).await;
+        let placing = Placing {
+            hub,
+            ui,
+            shared,
+            start,
+        };
+        let (ok, note) = place_reported(placing, request, &boot).await;
         drop(boot);
         let _ = shown.await;
-        if result.is_ok() {
-            let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
-            ui.send(UiCommand::SetSandboxRemote(root)).await;
-        }
-        let (ok, note) = match result {
-            Ok(view) => (true, format!(
-                "Now running in the cloud on {} ({} vCPU). Its record syncs back here; `/local` brings it back.",
-                view.machine.name, view.machine.vcpu
-            )),
-            Err(failure) => {
-                let note = format!("Could not move the agent to the cloud: {}", failure.why);
-                if start == Start::Member {
-                    shared.failed_starts.lock().insert(agent, failure);
-                }
-                (false, note)
-            }
-        };
-        info!(%agent, %note, "placement");
         console.end(ok, note).await;
         // After the console's last line, so queued work shows below it.
         drop(mark);
     });
+}
+
+/// What [`place_reported`] places with.
+pub(super) struct Placing {
+    pub(super) hub: Arc<CloudHub>,
+    pub(super) ui: AgentUi,
+    pub(super) shared: Arc<Shared>,
+    pub(super) start: Start,
+}
+
+/// Place the agent `request` asks for, showing it on `boot`; whether it
+/// went, and what to say. A member's failed start is kept for the loop
+/// ([`super::member_start::settle_start`]) to fail or hold it by.
+pub(super) async fn place_reported(
+    placing: Placing,
+    request: PlaceRequest,
+    boot: &BootReporter,
+) -> (bool, String) {
+    let Placing {
+        hub,
+        ui,
+        shared,
+        start,
+    } = placing;
+    let agent = request.agent;
+    let result = start_within(START_TIMEOUT, hub.place(request, boot)).await;
+    if result.is_ok() {
+        let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
+        ui.send(UiCommand::SetSandboxRemote(root)).await;
+    }
+    let (ok, note) = match result {
+        Ok(view) => (true, format!(
+            "Now running in the cloud on {} ({} vCPU). Its record syncs back here; `/local` brings it back.",
+            view.machine.name, view.machine.vcpu
+        )),
+        Err(failure) => {
+            let note = format!("Could not move the agent to the cloud: {}", failure.why);
+            if start == Start::Member {
+                shared.failed_starts.lock().insert(agent, failure);
+            }
+            (false, note)
+        }
+    };
+    info!(%agent, %note, "placement");
+    (ok, note)
 }
 
 /// Bring `agent` back to this machine, holding its `mark` until it is.

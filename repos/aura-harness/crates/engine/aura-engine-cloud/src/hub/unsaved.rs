@@ -1,0 +1,159 @@
+//! What destroying a placed agent's machine would lose, read from the
+//! machine itself: its uncommitted files and its commits on no remote.
+//!
+//! The read goes straight to boxd's exec API, without waking the machine
+//! or claiming its node: a machine whose node refuses connections still
+//! answers in its shell. A machine that sleeps, or whose shell doesn't
+//! answer in time, is not read; what the hub saved at its last sleep is
+//! all that is known of it then.
+
+use std::time::Duration;
+
+use aura_core_types::AgentId;
+
+use super::CloudHub;
+use crate::fleet::VmState;
+use crate::machine_env::WORKSPACE_DIR;
+
+/// Lines kept of each list.
+const MAX_LINES: usize = 50;
+/// Separates the uncommitted files from the unpushed commits in the
+/// probe's output.
+const SPLIT: &str = "@@aura-unpushed@@";
+
+/// What a machine holds that destroying it loses, as read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnsavedWork {
+    /// The machine
+    pub machine: String,
+    /// Whether the workspace was read
+    pub checked: bool,
+    /// Why it wasn't, when it wasn't
+    pub unchecked_why: Option<String>,
+    /// `git status --porcelain` lines: changed and untracked files
+    pub uncommitted: Vec<String>,
+    /// Commits on no remote, one line each
+    pub unpushed: Vec<String>,
+    /// Files of the changes saved here at the machine's last sleep, which
+    /// a destroy keeps
+    pub saved_at_sleep: Vec<String>,
+    /// When those were saved, Unix milliseconds
+    pub saved_at_ms: Option<u64>,
+    /// What `/cloud destroy` warns a destroy loses
+    pub loss: String,
+}
+
+impl UnsavedWork {
+    /// Whether the machine was read and holds nothing a destroy loses.
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.checked && self.uncommitted.is_empty() && self.unpushed.is_empty()
+    }
+}
+
+impl CloudHub {
+    /// What destroying placed `agent`'s machine would lose, read from the
+    /// machine within `timeout`, without waking it or claiming its node.
+    /// `None` for an agent not placed.
+    pub async fn unsaved_work(&self, agent: AgentId, timeout: Duration) -> Option<UnsavedWork> {
+        let hex = agent.to_hex();
+        let (machine, loss) = self.loss_without_copy(agent)?;
+        let mut work = UnsavedWork {
+            machine: machine.clone(),
+            loss,
+            ..UnsavedWork::default()
+        };
+        if let Some(saved) = self.saved_patch(&hex) {
+            work.saved_at_ms = Some(saved.saved_ms);
+            work.saved_at_sleep = saved.patch.files.into_iter().take(MAX_LINES).collect();
+        }
+        let state = self.fleet.view(&hex).map(|view| view.state);
+        if let Some(why) = state.as_ref().and_then(unreadable) {
+            work.unchecked_why = Some(why);
+            return Some(work);
+        }
+        match self.probe(&machine, timeout).await {
+            Ok(output) => {
+                let (uncommitted, unpushed) = parse(&output);
+                work.checked = true;
+                work.uncommitted = uncommitted;
+                work.unpushed = unpushed;
+            }
+            Err(why) => work.unchecked_why = Some(why),
+        }
+        Some(work)
+    }
+
+    /// The probe's output from `machine`'s shell, or why it has none.
+    async fn probe(&self, machine: &str, timeout: Duration) -> Result<String, String> {
+        let command = format!(
+            "cd \"{WORKSPACE_DIR}\" && git status --porcelain && echo {SPLIT} && \
+             git log --oneline --branches --not --remotes -n {MAX_LINES}"
+        );
+        let provider = self.fleet.provider();
+        let ran = provider.exec(machine, &command, None, timeout);
+        match tokio::time::timeout(timeout, ran).await {
+            Err(_) => Err(format!("its shell didn't answer in {}s", timeout.as_secs())),
+            Ok(Err(error)) => Err(format!("its shell can't be reached: {error}")),
+            Ok(Ok(output)) if !output.success() => Err(format!(
+                "git failed there (exit {}): {}",
+                output.exit_code,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+            Ok(Ok(output)) => Ok(output.stdout_text()),
+        }
+    }
+}
+
+/// Why a machine in `state` is not read: asleep (reading would wake it)
+/// or going away.
+fn unreadable(state: &VmState) -> Option<String> {
+    match state {
+        VmState::Standby | VmState::Hibernated => {
+            Some("it sleeps, and reading it would wake it".to_string())
+        }
+        VmState::Destroying => Some("it is being destroyed".to_string()),
+        VmState::Provisioning => Some("it is still being created".to_string()),
+        _ => None,
+    }
+}
+
+/// The uncommitted files and the unpushed commits in the probe's
+/// `output`.
+fn parse(output: &str) -> (Vec<String>, Vec<String>) {
+    let (status, log) = output.split_once(SPLIT).unwrap_or((output, ""));
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim_end)
+            .filter(|line| !line.trim().is_empty())
+            .take(MAX_LINES)
+            .map(str::to_string)
+            .collect()
+    };
+    (lines(status), lines(log))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_probe_output_splits_into_files_and_commits() {
+        let output = " M src/lib.rs\n?? notes.md\n@@aura-unpushed@@\nabc1234 wip\n";
+        let (files, commits) = parse(output);
+        assert_eq!(files, [" M src/lib.rs", "?? notes.md"]);
+        assert_eq!(commits, ["abc1234 wip"]);
+        assert_eq!(parse("@@aura-unpushed@@\n"), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn a_sleeping_or_vanishing_machine_is_not_read() {
+        assert!(unreadable(&VmState::Hibernated).is_some());
+        assert!(unreadable(&VmState::Destroying).is_some());
+        assert!(
+            unreadable(&VmState::Claiming).is_none(),
+            "a stuck claim is read"
+        );
+        assert!(unreadable(&VmState::Error("x".into())).is_none());
+    }
+}
