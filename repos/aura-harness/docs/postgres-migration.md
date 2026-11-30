@@ -471,7 +471,7 @@ that add a dependency can still both touch `Cargo.lock`.
 
 - **Agent settings** (4-5: `runtime_capabilities`, `user_tool_defaults`). Copied and verified, each family's rows as stored.
 
-- **Memories** (6: `memories`). Not copied yet.
+- **Memories** (6: `memories`). Copied and verified: each row of `agent_memories` (#201) as stored, keyed by agent id and memory id, and each agent's import sources under its agent id and 16 `0xFF` bytes. The family is the fold of each agent's record, so the record's copy holds the same memories; it is copied as well because it is what the app reads. A removed memory leaves the copy at the next pass. The node's `memory_*` families are Phase 6's (section 5).
 
 - **Channels** (7-9: `channels`, `channel_members`, `channel_posts`). Not copied yet.
 
