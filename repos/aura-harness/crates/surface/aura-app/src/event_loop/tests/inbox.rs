@@ -62,8 +62,11 @@ async fn an_assignment_runs_as_the_members_task_and_its_report_reaches_the_coord
     assert_eq!(report.to, coordinator);
     run_notice(&mut state, &mut done, report, coordinator).await;
     let told = only_text(user_texts(&state, coordinator));
+    assert!(told.starts_with("<members_now>\n"), "{told}");
     assert!(
-        told.starts_with(&format!("{worker} replied: Footer\n(inbox reply ")),
+        told.contains(&format!(
+            "</members_now>\n\n{worker} replied: Footer\n(inbox reply "
+        )),
         "{told}"
     );
     let report_line = task_report_line("3", true, Some(&[]));
