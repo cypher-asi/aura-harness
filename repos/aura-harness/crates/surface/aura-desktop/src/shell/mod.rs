@@ -433,12 +433,16 @@ impl Shell {
     /// painted from the grid as it was.
     pub fn frame(&mut self, now: Instant) -> &Scene {
         let started = Instant::now();
-        let content = self.dirty;
+        // Easing may scroll whole rows, which marks the window dirty.
         self.ease(now);
+        let content = self.dirty;
         let slid_only = self.glide.moved && !content && !self.cells.is_empty();
         // A loading step that only moved a spinner, the working line or an
-        // aura ring keeps the grid and retouches those quads.
-        let paint = content || slid_only || self.cells.is_empty();
+        // aura ring keeps the grid and retouches those quads. Any other
+        // frame renders the UI again, as one asked for without a redraw
+        // mark (a pointer or key that changed the tab) must show it.
+        let motion_only = self.motion && !content && !self.glide.moved && !self.cells.is_empty();
+        let paint = !motion_only;
         if paint && !slid_only {
             self.refresh(now);
             self.tabs.forward_events();
