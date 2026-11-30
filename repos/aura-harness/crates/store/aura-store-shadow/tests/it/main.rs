@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod checked;
+mod cloud;
 mod domains;
 mod gate;
 mod pg;

@@ -38,11 +38,18 @@ pub enum Table {
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// The hub's cloud placements, keyed by `<field>/<entry>`
+    CloudPlacements,
+    /// The hub's snapshot index, keyed by `<field>/<entry>`
+    CloudSnapshots,
+    /// The work saved at each cloud machine's last sleep, keyed by agent
+    /// id
+    CloudSavedPatches,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -50,6 +57,9 @@ impl Table {
         Self::UserToolDefaults,
         Self::GateAttempts,
         Self::GateReplayCriteria,
+        Self::CloudPlacements,
+        Self::CloudSnapshots,
+        Self::CloudSavedPatches,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -65,6 +75,11 @@ impl Table {
             // (section 7.1).
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            // 20 to 24 are kept for the sessions, file checkpoints and
+            // traces copies, which come before the cloud state.
+            Self::CloudPlacements => 25,
+            Self::CloudSnapshots => 26,
+            Self::CloudSavedPatches => 27,
         }
     }
 
@@ -79,6 +94,9 @@ impl Table {
             Self::UserToolDefaults => "user_tool_defaults",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::CloudPlacements => "cloud_placements",
+            Self::CloudSnapshots => "cloud_snapshots",
+            Self::CloudSavedPatches => "cloud_saved_patches",
         }
     }
 }
