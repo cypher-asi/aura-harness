@@ -77,7 +77,7 @@ impl ShadowSync {
     pub async fn verify_domain(&self, domain: Arc<dyn Domain>) -> Result<DomainCheck, ShadowError> {
         let name = domain.name();
         let tables = domain.tables();
-        let local = self.domain_rows(domain).await?;
+        let local = self.domain_rows(Arc::clone(&domain)).await?;
         let mut check = DomainCheck {
             domain: name,
             local_rows: 0,
@@ -93,6 +93,8 @@ impl ShadowSync {
             let rows = local.get(&table).map_or(&[][..], Vec::as_slice);
             self.compare(&mut check, table, rows, remote);
         }
+        self.verify_blobs(&mut check, domain.as_ref(), &local, &mut tx)
+            .await?;
         Ok(check)
     }
 

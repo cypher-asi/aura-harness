@@ -32,6 +32,8 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 # 16-17: integrations
 # 18-19: Gate's learning data
 # 20-21: sessions and chat notes
+# Packs the blob chunks of section 2.4 before they are sealed.
+zstd = { workspace = true }
 # 22: file checkpoints
 # 25-27: cloud state
 # 40-41: merge queue

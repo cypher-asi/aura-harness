@@ -38,6 +38,7 @@ mod history;
 mod gate;
 
 // 20-21: sessions and chat notes
+mod sessions;
 
 // 22: file checkpoints
 

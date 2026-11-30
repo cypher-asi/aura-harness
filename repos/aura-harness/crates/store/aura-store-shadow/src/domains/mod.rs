@@ -20,9 +20,11 @@
 //!   verifies clean; only a row that isn't what its digest says does not.
 
 // The shared code: one per line, sorted by name.
+mod blobs;
 mod sync;
 mod verify;
 
+pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};
 
@@ -58,6 +60,8 @@ mod gate;
 pub use gate::GateLearning;
 
 // 20-21: sessions and chat notes
+mod sessions;
+pub use sessions::{Limits, Sessions};
 
 // 22: file checkpoints
 
@@ -99,4 +103,11 @@ pub trait Domain: Send + Sync {
     /// # Errors
     /// Why the local store couldn't be read.
     fn rows(&self) -> Result<Vec<LocalRow>, String>;
+
+    /// Where its rows keep their large values, if anywhere
+    /// (`docs/postgres-migration.md`, section 2.4): their blobs are sent
+    /// before the rows, pruned after them, and verified with them.
+    fn blobs(&self) -> Option<&dyn BlobSource> {
+        None
+    }
 }

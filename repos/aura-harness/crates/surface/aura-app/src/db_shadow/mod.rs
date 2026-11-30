@@ -208,6 +208,7 @@ pub(crate) fn domains(
         // 18-19: Gate's learning data
         Arc::new(shadow::GateLearning::of_store(store)),
         // 20-21: sessions and chat notes
+        Arc::new(shadow::Sessions::new(store, data_dir)),
         // 22: file checkpoints
         // 25-27: cloud state
         Arc::new(shadow::CloudState::in_dir(crate::event_loop::cloud_home())),

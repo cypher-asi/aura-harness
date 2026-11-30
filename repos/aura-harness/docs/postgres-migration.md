@@ -200,6 +200,17 @@ tenancy test checks. `writer_id` is the copying data directory's
 that sealed it, so each data directory keeps its own copy and none
 deletes another's.
 
+Large values go in `blobs (org_id, user_id, writer_id, kind, hash, chunk,
+digest, body)`, keyed `(org_id, writer_id, kind, hash, chunk)` and
+partitioned the same way (section 2.4). `hash` is a keyed hash of the
+value's length and its chunks' digests, `digest` that of the chunk, and
+`body` the chunk compressed with zstd, then sealed. `kind` is the table of
+the rows that name the blob, so each store deletes only its own blobs;
+`writer_id` for the same reason as in `keyed_rows`. The sessions store is
+the first to use it: each file under `sessions/` is a row whose body is a
+manifest (the file itself up to 64 KiB, else the blob's hash, its length
+and its chunks' digests, or, over 50 MB, the hash and the file's path).
+
 The merge queue's file locks become a row lock per repo (`SELECT ... FOR
 UPDATE` on `merge_queues`, with a lease so a crashed holder's lapses).
 The landing lease stays on the git remote, as today.
@@ -474,7 +485,7 @@ that add a dependency can still both touch `Cargo.lock`.
 
 - **Gate's learning data** (18-19: `gate_attempts`, `gate_replay_criteria`). Copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows.
 
-- **Sessions and chat notes** (20-21: `sessions`, `chat_notes`). Not copied yet.
+- **Sessions and chat notes** (20-21: `sessions`, `chat_notes`, and their large values in `blobs`). Copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash.
 
 - **File checkpoints** (22: `file_checkpoints`). Not copied yet.
 
