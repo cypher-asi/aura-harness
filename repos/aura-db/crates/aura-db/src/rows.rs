@@ -38,6 +38,12 @@ pub enum Table {
     /// The acceptance criteria written for Gate's replays, keyed by
     /// writer and request
     GateReplayCriteria,
+    /// Each repo's merge queue file as stored, keyed by a hash of the
+    /// repo's common git dir
+    MergeQueues,
+    /// Each repo's merge history, one committed line per row, keyed by
+    /// the repo's key and the line's index
+    MergeHistory,
     /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
     /// `summary/{run}`
     TraceRuns,
@@ -51,7 +57,7 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -59,6 +65,8 @@ impl Table {
         Self::UserToolDefaults,
         Self::GateAttempts,
         Self::GateReplayCriteria,
+        Self::MergeQueues,
+        Self::MergeHistory,
         Self::TraceRuns,
         Self::TraceSteps,
         Self::TraceIndex,
@@ -77,6 +85,10 @@ impl Table {
             // (section 7.1).
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
+            // The merge queue's codes sit apart from the stores numbered
+            // in order (section 7.1), which other PRs add in parallel.
+            Self::MergeQueues => 40,
+            Self::MergeHistory => 41,
             Self::TraceRuns => 110,
             Self::TraceSteps => 111,
             Self::TraceIndex => 112,
@@ -94,6 +106,8 @@ impl Table {
             Self::UserToolDefaults => "user_tool_defaults",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
             Self::TraceRuns => "trace_runs",
             Self::TraceSteps => "trace_steps",
             Self::TraceIndex => "trace_index",

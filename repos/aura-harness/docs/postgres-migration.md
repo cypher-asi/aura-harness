@@ -12,7 +12,8 @@ falling back to local. Phase 4 adds `AURA_DB_MODE=primary`: once the copy
 verifies clean, Postgres is the record's truth and the local store its
 write-ahead buffer (section 4). Phase 5 copies the other stores, one per
 PR (section 7.1): the registry, the agent settings and Gate's learning
-data are copied and verified so far.
+data are copied and verified so far, and so is the merge queue, out of
+order.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -169,9 +170,10 @@ writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
 is the table of the list above (`aura_db::Table`, a closed enum with
 stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `runtime_capabilities` 4, `user_tool_defaults` 5, `gate_attempts` 18,
-`gate_replay_criteria` 19; the traces, the 11th store, take a block of
-their own so stores landing at once don't collide: `trace_runs` 110,
-`trace_steps` 111, `trace_index` 112. Bodies are
+`gate_replay_criteria` 19; the merge queue's `merge_queues` 40 and
+`merge_history` 41, numbered apart from the stores added in order; the
+traces, the 11th store, likewise apart: `trace_runs` 110, `trace_steps`
+111, `trace_index` 112. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -426,6 +428,7 @@ starting. Local data is never deleted and nothing is copied down.
 | Registry | `agents`, `projects`, `registry_meta` | copied and verified |
 | Agent settings | `runtime_capabilities`, `user_tool_defaults` | copied and verified, each family's rows as stored |
 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
+| Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |
 | Traces | `trace_runs`, `trace_steps`, `trace_index` (the `runs/` bundles stay files) | copied and verified; a record row equal to what its record entry derives to is a reference `{"record_ref":{agent_id, seq}}` to `record_entries` instead of a copy (D6), any other in full; runs that started over 90 days ago leave the copy, never the local store |
 
 The order of the rest: agent memories, channels, workflows, process history and approval rules, owed
@@ -434,6 +437,19 @@ checkpoint metadata, traces, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
 setting, once primary has run cleanly for a while.
+
+**The merge queue's copy.** The repos are those of the folders the
+registry knows (every project's and agent's), each one's common git dir
+found by reading `.git` and `commondir` on disk. Per repo, `merge_queues`
+holds one row, `merge-queue.json` as stored with its live entries (so no
+`merge_queue_entries` is built), and `merge_history` one row per line of
+`merge-history.jsonl` up to the mark that queue file commits, as stored.
+Both are keyed by a keyed hash of the common dir, the history's rows by
+that and the line's index, so no local path is in the clear. The copy
+takes no lock and writes, moves and deletes nothing in the queue's
+folder. A queue file that isn't valid JSON is copied as it is, with every
+whole history line; a file that can't be read, or is over its size cap,
+fails the pass, which then sends and deletes nothing.
 
 ## 8. Rollout
 
