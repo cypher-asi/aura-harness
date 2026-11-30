@@ -61,10 +61,10 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 12 are taken by the memories, channels and workflows
-            // copies in flight (section 7.1).
-            Self::GateAttempts => 13,
-            Self::GateReplayCriteria => 14,
+            // 6 to 17 are taken by the copies in flight before this one
+            // (section 7.1).
+            Self::GateAttempts => 18,
+            Self::GateReplayCriteria => 19,
         }
     }
 
