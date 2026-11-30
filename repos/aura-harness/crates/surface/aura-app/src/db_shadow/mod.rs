@@ -23,7 +23,7 @@ use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
 use aura_store_shadow::{
-    CheckedHeads, Domain, Families, Integrations, PgReads, Registry, ShadowSync,
+    CheckedHeads, Domain, Families, Integrations, MergeQueues, PgReads, Registry, ShadowSync,
 };
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
@@ -195,6 +195,7 @@ pub(crate) fn domains(
         Arc::new(Families::settings(Arc::clone(store))),
         Arc::new(Integrations::new(store, data_dir)),
         Arc::new(aura_store_shadow::GateLearning::of_store(store)),
+        Arc::new(MergeQueues::new(Arc::clone(store), secondary)),
     ]
 }
 

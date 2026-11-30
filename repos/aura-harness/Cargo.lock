@@ -1402,6 +1402,7 @@ dependencies = [
  "aura-core-types",
  "aura-db",
  "aura-engine-integrations",
+ "aura-exec-merge-queue",
  "aura-store-db",
  "aura-store-record",
  "chrono",
