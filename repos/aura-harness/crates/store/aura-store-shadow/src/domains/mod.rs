@@ -21,6 +21,8 @@
 
 mod blobs;
 mod families;
+mod gate;
+mod merge_queue;
 mod registry;
 mod sessions;
 mod sync;
@@ -28,6 +30,8 @@ mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
 pub use families::{Families, FamilyTable, SETTINGS};
+pub use gate::GateLearning;
+pub use merge_queue::MergeQueues;
 pub use registry::Registry;
 pub use sessions::{Limits, Sessions};
 pub use sync::DomainReport;

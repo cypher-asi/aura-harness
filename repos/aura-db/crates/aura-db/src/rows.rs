@@ -33,6 +33,17 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// Gate's attempt log, one row per line, keyed by line number
+    GateAttempts,
+    /// The acceptance criteria written for Gate's replays, keyed by
+    /// writer and request
+    GateReplayCriteria,
+    /// Each repo's merge queue file as stored, keyed by a hash of the
+    /// repo's common git dir
+    MergeQueues,
+    /// Each repo's merge history, one committed line per row, keyed by
+    /// the repo's key and the line's index
+    MergeHistory,
     /// Each agent's session checkpoints and its `current` pointer, keyed
     /// `<agent hex>/<started_ms>` and `<agent hex>/current`
     Sessions,
@@ -42,12 +53,16 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::GateAttempts,
+        Self::GateReplayCriteria,
+        Self::MergeQueues,
+        Self::MergeHistory,
         Self::Sessions,
         Self::ChatNotes,
     ];
@@ -61,6 +76,14 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
+            // 6 to 17 are taken by the copies in flight before this one
+            // (section 7.1).
+            Self::GateAttempts => 18,
+            Self::GateReplayCriteria => 19,
+            // The merge queue's codes sit apart from the stores numbered
+            // in order (section 7.1), which other PRs add in parallel.
+            Self::MergeQueues => 40,
+            Self::MergeHistory => 41,
             Self::Sessions => 90,
             Self::ChatNotes => 91,
         }
@@ -75,6 +98,10 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::GateAttempts => "gate_attempts",
+            Self::GateReplayCriteria => "gate_replay_criteria",
+            Self::MergeQueues => "merge_queues",
+            Self::MergeHistory => "merge_history",
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
         }
