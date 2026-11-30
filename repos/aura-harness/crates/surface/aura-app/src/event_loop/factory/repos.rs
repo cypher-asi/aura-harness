@@ -92,6 +92,18 @@ pub(super) async fn channels_on(hub: &AgentHub, common: &Path) -> Vec<String> {
 /// The coordinators of the channels whose project is in the repo whose
 /// common git dir is `common`.
 pub(super) async fn coordinators_on(hub: &AgentHub, common: &Path) -> Vec<AgentId> {
+    coordinated_channels_on(hub, common)
+        .await
+        .into_iter()
+        .map(|(coordinator, _)| coordinator)
+        .collect()
+}
+
+/// [`coordinators_on`], each with the id of the channel it coordinates.
+pub(super) async fn coordinated_channels_on(
+    hub: &AgentHub,
+    common: &Path,
+) -> Vec<(AgentId, String)> {
     let summaries = crate::event_loop::channels::channel_summaries(hub)
         .await
         .unwrap_or_default();
@@ -104,7 +116,7 @@ pub(super) async fn coordinators_on(hub: &AgentHub, common: &Path) -> Vec<AgentI
             .await
             .is_ok_and(|repo| repo.common == common);
         if let (true, Ok(id)) = (on_repo, AgentId::from_hex(&channel.coordinator_id)) {
-            found.push(id);
+            found.push((id, channel.id));
         }
     }
     found

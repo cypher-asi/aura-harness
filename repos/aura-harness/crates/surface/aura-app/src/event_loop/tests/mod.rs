@@ -46,6 +46,7 @@ mod fixture;
 mod flow;
 mod fresh_task;
 mod gate_learning;
+mod gathered_messages;
 mod gate_records;
 mod gate_review;
 mod gate_routing;

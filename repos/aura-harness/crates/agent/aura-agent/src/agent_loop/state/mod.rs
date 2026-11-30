@@ -63,16 +63,15 @@ pub(crate) struct LoopState {
     pub(crate) submit_plan_called: bool,
     pub(crate) checkpoint_emitted: bool,
     pub(crate) exploration_compaction_done: bool,
-    /// Transcript size the last compaction attempt left. Another attempt
-    /// waits until the transcript grows about 10% past it, so a trim that
-    /// saves nothing is not retried on every sampling iteration.
-    pub(crate) compaction_baseline_chars: Option<usize>,
     pub(crate) build_cooldown: usize,
     /// How many steps below the policy's effort the rest of the run
     /// reasons at, once replies ran out of room before they acted
     /// ([`Self::reason_less`]).
     pub(crate) effort_lowered: u8,
     pub(crate) last_context_tokens_estimate: Option<u64>,
+    /// Whether this turn already compacted its history (see
+    /// `context::compact_if_needed`).
+    pub(crate) compacted_this_turn: bool,
     pub(crate) messages: History,
     pub(crate) build_baseline: Option<BuildBaseline>,
     /// Per-iteration net file-op accumulator. Reset at the top of
@@ -152,10 +151,10 @@ impl LoopState {
             submit_plan_called: false,
             checkpoint_emitted,
             exploration_compaction_done: false,
-            compaction_baseline_chars: None,
             build_cooldown: 0,
             effort_lowered: 0,
             last_context_tokens_estimate: None,
+            compacted_this_turn: false,
             messages: messages.into(),
             build_baseline: None,
             turn_diff: turn_diff::TurnDiff::default(),

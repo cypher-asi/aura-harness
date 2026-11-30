@@ -110,6 +110,11 @@ impl WorkQueues {
         next.map(|queued| queued.work)
     }
 
+    /// The oldest work of `agent_id`, left queued.
+    pub(super) fn front(&self, agent_id: AgentId) -> Option<&Work> {
+        self.by_agent.get(&agent_id)?.front().map(|queued| &queued.work)
+    }
+
     /// How much work waits for `agent_id`.
     pub(super) fn len(&self, agent_id: AgentId) -> usize {
         self.by_agent.get(&agent_id).map_or(0, VecDeque::len)

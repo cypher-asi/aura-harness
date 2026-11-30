@@ -26,6 +26,7 @@ pub(crate) mod factory;
 pub(crate) mod flow;
 mod flow_builder;
 pub(crate) mod gate;
+mod gather;
 pub(crate) mod handlers;
 pub(crate) mod host;
 pub(crate) mod hud;

@@ -34,10 +34,85 @@ them. Lead with the result, the blocker or the decision.
 /// how members work together. `None` for a subagent, an agent in no
 /// channel, or when the channel cannot be read (logged).
 ///
+/// The block goes in the system prompt, which the provider's prompt
+/// cache covers only while it stays byte for byte the same, so it holds
+/// nothing that changes from one turn to the next: what members are
+/// doing goes in each turn's message ([`members_now`]).
+pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
+    let (channel, members) = read_channel(hub, agent_id)?;
+    let registry = lock(&hub.registry);
+    if channel.coordinator == agent_id {
+        Some(render(&registry, &channel, &members))
+    } else if members
+        .iter()
+        .any(|member| member.agent_id == agent_id && is_channel_agent(&registry, member))
+    {
+        Some(render_member(&registry, agent_id, &channel, &members))
+    } else {
+        None
+    }
+}
+
+/// What the members of the channel `agent_id` coordinates are doing as
+/// its turn starts, for the turn's message: each top-level member
+/// `working` or `free`, with the title of what it is (or last was) on and
+/// how many subagents it has. `None` when `agent_id` coordinates no
+/// channel, the channel has no member but it, or it can't be read.
+pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
+    let (channel, members) = read_channel(hub, agent_id)?;
+    if channel.coordinator != agent_id {
+        return None;
+    }
+    let working: HashSet<AgentId> = members
+        .iter()
+        .map(|member| member.agent_id)
+        .filter(|agent| hub.is_working(*agent))
+        .collect();
+    let registry = lock(&hub.registry);
+    let mut lines = String::new();
+    for member in top_level_members(&registry, &members) {
+        if member.agent_id != channel.coordinator {
+            member_line(&mut lines, &registry, member, &members, &working);
+        }
+    }
+    (!lines.is_empty()).then(|| format!("<members_now>\n{lines}</members_now>"))
+}
+
+/// `member`'s line of [`members_now`].
+fn member_line(
+    out: &mut String,
+    registry: &AgentRegistry,
+    member: &MemberRecord,
+    members: &[MemberRecord],
+    working: &HashSet<AgentId>,
+) {
+    let busy = working.contains(&member.agent_id);
+    let _ = write!(out, "- {}", code_or_name(registry, member.agent_id));
+    out.push_str(if busy { ": working" } else { ": free" });
+    if let Some(title) = registry
+        .find(member.agent_id)
+        .and_then(|agent| agent.title.as_deref())
+    {
+        let on = if busy { " on" } else { ", last on" };
+        let _ = write!(out, "{on} \"{title}\"");
+    }
+    let subagents = members
+        .iter()
+        .filter(|m| m.role == MemberRole::Subagent && m.parent == Some(member.agent_id))
+        .count();
+    if subagents > 0 {
+        let _ = write!(out, ", {subagents} subagent(s)");
+    }
+    out.push('\n');
+}
+
+/// The channel `agent_id` is in and its members; `None` when it is in
+/// none, or when the channel cannot be read (logged).
+///
 /// Reads the channel store synchronously: a handful of point reads and
 /// short prefix scans of one channel, cheap enough for the turn setup it
 /// runs in, which already reads definition files.
-pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
+fn read_channel(hub: &AgentHub, agent_id: AgentId) -> Option<(ChannelRecord, Vec<MemberRecord>)> {
     if !lock(&hub.channel_members).contains(&agent_id) {
         return None;
     }
@@ -53,20 +128,7 @@ pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String
         Ok(Some((channel, members)))
     };
     match read() {
-        Ok(found) => {
-            let (channel, members) = found?;
-            let registry = lock(&hub.registry);
-            if channel.coordinator == agent_id {
-                Some(render(&registry, &channel, &members))
-            } else if members
-                .iter()
-                .any(|member| member.agent_id == agent_id && is_channel_agent(&registry, member))
-            {
-                Some(render_member(&registry, agent_id, &channel, &members))
-            } else {
-                None
-            }
-        }
+        Ok(found) => found,
         Err(error) => {
             warn!(
                 agent = %agent_id.to_hex(),
@@ -83,10 +145,8 @@ pub(crate) fn is_coordinator(definition: Option<&str>) -> bool {
     definition == Some(COORDINATOR_DEFINITION)
 }
 
-/// The coordinator's `<channel>` block. Its roster is codes and names
-/// only, in a stable order: who is working, and on what, changes every
-/// turn and lives in the turn's preamble ([`members_now`]), so this block
-/// stays byte-identical and the prompt cache keeps it.
+/// The coordinator's `<channel>` block. Its members are the top-level
+/// ones, listed by code and name; their subagents are left out.
 fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRecord]) -> String {
     let mut out = String::from("<channel>\n");
     let _ = writeln!(
@@ -96,76 +156,19 @@ fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRe
     );
     write_about(&mut out, registry, channel);
     out.push_str("Members:\n");
-    let mut roster: Vec<_> = top_level_members(registry, members).collect();
-    roster.sort_by_key(|member| label(registry, member.agent_id));
-    for member in roster {
+    for member in top_level_members(registry, members) {
         let _ = write!(out, "- {}", label(registry, member.agent_id));
         if member.agent_id == channel.coordinator {
-            out.push_str(" (you)\n");
-            continue;
+            out.push_str(" (you)");
         }
         out.push('\n');
     }
     out.push_str(
-        "Who is working, and on what, is at the top of this turn. It is not repeated here, \
-         so this block stays the same from turn to turn.\n",
+        "Who is working, and on what, is at the top of each turn's message, in <members_now>.\n",
     );
     out.push_str(COORDINATOR_RULES);
     out.push_str("</channel>");
     out
-}
-
-/// Who is working in `agent_id`'s channel, for the turn's preamble when
-/// `agent_id` coordinates it. `None` for anyone else. Kept out of the
-/// system prompt: a member changing state would otherwise rewrite the
-/// cached prompt.
-pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
-    if !lock(&hub.channel_members).contains(&agent_id) {
-        return None;
-    }
-    let store = hub.channels.as_ref()?;
-    let read = || -> Result<_, aura_store_db::ChannelError> {
-        let Some(channel_id) = store.channel_of(&agent_id)? else {
-            return Ok(None);
-        };
-        let Some(channel) = store.get(&channel_id)? else {
-            return Ok(None);
-        };
-        if channel.coordinator != agent_id {
-            return Ok(None);
-        }
-        let members = store.members(&channel.id)?;
-        Ok(Some((channel, members)))
-    };
-    let Ok(Some((channel, members))) = read() else {
-        return None;
-    };
-    let registry = lock(&hub.registry);
-    let mut lines = Vec::new();
-    for member in top_level_members(&registry, &members) {
-        if member.agent_id == channel.coordinator {
-            continue;
-        }
-        let busy = hub.is_working(member.agent_id);
-        let mut line = label(&registry, member.agent_id);
-        line.push_str(if busy { ": working" } else { ": free" });
-        if let Some(title) = registry
-            .find(member.agent_id)
-            .and_then(|agent| agent.title.as_deref())
-        {
-            let on = if busy { " on" } else { ", last on" };
-            let _ = write!(line, "{on} \"{title}\"");
-        }
-        lines.push(line);
-    }
-    lines.sort();
-    let mut out = String::from("Members now:\n");
-    for line in lines {
-        out.push_str("- ");
-        out.push_str(&line);
-        out.push('\n');
-    }
-    Some(out)
 }
 
 /// The `<channel>` block of `agent_id`, a top-level member of `channel`
