@@ -59,13 +59,15 @@ impl ShadowSync {
     ) -> Result<DomainReport, ShadowError> {
         let name = domain.name();
         let tables = domain.tables();
-        let local = self.domain_rows(domain).await?;
+        let local = self.domain_rows(Arc::clone(&domain)).await?;
         let mut report = DomainReport {
             domain: name,
             rows: count(local.values().map(Vec::len).sum()),
             sent: 0,
             deleted: 0,
         };
+        let repair = matches!(pass, Pass::Bodies);
+        report.sent += self.send_blobs(domain.as_ref(), &local, repair).await?;
         let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
         for &table in tables {
             let rows = local.get(&table).map_or(&[][..], Vec::as_slice);
@@ -74,6 +76,7 @@ impl ShadowSync {
             report.deleted += deleted;
         }
         tx.commit().await?;
+        report.deleted += self.prune_blobs(domain.as_ref(), &local).await?;
         Ok(report)
     }
 
