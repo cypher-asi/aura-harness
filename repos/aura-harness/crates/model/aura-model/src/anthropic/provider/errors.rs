@@ -1,11 +1,11 @@
 use super::RequestRoutingContext;
 use crate::anthropic::ApiError;
 use crate::error::ReasonerError;
-use crate::plan_usage::{claude_limit, ClaudeLimit};
+use crate::plan_usage::{claude_limit, unified_headers, ClaudeLimit};
 use crate::{LimitReached, ModelContentProfile, Plan};
 use aura_core_types::ErrorChain;
 use std::time::Duration;
-use tracing::error;
+use tracing::{debug, error, warn};
 
 /// Diagnostic metadata extracted alongside the [`ApiError`] return of
 /// [`classify_api_error`]. Carries the small string set the outbound
@@ -51,6 +51,8 @@ struct FailedResponse {
     request_id: Option<String>,
     /// What a Claude plan's headers said of the refusal
     claude_limit: Option<ClaudeLimit>,
+    /// Every `anthropic-ratelimit-unified-*` header, for the log
+    unified_headers: String,
     body: String,
     body_preview: String,
 }
@@ -60,6 +62,7 @@ impl FailedResponse {
         let status = response.status();
         let header_retry_after = parse_retry_after_header(response.headers());
         let claude_limit = claude_limit(response.headers());
+        let unified_headers = unified_headers(response.headers());
         // Pull any quota / request-id headers before consuming the response body so
         // 429/529 failures are easier to correlate with proxy-side logs.
         let header_request_id = response
@@ -76,6 +79,7 @@ impl FailedResponse {
             header_retry_after,
             request_id,
             claude_limit,
+            unified_headers,
             body,
             body_preview,
         }
@@ -95,6 +99,14 @@ impl FailedResponse {
             aura_session_id = routing.session_label(),
             "Model provider API error"
         );
+        if !self.unified_headers.is_empty() {
+            debug!(
+                status = %self.status,
+                request_id = ?self.request_id,
+                unified_headers = %self.unified_headers,
+                "Claude plan rate-limit headers of the failed call"
+            );
+        }
     }
 
     fn dump_cloudflare_html_if_enabled(&self) {
@@ -156,6 +168,7 @@ impl FailedResponse {
         } = &err
         {
             if let Some(limit) = self.reached_limit(message, *retry_after, max_wait, now) {
+                self.log_limit_stop(&limit);
                 (err, class) = (ApiError::LimitReached(Box::new(limit)), "limit_reached");
             }
         }
@@ -168,9 +181,11 @@ impl FailedResponse {
     }
 
     /// The limit this 429 says ran out, when it lasts longer than
-    /// `max_wait`: until the plan window's reset, else for as long as
-    /// the provider asked to wait (`retry_after`). A plan that refused
-    /// the call without saying until when has reached its limit too.
+    /// `max_wait`: until the plan window's reset (or extra usage's, when
+    /// that comes first), else for as long as the provider asked to
+    /// wait (`retry_after`). A plan that refused the call without saying
+    /// until when has reached its limit too. None while extra usage
+    /// serves the account: the 429 is then a throttle to retry through.
     fn reached_limit(
         &self,
         message: &str,
@@ -178,8 +193,21 @@ impl FailedResponse {
         max_wait: Duration,
         now: u64,
     ) -> Option<LimitReached> {
+        if self
+            .claude_limit
+            .as_ref()
+            .is_some_and(ClaudeLimit::on_extra_usage)
+        {
+            debug!(
+                request_id = ?self.request_id,
+                retry_after_s = ?retry_after.map(|d| d.as_secs()),
+                "Claude plan refused the call but extra usage serves the account; \
+                 retrying it as a rate limit"
+            );
+            return None;
+        }
         let plan = self.claude_limit.as_ref().filter(|limit| limit.rejected);
-        let resets_at = plan.and_then(|limit| limit.resets_at);
+        let resets_at = plan.and_then(ClaudeLimit::back_at);
         let wait = resets_at
             .filter(|at| *at > now)
             .map(|at| Duration::from_secs(at - now))
@@ -195,7 +223,22 @@ impl FailedResponse {
             wait,
             message: message.to_string(),
             request_id: self.request_id.clone(),
+            extra_usage: plan.and_then(ClaudeLimit::extra_usage_refusal),
         })
+    }
+
+    /// A limit stop ends agents' work for hours or days, so it is logged
+    /// with every `unified-*` header that led to it.
+    fn log_limit_stop(&self, limit: &LimitReached) {
+        warn!(
+            window = ?limit.window,
+            resets_at = ?limit.resets_at,
+            wait_s = ?limit.wait.map(|d| d.as_secs()),
+            extra_usage = ?limit.extra_usage,
+            request_id = ?self.request_id,
+            unified_headers = %self.unified_headers,
+            "Model usage limit reached; stopping instead of retrying"
+        );
     }
 
     fn into_meta(self, class: &'static str, retry_after_s: Option<u64>) -> FailureMeta {

@@ -7,6 +7,7 @@ mod conversion;
 mod dedupe;
 mod effort;
 mod errors;
+mod extra_usage;
 mod pairing;
 mod proxy;
 mod reasoning;
