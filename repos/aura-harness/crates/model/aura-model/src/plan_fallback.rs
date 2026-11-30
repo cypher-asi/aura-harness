@@ -9,6 +9,10 @@
 //! the zOS JWT the router bills to. [`crate::RoutedProvider`] applies it
 //! and tells the caller with a [`PlanFallbackNotice`] through
 //! [`crate::emit_retry`].
+//!
+//! A call the twin served is recorded under the twin's id as its route,
+//! so it is priced at the model's list price like any aura-router call
+//! and counted as zOS usage, not the Claude plan's.
 
 use crate::model_catalog::CLAUDE_PREFIX;
 use aura_core_types::time::format_duration;

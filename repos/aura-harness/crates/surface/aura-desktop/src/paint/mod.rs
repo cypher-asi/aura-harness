@@ -331,10 +331,7 @@ impl Painter {
                     let looks = looks.get_or_insert_with(|| brush.looks(cells));
                     brush.piece(
                         out,
-                        &Row {
-                            cells,
-                            looks,
-                        },
+                        &Row { cells, looks },
                         columns.clone(),
                         prose,
                         &row.content,
@@ -342,7 +339,7 @@ impl Painter {
                 },
             );
             match inside {
-                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip),
+                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
                 None => self.frame.extend_lowered(quads, row.top),
             }
         }

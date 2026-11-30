@@ -138,6 +138,7 @@ fn reasoning_payload(entry: &aura_core_types::RecordEntry) -> serde_json::Value 
     serde_json::from_slice(&entry.tx.payload).unwrap()
 }
 
+mod plan_fallback;
 mod policy;
 mod reasoning;
 mod sequence;

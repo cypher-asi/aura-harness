@@ -48,9 +48,11 @@ pub struct ReasonStreamHandle {
     /// the chat is loaded again.
     pub(super) thinking_effort: Option<ThinkingEffort>,
     /// The model id the request asked for, route prefix included
-    /// (`claude/…`, `openrouter/…`). Recorded as `route` on both
-    /// finalizations, because the model the upstream echoes back
-    /// (`model`) no longer says which sign-in served the call.
+    /// (`claude/…`, `openrouter/…`), or the plan's zOS twin
+    /// (`aura-…`) when the plan-limit fallback served the call there.
+    /// Recorded as `route` on both finalizations, because the model the
+    /// upstream echoes back (`model`) no longer says which sign-in
+    /// served the call.
     pub(super) route: String,
 }
 
