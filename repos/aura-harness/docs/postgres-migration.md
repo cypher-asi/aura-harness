@@ -190,7 +190,8 @@ The merge queue (40, 41) and the traces (110 to 112) were numbered
 before the list, and a code doesn't move once assigned: the ranges
 needn't be contiguous, only unique. 23 and 24 are free. Before the list, some branches copied rows under other
 codes (Gate's at 13 and 14 for a while). Those rows exist only in dev
-databases, since the mode's default is `off`: reset such a database's
+databases, since the mode defaulted to `off` until shadow became the
+default: reset such a database's
 `keyed_rows`, and the next pass copies every store again under its code.
 Bodies are
 sealed, so separate tables would give the server nothing more to filter
@@ -511,7 +512,7 @@ fails the pass, which then sends and deletes nothing.
 ## 8. Rollout
 
 Each phase is a few small PRs that keep main green, behind
-`AURA_DB_MODE=off|shadow|read|primary` (default `off`). `read` is
+`AURA_DB_MODE=off|shadow|read|primary` (default `shadow`). `read` is
 `shadow` plus record reads from the copy: the sync verifies each agent's
 whole record once per start, then trusts it up to what it has synced
 (`CheckedHeads`), and drops the agent on any failed pass. The app's record
