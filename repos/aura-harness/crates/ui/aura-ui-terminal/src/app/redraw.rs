@@ -150,17 +150,16 @@ impl App {
     }
 
     /// Advance spinners, the working line's light and the other
-    /// frame-counted animations one step. A tick does this, and the hosts
-    /// do it again between ticks so the loading animation while an agent
-    /// works is not stuck at the tick's pace. `shown` is a notification
-    /// that was on screen, which still draws out for this step.
-    ///
-    /// `between` is a step that is not a tick. On the desktop those steps
-    /// retouch the quads already on screen.
+    /// frame-counted animations one step between ticks, so the loading
+    /// animation while an agent works is not stuck at the tick's pace.
     pub fn step_animation(&mut self) {
         self.advance_animation(self.notifications.current.is_some(), true);
     }
 
+    /// One step of the animations, as a tick takes it or `between` ticks.
+    /// `shown` is a notification that was on screen, which still draws
+    /// out for this step. On the desktop a step between ticks retouches
+    /// the quads already on screen when only the loading animation moves.
     fn advance_animation(&mut self, shown: bool, between: bool) {
         let turns = if shown || self.animates_every_tick() {
             true

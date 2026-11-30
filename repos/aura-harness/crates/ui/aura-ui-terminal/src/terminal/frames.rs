@@ -18,10 +18,6 @@ const TICK: Duration = Duration::from_millis(50);
 /// between, so spinners and the working line are not stuck at 20 frames
 /// a second.
 const ANIMATION: Duration = Duration::from_millis(25);
-/// Most animation steps caught up in one go. After the machine slept, the
-/// loading animation picks up where it was instead of spinning through
-/// the gap.
-const MAX_ANIMATION_CATCHUP: u128 = 4;
 /// Least time between two frames, so what the agents change on screen
 /// shows up to 60 times a second.
 const MIN_FRAME: Duration = Duration::from_millis(16);
@@ -129,8 +125,11 @@ impl Pace {
         self.ticked + TICK
     }
 
+    /// When the loading animation may step between ticks: half a tick
+    /// after its last step, and no sooner than the next frame, so slow
+    /// frames step it at the tick's pace only.
     pub(super) fn next_animation(&self) -> Instant {
-        self.animated + ANIMATION
+        (self.animated + ANIMATION).max(self.next_frame())
     }
 
     /// When the next frame may be drawn: `min_frame` after the last, or
@@ -220,21 +219,11 @@ fn tick_app(app: &mut App, input: bool, taken: &mut Instant) {
     *taken = Instant::now();
 }
 
-/// Step the loading animation through the intervals owed since it last
-/// stepped, at most [`MAX_ANIMATION_CATCHUP`], and move `pace` up to the
-/// step it reached. A long gap snaps to now so a sleep does not play out.
+/// Step the loading animation halfway to the next tick. A tick restarts
+/// `pace.animated`, so one step is all that is ever owed.
 fn step_animation(app: &mut App, pace: &mut Pace) {
-    let late = Instant::now().saturating_duration_since(pace.animated);
-    let owed = late.as_millis() / ANIMATION.as_millis();
-    let steps = u32::try_from(owed.min(MAX_ANIMATION_CATCHUP).max(1)).unwrap_or(1);
-    if owed > MAX_ANIMATION_CATCHUP {
-        pace.animated = Instant::now();
-    } else {
-        pace.animated += ANIMATION * steps;
-    }
-    for _ in 0..steps {
-        app.step_animation();
-    }
+    pace.animated += ANIMATION;
+    app.step_animation();
 }
 
 /// Wait for input until the next tick, the next step of a loading
@@ -258,7 +247,8 @@ fn wait_for_input(
         }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Ok(false);
+            // Frames slower than the loop's pace still let input in.
+            return screen.poll(Duration::ZERO);
         }
         // Behind on the agents' commands, take more as soon as input has
         // been looked for.

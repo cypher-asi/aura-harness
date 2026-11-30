@@ -56,6 +56,8 @@ pub struct Stats {
     shows: Span,
     /// Frames that came out as the one on screen
     same: u32,
+    /// Frames that kept the grid and retouched only the quads that move
+    pub(super) retouched: u32,
     /// Grid rows painted anew
     rows: usize,
     /// Time in `shows` spent on another thread
@@ -75,6 +77,7 @@ impl Stats {
             paints: Span::default(),
             shows: Span::default(),
             same: 0,
+            retouched: 0,
             rows: 0,
             away: Duration::ZERO,
         }
@@ -94,6 +97,15 @@ impl Stats {
             self.renders.add(render);
             self.paints.add(paint);
             self.rows += rows;
+        }
+    }
+
+    /// A frame kept the grid and took `paint` to retouch the quads that
+    /// move.
+    pub fn retouched(&mut self, paint: Duration) {
+        self.retouched = self.retouched.saturating_add(1);
+        if self.enabled {
+            self.paints.add(paint);
         }
     }
 
@@ -150,6 +162,7 @@ impl Stats {
                 show_worst_ms = ms(self.shows.worst),
                 frames_shown = self.shows.count,
                 frames_same = self.same,
+                frames_retouched = self.retouched,
                 rows_painted = self.rows,
                 busy_ms_per_s = ms(busy) / over.as_secs_f64(),
                 "frame timings"
@@ -161,6 +174,7 @@ impl Stats {
         self.paints = Span::default();
         self.shows = Span::default();
         self.same = 0;
+        self.retouched = 0;
         self.rows = 0;
         self.away = Duration::ZERO;
     }

@@ -246,8 +246,8 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     stage.pass(Duration::from_millis(1));
     assert!(stage.shell.dirty(), "a step turns the spinners");
     stage.shell.frame(stage.now);
-    assert!(
-        stage.shell.reused_grid,
+    assert_eq!(
+        stage.shell.stats.retouched, 1,
         "that step retouches the quads already on screen"
     );
 
@@ -260,6 +260,33 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     // After a night asleep it does not spin through the night.
     stage.pass(Duration::from_secs(8 * 60 * 60));
     assert_eq!(stage.shell.deadline(stage.now), stage.now + ANIMATION);
+}
+
+#[test]
+fn an_agent_at_work_in_a_tab_behind_leaves_the_tab_in_front_still() {
+    let mut stage = stage();
+    let (events, _asked) = mpsc::channel(64);
+    let restore = vec![vec!["a1".to_owned()], vec!["a3".to_owned()]];
+    stage.shell.tabs = Tabs::new(events, stage.shell.tabs.settings(), restore);
+    stage.shell.commands([UiCommand::SetAgents(vec![
+        agent("a1", "agent01", true),
+        agent("a3", "agent03", false),
+    ])]);
+    stage.shell.tabs.focus(1);
+    assert!(!stage.shell.tabs.front().busy(), "a3 in front is idle");
+    assert!(stage.shell.tabs.iter().any(Tab::busy), "a1 behind works");
+    stage.shell.focused(false, stage.now);
+    stage.shell.frame(stage.now);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        stage.now + TICK,
+        "the agent behind keeps the ticks coming, with no steps between"
+    );
+
+    stage.pass(TICK);
+    stage.shell.frame(stage.now);
+    stage.pass(ANIMATION);
+    assert!(!stage.shell.dirty(), "nothing in front moved halfway");
 }
 
 #[test]

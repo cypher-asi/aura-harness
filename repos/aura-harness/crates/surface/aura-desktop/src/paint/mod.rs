@@ -157,8 +157,8 @@ impl Painter {
         self.built
     }
 
-    /// Move spinner, aura and shimmer quads to animation frame `frame`.
-    /// The grid is not painted again: the same instances are drawn.
+    /// Move the spinner, aura and shimmer quads already painted to
+    /// animation frame `frame`, without painting the grid again.
     pub fn apply_motion(&mut self, frame: usize) {
         text::with(|text| self.apply_motion_with(frame, text));
     }

@@ -12,6 +12,7 @@ thread_local! {
 /// While this is held, [`shimmer_spans`] draws the text in `base` and marks
 /// it so a host can move the band by recoloring those glyphs, instead of
 /// building new spans every frame. Dropping it restores the previous mode.
+#[must_use = "Hold restores the previous mode on drop; binding to `_` would end the hold immediately"]
 pub struct Hold(bool);
 
 impl Drop for Hold {

@@ -3,9 +3,11 @@
 ##### Fixed
 
 - Spinners, the light across a working line, and the ring beside a running
-  task or process were slow everywhere an agent was working. They stepped
-  at most every 50 ms, and only every 150 ms when a spinner was all that
-  moved. The light now crosses two characters a step, and the terminal
-  steps the animation twice a tick. On the desktop, the steps between
-  ticks retouch the quads already on screen instead of drawing the whole
-  interface again.
+  task or process were slow wherever an agent was working. A spinner
+  turned every 50 ms, or every 150 ms when it was all that moved; the ring
+  took 3 to 10 seconds a lap; the light crossed 20 characters a second.
+  The terminal and the desktop now step them every 25 ms: a spinner turns
+  and the ring moves each step, and the light crosses two characters. On
+  the desktop, a step that moves nothing else retouches the quads already
+  on screen instead of drawing the whole interface again. A terminal whose
+  frames draw slowly still reads keys while something animates.
