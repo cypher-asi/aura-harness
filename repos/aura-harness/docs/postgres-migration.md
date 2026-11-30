@@ -511,7 +511,7 @@ fails the pass, which then sends and deletes nothing.
 ## 8. Rollout
 
 Each phase is a few small PRs that keep main green, behind
-`AURA_DB_MODE=off|shadow|read|primary` (default `off`). `read` is
+`AURA_DB_MODE=off|shadow|read|primary` (default `shadow`). `read` is
 `shadow` plus record reads from the copy: the sync verifies each agent's
 whole record once per start, then trusts it up to what it has synced
 (`CheckedHeads`), and drops the agent on any failed pass. The app's record

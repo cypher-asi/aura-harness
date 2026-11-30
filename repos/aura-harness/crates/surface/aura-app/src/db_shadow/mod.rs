@@ -72,8 +72,8 @@ struct Run {
     stopped: watch::Receiver<bool>,
 }
 
-/// Start shadow, read or primary mode for `store` as `owner`, if
-/// `AURA_DB_MODE` asks for it and it can run. In read and primary modes,
+/// Start shadow, read or primary mode for `store` as `owner`. Shadow is
+/// the default; `AURA_DB_MODE=off` starts nothing. In read and primary modes,
 /// returns the store the app should read agents' records with; it reads
 /// locally until the sync is set up.
 pub(crate) fn start(
@@ -89,7 +89,11 @@ pub(crate) fn start(
     let config = DbConfig::from_env();
     let url_set = matches!(config, Ok(Some(_)));
     if let Some(why) = refusal(mode, url_set, owner) {
-        tracing::warn!(%why, "Postgres shadow mode is off");
+        // The default is shadow. With no database or no sign-in it simply
+        // does not start; a mode the process set still says why.
+        if DbMode::is_set() {
+            tracing::warn!(%why, "Postgres shadow mode is off");
+        }
         return None;
     }
     let (Some(mode), Ok(Some(config)), Owner::Zos { user_id }) = (wanted, config, owner) else {

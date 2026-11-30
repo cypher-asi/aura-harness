@@ -9,11 +9,12 @@ pub const DB_MODE_ENV: &str = "AURA_DB_MODE";
 /// How much of aura's state goes to Postgres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DbMode {
-    /// Nothing: the local store only. The default.
-    #[default]
+    /// Nothing: the local store only. Set `AURA_DB_MODE=off` for this.
     Off,
     /// A copy: everything is written locally as before and read only
-    /// locally, and a background sync copies it to Postgres.
+    /// locally, and a background sync copies it to Postgres. The default
+    /// when `AURA_DB_MODE` is unset.
+    #[default]
     Shadow,
     /// [`Self::Shadow`], and the app's record reads come from Postgres
     /// for entries it has checked against the local store, falling back
@@ -67,14 +68,22 @@ impl DbMode {
         Self::parse(std::env::var(DB_MODE_ENV).ok().as_deref())
     }
 
-    /// The mode `value` names; unset or empty is [`Self::Off`].
+    /// Whether the process set `AURA_DB_MODE` to a non-empty value. Unset
+    /// is the default, [`Self::Shadow`], and is not explicit.
+    #[must_use]
+    pub fn is_set() -> bool {
+        std::env::var(DB_MODE_ENV).is_ok_and(|value| !value.trim().is_empty())
+    }
+
+    /// The mode `value` names; unset or empty is [`Self::Shadow`].
     ///
     /// # Errors
     /// [`DbError::Config`] for anything that isn't `off`, `shadow`,
     /// `read` or `primary`.
     pub fn parse(value: Option<&str>) -> Result<Self, DbError> {
         match value.map(str::trim).unwrap_or_default() {
-            "" | "off" => Ok(Self::Off),
+            "" => Ok(Self::Shadow),
+            "off" => Ok(Self::Off),
             "shadow" => Ok(Self::Shadow),
             "read" => Ok(Self::Read),
             "primary" => Ok(Self::Primary),
@@ -91,14 +100,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn off_unless_another_mode_is_asked_for() {
-        assert_eq!(DbMode::parse(None).unwrap(), DbMode::Off);
-        assert_eq!(DbMode::parse(Some(" ")).unwrap(), DbMode::Off);
+    fn shadow_unless_another_mode_is_asked_for() {
+        assert_eq!(DbMode::parse(None).unwrap(), DbMode::Shadow);
+        assert_eq!(DbMode::parse(Some(" ")).unwrap(), DbMode::Shadow);
         assert_eq!(DbMode::parse(Some("off")).unwrap(), DbMode::Off);
         assert_eq!(DbMode::parse(Some("shadow")).unwrap(), DbMode::Shadow);
         assert_eq!(DbMode::parse(Some(" read ")).unwrap(), DbMode::Read);
         assert_eq!(DbMode::parse(Some("primary")).unwrap(), DbMode::Primary);
-        assert_eq!(DbMode::default(), DbMode::Off);
+        assert_eq!(DbMode::default(), DbMode::Shadow);
     }
 
     #[test]
