@@ -234,9 +234,58 @@ AURA_LOAD_AGENTS=10,50,200 cargo test --release -p aura-app --lib -- load:: --ig
   - how many agent events were dropped on a full channel;
   - the process's resident memory before and after.
 
+Run it, and the app's other tests, with the temp folder outside any git
+repository (`/tmp` is: `git -C "$TMPDIR" rev-parse --show-toplevel` must
+fail). A local channel member whose project folder is in a repository
+works in a git worktree of it, on a branch of its own
+(`isolation/member.rs`). With `TMPDIR` inside a checkout, every member a
+run starts adds a worktree and a branch to that checkout's repository,
+thousands over a day: budget runs took 71 to 147 s instead of about
+13 s, so their numbers were void, and the tests that expect no
+repository around their folders failed.
+
 The app logs a warning whenever one loop event takes over 100 ms, naming
 its kind (`The event loop was held up by one event`). Events over 20 ms
 are logged at debug level.
+
+### Comparing runs
+
+One run says little: on a laptop the same build's numbers move by more
+than most changes do (key to frame p99 from 5 to 20 ms over eleven runs
+of the same code). To tell whether a change helps:
+
+- **Measure alike.** Every run compared is on mains power, with the
+  same platform profile (`/sys/firmware/acpi/platform_profile`), with
+  the temp folder outside any git repository (above), and nothing heavy
+  runs meanwhile: no builds, tests or merge queue checks.
+  The runner pauses between runs, 30 s by default, so the machine is
+  back where it was before the next.
+- **Judge by the spread.** Run each build five times, interleaved
+  (A B, A B, ...), each run in a fresh process. A change counts when its
+  median is better by more than half the larger of the two builds'
+  ranges, and at least four of the five pairs (the two builds' runs in
+  one round) agree. Anything less is no change.
+
+`scripts/load-runs.sh` does both. Name each build as a commit, or `.` for
+this checkout with its uncommitted changes, with `+NAME=value` settings
+for its runs if wanted:
+
+```sh
+scripts/load-runs.sh main .
+AURA_LOAD_CONTENT=all AURA_LOAD_BURN=16 scripts/load-runs.sh 6efec7acd main
+scripts/load-runs.sh main+AURA_RUNTIME_NICE=5 main+AURA_RUNTIME_NICE=7
+```
+
+It checks each commit out once, in a detached worktree under
+`.worktrees/`, and builds each harness once (`--profile cloud-dev`) into
+one target directory. Before and after each run it notes the platform
+profile, mains power, the cores' clocks, the hottest thermal zone and
+the load average. At the end it prints each build's median and range of
+every number, and whether each build after the first is better, worse
+or the same by the rule above. `LOAD_ROUNDS`, `LOAD_SECS` and
+`LOAD_PAUSE` set the rounds (5), the measured span (30 s) and the pause
+(30 s), and `scripts/load-runs.sh --compare <runs.tsv>` judges saved
+runs again. Run it with no arguments for the rest.
 
 ### Numbers
 
@@ -380,9 +429,11 @@ Largest first, each measured at N = 200 when it was made.
      (`syntax/later.rs`) and drawn plain until its colors are ready; one
      more frame then draws it in color. What each line was highlighted
      to is kept, up to 32 MiB, so a switch back, a resize or a new theme
-     colors it again without highlighting. Only the terminal's frame
-     loop and the desktop window highlight later; anything else, tests
-     included, highlights at once.
+     colors a closed block again without highlighting it. A block still
+     streaming is highlighted again from the top after a resize, as
+     `GrowingCodeBlock` keeps highlighting of its own. Only the
+     terminal's frame loop and the desktop window highlight later;
+     anything else, tests included, highlights at once.
    - All content: frame p99 493 ms to 7.7 ms, key to frame p99 687 ms
      to 13 ms.
 3. **The INBOX, listed again for every mail.**
@@ -444,8 +495,18 @@ Checked and left:
   - long code is drawn plain until another thread highlights it, and the
     frame is drawn once more in color;
   - 100 mails list no INBOX rows until the rows are wanted;
+  - 100 steps coming into a full TRACE feed (300 steps for each of 200
+    agents) list no rows until the rows are wanted, and then once;
+  - a graph node changed several times while the UI's channel is full
+    reaches the UI as one update in its last state once the channel has
+    room, instead of being dropped;
+  - every placed channel member's reach is worked out in one blocking
+    call, each the reach worked out for that member alone;
   - commands left when time runs out are applied next, in order, in the
     terminal and the desktop;
+  - no command is applied between a key and the frame that shows it, in
+    the terminal and the desktop, unless commands have waited 50 ms, as
+    under a flood of input;
   - the next frame comes 16 ms after the last, or twice the time it took,
     and the tick still every 50 ms;
   - the cursor stays in the input while a reply streams.
@@ -487,9 +548,12 @@ Checked and left:
   replies, probe wait p99 was 8.5 to 9.6 ms right after the priority
   change and is 11 to 24 ms now; whether a later change or the laptop's
   state accounts for that hasn't been found.
-- **Commands the harness doesn't send.** It sends no `SetTasks` or
-  `CompleteTool`, `SetRecords` comes once with the history, and
-  `SetPlans` only when shown, so their cost under load is unmeasured.
+- **Commands the harness doesn't send.** It sends no `SetTasks`, and
+  `CompleteTool`, about 200 a second, only for `read_file` and
+  `write_file` results, which need no formatting. `SetRecords` comes
+  once with the history, and `SetPlans` only when shown. So the cost of
+  tasks, other tools' results, records and plans under load is
+  unmeasured.
 - **Memory** grows with the load: resident 100 to 290 MiB at N = 200
   over 10 s, and about 370 MiB with all content. See Memory above.
 

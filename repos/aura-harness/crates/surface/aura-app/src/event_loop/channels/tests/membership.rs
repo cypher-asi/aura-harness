@@ -249,25 +249,12 @@ async fn channel_tasks_gather_every_member_across_workspaces() {
     write_task(&coordinator_folder, "c-old", channel.coordinator, 1);
     write_task(&coordinator_folder, "o-mid", outsider, 2);
     write_task(elsewhere.path(), "a-new", agent, 3);
-    fixture.drain_commands();
 
-    crate::event_loop::tasks::send_channel(&fixture.hub, &channel.id)
+    let tasks = crate::event_loop::tasks::channel_task_views(&fixture.hub, &channel.id)
         .await
         .unwrap();
-    let tasks = fixture
-        .take_commands()
-        .into_iter()
-        .find_map(|c| match c {
-            UiCommand::SetChannelTasks { channel_id, tasks } if channel_id == channel.id => {
-                Some(tasks)
-            }
-            _ => None,
-        })
-        .expect("the channel's tasks are sent");
     let ids: Vec<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
     // The spawn kept a task of its own too: the newest, so first.
     assert!(!ids.contains(&"o-mid"), "outsiders are left out: {ids:?}");
     assert_eq!(ids[ids.len() - 2..], ["a-new", "c-old"], "newest first");
-
-    fixture.hub.factory.tasks.close_channel();
 }

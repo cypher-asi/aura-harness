@@ -215,29 +215,66 @@ pub(crate) async fn reach_of(hub: &Arc<AgentHub>, agent: AgentId) -> Option<Vec<
         return None;
     }
     let circle = circle(hub, agent).await?;
+    Some(reach(&circle))
+}
+
+/// [`reach_of`] for each of `agents` it has a reach for, in one call off
+/// the async runtime that reads each of their channels once
+/// ([`circles_of`]).
+pub(crate) async fn reach_of_each(
+    hub: &Arc<AgentHub>,
+    agents: Vec<AgentId>,
+) -> Vec<(AgentId, Vec<Reach>)> {
+    let hub = Arc::clone(hub);
+    let circles = tokio::task::spawn_blocking(move || {
+        let members: Vec<AgentId> = {
+            let in_channels = lock(&hub.channel_members);
+            agents
+                .into_iter()
+                .filter(|agent| in_channels.contains(agent))
+                .collect()
+        };
+        circles_of(&hub, &members)
+    })
+    .await;
+    match circles {
+        Ok(circles) => circles
+            .into_iter()
+            .map(|(agent, circle)| (agent, reach(&circle)))
+            .collect(),
+        Err(error) => {
+            warn!(%error, "Could not look up the channel members' peers");
+            Vec::new()
+        }
+    }
+}
+
+/// The peers in `circle`, by the names they go by here.
+fn reach(circle: &Circle) -> Vec<Reach> {
     let reach = circle.peers.iter().map(|peer| Reach {
         agent_id: peer.agent.agent_id,
         name: peer.agent.full(),
     });
-    Some(reach.collect())
+    reach.collect()
 }
 
 /// Bring the reach of every channel member placed on `cloud` up to date
-/// ([`reach_of`]), so the requests each sends its peers go through the
-/// inbox here, never straight to a peer's machine. A reach is otherwise
-/// set only as its member's turn starts, and lives only as long as the
-/// hub: a hub started since, or a member who joined meanwhile, would
-/// leave its mail outside the inbox.
+/// ([`reach_of_each`]), so the requests each sends its peers go through
+/// the inbox here, never straight to a peer's machine. A reach is
+/// otherwise set only as its member's turn starts, and lives only as long
+/// as the hub: a hub started since, or a member who joined meanwhile,
+/// would leave its mail outside the inbox.
 pub(crate) async fn refresh_reach(hub: &Arc<AgentHub>, cloud: &crate::cloud::CloudHub) {
     let placed: Vec<AgentId> = lock(&hub.channel_members)
         .iter()
         .copied()
         .filter(|member| cloud.is_placed(*member))
         .collect();
-    for member in placed {
-        if let Some(peers) = reach_of(hub, member).await {
-            cloud.set_reach(member, peers);
-        }
+    if placed.is_empty() {
+        return;
+    }
+    for (member, peers) in reach_of_each(hub, placed).await {
+        cloud.set_reach(member, peers);
     }
 }
 

@@ -108,7 +108,7 @@ pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;
 use messages::{mail_view, new_id, send, shown};
-use peers::{circle, Circle, Named, Peer, Relation};
+use peers::{circle, circles_of, Circle, Named, Peer, Relation};
 #[cfg(test)]
 pub(super) use saved::save_now;
 pub(in crate::event_loop) use saved::Resume;

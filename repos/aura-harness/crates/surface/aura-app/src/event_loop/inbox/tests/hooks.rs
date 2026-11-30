@@ -1,6 +1,7 @@
 //! An agent's peer hooks without background agents behind them: what
 //! they send, list and show, and the strangers they refuse.
 
+use super::super::hooks::reach_of_each;
 use super::super::*;
 use super::support::{code_of, new_channel, start, take_all};
 use crate::event_loop::channels::create_channel;
@@ -164,6 +165,40 @@ async fn a_cloud_members_requests_from_its_machine_are_filed_as_its_own_sends() 
     let stranger = AgentId::generate();
     let refused = desk.file(request(stranger, "Hello")).await.unwrap_err();
     assert!(refused.contains("unknown agent"), "{refused}");
+}
+
+#[tokio::test]
+async fn every_members_reach_comes_at_once_as_it_comes_alone() {
+    let mut hooked = member_hooks().await;
+    let (coordinator, member) = (hooked.coordinator, hooked.member);
+    let hub = Arc::clone(&hooked.fixture.hub);
+    let other = start(&mut hooked.fixture, coordinator, "reviewer").await;
+    let docs = create_channel(&hub, new_channel("docs", None))
+        .await
+        .unwrap();
+    hooked.fixture.drain_commands();
+    let in_no_channel = lock(&hub.registry).active().agent_id();
+    let agents = vec![
+        coordinator,
+        member,
+        other,
+        docs.coordinator,
+        in_no_channel,
+        AgentId::generate(),
+    ];
+
+    let each = reach_of_each(&hub, agents.clone()).await;
+    let reached: Vec<AgentId> = each.iter().map(|(agent, _)| *agent).collect();
+    assert_eq!(reached, [coordinator, member, other, docs.coordinator]);
+    for agent in agents {
+        let found = each.iter().find(|(reached, _)| *reached == agent);
+        assert_eq!(
+            found.map(|(_, reach)| reach.clone()),
+            reach_of(&hub, agent).await,
+            "{}",
+            agent.to_hex()
+        );
+    }
 }
 
 /// A request to `to` that `from`'s machine files for it.
