@@ -54,9 +54,9 @@ mod verify;
 pub use checked::CheckedHeads;
 pub use domains::{
     Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyGroup, FamilyTable,
-    FileGroup, FileTable, Files, LocalRow, Registry, Stamped, Tree, TreeGroup, TreeRule, CHANNELS,
-    DATA_DIR_GROUPS, GROUPS, HUB_FILES, INTEGRATIONS, MAX_FILE, MEMORIES, OWED_REPORTS, SESSIONS,
-    SETTINGS, TREE_GROUPS, WORKFLOWS,
+    FileGroup, FileTable, Files, GateLearning, LocalRow, Registry, Stamped, Tree, TreeGroup,
+    TreeRule, CHANNELS, DATA_DIR_GROUPS, GROUPS, HUB_FILES, INTEGRATIONS, MAX_FILE, MEMORIES,
+    OWED_REPORTS, SESSIONS, SETTINGS, TREE_GROUPS, WORKFLOWS,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

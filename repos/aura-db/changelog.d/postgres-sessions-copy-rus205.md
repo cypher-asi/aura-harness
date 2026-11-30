@@ -2,7 +2,7 @@
 
 ##### Added
 
-- `Table::Sessions` (18) and `Table::ChatNotes` (19).
+- `Table::Sessions` (20) and `Table::ChatNotes` (21); 18 and 19 are Gate's.
 
 ##### Changed
 

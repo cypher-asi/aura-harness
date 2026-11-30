@@ -60,6 +60,11 @@ pub enum Table {
     Integrations,
     /// The integrations' keys, already sealed locally, one row
     IntegrationSecrets,
+    /// Gate's attempt log, one row per line, keyed by line number
+    GateAttempts,
+    /// The acceptance criteria written for Gate's replays, keyed by
+    /// writer and request
+    GateReplayCriteria,
     /// Each agent's session checkpoints, keyed by path
     Sessions,
     /// Each agent's chat notes, keyed by path
@@ -68,7 +73,7 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -86,6 +91,8 @@ impl Table {
         Self::OwedReports,
         Self::Integrations,
         Self::IntegrationSecrets,
+        Self::GateAttempts,
+        Self::GateReplayCriteria,
         Self::Sessions,
         Self::ChatNotes,
     ];
@@ -111,8 +118,10 @@ impl Table {
             Self::OwedReports => 15,
             Self::Integrations => 16,
             Self::IntegrationSecrets => 17,
-            Self::Sessions => 18,
-            Self::ChatNotes => 19,
+            Self::GateAttempts => 18,
+            Self::GateReplayCriteria => 19,
+            Self::Sessions => 20,
+            Self::ChatNotes => 21,
         }
     }
 
@@ -137,6 +146,8 @@ impl Table {
             Self::OwedReports => "owed_reports",
             Self::Integrations => "integrations",
             Self::IntegrationSecrets => "integration_secrets",
+            Self::GateAttempts => "gate_attempts",
+            Self::GateReplayCriteria => "gate_replay_criteria",
             Self::Sessions => "sessions",
             Self::ChatNotes => "chat_notes",
         }

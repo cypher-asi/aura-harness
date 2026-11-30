@@ -171,7 +171,8 @@ stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `channels` 7, `channel_members` 8, `channel_posts` 9, `workflows` 10,
 `workflow_runs` 11, `workflow_run_events` 12, `process_history` 13,
 `approval_rules` 14, `owed_reports` 15, `integrations` 16,
-`integration_secrets` 17, `sessions` 18, `chat_notes` 19. Bodies are
+`integration_secrets` 17, `gate_attempts` 18, `gate_replay_criteria`
+19, `sessions` 20, `chat_notes` 21. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -440,9 +441,10 @@ starting. Local data is never deleted and nothing is copied down.
 | Owed reports | `owed_reports` (`D/inbox-owed.json`, one row; each pass copies the latest) | copied and verified |
 | Integrations | `integrations`, `integration_secrets` (`D/integrations/config.json`, `D/integrations/secrets.sealed`, sealed locally already and sealed again) | copied and verified |
 | Sessions | `sessions` (`D/sessions/<agent>/<ms>.json`), `chat_notes` (`D/sessions/<agent>/notes.jsonl`), by stamp | copied and verified |
+| Gate's learning data | `gate_attempts`, `gate_replay_criteria` | copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows |
 
 The order of the rest: file
-checkpoint metadata, traces, Gate's attempts, cloud state, and last the
+checkpoint metadata, traces, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
 setting, once primary has run cleanly for a while.

@@ -3,7 +3,7 @@
 
 use aura_store_db::RocksStore;
 use aura_store_shadow::{
-    Domain, Families, Files, Registry, Tree, DATA_DIR_GROUPS, GROUPS, TREE_GROUPS,
+    Domain, Families, Files, GateLearning, Registry, Tree, DATA_DIR_GROUPS, GROUPS, TREE_GROUPS,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -34,6 +34,7 @@ pub(crate) fn domains(at: &Stores<'_>) -> Vec<Arc<dyn Domain>> {
     for &group in TREE_GROUPS {
         domains.push(Arc::new(Tree::new(at.data_dir.to_path_buf(), group)));
     }
+    domains.push(Arc::new(GateLearning::in_data_dir(at.data_dir)));
     domains
 }
 
@@ -55,7 +56,7 @@ mod tests {
         assert_eq!(names.first(), Some(&"registry"));
         assert_eq!(
             names.len(),
-            1 + GROUPS.len() + DATA_DIR_GROUPS.len() + TREE_GROUPS.len()
+            2 + GROUPS.len() + DATA_DIR_GROUPS.len() + TREE_GROUPS.len()
         );
         let unique: HashSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len(), "{names:?}");

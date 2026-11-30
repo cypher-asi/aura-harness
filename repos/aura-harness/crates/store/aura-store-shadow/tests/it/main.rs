@@ -8,6 +8,7 @@ mod checked;
 mod domains;
 mod families;
 mod files;
+mod gate;
 mod pg;
 mod primary;
 mod reads;
