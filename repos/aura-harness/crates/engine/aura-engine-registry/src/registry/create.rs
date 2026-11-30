@@ -385,6 +385,7 @@ impl AgentRegistry {
             code: None,
             subtitle: None,
             spawned_by: None,
+            plan_limit_fallback: None,
             legacy_member_of: None,
             id: IdCache::default(),
         }

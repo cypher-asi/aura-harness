@@ -3,7 +3,7 @@
 use crate::event_loop::LoopState;
 use aura_ui::events::{MessageData, MessageRole};
 use aura_ui::UiCommand;
-use tracing::info;
+use tracing::{info, warn};
 
 /// A system line for the chat.
 pub(in crate::event_loop) fn system_message(content: String) -> UiCommand {
@@ -104,7 +104,7 @@ fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand 
     let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
         let now = fallbacks.of(agent);
         let whose = if fallbacks.is_chosen(agent) {
-            "this agent's"
+            "this agent's own, kept across restarts"
         } else {
             "the default (AURA_PLAN_LIMIT_FALLBACK)"
         };
@@ -118,7 +118,14 @@ fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand 
             "Unknown plan-limit fallback: {value}. Use zos or off."
         ));
     };
-    fallbacks.choose(agent, fallback);
+    if let Err(e) = state.hub.choose_plan_fallback(agent, fallback) {
+        warn!(agent = %agent, error = %e, "Could not keep the plan-limit fallback");
+        return UiCommand::ShowWarning(format!(
+            "Plan-limit fallback: {}, but it could not be saved ({e}), so it lasts until the \
+             app restarts.",
+            fallback.as_str()
+        ));
+    }
     info!(agent = %agent, fallback = fallback.as_str(), "Plan-limit fallback set");
     let signed_in = state.auth.vault().zos_session().is_some()
         || state.agent_loop.config().auth_token.is_some();

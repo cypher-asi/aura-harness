@@ -234,6 +234,7 @@ mod identity;
 mod migration;
 mod partial_saves;
 mod persistence;
+mod plan_fallback;
 mod prefixes;
 mod projects;
 mod titles;

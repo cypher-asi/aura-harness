@@ -41,7 +41,7 @@ pub(crate) struct AgentStatus {
     /// Cloud agents whose machine is low on disk, and what it has free
     low_disk: Mutex<HashMap<AgentId, String>>,
     /// Each agent's plan-limit fallback, and which run on their zOS twins
-    pub(crate) plan_fallbacks: super::plan_fallback::PlanFallbacks,
+    pub(crate) plan_fallbacks: super::PlanFallbacks,
 }
 
 /// A start's, a reconnect's or an update's plan, by stage key, what it
