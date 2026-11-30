@@ -838,7 +838,7 @@ as a whole can't be ignored):
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
 | `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
-| `gateway.yml` (new) | `repos/aura-gateway`; clippy warns until its warnings are cleared, then add `-- -D warnings` | the gateway, the toolchain |
+| `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
 
 Each workflow also runs when its own file changes. The image builds

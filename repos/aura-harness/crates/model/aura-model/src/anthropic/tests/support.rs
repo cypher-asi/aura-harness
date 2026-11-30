@@ -126,6 +126,25 @@ pub(super) async fn serve_json_once(body: &str) -> (SocketAddr, JoinHandle<Strin
     serve_once(json_ok(body), 8192).await
 }
 
+/// Answer one connection per entry of `responses`, in order, and hand
+/// back every captured request. The server stops after the last one.
+pub(super) async fn serve_sequence(
+    responses: Vec<String>,
+) -> (SocketAddr, JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let mut requests = Vec::with_capacity(responses.len());
+        for response in responses {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            requests.push(read_request(&mut socket, 8192).await);
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+        requests
+    });
+    (addr, server)
+}
+
 /// [`serve_once`] with a Cloudflare WAF `403` HTML page.
 pub(super) async fn serve_cloudflare_block_once(body: &str) -> (SocketAddr, JoinHandle<String>) {
     let headers = "Content-Type: text/html\r\ncf-ray: ray-test";

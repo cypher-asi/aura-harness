@@ -221,6 +221,7 @@ fn limit_reached_error() -> ReasonerError {
         wait: None,
         message: "429 Too Many Requests".into(),
         request_id: None,
+        extra_usage: None,
     }))
 }
 

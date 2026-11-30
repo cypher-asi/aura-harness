@@ -130,6 +130,7 @@ async fn a_refused_plan_fails_at_once_saying_when_it_resets() {
     assert_eq!(limit.plan, Some(crate::Plan::Claude));
     assert_eq!(limit.window.as_deref(), Some("7d"));
     assert_eq!(limit.resets_at, Some(resets_at));
+    assert_eq!(limit.extra_usage, None, "no overage headers, no refusal");
     assert_eq!(
         err.to_string(),
         "Claude plan limit reached (weekly window); it resets in 3d 4h."

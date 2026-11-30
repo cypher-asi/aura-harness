@@ -2,7 +2,7 @@
 
 use aura_gateway_core::AppError;
 
-use super::{CheckBalanceResponse, UsageResponse};
+use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
 
 /// Pre-check whether a user has sufficient credits.
 pub async fn check_credits(
@@ -53,11 +53,7 @@ pub async fn report_image_usage(
     client: &reqwest::Client,
     billing_url: &str,
     api_key: &str,
-    event_id: &str,
-    user_id: &str,
-    provider: &str,
-    model: &str,
-    cost_cents: i64,
+    usage: &ImageUsage<'_>,
 ) -> Result<UsageResponse, AppError> {
     let url = format!("{billing_url}/v1/usage");
 
@@ -66,13 +62,13 @@ pub async fn report_image_usage(
         .header("x-api-key", api_key)
         .header("x-service-name", "aura-router")
         .json(&serde_json::json!({
-            "event_id": event_id,
-            "user_id": user_id,
-            "cost_cents": cost_cents,
+            "event_id": usage.event_id,
+            "user_id": usage.user_id,
+            "cost_cents": usage.cost_cents,
             "metric": {
                 "type": "llm_tokens",
-                "provider": provider,
-                "model": model,
+                "provider": usage.provider,
+                "model": usage.model,
                 "input_tokens": 0,
                 "output_tokens": 0
             }
@@ -100,15 +96,18 @@ pub async fn report_usage(
     client: &reqwest::Client,
     billing_url: &str,
     api_key: &str,
-    event_id: &str,
-    user_id: &str,
-    provider: &str,
-    model: &str,
-    input_tokens: u64,
-    output_tokens: u64,
-    cost_cents: Option<i64>,
-    metadata: Option<serde_json::Value>,
+    usage: LlmUsage<'_>,
 ) -> Result<UsageResponse, AppError> {
+    let LlmUsage {
+        event_id,
+        user_id,
+        provider,
+        model,
+        input_tokens,
+        output_tokens,
+        cost_cents,
+        metadata,
+    } = usage;
     let url = format!("{billing_url}/v1/usage");
     let mut body = serde_json::json!({
         "event_id": event_id,

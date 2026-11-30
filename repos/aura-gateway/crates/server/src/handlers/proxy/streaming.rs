@@ -6,16 +6,19 @@ use super::*;
 pub(super) async fn handle_streaming(
     auth: AuthUser,
     state: AppState,
-    model: &str,
-    provider: providers::Provider,
-    openai_api: providers::OpenAiApi,
-    provider_name: &str,
-    upstream_resp: reqwest::Response,
-    provider_request_id: String,
-    session_ctx: Option<storage::SessionContext>,
-    user_content: String,
-    request_start: std::time::Instant,
+    call: UpstreamCall<'_>,
 ) -> Result<Response, AppError> {
+    let UpstreamCall {
+        model,
+        provider,
+        openai_api,
+        provider_name,
+        upstream_resp,
+        provider_request_id,
+        session_ctx,
+        user_content,
+        request_start,
+    } = call;
     let model_owned = model.to_string();
     let provider_owned = provider_name.to_string();
     let (tee_stream, usage_rx) = stream::proxy_stream(
@@ -79,12 +82,14 @@ pub(super) async fn handle_streaming(
                             storage_url,
                             storage_token,
                             &ctx,
-                            &user_id,
-                            &user_content,
-                            "[streamed response]",
-                            None,
-                            usage.input_tokens,
-                            usage.output_tokens,
+                            &storage::SessionEvents {
+                                user_id: &user_id,
+                                user_content: &user_content,
+                                assistant_content: "[streamed response]",
+                                thinking: None,
+                                input_tokens: usage.input_tokens,
+                                output_tokens: usage.output_tokens,
+                            },
                         )
                         .await;
                     }

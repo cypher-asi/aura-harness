@@ -6,16 +6,30 @@ fn optional_uuid(value: Option<&str>) -> Option<String> {
         .map(|id| id.to_string())
 }
 
-fn usage_payload(
-    user_id: &str,
-    org_id: Option<&str>,
-    project_id: Option<&str>,
-    model: &str,
+/// One usage row for aura-network, before UUID sanitizing and clamping.
+#[derive(Debug, Clone, Copy)]
+struct UsageRecord<'a> {
+    user_id: &'a str,
+    org_id: Option<&'a str>,
+    project_id: Option<&'a str>,
+    model: &'a str,
     input_tokens: u64,
     output_tokens: u64,
     cost_usd: f64,
     duration_ms: u64,
-) -> serde_json::Value {
+}
+
+fn usage_payload(record: UsageRecord<'_>) -> serde_json::Value {
+    let UsageRecord {
+        user_id,
+        org_id,
+        project_id,
+        model,
+        input_tokens,
+        output_tokens,
+        cost_usd,
+        duration_ms,
+    } = record;
     // aura-network deserializes userId/orgId/projectId as UUIDs before its
     // handler can resolve zeroUserId. Auth0 subjects and Home/local project
     // labels are valid router context but are not UUIDs, so forwarding them
@@ -81,7 +95,7 @@ pub async fn record_usage(
     let result = client
         .post(&url)
         .header("x-internal-token", token)
-        .json(&usage_payload(
+        .json(&usage_payload(UsageRecord {
             user_id,
             org_id,
             project_id,
@@ -90,7 +104,7 @@ pub async fn record_usage(
             output_tokens,
             cost_usd,
             duration_ms,
-        ))
+        }))
         .send()
         .await;
 
@@ -121,7 +135,7 @@ pub async fn record_usage(
 
 #[cfg(test)]
 mod tests {
-    use super::usage_payload;
+    use super::{usage_payload, UsageRecord};
 
     #[test]
     fn usage_payload_preserves_network_uuids() {
@@ -129,16 +143,19 @@ mod tests {
         let org_id = uuid::Uuid::new_v4();
         let project_id = uuid::Uuid::new_v4();
 
-        let payload = usage_payload(
-            &user_id.to_string(),
-            Some(&org_id.to_string()),
-            Some(&project_id.to_string()),
-            "aura-claude-haiku-4-5",
-            12,
-            7,
-            0.01,
-            250,
-        );
+        let user_id_text = user_id.to_string();
+        let org_id_text = org_id.to_string();
+        let project_id_text = project_id.to_string();
+        let payload = usage_payload(UsageRecord {
+            user_id: &user_id_text,
+            org_id: Some(&org_id_text),
+            project_id: Some(&project_id_text),
+            model: "aura-claude-haiku-4-5",
+            input_tokens: 12,
+            output_tokens: 7,
+            cost_usd: 0.01,
+            duration_ms: 250,
+        });
 
         assert_eq!(payload["userId"], user_id.to_string());
         assert_eq!(payload["zeroUserId"], user_id.to_string());
@@ -151,16 +168,16 @@ mod tests {
 
     #[test]
     fn usage_payload_sanitizes_non_uuid_router_context() {
-        let payload = usage_payload(
-            "auth0|customer-725",
-            Some("my-team"),
-            Some("home"),
-            "aura-grok-4-5",
-            u64::MAX,
-            u64::MAX,
-            f64::NAN,
-            u64::MAX,
-        );
+        let payload = usage_payload(UsageRecord {
+            user_id: "auth0|customer-725",
+            org_id: Some("my-team"),
+            project_id: Some("home"),
+            model: "aura-grok-4-5",
+            input_tokens: u64::MAX,
+            output_tokens: u64::MAX,
+            cost_usd: f64::NAN,
+            duration_ms: u64::MAX,
+        });
 
         assert_eq!(payload["userId"], uuid::Uuid::nil().to_string());
         assert_eq!(payload["zeroUserId"], "auth0|customer-725");
