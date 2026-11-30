@@ -8,6 +8,9 @@ use aura_db::{
 };
 use sqlx::Executor as _;
 
+const AGENTS: Table = Table::new(1, "agents");
+const PROJECTS: Table = Table::new(2, "projects");
+
 fn row(key: &str, version: u8) -> KeyedRow {
     KeyedRow {
         key: key.as_bytes().to_vec(),
@@ -18,9 +21,7 @@ fn row(key: &str, version: u8) -> KeyedRow {
 
 async fn put(db: &TestDb, tenant: Tenant, writer: Uuid, rows: &[KeyedRow]) {
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-    put_keyed(&mut tx, writer, Table::Agents, rows)
-        .await
-        .unwrap();
+    put_keyed(&mut tx, writer, AGENTS, rows).await.unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -41,21 +42,21 @@ async fn rows_are_put_replaced_and_deleted_per_writer_and_table() {
     put(&db, tenant, one, &[row("a", 2)]).await;
 
     assert_eq!(
-        read(&db, tenant, one, Table::Agents).await,
+        read(&db, tenant, one, AGENTS).await,
         [row("a", 2), row("b", 1)]
     );
-    assert_eq!(read(&db, tenant, two, Table::Agents).await, [row("a", 9)]);
-    assert!(read(&db, tenant, one, Table::Projects).await.is_empty());
+    assert_eq!(read(&db, tenant, two, AGENTS).await, [row("a", 9)]);
+    assert!(read(&db, tenant, one, PROJECTS).await.is_empty());
 
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-    delete_keyed(&mut tx, one, Table::Agents, &[b"a".to_vec()])
+    delete_keyed(&mut tx, one, AGENTS, &[b"a".to_vec()])
         .await
         .unwrap();
-    let digests = keyed_digests(&mut tx, one, Table::Agents).await.unwrap();
+    let digests = keyed_digests(&mut tx, one, AGENTS).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(digests, [(b"b".to_vec(), vec![1; 32])]);
     assert_eq!(
-        read(&db, tenant, two, Table::Agents).await,
+        read(&db, tenant, two, AGENTS).await,
         [row("a", 9)],
         "another writer's stay"
     );
@@ -72,12 +73,12 @@ async fn a_bad_digest_is_refused_and_nothing_lands() {
     let mut bad = row("x", 1);
     bad.digest.pop();
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-    let err = put_keyed(&mut tx, writer, Table::Agents, &[row("w", 1), bad])
+    let err = put_keyed(&mut tx, writer, AGENTS, &[row("w", 1), bad])
         .await
         .unwrap_err();
     assert!(matches!(err, DbError::InvalidBatch { .. }), "{err:?}");
     drop(tx);
-    assert!(read(&db, tenant, writer, Table::Agents).await.is_empty());
+    assert!(read(&db, tenant, writer, AGENTS).await.is_empty());
     db.close().await;
 }
 
@@ -90,7 +91,7 @@ async fn one_org_sees_none_of_another_orgs_keyed_rows() {
     let bob = ensure_personal_org(&db.app, "zos-bob").await.unwrap();
     let writer = Uuid::now_v7();
     put(&db, alice, writer, &[row("a", 1)]).await;
-    assert!(read(&db, bob, writer, Table::Agents).await.is_empty());
+    assert!(read(&db, bob, writer, AGENTS).await.is_empty());
 
     // Not by name of a partition either, nor without a tenant.
     let mut app = db.app.acquire().await.unwrap();
