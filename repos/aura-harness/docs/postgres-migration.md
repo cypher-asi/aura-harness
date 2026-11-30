@@ -170,7 +170,7 @@ stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
 `runtime_capabilities` 4, `user_tool_defaults` 5, `memories` 6,
 `channels` 7, `channel_members` 8, `channel_posts` 9, `workflows` 10,
 `workflow_runs` 11, `workflow_run_events` 12, `process_history` 13,
-`approval_rules` 14. Bodies are
+`approval_rules` 14, `owed_reports` 15. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -428,9 +428,9 @@ starting. Local data is never deleted and nothing is copied down.
 | Channels | `channels` (with slugs and project links), `channel_members` (with the reverse index), `channel_posts` | copied and verified; posts as keyed rows, each pass listing them all |
 | Workflows | `workflows` (with versions and schedules), `workflow_runs`, `workflow_run_events` | copied and verified |
 | Hub files | `process_history`, `approval_rules` (`D/process_history.json`, `D/approvals.json`, each file one row, sealed on the way in) | copied and verified |
+| Owed reports | `owed_reports` (`D/inbox-owed.json`, one row; each pass copies the latest) | copied and verified |
 
-The order of the rest: owed
-reports, integrations, sessions and chat notes (with blobs), file
+The order of the rest: integrations, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, Gate's attempts, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own

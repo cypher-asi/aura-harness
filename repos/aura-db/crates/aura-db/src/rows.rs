@@ -51,11 +51,13 @@ pub enum Table {
     ProcessHistory,
     /// The hub's approval rules, one row
     ApprovalRules,
+    /// The inbox's saved state: owed reports and queued work, one row
+    OwedReports,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -70,6 +72,7 @@ impl Table {
         Self::WorkflowRunEvents,
         Self::ProcessHistory,
         Self::ApprovalRules,
+        Self::OwedReports,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -90,6 +93,7 @@ impl Table {
             Self::WorkflowRunEvents => 12,
             Self::ProcessHistory => 13,
             Self::ApprovalRules => 14,
+            Self::OwedReports => 15,
         }
     }
 
@@ -111,6 +115,7 @@ impl Table {
             Self::WorkflowRunEvents => "workflow_run_events",
             Self::ProcessHistory => "process_history",
             Self::ApprovalRules => "approval_rules",
+            Self::OwedReports => "owed_reports",
         }
     }
 }

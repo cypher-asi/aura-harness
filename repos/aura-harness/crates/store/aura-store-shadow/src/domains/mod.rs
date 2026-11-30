@@ -28,7 +28,7 @@ mod verify;
 pub use families::{
     Families, FamilyGroup, FamilyTable, CHANNELS, GROUPS, MEMORIES, SETTINGS, WORKFLOWS,
 };
-pub use files::{FileGroup, FileTable, Files, DATA_DIR_GROUPS, HUB_FILES, MAX_FILE};
+pub use files::{FileGroup, FileTable, Files, DATA_DIR_GROUPS, HUB_FILES, MAX_FILE, OWED_REPORTS};
 pub use registry::Registry;
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};

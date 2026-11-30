@@ -66,3 +66,20 @@ async fn a_folder_without_the_files_copies_nothing_and_matches() {
     assert_eq!(finding(&sync).await, DomainFinding::Match);
     db.close().await;
 }
+
+#[tokio::test]
+async fn the_owed_reports_are_copied_as_they_change() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let owed = dir.path().join("inbox-owed.json");
+    std::fs::write(&owed, br#"{"owed":[{"to":"COO2"}]}"#).unwrap();
+    let sync = syncing(&db, dir.path(), &aura_store_shadow::OWED_REPORTS).await;
+    let first = sync.sync_domains().await.remove(0).unwrap();
+    assert_eq!((first.domain, first.sent), ("owed reports", 1));
+    std::fs::write(&owed, br#"{"owed":[]}"#).unwrap();
+    assert_eq!(sync.sync_domains().await.remove(0).unwrap().sent, 1);
+    assert_eq!(finding(&sync).await, DomainFinding::Match);
+    db.close().await;
+}

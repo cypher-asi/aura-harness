@@ -35,8 +35,16 @@ pub const HUB_FILES: FileGroup = FileGroup {
     tables: &[Table::ProcessHistory, Table::ApprovalRules],
 };
 
+/// The inbox's saved state: owed reports and queued inbox work, written
+/// every 200 ms while it changes; each pass copies the latest.
+pub const OWED_REPORTS: FileGroup = FileGroup {
+    name: "owed reports",
+    files: &[("inbox-owed.json", Table::OwedReports)],
+    tables: &[Table::OwedReports],
+};
+
 /// Every group in the data dir, in section 7.1's order.
-pub const DATA_DIR_GROUPS: &[&FileGroup] = &[&HUB_FILES];
+pub const DATA_DIR_GROUPS: &[&FileGroup] = &[&HUB_FILES, &OWED_REPORTS];
 
 /// Files of one folder, as one domain.
 pub struct Files {
