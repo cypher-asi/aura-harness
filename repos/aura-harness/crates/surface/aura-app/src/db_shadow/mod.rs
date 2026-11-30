@@ -22,7 +22,7 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{CheckedHeads, Domain, PgReads, ShadowSync};
+use aura_store_shadow::{CheckedHeads, Domain, Opening, PgReads, ShadowSync};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -178,57 +178,31 @@ impl Run {
     }
 }
 
-/// The stores copied besides the record, in section 7's order
-/// (`docs/postgres-migration.md`, phase 5), of `store` and the files of
-/// its data dir `data_dir`; `secondary` when it is opened as a RocksDB
-/// secondary (`aura db verify`).
+/// Every store copied besides the record (`aura_store_shadow::stores`),
+/// in section 7.1's order (`docs/postgres-migration.md`, phase 5), of
+/// `store` and the files of its data dir `data_dir`; `secondary` when it
+/// is opened as a RocksDB secondary (`aura db verify`). A store is added
+/// in its own module there, never here.
 pub(crate) fn domains(
     store: &Arc<RocksStore>,
     data_dir: &Path,
     secondary: bool,
 ) -> Vec<Arc<dyn Domain>> {
-    use aura_store_shadow as shadow;
-    let registry = if secondary {
-        shadow::Registry::secondary(Arc::clone(store))
-    } else {
-        shadow::Registry::new(Arc::clone(store))
+    let cloud_home = crate::event_loop::cloud_home();
+    let at = Opening {
+        store,
+        data_dir,
+        cloud_home: &cloud_home,
+        secondary,
+        record_row,
     };
-    // One slot per store, sorted by code (`aura_db::Table`). A store adds
-    // its line under its own slot's comment, naming its domain through
-    // `shadow::`, and changes no other line, so stores landing in
-    // parallel merge cleanly.
-    vec![
-        // 1-3: registry
-        Arc::new(registry),
-        // 4-5: agent settings
-        Arc::new(shadow::Families::settings(Arc::clone(store))),
-        // 6: memories
-        Arc::new(shadow::Memories::new(Arc::clone(store))),
-        // 7-9: channels
-        Arc::new(shadow::Channels::new(Arc::clone(store))),
-        // 10-12: workflows
-        Arc::new(shadow::Workflows::new(Arc::clone(store))),
-        // 13-14: process history and approval rules
-        Arc::new(shadow::HistoryAndRules::new(data_dir)),
-        // 15: owed reports
-        Arc::new(shadow::OwedReports::of_store(store)),
-        // 16-17: integrations
-        Arc::new(shadow::Integrations::new(store, data_dir)),
-        // 18-19: Gate's learning data
-        Arc::new(shadow::GateLearning::of_store(store)),
-        // 20-21: sessions and chat notes
-        Arc::new(shadow::Sessions::new(store, data_dir)),
-        // 22: file checkpoints
-        Arc::new(shadow::FileCheckpointMeta::of_store(store)),
-        // 25-27: cloud state
-        Arc::new(shadow::CloudState::in_dir(crate::event_loop::cloud_home())),
-        // 40-41: merge queue
-        Arc::new(shadow::MergeQueues::new(Arc::clone(store), secondary)),
-        // 110-112: traces
-        Arc::new(shadow::Traces::new(Arc::clone(store), |entry| {
-            serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()
-        })),
-    ]
+    aura_store_shadow::open_all(aura_store_shadow::stores::ALL, &at)
+}
+
+/// A record entry as the traces store keeps its record row, which the
+/// traces copy dedupes against the record (`aura-agent-trace`).
+fn record_row(entry: &aura_core_types::RecordEntry) -> Option<Vec<u8>> {
+    serde_json::to_vec(&aura_agent_trace::RecordRow::from_entry(entry)).ok()
 }
 
 /// Start `reads`' own connection, on its thread, as `tenant`. A failure
@@ -253,6 +227,15 @@ mod tests {
         Owner::Zos {
             user_id: "u1".to_string(),
         }
+    }
+
+    #[test]
+    fn every_listed_store_is_opened_registry_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(RocksStore::open(dir.path().join("db"), false).unwrap());
+        let opened = domains(&store, dir.path(), false);
+        assert_eq!(opened.len(), aura_store_shadow::stores::ALL.len());
+        assert_eq!(opened.first().map(|domain| domain.name()), Some("registry"));
     }
 
     #[test]

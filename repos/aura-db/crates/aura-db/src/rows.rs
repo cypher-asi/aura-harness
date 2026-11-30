@@ -7,7 +7,8 @@
 //!
 //! - Every row is the tenant's and one writer's: each query binds both,
 //!   so one data directory's copy never reads or deletes another's.
-//! - [`Table`] is closed: the kind codes are stable and never reused.
+//! - A [`Table`]'s code is stable and never reused: [`crate::ASSIGNED`]
+//!   lists every code given out, and its tests keep them unique and fixed.
 //! - [`put_keyed`] and [`delete_keyed`] run in the caller's [`TenantTx`],
 //!   so a pass lands whole or not at all.
 //! - Bodies are opaque: the harness seals them; `digest` is its keyed
@@ -20,204 +21,43 @@ use uuid::Uuid;
 /// Most rows sent in one statement.
 const PUT_BATCH: usize = 500;
 
-/// The store a keyed row belongs to: a table of section 2.2.
+/// The table a keyed row belongs to: one of a store's tables (section
+/// 2.2), stored as `kind`.
 ///
-/// This enum is the one place a `kind` code is assigned. Every Phase 5
-/// store's tables are listed here, built or not, so stores written in
-/// parallel never pick the same number: a store's PR uses its variants
-/// and adds none. A new table takes the next free code, in its own PR,
-/// and goes in [`Table::ALL`], [`Table::code`], [`Table::name`] and the
-/// pinned list in this module's tests.
-///
-/// Every list of tables here is one per line, sorted by code, with a
-/// trailing comma, and none carries a count: a new table adds one line
-/// to each and changes none.
+/// A store declares its own tables, in its own module, with
+/// [`Table::new`]; nothing here lists them, so stores written in
+/// parallel add no line to a shared list. The codes given out so far are
+/// [`crate::ASSIGNED`], whose tests keep them unique and keep a landed
+/// code from moving. Ordered by code, then name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Table {
-    // One per line, sorted by code.
-    /// The registry's agents, keyed by agent id
-    Agents,
-    /// The registry's projects, keyed by project id
-    Projects,
-    /// The registry's settings, one row
-    RegistryMeta,
-    /// Each agent's runtime capability ledger, keyed by agent id
-    RuntimeCapabilities,
-    /// Each user's tool permission defaults, keyed by user id
-    UserToolDefaults,
-    /// Each agent's memories, folded from its record
-    AgentMemories,
-    /// The channels, with their slugs and project links
-    Channels,
-    /// The channels' members and their reverse index
-    ChannelMembers,
-    /// The channels' posts, by channel and seq
-    ChannelPosts,
-    /// The workflows, with their versions and schedules
-    Workflows,
-    /// The workflows' runs
-    WorkflowRuns,
-    /// The workflow runs' events, by run and seq
-    WorkflowRunEvents,
-    /// The Processes tab's finished rows, keyed by start time and id
-    ProcessHistory,
-    /// The "always allow" approval rules, one row
-    ApprovalRules,
-    /// The inbox's owed reports
-    OwedReports,
-    /// The integrations' settings
-    Integrations,
-    /// The integrations' keys, already sealed locally
-    IntegrationSecrets,
-    /// Gate's attempt log, one row per line, keyed by line number
-    GateAttempts,
-    /// The acceptance criteria written for Gate's replays, keyed by
-    /// writer and request
-    GateReplayCriteria,
-    /// Each agent's session checkpoints
-    Sessions,
-    /// Each agent's chat notes
-    ChatNotes,
-    /// Each agent's file checkpoint manifests (the copies of the edited
-    /// files stay files)
-    FileCheckpoints,
-    /// The hub's cloud placements, keyed by `<field>/<entry>`
-    CloudPlacements,
-    /// The hub's snapshot index, keyed by `<field>/<entry>`
-    CloudSnapshots,
-    /// The work saved at each cloud machine's last sleep, keyed by agent
-    /// id
-    CloudSavedPatches,
-    /// Each repo's merge queue file as stored, keyed by a hash of the
-    /// repo's common git dir
-    MergeQueues,
-    /// Each repo's merge history, one committed line per row, keyed by
-    /// the repo's key and the line's index
-    MergeHistory,
-    /// Each trace run's metadata and scorecard, keyed `meta/{run}` and
-    /// `summary/{run}`
-    TraceRuns,
-    /// Each trace run's steps, rewards and record rows, keyed
-    /// `{run}/{kind}/{n}`; a record row equal to its record entry is a
-    /// reference to it (D6)
-    TraceSteps,
-    /// The runs of each owner, keyed `{owner}/{run}`, empty bodies
-    TraceIndex,
+pub struct Table {
+    code: i16,
+    name: &'static str,
 }
 
 impl Table {
-    /// Every table, in code order.
-    // One per line, sorted by code.
-    pub const ALL: &'static [Self] = &[
-        Self::Agents,
-        Self::Projects,
-        Self::RegistryMeta,
-        Self::RuntimeCapabilities,
-        Self::UserToolDefaults,
-        Self::AgentMemories,
-        Self::Channels,
-        Self::ChannelMembers,
-        Self::ChannelPosts,
-        Self::Workflows,
-        Self::WorkflowRuns,
-        Self::WorkflowRunEvents,
-        Self::ProcessHistory,
-        Self::ApprovalRules,
-        Self::OwedReports,
-        Self::Integrations,
-        Self::IntegrationSecrets,
-        Self::GateAttempts,
-        Self::GateReplayCriteria,
-        Self::Sessions,
-        Self::ChatNotes,
-        Self::FileCheckpoints,
-        Self::CloudPlacements,
-        Self::CloudSnapshots,
-        Self::CloudSavedPatches,
-        Self::MergeQueues,
-        Self::MergeHistory,
-        Self::TraceRuns,
-        Self::TraceSteps,
-        Self::TraceIndex,
-    ];
+    /// The table stored as `kind` `code`, named `name` in section 2.2.
+    /// A code must be positive (the column's `CHECK (kind > 0)`); a
+    /// constant that isn't fails to compile.
+    ///
+    /// # Panics
+    /// When `code` is not positive: at compile time for a constant.
+    #[must_use]
+    pub const fn new(code: i16, name: &'static str) -> Self {
+        assert!(code > 0, "a keyed_rows code must be positive");
+        Self { code, name }
+    }
 
     /// The table's stable code, stored as `kind`.
     #[must_use]
     pub const fn code(self) -> i16 {
-        // One per line, sorted by code.
-        match self {
-            Self::Agents => 1,
-            Self::Projects => 2,
-            Self::RegistryMeta => 3,
-            Self::RuntimeCapabilities => 4,
-            Self::UserToolDefaults => 5,
-            Self::AgentMemories => 6,
-            Self::Channels => 7,
-            Self::ChannelMembers => 8,
-            Self::ChannelPosts => 9,
-            Self::Workflows => 10,
-            Self::WorkflowRuns => 11,
-            Self::WorkflowRunEvents => 12,
-            Self::ProcessHistory => 13,
-            Self::ApprovalRules => 14,
-            Self::OwedReports => 15,
-            Self::Integrations => 16,
-            Self::IntegrationSecrets => 17,
-            Self::GateAttempts => 18,
-            Self::GateReplayCriteria => 19,
-            Self::Sessions => 20,
-            Self::ChatNotes => 21,
-            Self::FileCheckpoints => 22,
-            Self::CloudPlacements => 25,
-            Self::CloudSnapshots => 26,
-            Self::CloudSavedPatches => 27,
-            // The merge queue and the traces were built apart from the
-            // stores numbered in order, and a code doesn't move once
-            // assigned: ranges needn't be contiguous, only unique.
-            Self::MergeQueues => 40,
-            Self::MergeHistory => 41,
-            Self::TraceRuns => 110,
-            Self::TraceSteps => 111,
-            Self::TraceIndex => 112,
-        }
+        self.code
     }
 
     /// The table's name in section 2.2.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        // One per line, sorted by code.
-        match self {
-            Self::Agents => "agents",
-            Self::Projects => "projects",
-            Self::RegistryMeta => "registry_meta",
-            Self::RuntimeCapabilities => "runtime_capabilities",
-            Self::UserToolDefaults => "user_tool_defaults",
-            Self::AgentMemories => "memories",
-            Self::Channels => "channels",
-            Self::ChannelMembers => "channel_members",
-            Self::ChannelPosts => "channel_posts",
-            Self::Workflows => "workflows",
-            Self::WorkflowRuns => "workflow_runs",
-            Self::WorkflowRunEvents => "workflow_run_events",
-            Self::ProcessHistory => "process_history",
-            Self::ApprovalRules => "approval_rules",
-            Self::OwedReports => "owed_reports",
-            Self::Integrations => "integrations",
-            Self::IntegrationSecrets => "integration_secrets",
-            Self::GateAttempts => "gate_attempts",
-            Self::GateReplayCriteria => "gate_replay_criteria",
-            Self::Sessions => "sessions",
-            Self::ChatNotes => "chat_notes",
-            Self::FileCheckpoints => "file_checkpoints",
-            Self::CloudPlacements => "cloud_placements",
-            Self::CloudSnapshots => "cloud_snapshots",
-            Self::CloudSavedPatches => "cloud_saved_patches",
-            Self::MergeQueues => "merge_queues",
-            Self::MergeHistory => "merge_history",
-            Self::TraceRuns => "trace_runs",
-            Self::TraceSteps => "trace_steps",
-            Self::TraceIndex => "trace_index",
-        }
+        self.name
     }
 }
 
@@ -338,58 +178,18 @@ pub async fn delete_keyed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
-    fn every_table_has_its_own_code_and_name() {
-        let codes: HashSet<i16> = Table::ALL.iter().map(|t| t.code()).collect();
-        let names: HashSet<&str> = Table::ALL.iter().map(|t| t.name()).collect();
-        assert_eq!(codes.len(), Table::ALL.len());
-        assert_eq!(names.len(), Table::ALL.len());
-        assert!(Table::ALL.iter().all(|t| t.code() > 0));
-        let sorted: Vec<i16> = Table::ALL.iter().map(|t| t.code()).collect();
-        assert!(sorted.windows(2).all(|w| w[0] < w[1]), "ALL in code order");
+    fn tables_order_by_code_and_read_back_what_they_were_given() {
+        let (one, two) = (Table::new(2, "b"), Table::new(10, "a"));
+        assert!(one < two, "by code, not name");
+        assert_eq!((two.code(), two.name()), (10, "a"));
+        assert_eq!(one, Table::new(2, "b"));
     }
 
-    /// The codes assigned to every Phase 5 store (section 7.1). A store's
-    /// PR that reuses or moves a code fails here: a code is stored as
-    /// `kind` and never changes once it lands.
     #[test]
-    fn every_store_keeps_its_assigned_code() {
-        // One per line, sorted by code.
-        const ASSIGNED: &[(i16, &str)] = &[
-            (1, "agents"),
-            (2, "projects"),
-            (3, "registry_meta"),
-            (4, "runtime_capabilities"),
-            (5, "user_tool_defaults"),
-            (6, "memories"),
-            (7, "channels"),
-            (8, "channel_members"),
-            (9, "channel_posts"),
-            (10, "workflows"),
-            (11, "workflow_runs"),
-            (12, "workflow_run_events"),
-            (13, "process_history"),
-            (14, "approval_rules"),
-            (15, "owed_reports"),
-            (16, "integrations"),
-            (17, "integration_secrets"),
-            (18, "gate_attempts"),
-            (19, "gate_replay_criteria"),
-            (20, "sessions"),
-            (21, "chat_notes"),
-            (22, "file_checkpoints"),
-            (25, "cloud_placements"),
-            (26, "cloud_snapshots"),
-            (27, "cloud_saved_patches"),
-            (40, "merge_queues"),
-            (41, "merge_history"),
-            (110, "trace_runs"),
-            (111, "trace_steps"),
-            (112, "trace_index"),
-        ];
-        let actual: Vec<(i16, &str)> = Table::ALL.iter().map(|t| (t.code(), t.name())).collect();
-        assert_eq!(actual, ASSIGNED);
+    #[should_panic(expected = "positive")]
+    fn a_code_that_isnt_positive_is_refused() {
+        let _ = Table::new(0, "zero");
     }
 }
