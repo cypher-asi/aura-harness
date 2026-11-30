@@ -12,7 +12,7 @@ use crate::{App, Theme};
 use chrono::Local;
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::Line,
     widgets::{Paragraph, Wrap},
     Frame,

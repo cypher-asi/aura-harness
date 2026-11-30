@@ -136,7 +136,7 @@ impl Column {
     fn label(self, text: &str, color: [u8; 4]) -> Label<'_> {
         Label {
             text,
-            face: sans(false),
+            face: SANS,
             size: self.size,
             line_height: self.line,
             shaping: Shaping::Advanced,
@@ -160,10 +160,7 @@ fn contents(
 ) {
     let (fg, muted) = (rgba(palette.fg), rgba(palette.muted));
     let mut y = top;
-    let title = Label {
-        face: sans(true),
-        ..column.label("CONTEXT", muted)
-    };
+    let title = column.label("CONTEXT", muted);
     text.write(&mut out.over, &title, Point::new(column.left, y));
     y += column.line;
     let full = column.label(&indicator.summary_left, indicator.color);
@@ -189,13 +186,11 @@ fn contents(
     text.write(&mut out.over, &footer, at);
 }
 
-fn sans(bold: bool) -> Face {
-    Face {
-        family: Family::Sans,
-        bold,
-        italic: false,
-    }
-}
+const SANS: Face = Face {
+    family: Family::Sans,
+    bold: false,
+    italic: false,
+};
 
 /// The stacked bar across `column` at `y`, each part's share of the
 /// total.

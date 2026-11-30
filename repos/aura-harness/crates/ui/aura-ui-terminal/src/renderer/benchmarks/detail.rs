@@ -11,7 +11,7 @@ use crate::events::{
 use crate::renderer::text::display_width;
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

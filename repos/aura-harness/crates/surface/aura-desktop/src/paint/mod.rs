@@ -326,37 +326,53 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
-            let slide = text_slide(row.slides, row.y, &columns).filter(|_| inside.is_none());
-            let blanked = slide.map(|slide| blank_span(cells, slide));
-            let drawn = blanked.as_deref().unwrap_or(cells);
-            let quads = self.rows.row(
-                columns.start,
-                &drawn[columns.clone()],
-                prose,
-                &row.content,
-                |out| {
-                    let looks = looks.get_or_insert_with(|| brush.looks(cells));
-                    brush.piece(
-                        out,
-                        &Row {
-                            cells: drawn,
-                            looks,
-                        },
-                        columns.clone(),
-                        prose,
-                        &row.content,
-                    );
-                },
-            );
-            match inside {
-                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
-                None => self.frame.extend_lowered(quads, row.top),
-            }
-            if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
-                self.paint_slide(brush, cells, slide, row.top);
-            }
+            self.paint_piece(brush, (row, &mut looks), &columns, prose, inside);
         }
         self.cuts = cuts;
+    }
+
+    /// Paint the `columns` of `row` with the `prose` that flows in them,
+    /// raised and cut as the sliding body they are `inside` is, and the
+    /// status line sliding through them. `looks` are the row's, made the
+    /// first time a piece is drawn rather than taken from the cache.
+    fn paint_piece(
+        &mut self,
+        brush: &mut Brush<'_>,
+        (row, looks): (&Painted<'_>, &mut Option<Vec<brush::Look>>),
+        columns: &Range<usize>,
+        prose: Option<&ProseRow>,
+        inside: Option<&Sliding>,
+    ) {
+        let cells = row.cells;
+        let slide = text_slide(row.slides, row.y, columns).filter(|_| inside.is_none());
+        let blanked = slide.map(|slide| blank_span(cells, slide));
+        let drawn = blanked.as_deref().unwrap_or(cells);
+        let quads = self.rows.row(
+            columns.start,
+            &drawn[columns.clone()],
+            prose,
+            &row.content,
+            |out| {
+                let looks = looks.get_or_insert_with(|| brush.looks(cells));
+                brush.piece(
+                    out,
+                    &Row {
+                        cells: drawn,
+                        looks,
+                    },
+                    columns.clone(),
+                    prose,
+                    &row.content,
+                );
+            },
+        );
+        match inside {
+            Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
+            None => self.frame.extend_lowered(quads, row.top),
+        }
+        if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
+            self.paint_slide(brush, cells, slide, row.top);
+        }
     }
 
     /// The two lines of `slide` moving through the row whose top is `top`

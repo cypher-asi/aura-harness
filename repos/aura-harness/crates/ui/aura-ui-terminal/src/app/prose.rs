@@ -68,27 +68,34 @@ impl ProseRow {
 }
 
 /// The content-face runs in `buffer`. Each marked cell is cleared back
-/// to an ordinary underline color.
+/// to an ordinary underline color. Blanks at the start of a run are left
+/// out: a proportional space is narrower than a cell, so words after them
+/// would start left of their column. Blanks at its end stay, as room for
+/// words that set wider than their cells, such as capitals.
 fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
     let mut runs = Vec::new();
     let (width, height) = (buffer.area.width, buffer.area.height);
     for y in 0..height {
         let mut x = 0;
         while x < width {
-            if buffer[(x, y)].underline_color == CONTENT_MARK {
-                let start = x;
-                while x < width && buffer[(x, y)].underline_color == CONTENT_MARK {
-                    buffer[(x, y)].underline_color = Color::Reset;
-                    x += 1;
-                }
-                runs.push(ContentRun {
-                    y,
-                    x: start,
-                    width: x - start,
-                });
-            } else {
+            if buffer[(x, y)].underline_color != CONTENT_MARK {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < width && buffer[(x, y)].underline_color == CONTENT_MARK {
+                buffer[(x, y)].underline_color = Color::Reset;
                 x += 1;
             }
+            let blank = |at: u16| buffer[(at, y)].symbol().trim().is_empty();
+            let Some(first) = (start..x).find(|&at| !blank(at)) else {
+                continue;
+            };
+            runs.push(ContentRun {
+                y,
+                x: first,
+                width: x - first,
+            });
         }
     }
     runs

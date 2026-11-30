@@ -118,6 +118,37 @@ fn a_row_is_its_backgrounds_then_its_text() {
 }
 
 #[test]
+fn content_text_may_run_over_the_blanks_after_it_but_the_last() {
+    let mut stage = Stage::new();
+    stage.buffer.set_string(0, 0, "AURA    +", Style::default());
+    stage.buffer.set_string(0, 1, "AURA", Style::default());
+    let fill = Style::default().bg(TermColor::Rgb(60, 60, 60));
+    stage.buffer.set_string(4, 1, "  ", fill);
+    stage.buffer.set_string(0, 2, "AURA", Style::default());
+    let width = usize::from(COLS);
+    let room = |y: usize, limit: usize| {
+        let cells = &stage.buffer.content[y * width..(y + 1) * width];
+        let looks: Vec<_> = cells
+            .iter()
+            .map(|cell| brush::Look::of(cell, stage.palette))
+            .collect();
+        brush::room_after(
+            &Row {
+                cells,
+                looks: &looks,
+            },
+            &(0..4),
+            limit,
+        )
+    };
+
+    assert_eq!(room(0, width), 7, "a cell short of the +");
+    assert_eq!(room(0, 6), 5, "and of the end of its piece");
+    assert_eq!(room(1, width), 4, "not onto another background");
+    assert_eq!(room(2, width), width - 1, "a cell short of the row's end");
+}
+
+#[test]
 fn a_status_line_slides_inside_its_row() {
     use aura_ui_terminal::TextSlide;
 

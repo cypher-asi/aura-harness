@@ -6,7 +6,7 @@ use super::{more_label, MoreRows};
 use crate::components::{DiffBlock, DiffView, MessageRole, MoreSection};
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

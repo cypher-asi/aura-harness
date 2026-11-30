@@ -240,14 +240,14 @@ impl Pen<'_, '_> {
             let width = name.width() as f32;
             let (start, end) = (start as f32, end as f32);
             let x = (self.pan.0 + 1.0).clamp(start, (end - width).max(start));
-            self.write(&name, (x, y as f32), color, true, Align::Left);
+            self.write(&name, (x, y as f32), color, Align::Left);
         }
     }
 
     /// Text from canvas point `(x, y)`, the top of a row; in the mono face
     /// a character is a cell wide, as in the terminal. Zoomed far out, a
     /// bar as long as the text.
-    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color, bold: bool, align: Align) {
+    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color, align: Align) {
         let at = Point::new(self.x(x).round(), self.y(y).round());
         if self.zoom < GREEK_BELOW {
             let width = (text.width() as f32 * self.size.0).round();
@@ -263,7 +263,7 @@ impl Pen<'_, '_> {
         }
         let label = Label {
             text,
-            face: Face::mono(bold),
+            face: Face::mono(false),
             size: (self.metrics.font_size * self.zoom * 2.0).round() / 2.0,
             line_height: self.size.1,
             shaping: Shaping::Advanced,

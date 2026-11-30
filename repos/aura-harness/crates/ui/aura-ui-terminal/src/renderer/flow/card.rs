@@ -7,7 +7,7 @@ use crate::events::{FlowKind, TraceNodeStatus};
 use crate::renderer::graph::status_glyph;
 use crate::renderer::text::display_width;
 use crate::Theme;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 
 impl Canvas<'_> {
     fn border(&self, standing: Standing) -> Style {

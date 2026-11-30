@@ -106,6 +106,20 @@ fn is_content(col: usize, content: &[Range<usize>]) -> bool {
     content.iter().any(|run| run.contains(&col))
 }
 
+/// The column the text of a content `run` of `row` may reach: on over
+/// the blanks after it that share its background, before `limit`, short
+/// of the last of them, so it keeps a cell's gap to what follows.
+pub(super) fn room_after(row: &Row<'_>, run: &Range<usize>, limit: usize) -> usize {
+    let bg = row.looks[run.start].bg;
+    let blanks = (run.end..limit)
+        .take_while(|&col| {
+            let cell = &row.cells[col];
+            !cell.skip && cell.symbol().trim().is_empty() && row.looks[col].bg == bg
+        })
+        .count();
+    run.end + blanks.saturating_sub(1)
+}
+
 /// The columns of a row of `len` cells that `prose` flows in, after its
 /// indent.
 pub(super) fn prose_columns(prose: &ProseRow, len: usize) -> Range<usize> {
@@ -168,6 +182,9 @@ impl Brush<'_> {
 
     /// The `columns` of `row`, with the `prose` that flows inside them and
     /// the `content` runs drawn in the proportional face at the grid's size.
+    /// A run whose cells do not share one background, such as one partly
+    /// under a text selection, stays on the grid in the monospace face,
+    /// where its glyphs line up with their backgrounds.
     pub(super) fn piece(
         &mut self,
         out: &mut Layers,
@@ -186,43 +203,99 @@ impl Brush<'_> {
                 let end = run.end.min(columns.end);
                 (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
             })
+            .filter(|run| {
+                let bg = row.looks[run.start].bg;
+                row.looks[run.clone()].iter().all(|look| look.bg == bg)
+            })
             .collect();
         for grid in [columns.start..flow.start, flow.end..columns.end] {
             self.backgrounds(out, row, grid.clone());
             self.cells(out, row, grid, &content);
         }
+        for run in content {
+            let limit = if run.end <= flow.start {
+                flow.start
+            } else {
+                columns.end
+            };
+            let room = room_after(row, &run, limit);
+            self.content_run(out, row, run, room);
+        }
         if let Some(prose) = prose {
             self.prose(out, row, flow, &prose.code);
-        }
-        for run in content {
-            self.content_run(out, row, run);
         }
     }
 
     /// A content-face run, left-aligned in the cells it already occupies,
-    /// at the grid's font size. Proportional glyphs are narrower than the
-    /// cells, so the line does not reflow and the columns beside it stay.
-    fn content_run(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
-        if columns.is_empty() {
-            return;
+    /// at the grid's font size: one piece of text per look, each with its
+    /// own color and decorations. Proportional glyphs are mostly narrower
+    /// than the cells, so the line does not reflow and the columns beside
+    /// it stay; text that measures wider, such as capitals, runs on up to
+    /// column `room` and is cut there with `…`.
+    fn content_run(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>, room: usize) {
+        let (cells, looks) = (row.cells, row.looks);
+        let size = self.metrics.font_size;
+        let right = self.x_at(room);
+        let mut x = self.x_at(columns.start);
+        let mut col = columns.start;
+        while col < columns.end {
+            if cells[col].skip {
+                col += 1;
+                continue;
+            }
+            let look = looks[col];
+            let mut text = String::new();
+            let mut end = col;
+            while end < columns.end && looks[end] == look && !cells[end].skip {
+                let symbol = cells[end].symbol();
+                text.push_str(symbol);
+                // The cells a wide glyph covers hold blanks of their own.
+                end += symbol.width().max(1);
+            }
+            let look = look.at_sweep(looks, col);
+            let face = look.face(Family::Sans);
+            let mut width = self.text.run_width(&text, face, size);
+            let cut = width > right - x;
+            if cut {
+                (text, width) = self.ellipsized(&text, face, size, right - x);
+                if width > right - x {
+                    return;
+                }
+            }
+            if !look.hidden {
+                let at = Point::new(x, 0.0);
+                self.run(out, &text, at, &look, (face, size, Shaping::Advanced));
+            }
+            self.decorate(out, &look, x, x + width);
+            if cut {
+                return;
+            }
+            x += width;
+            col = end;
         }
-        let run: String = row.cells[columns.clone()]
-            .iter()
-            .map(Cell::symbol)
-            .collect();
-        let look = row.looks[columns.start].at_sweep(row.looks, columns.start);
-        let face = (
-            look.face(Family::Sans),
-            self.metrics.font_size,
-            Shaping::Advanced,
-        );
-        self.run(
-            out,
-            &run,
-            Point::new(self.x_at(columns.start), 0.0),
-            &look,
-            face,
-        );
+    }
+
+    /// The longest start of `text` that is no wider than `room` with `…`
+    /// after it, and how wide it measures.
+    fn ellipsized(&mut self, text: &str, face: Face, size: f32, room: f32) -> (String, f32) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut measure = |keep: usize| {
+            let mut cut: String = chars[..keep].iter().collect();
+            cut.truncate(cut.trim_end().len());
+            cut.push('…');
+            let width = self.text.run_width(&cut, face, size);
+            (cut, width)
+        };
+        let (mut fits, mut over) = (0, chars.len());
+        while fits < over {
+            let keep = (fits + over).div_ceil(2);
+            if measure(keep).1 <= room {
+                fits = keep;
+            } else {
+                over = keep - 1;
+            }
+        }
+        measure(fits)
     }
 
     /// A prose row's `columns` after its indent, laid out in flow: runs

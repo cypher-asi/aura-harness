@@ -9,7 +9,7 @@ use crate::app::run_log::{LogPanel, LogRow, LogState};
 use crate::events::LogStatus;
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

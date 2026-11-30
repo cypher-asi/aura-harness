@@ -1,16 +1,17 @@
 //! The panels' title bars, drawn over the framed, empty rows the terminal
 //! UI keeps for them (`App::set_host_chrome`): boxes packed to the left,
 //! each as wide as its label and always outlined, then the panel's info
-//! at the right end. A panel without tabs shows its title in a filled
-//! box; a panel with tabs fills the box of the one it shows. Fills take
-//! the selection color while their panel has focus; otherwise the box is
-//! only outlined. A bar over a view that closes, such as a file shown
-//! over the chat, ends in a close box; a panel that expands to fill the
-//! window has an expand box left of it. A panel whose lists can show the
-//! whole project's items rather than the active agent's ends in a `*`
-//! box, filled like a shown tab while it is on, left of its expand box.
-//! A tab shown as its icon, HOST's computer or BENCH's wrench, has a
-//! square box left of that, lit as the other tabs are.
+//! at the right end. A panel without tabs shows its title in a box with a
+//! faint edge; a panel with tabs outlines the box of the one it shows in
+//! the accent, whether or not the panel has focus. Labels are never bold:
+//! the shown tab's and the title in the content gray, the others muted. A
+//! bar over a view that closes, such as a file shown over the chat, ends
+//! in a close box; a panel that expands to fill the window has an expand
+//! box left of it. A panel whose lists can show the whole project's items
+//! rather than the active agent's ends in a `*` box, outlined like a shown
+//! tab while it is on, left of its expand box. A tab shown as its icon,
+//! HOST's computer or BENCH's wrench, has a square box left of that, lit
+//! as the other tabs are.
 //!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.
@@ -174,7 +175,6 @@ struct BarLayout {
     pane: Pane,
     /// Inside the frame
     rect: Rectangle,
-    focused: bool,
     active: Option<PaneTab>,
     boxes: Vec<Boxed>,
     info: Option<Info>,

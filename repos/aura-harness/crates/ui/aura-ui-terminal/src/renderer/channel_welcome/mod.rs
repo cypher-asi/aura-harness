@@ -23,7 +23,7 @@ use font::Size;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     Frame,
 };
@@ -136,7 +136,7 @@ fn welcome_lines(
 }
 
 /// The banner's rows: its pixel art in `primary`, or the plain `#slug` in
-/// bold.
+/// `foreground`.
 fn banner_lines(banner: Banner, theme: &Theme) -> Vec<Line<'static>> {
     match banner {
         Banner::Art(rows) => {
@@ -146,8 +146,8 @@ fn banner_lines(banner: Banner, theme: &Theme) -> Vec<Line<'static>> {
                 .collect()
         }
         Banner::Plain(text) => {
-            let bold = Style::default().fg(theme.colors.foreground);
-            vec![Line::from(Span::styled(text, bold))]
+            let slug = Style::default().fg(theme.colors.foreground);
+            vec![Line::from(Span::styled(text, slug))]
         }
     }
 }

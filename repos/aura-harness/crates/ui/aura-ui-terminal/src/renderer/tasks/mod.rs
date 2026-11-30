@@ -40,7 +40,7 @@ use crate::{App, Theme};
 use chrono::{Local, NaiveDate};
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Modifier,
     text::{Line, Span},
     Frame,
 };

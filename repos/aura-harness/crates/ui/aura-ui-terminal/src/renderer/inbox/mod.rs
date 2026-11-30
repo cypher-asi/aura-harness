@@ -22,7 +22,7 @@ use crate::app::{HoverTarget, InboxRow, PanelFocus};
 use crate::components::{cell_style, truncate_record_info, CellState};
 use crate::events::MailView;
 use crate::{App, Theme};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{layout::Rect, text::Line, Frame};
 

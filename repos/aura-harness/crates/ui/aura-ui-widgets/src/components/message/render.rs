@@ -6,7 +6,7 @@ use aura_ui::events::MessageRole;
 use chrono::{DateTime, Local};
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
     Frame,

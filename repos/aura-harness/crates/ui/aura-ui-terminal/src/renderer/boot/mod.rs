@@ -17,7 +17,7 @@ use crate::events::BootStageState;
 use crate::Theme;
 use bar::bar_line;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

@@ -12,7 +12,7 @@ use crate::renderer::images::message_image_lines;
 use crate::renderer::segments::{reply_footer, reply_meta};
 use crate::renderer::text::Measure;
 use crate::Theme;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use rayon::prelude::*;
 use std::hash::{Hash, Hasher};

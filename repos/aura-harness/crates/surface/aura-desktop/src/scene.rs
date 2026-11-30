@@ -280,7 +280,7 @@ struct CachedRow {
     start: usize,
     cells: Vec<Cell>,
     flow: Option<Flow>,
-    /// Content-face columns, in the piece's own columns
+    /// Content-face columns of the screen row, cut to the piece
     content: Vec<Range<usize>>,
     /// With the row's top at 0
     quads: Layers,
@@ -335,7 +335,8 @@ impl RowCache {
 
     /// The quads of a piece of a row from column `start`, holding `cells`
     /// and `prose`, with the row's top at 0: `build` makes them the first
-    /// time.
+    /// time. `content` is the screen row's content-face columns; only the
+    /// ones inside the piece count.
     pub fn row(
         &mut self,
         start: usize,
@@ -344,6 +345,13 @@ impl RowCache {
         content: &[Range<usize>],
         build: impl FnOnce(&mut Layers),
     ) -> &Layers {
+        let end = start + cells.len();
+        let content: Vec<Range<usize>> = content
+            .iter()
+            .map(|run| run.start.max(start)..run.end.min(end))
+            .filter(|run| !run.is_empty())
+            .collect();
+        let content = content.as_slice();
         let mut hasher = FxHasher::default();
         start.hash(&mut hasher);
         cells.hash(&mut hasher);
@@ -492,6 +500,25 @@ mod tests {
         let mut built = false;
         cache.row(4, &a, None, &[], |_| built = true);
         assert!(built, "the same cells further along are other quads");
+    }
+
+    #[test]
+    fn only_the_content_runs_inside_a_piece_count() {
+        let mut cache = RowCache::default();
+        let cells = row("hello");
+        let (inside, outside) = (2..5, 12..30);
+        cache.row(0, &cells, None, &[], |_| {});
+        cache.row(0, &cells, None, std::slice::from_ref(&outside), |_| {
+            panic!("a run in another piece of the row")
+        });
+        let mut built = false;
+        cache.row(0, &cells, None, &[inside.clone(), outside], |_| {
+            built = true;
+        });
+        assert!(built, "a run inside the piece is drawn in another face");
+        cache.row(0, &cells, None, &[inside], |_| {
+            panic!("the same run inside the piece")
+        });
     }
 
     #[test]

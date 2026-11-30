@@ -299,6 +299,14 @@ fn grid_buffer() -> Buffer {
     buffer
 }
 
+/// A window the grid fills at `metrics`, under the tab bar.
+fn grid_window(metrics: &Metrics) -> Size {
+    Size::new(
+        (f32::from(COLS) * metrics.cell.width).ceil() + 13.0,
+        tab_bar::height(metrics) + f32::from(ROWS) * metrics.cell.height + 9.0,
+    )
+}
+
 #[test]
 #[ignore = "needs a graphics adapter: cargo test -p aura-desktop -- --ignored gpu"]
 fn the_gpu_paints_the_grid_at_every_zoom() {
@@ -313,10 +321,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
     for size in [14.0, 15.0, 8.0, 21.5, 40.0, 14.0] {
         let metrics = Metrics::new(size);
         let view = View {
-            size: Size::new(
-                (f32::from(COLS) * metrics.cell.width).ceil() + 13.0,
-                tab_bar::height(&metrics) + f32::from(ROWS) * metrics.cell.height + 9.0,
-            ),
+            size: grid_window(&metrics),
             cells: &buffer.content,
             cols: COLS,
             rows: ROWS,

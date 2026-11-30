@@ -69,12 +69,12 @@ themes keep working:
 
 - **Ready (`●`)** and **working (`⬢`)**: `success`
 - **Status dot**: an entry's state as one glyph in one color, the text
-  beside it uncolored. Filled `●` means it is there: `success` done,
-  connected, or under way (the accent; there is no separate blue),
-  `muted` waiting, `error` failed. Hollow
-  `○` in `muted` means not there or not set up. Every dot comes from
-  `components::StatusDot` (a channel's QUEUE, the Integrations panel),
-  so a state looks the same everywhere.
+  beside it uncolored. Filled `●` means it is there: `success` done or
+  connected, `muted` waiting, `error` failed. Half-filled `◐` in
+  `success` means under way, so it reads apart from done in the same
+  accent. Hollow `○` in `muted` means not there or not set up. Every dot
+  comes from `components::StatusDot` (a channel's QUEUE, the
+  Integrations panel), so a state looks the same everywhere.
 - **Waiting (`◐`)**: the accent (`success`)
 - **Error (`✗`)**: `error`
 - **Failed agent**: an agent that errored out is drawn in the Stop
@@ -135,9 +135,8 @@ themes keep working:
 - **Benchmarks** never use `warning` in their detail and progress: a
   stopped or cancelled benchmark, a run that errored and the detail's
   notes read in the accent, and a failed check is an accent `▓` in the
-  progress bar. The BENCH list's dot is the one exception: it is the
-  shared `StatusDot`, so a running benchmark is `Busy`, as anything
-  under way is.
+  progress bar. The BENCH list's dot is the shared `StatusDot`, so a
+  running benchmark is `Busy` (`◐`), as anything under way is.
 - **To-dos**: the words are content gray. The marker carries the state:
   `☐` pending in `muted`, `◐` in progress in the accent, `✓` done in
   `faint`, `⊘` cancelled in `faint` and struck
@@ -353,7 +352,7 @@ started (`components::relative_time`), cut with `…`.
 
 WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
 the first a `list_row` with the shared `StatusDot` in the icon column
-(`●` `warning` while a run is under way, hollow `○` `muted` disabled,
+(`◐` `success` while a run is under way, hollow `○` `muted` disabled,
 `●` `error` enabled with a failed last run, else `●` `success`), the
 name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
 `event · push to main`), and at the right end when it runs next
@@ -385,7 +384,7 @@ MEMBERS). No per-integration glyph is drawn, and nothing else goes on
 the row, no description, status or action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
-`error` failed, `●` in `warning` while a Connect or Test runs. On the
+`error` failed, `◐` in `success` while a Connect or Test runs. On the
 highlighted row the dot takes the selection's colours, as every list's
 icon does.
 
@@ -429,7 +428,7 @@ What the rows are depends on what the tab shows:
 - **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
   one row each; a task, a to-do and an item take two: its mark (the
   shared status dot: `●` pending in `muted`, the aura while a task runs
-  and `●` in `warning` while a to-do does, `●` done in `success` only
+  and `◐` in `success` while a to-do does, `●` done in `success` only
   when proved done, `●` failed in `error`, `○` in `muted` for a failure
   a newer task made up for; then a `muted` `–` closed, settled with
   nothing to prove it done, and a `muted` `⊘` cancelled), its title in
@@ -724,9 +723,9 @@ under a fold arrow, then the timeline, newest first.
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **User messages**: a `muted` `→ ` prompt, then `foreground` text
-- **Replies**: `text`, list markers `muted`, inline code `secondary` on
-  `surface`; each line of text is a paragraph, a blank row above it
-  even where the reply put no empty line before it
+- **Replies**: `text`, list markers `muted`, inline code in the gray of
+  the text around it on `surface`; each line of text is a paragraph, a
+  blank row above it even where the reply put no empty line before it
 - **Fields**: a list item that starts with a short label (`- Path: …`)
   has the label `muted`; blank lines between two such items are not
   drawn, and where the first label of a run of them comes back, a blank

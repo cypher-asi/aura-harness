@@ -29,11 +29,11 @@ pub(super) const fn marker(status: TodoState) -> &'static str {
     }
 }
 
-/// Color of a todo's box: closed todos fade, the one in progress stands
-/// out, pending ones wait in gray.
+/// Color of a todo's marker: the one in progress in the accent, as
+/// anything under way is, pending ones wait in `muted`, closed ones fade.
 pub(super) const fn marker_color(state: TodoState, theme: &Theme) -> Color {
     match state {
-        TodoState::InProgress => theme.colors.foreground,
+        TodoState::InProgress => theme.colors.success,
         TodoState::Pending => theme.colors.muted,
         TodoState::Completed | TodoState::Cancelled | TodoState::Closed => theme.colors.faint,
     }
@@ -42,11 +42,10 @@ pub(super) const fn marker_color(state: TodoState, theme: &Theme) -> Color {
 /// How a todo's text is drawn, everywhere a todo shows: content gray,
 /// struck through when cancelled. The marker carries the state color.
 pub(super) fn todo_style(state: TodoState, theme: &Theme) -> Style {
-    let style = Style::default().fg(marker_color(state, theme));
+    let style = Style::default().fg(theme.colors.text);
     match state {
-        TodoState::InProgress => style,
         TodoState::Cancelled => style.add_modifier(Modifier::CROSSED_OUT),
-        TodoState::Pending | TodoState::Completed | TodoState::Closed => style,
+        _ => style,
     }
 }
 

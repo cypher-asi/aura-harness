@@ -4,7 +4,7 @@ use super::format::{fit, under_way};
 use crate::renderer::text::display_width;
 use crate::Theme;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
 };
 

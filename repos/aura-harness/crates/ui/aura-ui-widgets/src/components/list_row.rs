@@ -334,10 +334,17 @@ pub fn list_primary(theme: &Theme) -> Style {
 }
 
 /// Rows sit on the panel background, turn a subtle gray under the pointer,
-/// and turn the selection color with dark text when selected. `text` is the row's name style when nothing else applies.
+/// and turn the selection color with dark text when selected. `text` is
+/// the row's name style when nothing else applies, set in the content
+/// face (see [`as_content`]).
 pub fn cell_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {
+    fill_style(theme, state, as_content(theme, text))
+}
+
+/// [`cell_style`] for a menu or dialog row: the same fills, with `text`
+/// left as given and on the terminal face.
+pub fn fill_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {
     let colors = &theme.colors;
-    let text = as_content(theme, text);
     let plain = |text: Style| CellStyle {
         bg: None,
         text,
