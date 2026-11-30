@@ -36,7 +36,7 @@ fn an_upload_says_how_far_it_has_got() {
 }
 use std::process::Command;
 
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     assert!(Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -58,7 +58,10 @@ pub(super) fn project() -> tempfile::TempDir {
     dir
 }
 
-pub(super) fn builder(fake: &FakeProvider, home: &Path) -> (SnapshotBuilder, Arc<MemoryLedger>) {
+pub(super) fn builder(
+    fake: &FakeProvider,
+    home: &Path,
+) -> (Arc<SnapshotBuilder>, Arc<MemoryLedger>) {
     builder_with(fake, home, AuraBinary::Installed)
 }
 
@@ -66,9 +69,9 @@ pub(super) fn builder_with(
     fake: &FakeProvider,
     home: &Path,
     binary: AuraBinary,
-) -> (SnapshotBuilder, Arc<MemoryLedger>) {
+) -> (Arc<SnapshotBuilder>, Arc<MemoryLedger>) {
     let ledger = Arc::new(MemoryLedger::default());
-    let builder = SnapshotBuilder::new(
+    let builder = Arc::new(SnapshotBuilder::new(
         Arc::new(fake.clone()),
         ledger.clone(),
         SnapshotSettings {
@@ -79,7 +82,7 @@ pub(super) fn builder_with(
             binary,
         },
         home.join("cloud"),
-    );
+    ));
     (builder, ledger)
 }
 
@@ -307,13 +310,12 @@ async fn a_project_snapshot_is_built_once_and_reused() {
     );
 
     // A lockfile change counts once committed: the snapshot builds from
-    // commits, not the working tree.
+    // commits, not the working tree. Starts take the last one meanwhile.
     std::fs::write(dir.path().join("Cargo.lock"), "v2").expect("write");
     git(dir.path(), &["commit", "-qam", "lock v2"]);
-    builder
-        .ensure_project("p1", dir.path(), None, false)
-        .await
-        .expect("rebuild");
+    let meanwhile = builder.ensure_project("p1", dir.path(), None, false);
+    assert_eq!(meanwhile.await.expect("the last one"), first);
+    builder.rebuilt("p1").await;
     assert_eq!(
         fake.calls_matching("SaveSnapshot(").len(),
         3,

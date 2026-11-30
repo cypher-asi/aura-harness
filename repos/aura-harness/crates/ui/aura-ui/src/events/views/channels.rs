@@ -26,6 +26,11 @@ pub struct ChannelSummary {
     /// depth 0. See [`nest_members`].
     #[serde(default)]
     pub members: Vec<AgentSummary>,
+    /// Its archived members but the coordinator, in the order they joined
+    /// (the newest last), at depth 0; their subagents are left out. A
+    /// member is archived once the task handed out to it is done.
+    #[serde(default)]
+    pub archived_members: Vec<AgentSummary>,
     /// Whether it was archived
     #[serde(default)]
     pub archived: bool,

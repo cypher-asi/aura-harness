@@ -165,6 +165,7 @@ fn the_factory_stages_round_trip_and_a_file_from_before_them_has_none() {
         prompt: None,
         pending: true,
         running: false,
+        handed_out: n.is_multiple_of(2),
     };
     let snapshot = Snapshot {
         flows: (0..MAX_FLOWS + 5).map(flow).collect(),
@@ -174,6 +175,12 @@ fn the_factory_stages_round_trip_and_a_file_from_before_them_has_none() {
     assert_eq!(snapshot.flows.len(), MAX_FLOWS, "bounded, oldest kept");
     file::save(&path, &snapshot).unwrap();
     assert_eq!(file::load(&path), snapshot);
+
+    // A stage saved before handed-out tasks were told apart is no such task.
+    let mut older = serde_json::to_value(flow(0)).unwrap();
+    older.as_object_mut().unwrap().remove("handed_out");
+    let read: SavedFlow = serde_json::from_value(older).unwrap();
+    assert!(!read.handed_out);
 
     // A file written before the stages were kept reads with none.
     let mut old: serde_json::Value = serde_json::to_value(sample()).unwrap();

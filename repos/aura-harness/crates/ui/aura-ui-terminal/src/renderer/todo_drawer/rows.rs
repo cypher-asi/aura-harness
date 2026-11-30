@@ -293,7 +293,7 @@ pub(super) fn count_spans(
         .filter(|t| t.state.is_closed() && !t.is_done())
         .count()
         - dropped;
-    let lit = Style::default().fg(theme.colors.foreground);
+    let lit = Style::default().fg(theme.colors.text);
     let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
     let count = format!("{active} active");
     if working {
@@ -308,7 +308,7 @@ pub(super) fn count_spans(
         }
         spans.push(Span::styled(
             format!(" on {count}"),
-            Style::default().fg(theme.colors.secondary),
+            Style::default().fg(theme.colors.muted),
         ));
     } else {
         spans.push(Span::styled(count, lit));

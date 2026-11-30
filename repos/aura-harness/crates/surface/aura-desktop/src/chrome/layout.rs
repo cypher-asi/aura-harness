@@ -347,7 +347,6 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
     BarLayout {
         pane: pane.pane,
         rect,
-        focused: pane.focused,
         active: pane.active,
         boxes,
         info,

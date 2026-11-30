@@ -63,7 +63,6 @@ impl Pen<'_, '_> {
                             &more,
                             (rect.x as f32 + 2.0, line_top(line)),
                             colors.muted,
-                            false,
                             Align::Left,
                         );
                     }
@@ -76,7 +75,9 @@ impl Pen<'_, '_> {
     }
 
     /// The background and the border of a card, its border colored by
-    /// where it stands to the selection.
+    /// where it stands to the selection: chrome, `faint`, a step up in
+    /// `muted` when linked to the selected card, the selection's color
+    /// on it.
     fn card_frame(
         &mut self,
         standing: Standing,
@@ -87,8 +88,8 @@ impl Pen<'_, '_> {
         let colors = self.colors();
         let border = match standing {
             Standing::Selected => colors.primary,
-            Standing::Linked => colors.secondary.mix(colors.bg, 0.3),
-            Standing::Other => colors.muted.mix(colors.bg, 0.45),
+            Standing::Linked => colors.muted,
+            Standing::Other => colors.faint,
         };
         let out = &mut self.out.under;
         fill(out, left, top, right - left, bottom - top, colors.bg);
@@ -110,13 +111,11 @@ impl Pen<'_, '_> {
         } else {
             colors.fg
         };
-        let bold = head_selected || matches!(node.kind, FlowKind::Prompt | FlowKind::Reply);
         let label = fit(&node.label, rect.width - 4);
         self.write(
             &label,
             (rect.x as f32 + 2.0, line_top(1)),
             head_color,
-            bold,
             Align::Left,
         );
         if let Some((tokens, spent)) = flow.card_stats(card) {
@@ -125,9 +124,9 @@ impl Pen<'_, '_> {
             let tokens = fit(&tokens, room);
             let y = line_top(2);
             let color = colors.secondary;
-            self.write(&tokens, (rect.x as f32 + 2.0, y), color, false, Align::Left);
+            self.write(&tokens, (rect.x as f32 + 2.0, y), color, Align::Left);
             let right = rect.right() as f32 - 2.0;
-            self.write(&spent, (right, y), color, false, Align::Right);
+            self.write(&spent, (right, y), color, Align::Right);
         }
     }
 
@@ -160,7 +159,7 @@ impl Pen<'_, '_> {
             bottom - top,
             colors.bg,
         );
-        self.write(&label, (right, y), color, false, Align::Right);
+        self.write(&label, (right, y), color, Align::Right);
     }
 
     /// The selection's fill across a card's line from canvas row `y`.
@@ -202,26 +201,20 @@ impl Pen<'_, '_> {
                 self.fold_button(at, y);
             }
             let marker = if placed.folded { "▸" } else { "▾" };
-            self.write(marker, (at, y), colors.secondary, false, Align::Left);
+            self.write(marker, (at, y), colors.secondary, Align::Left);
             at += 2.0;
         }
         let (glyph, color) = status_glyph(node.status, colors);
-        self.write(glyph, (at, y), color, false, Align::Left);
+        self.write(glyph, (at, y), color, Align::Left);
         at += 2.0;
         let kind = flow.card_kind_label(card);
-        self.write(
-            kind,
-            (at, y),
-            kind_color(node.kind, colors),
-            true,
-            Align::Left,
-        );
+        self.write(kind, (at, y), kind_color(node.kind, colors), Align::Left);
         at += kind.width() as f32 + 1.0;
         let room = (x1 - 2.0 - at - 1.0).max(0.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let facts = fit(&flow.card_facts(card), room as usize);
         if !facts.is_empty() {
-            self.write(&facts, (x1 - 2.0, y), colors.muted, false, Align::Right);
+            self.write(&facts, (x1 - 2.0, y), colors.muted, Align::Right);
         }
     }
 
@@ -270,22 +263,16 @@ impl Pen<'_, '_> {
         };
         let glyph_color = if selected { text } else { glyph_color };
         let x = rect.x as f32;
-        self.write(glyph, (x + 2.0, y), glyph_color, false, Align::Left);
+        self.write(glyph, (x + 2.0, y), glyph_color, Align::Left);
         let room = rect.width - 4;
         let detail = fit(&node.detail, room / 3);
         let detail_width = detail.width();
         let label_room = room - 2 - detail_width - usize::from(detail_width > 0);
         let label = fit(&node.label, label_room);
-        self.write(&label, (x + 4.0, y), text, selected, Align::Left);
+        self.write(&label, (x + 4.0, y), text, Align::Left);
         if detail_width > 0 {
             let color = if selected { text } else { colors.muted };
-            self.write(
-                &detail,
-                (rect.right() as f32 - 2.0, y),
-                color,
-                false,
-                Align::Right,
-            );
+            self.write(&detail, (rect.right() as f32 - 2.0, y), color, Align::Right);
         }
     }
 }

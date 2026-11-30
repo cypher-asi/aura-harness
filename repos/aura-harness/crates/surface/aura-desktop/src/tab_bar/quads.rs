@@ -84,7 +84,6 @@ impl Bar {
             };
             let label = Label {
                 text: &item.label,
-                face: Face::mono(front),
                 color: rgba(ink),
                 ..pen.plain
             };

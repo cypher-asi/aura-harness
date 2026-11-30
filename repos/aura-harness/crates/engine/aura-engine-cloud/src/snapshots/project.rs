@@ -1,0 +1,285 @@
+//! Building a project's snapshot: its history at the build commit cloned
+//! on a builder made from the base, then its build. A build on the
+//! project's last snapshot instead moves that one's workspace to the
+//! commit, so cargo rebuilds only what changed (a warm build).
+
+use std::path::{Path, PathBuf};
+
+use aura_core_protocol::cloud::SnapshotOrigin;
+use aura_core_types::time::now_ms;
+
+use super::build::{Build, Step};
+use super::build_watch::BuildWatch;
+use super::{SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT};
+use crate::boot::{human_bytes, BootReporter, BootStage};
+use crate::delta::{self, BuildSource, HistoryBundle};
+use crate::error::{CloudError, CloudResult};
+use crate::exec_errors::is_transient;
+use crate::names;
+use crate::provider::MachineOrigin;
+
+/// Warm builds in a row before one is made on the base again: each keeps
+/// all the build output of the one before, what is outdated too.
+pub(super) const MAX_WARM_BUILDS: u32 = 10;
+
+/// The project snapshot a start wants: `project_dir` at `from`, built
+/// with `command` on `base`, for `fingerprint`.
+#[derive(Debug, Clone)]
+pub(super) struct Wanted {
+    pub(super) project_id: String,
+    pub(super) project_dir: PathBuf,
+    pub(super) base: SnapshotRecord,
+    pub(super) command: String,
+    /// Whether `command` is the project's default build.
+    pub(super) default: bool,
+    pub(super) fingerprint: String,
+    pub(super) from: BuildSource,
+}
+
+/// What a project snapshot is built from.
+#[derive(Clone)]
+pub(super) struct ProjectSource {
+    /// The base snapshot a cold build's builder is made from.
+    base: String,
+    /// The fingerprint it is built for.
+    fingerprint: String,
+    /// The project's history at the build commit.
+    history: HistoryBundle,
+    /// The build run on it, and what follows its output.
+    command: String,
+    watch: BuildWatch,
+    /// About how many crates a build on the base compiles.
+    crates: Option<u64>,
+    /// The aura build the base has.
+    base_build: Option<String>,
+}
+
+/// What a project build's builder is made from.
+#[derive(Clone, Copy)]
+enum BuildOn<'a> {
+    /// The base: everything is built.
+    Base,
+    /// The project's last snapshot: its build output is kept.
+    Last(&'a SnapshotRecord),
+}
+
+impl BuildOn<'_> {
+    /// The builder's origin and the script that puts `history` in its
+    /// workspace, `base` being the base snapshot.
+    fn start(self, base: String, history: &HistoryBundle) -> CloudResult<(MachineOrigin, String)> {
+        let (commit, upstream) = (history.commit.as_str(), history.upstream.as_deref());
+        Ok(match self {
+            Self::Base => (
+                MachineOrigin::Snapshot(base),
+                crate::workspace::clone_snapshot(commit, upstream)?,
+            ),
+            Self::Last(last) => (
+                MachineOrigin::Snapshot(last.name.clone()),
+                crate::workspace::update_snapshot(commit, upstream)?,
+            ),
+        })
+    }
+
+    /// The new record's aura build, warm builds in a row and crate
+    /// estimate, after a build that compiled `compiled` crates on a
+    /// builder from this; `base_build` is the base's aura build.
+    fn carried(
+        self,
+        base_build: Option<String>,
+        compiled: u64,
+    ) -> (Option<String>, u32, Option<u64>) {
+        match self {
+            // A project snapshot is built on its base: its aura.
+            Self::Base => (base_build, 0, Some(compiled).filter(|n| *n > 0)),
+            Self::Last(last) => (last.aura_build.clone(), last.warm + 1, last.crates),
+        }
+    }
+}
+
+impl SnapshotBuilder {
+    /// The source of `wanted`'s build: its history bundled, shown on
+    /// `boot`. A build on the base is expected to compile about `crates`.
+    pub(super) async fn project_source(
+        &self,
+        wanted: &Wanted,
+        crates: Option<u64>,
+        boot: &BootReporter,
+    ) -> CloudResult<ProjectSource> {
+        let history = bundle_history(&wanted.project_dir, &wanted.from, boot).await?;
+        Ok(ProjectSource {
+            base: wanted.base.name.clone(),
+            fingerprint: wanted.fingerprint.clone(),
+            history,
+            command: wanted.command.clone(),
+            watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
+            crates,
+            base_build: wanted.base.aura_build.clone(),
+        })
+    }
+
+    /// [`Self::build_project_retried`] on `last`, the project's last
+    /// snapshot, keeping its build output; on the base when that build
+    /// fails or `last` was built on [`MAX_WARM_BUILDS`] times in a row.
+    pub(super) async fn build_project_on(
+        &self,
+        project_id: &str,
+        source: ProjectSource,
+        last: &SnapshotRecord,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        if last.warm < MAX_WARM_BUILDS {
+            let on = BuildOn::Last(last);
+            match self
+                .build_project(project_id, source.clone(), on, boot)
+                .await
+            {
+                Ok(record) => return Ok(record),
+                Err(err) => {
+                    tracing::warn!(project = project_id, error = %err, "a build on the last snapshot failed; building on the base");
+                    boot.fact(
+                        "snapshot",
+                        format!(
+                            "the build on {} failed, building on the base: {err}",
+                            last.name
+                        ),
+                    );
+                }
+            }
+        }
+        self.build_project_retried(project_id, source, boot).await
+    }
+
+    /// Build the project's snapshot on the base, once more on a fresh
+    /// builder when the first build failed for the machine's sake, not
+    /// the code's ([`is_transient`]): killed for memory, out of disk, a
+    /// download.
+    pub(super) async fn build_project_retried(
+        &self,
+        project_id: &str,
+        source: ProjectSource,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        let again = source.clone();
+        match self
+            .build_project(project_id, source, BuildOn::Base, boot)
+            .await
+        {
+            Err(err) if is_transient(&err) => {
+                tracing::warn!(project = project_id, error = %err, "snapshot build failed for the machine; trying once more");
+                boot.fact(
+                    "snapshot",
+                    format!("the build failed for its machine, trying once more: {err}"),
+                );
+                self.build_project(project_id, again, BuildOn::Base, boot)
+                    .await
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// Build `project_id`'s snapshot from `source` on a builder made from
+    /// what `on` says. Returns its record, not yet stored.
+    async fn build_project(
+        &self,
+        project_id: &str,
+        source: ProjectSource,
+        on: BuildOn<'_>,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        let ProjectSource {
+            base,
+            fingerprint,
+            history,
+            command,
+            watch,
+            crates,
+            base_build,
+        } = source;
+        let (origin, script) = on.start(base, &history)?;
+        // A warm build compiles what changed, nothing like a full build.
+        let watch = match on {
+            BuildOn::Base => watch.expecting(crates),
+            BuildOn::Last(_) => watch,
+        };
+        let commit = history.commit.clone();
+        let name = names::project_snapshot(project_id);
+        let manifest = SnapshotOrigin {
+            name: name.clone(),
+            fingerprint: fingerprint.clone(),
+            commit: Some(commit.clone()),
+            built_ms: now_ms(),
+        };
+        let ledger = names::project_ledger(project_id);
+        let build = Build {
+            snapshot: &name,
+            origin,
+            packages: Vec::new(),
+            steps: project_steps(history.bytes, script, &command, watch),
+            manifest: &manifest,
+            project: Some(project_id),
+            ledger: &ledger,
+        };
+        let built = self.build(build, boot).await?;
+        boot.fact("snapshot", format!("{name} v{} (built)", built.version));
+        let (aura_build, warm, crates) = on.carried(base_build, built.crates);
+        Ok(SnapshotRecord {
+            name,
+            fingerprint,
+            commit: Some(commit),
+            version: built.version,
+            built_ms: manifest.built_ms,
+            aura_build,
+            warm,
+            crates,
+        })
+    }
+}
+
+/// The project's history at `from` as a git bundle, made off the async
+/// runtime and shown on `boot`.
+async fn bundle_history(
+    dir: &Path,
+    from: &BuildSource,
+    boot: &BootReporter,
+) -> CloudResult<HistoryBundle> {
+    let dir = dir.to_path_buf();
+    let from = from.clone();
+    let history = boot
+        .wait(
+            BootStage::Snapshot,
+            "bundling the project's history",
+            None,
+            tokio::task::spawn_blocking(move || delta::bundle_source(&dir, &from)),
+        )
+        .await
+        .map_err(|err| CloudError::io("bundle project", std::io::Error::other(err)))??;
+    boot.fact(
+        "history",
+        format!(
+            "{} at {}",
+            human_bytes(history.bytes.len() as u64),
+            history.commit.chars().take(12).collect::<String>()
+        ),
+    );
+    Ok(history)
+}
+
+/// The steps of a project build: the history `bundle` uploaded and put
+/// in the workspace by `script`, then `command` there, `watch`ed.
+fn project_steps(bundle: Vec<u8>, script: String, command: &str, watch: BuildWatch) -> Vec<Step> {
+    vec![
+        Step::Upload {
+            path: crate::workspace::SNAPSHOT_BUNDLE.into(),
+            bytes: bundle,
+        },
+        Step::Run {
+            command: script,
+            timeout: SHORT_STEP_TIMEOUT,
+        },
+        Step::Build {
+            command: format!("set -e; cd \"$AURA_WORKSPACE\"; {command}"),
+            timeout: STEP_TIMEOUT,
+            watch,
+        },
+    ]
+}

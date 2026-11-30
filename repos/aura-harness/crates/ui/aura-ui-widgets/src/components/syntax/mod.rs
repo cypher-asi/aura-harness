@@ -8,23 +8,28 @@
 //!
 //! | Role        | Scopes (most specific rule wins)                         | Color            |
 //! |-------------|----------------------------------------------------------|------------------|
-//! | `Keyword`   | `keyword`, `storage`, `variable.language`                | Purple, bold     |
+//! | `Keyword`   | `keyword`, `storage`, `variable.language`                | Purple           |
 //! | `Tag`       | `entity.name.tag`                                        | Purple           |
-//! | `Operator`  | `keyword.operator`, list bullets                         | Red              |
+//! | `Operator`  | `keyword.operator`                                       | foreground       |
+//! | `Marker`    | list bullets                                             | muted            |
 //! | `String`    | `string`, `markup.raw`                                   | Cyan             |
 //! | `Type`      | `entity.name.type`/`class`/..., `support.type`/`class`   | Cyan             |
 //! | `Comment`   | `comment`                                                | Gray             |
-//! | `Constant`  | `constant`                                               | Blue             |
-//! | `Function`  | `entity.name.function`, `support.function`, calls        | Blue             |
-//! | `Property`  | attribute names, CSS properties, YAML/TOML keys          | Blue             |
+//! | `Constant`  | `constant`                                               | Cyan             |
+//! | `Function`  | `entity.name.function`, `support.function`, calls        | Cyan             |
+//! | `Property`  | attribute names, CSS properties, YAML/TOML keys          | Cyan             |
 //! | `Key`       | JSON object keys                                         | foreground       |
-//! | `Heading`   | `markup.heading`                                         | primary, bold    |
-//! | `Bold`      | `markup.bold`                                            | foreground, bold |
+//! | `Heading`   | `markup.heading`                                         | text             |
+//! | `Bold`      | `markup.bold`                                            | text             |
 //! | `Italic`    | `markup.italic`                                          | foreground, ital |
-//! | `Link`      | `markup.underline.link`, `string.other.link`             | Blue             |
+//! | `Link`      | `markup.underline.link`, `string.other.link`             | Cyan             |
 //! | `Inserted`  | `markup.inserted`                                        | success          |
 //! | `Deleted`   | `markup.deleted`                                         | error            |
 //! | `Plain`     | everything else                                          | foreground       |
+//!
+//! Cyan is the accent, the one color that marks things; red is for
+//! failures, so only deleted lines take `error`, and purple is for
+//! keywords alone.
 //!
 //! The scope rules are fed to syntect's [`Highlighter`] as a theme whose
 //! colors are sentinels encoding the role, so scope matching and
@@ -34,7 +39,7 @@
 //! concatenates to exactly that line, so callers can restyle them by
 //! character position (cursor, search matches).
 
-use crate::themes::{Theme, CYAN, GRAY, PURPLE, RED};
+use crate::themes::{Theme, CYAN, GRAY, PURPLE};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::path::Path;
@@ -87,10 +92,11 @@ pub(crate) enum Role {
     Link,
     Inserted,
     Deleted,
+    Marker,
 }
 
 /// Every role, indexed by its discriminant (used to decode sentinels).
-const ROLES: [Role; 17] = [
+const ROLES: [Role; 18] = [
     Role::Plain,
     Role::Keyword,
     Role::Tag,
@@ -108,6 +114,7 @@ const ROLES: [Role; 17] = [
     Role::Link,
     Role::Inserted,
     Role::Deleted,
+    Role::Marker,
 ];
 
 /// Scope selectors and the role they give. Among matching rules, syntect
@@ -122,8 +129,8 @@ const RULES: &[(&str, Role)] = &[
     ("storage", Role::Keyword),
     ("variable.language", Role::Keyword),
     ("keyword.operator", Role::Operator),
-    ("punctuation.definition.list_item", Role::Operator),
-    ("punctuation.definition.list", Role::Operator),
+    ("punctuation.definition.list_item", Role::Marker),
+    ("punctuation.definition.list", Role::Marker),
     ("entity.name.tag", Role::Tag),
     ("entity.other.attribute-name", Role::Property),
     ("support.type.property-name", Role::Property),
@@ -168,9 +175,9 @@ impl Role {
     pub(crate) fn style(self, theme: &Theme) -> Style {
         let fg = |color| Style::default().fg(color);
         match self {
-            Self::Plain | Self::Key => fg(theme.colors.foreground),
+            Self::Plain | Self::Key | Self::Operator => fg(theme.colors.foreground),
+            Self::Marker => fg(theme.colors.muted),
             Self::Keyword | Self::Tag => fg(PURPLE),
-            Self::Operator => fg(RED),
             Self::String | Self::Type => fg(CYAN),
             Self::Comment => fg(GRAY),
             Self::Constant | Self::Function | Self::Property | Self::Link => fg(CYAN),

@@ -48,6 +48,7 @@ mod modal;
 mod model_picker;
 mod mouse;
 mod notifications;
+mod now_line;
 mod panel_layout;
 mod panes;
 pub(crate) mod paste;
@@ -171,6 +172,8 @@ pub use memory::MEMORY_ROWS;
 pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 use notifications::Notifications;
+pub(crate) use now_line::MemberLine;
+pub use now_line::TextSlide;
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};
@@ -210,11 +213,6 @@ use crate::events::MAX_RECORDS;
 /// Time between steps of the chat scrolling under a selection dragged
 /// past its top or bottom.
 const SELECTION_SCROLL_EVERY: Duration = Duration::from_millis(40);
-
-/// Animation steps per spinner step when a spinner is all that moves.
-/// One, so an agent, task or process at work turns as fast wherever it
-/// shows, not only on the chat in front.
-const SPINNER_TICKS: usize = 1;
 
 /// Most rows the chat scrolls in one step under a dragged selection; it
 /// scrolls a row per row the pointer is past the edge, up to this.
@@ -386,6 +384,8 @@ pub struct App {
     pub(super) workflows: apps::workflows::WorkflowsState,
     /// Run log shown by the chat panel's LOG tab
     pub(super) log: run_log::LogState,
+    /// What working members are doing, and the swipes between those lines
+    now: now_line::NowState,
 }
 
 /// Columns of the " + " at the right end of a project's row, which adds an

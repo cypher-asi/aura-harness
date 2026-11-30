@@ -1,5 +1,6 @@
 use super::*;
 use crate::events::UiCommand;
+use crate::pace::AnimationPace;
 use crossterm::event::KeyEvent;
 use std::time::Instant;
 use tokio::sync::mpsc;
@@ -62,7 +63,6 @@ fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
     let ms = Duration::from_millis;
     let pace = |took| frames::Pace {
         ticked: now,
-        animated: now,
         drawn: Some(now),
         took,
         min_frame: frames::Pacing::default().min_frame,
@@ -90,11 +90,6 @@ fn frames_come_every_16_ms_and_space_out_when_they_take_long() {
         pace(ms(1)).next_tick(),
         now + ms(50),
         "ticks keep their pace"
-    );
-    assert_eq!(
-        pace(ms(1)).next_animation(),
-        now + ms(25),
-        "a loading animation steps twice a tick"
     );
     let first = frames::Pace {
         drawn: None,
@@ -204,7 +199,11 @@ fn the_frame_after_a_key_comes_before_the_agents_commands() {
     // A notification steps the animations every tick.
     let notice = UiCommand::ShowSuccess("saved".to_string());
     assert!(screen.commands.try_send(notice).is_ok());
-    frames::run(&mut screen, &mut app).unwrap();
+    let pacing = frames::Pacing {
+        animation: Some(AnimationPace::Twice),
+        ..frames::Pacing::default()
+    };
+    frames::run_with(&mut screen, &mut app, pacing).unwrap();
 
     let seen = &screen.seen;
     assert!(
@@ -217,12 +216,13 @@ fn the_frame_after_a_key_comes_before_the_agents_commands() {
             keys += 1;
             assert!(waiting > 0, "{seen:?}");
             // The key's own command still waits, and the one tick between
-            // stepped the animations.
+            // stepped the animations twice, at full pace with no frame
+            // between the steps.
             assert_eq!(
                 after,
                 Seen::Frame {
                     waiting,
-                    step: step + 1
+                    step: step + 2
                 },
                 "{seen:?}"
             );

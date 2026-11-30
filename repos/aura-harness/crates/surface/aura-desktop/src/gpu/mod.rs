@@ -44,6 +44,10 @@ struct Renderer {
     room: u64,
     /// The frame's instances, before they are uploaded
     bytes: Vec<u8>,
+    /// The instances last uploaded, as `instances` holds them
+    uploaded: Vec<u8>,
+    /// The byte ranges of `bytes` that differ from `uploaded`
+    runs: Vec<std::ops::Range<usize>>,
     atlas: Option<Texture>,
 }
 

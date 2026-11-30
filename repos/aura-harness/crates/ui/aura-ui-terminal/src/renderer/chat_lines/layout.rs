@@ -12,7 +12,7 @@ use crate::renderer::images::message_image_lines;
 use crate::renderer::segments::{reply_footer, reply_meta};
 use crate::renderer::text::Measure;
 use crate::Theme;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use rayon::prelude::*;
 use std::hash::{Hash, Hasher};
@@ -390,7 +390,7 @@ fn frame_user_block(laid: &mut Laid, toggles: &mut [ToggleRow], images: &mut [Im
 /// Put a post's `author` label above its lines, moving the rows of its
 /// toggles, copy buttons, links and prose down to match.
 fn put_author_label(author: &str, (laid, toggles): (&mut Laid, &mut [ToggleRow]), theme: &Theme) {
-    let style = Style::default().fg(theme.colors.primary);
+    let style = Style::default().fg(theme.colors.text);
     laid.lines
         .insert(0, Line::from(Span::styled(author.to_string(), style)));
     laid.push_down(1);

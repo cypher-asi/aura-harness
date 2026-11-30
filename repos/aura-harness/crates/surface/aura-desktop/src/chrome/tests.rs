@@ -235,6 +235,27 @@ fn scoped_bars_end_in_a_star_box_after_their_tabs() {
 }
 
 #[test]
+fn the_shown_tab_has_an_accent_edge_and_the_others_a_faint_one() {
+    let palette = four_panes().palette;
+    let rect = Rectangle::new(Point::new(10.0, 4.0), crate::geom::Size::new(40.0, 20.0));
+    let drawn = |lit| {
+        let mut out = Vec::new();
+        let ink = quads::tab_box(&mut out, rect, lit, &palette, 1.0);
+        let colors: Vec<[u8; 4]> = out.iter().map(|quad| quad.color).collect();
+        (colors, ink)
+    };
+    let edge = |color| vec![crate::geom::rgba(color); 4];
+
+    assert_eq!(drawn((true, false)), (edge(palette.accent), palette.text));
+    assert_eq!(drawn((true, true)), (edge(palette.accent), palette.text));
+    assert_eq!(drawn((false, false)), (edge(palette.faint), palette.muted));
+    let (hovered, ink) = drawn((false, true));
+    assert_eq!(hovered[0], crate::geom::rgba(palette.hover), "a fill");
+    assert_eq!(hovered[1..], edge(palette.faint)[..]);
+    assert_eq!(ink, palette.muted);
+}
+
+#[test]
 fn the_side_bar_ends_in_a_star_box_then_an_expand_box() {
     let mut model = four_panes();
     model.panes[3].scope = Some(false);

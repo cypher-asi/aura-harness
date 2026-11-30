@@ -34,7 +34,9 @@ const GREEK_BELOW: f32 = 0.5;
 pub struct Colors {
     fg: Color,
     bg: Color,
+    text: Color,
     muted: Color,
+    faint: Color,
     primary: Color,
     secondary: Color,
     success: Color,
@@ -52,7 +54,9 @@ impl Colors {
         Self {
             fg: color(c.foreground),
             bg: palette.bg,
+            text: palette.text,
             muted: palette.muted,
+            faint: palette.faint,
             primary: palette.accent,
             secondary: color(c.secondary),
             success: color(c.success),
@@ -240,14 +244,14 @@ impl Pen<'_, '_> {
             let width = name.width() as f32;
             let (start, end) = (start as f32, end as f32);
             let x = (self.pan.0 + 1.0).clamp(start, (end - width).max(start));
-            self.write(&name, (x, y as f32), color, true, Align::Left);
+            self.write(&name, (x, y as f32), color, Align::Left);
         }
     }
 
     /// Text from canvas point `(x, y)`, the top of a row; in the mono face
     /// a character is a cell wide, as in the terminal. Zoomed far out, a
     /// bar as long as the text.
-    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color, bold: bool, align: Align) {
+    fn write(&mut self, text: &str, (x, y): (f32, f32), color: Color, align: Align) {
         let at = Point::new(self.x(x).round(), self.y(y).round());
         if self.zoom < GREEK_BELOW {
             let width = (text.width() as f32 * self.size.0).round();
@@ -263,7 +267,7 @@ impl Pen<'_, '_> {
         }
         let label = Label {
             text,
-            face: Face::mono(bold),
+            face: Face::mono(false),
             size: (self.metrics.font_size * self.zoom * 2.0).round() / 2.0,
             line_height: self.size.1,
             shaping: Shaping::Advanced,
@@ -277,7 +281,9 @@ impl Pen<'_, '_> {
 
     /// A wire's color: the selection's when it joins the selected card;
     /// for a wire giving an agent its work, how the work went once it
-    /// came back; else its kind's.
+    /// came back; else its kind's, a gray a step up from the one before:
+    /// the flow in `faint`, spawns and links in `muted`, messages in the
+    /// content gray, and returns in the accent.
     fn wire_color(&self, wire: &Wire, hot: bool) -> Color {
         let colors = self.colors();
         if hot {
@@ -289,10 +295,10 @@ impl Pen<'_, '_> {
             _ => {}
         }
         match wire.kind {
-            WireKind::Next | WireKind::Spine => colors.muted.mix(colors.bg, 0.25),
-            WireKind::Spawn | WireKind::Link => colors.secondary,
+            WireKind::Next | WireKind::Spine => colors.faint,
+            WireKind::Spawn | WireKind::Link => colors.muted,
+            WireKind::Message => colors.text,
             WireKind::Return => colors.success,
-            WireKind::Message => colors.warning,
         }
     }
 

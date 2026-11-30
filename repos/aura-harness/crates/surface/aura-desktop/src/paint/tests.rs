@@ -1,6 +1,7 @@
 use super::*;
 use crate::raster;
-use crate::scene::{Fill, Quad};
+use crate::scene::{Fill, Motion, Quad};
+use aura_ui_terminal::animation::{HELD_SPINNER_MARK, SHIMMER_MARK};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -46,6 +47,7 @@ impl Stage {
             bar: &self.bar,
             chrome: &self.chrome,
             slide: None,
+            slides: &[],
             canvas: None,
             workflow: None,
             context: None,
@@ -114,6 +116,127 @@ fn a_row_is_its_backgrounds_then_its_text() {
     assert!(h.x >= 17 && h.x < i.x && i.right() <= 34);
     assert!(h.y >= 56 && h.bottom() <= 74, "{h:?}");
     assert_eq!(h.color, rgba(stage.palette.fg));
+}
+
+#[test]
+fn content_text_may_run_over_the_blanks_after_it_but_the_last() {
+    let mut stage = Stage::new();
+    stage.buffer.set_string(0, 0, "AURA    +", Style::default());
+    stage.buffer.set_string(0, 1, "AURA", Style::default());
+    let fill = Style::default().bg(TermColor::Rgb(60, 60, 60));
+    stage.buffer.set_string(4, 1, "  ", fill);
+    stage.buffer.set_string(0, 2, "AURA", Style::default());
+    let width = usize::from(COLS);
+    let room = |y: usize, limit: usize| {
+        let cells = &stage.buffer.content[y * width..(y + 1) * width];
+        let looks: Vec<_> = cells
+            .iter()
+            .map(|cell| brush::Look::of(cell, stage.palette))
+            .collect();
+        brush::room_after(
+            &Row {
+                cells,
+                looks: &looks,
+            },
+            &(0..4),
+            limit,
+        )
+    };
+
+    assert_eq!(room(0, width), 7, "a cell short of the +");
+    assert_eq!(room(0, 6), 5, "and of the end of its piece");
+    assert_eq!(room(1, width), 4, "not onto another background");
+    assert_eq!(room(2, width), width - 1, "a cell short of the row's end");
+}
+
+#[test]
+fn only_the_marks_of_held_animations_move() {
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    let lit = Style::default()
+        .fg(TermColor::Rgb(0, 0, 200))
+        .bg(TermColor::Rgb(0, 90, 0));
+    // Tool output that blinks on a background of its own, and a Nerd
+    // Font icon in the private use area, are text like any other.
+    let blinking = lit.add_modifier(Modifier::RAPID_BLINK);
+    stage.buffer.set_string(0, 0, "ab", blinking);
+    stage.buffer.set_string(4, 0, "\u{E000}", Style::default());
+    let moving = |quads: &[Quad]| {
+        (quads.iter())
+            .filter(|quad| !matches!(quad.motion, Motion::Still))
+            .count()
+    };
+    let mut painter = Painter::default();
+    assert_eq!(
+        moving(&painter.paint_with(&stage.view(), &mut text).quads),
+        0
+    );
+
+    stage
+        .buffer
+        .set_string(0, 1, "ab", lit.underline_color(SHIMMER_MARK));
+    stage
+        .buffer
+        .set_string(4, 1, HELD_SPINNER_MARK, Style::default());
+    assert_eq!(
+        moving(&painter.paint_with(&stage.view(), &mut text).quads),
+        3,
+        "a held shimmer's two glyphs and a held spinner"
+    );
+}
+
+#[test]
+fn a_status_line_slides_inside_its_row() {
+    use aura_ui_terminal::TextSlide;
+
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    stage.buffer.set_string(2, 0, "Working…", Style::default());
+    let mut painter = Painter::default();
+    let resting = painter.paint_with(&stage.view(), &mut text).clone();
+    let resting_glyphs: Vec<_> = resting
+        .quads
+        .iter()
+        .filter(|quad| quad.fill == Fill::Mask)
+        .copied()
+        .collect();
+    assert!(!resting_glyphs.is_empty());
+    let baseline = resting_glyphs[0].bottom();
+
+    let slide = TextSlide {
+        y: 0,
+        x: 2,
+        width: 12,
+        from: "Working…".to_string(),
+        to: "Read parser.rs".to_string(),
+        t: 0.5,
+    };
+    let view = View {
+        slides: std::slice::from_ref(&slide),
+        ..stage.view()
+    };
+    let scene = painter.paint_with(&view, &mut text);
+    let glyphs: Vec<_> = scene
+        .quads
+        .iter()
+        .filter(|quad| quad.fill == Fill::Mask)
+        .copied()
+        .collect();
+    // Row 0 of the grid spans 38 to 56.
+    assert!(
+        glyphs
+            .iter()
+            .all(|glyph| glyph.y >= 38 && glyph.bottom() <= 56),
+        "clipped to row 0: {glyphs:?}"
+    );
+    assert!(
+        glyphs.iter().any(|glyph| glyph.bottom() < baseline),
+        "the old line leaves upward: {glyphs:?}"
+    );
+    assert!(
+        glyphs.iter().any(|glyph| glyph.y > resting_glyphs[0].y),
+        "the new line comes in from below: {glyphs:?}"
+    );
 }
 
 /// `xx ` in the prose face, `xx` of inline code, ` xx` in the prose

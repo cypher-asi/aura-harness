@@ -272,7 +272,7 @@ impl CloudHub {
 struct MachineParts {
     fleet: Arc<VmFleet>,
     repos: Arc<RepoSync>,
-    snapshots: SnapshotBuilder,
+    snapshots: Arc<SnapshotBuilder>,
 }
 
 impl MachineParts {
@@ -295,7 +295,7 @@ impl MachineParts {
             github_tokens(config),
             placements.install.clone(),
         ));
-        let snapshots = SnapshotBuilder::new(
+        let snapshots = Arc::new(SnapshotBuilder::new(
             provider,
             Arc::clone(ledger) as Arc<dyn crate::fleet::VmLedger>,
             SnapshotSettings {
@@ -306,7 +306,7 @@ impl MachineParts {
                 binary,
             },
             home.to_path_buf(),
-        );
+        ));
         Self {
             fleet,
             repos,

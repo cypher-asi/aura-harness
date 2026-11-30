@@ -293,13 +293,8 @@ mod tests {
             width: 8.4,
             height: 18.0,
         };
-        assert!(shapes::draw(
-            &mut scene.quads,
-            text.atlas_mut(),
-            '◆',
-            cell,
-            WHITE
-        ));
+        let atlas = text.atlas_mut();
+        assert!(shapes::draw(&mut scene.quads, atlas, '◆', cell, WHITE));
         let run = text.shape("l", Face::mono(false), 14.0, 18.0, Shaping::Basic);
         let glyph = run.glyphs[0].physical((20.0, 0.0), 1.0);
         let slot = text.glyph(glyph.cache_key).expect("`l` has pixels");

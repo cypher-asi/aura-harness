@@ -203,6 +203,7 @@ fn channel_views_round_trip_through_json() {
             folder: "/code/aura".into(),
         }),
         members: nest_members("co", vec![member("co", None), member("a", Some("co"))]),
+        archived_members: vec![member("b", None).0],
         archived: false,
         placement: crate::host::PlacementView::Cloud,
     };

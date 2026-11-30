@@ -10,7 +10,7 @@
 
 use crate::geom::{rgba, Point, Rectangle};
 use crate::grid::{Metrics, Palette};
-use crate::scene::{Fill, Layers, Quad};
+use crate::scene::{Layers, Quad};
 use crate::shapes;
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use aura_ui_terminal::{ContextIndicator, ContextShare};
@@ -27,25 +27,19 @@ pub(crate) fn paint(
     out: &mut Layers,
 ) {
     let cell = metrics.cell;
-    let origin = |column: u16, row: u16| {
-        Point::new(
-            grid.x + f32::from(column) * cell.width,
-            grid.y + f32::from(row) * cell.height,
-        )
-    };
     let area = indicator.area;
-    let at = origin(area.x, area.y);
+    let at = Point::new(
+        grid.x + f32::from(area.x) * cell.width,
+        grid.y + f32::from(area.y) * cell.height,
+    );
     if indicator.hovered {
         let wash = rgba(palette.bg.mix(palette.fg, 0.14));
-        out.under.extend(Quad::solid(
-            at.x,
-            at.y,
-            at.x + f32::from(area.width) * cell.width,
-            at.y + cell.height,
-            wash,
-        ));
+        let right = at.x + f32::from(area.width) * cell.width;
+        out.under
+            .extend(Quad::solid(at.x, at.y, right, at.y + cell.height, wash));
         card(indicator, text, metrics, grid, palette, out);
     }
+    let mut columns = 0.0;
     if let Some(percent) = indicator.percent {
         let ring = Rectangle {
             x: at.x,
@@ -53,33 +47,29 @@ pub(crate) fn paint(
             width: cell.width,
             height: cell.height,
         };
-        let mut drawn = Vec::new();
+        let symbol = aura_ui_terminal::ring_symbol(u64::from(percent), true);
         shapes::draw(
-            &mut drawn,
+            &mut out.over,
             text.atlas_mut(),
-            aura_ui_terminal::ring_symbol(u64::from(percent), true),
+            symbol,
             ring,
             indicator.color,
         );
-        out.over.extend(drawn);
+        columns = 2.0;
     }
-    let columns = if indicator.percent.is_some() {
-        2.0
-    } else {
-        0.0
+    let share = Label {
+        text: &indicator.share,
+        face: Face::mono(false),
+        size: metrics.font_size,
+        line_height: cell.height,
+        shaping: Shaping::Advanced,
+        align: Align::Left,
+        middle: true,
+        color: indicator.color,
+        on_row: false,
     };
-    write(
-        text,
-        &mut out.over,
-        &indicator.share,
-        Face::mono(false),
-        metrics.font_size,
-        cell.height,
-        Align::Left,
-        Point::new(at.x + columns * cell.width, at.y + cell.height / 2.0),
-        true,
-        indicator.color,
-    );
+    let middle = Point::new(at.x + columns * cell.width, at.y + cell.height / 2.0);
+    text.write(&mut out.over, &share, middle);
 }
 
 /// The card above the ring: its right edge on the ring's, its bottom a
@@ -94,222 +84,159 @@ fn card(
 ) {
     let cell = metrics.cell;
     let size = metrics.font_size * 0.92;
-    let line = size * 1.35;
-    let pad = size * 0.7;
+    let (line, pad) = (size * 1.35, size * 0.7);
     // Title, summary, the bar and the footer, plus one row per part.
     let rows = indicator.parts.iter().filter(|part| part.row).count() + 4;
     let right = grid.x + f32::from(indicator.area.right()) * cell.width;
     let width = (cell.width * 36.0).min(right - grid.x);
     let height = pad * 2.0 + line * rows as f32;
     let x = (right - width).max(grid.x);
-    let y = (grid.y + f32::from(indicator.area.y) * cell.height - height - cell.height * 0.25)
-        .max(grid.y);
-    let fill = rgba(palette.bg.mix(palette.fg, 0.08));
+    let ring_top = grid.y + f32::from(indicator.area.y) * cell.height;
+    let y = (ring_top - height - cell.height * 0.25).max(grid.y);
     let border = rgba(palette.faint);
     out.under
         .extend(Quad::solid(x, y, x + width, y + height, border));
+    let fill = rgba(palette.bg.mix(palette.fg, 0.08));
+    let (inner_right, inner_bottom) = (x + width - 1.0, y + height - 1.0);
     out.under.extend(Quad::solid(
         x + 1.0,
         y + 1.0,
-        x + width - 1.0,
-        y + height - 1.0,
+        inner_right,
+        inner_bottom,
         fill,
     ));
-
-    let left = x + pad;
-    let edge = x + width - pad;
-    let mut top = y + pad;
-    let fg = rgba(palette.fg);
-    let muted = rgba(palette.muted);
-    write(
-        text,
-        &mut out.over,
-        "CONTEXT",
-        sans(true),
+    let column = Column {
+        left: x + pad,
+        edge: x + width - pad,
         size,
         line,
-        Align::Left,
-        Point::new(left, top),
-        false,
-        muted,
-    );
-    top += line;
-    write(
-        text,
-        &mut out.over,
-        &indicator.summary_left,
-        sans(false),
-        size,
-        line,
-        Align::Left,
-        Point::new(left, top),
-        false,
-        indicator.color,
-    );
-    write(
-        text,
-        &mut out.over,
-        &indicator.summary_right,
-        sans(false),
-        size,
-        line,
-        Align::Right,
-        Point::new(edge, top),
-        false,
-        muted,
-    );
-    top += line;
-    bar(
+    };
+    contents(
         indicator,
-        left,
-        edge,
-        top + size * 0.35,
-        size * 0.28,
-        &mut out.under,
-    );
-    top += line * 0.8;
-    for part in indicator.parts.iter().filter(|part| part.row) {
-        part_row(
-            text,
-            part,
-            left,
-            edge,
-            top,
-            size,
-            line,
-            fg,
-            muted,
-            &mut out.over,
-        );
-        top += line;
-    }
-    write(
         text,
-        &mut out.over,
-        "click for details",
-        sans(false),
-        size * 0.85,
-        line,
-        Align::Right,
-        Point::new(edge, y + height - pad - size),
-        false,
-        rgba(palette.faint),
+        column,
+        (y + pad, y + height - pad),
+        palette,
+        out,
     );
 }
 
-fn sans(bold: bool) -> Face {
-    Face {
-        family: Family::Sans,
-        bold,
-        italic: false,
-    }
-}
-
-/// The stacked bar from `left` to `edge`, each part's share of the total.
-fn bar(
-    indicator: &ContextIndicator,
+/// The card's text column: from `left` to `edge`, lines `line` tall in
+/// the sans face at `size`.
+#[derive(Clone, Copy)]
+struct Column {
     left: f32,
     edge: f32,
-    y: f32,
-    height: f32,
-    out: &mut Vec<Quad>,
+    size: f32,
+    line: f32,
+}
+
+impl Column {
+    /// A line of `text` in `color`, from the left.
+    fn label(self, text: &str, color: [u8; 4]) -> Label<'_> {
+        Label {
+            text,
+            face: SANS,
+            size: self.size,
+            line_height: self.line,
+            shaping: Shaping::Advanced,
+            align: Align::Left,
+            middle: false,
+            color,
+            on_row: false,
+        }
+    }
+}
+
+/// The title, the summary, the bar and a row per part from `top` down,
+/// and the footer resting on `bottom`.
+fn contents(
+    indicator: &ContextIndicator,
+    text: &mut TextSystem,
+    column: Column,
+    (top, bottom): (f32, f32),
+    palette: Palette,
+    out: &mut Layers,
 ) {
+    let (fg, muted) = (rgba(palette.fg), rgba(palette.muted));
+    let mut y = top;
+    let title = column.label("CONTEXT", muted);
+    text.write(&mut out.over, &title, Point::new(column.left, y));
+    y += column.line;
+    let full = column.label(&indicator.summary_left, indicator.color);
+    text.write(&mut out.over, &full, Point::new(column.left, y));
+    let tokens = Label {
+        align: Align::Right,
+        ..column.label(&indicator.summary_right, muted)
+    };
+    text.write(&mut out.over, &tokens, Point::new(column.edge, y));
+    y += column.line;
+    bar(indicator, column, y + column.size * 0.35, &mut out.under);
+    y += column.line * 0.8;
+    for part in indicator.parts.iter().filter(|part| part.row) {
+        part_row(text, part, column, y, (fg, muted), &mut out.over);
+        y += column.line;
+    }
+    let footer = Label {
+        size: column.size * 0.85,
+        align: Align::Right,
+        ..column.label("click for details", rgba(palette.faint))
+    };
+    let at = Point::new(column.edge, bottom - column.size);
+    text.write(&mut out.over, &footer, at);
+}
+
+const SANS: Face = Face {
+    family: Family::Sans,
+    bold: false,
+    italic: false,
+};
+
+/// The stacked bar across `column` at `y`, each part's share of the
+/// total.
+fn bar(indicator: &ContextIndicator, column: Column, y: f32, out: &mut Vec<Quad>) {
     let total: u64 = indicator.parts.iter().map(|part| part.weight).sum();
-    if total == 0 || edge <= left {
+    let width = column.edge - column.left;
+    if total == 0 || width <= 0.0 {
         return;
     }
-    let width = edge - left;
-    let mut drawn = 0.0;
+    let height = column.size * 0.28;
+    let mut from = column.left;
     let mut sum = 0u64;
     for part in &indicator.parts {
         sum += part.weight;
-        let to = width * (sum as f32 / total as f32);
-        out.extend(Quad::solid(
-            left + drawn,
-            y,
-            left + to,
-            y + height,
-            part.color,
-        ));
-        drawn = to;
+        let to = column.left + width * (sum as f32 / total as f32);
+        out.extend(Quad::solid(from, y, to, y + height, part.color));
+        from = to;
     }
 }
 
+/// A part's square, its name and its tokens on the line from `y`.
 fn part_row(
     text: &mut TextSystem,
     part: &ContextShare,
-    left: f32,
-    edge: f32,
+    column: Column,
     y: f32,
-    size: f32,
-    line: f32,
-    fg: [u8; 4],
-    muted: [u8; 4],
+    (fg, muted): ([u8; 4], [u8; 4]),
     out: &mut Vec<Quad>,
 ) {
-    let mark = (size * 0.45).max(4.0);
-    let mid = y + (line - mark) / 2.0;
+    let mark = (column.size * 0.45).max(4.0);
+    let (left, mid) = (column.left, y + (column.line - mark) / 2.0);
     out.extend(Quad::solid(left, mid, left + mark, mid + mark, part.color));
-    write(
-        text,
-        out,
-        part.label,
-        sans(false),
-        size,
-        line,
-        Align::Left,
-        Point::new(left + mark + size * 0.4, y),
-        false,
-        fg,
-    );
-    write(
-        text,
-        out,
-        &part.tokens,
-        sans(false),
-        size,
-        line,
-        Align::Right,
-        Point::new(edge, y),
-        false,
-        muted,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn write(
-    text: &mut TextSystem,
-    out: &mut Vec<Quad>,
-    label: &str,
-    face: Face,
-    size: f32,
-    line: f32,
-    align: Align,
-    at: Point,
-    middle: bool,
-    color: [u8; 4],
-) {
-    text.write(
-        out,
-        &Label {
-            text: label,
-            face,
-            size,
-            line_height: line,
-            shaping: Shaping::Advanced,
-            align,
-            middle,
-            color,
-            on_row: false,
-        },
-        at,
-    );
+    let name = column.label(part.label, fg);
+    let after = left + mark + column.size * 0.4;
+    text.write(out, &name, Point::new(after, y));
+    let tokens = Label {
+        align: Align::Right,
+        ..column.label(&part.tokens, muted)
+    };
+    text.write(out, &tokens, Point::new(column.edge, y));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aura_ui_terminal::ContextShare;
+    use crate::scene::Fill;
     use ratatui::layout::Rect;
 
     fn indicator(hovered: bool) -> ContextIndicator {

@@ -19,9 +19,18 @@ const fn asked() -> TurnEnd<'static> {
 
 /// A flow whose task's work started.
 fn planning() -> (Flows, AgentId) {
+    started(Flows::assign)
+}
+
+/// A flow whose task, handed out to its agent, started.
+fn handed_out() -> (Flows, AgentId) {
+    started(Flows::hand_out)
+}
+
+fn started(give: fn(&Flows, AgentId)) -> (Flows, AgentId) {
     let flows = Flows::default();
     let agent = AgentId::generate();
-    flows.assign(agent);
+    give(&flows, agent);
     assert_eq!(flows.begin(agent), Some(Planning::Starts));
     (flows, agent)
 }
@@ -138,11 +147,93 @@ fn a_planning_turn_that_finishes_without_a_plan_or_a_question_ends_the_flow() {
 
 #[test]
 fn a_planning_turn_that_pushed_ends_the_flow_as_done() {
-    let (flows, agent) = planning();
+    let (flows, agent) = handed_out();
     let shipped = TurnEnd {
         shipped: true,
         ..end(None)
     };
     assert_eq!(flows.turn_ended(agent, shipped), Next::LeftPlanning);
     assert_eq!(flows.stage(agent), None);
+    assert!(flows.take_finished(agent));
+}
+
+/// A turn that pushed what it built.
+const fn shipped() -> TurnEnd<'static> {
+    TurnEnd {
+        shipped: true,
+        ..end(None)
+    }
+}
+
+#[test]
+fn a_task_is_finished_once_shipped_or_answered_without_a_plan() {
+    let (flows, agent) = handed_out();
+    flows.turn_ended(agent, end(Some("p")));
+    assert!(!flows.take_finished(agent), "a written plan is built next");
+    flows.turn_ended(agent, end(None));
+    assert!(!flows.take_finished(agent), "built, not shipped yet");
+    flows.turn_ended(agent, shipped());
+    assert!(flows.take_finished(agent), "shipped when asked to");
+    assert!(!flows.take_finished(agent), "heard once");
+
+    let (flows, agent) = handed_out();
+    flows.turn_ended(agent, end(None));
+    assert!(flows.take_finished(agent), "a task that needed no plan");
+}
+
+#[test]
+fn a_typed_task_never_marks_its_agent_finished() {
+    let (flows, agent) = planning();
+    flows.turn_ended(agent, end(None));
+    assert!(!flows.take_finished(agent), "answered");
+
+    let (flows, agent) = planning();
+    flows.turn_ended(agent, end(Some("p")));
+    flows.turn_ended(agent, shipped());
+    assert_eq!(flows.stage(agent), None, "done");
+    assert!(!flows.take_finished(agent), "shipped");
+}
+
+#[test]
+fn a_task_handed_out_stays_so_across_a_restart() {
+    let (flows, agent) = handed_out();
+    let records = flows.records(|_| true);
+    assert!(records[0].handed_out);
+    let restored = Flows::default();
+    restored.restore(&records);
+    restored.turn_ended(agent, end(None));
+    assert!(restored.take_finished(agent));
+}
+
+#[test]
+fn a_task_left_open_is_not_finished() {
+    let (flows, agent) = handed_out();
+    flows.turn_ended(agent, asked());
+    assert!(!flows.take_finished(agent), "it waits for the answer");
+
+    let failed = TurnEnd {
+        ok: false,
+        ..shipped()
+    };
+    for stage in [Stage::Planning, Stage::Building, Stage::Shipping] {
+        assert!(!finishes(Some(stage), &failed), "{stage:?}");
+    }
+    assert!(
+        !finishes(Some(Stage::Shipping), &end(None)),
+        "a ship that didn't push: its work waits"
+    );
+    assert!(!finishes(Some(Stage::Assigned), &shipped()));
+    assert!(!finishes(None, &shipped()), "no task");
+}
+
+#[test]
+fn a_new_task_forgets_that_the_last_one_finished() {
+    let (flows, agent) = handed_out();
+    flows.turn_ended(agent, end(None));
+    flows.assign(agent);
+    assert!(!flows.take_finished(agent));
+    // Nor is the typed task that follows handed out.
+    assert_eq!(flows.begin(agent), Some(Planning::Starts));
+    flows.turn_ended(agent, end(None));
+    assert!(!flows.take_finished(agent));
 }

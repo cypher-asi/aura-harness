@@ -1,7 +1,9 @@
 //! Channel summaries, prompts naming the project, updates and archiving.
 
 use super::super::*;
-use super::support::{add_member, edit, new_channel, new_channel_in, store, summary_of};
+use super::support::{
+    add_member, edit, new_channel, new_channel_in, spawn_under, store, summary_of,
+};
 use crate::event_loop::subagents::tests::{fixture, request};
 use crate::event_loop::tests::support::open_project;
 use aura_ui::UiCommand;
@@ -54,30 +56,81 @@ async fn summaries_list_the_coordinator_first_with_its_agents_beside_it() {
     assert_eq!(summary.members[1].code, child.code);
 }
 
+/// The ids of `members`, in order.
+fn ids(members: &[AgentSummary]) -> Vec<String> {
+    members.iter().map(|member| member.id.clone()).collect()
+}
+
 #[tokio::test]
-async fn an_archived_coordinator_is_still_listed_but_other_archived_members_are_not() {
+async fn an_archived_coordinator_is_still_listed_and_other_archived_members_move_to_the_archive() {
     let fixture = fixture("unused");
     let dir = tempfile::TempDir::new().unwrap();
     let (project_id, _) = open_project(&fixture.hub, dir.path());
     let channel = create_channel(&fixture.hub, new_channel_in("site", &project_id))
         .await
         .unwrap();
+    let first = add_member(&fixture, channel.coordinator, "tests");
     let kept = add_member(&fixture, channel.coordinator, "reviewer");
-    let archived = add_member(&fixture, channel.coordinator, "tests");
+    let last = add_member(&fixture, channel.coordinator, "tests");
     {
         let mut registry = lock(&fixture.hub.registry);
-        registry.archive(archived).unwrap();
+        registry.archive(last).unwrap();
+        registry.archive(first).unwrap();
         registry.archive(channel.coordinator).unwrap();
     }
 
     let summaries = channel_summaries(&fixture.hub).await.unwrap();
-    let members: Vec<String> = summary_of(&summaries, &channel.id)
-        .unwrap()
-        .members
-        .into_iter()
-        .map(|member| member.id)
-        .collect();
-    assert_eq!(members, [channel.coordinator.to_hex(), kept.to_hex()]);
+    let summary = summary_of(&summaries, &channel.id).unwrap();
+    assert_eq!(
+        ids(&summary.members),
+        [channel.coordinator.to_hex(), kept.to_hex()]
+    );
+    assert_eq!(
+        ids(&summary.archived_members),
+        [first.to_hex(), last.to_hex()],
+        "in the order they joined, the newest last"
+    );
+    assert!(summary.archived_members.iter().all(|m| m.depth == 0));
+}
+
+#[tokio::test]
+async fn an_archived_members_subagents_go_with_it_and_the_coordinator_no_longer_sees_it() {
+    let mut fixture = fixture("Looks good.");
+    let channel = create_channel(&fixture.hub, new_channel("site"))
+        .await
+        .unwrap();
+    let kept = add_member(&fixture, channel.coordinator, "reviewer");
+    let done = add_member(&fixture, channel.coordinator, "tests");
+    let subagent = spawn_under(&mut fixture, done).await;
+    lock(&fixture.hub.registry).archive(done).unwrap();
+    fixture.take_commands();
+
+    let summaries = channel_summaries(&fixture.hub).await.unwrap();
+    let summary = summary_of(&summaries, &channel.id).unwrap();
+    assert_eq!(
+        ids(&summary.members),
+        [channel.coordinator.to_hex(), kept.to_hex()],
+        "no row for the subagent of an archived member"
+    );
+    assert_eq!(ids(&summary.archived_members), [done.to_hex()]);
+    assert!(!ids(&summary.archived_members).contains(&subagent.to_hex()));
+
+    let code = |agent: AgentId| {
+        lock(&fixture.hub.registry)
+            .find(agent)
+            .unwrap()
+            .code
+            .clone()
+    };
+    let (done_code, kept_code) = (code(done).unwrap(), code(kept).unwrap());
+    let prompt = channel_prompt(&fixture.hub, channel.coordinator).unwrap();
+    assert!(prompt.contains(&kept_code), "{prompt}");
+    assert!(!prompt.contains(&done_code), "{prompt}");
+    let now = members_now(&fixture.hub, channel.coordinator).unwrap();
+    assert!(
+        now.contains(&kept_code) && !now.contains(&done_code),
+        "{now}"
+    );
 }
 
 #[tokio::test]

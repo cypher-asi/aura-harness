@@ -5,6 +5,13 @@ use super::setup::instance_buffer;
 use super::{Renderer, Texture, INSTANCE};
 use crate::scene::{Fill, Quad, Scene};
 use crate::text::AtlasRows;
+use std::ops::Range;
+
+/// Changes this few bytes apart go up as one run, with what is between.
+const GAP: usize = 16 * INSTANCE;
+/// Most runs written apart. A frame that changes in more places goes up
+/// as one run from its first change to its last.
+const MOST_RUNS: usize = 32;
 
 impl Renderer {
     /// Draw `scene` over all of `target`, which is `size` pixels, from
@@ -22,8 +29,9 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Encode the first `count` quads of `scene` and write them to the
-    /// instance buffer, grown when they don't fit; the bytes they take.
+    /// Encode the first `count` quads of `scene` and write those that
+    /// changed since the last frame to the instance buffer, all of them
+    /// when it grows to fit; the bytes they take.
     fn upload_instances(&mut self, scene: &Scene, count: u32) -> u64 {
         self.bytes.clear();
         self.bytes.reserve(scene.quads.len() * INSTANCE);
@@ -34,8 +42,15 @@ impl Renderer {
         if used > self.room {
             self.room = used.next_power_of_two();
             self.instances = instance_buffer(&self.device, self.room);
+            self.uploaded.clear();
         }
-        self.queue.write_buffer(&self.instances, 0, &self.bytes);
+        changed_runs(&self.uploaded, &self.bytes, &mut self.runs);
+        for run in &self.runs {
+            let at = run.start as u64;
+            self.queue
+                .write_buffer(&self.instances, at, &self.bytes[run.clone()]);
+        }
+        std::mem::swap(&mut self.bytes, &mut self.uploaded);
         used
     }
 
@@ -196,4 +211,29 @@ pub(super) fn encode(out: &mut Vec<u8>, quad: &Quad) {
         Fill::Image => 2,
     };
     out.extend_from_slice(&fill.to_ne_bytes());
+}
+
+/// Into `runs`, the bytes of `next` to write over `last`, the instances
+/// the buffer holds: the whole instances that differ, and those past the
+/// end of `last`.
+pub(super) fn changed_runs(last: &[u8], next: &[u8], runs: &mut Vec<Range<usize>>) {
+    runs.clear();
+    let mut add = |start: usize, end: usize| match runs.last_mut() {
+        Some(run) if start - run.end <= GAP => run.end = end,
+        _ => runs.push(start..end),
+    };
+    let pairs = last.chunks_exact(INSTANCE).zip(next.chunks_exact(INSTANCE));
+    for (at, (was, is)) in pairs.enumerate() {
+        if was != is {
+            add(at * INSTANCE, (at + 1) * INSTANCE);
+        }
+    }
+    if next.len() > last.len() {
+        add(last.len(), next.len());
+    }
+    if runs.len() > MOST_RUNS {
+        let span = runs[0].start..runs[runs.len() - 1].end;
+        runs.clear();
+        runs.push(span);
+    }
 }

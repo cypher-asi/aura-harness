@@ -15,6 +15,12 @@
 //! lockfiles or the build command. boxd keeps only the latest version of
 //! a name, so one name per project is enough.
 //!
+//! When only a project's lockfiles changed, starts don't wait for its new
+//! snapshot: they start from the last one while the new one builds in the
+//! background on it, so cargo rebuilds only what changed (`reuse.rs`). A
+//! build on the last snapshot that fails is made again on the base, as is
+//! the one after ten in a row.
+//!
 //! ## Failure modes
 //!
 //! A builder that fails is destroyed and the error recorded on the
@@ -24,9 +30,13 @@
 
 mod binary;
 mod build;
+mod build_watch;
 mod ensure;
 mod fingerprint;
 mod index;
+mod project;
+mod reuse;
+mod save;
 mod source;
 
 pub use self::binary::{binary_digest, cloud_binary_path, CHECK_BINARY, CHECK_PROTOCOL};
@@ -36,7 +46,7 @@ pub use self::fingerprint::{
 };
 pub use self::index::{SnapshotIndex, SnapshotRecord};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -157,6 +167,9 @@ pub struct SnapshotBuilder {
     /// Each project's last build that failed for the code, refused again
     /// at the same commit ([`source`]).
     failed: parking_lot::Mutex<HashMap<String, source::FailedBuild>>,
+    /// The projects whose next snapshot builds in the background
+    /// ([`reuse`]).
+    rebuilding: tokio::sync::watch::Sender<HashSet<String>>,
 }
 
 impl SnapshotBuilder {
@@ -189,6 +202,7 @@ impl SnapshotBuilder {
             index: Mutex::new(None),
             gates: parking_lot::Mutex::default(),
             failed: parking_lot::Mutex::default(),
+            rebuilding: tokio::sync::watch::Sender::new(HashSet::new()),
         }
     }
 
@@ -222,4 +236,8 @@ mod pending_tests;
 #[cfg(test)]
 mod repos_tests;
 #[cfg(test)]
+mod reuse_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod watch_tests;

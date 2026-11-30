@@ -101,7 +101,7 @@ fn a_benchmark_takes_two_rows_laid_out_like_members() {
     assert!(inside.ends_with("#3"), "the number at the right: {name:?}");
     let next = &rows[at + 2];
     assert!(
-        next.contains('●') || next.contains('○'),
+        ['●', '◐', '○'].iter().any(|dot| next.contains(*dot)),
         "the next item's name right under: {next:?}"
     );
 

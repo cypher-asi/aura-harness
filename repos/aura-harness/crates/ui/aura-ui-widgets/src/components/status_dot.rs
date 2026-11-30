@@ -5,7 +5,9 @@
 //! its own plain color.
 //!
 //! A filled `●` means the thing is there, and its color says how it is
-//! doing. A hollow `○` means it is not there or not set up.
+//! doing. A half-filled `◐` means it is under way, so it reads apart from
+//! done though both are in the accent. A hollow `○` means it is not there
+//! or not set up.
 
 use crate::themes::Theme;
 use ratatui::{
@@ -18,7 +20,7 @@ use ratatui::{
 pub enum StatusDot {
     /// Done, up or connected: `●` in `success`
     Ok,
-    /// Under way: `●` in `warning`
+    /// Under way: `◐` in `success`
     Busy,
     /// There, waiting for its turn: `●` in `muted`
     Waiting,
@@ -29,11 +31,13 @@ pub enum StatusDot {
 }
 
 impl StatusDot {
-    /// The dot's glyph: hollow for [`Self::Off`], else filled.
+    /// The dot's glyph: hollow for [`Self::Off`], half-filled for
+    /// [`Self::Busy`], else filled.
     #[must_use]
     pub const fn glyph(self) -> &'static str {
         match self {
             Self::Off => "○",
+            Self::Busy => "◐",
             _ => "●",
         }
     }
@@ -43,8 +47,7 @@ impl StatusDot {
     pub const fn color(self, theme: &Theme) -> Color {
         let colors = &theme.colors;
         match self {
-            Self::Ok => colors.success,
-            Self::Busy => colors.warning,
+            Self::Ok | Self::Busy => colors.success,
             Self::Waiting | Self::Off => colors.muted,
             Self::Failed => colors.error,
         }
@@ -79,28 +82,16 @@ mod tests {
             assert!(!span.style.add_modifier.contains(Modifier::BOLD));
             for other in &all[at + 1..] {
                 let looks = |d: &StatusDot| (d.glyph(), d.color(&theme));
-                // Ready and under way share the accent. The rest differ.
-                if matches!(
-                    (*dot, *other),
-                    (StatusDot::Ok, StatusDot::Busy) | (StatusDot::Busy, StatusDot::Ok)
-                ) {
-                    assert_eq!(looks(dot).1, looks(other).1, "{dot:?} {other:?}");
-                    continue;
-                }
                 assert_ne!(looks(dot), looks(other), "{dot:?} {other:?}");
             }
         }
     }
 
     #[test]
-    fn only_off_is_hollow() {
+    fn off_is_hollow_and_under_way_half_filled() {
         assert_eq!(StatusDot::Off.glyph(), "○");
-        for dot in [
-            StatusDot::Ok,
-            StatusDot::Busy,
-            StatusDot::Waiting,
-            StatusDot::Failed,
-        ] {
+        assert_eq!(StatusDot::Busy.glyph(), "◐");
+        for dot in [StatusDot::Ok, StatusDot::Waiting, StatusDot::Failed] {
             assert_eq!(dot.glyph(), "●", "{dot:?}");
         }
     }

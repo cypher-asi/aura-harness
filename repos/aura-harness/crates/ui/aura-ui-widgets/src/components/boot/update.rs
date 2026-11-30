@@ -9,21 +9,27 @@ use std::time::Instant;
 impl BootConsole {
     /// Take `update`.
     pub fn apply(&mut self, update: BootUpdate) {
+        self.apply_at(update, Instant::now());
+    }
+
+    /// Take `update`, sent at `at`: a step it starts began then, and so
+    /// did a wait it begins. It is heard now, whenever it was sent.
+    pub fn apply_at(&mut self, update: BootUpdate, at: Instant) {
         self.last_update = Instant::now();
         match update {
             BootUpdate::Begin { title } => self.title = title,
             BootUpdate::Plan(planned) => self.plan(planned),
-            BootUpdate::Stage { key, label, state } => self.stage(&key, label, state),
+            BootUpdate::Stage { key, label, state } => self.stage(&key, label, state, at),
             BootUpdate::Fact { key, value } => self.set_fact(key, value),
             BootUpdate::Log(lines) => self.push_log(lines),
             BootUpdate::Progress { key, done, total } => {
-                self.step(&key, None).progress = Some((done, total));
+                self.step(&key, None, at).progress = Some((done, total));
             }
             BootUpdate::Waiting {
                 key,
                 what,
                 limit_ms,
-            } => self.wait(&key, what, limit_ms),
+            } => self.wait(&key, what, limit_ms, at),
             BootUpdate::End { ok, summary } => self.end(ok, summary),
         }
     }
@@ -44,12 +50,12 @@ impl BootConsole {
         }
     }
 
-    /// Step `key`, labelled `label`, is now in `state`.
-    fn stage(&mut self, key: &str, label: String, state: BootStageState) {
-        let step = self.step(key, Some(&label));
+    /// Step `key`, labelled `label`, is in `state` since `at`.
+    fn stage(&mut self, key: &str, label: String, state: BootStageState, at: Instant) {
+        let step = self.step(key, Some(&label), at);
         step.label = label;
         step.started = match state {
-            BootStageState::Running => Some(Instant::now()),
+            BootStageState::Running => Some(at),
             _ => None,
         };
         if matches!(state, BootStageState::Running) {
@@ -87,15 +93,12 @@ impl BootConsole {
         self.spill(&gone);
     }
 
-    /// Step `key` now waits on `what`, or on nothing when `None`.
-    fn wait(&mut self, key: &str, what: Option<String>, limit_ms: Option<u64>) {
+    /// Step `key` waits on `what` from `at`, or on nothing when `None`.
+    fn wait(&mut self, key: &str, what: Option<String>, limit_ms: Option<u64>, at: Instant) {
         match what {
             Some(what) => {
-                let step = self.step(key, None);
-                let since = step
-                    .waiting
-                    .as_ref()
-                    .map_or_else(Instant::now, |wait| wait.since);
+                let step = self.step(key, None, at);
+                let since = step.waiting.as_ref().map_or(at, |wait| wait.since);
                 step.waiting = Some(BootWait {
                     what,
                     since,
@@ -139,8 +142,9 @@ impl BootConsole {
     }
 
     /// The step under `key`; one not heard of goes in before the steps
-    /// not begun, so the order stays the order they run in.
-    fn step(&mut self, key: &str, label: Option<&str>) -> &mut BootStep {
+    /// not begun, so the order stays the order they run in, running
+    /// `since` then.
+    fn step(&mut self, key: &str, label: Option<&str>, since: Instant) -> &mut BootStep {
         let at = match self.steps.iter().position(|s| s.key == key) {
             Some(at) => at,
             None => {
@@ -155,7 +159,7 @@ impl BootConsole {
                         key: key.to_string(),
                         label: label.unwrap_or(key).to_string(),
                         state: BootStageState::Running,
-                        started: Some(Instant::now()),
+                        started: Some(since),
                         progress: None,
                         waiting: None,
                     },

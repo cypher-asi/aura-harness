@@ -24,7 +24,7 @@ use super::view::{CanvasRect, Detail, View};
 use crate::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 
 /// What the ignition is marked with.
 pub const IGNITION_MARK: &str = "\u{26a1}";

@@ -7,17 +7,18 @@
 //! │ ███▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
 //! │                                                        │
 //! │ PARTS                                                  │
-//! │   ■ System prompt      3.0k   1.5%                      │
-//! │   ■ Tools              8.0k   4.0%                      │
-//! │   ■ Messages          37.0k  18.5%                      │
+//! │   █ System prompt      3.0k   1.5%                      │
+//! │   █ Tools              8.0k   4.0%                      │
+//! │   █ Messages          37.0k  18.5%                      │
 //! │   ░ Free space         150k  75.0%                      │
 //! └────────────────────────────────────────────────────────┘
 //! ```
 //!
-//! Each part has its own colour, the same in the bar and its row, and in
-//! the card the pointer on the ring opens (`context_popup`); free space
-//! is `░` in `faint`. Parts with no tokens are left out of the rows. The
-//! meta line is the ring's share, as the input box shows it.
+//! Each part has its own glyph and colour, no two parts both, the same
+//! in the bar and its row, and in the card the pointer on the ring opens
+//! (`context_popup`); free space is `░` in `faint`. Parts with no tokens
+//! are left out of the rows. The meta line is the ring's share, as the
+//! input box shows it.
 
 use super::with_notice;
 use crate::app::format::format_tokens;
@@ -133,21 +134,16 @@ pub(in crate::renderer) fn bar(usage: &ContextUsage, width: usize, theme: &Theme
     Line::from(spans)
 }
 
-/// `■ Messages          37.0k  18.5%`: the part's colour, name, tokens
-/// and share of the window.
+/// `█ Messages          37.0k  18.5%`: the part's glyph in its colour,
+/// its name, tokens and share of the window.
 fn part_row(usage: &ContextUsage, part: ContextPart, tokens: u64, theme: &Theme) -> Line<'static> {
     let (glyph, color) = cell(part, theme);
-    let mark = if part == ContextPart::Free {
-        glyph
-    } else {
-        "■"
-    };
     let permille = usage.share_permille(tokens);
     Line::from(vec![
-        Span::styled(format!("{mark} "), Style::default().fg(color)),
+        Span::styled(format!("{glyph} "), Style::default().fg(color)),
         Span::styled(
             format!("{:<LABEL_WIDTH$}", part.label()),
-            Style::default().fg(theme.colors.foreground),
+            Style::default().fg(theme.colors.text),
         ),
         Span::styled(
             format!(
@@ -161,17 +157,19 @@ fn part_row(usage: &ContextUsage, part: ContextPart, tokens: u64, theme: &Theme)
     ])
 }
 
-/// The glyph and colour of `part` in the bar.
+/// The glyph and colour of `part` in the bar. There are fewer colours
+/// than parts, so parts of one colour differ by glyph: `█`, then the
+/// shades `▓` and `▒`.
 pub(in crate::renderer) fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
     let colors = &theme.colors;
     match part {
-        ContextPart::System => ("█", colors.secondary),
-        ContextPart::Tools => ("█", colors.primary),
-        ContextPart::Mcp => ("█", colors.pending),
-        ContextPart::Subagents => ("█", colors.warning),
-        ContextPart::Skills => ("█", colors.text),
-        ContextPart::Memory => ("▓", colors.secondary),
         ContextPart::Messages => ("█", colors.success),
+        ContextPart::Subagents => ("▓", colors.success),
+        ContextPart::Tools => ("█", colors.text),
+        ContextPart::Mcp => ("▓", colors.text),
+        ContextPart::Skills => ("▒", colors.text),
+        ContextPart::System => ("█", colors.muted),
+        ContextPart::Memory => ("▓", colors.muted),
         ContextPart::Free => ("░", colors.faint),
     }
 }

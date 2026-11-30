@@ -149,7 +149,7 @@ impl Archive<'_> {
         };
         Some(tree_row(
             usize::from(self.inner.width),
-            (&spawn_guides(app.archived(), index), theme.colors.muted),
+            (&spawn_guides(app.archived(), index), theme.colors.faint),
             StatusIcon::new(marker, theme.colors.muted),
             (&agent.name, None),
             cell_style(

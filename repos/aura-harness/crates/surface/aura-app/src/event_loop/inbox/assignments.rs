@@ -22,7 +22,7 @@ pub(crate) struct AssignArgs {
     #[serde(default)]
     pub withdraw: bool,
     /// Start the member's work on a fresh conversation (`true`), or carry
-    /// its conversation on (`false`); unset, [`fresh_by_default`] decides
+    /// its conversation on (`false`); unset, it carries on ([`starts_fresh`])
     #[serde(default)]
     pub fresh: Option<bool>,
 }
@@ -113,7 +113,7 @@ async fn assign_now(
     let brief = brief_of(&args)?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
-    let fresh = starts_fresh(hub, peer.agent.agent_id, new, &args, brief);
+    let fresh = starts_fresh(new, &args);
     let sent = send(
         hub,
         &circle,
@@ -276,29 +276,13 @@ fn brief_of(args: &AssignArgs) -> Result<&str, String> {
     Ok(brief)
 }
 
-/// Whether the work `args` assign starts member `agent` (`new` when just
-/// started) on a fresh conversation: never a new member's, else as the
-/// coordinator says, else [`fresh_by_default`].
-fn starts_fresh(hub: &AgentHub, agent: AgentId, new: bool, args: &AssignArgs, brief: &str) -> bool {
-    let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
-    !new && args
-        .fresh
-        .unwrap_or_else(|| fresh_by_default(hub, agent, subject, brief))
-}
-
-/// Whether new work on `subject` (else `brief`) starts member `agent` on a
-/// fresh conversation when the coordinator doesn't say: when it names
-/// other work than the member's last assignment. The member's title is
-/// that assignment's ([`title_member`]), and it is kept between runs; an
-/// assignment on the same work is a follow-up and carries on.
-fn fresh_by_default(hub: &AgentHub, agent: AgentId, subject: Option<&str>, brief: &str) -> bool {
-    use aura_agent::titles::{fallback_title, sanitize, MAX_TITLE_CHARS};
-    let wanted = subject
-        .and_then(|subject| sanitize(subject, MAX_TITLE_CHARS))
-        .unwrap_or_else(|| fallback_title(brief));
-    let registry = lock(&hub.registry);
-    let last = registry.find(agent).and_then(|found| found.title.clone());
-    last.is_some_and(|last| !last.trim().eq_ignore_ascii_case(wanted.trim()))
+/// Whether the work `args` assign starts its member (`new` when just
+/// started) on a fresh conversation: never a new member's, else only when
+/// the coordinator says. A new task goes to a new member, so work for a
+/// member it has is a fix or tweak of its task, which builds on what the
+/// member did.
+fn starts_fresh(new: bool, args: &AssignArgs) -> bool {
+    !new && args.fresh.unwrap_or(false)
 }
 
 /// Title the member `agent` after the work just assigned to it: `subject`,

@@ -131,9 +131,9 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
         "{screen}"
     );
     assert!(!screen.contains("Parse "), "{screen}");
-    assert_eq!(column(lines[2], '●'), column(lines[1], '▾'), "{screen}");
+    assert_eq!(column(lines[2], '◐'), column(lines[1], '▾'), "{screen}");
     // The task sits one level in, its detail under its name.
-    assert!(column(lines[4], '●') > column(lines[2], '●'), "{screen}");
+    assert!(column(lines[4], '●') > column(lines[2], '◐'), "{screen}");
     assert!(
         !screen.contains("Build it"),
         "the request has no row: {screen}"

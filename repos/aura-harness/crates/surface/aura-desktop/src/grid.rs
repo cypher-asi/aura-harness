@@ -203,27 +203,35 @@ impl Metrics {
 pub struct Palette {
     pub fg: Color,
     pub bg: Color,
-    /// The theme's status accent: what is live or working.
+    /// The theme's status accent: what is live or working, and the edge
+    /// of the tab a panel shows.
     pub accent: Color,
+    /// Content text: the label of the tab a panel shows, a panel's title.
+    pub text: Color,
     /// Text that stays in the background.
     pub muted: Color,
     /// Outlines and boxes at rest.
     pub faint: Color,
-    /// The fill of the selected tab.
+    /// The fill of the front window tab.
     pub selection: Color,
+    /// The fill of a box under the pointer.
+    pub hover: Color,
 }
 
 impl Palette {
     pub fn from_theme(theme: &aura_ui_terminal::Theme) -> Self {
         let fg = color(theme.colors.foreground, Color::from_rgb8(0xe6, 0xe6, 0xe6));
         let muted = color(theme.colors.muted, Color::from_rgb8(0x88, 0x88, 0x88));
+        let faint = color(theme.colors.faint, muted);
         Self {
             fg,
             bg: color(theme.colors.background, Color::from_rgb8(0x0d, 0x0d, 0x0d)),
             accent: color(theme.colors.success, fg),
+            text: color(theme.colors.text, fg),
             muted,
-            faint: color(theme.colors.faint, muted),
+            faint,
             selection: color(theme.colors.selection, muted),
+            hover: color(theme.colors.surface_hover, faint),
         }
     }
 }

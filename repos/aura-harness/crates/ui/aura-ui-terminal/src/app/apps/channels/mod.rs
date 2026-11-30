@@ -42,6 +42,7 @@
 //! the list: the right column hides, and the chat asks for a channel to
 //! be picked.
 
+mod archive;
 mod drag;
 mod fold;
 mod history;
@@ -161,9 +162,12 @@ impl ChannelState {
             .map_or(&[], |channel| channel.members.as_slice())
     }
 
-    /// The open channel's members shown on MEMBERS, as indices into them.
+    /// The open channel's members shown on MEMBERS, as indices into them,
+    /// then its ARCHIVE rows (see `archive`).
     fn shown_members(&self) -> Vec<usize> {
-        fold::shown_members(self.members(), &self.unfolded_members)
+        let mut shown = fold::shown_members(self.members(), &self.unfolded_members);
+        shown.extend(self.archive_rows());
+        shown
     }
 
     fn set_selected(&mut self, row: usize) {
@@ -171,11 +175,17 @@ impl ChannelState {
     }
 
     /// Highlight member `index` (clamped), or the folded member it is
-    /// hidden under.
+    /// hidden under; past the members, an archived one, the first for
+    /// the ARCHIVE header.
     fn set_member_selected(&mut self, index: usize) {
         let members = self.members();
-        let index = index.min(members.len().saturating_sub(1));
-        self.member_selected = fold::shown_member_of(members, &self.unfolded_members, index);
+        let archive = self.archive_rows();
+        self.member_selected = if index >= members.len() && !archive.is_empty() {
+            index.clamp(archive.start + 1, archive.end - 1)
+        } else {
+            let index = index.min(members.len().saturating_sub(1));
+            fold::shown_member_of(members, &self.unfolded_members, index)
+        };
     }
 
     /// Where the views were drawn is only good for the frame that drew
@@ -199,9 +209,13 @@ impl ChannelState {
     }
 }
 
-/// Whether `agent_id` is `channel`'s coordinator or one of its members.
+/// Whether `agent_id` is `channel`'s coordinator or one of its members,
+/// archived or not.
 fn is_member(channel: &ChannelSummary, agent_id: &str) -> bool {
-    channel.coordinator_id == agent_id || channel.members.iter().any(|m| m.id == agent_id)
+    channel.coordinator_id == agent_id
+        || (channel.members.iter())
+            .chain(&channel.archived_members)
+            .any(|m| m.id == agent_id)
 }
 
 impl App {

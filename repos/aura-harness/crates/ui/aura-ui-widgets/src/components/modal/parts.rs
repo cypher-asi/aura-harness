@@ -1,9 +1,9 @@
 //! Pieces of a dialog's lines, and the frame the menus share with dialogs.
 
-use super::super::list_row::{cell_style, CellState};
+use super::super::list_row::{fill_style, CellState};
 use crate::themes::Theme;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Borders},
 };
@@ -18,8 +18,7 @@ const NO_MARKER: &str = "  ";
 /// The caret in a field being typed into.
 const CARET: &str = "█";
 
-/// An answer a dialog takes by key, `[Y] Allow once`, in `color` with the
-/// key bold.
+/// An answer a dialog takes by key, `[Y] Allow once`, in `color`.
 #[must_use]
 pub fn choice_line(key: char, label: &str, color: Color) -> Line<'static> {
     let style = Style::default().fg(color);
@@ -43,7 +42,7 @@ pub fn list_item<'a>(
         let row: Vec<Span<'a>> = std::iter::once(Span::raw(NO_MARKER)).chain(spans).collect();
         return Line::from(row);
     }
-    let cell = cell_style(theme, CellState::Selected, Style::default());
+    let cell = fill_style(theme, CellState::Selected, Style::default());
     let fill = cell.bg.map_or(cell.text, |bg| cell.text.bg(bg));
     let mut used = MARKER.width();
     let mut row = vec![Span::styled(MARKER, fill)];
@@ -102,7 +101,7 @@ pub fn popup_block<'a>(title: Option<&str>, hint: Option<&str>, theme: &Theme) -
     if let Some(title) = title {
         block = block.title(Line::from(Span::styled(
             format!(" {title} "),
-            Style::default().fg(colors.primary),
+            Style::default().fg(colors.text),
         )));
     }
     if let Some(hint) = hint {

@@ -8,6 +8,7 @@ use crate::paint::View;
 use crate::scene::{Fill, Quad};
 use crate::tab_bar::{self, Bar};
 use crate::text::TextSystem;
+use aura_ui_terminal::TextSlide;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color as TermColor, Style};
@@ -83,6 +84,11 @@ fn the_pointer_on_a_menu_over_a_band_is_on_the_menu() {
 
 /// The scene of `buffer` with `bands`, and where its grid's first row is.
 fn paint(buffer: &Buffer, bands: &[ListBand]) -> (Vec<Quad>, i32) {
+    paint_sliding(buffer, bands, &[])
+}
+
+/// [`paint`], with `slides` moving through their rows.
+fn paint_sliding(buffer: &Buffer, bands: &[ListBand], slides: &[TextSlide]) -> (Vec<Quad>, i32) {
     let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
     let (bar, chrome) = (Bar::default(), Chrome::default());
     let metrics = metrics();
@@ -101,6 +107,7 @@ fn paint(buffer: &Buffer, bands: &[ListBand]) -> (Vec<Quad>, i32) {
         bar: &bar,
         chrome: &chrome,
         slide: None,
+        slides,
         canvas: None,
         workflow: None,
         context: None,
@@ -161,6 +168,48 @@ fn what_is_drawn_over_a_band_stays_where_the_grid_has_it() {
             .iter()
             .all(|&(y, h)| (y, h) == (top + 27, 27)),
         "the row under it, stretched from the copy"
+    );
+}
+
+#[test]
+fn a_status_line_slides_inside_its_tall_row() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    buffer.set_string(2, 1, "Working…", Style::default());
+    // A two-line list: an item's lines 23 px each.
+    let mut band = ListBand::new(0..COLS, 0..ROWS, (2, 23));
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let bands = [band];
+    let glyphs = |quads: Vec<Quad>| -> Vec<Quad> {
+        quads.into_iter().filter(|q| q.fill == Fill::Mask).collect()
+    };
+    let (resting, top) = paint(&buffer, &bands);
+    let resting = glyphs(resting);
+    assert!(!resting.is_empty());
+
+    let slide = TextSlide {
+        y: 1,
+        x: 2,
+        width: 12,
+        from: "Working…".to_string(),
+        to: "Read parser.rs".to_string(),
+        t: 0.5,
+    };
+    let (sliding, _) = paint_sliding(&buffer, &bands, std::slice::from_ref(&slide));
+    let sliding = glyphs(sliding);
+    assert!(
+        sliding
+            .iter()
+            .all(|g| g.y >= top + 23 && g.bottom() <= top + 46),
+        "clipped to the item's second line: {sliding:?}"
+    );
+    assert!(
+        sliding.iter().any(|g| g.bottom() < resting[0].bottom()),
+        "the old line leaves upward: {sliding:?}"
+    );
+    assert!(
+        sliding.iter().any(|g| g.y > resting[0].y),
+        "the new line comes in from below: {sliding:?}"
     );
 }
 

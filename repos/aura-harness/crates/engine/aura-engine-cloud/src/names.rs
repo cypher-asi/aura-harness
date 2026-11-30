@@ -31,6 +31,26 @@ pub fn owner_tag(owner: &Owner) -> String {
     hash.to_hex()[..8].to_string()
 }
 
+/// Whether owner tags `left` and `right` are one person on this computer,
+/// given who is signed in as `current`.
+///
+/// Equal tags match. After a zOS sign-in, this computer's local-profile
+/// tag also matches that user, so a machine placed while signed out can
+/// still be woken, killed and mailed. Signed out, only equal tags match.
+/// Two zOS users never match.
+#[must_use]
+pub fn one_operator(current: &Owner, left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let Owner::Zos { .. } = current else {
+        return false;
+    };
+    let local = owner_tag(&Owner::Local);
+    let mine = owner_tag(current);
+    (left == local && right == mine) || (left == mine && right == local)
+}
+
 /// The plans whose tokens cloud machines can use, in a fixed order.
 pub const PLAN_KINDS: [ProviderKind; 3] = [
     ProviderKind::Claude,
@@ -231,6 +251,12 @@ mod tests {
         assert_ne!(tag, owner_tag(&bob));
         assert_ne!(tag, owner_tag(&Owner::Local));
         assert!(!tag.contains("alice"));
+        let local = owner_tag(&Owner::Local);
+        assert!(one_operator(&alice, &tag, &local));
+        assert!(one_operator(&alice, &local, &tag));
+        assert!(one_operator(&Owner::Local, &local, &local));
+        assert!(!one_operator(&Owner::Local, &tag, &local));
+        assert!(!one_operator(&alice, &tag, &owner_tag(&bob)));
         let name = plan_secret(&tag, "ab12cd-ef", ProviderKind::Claude).expect("plan");
         assert_eq!(
             name,

@@ -1,6 +1,6 @@
-//! Spinner, aura and shimmer quads rewritten for a new frame. The cells
-//! stay as they were painted; only these quads change, and one instanced
-//! draw shows them.
+//! Spinner, aura and shimmer quads moved to a new animation frame where
+//! they are, so a step between ticks changes only these quads and leaves
+//! the grid as it was painted.
 
 use crate::scene::{GlyphKind, Motion, Quad};
 use crate::shapes;

@@ -351,7 +351,7 @@ impl<'s> Swarm<'s> {
         let end = AgentRowEnd::agent(ago.as_deref());
         tree_row(
             self.width,
-            (&spawn_guides(app.agents(), index), theme.colors.muted),
+            (&spawn_guides(app.agents(), index), theme.colors.faint),
             icon,
             (&agent.name, badge),
             cell,

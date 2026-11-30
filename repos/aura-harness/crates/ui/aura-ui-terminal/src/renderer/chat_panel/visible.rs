@@ -151,7 +151,8 @@ impl VisibleRows {
     }
 }
 
-/// Hover style on an activity header. Status colors stay.
+/// Hover style on an activity header: its grays come up to the content
+/// gray. Status colors stay.
 fn apply_activity_hover(line: &mut Line<'_>, theme: &Theme) {
     let status = [
         theme.colors.success,
@@ -161,7 +162,7 @@ fn apply_activity_hover(line: &mut Line<'_>, theme: &Theme) {
     for span in &mut line.spans {
         let keep_color = span.style.fg.is_some_and(|color| status.contains(&color));
         if !keep_color {
-            span.style = span.style.fg(theme.colors.secondary);
+            span.style = span.style.fg(theme.colors.text);
         }
     }
 }

@@ -2,6 +2,7 @@
 //! screen needs drawing again, and the alerts waiting for the bell.
 
 use crate::alerts::AlertSettings;
+use crate::pace::AnimationPace;
 use std::time::Instant;
 
 /// Animation, redraw and alert state carried between ticks.
@@ -15,8 +16,10 @@ pub(crate) struct Ticks {
     /// The last step moved only those glyphs. The desktop redraws the
     /// quads it already has instead of the whole interface.
     pub(crate) motion: bool,
-    /// Ticks until spinners turn again while nothing else animates
-    pub(crate) spinner_wait: usize,
+    /// How often the loading animation steps, as the host set it
+    pub(crate) pace: AnimationPace,
+    /// The last tick left its step out, at [`AnimationPace::EveryOther`]
+    pub(crate) skipped: bool,
     /// Whether the screen may look different since the host last drew
     /// it; see [`super::App::take_redraw`]
     pub(crate) redraw: bool,
@@ -46,7 +49,8 @@ impl Default for Ticks {
             animation_frame: 0,
             instanced: false,
             motion: false,
-            spinner_wait: 0,
+            pace: AnimationPace::default(),
+            skipped: false,
             redraw: true,
             plain: None,
             sandbox_stale: false,

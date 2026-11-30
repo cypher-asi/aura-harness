@@ -24,9 +24,10 @@ use aura_agent::titles::{
 };
 use aura_agent::{AgentLoopConfig, KernelModelGateway};
 use aura_context_prompts::auxiliary::chat_title::{
-    chat_title_user_prompt, mail_subject_user_prompt, post_summary_user_prompt,
-    subtask_title_user_prompt, CHAT_TITLE_SYSTEM_PROMPT, MAIL_SUBJECT_SYSTEM_PROMPT,
-    POST_SUMMARY_SYSTEM_PROMPT, SUBTASK_TITLE_SYSTEM_PROMPT,
+    chat_title_user_prompt, mail_subject_user_prompt, now_line_user_prompt,
+    post_summary_user_prompt, subtask_title_user_prompt, CHAT_TITLE_SYSTEM_PROMPT,
+    MAIL_SUBJECT_SYSTEM_PROMPT, NOW_LINE_SYSTEM_PROMPT, POST_SUMMARY_SYSTEM_PROMPT,
+    SUBTASK_TITLE_SYSTEM_PROMPT,
 };
 use aura_core_types::text::truncate_with_ellipsis;
 use aura_core_types::{AgentId, BenchSource};
@@ -35,7 +36,7 @@ use aura_ui::UiCommand;
 use std::sync::Arc;
 pub(super) use subtask::{described_subtitle, fallback_subtitle, subtitle_of_spawn};
 use tokio::sync::mpsc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// Environment variable naming the model that writes titles.
 const TITLE_MODEL_ENV: &str = "AURA_TITLE_MODEL";
@@ -59,6 +60,8 @@ enum TitleKind {
     Subject,
     /// A long message the user posted in a channel, for its HISTORY tab.
     Summary,
+    /// What an agent is doing right now, for a member's second row.
+    Now,
 }
 
 impl TitleKind {
@@ -68,6 +71,7 @@ impl TitleKind {
             Self::Subtask => SUBTASK_TITLE_SYSTEM_PROMPT,
             Self::Subject => MAIL_SUBJECT_SYSTEM_PROMPT,
             Self::Summary => POST_SUMMARY_SYSTEM_PROMPT,
+            Self::Now => NOW_LINE_SYSTEM_PROMPT,
         }
     }
 
@@ -77,6 +81,7 @@ impl TitleKind {
             Self::Subtask => subtask_title_user_prompt(prompt),
             Self::Subject => mail_subject_user_prompt(prompt),
             Self::Summary => post_summary_user_prompt(prompt),
+            Self::Now => now_line_user_prompt(prompt),
         }
     }
 
@@ -86,12 +91,14 @@ impl TitleKind {
             Self::Subtask => MAX_SUBTITLE_CHARS,
             Self::Subject => MAX_SUBJECT_CHARS,
             Self::Summary => MAX_SUMMARY_CHARS,
+            // A few words, under the row that asked for the shortening.
+            Self::Now => 48,
         }
     }
 
     fn fallback(self, prompt: &str) -> String {
         match self {
-            Self::Chat | Self::Subject | Self::Summary => fallback_title(prompt),
+            Self::Chat | Self::Subject | Self::Summary | Self::Now => fallback_title(prompt),
             Self::Subtask => fallback_subtitle(prompt),
         }
     }
@@ -166,6 +173,67 @@ pub(super) fn spawn_subject(
                 .await;
         }
     });
+}
+
+/// Write a shorter line for step `step` of the agent the UI knows as
+/// `agent_id` from `label`, its chat's line for it, in the background,
+/// and send it to the UI over `commands`. Nothing is sent when the model
+/// gives none: the row keeps the line it cut.
+pub(super) fn spawn_now_line(
+    commands: mpsc::Sender<UiCommand>,
+    (agent_id, step): (String, String),
+    gateway: KernelModelGateway,
+    config: AgentLoopConfig,
+    model: String,
+    label: String,
+) {
+    tokio::spawn(async move {
+        if let Some(line) = condense_now(&gateway, &config, &model, &label).await {
+            // A closed channel means the UI is gone; nobody is left to show it.
+            let _ = commands
+                .send(UiCommand::SetNowLine {
+                    agent_id,
+                    step,
+                    line,
+                })
+                .await;
+        }
+    });
+}
+
+/// The shorter line `model` writes for the step `label` names, or `None`
+/// when the call fails, says nothing usable or times out. One goes out a
+/// step while members work, so nothing here logs above debug.
+pub(super) async fn condense_now(
+    provider: &dyn ModelProvider,
+    config: &AgentLoopConfig,
+    model: &str,
+    label: &str,
+) -> Option<String> {
+    let kind = TitleKind::Now;
+    let prompt = kind.user_prompt(&truncate_with_ellipsis(label, MAX_SIDE_CHARS), "");
+    let request = match aura_agent::titles::request(model, kind.system_prompt(), prompt, config) {
+        Ok(request) => request,
+        Err(e) => {
+            debug!(%model, error = %e, "Could not build a status line request");
+            return None;
+        }
+    };
+    let line = match tokio::time::timeout(TITLE_TIMEOUT, provider.complete(request)).await {
+        Ok(Ok(response)) => sanitize(&response.message.text_content(), kind.max_chars()),
+        Ok(Err(e)) => {
+            debug!(%model, error = %e, "Could not shorten a status line");
+            None
+        }
+        Err(_) => {
+            debug!(%model, "The title model did not shorten a status line in time");
+            None
+        }
+    };
+    if let Some(line) = &line {
+        debug!(%model, %line, "Shortened a status line");
+    }
+    line
 }
 
 /// The subject `model` writes for a thread opened by `text`, or `None`

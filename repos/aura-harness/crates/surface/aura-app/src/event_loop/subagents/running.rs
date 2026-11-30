@@ -104,6 +104,40 @@ impl AgentHub {
         );
     }
 
+    /// Have the title model write a shorter line for step `step` of
+    /// `agent`'s work, `text` as its chat names it, for the row of
+    /// `ui_id`, through the agent's own kernel with the terminal's
+    /// credentials, as [`Self::title_thread`] does. Skipped under a
+    /// benchmark's run and when the agent has no work in flight: the row
+    /// keeps the line it cut.
+    pub(in crate::event_loop) fn condense_now(
+        &self,
+        agent: AgentId,
+        ui_id: String,
+        step: String,
+        text: String,
+    ) {
+        if self.in_bench(agent) {
+            return;
+        }
+        let Some(kernel) = self.running_kernel(agent) else {
+            debug!(%agent, "Agent has no running kernel; its status line stays cut");
+            return;
+        };
+        let (config, classifier) = {
+            let base = lock(&self.base);
+            (base.config.clone(), base.gate.classifier.clone())
+        };
+        crate::event_loop::titles::spawn_now_line(
+            self.commands.clone(),
+            (ui_id, step),
+            aura_agent::KernelModelGateway::new(kernel),
+            config,
+            crate::event_loop::titles::title_model(classifier),
+            text,
+        );
+    }
+
     /// Tell the Processes tab what every agent is called.
     pub(crate) fn name_agents(&self) {
         let registry = lock(&self.registry);

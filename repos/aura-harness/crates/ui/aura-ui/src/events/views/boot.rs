@@ -81,7 +81,8 @@ pub enum BootUpdate {
     },
     /// What a running step waits on now and how long it may take;
     /// `what: None` clears it. One replaced without being cleared first
-    /// keeps its clock. Never kept in history: it is about the moment.
+    /// keeps its clock. Never written to a chat's notes: it is about the
+    /// moment, so only a chat rebuilt while its console runs gets it.
     Waiting {
         /// Stable key of the step
         key: String,
@@ -107,6 +108,10 @@ pub struct BootHistory {
     pub id: String,
     /// Its updates, oldest first
     pub updates: Vec<BootUpdate>,
+    /// When each of `updates` came, ms since the epoch: a running step
+    /// shows its time and a wait its clock from then. Empty when not known
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at_ms: Vec<u64>,
     /// How long it took, once it ended
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elapsed_ms: Option<u64>,

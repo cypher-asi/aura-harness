@@ -65,16 +65,28 @@ impl SnapshotBuilder {
         if force {
             return Ok(());
         }
-        let failed = self.failed.lock().get(project_id).cloned();
-        match failed {
-            Some(failed) if failed.fingerprint == fingerprint && failed.commit == commit => {
-                Err(CloudError::BuildFailedBefore {
-                    commit: commit.chars().take(12).collect(),
-                    error: failed.error,
-                })
-            }
-            _ => Ok(()),
+        match self.failed_before(project_id, fingerprint, commit) {
+            Some(error) => Err(CloudError::BuildFailedBefore {
+                commit: commit.chars().take(12).collect(),
+                error,
+            }),
+            None => Ok(()),
         }
+    }
+
+    /// Why `project_id`'s last build failed, when it failed for the code
+    /// at `commit` and `fingerprint`.
+    pub(super) fn failed_before(
+        &self,
+        project_id: &str,
+        fingerprint: &str,
+        commit: &str,
+    ) -> Option<String> {
+        self.failed
+            .lock()
+            .get(project_id)
+            .filter(|failed| failed.fingerprint == fingerprint && failed.commit == commit)
+            .map(|failed| failed.error.clone())
     }
 
     /// Remember how `project_id`'s build at `commit` and `fingerprint`

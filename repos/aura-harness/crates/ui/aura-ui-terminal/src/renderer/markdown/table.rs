@@ -5,7 +5,7 @@ use super::wrap::wrap_spans;
 use crate::renderer::text::Measure;
 use crate::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 

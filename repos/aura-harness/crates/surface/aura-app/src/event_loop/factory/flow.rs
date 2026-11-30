@@ -14,7 +14,12 @@
 //! `create_plan`, so a plan from an earlier task is never taken for this
 //! one's, and a rewrite of the same plan file counts. A failed or stopped
 //! turn leaves the flow, as the work it was in is given up; one that was
-//! planning says so, so its agent leaves plan mode.
+//! planning says so, so its agent leaves plan mode. A turn that finishes
+//! a task handed out to its agent ([`Flows::hand_out`]), as it shipped
+//! or its planning found nothing to plan, marks the agent finished, which
+//! the loop takes as the turn settles to archive a channel member
+//! ([`Flows::take_finished`]). A typed task never does: the user is
+//! working with that member.
 //!
 //! The stages outlive the app: they are saved with the inbox and put back
 //! when it starts ([`super::saved`]). [`Flows::records`] and
@@ -109,6 +114,19 @@ pub(crate) fn advance(stage: Option<Stage>, end: TurnEnd<'_>) -> (Option<Stage>,
     }
 }
 
+/// Whether a turn of an agent at `stage` that ended as `end` finished its
+/// task: what it built is shipped, or its planning found nothing to plan
+/// and its answer is the work. A failed turn, a question, or a build that
+/// ends unshipped (its ship refused, or its node can't ship yet) leaves
+/// the task open.
+const fn finishes(stage: Option<Stage>, end: &TurnEnd<'_>) -> bool {
+    match (stage, end.ok) {
+        (Some(Stage::Planning), true) => end.wrote_plan.is_none() && (end.shipped || !end.asked),
+        (Some(Stage::Building | Stage::Shipping), true) => end.shipped,
+        _ => false,
+    }
+}
+
 /// Every agent's stage. Agents not in the flow have none.
 #[derive(Debug, Default)]
 pub(crate) struct Flows {
@@ -121,6 +139,13 @@ pub(crate) struct Flows {
     /// Agents whose cut-off factory work a restore queued again, until
     /// their next turn starts
     resumed: Mutex<HashSet<AgentId>>,
+    /// Agents whose task in the flow was handed out to them
+    /// ([`Flows::hand_out`])
+    handed_out: Mutex<HashSet<AgentId>>,
+    /// Agents whose latest turn finished a task handed out to them
+    /// ([`finishes`]), until the loop takes it ([`Flows::take_finished`])
+    /// as the turn settles
+    finished: Mutex<HashSet<AgentId>>,
 }
 
 /// One agent's place in the flow, as it is saved.
@@ -136,6 +161,8 @@ pub(crate) struct FlowRecord {
     /// factory can start it again: a planning turn under way, the build,
     /// the ship
     pub pending: bool,
+    /// Its task was handed out to it ([`Flows::hand_out`])
+    pub handed_out: bool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -186,6 +213,7 @@ impl Flows {
     pub(crate) fn records(&self, running: impl Fn(AgentId) -> bool) -> Vec<FlowRecord> {
         let stages: Vec<(AgentId, Stage)> = self.stages().iter().map(|(a, s)| (*a, *s)).collect();
         let resumed = locked(&self.resumed).clone();
+        let handed_out = locked(&self.handed_out).clone();
         let mut records: Vec<FlowRecord> = stages
             .into_iter()
             .map(|(agent, stage)| FlowRecord {
@@ -198,6 +226,7 @@ impl Flows {
                     Stage::Planning => running(agent) || resumed.contains(&agent),
                     Stage::Building | Stage::Shipping => true,
                 },
+                handed_out: handed_out.contains(&agent),
             })
             .collect();
         records.sort_by_cached_key(|record| record.agent.to_hex());
@@ -218,6 +247,9 @@ impl Flows {
             if record.pending {
                 locked(&self.resumed).insert(record.agent);
             }
+            if record.handed_out {
+                locked(&self.handed_out).insert(record.agent);
+            }
         }
     }
 
@@ -228,11 +260,29 @@ impl Flows {
         locked(&self.prompts).clear();
         locked(&self.plans).clear();
         locked(&self.resumed).clear();
+        locked(&self.handed_out).clear();
+        locked(&self.finished).clear();
     }
 
     /// `agent` got a new task: the work it starts plans first.
     pub(crate) fn assign(&self, agent: AgentId) {
         self.stages().insert(agent, Stage::Assigned);
+        locked(&self.handed_out).remove(&agent);
+        locked(&self.finished).remove(&agent);
+    }
+
+    /// `agent` got a new task handed out to it, by its coordinator or as
+    /// the planner a channel started: as [`Flows::assign`], and the turn
+    /// that finishes it marks the agent finished.
+    pub(crate) fn hand_out(&self, agent: AgentId) {
+        self.assign(agent);
+        locked(&self.handed_out).insert(agent);
+    }
+
+    /// Whether `agent`'s latest turn finished its task, which only the
+    /// first call after it hears.
+    pub(crate) fn take_finished(&self, agent: AgentId) -> bool {
+        locked(&self.finished).remove(&agent)
     }
 
     /// `agent`'s work starts: a task waiting for it plans now. Returns
@@ -284,13 +334,18 @@ impl Flows {
     fn forget_extras(&self, agent: AgentId) {
         locked(&self.plans).remove(&agent);
         locked(&self.resumed).remove(&agent);
+        locked(&self.handed_out).remove(&agent);
     }
 
     /// Record that `agent`'s turn ended as `end`; returns what to do next.
     pub(crate) fn turn_ended(&self, agent: AgentId, end: TurnEnd<'_>) -> Next {
         let (stage, next) = {
             let mut stages = self.stages();
-            let (stage, next) = advance(stages.remove(&agent), end);
+            let before = stages.remove(&agent);
+            if finishes(before, &end) && locked(&self.handed_out).contains(&agent) {
+                locked(&self.finished).insert(agent);
+            }
+            let (stage, next) = advance(before, end);
             if let Some(stage) = stage {
                 stages.insert(agent, stage);
             }

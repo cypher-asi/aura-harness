@@ -35,7 +35,7 @@ use crate::themes::Theme;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{
         Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget,
@@ -234,7 +234,7 @@ impl<'t> Modal<'t> {
         buf.set_style(frame, Style::default().bg(colors.background));
         let title = Span::styled(
             format!(" {} ", self.title),
-            Style::default().fg(colors.primary),
+            Style::default().fg(colors.text),
         );
         let mut block = Block::default()
             .borders(Borders::ALL)

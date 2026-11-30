@@ -68,7 +68,7 @@ pub(super) fn shell_lines(
         let base = Style::default().fg(theme.colors.foreground);
         for line in output.split('\n') {
             lines.extend(
-                wrap_spans(crate::ansi::line_spans(line, base), width)
+                wrap_spans(crate::ansi::line_spans(line, base, theme), width)
                     .into_iter()
                     .map(Line::from),
             );

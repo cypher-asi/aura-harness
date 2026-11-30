@@ -9,7 +9,7 @@ use crate::events::{LogStatus, LogView};
 use crate::Theme;
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 use unicode_width::UnicodeWidthChar;

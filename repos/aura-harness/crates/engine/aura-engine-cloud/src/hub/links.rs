@@ -86,15 +86,18 @@ impl CloudHub {
         if !self.mail.first_sight(mail) {
             return ack(true, None);
         }
-        // Mail never crosses users: the sender's machine owner must own
-        // the recipient (a cloud agent) or be the user signed in here (a
-        // local agent).
+        // Mail never crosses users. A machine placed by this computer's
+        // local profile may still mail the user signed in here.
+        let current = self.current_owner();
         let sender = self.directory.owner_of_node(&mail.from_node);
         let recipient = self
             .directory
             .owner_of(&mail.to)
-            .unwrap_or_else(|| names::owner_tag(&self.current_owner()));
-        if sender.as_deref() != Some(recipient.as_str()) {
+            .unwrap_or_else(|| names::owner_tag(&current));
+        let same = sender
+            .as_deref()
+            .is_some_and(|sender| names::one_operator(&current, sender, &recipient));
+        if !same {
             self.mail.forget(mail);
             let why = format!("agent {} belongs to another user", mail.to);
             self.tell_refused(mail, &why);
@@ -436,10 +439,13 @@ pub(super) struct HubRouter(pub(super) Weak<CloudHub>);
 impl RemoteRouter for HubRouter {
     fn name_of(&self, agent: AgentId) -> Option<String> {
         let hub = self.0.upgrade()?;
-        let me = names::owner_tag(&hub.current_owner());
+        let current = hub.current_owner();
+        let me = names::owner_tag(&current);
         hub.directory
             .holder(&agent.to_hex())
-            .filter(|holder| holder.node != HUB_NODE && holder.owner == me)
+            .filter(|holder| {
+                holder.node != HUB_NODE && names::one_operator(&current, &holder.owner, &me)
+            })
             .map(|holder| holder.name)
     }
 
@@ -449,8 +455,13 @@ impl RemoteRouter for HubRouter {
         if !hub.directory.is_remote(&to) {
             return Err(format!("unknown agent {}", mail.to));
         }
-        let me = names::owner_tag(&hub.current_owner());
-        if hub.directory.owner_of(&to).as_deref() != Some(me.as_str()) {
+        let current = hub.current_owner();
+        let me = names::owner_tag(&current);
+        let owner = hub.directory.owner_of(&to);
+        if !owner
+            .as_deref()
+            .is_some_and(|owner| names::one_operator(&current, owner, &me))
+        {
             return Err(format!("agent {} belongs to another user", mail.to));
         }
         let frame = MeshMail {
@@ -480,7 +491,7 @@ impl RemoteRouter for HubRouter {
         let me = hub.current_owner();
         hub.placed()
             .into_iter()
-            .filter(|(_, placed)| placed.owner() == me)
+            .filter(|(_, placed)| me.manages(&placed.owner()))
             .map(|(hex, placed)| {
                 serde_json::json!({
                     "agent_id": hex,

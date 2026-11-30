@@ -20,7 +20,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 /// A row `width` columns wide: the row's inset, `guides` (the tree lines
-/// running on under the row above, in `muted`), then `text` where the
+/// running on under the row above, in `faint`), then `text` where the
 /// name above starts, cut to fit, on `bg` in the `text` style. The row
 /// keeps its blanks at the right end, as the name's row does.
 pub fn detail_row<'a>(
@@ -36,7 +36,7 @@ pub fn detail_row<'a>(
     let text = truncate_record_info(text, width.saturating_sub(lead_width + ROW_INSET));
     let padding = width.saturating_sub(lead_width + text.width());
     Line::from(vec![
-        Span::styled(lead, fill.fg(theme.colors.muted)),
+        Span::styled(lead, fill.fg(theme.colors.faint)),
         Span::styled(text, as_content(theme, fill.patch(style))),
         Span::styled(" ".repeat(padding), fill),
     ])
@@ -101,5 +101,10 @@ mod tests {
         assert!(text(&line).contains('…'), "{:?}", text(&line));
         assert_eq!(text(&line).width(), 16);
         assert!(line.spans.iter().all(|span| span.style.bg == bg));
+        assert_eq!(
+            line.spans[0].style.fg,
+            Some(theme.colors.faint),
+            "the guides"
+        );
     }
 }

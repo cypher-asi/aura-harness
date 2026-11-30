@@ -11,8 +11,9 @@ use aura_core_protocol::cloud::{SnapshotOrigin, NODE_PROTOCOL};
 use aura_core_types::{VmEvent, VmPayload};
 
 use super::binary::printed_protocol;
+use super::build_watch::BuildWatch;
 use super::{
-    cloud_binary_path, SnapshotBuilder, BUILDER_TTL_SECS, CHECK_BINARY, CHECK_PROTOCOL, READY_WAIT,
+    cloud_binary_path, SnapshotBuilder, BUILDER_TTL_SECS, CHECK_BINARY, CHECK_PROTOCOL,
     SHORT_STEP_TIMEOUT, SNAPSHOT_MANIFEST, START_NODE, STEP_TIMEOUT, STOP_NODE,
 };
 use crate::boot::{human_bytes, BootReporter, BootStage};
@@ -33,6 +34,13 @@ pub(super) enum Step {
     Run {
         command: String,
         timeout: Duration,
+    },
+    /// The project's build: a [`Step::Run`] whose waiting line says how
+    /// far cargo has got.
+    Build {
+        command: String,
+        timeout: Duration,
+        watch: BuildWatch,
     },
     /// [`CHECK_BINARY`], failing as [`CloudError::BinaryDoesNotRun`], then
     /// [`CHECK_PROTOCOL`], failing as [`CloudError::StaleBinary`].
@@ -60,11 +68,19 @@ pub(super) struct Build<'a> {
     pub(super) ledger: &'a str,
 }
 
+/// A snapshot a build saved.
+pub(super) struct Built {
+    /// Its boxd version.
+    pub(super) version: u64,
+    /// The crates its [`Step::Build`] compiled.
+    pub(super) crates: u64,
+}
+
 impl SnapshotBuilder {
     /// Make a builder, run `build`'s packages and steps on it, save it as
     /// the snapshot and destroy it, recording the outcome on the build's
-    /// ledger. Returns the snapshot's version.
-    pub(super) async fn build(&self, build: Build<'_>, boot: &BootReporter) -> CloudResult<u64> {
+    /// ledger.
+    pub(super) async fn build(&self, build: Build<'_>, boot: &BootReporter) -> CloudResult<Built> {
         let Build {
             snapshot,
             origin,
@@ -185,15 +201,17 @@ impl SnapshotBuilder {
         manifest: &SnapshotOrigin,
         snapshot: &str,
         boot: &BootReporter,
-    ) -> CloudResult<u64> {
+    ) -> CloudResult<Built> {
         let all = self.framed(steps, manifest)?;
         let total = all.len() as u64;
+        let mut crates = 0;
         for (done, step) in (0..).zip(all) {
             boot.progress(BootStage::Snapshot, done, total);
-            self.run_step(builder, step, boot).await?;
+            crates += self.run_step(builder, step, boot).await?;
         }
         boot.progress(BootStage::Snapshot, total, total);
-        self.save(builder, snapshot, boot).await
+        let version = self.save(builder, snapshot, boot).await?;
+        Ok(Built { version, crates })
     }
 
     /// `steps` between what every builder runs: the image's first boot
@@ -238,79 +256,28 @@ impl SnapshotBuilder {
         Ok(all)
     }
 
-    /// Save `builder` as `snapshot` and wait until boxd has it ready.
-    /// Returns its version.
-    async fn save(&self, builder: &str, snapshot: &str, boot: &BootReporter) -> CloudResult<u64> {
-        boot.log(
-            BootStage::Snapshot,
-            false,
-            format!("saving snapshot {snapshot}"),
-        );
-        let saved = boot
-            .wait(
-                BootStage::Snapshot,
-                format!("boxd is saving {builder} as snapshot {snapshot}"),
-                Some(CREATE_TIMEOUT),
-                self.provider.save_snapshot(builder, snapshot),
-            )
-            .await?;
-        let deadline = tokio::time::Instant::now() + READY_WAIT;
-        let ready = format!(
-            "boxd is getting snapshot {snapshot} v{} ready",
-            saved.version
-        );
-        // One wait for the whole poll, its line updated with what boxd
-        // last said; an update that doesn't clear it keeps its clock.
-        let poll = self.poll_ready(snapshot, saved.version, deadline, &ready, boot);
-        boot.wait(BootStage::Snapshot, ready.clone(), Some(READY_WAIT), poll)
-            .await
-    }
-
-    /// Ask boxd about `snapshot` until it is ready at `version` or later,
-    /// or `deadline` passes, adding what boxd says to the `ready` line.
-    async fn poll_ready(
-        &self,
-        snapshot: &str,
-        version: u64,
-        deadline: tokio::time::Instant,
-        ready: &str,
-        boot: &BootReporter,
-    ) -> CloudResult<u64> {
-        loop {
-            let found = self.provider.snapshot(snapshot).await?;
-            if found
-                .as_ref()
-                .is_some_and(|s| s.is_ready() && s.version >= version)
-            {
-                return Ok(version);
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(CloudError::Timeout {
-                    op: "CreateSnapshot",
-                    after: READY_WAIT,
-                });
-            }
-            let status = found.map_or_else(
-                || "not listed yet".to_string(),
-                |s| format!("{} at v{}", s.status, s.version),
-            );
-            boot.waiting(
-                BootStage::Snapshot,
-                format!("{ready} (boxd says {status})"),
-                Some(READY_WAIT),
-            );
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    }
-
-    async fn run_step(&self, builder: &str, step: Step, boot: &BootReporter) -> CloudResult<()> {
+    /// Run `step` on `builder`. Returns the crates it compiled.
+    async fn run_step(&self, builder: &str, step: Step, boot: &BootReporter) -> CloudResult<u64> {
         match step {
-            Step::Upload { path, bytes } => self.upload_step(builder, &path, bytes, boot).await,
-            Step::Run { command, timeout } => {
-                self.run_command(builder, command, timeout, boot).await
+            Step::Upload { path, bytes } => {
+                self.upload_step(builder, &path, bytes, boot).await?;
             }
-            Step::CheckBinary { source } => self.check_binary(builder, &source, boot).await,
+            Step::Run { command, timeout } => {
+                self.run_command(builder, (command, timeout), None, boot)
+                    .await?;
+            }
+            Step::Build {
+                command,
+                timeout,
+                watch,
+            } => {
+                return self
+                    .run_command(builder, (command, timeout), Some(watch), boot)
+                    .await;
+            }
+            Step::CheckBinary { source } => self.check_binary(builder, &source, boot).await?,
         }
+        Ok(0)
     }
 
     async fn upload_step(
@@ -343,18 +310,26 @@ impl SnapshotBuilder {
         Ok(())
     }
 
+    /// Run `command` on `builder` with the machine env, its output on
+    /// `boot` and, with a `watch`, its waiting line following cargo.
+    /// Returns the crates the watch saw compiled.
     async fn run_command(
         &self,
         builder: &str,
-        command: String,
-        timeout: Duration,
+        (command, timeout): (String, Duration),
+        mut watch: Option<BuildWatch>,
         boot: &BootReporter,
-    ) -> CloudResult<()> {
+    ) -> CloudResult<u64> {
         boot.log(BootStage::Snapshot, false, format!("$ {command}"));
         let wrapped = format!(
             "set -a; [ -f /etc/aura/machine.env ] && . /etc/aura/machine.env; set +a; {command}"
         );
         let mut lines = boot.output(BootStage::Snapshot);
+        let mut seen = |line: &str| {
+            if let Some(what) = watch.as_mut().and_then(|watch| watch.see(line, builder)) {
+                boot.waiting(BootStage::Snapshot, what, Some(timeout));
+            }
+        };
         let mut tries = 0;
         let output = loop {
             let ran = boot
@@ -367,9 +342,7 @@ impl SnapshotBuilder {
                         &wrapped,
                         None,
                         timeout,
-                        &mut |stderr, bytes| {
-                            lines.chunk(stderr, bytes);
-                        },
+                        &mut |stderr, bytes| lines.chunk_seen(stderr, bytes, &mut seen),
                     ),
                 )
                 .await;
@@ -384,7 +357,7 @@ impl SnapshotBuilder {
         };
         lines.finish();
         if output.success() {
-            Ok(())
+            Ok(watch.map_or(0, |watch| watch.compiled()))
         } else {
             Err(CloudError::ExecFailed {
                 machine: builder.to_string(),
@@ -473,6 +446,11 @@ pub(super) fn step_waits_on(command: &str, builder: &str) -> String {
     if command.contains("cloud-init status --wait") {
         return format!("waiting for {builder}'s first boot (cloud-init)");
     }
+    format!("{} on {builder}", shown_command(command))
+}
+
+/// `command` as a waiting line shows it: on one line, cut short, quoted.
+pub(super) fn shown_command(command: &str) -> String {
     let one_line = command.split_whitespace().collect::<Vec<_>>().join(" ");
     let shown = if one_line.chars().count() > MAX_WAIT_COMMAND_CHARS {
         let mut cut: String = one_line.chars().take(MAX_WAIT_COMMAND_CHARS - 1).collect();
@@ -481,5 +459,5 @@ pub(super) fn step_waits_on(command: &str, builder: &str) -> String {
     } else {
         one_line
     };
-    format!("`{shown}` on {builder}")
+    format!("`{shown}`")
 }

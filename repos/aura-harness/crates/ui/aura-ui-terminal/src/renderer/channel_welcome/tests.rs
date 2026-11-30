@@ -3,6 +3,7 @@
 use super::font::{self, Size};
 use super::subzero;
 use super::*;
+use ratatui::style::Modifier;
 
 /// Slugs of every shape a channel can have: short, digits, hyphens, and
 /// the longest a slug may be (40 characters).

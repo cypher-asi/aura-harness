@@ -43,6 +43,7 @@ pub mod input;
 pub use aura_ui::repo;
 pub mod layout;
 pub use aura_ui::mode_command;
+pub mod pace;
 pub use aura_ui::sandbox;
 
 mod app;
@@ -66,13 +67,16 @@ pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, ContextIndicator,
     ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
     OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelFocus, PanelLink, ProjectPick,
-    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, WebhookSecret, WorkflowGraph,
-    WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret,
+    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
 pub use events::{UiCommand, UiEvent};
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
+/// How fast the loading animation goes, for a front end with a frame
+/// loop of its own ([`App::set_animation_pace`]).
+pub use pace::{AnimationPace, Load};
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;

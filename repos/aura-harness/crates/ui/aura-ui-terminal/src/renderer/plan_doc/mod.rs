@@ -44,7 +44,7 @@ use crate::{App, Theme};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Clear, Paragraph, Widget},
     Frame,
@@ -121,7 +121,7 @@ fn layout(
     let width = width.max(1);
     let mut laid = Laid::default();
 
-    let title = Style::default().fg(theme.colors.foreground);
+    let title = Style::default().fg(theme.colors.text);
     let (lines, prose) =
         render_markdown_flow(&escape_heading(&doc.title), width, title, theme, measure);
     laid.extend(lines, prose);

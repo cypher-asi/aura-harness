@@ -14,7 +14,7 @@ use crate::{
 };
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     Frame,
 };
@@ -221,7 +221,7 @@ fn record_spans<'a, 'r>(
     let mut fixed_spans = vec![
         Span::styled(prefix, line_style),
         Span::styled(format!("#{:<3}", record.seq), line_style),
-        status_span(record.status, highlighted, theme),
+        status_span(record.status, theme),
         Span::styled(fit_column(&record.tx_kind, KIND_WIDTH), kind_style),
     ];
     // Records without columns show their one-line summary after the kind.
@@ -249,20 +249,15 @@ fn record_spans<'a, 'r>(
     (fixed_spans, detail)
 }
 
-/// The status column: a glyph in the status's color, bold when highlighted.
-fn status_span<'a>(status: RecordStatus, highlighted: bool, theme: &Theme) -> Span<'a> {
+/// The status column: a glyph in the status's color.
+fn status_span<'a>(status: RecordStatus, theme: &Theme) -> Span<'a> {
     let (status_text, status_color) = match status {
         RecordStatus::Ok => (" ✓ ", theme.colors.success),
         RecordStatus::Error => (" ✗ ", theme.colors.error),
         RecordStatus::Pending => (" ◌ ", theme.colors.pending),
         RecordStatus::None => (" · ", theme.colors.muted),
     };
-    let status_style = if highlighted {
-        Style::default().fg(status_color)
-    } else {
-        Style::default().fg(status_color)
-    };
-    Span::styled(status_text, status_style)
+    Span::styled(status_text, Style::default().fg(status_color))
 }
 
 /// Widths of the Record panel's kind, what and group columns.

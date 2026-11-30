@@ -73,10 +73,11 @@ pub(crate) fn parse_linked(text: &str, base: Style, theme: &Theme) -> Linked {
     }
 }
 
-/// Inline code is gray on its shaded cell, a step below the body text, so
-/// it reads apart from the prose around it.
+/// Inline code keeps the gray of the text around it, on its shaded cell:
+/// it reads apart from the prose by its face and its shade, and is as
+/// legible as the words beside it.
 fn code_style(base: Style, theme: &Theme) -> Style {
-    base.fg(theme.colors.secondary).bg(theme.colors.surface)
+    base.bg(theme.colors.surface)
 }
 
 /// Emphasis is italic only. Bold is not used, so a strong span keeps the

@@ -6,6 +6,7 @@ mod app_header;
 mod bench_panel;
 mod benchmarks;
 mod boot;
+mod channel_archive;
 mod channel_history;
 mod channel_queue;
 mod channel_side;
@@ -128,6 +129,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
         app.set_prose_rows(Vec::new());
+        app.start_status_frame();
         app.clear_chat_scroll();
         app.clear_list_bands();
         app.set_context_ring_area(None);
