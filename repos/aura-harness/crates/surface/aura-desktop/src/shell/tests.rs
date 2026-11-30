@@ -173,8 +173,9 @@ pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
     let mut pixels = Vec::new();
     text::with(|text| {
         let mut painter = Painter::default();
-        let scene = painter.paint_with(&view, text);
-        raster::paint(scene, text.atlas(), &mut pixels);
+        painter.paint_with(&view, text);
+        painter.apply_motion_with(shell.tabs.front().tui.animation_frame(), text);
+        raster::paint(painter.scene(), text.atlas(), &mut pixels);
     });
     pixels
 }
@@ -244,6 +245,10 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     stage.pass(Duration::from_millis(1));
     assert!(stage.shell.dirty(), "a step turns the spinners");
     stage.shell.frame(stage.now);
+    assert!(
+        stage.shell.reused_grid,
+        "that step retouches the quads already on screen"
+    );
 
     // Held up for a while, it makes the steps up and is on time again.
     stage.pass(Duration::from_millis(730));

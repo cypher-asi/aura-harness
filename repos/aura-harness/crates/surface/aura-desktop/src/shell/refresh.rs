@@ -43,6 +43,9 @@ impl Shell {
         tui.set_list_pitch(self.metrics.list_pitch());
         // This frame shows whatever changed so far.
         tui.take_redraw();
+        // Spinners, the working line and aura rings stay put in the cells
+        // while nothing else is moving, so this render can be reused.
+        let _hold = aura_ui_terminal::animation::hold_glyphs(tui.animates_in_place());
         // The grid backend's error type is `Infallible`.
         let Ok(frame) = tab
             .terminal

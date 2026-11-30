@@ -5,7 +5,7 @@ use crate::geom::{Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
 use crate::paint::{Painter, View};
 use crate::raster;
-use crate::scene::{Fill, Quad, Scene};
+use crate::scene::{Fill, Motion, Quad, Scene};
 use crate::shapes;
 use crate::tab_bar::{self, Bar};
 use crate::text::Atlas;
@@ -169,6 +169,7 @@ fn picture_quads(text: &mut TextSystem, quads: &mut Vec<Quad>) {
             fill: Fill::Image,
             u: slot.u,
             v: slot.v,
+            motion: Motion::Still,
         });
     }
 }
@@ -245,6 +246,7 @@ fn the_gpu_follows_the_atlas_as_it_grows_and_starts_over() {
                 fill: Fill::Image,
                 u: slot.u,
                 v: slot.v + 40,
+                motion: Motion::Still,
             });
         }
         same(
@@ -365,6 +367,7 @@ fn a_quad_is_encoded_as_the_shader_reads_it() {
         fill: Fill::Mask,
         u: 512,
         v: 96,
+        motion: Motion::Still,
     };
     let mut bytes = Vec::new();
     encode(&mut bytes, &quad);

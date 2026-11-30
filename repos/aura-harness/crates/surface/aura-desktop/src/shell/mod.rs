@@ -11,12 +11,14 @@
 //! the display.
 //!
 //! Time is the terminal UI's. Housekeeping ticks every 50 ms. While an
-//! agent works, the loading animation also steps halfway between ticks,
-//! and the shell redraws when the tab in front animates; otherwise it
-//! wakes once a second to catch the ticks up, and at the edges of the
-//! cursor's blink. Commands from the session redraw only when they change
-//! the tab in front or the tab bar's marks: thirty agents streaming
-//! behind the chat on screen cost no frames.
+//! agent works, the loading animation also steps halfway between ticks.
+//! That step retouches the spinner, shimmer and aura quads already on
+//! screen, one instanced draw, instead of rendering the interface again.
+//! The shell redraws when the tab in front changes; otherwise it wakes
+//! once a second to catch the ticks up, and at the edges of the cursor's
+//! blink. Commands from the session redraw only when they change the tab
+//! in front or the tab bar's marks: thirty agents streaming behind the
+//! chat on screen cost no frames.
 
 #[cfg(test)]
 mod bench;
@@ -165,6 +167,10 @@ pub struct Shell {
     animated: Instant,
     /// Whether the window looks different from the last frame
     dirty: bool,
+    /// A loading animation stepped and only its quads need retouching
+    motion: bool,
+    /// The last frame kept the grid and retouched quads already drawn
+    reused_grid: bool,
     /// When the last frame was drawn, as the time passed to it
     drawn: Instant,
     effects: Vec<Effect>,
@@ -221,6 +227,8 @@ impl Shell {
             ticked: now,
             animated: now,
             dirty: true,
+            motion: false,
+            reused_grid: false,
             drawn: now,
             effects: Vec::new(),
             stats: Stats::new(launched),
@@ -230,7 +238,7 @@ impl Shell {
     /// Whether the window looks different from the last frame drawn, or
     /// the chat is sliding.
     pub const fn dirty(&self) -> bool {
-        self.dirty || self.glide.moved
+        self.dirty || self.motion || self.glide.moved
     }
 
     /// What the window is asked to do since this was last called.
@@ -425,9 +433,13 @@ impl Shell {
     /// painted from the grid as it was.
     pub fn frame(&mut self, now: Instant) -> &Scene {
         let started = Instant::now();
+        let content = self.dirty;
         self.ease(now);
-        let slid_only = self.glide.moved && !self.dirty && !self.cells.is_empty();
-        if !slid_only {
+        let slid_only = self.glide.moved && !content && !self.cells.is_empty();
+        // A loading step that only moved a spinner, the working line or an
+        // aura ring keeps the grid and retouches those quads.
+        let paint = content || slid_only || self.cells.is_empty();
+        if paint && !slid_only {
             self.refresh(now);
             self.tabs.forward_events();
             self.fit_glide();
@@ -437,36 +449,44 @@ impl Shell {
         let cursor_on = self.cursor_on(now);
         self.cursor_shown = cursor_on;
         self.dirty = false;
+        self.motion = false;
+        self.reused_grid = !paint;
         self.drawn = now;
         self.glide.moved = self.easing();
-        let view = View {
-            size: self.window,
-            cells: &self.cells,
-            cols: self.cols,
-            rows: self.rows,
-            prose: &self.prose,
-            content: &self.content,
-            panes: &self.panes,
-            bands: self.tabs.front().tui.list_bands(),
-            cursor: self.cursor.filter(|_| cursor_on),
-            metrics: self.metrics,
-            palette: self.palette,
-            bar: &self.bar,
-            chrome: &self.chrome,
-            slide: self.glide.slide(&self.tabs.front().tui),
-            canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
-            workflow: refresh::workflow_of(
-                self.tabs.front(),
-                (&self.tui_theme, self.palette),
-                self.pointer.on_grid,
-                &self.metrics,
-            ),
-            context: self.context.as_ref(),
-        };
-        // After the UI is rendered: it measures prose with these fonts.
-        self.painter.paint(&view);
-        let painted = started.elapsed().saturating_sub(rendered);
-        self.stats.frame(rendered, painted, self.painter.built());
+        if paint {
+            let view = View {
+                size: self.window,
+                cells: &self.cells,
+                cols: self.cols,
+                rows: self.rows,
+                prose: &self.prose,
+                content: &self.content,
+                panes: &self.panes,
+                bands: self.tabs.front().tui.list_bands(),
+                cursor: self.cursor.filter(|_| cursor_on),
+                metrics: self.metrics,
+                palette: self.palette,
+                bar: &self.bar,
+                chrome: &self.chrome,
+                slide: self.glide.slide(&self.tabs.front().tui),
+                canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
+                workflow: refresh::workflow_of(
+                    self.tabs.front(),
+                    (&self.tui_theme, self.palette),
+                    self.pointer.on_grid,
+                    &self.metrics,
+                ),
+                context: self.context.as_ref(),
+            };
+            // After the UI is rendered: it measures prose with these fonts.
+            self.painter.paint(&view);
+            let painted = started.elapsed().saturating_sub(rendered);
+            self.stats.frame(rendered, painted, self.painter.built());
+        } else {
+            self.stats.frame(Duration::ZERO, started.elapsed(), 0);
+        }
+        self.painter
+            .apply_motion(self.tabs.front().tui.animation_frame());
         self.painter.scene()
     }
 
@@ -502,8 +522,12 @@ impl Shell {
     fn handled(&mut self, started: Instant, marks: &(u64, Vec<bool>)) {
         self.tabs.forward_events();
         let front = self.tabs.front_mut().tui.take_redraw();
+        let motion = self.tabs.iter_mut().any(|tab| tab.tui.take_motion());
         if front || self.bar_marks() != *marks {
             self.dirty = true;
+        }
+        if motion {
+            self.motion = true;
         }
         self.stats.update(started.elapsed());
     }

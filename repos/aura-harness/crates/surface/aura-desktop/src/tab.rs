@@ -56,6 +56,7 @@ impl Tab {
         tui.set_host_rings(true);
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
+        tui.set_instanced_motion(true);
         if settings.verbose {
             tui.set_verbose(true);
         }

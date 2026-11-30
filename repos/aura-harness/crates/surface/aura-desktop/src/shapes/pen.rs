@@ -2,7 +2,7 @@
 
 use super::outline::Outline;
 use super::{LineCap, LineJoin};
-use crate::scene::{Fill, Quad};
+use crate::scene::{Fill, Motion, Quad};
 use crate::text::{Atlas, Bitmap, Pixels, ShapeKey};
 use tiny_skia::{FillRule, Paint, Pixmap, Stroke, Transform};
 
@@ -122,6 +122,7 @@ pub fn stamp(
             fill: Fill::Mask,
             u: slot.u,
             v: slot.v,
+            motion: Motion::Still,
         });
     }
 }

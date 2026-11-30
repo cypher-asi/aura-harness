@@ -9,7 +9,7 @@
 //! text out measure it with a [`Measurer`], which has no atlas.
 
 use crate::geom::Point;
-use crate::scene::{Fill, Quad};
+use crate::scene::{Fill, Motion, Quad};
 use crate::theme;
 use cosmic_text::{
     fontdb, Attrs, Buffer, CacheKey, Family as FontFamily, FontSystem, LayoutGlyph, Metrics, Style,
@@ -338,6 +338,7 @@ impl TextSystem {
                 fill: if slot.image { Fill::Image } else { Fill::Mask },
                 u: slot.u,
                 v: slot.v,
+                motion: Motion::Still,
             });
         }
     }

@@ -19,6 +19,7 @@
 
 mod bands;
 mod brush;
+mod motion;
 
 pub use bands::cell_in_bands;
 
@@ -154,6 +155,17 @@ impl Painter {
         self.built
     }
 
+    /// Move spinner, aura and shimmer quads to animation frame `frame`.
+    /// The grid is not painted again: the same instances are drawn.
+    pub fn apply_motion(&mut self, frame: usize) {
+        text::with(|text| self.apply_motion_with(frame, text));
+    }
+
+    /// [`Self::apply_motion`] with the fonts and atlas of `text`.
+    pub fn apply_motion_with(&mut self, frame: usize, text: &mut crate::text::TextSystem) {
+        motion::apply(&mut self.scene.quads, text.atlas_mut(), frame);
+    }
+
     #[allow(clippy::cast_possible_truncation)]
     fn lay_out(&mut self, view: &View<'_>, text: &mut TextSystem) {
         let (metrics, palette) = (view.metrics, view.palette);
@@ -270,6 +282,7 @@ impl Painter {
     /// Paint `row` piece by piece, cut at the borders of the `panes` that
     /// cross it. The pieces inside a sliding `body` go up by its slide,
     /// cut to its pixel rows; with `only_body`, the others are left out.
+    #[allow(clippy::cast_possible_truncation)]
     fn paint_row(
         &mut self,
         brush: &mut Brush<'_>,
@@ -316,11 +329,20 @@ impl Painter {
                 &row.content,
                 |out| {
                     let looks = looks.get_or_insert_with(|| brush.looks(cells));
-                    brush.piece(out, &Row { cells, looks }, columns, prose, &row.content);
+                    brush.piece(
+                        out,
+                        &Row {
+                            cells,
+                            looks,
+                        },
+                        columns.clone(),
+                        prose,
+                        &row.content,
+                    );
                 },
             );
             match inside {
-                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
+                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip),
                 None => self.frame.extend_lowered(quads, row.top),
             }
         }

@@ -19,6 +19,83 @@ use std::collections::hash_map::Entry;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
+/// A glyph the desktop moves by rewriting the quad, instead of painting
+/// the row again. Positions of a [`Motion::Glyph`] cell are in 256ths of
+/// a pixel so the quad stays [`Eq`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Motion {
+    #[default]
+    Still,
+    /// One glyph of a label the band of light sweeps. `index` is the
+    /// character, `len` how many the label has.
+    Shimmer {
+        index: u16,
+        len: u16,
+        base: [u8; 4],
+        hi: [u8; 4],
+    },
+    /// A spinner or one cell of an aura ring, stamped into `cell` each
+    /// frame. `clip` is the pixel rows a slide cut it to.
+    Glyph {
+        kind: GlyphKind,
+        cell: CellPx,
+        color: [u8; 4],
+        clip: Option<(i32, i32)>,
+    },
+}
+
+/// Which animated glyph a [`Motion::Glyph`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlyphKind {
+    Spinner,
+    /// Cell `0` or `1` of the two-cell ring.
+    Aura(u8),
+}
+
+/// A cell's rectangle in 256ths of a pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellPx {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl CellPx {
+    /// `area` in 256ths of a pixel.
+    pub fn of(area: crate::geom::Rectangle) -> Self {
+        Self {
+            x: px(area.x),
+            y: px(area.y),
+            w: px(area.width),
+            h: px(area.height),
+        }
+    }
+
+    /// The rectangle, in pixels.
+    pub fn rect(self) -> crate::geom::Rectangle {
+        crate::geom::Rectangle::new(
+            crate::geom::Point::new(unpx(self.x), unpx(self.y)),
+            crate::geom::Size::new(unpx(self.w), unpx(self.h)),
+        )
+    }
+
+    const fn shift(mut self, rows: i32) -> Self {
+        self.y += rows.saturating_mul(256);
+        self
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn px(pixels: f32) -> i32 {
+    (pixels * 256.0).round() as i32
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn unpx(units: i32) -> f32 {
+    units as f32 / 256.0
+}
+
 /// What fills a quad.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fill {
@@ -43,6 +120,8 @@ pub struct Quad {
     /// Top-left corner of the quad's pixels in the atlas, unless solid
     pub u: u32,
     pub v: u32,
+    /// Set when a later frame rewrites this quad instead of repainting it.
+    pub motion: Motion,
 }
 
 impl Quad {
@@ -60,6 +139,7 @@ impl Quad {
             fill: Fill::Solid,
             u: 0,
             v: 0,
+            motion: Motion::Still,
         })
     }
 
@@ -79,6 +159,9 @@ impl Quad {
     #[must_use]
     pub const fn lowered(mut self, rows: i32) -> Self {
         self.y += rows;
+        if let Motion::Glyph { cell, .. } = &mut self.motion {
+            *cell = cell.shift(rows);
+        }
         self
     }
 
@@ -86,6 +169,9 @@ impl Quad {
     /// the atlas pixels under that part; `None` when it is all outside.
     #[must_use]
     pub fn clipped(mut self, top: i32, bottom: i32) -> Option<Self> {
+        if let Motion::Glyph { clip, .. } = &mut self.motion {
+            *clip = Some((top, bottom));
+        }
         let end = self.y.saturating_add_unsigned(self.h).min(bottom);
         let start = self.y.max(top);
         if end <= start {
