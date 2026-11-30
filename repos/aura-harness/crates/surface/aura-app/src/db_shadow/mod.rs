@@ -186,6 +186,7 @@ pub(crate) fn domains(store: &Arc<RocksStore>, secondary: bool) -> Vec<Arc<dyn D
     vec![
         Arc::new(registry),
         Arc::new(Families::settings(Arc::clone(store))),
+        Arc::new(Families::memories(Arc::clone(store))),
     ]
 }
 

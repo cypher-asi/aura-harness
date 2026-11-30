@@ -21,6 +21,14 @@ pub const SETTINGS: &[FamilyTable] = &[
 /// The tables of [`SETTINGS`], as [`Domain::tables`] gives them.
 const SETTINGS_TABLES: &[Table] = &[Table::RuntimeCapabilities, Table::UserToolDefaults];
 
+/// Each agent's memories (#201's `agent_memories`): the hub's are folded
+/// from its record, so the record's copy holds them too, but the index is
+/// what the app reads. The node's memory families wait for phase 6.
+pub const MEMORIES: &[FamilyTable] = &[(cf::AGENT_MEMORIES, Table::AgentMemories)];
+
+/// The tables of [`MEMORIES`].
+const MEMORIES_TABLES: &[Table] = &[Table::AgentMemories];
+
 /// Whole column families of one local store, as one domain.
 pub struct Families {
     store: Arc<RocksStore>,
@@ -38,6 +46,19 @@ impl Families {
             name: "settings",
             families: SETTINGS,
             tables: SETTINGS_TABLES,
+        }
+    }
+}
+
+impl Families {
+    /// The memories of `store` ([`MEMORIES`]).
+    #[must_use]
+    pub const fn memories(store: Arc<RocksStore>) -> Self {
+        Self {
+            store,
+            name: "memories",
+            families: MEMORIES,
+            tables: MEMORIES_TABLES,
         }
     }
 }
@@ -73,8 +94,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_settings_tables_are_its_families_tables() {
-        let tables: Vec<Table> = SETTINGS.iter().map(|&(_, table)| table).collect();
-        assert_eq!(tables, SETTINGS_TABLES);
+    fn each_domains_tables_are_its_families_tables() {
+        for (families, tables) in [(SETTINGS, SETTINGS_TABLES), (MEMORIES, MEMORIES_TABLES)] {
+            let listed: Vec<Table> = families.iter().map(|&(_, table)| table).collect();
+            assert_eq!(listed, tables);
+        }
     }
 }

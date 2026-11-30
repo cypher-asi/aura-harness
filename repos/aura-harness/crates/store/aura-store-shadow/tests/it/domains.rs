@@ -196,3 +196,46 @@ async fn the_agent_settings_are_copied_and_follow_a_delete() {
     assert_eq!((check.finding(), check.matching), (DomainFinding::Match, 1));
     db.close().await;
 }
+
+#[tokio::test]
+async fn memories_are_copied_as_the_record_folds_them() {
+    use aura_core_types::memory::{MemoryAuthor, MemoryChange, MemoryPayload};
+    use aura_core_types::{AgentId, MemoryId, RecordEntry, Transaction};
+    use aura_store_db::WriteStore as _;
+    use aura_store_shadow::Families;
+
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let (_dir, store) = local();
+    let agent = AgentId::new([8; 32]);
+    let change = MemoryChange::Add {
+        id: MemoryId::generate(),
+        text: "the build uses nextest".into(),
+        tags: Vec::new(),
+    };
+    let payload = MemoryPayload::new(change, MemoryAuthor::User, None, 10);
+    let entry = RecordEntry::builder(1, Transaction::memory(agent, &payload)).build();
+    store.append_entry_direct(agent, 1, &entry).unwrap();
+    let tenant = ensure_personal_org(&db.app, "zos-a").await.unwrap();
+    let memories: Arc<dyn Domain> = Arc::new(Families::memories(Arc::clone(&store)));
+    let sync = ShadowSync::new(Arc::clone(&store), db.app.clone(), tenant)
+        .unwrap()
+        .with_domains(vec![memories]);
+
+    let sent = sync.sync_domains().await.remove(0).unwrap();
+    assert!(sent.rows >= 1 && sent.sent == sent.rows, "{sent:?}");
+    let check = &sync.verify_all().await.domains[0];
+    assert_eq!(
+        (check.domain, check.finding()),
+        ("memories", DomainFinding::Match)
+    );
+    let bodies: Vec<Vec<u8>> = sqlx::query_scalar("SELECT body FROM keyed_rows")
+        .fetch_all(&db.admin)
+        .await
+        .unwrap();
+    assert!(bodies
+        .iter()
+        .all(|b| !String::from_utf8_lossy(b).contains("nextest")));
+    db.close().await;
+}
