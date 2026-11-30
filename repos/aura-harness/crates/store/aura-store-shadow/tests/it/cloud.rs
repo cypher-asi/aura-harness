@@ -201,7 +201,7 @@ async fn a_tampered_row_is_a_mismatch_refuses_primary_and_a_repair_resends_it() 
 
     let key = format!("agents/{}", agents[1].to_hex()).into_bytes();
     sqlx::query(
-        "UPDATE keyed_rows SET body = overlay(body PLACING '\\x00'::bytea FROM 30 FOR 1) \
+        "UPDATE keyed_rows SET body = set_byte(body, 29, get_byte(body, 29) # 1) \
          WHERE kind = $1 AND row_key = $2",
     )
     .bind(Table::CloudPlacements.code())
