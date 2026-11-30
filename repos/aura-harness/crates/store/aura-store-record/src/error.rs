@@ -44,6 +44,12 @@ pub enum StoreError {
         agent_id: AgentId,
         expected_seq: u64,
     },
+
+    /// The agent's record may not be written here now: another writer
+    /// holds it, or the canonical copy is ahead (`AURA_DB_MODE=primary`).
+    /// Nothing was written.
+    #[error("agent {agent_id} is read-only here: {why}")]
+    ReadOnly { agent_id: AgentId, why: String },
 }
 
 impl From<serde_json::Error> for StoreError {
@@ -123,5 +129,18 @@ mod tests {
         assert!(display.contains("inbox corruption"));
         assert!(display.contains("expected seq=7"));
         assert!(display.contains(&agent_id.to_string()));
+    }
+
+    #[test]
+    fn read_only_names_the_agent_and_why() {
+        let agent_id = AgentId::generate();
+        let err = StoreError::ReadOnly {
+            agent_id,
+            why: "another device holds it".to_string(),
+        };
+        let display = err.to_string();
+        assert!(display.contains(&agent_id.to_string()), "{display}");
+        assert!(display.contains("read-only"), "{display}");
+        assert!(display.ends_with("another device holds it"), "{display}");
     }
 }

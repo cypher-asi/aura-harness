@@ -41,6 +41,8 @@
 //! * `read_store`: the [`crate::ReadStore`] impl (record reads, inbox,
 //!   agent status, runtime capabilities, tool defaults, processing claims).
 //! * `append`: record appends and the [`crate::WriteStore`] impl.
+//! * `gate`: the [`WriteGate`] the kernel's appends ask first
+//!   (`AURA_DB_MODE=primary`).
 //! * `fault`: fault-injection hooks for the atomicity tests.
 //! * `memories`: the `agent_memories` index, folded in each append.
 
@@ -52,11 +54,12 @@ use rocksdb::WriteBatch;
 use crate::error::StoreError;
 use crate::seal::SealCipher;
 use rocksdb::{BoundColumnFamily, DBWithThreadMode, MultiThreaded, WriteOptions};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 mod agents_list;
 mod append;
 mod fault;
+mod gate;
 mod memories;
 mod memory;
 mod open;
@@ -64,6 +67,7 @@ mod read_store;
 
 pub use fault::FaultAt;
 pub(crate) use fault::{write_batch_with_fault, FaultWriteError};
+pub use gate::WriteGate;
 pub use memory::NativeMemory;
 
 /// How many locks record appends are spread over. An agent always takes
@@ -106,6 +110,9 @@ pub struct RocksStore {
     /// metadata (head/tail cursors, status byte, processing claims)
     /// stay plaintext in both modes — see [`crate::seal`] module docs.
     cipher: Option<Arc<SealCipher>>,
+    /// Who may append to which agent (`AURA_DB_MODE=primary`); unset
+    /// lets every append through. See [`WriteGate`].
+    write_gate: OnceLock<Arc<dyn WriteGate>>,
 }
 
 impl RocksStore {
