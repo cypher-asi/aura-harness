@@ -63,11 +63,11 @@ pub use app::flow::{
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
-    AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, HostedWorkflow, InboxRow,
-    LastSelection, ListBand, ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome, PaneSplits,
-    PaneTab, PanelFocus, PanelLink, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab,
-    SideScope, WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget,
-    SELECTION_FILE,
+    AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, HostedWorkflow,
+    InboxRow, LastSelection, ListBand, ListPitch, MemberRow, OpenWorkflow, Pane, PaneChrome,
+    PaneSplits, PaneTab, PanelFocus, PanelLink, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
+    SidePanelTab, SideScope, WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove,
+    WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

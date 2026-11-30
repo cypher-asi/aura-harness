@@ -23,7 +23,7 @@ fn test_chat_panel_tabs_switch_between_chat_and_terminal() {
         let buffer = render_buffer(app, 120);
         let y = u16::try_from(tabs).unwrap();
         let (_, style) = find_cell(&buffer, y, label).unwrap();
-        style.bg == Some(theme.colors.selection) && style.fg == Some(theme.colors.on_selection)
+        style.bg == Some(Color::Reset) && style.fg == Some(theme.colors.text)
     };
     assert!(active(&mut app, "CHAT"));
     assert!(!active(&mut app, "TERMINAL"));

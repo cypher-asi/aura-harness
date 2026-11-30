@@ -298,7 +298,7 @@ mod tests {
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Yolo)));
         let buffer = render(&mut app, 240, 50);
         let status = style_of(&buffer, "STATUS");
-        assert_eq!(status.fg, Some(theme.colors.secondary));
+        assert_eq!(status.fg, Some(theme.colors.text));
         assert!(!status.add_modifier.contains(Modifier::BOLD));
         assert_eq!(
             style_of(&buffer, "YOLO │").fg,

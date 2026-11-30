@@ -73,8 +73,8 @@ fn tab_row<'a>(app: &App, picker: &ModelPicker, theme: &Theme) -> Line<'a> {
     let tab = |label: &str, count: usize, active: bool| {
         let style = if active {
             Style::default()
-                .fg(theme.colors.primary)
-                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                .fg(theme.colors.text)
+                .add_modifier(Modifier::UNDERLINED)
         } else {
             muted
         };

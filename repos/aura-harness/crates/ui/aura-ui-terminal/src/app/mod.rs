@@ -179,7 +179,7 @@ use pending::Pending;
 pub(crate) use plan_doc::{Fact, FactTone, PlanDoc, PlanFacts};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
-pub use prose::{ProseMeasure, ProseRow};
+pub use prose::{ContentRun, ProseMeasure, ProseRow};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;
 use sandbox::{SandboxEntryKind, SandboxTree};
@@ -210,9 +210,10 @@ use crate::events::MAX_RECORDS;
 /// past its top or bottom.
 const SELECTION_SCROLL_EVERY: Duration = Duration::from_millis(40);
 
-/// Ticks per spinner step when spinners are all that moves: agents off
-/// screen, tasks and processes at work don't redraw every frame.
-const SPINNER_TICKS: usize = 3;
+/// Animation steps per spinner step when a spinner is all that moves.
+/// One, so an agent, task or process at work turns as fast wherever it
+/// shows, not only on the chat in front.
+const SPINNER_TICKS: usize = 1;
 
 /// Most rows the chat scrolls in one step under a dragged selection; it
 /// scrolls a row per row the pointer is past the edge, up to this.

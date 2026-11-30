@@ -194,6 +194,8 @@ struct CachedRow {
     start: usize,
     cells: Vec<Cell>,
     flow: Option<Flow>,
+    /// Content-face columns, in the piece's own columns
+    content: Vec<Range<usize>>,
     /// With the row's top at 0
     quads: Layers,
     /// The frame that last drew the row
@@ -201,13 +203,19 @@ struct CachedRow {
 }
 
 impl CachedRow {
-    fn holds(&self, start: usize, cells: &[Cell], prose: Option<&ProseRow>) -> bool {
+    fn holds(
+        &self,
+        start: usize,
+        cells: &[Cell],
+        prose: Option<&ProseRow>,
+        content: &[Range<usize>],
+    ) -> bool {
         let same_flow = match (&self.flow, prose) {
             (None, None) => true,
             (Some(flow), Some(prose)) => flow.is(prose),
             _ => false,
         };
-        same_flow && self.start == start && self.cells == cells
+        same_flow && self.start == start && self.cells == cells && self.content == content
     }
 }
 
@@ -247,11 +255,13 @@ impl RowCache {
         start: usize,
         cells: &[Cell],
         prose: Option<&ProseRow>,
+        content: &[Range<usize>],
         build: impl FnOnce(&mut Layers),
     ) -> &Layers {
         let mut hasher = FxHasher::default();
         start.hash(&mut hasher);
         cells.hash(&mut hasher);
+        content.hash(&mut hasher);
         if let Some(prose) = prose {
             (prose.x, prose.width, prose.indent, &prose.code).hash(&mut hasher);
         }
@@ -259,7 +269,9 @@ impl RowCache {
 
         let frame = self.frame;
         let row = match self.rows.entry(key) {
-            Entry::Occupied(entry) if entry.get().holds(start, cells, prose) => entry.into_mut(),
+            Entry::Occupied(entry) if entry.get().holds(start, cells, prose, content) => {
+                entry.into_mut()
+            }
             entry => {
                 let mut quads = Layers::default();
                 build(&mut quads);
@@ -269,6 +281,7 @@ impl RowCache {
                         start,
                         cells: cells.to_vec(),
                         flow: prose.map(Flow::of),
+                        content: content.to_vec(),
                         quads,
                         used: frame,
                     })
@@ -377,7 +390,7 @@ mod tests {
         let (a, b) = (row("hello"), row("world"));
         let mut builds = 0;
         for cells in [&a, &b, &a, &a] {
-            let quads = cache.row(0, cells, None, |out| {
+            let quads = cache.row(0, cells, None, &[], |out| {
                 builds += 1;
                 out.under.push(mark(7));
             });
@@ -387,11 +400,11 @@ mod tests {
         assert_eq!(builds, 2);
         assert_eq!(cache.finish_frame(), 2);
 
-        cache.row(0, &a, None, |_| panic!("kept from the last frame"));
+        cache.row(0, &a, None, &[], |_| panic!("kept from the last frame"));
         assert_eq!(cache.finish_frame(), 0);
 
         let mut built = false;
-        cache.row(4, &a, None, |_| built = true);
+        cache.row(4, &a, None, &[], |_| built = true);
         assert!(built, "the same cells further along are other quads");
     }
 
@@ -399,25 +412,27 @@ mod tests {
     fn rows_not_drawn_for_longest_are_forgotten() {
         let mut cache = RowCache::new(8);
         for frame in 0..40 {
-            cache.row(0, &row(&format!("row {frame}")), None, |_| {});
-            cache.row(0, &row("always"), None, |_| {});
+            cache.row(0, &row(&format!("row {frame}")), None, &[], |_| {});
+            cache.row(0, &row("always"), None, &[], |_| {});
             cache.finish_frame();
         }
         assert!(cache.len() <= 8, "{} rows kept", cache.len());
-        cache.row(0, &row("always"), None, |_| panic!("drawn every frame"));
-        cache.row(0, &row("row 39"), None, |_| panic!("drawn last frame"));
+        cache.row(0, &row("always"), None, &[], |_| {
+            panic!("drawn every frame")
+        });
+        cache.row(0, &row("row 39"), None, &[], |_| panic!("drawn last frame"));
         let mut rebuilt = false;
-        cache.row(0, &row("row 0"), None, |_| rebuilt = true);
+        cache.row(0, &row("row 0"), None, &[], |_| rebuilt = true);
         assert!(rebuilt, "the oldest row was dropped");
     }
 
     #[test]
     fn clearing_forgets_every_row() {
         let mut cache = RowCache::default();
-        cache.row(0, &row("hello"), None, |_| {});
+        cache.row(0, &row("hello"), None, &[], |_| {});
         cache.clear();
         let mut rebuilt = false;
-        cache.row(0, &row("hello"), None, |_| rebuilt = true);
+        cache.row(0, &row("hello"), None, &[], |_| rebuilt = true);
         assert!(rebuilt);
     }
 }

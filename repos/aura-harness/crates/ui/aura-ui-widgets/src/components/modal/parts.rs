@@ -24,10 +24,7 @@ const CARET: &str = "█";
 pub fn choice_line(key: char, label: &str, color: Color) -> Line<'static> {
     let style = Style::default().fg(color);
     Line::from(vec![
-        Span::styled(
-            format!("[{}]", key.to_ascii_uppercase()),
-            style.add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(format!("[{}]", key.to_ascii_uppercase()), style),
         Span::styled(format!(" {label}"), style),
     ])
 }
@@ -105,9 +102,7 @@ pub fn popup_block<'a>(title: Option<&str>, hint: Option<&str>, theme: &Theme) -
     if let Some(title) = title {
         block = block.title(Line::from(Span::styled(
             format!(" {title} "),
-            Style::default()
-                .fg(colors.primary)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(colors.primary),
         )));
     }
     if let Some(hint) = hint {

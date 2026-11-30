@@ -10,13 +10,13 @@
 //! happens, tells the shell, and draws at most one frame per frame of
 //! the display.
 //!
-//! Time is the terminal UI's: its animations count ticks of 50 ms. While
-//! an agent works the shell ticks at that rate, and redraws when the tab
-//! in front animates; otherwise it wakes once a second to catch the
-//! ticks up, and at the edges of the cursor's blink. Commands from the
-//! session redraw only when they change the tab in front or the tab
-//! bar's marks: thirty agents streaming behind the chat on screen cost
-//! no frames.
+//! Time is the terminal UI's. Housekeeping ticks every 50 ms. While an
+//! agent works, the loading animation also steps halfway between ticks,
+//! and the shell redraws when the tab in front animates; otherwise it
+//! wakes once a second to catch the ticks up, and at the edges of the
+//! cursor's blink. Commands from the session redraw only when they change
+//! the tab in front or the tab bar's marks: thirty agents streaming
+//! behind the chat on screen cost no frames.
 
 #[cfg(test)]
 mod bench;
@@ -58,8 +58,12 @@ use tokio::sync::mpsc;
 use winit::keyboard::ModifiersState;
 use winit::window::ResizeDirection;
 
-/// The terminal UI's tick; its spinners advance one frame per tick.
+/// The terminal UI's tick. Housekeeping runs on this cadence.
 const TICK: Duration = Duration::from_millis(50);
+/// Halfway between ticks. While an agent works, the loading animation
+/// steps on this cadence as well as on the tick, so it is not stuck at
+/// 20 frames a second.
+const ANIMATION: Duration = Duration::from_millis(25);
 /// While no agent works, ticks redraw only this often, for the few things
 /// that change with time alone (notices expiring).
 const IDLE_REDRAW_TICKS: u32 = 20;
@@ -136,6 +140,8 @@ pub struct Shell {
     rows: u16,
     /// Its rows of chat prose, set in the proportional face
     prose: Vec<ProseRow>,
+    /// Panel item lines set in the proportional face
+    content: Vec<aura_ui_terminal::ContentRun>,
     /// Where its panels are, in cells
     panes: Vec<Rect>,
     cursor: Option<Position>,
@@ -152,6 +158,8 @@ pub struct Shell {
     cursor_shown: bool,
     /// The time the terminal UIs have been ticked up to
     ticked: Instant,
+    /// The time the loading animation has been stepped up to
+    animated: Instant,
     /// Whether the window looks different from the last frame
     dirty: bool,
     /// When the last frame was drawn, as the time passed to it
@@ -194,6 +202,7 @@ impl Shell {
             cols: 0,
             rows: 0,
             prose: Vec::new(),
+            content: Vec::new(),
             panes: Vec::new(),
             cursor: None,
             chrome: Chrome::default(),
@@ -206,6 +215,7 @@ impl Shell {
             blink_from: now,
             cursor_shown: true,
             ticked: now,
+            animated: now,
             dirty: true,
             drawn: now,
             effects: Vec::new(),
@@ -298,7 +308,7 @@ impl Shell {
     }
 
     /// Catch the terminal UIs up with the clock: the ticks due by `now`,
-    /// and the cursor's blink.
+    /// the loading animation's steps between them, and the cursor's blink.
     pub fn advance(&mut self, now: Instant) {
         let owed = now.saturating_duration_since(self.ticked).as_millis() / TICK.as_millis();
         let due = if self.busy() {
@@ -309,6 +319,7 @@ impl Shell {
         if owed >= due {
             let started = Instant::now();
             let marks = self.bar_marks();
+            let busy = self.busy();
             let ticks = u32::try_from(owed.min(MAX_OWED)).unwrap_or(1);
             self.ticked = if owed > MAX_OWED {
                 now
@@ -321,6 +332,13 @@ impl Shell {
                 }
                 editor::poll_watch(tab, now);
             }
+            // Each tick stepped the animation once. The steps that fell
+            // between ticks are still owed, unless the gap was a sleep.
+            if busy && owed <= MAX_OWED {
+                self.catch_up_animation(now, u128::from(ticks));
+            } else {
+                self.animated = self.ticked;
+            }
             self.raise_alerts();
             // A tab in front that doesn't animate is still drawn now and
             // then, for what changes with time alone.
@@ -329,18 +347,66 @@ impl Shell {
             }
             self.handled(started, &marks);
             self.stats.report(now);
+        } else if self.busy() {
+            self.step_animation_if_due(now);
         }
         if self.blinking() && self.cursor_on(now) != self.cursor_shown {
             self.dirty = true;
         }
     }
 
+    /// Step the loading animation through the intervals owed since
+    /// `already` steps were just taken by ticks. A long gap snaps to `now`.
+    fn catch_up_animation(&mut self, now: Instant, already: u128) {
+        let wanted =
+            now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
+        if wanted > MAX_OWED * 2 {
+            self.animated = now;
+            return;
+        }
+        let extra = u32::try_from(wanted.saturating_sub(already)).unwrap_or(0);
+        for tab in self.tabs.iter_mut() {
+            for _ in 0..extra {
+                tab.tui.step_animation();
+            }
+        }
+        if wanted > already {
+            self.animated += ANIMATION * u32::try_from(wanted).unwrap_or(1);
+        } else if self.ticked > self.animated {
+            self.animated = self.ticked;
+        }
+    }
+
+    /// Step the loading animation when a halfway step is due and a tick
+    /// is not. One step; the next wake takes the rest.
+    fn step_animation_if_due(&mut self, now: Instant) {
+        let owed = now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
+        if owed == 0 {
+            return;
+        }
+        let started = Instant::now();
+        let marks = self.bar_marks();
+        if owed > MAX_OWED * 2 {
+            self.animated = now;
+        } else {
+            self.animated += ANIMATION;
+        }
+        for tab in self.tabs.iter_mut() {
+            tab.tui.step_animation();
+        }
+        self.handled(started, &marks);
+    }
+
     /// When to wake the shell ([`Self::advance`]) if nothing happens
-    /// before: the next tick while an agent works, else a second after
-    /// the last one, or sooner when the cursor is about to blink.
+    /// before: the next animation step while an agent works, else a
+    /// second after the last tick, or sooner when the cursor is about to
+    /// blink.
     pub fn deadline(&self, now: Instant) -> Instant {
         let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
-        let tick = self.ticked + TICK * ticks;
+        let mut tick = self.ticked + TICK * ticks;
+        if self.busy() {
+            tick = tick.min(self.animated + ANIMATION);
+        }
         if !self.blinking() {
             return tick;
         }
@@ -375,6 +441,7 @@ impl Shell {
             cols: self.cols,
             rows: self.rows,
             prose: &self.prose,
+            content: &self.content,
             panes: &self.panes,
             bands: self.tabs.front().tui.list_bands(),
             cursor: self.cursor.filter(|_| cursor_on),

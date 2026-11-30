@@ -205,9 +205,7 @@ fn header(console: &BootConsole, expanded: bool, spinner: &str, theme: &Theme) -
     }
     spans.push(Span::styled(
         console.title.clone(),
-        Style::default()
-            .fg(theme.colors.primary)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(theme.colors.primary),
     ));
     if let Some(machine) = console.fact("machine") {
         spans.push(Span::styled(format!("  ·  {machine}"), faint));
@@ -402,12 +400,7 @@ fn status_verb(text: &str) -> Option<(&str, &str, &str)> {
 /// status verbs, warnings and errors stand out; the rest is quiet.
 fn log_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
     let plain = |s: &str, color| Span::styled(s.to_string(), Style::default().fg(color));
-    let bold = |s: &str, color| {
-        Span::styled(
-            s.to_string(),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        )
-    };
+    let bold = |s: &str, color| Span::styled(s.to_string(), Style::default().fg(color));
     if let Some(command) = text.strip_prefix("$ ") {
         return vec![
             plain("$ ", theme.colors.faint),

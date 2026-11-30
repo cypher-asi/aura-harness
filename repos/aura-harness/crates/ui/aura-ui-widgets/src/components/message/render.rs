@@ -31,12 +31,7 @@ impl Message {
                 format!("[{timestamp}] "),
                 Style::default().fg(theme.colors.muted),
             ),
-            Span::styled(
-                label,
-                Style::default()
-                    .fg(label_color)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(label, Style::default().fg(label_color)),
         ];
 
         // Streaming indicator

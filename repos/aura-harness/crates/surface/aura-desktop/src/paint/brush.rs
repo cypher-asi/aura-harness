@@ -6,7 +6,7 @@ use crate::scene::{fill, Layers};
 use crate::shapes;
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
-use aura_ui_terminal::ProseRow;
+use aura_ui_terminal::{ContentRun, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -62,6 +62,20 @@ impl Look {
 /// The prose on screen row `y`, if it holds any.
 pub(super) fn prose_at(prose: &[ProseRow], y: usize) -> Option<&ProseRow> {
     prose.iter().find(|p| usize::from(p.y) == y)
+}
+
+/// The content-face columns on screen row `y`.
+pub(super) fn content_columns(runs: &[ContentRun], y: usize) -> Vec<Range<usize>> {
+    let y = u16::try_from(y).unwrap_or(u16::MAX);
+    runs.iter()
+        .filter(|run| run.y == y)
+        .map(|run| usize::from(run.x)..usize::from(run.x.saturating_add(run.width)))
+        .collect()
+}
+
+/// Whether `col` is inside a content-face run.
+fn is_content(col: usize, content: &[Range<usize>]) -> bool {
+    content.iter().any(|run| run.contains(&col))
 }
 
 /// The columns of a row of `len` cells that `prose` flows in, after its
@@ -124,24 +138,63 @@ impl Brush<'_> {
         cells.iter().map(|c| Look::of(c, self.palette)).collect()
     }
 
-    /// The `columns` of `row`, with the `prose` that flows inside them.
+    /// The `columns` of `row`, with the `prose` that flows inside them and
+    /// the `content` runs drawn in the proportional face at the grid's size.
     pub(super) fn piece(
         &mut self,
         out: &mut Layers,
         row: &Row<'_>,
         columns: Range<usize>,
         prose: Option<&ProseRow>,
+        content: &[Range<usize>],
     ) {
         let flow = prose.map_or(columns.end..columns.end, |p| {
             prose_columns(p, row.cells.len())
         });
+        let content: Vec<Range<usize>> = content
+            .iter()
+            .filter_map(|run| {
+                let start = run.start.max(columns.start);
+                let end = run.end.min(columns.end);
+                (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
+            })
+            .collect();
         for grid in [columns.start..flow.start, flow.end..columns.end] {
             self.backgrounds(out, row, grid.clone());
-            self.cells(out, row, grid);
+            self.cells(out, row, grid, &content);
         }
         if let Some(prose) = prose {
             self.prose(out, row, flow, &prose.code);
         }
+        for run in content {
+            self.content_run(out, row, run);
+        }
+    }
+
+    /// A content-face run, left-aligned in the cells it already occupies,
+    /// at the grid's font size. Proportional glyphs are narrower than the
+    /// cells, so the line does not reflow and the columns beside it stay.
+    fn content_run(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
+        if columns.is_empty() {
+            return;
+        }
+        let run: String = row.cells[columns.clone()]
+            .iter()
+            .map(Cell::symbol)
+            .collect();
+        let look = row.looks[columns.start];
+        let face = (
+            look.face(Family::Sans),
+            self.metrics.font_size,
+            Shaping::Advanced,
+        );
+        self.run(
+            out,
+            &run,
+            Point::new(self.x_at(columns.start), 0.0),
+            &look,
+            face,
+        );
     }
 
     /// A prose row's `columns` after its indent, laid out in flow: runs
@@ -285,19 +338,31 @@ impl Brush<'_> {
 
     /// Foreground of `columns`: runs of plain ASCII share one shaped run;
     /// anything else is a built-in shape or a single centered glyph.
-    pub(super) fn cells(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
+    /// Columns in `content` are left for [`Self::content_run`].
+    pub(super) fn cells(
+        &mut self,
+        out: &mut Layers,
+        row: &Row<'_>,
+        columns: Range<usize>,
+        content: &[Range<usize>],
+    ) {
         let (cells, looks) = (row.cells, row.looks);
         let mut col = columns.start;
         while col < columns.end {
             let look = looks[col];
             let symbol = cells[col].symbol();
-            if cells[col].skip || look.hidden {
+            if cells[col].skip || look.hidden || is_content(col, content) {
                 col += 1;
                 continue;
             }
             if is_plain(symbol) {
                 let end = (col..columns.end)
-                    .find(|&i| looks[i] != look || cells[i].skip || !is_plain(cells[i].symbol()))
+                    .find(|&i| {
+                        looks[i] != look
+                            || cells[i].skip
+                            || is_content(i, content)
+                            || !is_plain(cells[i].symbol())
+                    })
                     .unwrap_or(columns.end);
                 let run: String = cells[col..end].iter().map(Cell::symbol).collect();
                 let x = self.x_at(col);

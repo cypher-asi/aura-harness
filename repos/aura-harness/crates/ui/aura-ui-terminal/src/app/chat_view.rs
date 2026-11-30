@@ -1,7 +1,9 @@
 //! The chat as last drawn: its rendered lines, where its rows, images and
 //! buttons were, and what the next frame reuses.
 
-use super::{image_preview, smooth, CodeCopyHit, ImageHit, ProseMeasure, ProseRow, ToggleRow};
+use super::{
+    image_preview, smooth, CodeCopyHit, ContentRun, ImageHit, ProseMeasure, ProseRow, ToggleRow,
+};
 use crate::renderer::ChatLineCache;
 use ratatui::layout::Rect;
 use std::collections::{HashMap, VecDeque};
@@ -31,6 +33,8 @@ pub(crate) struct ChatView {
     pub(crate) streaming_content: String,
     /// The chat's prose rows from the last frame
     pub(crate) prose_rows: Vec<ProseRow>,
+    /// Panel item lines set in the content face, from the last frame
+    pub(crate) content_runs: Vec<ContentRun>,
     /// How wide prose is in the front end's proportional face, if it has one
     pub(crate) prose_measure: Option<ProseMeasure>,
     /// The chat as last drawn, for a front end that scrolls it by pixels
@@ -85,6 +89,7 @@ impl Default for ChatView {
             group_open: HashMap::new(),
             streaming_content: String::new(),
             prose_rows: Vec::new(),
+            content_runs: Vec::new(),
             prose_measure: None,
             smooth: smooth::SmoothScroll::default(),
             image_hits: Vec::new(),

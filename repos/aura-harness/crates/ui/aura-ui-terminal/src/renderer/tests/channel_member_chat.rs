@@ -150,7 +150,7 @@ fn click_the_member_chat_close_button(app: &mut crate::App) {
 /// Opening a member's chat from MEMBERS leaves the keys there, and the
 /// chat's bar is lit as its body is: only while the chat has them.
 #[test]
-fn test_a_member_chat_bar_is_lit_only_while_the_chat_has_the_focus() {
+fn test_a_member_chat_bar_stays_faint_focused_or_not() {
     use crate::app::{Pane, PanelFocus};
     let colors = test_theme().colors;
     let edge = |app: &mut crate::App| {
@@ -163,7 +163,7 @@ fn test_a_member_chat_bar_is_lit_only_while_the_chat_has_the_focus() {
     assert_eq!(app.focus(), PanelFocus::Sandbox, "opened from MEMBERS");
     assert_eq!(edge(&mut app), Some(colors.faint));
     app.focus_pane(Pane::Chat);
-    assert_eq!(edge(&mut app), Some(colors.success));
+    assert_eq!(edge(&mut app), Some(colors.faint));
 
     app.set_host_chrome(true);
     render_rows(&mut app, 140);

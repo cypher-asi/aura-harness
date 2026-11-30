@@ -17,7 +17,7 @@
 //!    test, else what happened), cut with `…`; else its PR, a link, with
 //!    `on GitHub` for one the scan found and how many it overlaps.
 //!
-//! Rows 2 to 4 are muted `detail_row`s under the title. The whole entry
+//! Rows 2 to 4 are content-gray `detail_row`s under the title. The whole entry
 //! takes one fill when lit. Only the dot is colored, and the agent link
 //! under the pointer in the accent; the other links underline.
 

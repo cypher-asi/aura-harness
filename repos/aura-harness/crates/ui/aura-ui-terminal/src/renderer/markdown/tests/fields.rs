@@ -123,8 +123,8 @@ fn bold_labels_keep_their_emphasis() {
     let lines = render("- **Path:** a\n- **Name:** b", 40);
     assert_eq!(texts(&lines), ["• Path: a", "• Name: b"]);
     let label = style_containing(&lines[0], "Path:");
-    assert!(has(label, Modifier::BOLD));
-    assert_ne!(label.fg, Some(theme().colors.muted));
+    assert!(!has(label, Modifier::BOLD));
+    assert_eq!(label.fg, base().fg);
 }
 
 #[test]

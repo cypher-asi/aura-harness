@@ -30,8 +30,8 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
-use aura_ui_terminal::{ListBand, ProseRow};
-use brush::{cut, prose_at, prose_columns, Brush, Row};
+use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
+use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
@@ -46,6 +46,8 @@ pub struct View<'a> {
     pub rows: u16,
     /// Rows of chat prose, set in the proportional face
     pub prose: &'a [ProseRow],
+    /// Panel item lines set in the proportional face at the grid's size
+    pub content: &'a [ContentRun],
     /// The panels, in cells: rows are painted in pieces cut at their
     /// borders
     pub panes: &'a [Rect],
@@ -235,6 +237,7 @@ impl Painter {
             let row = Painted {
                 cells,
                 prose: prose_at(view.prose, index),
+                content: content_columns(view.content, index),
                 top: row_top,
                 y,
                 bands: view.bands,
@@ -247,6 +250,7 @@ impl Painter {
                 let row = Painted {
                     cells: slide.next,
                     prose: slide.next_prose,
+                    content: Vec::new(),
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
@@ -298,12 +302,16 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
-            let quads = self
-                .rows
-                .row(columns.start, &cells[columns.clone()], prose, |out| {
+            let quads = self.rows.row(
+                columns.start,
+                &cells[columns.clone()],
+                prose,
+                &row.content,
+                |out| {
                     let looks = looks.get_or_insert_with(|| brush.looks(cells));
-                    brush.piece(out, &Row { cells, looks }, columns, prose);
-                });
+                    brush.piece(out, &Row { cells, looks }, columns, prose, &row.content);
+                },
+            );
             match inside {
                 Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
                 None => self.frame.extend_lowered(quads, row.top),
@@ -321,6 +329,8 @@ type Sliding = (Rect, i32, Range<i32>);
 struct Painted<'a> {
     cells: &'a [Cell],
     prose: Option<&'a ProseRow>,
+    /// Content-face columns on this row
+    content: Vec<Range<usize>>,
     /// Its top on the window, in pixels
     top: i32,
     /// Its screen row

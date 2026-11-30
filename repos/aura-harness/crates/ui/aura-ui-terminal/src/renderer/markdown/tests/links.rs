@@ -31,8 +31,7 @@ fn a_labeled_link_keeps_its_url_on_the_label_and_the_url_after_it() {
     assert_eq!(
         linked("see [the **docs**](https://example.com \"Docs\") now"),
         pairs(&[
-            ("the ", "https://example.com"),
-            ("docs", "https://example.com"),
+            ("the docs", "https://example.com"),
             ("https://example.com", "https://example.com"),
         ])
     );

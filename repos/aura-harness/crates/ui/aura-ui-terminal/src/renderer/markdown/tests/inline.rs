@@ -13,11 +13,11 @@ fn inline_bold_italic_strike_and_code() {
     );
     let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
     assert_eq!(text, "a bold it em both gone x * y");
-    assert!(has(span_style(&spans, "bold"), Modifier::BOLD));
+    assert!(spans.iter().all(|span| !has(span.style, Modifier::BOLD)));
     assert!(has(span_style(&spans, "it"), Modifier::ITALIC));
     assert!(has(span_style(&spans, "em"), Modifier::ITALIC));
     let both = span_style(&spans, "both");
-    assert!(has(both, Modifier::BOLD) && has(both, Modifier::ITALIC));
+    assert!(!has(both, Modifier::BOLD) && has(both, Modifier::ITALIC));
     assert!(has(span_style(&spans, "gone"), Modifier::CROSSED_OUT));
     let code = span_style(&spans, "x * y");
     assert_eq!(code.fg, Some(theme().colors.secondary));
@@ -28,7 +28,7 @@ fn inline_bold_italic_strike_and_code() {
 fn inline_nested_emphasis() {
     let spans = parse_inline("**bold *both* bold**", base(), &theme());
     let both = span_style(&spans, "both");
-    assert!(has(both, Modifier::BOLD) && has(both, Modifier::ITALIC));
+    assert!(!has(both, Modifier::BOLD) && has(both, Modifier::ITALIC));
     assert!(!has(span_style(&spans, "bold "), Modifier::ITALIC));
 }
 
@@ -58,7 +58,7 @@ fn inline_emphasis_markers_inside_code_are_literal() {
     let spans = parse_inline("**use `a**b` here**", base(), &theme());
     let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
     assert_eq!(text, "use a**b here");
-    assert!(has(span_style(&spans, "use "), Modifier::BOLD));
+    assert!(!has(span_style(&spans, "use "), Modifier::BOLD));
 }
 
 #[test]

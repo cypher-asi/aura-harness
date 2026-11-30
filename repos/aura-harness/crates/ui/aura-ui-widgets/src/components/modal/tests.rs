@@ -83,7 +83,7 @@ fn a_dialog_is_centered_framed_and_padded() {
     assert_eq!(inside.bg, theme.colors.background);
     let title = &buf[(10, 8)];
     assert_eq!(title.fg, theme.colors.primary);
-    assert!(title.modifier.contains(Modifier::BOLD));
+    assert!(!title.modifier.contains(Modifier::BOLD));
     assert_eq!(buf[(8, 8)].fg, theme.colors.muted);
     assert_eq!(buf[(0, 0)].bg, theme.colors.background, "the rest too");
 }
@@ -228,7 +228,7 @@ fn the_caret_stays_in_view() {
 fn a_choice_line_names_its_key() {
     let line = choice_line('y', "Allow once", Color::Green);
     assert_eq!(line.to_string(), "[Y] Allow once");
-    assert!(line.spans[0].style.add_modifier.contains(Modifier::BOLD));
+    assert!(!line.spans[0].style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(line.spans[1].style.fg, Some(Color::Green));
 }
 

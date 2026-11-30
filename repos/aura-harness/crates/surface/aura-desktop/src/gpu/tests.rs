@@ -267,8 +267,7 @@ fn grid_buffer() -> Buffer {
     let plain = Style::default();
     let loud = plain
         .fg(TermColor::Rgb(255, 180, 0))
-        .bg(TermColor::Rgb(40, 0, 90))
-        .add_modifier(Modifier::BOLD);
+        .bg(TermColor::Rgb(40, 0, 90));
     buffer.set_string(0, 0, "\u{256d}\u{2500} agents \u{2500}\u{2500}\u{2500}\u{256e} \u{28f7} working \u{2588}\u{2593}\u{2592}\u{2591}", plain);
     buffer.set_string(
         0,
@@ -320,6 +319,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             cols: COLS,
             rows: ROWS,
             prose: &[],
+            content: &[],
             panes: &[],
             bands: &[],
             cursor: Some(ratatui::layout::Position::new(3, 2)),

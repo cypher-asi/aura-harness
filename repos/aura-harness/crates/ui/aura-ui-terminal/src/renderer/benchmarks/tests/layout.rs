@@ -91,7 +91,7 @@ fn bench_draws_a_cancelled_benchmark_its_errors_and_notes_in_the_accent() {
         buffer
             .content()
             .iter()
-            .all(|cell| cell.fg != theme.colors.warning),
+            .all(|cell| cell.fg != ratatui::style::Color::Rgb(1, 148, 255)),
         "{screen}"
     );
 }

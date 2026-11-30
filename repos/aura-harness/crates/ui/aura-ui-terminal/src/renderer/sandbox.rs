@@ -227,27 +227,18 @@ mod tests {
     }
 
     #[test]
-    fn dot_entries_are_muted_and_the_rest_foreground() {
+    fn every_entry_name_is_content_gray() {
         let theme = Theme::cyber();
         let normal = CellState::Normal;
         let fg = Some(theme.colors.list_primary);
-        let muted = Some(theme.colors.muted);
-        assert_eq!(
-            name_fg(&row("src", SandboxEntryKind::Dir), normal, &theme),
-            fg
-        );
-        assert_eq!(
-            name_fg(&row("main.rs", SandboxEntryKind::File), normal, &theme),
-            fg
-        );
-        assert_eq!(
-            name_fg(&row(".git", SandboxEntryKind::Dir), normal, &theme),
-            muted
-        );
-        assert_eq!(
-            name_fg(&row(".env", SandboxEntryKind::File), normal, &theme),
-            muted
-        );
+        for (name, kind) in [
+            ("src", SandboxEntryKind::Dir),
+            ("main.rs", SandboxEntryKind::File),
+            (".git", SandboxEntryKind::Dir),
+            (".env", SandboxEntryKind::File),
+        ] {
+            assert_eq!(name_fg(&row(name, kind), normal, &theme), fg, "{name}");
+        }
     }
 
     #[test]

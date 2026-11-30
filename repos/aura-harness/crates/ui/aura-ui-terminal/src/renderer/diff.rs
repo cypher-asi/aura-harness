@@ -52,9 +52,7 @@ pub(super) fn diff_message_lines(
         let mut header = vec![
             Span::styled(
                 view.path().to_string(),
-                Style::default()
-                    .fg(theme.colors.foreground)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(theme.colors.foreground),
             ),
             Span::raw("  "),
         ];

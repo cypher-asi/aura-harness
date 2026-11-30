@@ -45,7 +45,7 @@ fn html_style_block_highlights_css() {
     let lines = highlight_all(file_syntax("index.html"), html);
     let css = &lines[4];
     assert_eq!(text_of(css), "    color: red;");
-    assert_eq!(color_of(css, "color"), Some(BLUE), "{css:?}");
+    assert_eq!(color_of(css, "color"), Some(CYAN), "{css:?}");
     assert_eq!(color_of(css, "red"), Some(CYAN), "{css:?}");
     assert_eq!(color_of(&lines[2], "style"), Some(PURPLE), "{:?}", lines[2]);
 }
@@ -60,14 +60,14 @@ fn rust_block_comment_spans_lines() {
         lines[1]
     );
     assert_eq!(color_of(&lines[3], "fn"), Some(PURPLE));
-    assert_eq!(color_of(&lines[3], "main"), Some(BLUE));
+    assert_eq!(color_of(&lines[3], "main"), Some(CYAN));
 }
 
 #[test]
 fn toml_and_yaml_keys_and_strings() {
     let lines = highlight_all(file_syntax("Cargo.toml"), "[package]\nname = \"aura\"\n");
     assert_eq!(color_of(&lines[0], "package"), Some(CYAN), "{:?}", lines[0]);
-    assert_eq!(color_of(&lines[1], "name"), Some(BLUE), "{:?}", lines[1]);
+    assert_eq!(color_of(&lines[1], "name"), Some(CYAN), "{:?}", lines[1]);
     assert_eq!(
         color_of(&lines[1], "\"aura\""),
         Some(CYAN),
@@ -75,20 +75,20 @@ fn toml_and_yaml_keys_and_strings() {
         lines[1]
     );
     let lines = highlight_all(file_syntax("ci.yml"), "key: value\n");
-    assert_eq!(color_of(&lines[0], "key"), Some(BLUE), "{:?}", lines[0]);
+    assert_eq!(color_of(&lines[0], "key"), Some(CYAN), "{:?}", lines[0]);
     assert_eq!(color_of(&lines[0], "value"), Some(CYAN), "{:?}", lines[0]);
 }
 
 #[test]
-fn markdown_heading_is_bold_primary() {
+fn markdown_heading_is_content_text() {
     let theme = Theme::cyber();
     let lines = highlight_all(file_syntax("README.md"), "# Title\n\nbody\n");
     let heading = lines[0]
         .iter()
         .find(|s| s.content.contains("Title"))
         .unwrap();
-    assert_eq!(heading.style.fg, Some(theme.colors.primary));
-    assert!(heading.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(heading.style.fg, Some(theme.colors.text));
+    assert!(!heading.style.add_modifier.contains(Modifier::BOLD));
 }
 
 #[test]

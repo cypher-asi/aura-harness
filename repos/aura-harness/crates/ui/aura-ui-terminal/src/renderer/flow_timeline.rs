@@ -206,7 +206,6 @@ impl Draw<'_> {
         Style::default()
             .bg(self.theme.colors.selection)
             .fg(self.theme.colors.on_selection)
-            .add_modifier(Modifier::BOLD)
     }
 
     fn put(&mut self, x: u16, y: u16, symbol: &str, style: Style) {
@@ -364,9 +363,7 @@ impl Draw<'_> {
         let name_style = if selected {
             fill
         } else if row.lane.is_none() {
-            Style::default()
-                .fg(self.theme.colors.secondary)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(self.theme.colors.secondary)
         } else {
             Style::default().fg(self.theme.colors.foreground)
         };

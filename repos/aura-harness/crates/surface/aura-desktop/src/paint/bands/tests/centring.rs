@@ -60,6 +60,7 @@ fn paint_on(
         cols: COLS,
         rows: ROWS,
         prose: &[],
+        content: &[],
         panes: &[],
         bands,
         cursor: None,

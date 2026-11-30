@@ -53,6 +53,7 @@ impl Shell {
         self.cells.clone_from(&frame.buffer.content);
         (self.cols, self.rows) = (cols, rows);
         tui.prose_rows().clone_into(&mut self.prose);
+        tui.content_runs().clone_into(&mut self.content);
         self.panes.clear();
         self.panes
             .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));

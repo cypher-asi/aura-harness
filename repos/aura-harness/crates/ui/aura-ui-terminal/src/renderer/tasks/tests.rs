@@ -281,7 +281,7 @@ fn work_of_today_goes_under_today_in_muted_capitals_at_the_icon_column() {
         Some(1),
         "the header starts where the icons do: {screen}"
     );
-    assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.muted);
+    assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.text);
 }
 
 /// The first mark a row draws, and its color.

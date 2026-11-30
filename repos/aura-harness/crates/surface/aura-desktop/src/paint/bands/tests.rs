@@ -92,6 +92,7 @@ fn paint(buffer: &Buffer, bands: &[ListBand]) -> (Vec<Quad>, i32) {
         cols: COLS,
         rows: ROWS,
         prose: &[],
+        content: &[],
         panes: &[],
         bands,
         cursor: None,

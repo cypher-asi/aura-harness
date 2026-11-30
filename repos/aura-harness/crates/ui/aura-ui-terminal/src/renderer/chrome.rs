@@ -92,13 +92,10 @@ pub(super) fn body_block<'a>((is_focused, hosted): (bool, bool), theme: &Theme) 
         .border_style(Style::default().fg(border_color))
 }
 
-/// A panel's border: the accent while it has focus, dim gray otherwise.
-pub(super) const fn border_color(is_focused: bool, theme: &Theme) -> Color {
-    if is_focused {
-        theme.colors.success
-    } else {
-        theme.colors.faint
-    }
+/// A panel's border is dim gray, focused or not. The accent outlines the
+/// selected tab, not the panel.
+pub(super) const fn border_color(_is_focused: bool, theme: &Theme) -> Color {
+    theme.colors.faint
 }
 
 /// A panel's body inside its border: the rows its tab draws in and the

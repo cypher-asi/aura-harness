@@ -99,7 +99,7 @@ fn a_stopped_benchmark_is_muted() {
     let buffer = render_buffer(&mut app, 200);
     let color = |label: &str| find_cell(&buffer, row_of(&buffer, label), label).map(|(_, s)| s.fg);
     let colors = test_theme().colors;
-    assert_eq!(color("swe-pro"), Some(Some(colors.muted)), "stopped");
+    assert_eq!(color("swe-pro"), Some(Some(colors.list_primary)), "stopped");
     assert_eq!(color("coding"), Some(Some(colors.list_primary)), "done");
 }
 

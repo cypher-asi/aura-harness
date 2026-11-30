@@ -35,7 +35,7 @@ pub(super) fn live_tail(app: &App, theme: &Theme) -> LiveTail {
 /// it, and a band of light sweeps across its label to show work goes on.
 pub(super) fn working_indicator_line<'a>(app: &App, theme: &Theme) -> Option<Line<'a>> {
     let label = format!("{}…", capitalized(&app.working_label()?));
-    let label_style = Style::default().add_modifier(Modifier::BOLD);
+    let label_style = Style::default();
     let mut spans = vec![Span::styled(
         "⬢ ",
         Style::default().fg(theme.colors.success),

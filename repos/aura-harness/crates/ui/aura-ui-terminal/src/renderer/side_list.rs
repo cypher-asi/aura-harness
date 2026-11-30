@@ -47,13 +47,10 @@ impl Tone {
     }
 }
 
-/// The name style of a row with `tone`: an active item's first line in
-/// the lists' off-white `list_primary`, a settled one muted.
-pub(super) fn name_style(tone: Tone, theme: &Theme) -> Style {
-    Style::default().fg(match tone {
-        Tone::Active => theme.colors.list_primary,
-        Tone::Settled => theme.colors.muted,
-    })
+/// The name style of a row with `tone`. Both an active item and a settled
+/// one are content text: the words of the item, in the content face.
+pub(super) fn name_style(_tone: Tone, theme: &Theme) -> Style {
+    crate::components::content_text(theme)
 }
 
 /// Columns kept clear on each side of a panel's empty message.
@@ -93,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tone_rule_is_the_only_white_or_gray_switch() {
+    fn every_name_is_content_gray() {
         let theme = Theme::cyber();
         assert_eq!(
             name_style(Tone::Active, &theme).fg,
@@ -101,7 +98,7 @@ mod tests {
         );
         assert_eq!(
             name_style(Tone::Settled, &theme).fg,
-            Some(theme.colors.muted)
+            Some(theme.colors.list_primary)
         );
         assert_eq!(Tone::active_if(true), Tone::Active);
         assert_eq!(Tone::active_if(false), Tone::Settled);

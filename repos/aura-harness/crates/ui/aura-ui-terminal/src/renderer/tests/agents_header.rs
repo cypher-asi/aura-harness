@@ -125,7 +125,7 @@ fn check_hover_colors(app: &mut crate::App, r: ProjectRows) {
     let buffer = render_buffer(app, 120);
     let (_, project) = find_cell(&buffer, r.researcher_project, "RESEARCHER").unwrap();
     assert_eq!(project.bg, Some(colors.surface_hover));
-    assert_eq!(project.fg, Some(colors.muted));
+    assert_eq!(project.fg, Some(colors.text));
     assert!(!project.add_modifier.contains(Modifier::BOLD));
     let (_, agent) = find_cell(&buffer, r.researcher_agent, "Researcher").unwrap();
     assert_eq!(agent.bg, Some(Color::Reset));
@@ -191,7 +191,7 @@ fn check_fold_and_reopen(app: &mut crate::App, r: ProjectRows, left: u16) {
     let buffer = render_buffer(app, 120);
     let (_, project) = find_cell(&buffer, r.project_row, "TERMINAL AGENT").unwrap();
     assert_eq!(project.bg, Some(Color::Reset));
-    assert_eq!(project.fg, Some(colors.muted));
+    assert_eq!(project.fg, Some(colors.text));
     assert!((r.project_row..buffer.area.height)
         .all(|y| buffer[(left, y)].style().bg != Some(colors.selection)));
     app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::empty()));
@@ -217,8 +217,8 @@ fn check_away_from_the_panel(app: &mut crate::App, r: ProjectRows, right: u16) {
     assert_eq!(active.bg, Some(colors.selection));
     assert_eq!(active.fg, Some(colors.on_selection));
     for (row, name, fg) in [
-        (r.project_row, "TERMINAL AGENT", colors.muted),
-        (r.researcher_project, "RESEARCHER", colors.muted),
+        (r.project_row, "TERMINAL AGENT", colors.text),
+        (r.researcher_project, "RESEARCHER", colors.text),
         (r.researcher_agent, "Researcher", colors.list_primary),
     ] {
         let (_, cell) = find_cell(&buffer, row, name).unwrap();

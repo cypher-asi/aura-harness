@@ -20,6 +20,7 @@ pub(super) fn stage() -> Stage {
     let now = Instant::now();
     let mut shell = Shell::new(events, &options, now);
     shell.ticked = now;
+    shell.animated = now;
     shell.blink_from = now;
     Stage {
         shell,
@@ -156,6 +157,7 @@ pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
         cols: shell.cols,
         rows: shell.rows,
         prose: &shell.prose,
+        content: &shell.content,
         panes: &shell.panes,
         bands: shell.tabs.front().tui.list_bands(),
         cursor: shell.cursor.filter(|_| shell.cursor_shown),
@@ -226,22 +228,23 @@ fn an_idle_window_wakes_once_a_second_and_looks_the_same() {
 }
 
 #[test]
-fn a_working_agent_ticks_twenty_times_a_second() {
+fn a_working_agent_steps_its_animation_twice_a_tick() {
     let mut stage = stage();
     stage.seed(true);
     stage.shell.focused(false, stage.now);
     stage.shell.frame(stage.now);
     assert_eq!(
         stage.shell.deadline(stage.now),
-        stage.now + Duration::from_millis(50)
+        stage.now + ANIMATION,
+        "the loading animation steps halfway to the next tick"
     );
-    stage.pass(Duration::from_millis(49));
+    stage.pass(ANIMATION - Duration::from_millis(1));
     assert!(!stage.shell.dirty());
     stage.pass(Duration::from_millis(1));
-    assert!(stage.shell.dirty(), "a tick turns the spinners");
+    assert!(stage.shell.dirty(), "a step turns the spinners");
     stage.shell.frame(stage.now);
 
-    // Held up for a while, it makes the ticks up and is on time again.
+    // Held up for a while, it makes the steps up and is on time again.
     stage.pass(Duration::from_millis(730));
     assert_eq!(
         stage.shell.deadline(stage.now),
@@ -249,10 +252,7 @@ fn a_working_agent_ticks_twenty_times_a_second() {
     );
     // After a night asleep it does not spin through the night.
     stage.pass(Duration::from_secs(8 * 60 * 60));
-    assert_eq!(
-        stage.shell.deadline(stage.now),
-        stage.now + Duration::from_millis(50)
-    );
+    assert_eq!(stage.shell.deadline(stage.now), stage.now + ANIMATION);
 }
 
 #[test]

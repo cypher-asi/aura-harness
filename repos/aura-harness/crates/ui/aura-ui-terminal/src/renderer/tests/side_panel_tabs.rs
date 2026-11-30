@@ -268,9 +268,8 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
     use crossterm::event::{KeyCode, KeyEvent};
 
     let (mut app, _rows) = tasks_tab();
-    // Plans: open ones white, settled ones gray. Todos look as in the
-    // checklist that follows the conversation: done ones faint, the one in
-    // progress bold white. Unfocused, so no row wears the selection colors.
+    // Names are content gray. The marker carries the state. Unfocused, so
+    // no row wears the selection colors.
     while app.focus() == PanelFocus::Sandbox {
         let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
     }
@@ -284,23 +283,18 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
         let row = row_of(&buffer, text);
         find_cell(&buffer, row, text).unwrap().1.fg
     };
-    let muted = Some(theme.colors.muted);
-    let foreground = Some(theme.colors.list_primary);
-    let faint = Some(theme.colors.faint);
-    assert_eq!(fg_of("Add session table"), faint, "completed todo");
+    let content = Some(theme.colors.list_primary);
+    assert_eq!(fg_of("Add session table"), content, "completed todo");
     assert_eq!(
         fg_of("Write the login handler"),
-        Some(theme.colors.foreground),
-        "todo in progress: white and bold, above the lists' off-white"
+        content,
+        "todo in progress"
     );
     let doing_row = row_of(&buffer, "Write the login handler");
     let (_, doing) = find_cell(&buffer, doing_row, "Write the login handler").unwrap();
-    assert!(
-        doing.add_modifier.contains(Modifier::BOLD),
-        "todo in progress"
-    );
-    assert_eq!(fg_of("Parser cleanup"), muted, "plan with nothing left");
-    assert_eq!(fg_of("Auth rework"), foreground, "plan with todos left");
+    assert!(!doing.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(fg_of("Parser cleanup"), content, "plan with nothing left");
+    assert_eq!(fg_of("Auth rework"), content, "plan with todos left");
     // Its status dot is the shared one: done in the success color.
     let check_row = row_of(&buffer, "Add session table");
     let (_, check) = find_cell(&buffer, check_row, "●").unwrap();

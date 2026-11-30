@@ -99,8 +99,7 @@ fn tree_line<'a>(
         line.style(
             Style::default()
                 .bg(theme.colors.selection)
-                .fg(theme.colors.on_selection)
-                .add_modifier(Modifier::BOLD),
+                .fg(theme.colors.on_selection),
         )
     } else {
         line

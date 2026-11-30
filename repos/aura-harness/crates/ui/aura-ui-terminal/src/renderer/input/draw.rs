@@ -142,9 +142,7 @@ pub(super) fn render_stop_button(
         width: width.min(inner.right().saturating_sub(x)),
         height: 1,
     };
-    let style = Style::default()
-        .fg(crate::renderer::failure_color(theme))
-        .add_modifier(Modifier::BOLD);
+    let style = Style::default().fg(crate::renderer::failure_color(theme));
     let style = if app.hover() == Some(HoverTarget::StopTurn) {
         style.bg(theme.colors.surface_hover)
     } else {

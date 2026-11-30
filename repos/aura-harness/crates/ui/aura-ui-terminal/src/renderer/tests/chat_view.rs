@@ -237,7 +237,7 @@ fn test_command_input_is_highlighted() {
 
     let (_, program) = find_cell(&buffer, input_y, "echo").unwrap();
     assert_eq!(program.fg, Some(theme.colors.success));
-    assert!(program.add_modifier.contains(Modifier::BOLD));
+    assert!(!program.add_modifier.contains(Modifier::BOLD));
     let (_, flag) = find_cell(&buffer, input_y, "-n").unwrap();
     assert_eq!(flag.fg, Some(theme.colors.warning));
 }
@@ -293,8 +293,8 @@ fn test_command_output_renders_like_a_terminal() {
 
     let y = u16::try_from(echo + 2).unwrap();
     let (_, dir) = find_cell(&buffer, y, "src").unwrap();
-    assert_eq!(dir.fg, Some(Color::Indexed(4)));
-    assert!(dir.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(dir.fg, Some(theme.colors.success));
+    assert!(!dir.add_modifier.contains(Modifier::BOLD));
     let (_, plain) = find_cell(&buffer, y, "drwx").unwrap();
     assert_eq!(plain.fg, Some(theme.colors.foreground));
 }

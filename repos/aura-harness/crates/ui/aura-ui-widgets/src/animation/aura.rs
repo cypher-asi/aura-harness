@@ -6,7 +6,7 @@
 //! head runs on until it meets its tail and closes the circle, the circle
 //! holds, and then it winds back into the core to start over in a new color.
 
-use crate::themes::{BLUE, CYAN, PURPLE};
+use crate::themes::CYAN;
 use ratatui::style::Color;
 
 /// A dot of the 4x4 grid as (x, y), with x running across both cells.
@@ -41,11 +41,13 @@ const HOLD_STEPS: usize = 4;
 const IN_STEPS: usize = SPIRAL_LEN;
 const CYCLE_STEPS: usize = OUT_STEPS + CLOSE_STEPS + HOLD_STEPS + IN_STEPS;
 
-/// Animation ticks per step.
-const TICKS_PER_STEP: usize = 2;
+/// Animation ticks per step. One tick a step: two made the ring crawl
+/// beside work that was already under way.
+const TICKS_PER_STEP: usize = 1;
 
-/// Colors the aura glows through, one per cycle.
-const GLOW: [Color; 3] = [CYAN, BLUE, PURPLE];
+/// The aura glows in the accent. One hue, so a cycle does not introduce
+/// another color.
+const GLOW: [Color; 1] = [CYAN];
 
 /// Display width of [`aura_ring`]'s glyph.
 pub const AURA_WIDTH: usize = 2;
@@ -181,10 +183,9 @@ mod tests {
     }
 
     #[test]
-    fn cycle_wraps_and_changes_color_each_time() {
+    fn cycle_wraps_in_the_accent() {
         let cycle = CYCLE_STEPS * TICKS_PER_STEP;
-        assert_eq!(aura_ring(0).0, aura_ring(cycle).0);
-        assert_ne!(aura_ring(0).1, aura_ring(cycle).1);
+        assert_eq!(aura_ring(0), aura_ring(cycle));
         assert_eq!(aura_ring(0), aura_ring(cycle * GLOW.len()));
     }
 

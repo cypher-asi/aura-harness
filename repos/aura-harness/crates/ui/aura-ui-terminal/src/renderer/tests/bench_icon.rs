@@ -59,12 +59,15 @@ fn clicking_the_wrench_opens_bench_and_lights_it() {
     let buffer = render_buffer(&mut app, 120);
     let (column, row) = wrench_cell(&buffer);
     let lit = buffer[(column, row)].style();
-    assert!(lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
-    assert_eq!(
-        lit.bg,
-        Some(test_theme().colors.selection),
-        "focused and shown"
-    );
+    let colors = test_theme().colors;
+    assert!(!lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
+    assert_eq!(lit.fg, Some(colors.text));
+    assert_eq!(lit.bg, Some(Color::Reset));
+    let edge = (0..column)
+        .rev()
+        .find(|&x| buffer[(x, row)].symbol() == "│")
+        .expect("the tab edge");
+    assert_eq!(buffer[(edge, row)].fg, colors.success);
 }
 
 #[test]
