@@ -42,6 +42,8 @@ mod families;
 pub use families::{Families, FamilyTable, SETTINGS};
 
 // 6: memories
+mod memories;
+pub use memories::Memories;
 
 // 7-9: channels
 
