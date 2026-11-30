@@ -166,7 +166,7 @@ fn thread_view_folds_older_messages_and_unfolds_the_newest() {
 
     let rows = render_rows(&mut app);
     let screen = rows.join("\n");
-    assert!(screen.contains("THREAD Tokenizer review"), "{screen}");
+    assert!(screen.contains("THREAD TOKENIZER REVIEW"), "{screen}");
     assert!(screen.contains("2 MESSAGES"), "{screen}");
     assert!(
         rows.iter()

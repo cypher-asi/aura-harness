@@ -367,7 +367,7 @@ fn draw_info<T>(buf: &mut Buffer, area: Rect, header: &PanelHeader<'_, T>, theme
         }
         return;
     };
-    let title = truncate_record_info(title, room.saturating_sub(2));
+    let title = truncate_record_info(&title.shown(), room.saturating_sub(2));
     let title_style = Style::default().fg(colors.text);
     buf.set_string(area.x + 1, area.y, &title, title_style);
     let left = display_width(&title) + 1;

@@ -241,8 +241,12 @@ width and leaves the rest to the info cell, which shows the open tab's
 count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
 threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
-without tabs (a record or file shown over the chat) show a title on the
-left of the info cell.
+without tabs (a record or file shown over the chat, a channel, a
+member's chat, a benchmark or a workflow) show a title on the left of
+the info cell. A title reads like a tab label, in capitals
+(`header::Title::Name`): `#ZODE`, `REVIEWER`, `RECORD #60`. A file's or
+an image's path is the one title kept as it is (`Title::Path`), since
+case matters in a path.
 
 ```text
 ┌──────────┬──────────┬───────────┐
@@ -315,8 +319,8 @@ kernel's record, so a cloud agent's memories show once its record is
 copied back.
 
 Opening a thread or a message shows the conversation over the chat,
-headed `THREAD <subject>` with its message count. Each message has a
-`▸`/`▾ from → to · HH:MM` header (` · reply` for replies), on the
+headed `THREAD` and its subject, in capitals, with its message count.
+Each message has a `▸`/`▾ from → to · HH:MM` header (` · reply` for replies), on the
 selection fill when highlighted; a folded message shows a preview in
 `list_secondary` after its header, an unfolded one its text indented
 two columns. Headers and text are `text`, as the chat is. `n`/`p`
@@ -328,6 +332,9 @@ them all, and Esc closes the view.
   The label is `text`, with no fill and no bold
 - **Hovered inactive tab**: `surface_hover` fill with a `muted` label
 - **Other tabs**: `muted` label, no fill
+- **Title**: `text` in capitals, no fill and no bold, like the selected
+  tab's label; the desktop draws it in the tab labels' face and size, in
+  a box outlined in `faint`
 - **Info cell**: no fill; counts and `MODE/APPROVAL` in `muted`, unread mail and trace issues in `warning`
 
 Narrow bars drop the tab padding, then switch to three-letter labels

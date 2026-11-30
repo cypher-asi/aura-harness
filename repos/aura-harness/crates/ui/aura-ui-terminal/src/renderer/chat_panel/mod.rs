@@ -112,7 +112,7 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// button that goes back to the channel's chat. `None` elsewhere.
 ///
 /// ```text
-/// │ Reviewer           RE36 · agent · #zode ✕ │
+/// │ REVIEWER           RE36 · agent · #zode ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
     let (name, about) = app.member_chat_title()?;
@@ -148,7 +148,7 @@ fn render_detail_bar(
         layout: TabLayout::untabbed(bar.width),
         active: None,
         hovered: None,
-        title: Some(title),
+        title: Some(super::detail::bar_title(app, title)),
         info,
         close: Some(app.hover() == Some(HoverTarget::CloseDetail)),
         expand,
@@ -183,7 +183,7 @@ fn render_tab_bar(
     let app_title = app.app_chat_title();
     let (title, info) = match &app_title {
         Some((name, about)) => (
-            Some(name.as_str()),
+            Some(header::Title::Name(name)),
             Some(about)
                 .filter(|about| !about.trim().is_empty())
                 .map(|about| HeaderInfo {
