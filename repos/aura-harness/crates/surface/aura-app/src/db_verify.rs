@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use aura_core_auth::Owner;
 use aura_db::{DbConfig, Tenant};
 use aura_store_db::RocksStore;
-use aura_store_shadow::{Domain, Registry, ShadowSync};
+use aura_store_shadow::ShadowSync;
 pub use aura_store_shadow::{DomainCheck, DomainFinding, Finding, Verification, VerifyReport};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,7 +71,7 @@ async fn verify_with(
     // A data dir that never synced has no writer id: a fresh one has no
     // rows, so its stores read as not copied yet.
     let writer = writer.unwrap_or_else(aura_db::Uuid::now_v7);
-    let domains: Vec<Arc<dyn Domain>> = vec![Arc::new(Registry::secondary(Arc::clone(&store)))];
+    let domains = crate::db_shadow::domains(&store, true);
     let sync = ShadowSync::new(store, pool.clone(), tenant)?
         .with_writer(writer)
         .with_domains(domains);

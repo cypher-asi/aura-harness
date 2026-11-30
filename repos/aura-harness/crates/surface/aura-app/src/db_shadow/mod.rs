@@ -22,7 +22,7 @@ use aura_core_auth::Owner;
 use aura_db::Tenant;
 use aura_db::{DbConfig, DbMode};
 use aura_store_db::{ReadStore, RocksStore};
-use aura_store_shadow::{CheckedHeads, Domain, PgReads, Registry, ShadowSync};
+use aura_store_shadow::{CheckedHeads, Domain, Families, PgReads, Registry, ShadowSync};
 use aura_ui::UiCommand;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -169,15 +169,24 @@ impl Run {
         let sync = ShadowSync::new(Arc::clone(&self.store), pool, tenant)
             .map_err(|e| e.to_string())?
             .with_writer(writer)
-            .with_domains(domains(&self.store));
+            .with_domains(domains(&self.store, false));
         Ok((sync, tenant))
     }
 }
 
 /// The stores copied besides the record, in section 7's order
-/// (`docs/postgres-migration.md`, phase 5).
-fn domains(store: &Arc<RocksStore>) -> Vec<Arc<dyn Domain>> {
-    vec![Arc::new(Registry::new(Arc::clone(store)))]
+/// (`docs/postgres-migration.md`, phase 5), of `store`; `secondary` when
+/// it is opened as a RocksDB secondary (`aura db verify`).
+pub(crate) fn domains(store: &Arc<RocksStore>, secondary: bool) -> Vec<Arc<dyn Domain>> {
+    let registry = if secondary {
+        Registry::secondary(Arc::clone(store))
+    } else {
+        Registry::new(Arc::clone(store))
+    };
+    vec![
+        Arc::new(registry),
+        Arc::new(Families::settings(Arc::clone(store))),
+    ]
 }
 
 /// Start `reads`' own connection, on its thread, as `tenant`. A failure

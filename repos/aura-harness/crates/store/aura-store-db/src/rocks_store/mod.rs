@@ -58,6 +58,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 mod agents_list;
 mod append;
+mod families;
 mod fault;
 mod gate;
 mod memories;
