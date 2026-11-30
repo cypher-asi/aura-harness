@@ -43,8 +43,19 @@ pub const OWED_REPORTS: FileGroup = FileGroup {
     tables: &[Table::OwedReports],
 };
 
+/// The integrations: their settings, and their keys, which the local
+/// file holds sealed already and the copy seals again.
+pub const INTEGRATIONS: FileGroup = FileGroup {
+    name: "integrations",
+    files: &[
+        ("integrations/config.json", Table::Integrations),
+        ("integrations/secrets.sealed", Table::IntegrationSecrets),
+    ],
+    tables: &[Table::Integrations, Table::IntegrationSecrets],
+};
+
 /// Every group in the data dir, in section 7.1's order.
-pub const DATA_DIR_GROUPS: &[&FileGroup] = &[&HUB_FILES, &OWED_REPORTS];
+pub const DATA_DIR_GROUPS: &[&FileGroup] = &[&HUB_FILES, &OWED_REPORTS, &INTEGRATIONS];
 
 /// Files of one folder, as one domain.
 pub struct Files {

@@ -55,7 +55,7 @@ pub use checked::CheckedHeads;
 pub use domains::{
     Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyGroup, FamilyTable,
     FileGroup, FileTable, Files, LocalRow, Registry, CHANNELS, DATA_DIR_GROUPS, GROUPS, HUB_FILES,
-    MAX_FILE, MEMORIES, OWED_REPORTS, SETTINGS, WORKFLOWS,
+    INTEGRATIONS, MAX_FILE, MEMORIES, OWED_REPORTS, SETTINGS, WORKFLOWS,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

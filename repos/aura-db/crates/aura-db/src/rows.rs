@@ -53,11 +53,15 @@ pub enum Table {
     ApprovalRules,
     /// The inbox's saved state: owed reports and queued work, one row
     OwedReports,
+    /// The integrations' settings, one row
+    Integrations,
+    /// The integrations' keys, already sealed locally, one row
+    IntegrationSecrets,
 }
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
@@ -73,6 +77,8 @@ impl Table {
         Self::ProcessHistory,
         Self::ApprovalRules,
         Self::OwedReports,
+        Self::Integrations,
+        Self::IntegrationSecrets,
     ];
 
     /// The table's stable code, stored as `kind`.
@@ -94,6 +100,8 @@ impl Table {
             Self::ProcessHistory => 13,
             Self::ApprovalRules => 14,
             Self::OwedReports => 15,
+            Self::Integrations => 16,
+            Self::IntegrationSecrets => 17,
         }
     }
 
@@ -116,6 +124,8 @@ impl Table {
             Self::ProcessHistory => "process_history",
             Self::ApprovalRules => "approval_rules",
             Self::OwedReports => "owed_reports",
+            Self::Integrations => "integrations",
+            Self::IntegrationSecrets => "integration_secrets",
         }
     }
 }

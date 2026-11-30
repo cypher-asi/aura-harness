@@ -83,3 +83,23 @@ async fn the_owed_reports_are_copied_as_they_change() {
     assert_eq!(finding(&sync).await, DomainFinding::Match);
     db.close().await;
 }
+
+#[tokio::test]
+async fn the_integrations_settings_and_keys_are_copied_from_their_folder() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("integrations");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("config.json"), br#"{"github":{}}"#).unwrap();
+    std::fs::write(folder.join("secrets.sealed"), b"AURASEAL already sealed").unwrap();
+    let sync = syncing(&db, dir.path(), &aura_store_shadow::INTEGRATIONS).await;
+    let first = sync.sync_domains().await.remove(0).unwrap();
+    assert_eq!(
+        (first.domain, first.rows, first.sent),
+        ("integrations", 2, 2)
+    );
+    assert_eq!(finding(&sync).await, DomainFinding::Match);
+    db.close().await;
+}
