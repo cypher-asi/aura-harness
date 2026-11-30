@@ -54,7 +54,7 @@ mod verify;
 pub use checked::CheckedHeads;
 pub use domains::{
     integrations, Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable,
-    Integrations, LocalRow, Registry, SETTINGS,
+    GateLearning, Integrations, LocalRow, Registry, SETTINGS,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
