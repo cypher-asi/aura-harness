@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tracing::warn;
 
-/// File under the data directory that keeps the "always allow" rules.
-const RULES_FILE: &str = "approvals.json";
+/// File under the data directory that keeps the "always allow" rules;
+/// the name the Postgres copy reads them by.
+const RULES_FILE: &str = aura_store_shadow::APPROVALS_FILE;
 
 /// A call the user allowed for good in one project: a tool, and for
 /// `run_command` the words its command line starts with.
