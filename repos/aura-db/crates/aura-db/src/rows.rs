@@ -33,6 +33,10 @@ pub enum Table {
     RuntimeCapabilities,
     /// Each user's tool permission defaults, keyed by user id
     UserToolDefaults,
+    /// The Processes tab's finished rows, keyed by start time and id
+    ProcessHistory,
+    /// The "always allow" approval rules, one row
+    ApprovalRules,
     /// The inbox's owed reports, keyed by agent and message id
     OwedReports,
     /// Gate's attempt log, one row per line, keyed by line number
@@ -50,12 +54,14 @@ pub enum Table {
 
 impl Table {
     /// Every table, in code order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Agents,
         Self::Projects,
         Self::RegistryMeta,
         Self::RuntimeCapabilities,
         Self::UserToolDefaults,
+        Self::ProcessHistory,
+        Self::ApprovalRules,
         Self::OwedReports,
         Self::GateAttempts,
         Self::GateReplayCriteria,
@@ -72,9 +78,12 @@ impl Table {
             Self::RegistryMeta => 3,
             Self::RuntimeCapabilities => 4,
             Self::UserToolDefaults => 5,
-            // 6 to 14, 16 and 17 are taken by the copies in flight
-            // (section 7.1).
+            // 6 to 12 are taken by the memories, channels and workflows
+            // copies in flight (section 7.1).
+            Self::ProcessHistory => 13,
+            Self::ApprovalRules => 14,
             Self::OwedReports => 15,
+            // 16 and 17 are kept for the integrations.
             Self::GateAttempts => 18,
             Self::GateReplayCriteria => 19,
             // The merge queue's codes sit apart from the stores numbered
@@ -93,6 +102,8 @@ impl Table {
             Self::RegistryMeta => "registry_meta",
             Self::RuntimeCapabilities => "runtime_capabilities",
             Self::UserToolDefaults => "user_tool_defaults",
+            Self::ProcessHistory => "process_history",
+            Self::ApprovalRules => "approval_rules",
             Self::OwedReports => "owed_reports",
             Self::GateAttempts => "gate_attempts",
             Self::GateReplayCriteria => "gate_replay_criteria",
