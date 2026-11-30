@@ -482,7 +482,7 @@ that add a dependency can still both touch `Cargo.lock`.
 
 - **Owed reports** (15: `owed_reports`). Copied and verified: each entry of `D/inbox-owed.json`'s `owed` list, keyed `<agent hex>/<id>`, as compact JSON; an answered report leaves the copy at the next pass. The file's pending inbox (queued work, undelivered mail, running turns, threads, parked agents, flows) is Phase 6's. A file that doesn't parse fails the pass rather than delete the copy's rows.
 
-- **Integrations** (16-17: `integrations`, `integration_secrets`). Copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9).
+- **Integrations** (16-17: `integrations`, `integration_secrets`). Copied and verified: each integration's `config.json` entry; and `secrets.sealed` as one `integration_secrets` row of its sealed bytes as stored, never opened, so no plaintext key reaches the sync or verify (a file that isn't sealed fails the pass). Per-integration key rows come back with the per-org data key, which re-seals the file anyway. Sign-in tokens stay in the keychain or vault (D9).
 
 - **Gate's learning data** (18-19: `gate_attempts`, `gate_replay_criteria`). Copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows.
 
