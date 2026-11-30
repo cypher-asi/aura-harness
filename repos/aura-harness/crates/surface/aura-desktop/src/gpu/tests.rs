@@ -330,6 +330,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             bar: &bar,
             chrome: &chrome,
             slide: None,
+            slides: &[],
             canvas: None,
             workflow: None,
             context: None,

@@ -145,6 +145,7 @@ impl App {
             || self.log.fading().is_some()
             || self.placement_switch_animating()
             || self.selection_scrolling()
+            || self.status_sliding()
             || self.notifications.current.is_some()
     }
 
@@ -276,6 +277,7 @@ impl App {
             || self.log_animating()
             || self.chat_animating()
             || self.placement_switch_animating()
+            || self.status_sliding()
     }
 
     /// Whether a spinner turns for an agent, task or process at work.

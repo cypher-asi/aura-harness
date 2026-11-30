@@ -490,6 +490,42 @@ impl Brush<'_> {
         }
     }
 
+    /// The two lines of a status swipe, in the row's own coordinates:
+    /// `from` leaving through the top, `to` coming in from the bottom.
+    /// The caller clips them to the row.
+    pub(super) fn slide_line(
+        &mut self,
+        out: &mut Layers,
+        cells: &[Cell],
+        slide: &aura_ui_terminal::TextSlide,
+    ) {
+        let Some(cell) = cells.get(usize::from(slide.x)) else {
+            return;
+        };
+        let look = Look::of(cell, self.palette);
+        let x = self.x_at(usize::from(slide.x));
+        let height = self.metrics.cell.height;
+        let face = (
+            look.face(Family::Sans),
+            self.metrics.font_size,
+            Shaping::Advanced,
+        );
+        self.run(
+            out,
+            &slide.from,
+            Point::new(x, -height * slide.t),
+            &look,
+            face,
+        );
+        self.run(
+            out,
+            &slide.to,
+            Point::new(x, height * (1.0 - slide.t)),
+            &look,
+            face,
+        );
+    }
+
     /// A run of text from `at`, unless it is only spaces.
     pub(super) fn run(
         &mut self,

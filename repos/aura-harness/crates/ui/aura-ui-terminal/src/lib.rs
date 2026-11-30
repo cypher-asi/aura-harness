@@ -66,8 +66,8 @@ pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, ContextIndicator,
     ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
     OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelFocus, PanelLink, ProjectPick,
-    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, WebhookSecret, WorkflowGraph,
-    WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret,
+    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

@@ -48,6 +48,7 @@ mod modal;
 mod model_picker;
 mod mouse;
 mod notifications;
+mod now_line;
 mod panel_layout;
 mod panes;
 pub(crate) mod paste;
@@ -171,6 +172,8 @@ pub use memory::MEMORY_ROWS;
 pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 use notifications::Notifications;
+pub(crate) use now_line::MemberLine;
+pub use now_line::TextSlide;
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};
@@ -386,6 +389,8 @@ pub struct App {
     pub(super) workflows: apps::workflows::WorkflowsState,
     /// Run log shown by the chat panel's LOG tab
     pub(super) log: run_log::LogState,
+    /// What working members are doing, and the swipes between those lines
+    now: now_line::NowState,
 }
 
 /// Columns of the " + " at the right end of a project's row, which adds an

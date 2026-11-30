@@ -128,6 +128,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
         app.set_prose_rows(Vec::new());
+        app.start_status_frame();
         app.clear_chat_scroll();
         app.clear_list_bands();
         app.set_context_ring_area(None);

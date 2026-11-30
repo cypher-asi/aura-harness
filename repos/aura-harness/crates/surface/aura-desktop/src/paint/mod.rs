@@ -31,7 +31,7 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
-use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
+use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
@@ -65,6 +65,8 @@ pub struct View<'a> {
     /// The chat's body drawn higher than its cells, while it scrolls by
     /// pixels
     pub slide: Option<Slide<'a>>,
+    /// Status lines sliding up into a new phrase
+    pub slides: &'a [TextSlide],
     /// The GRAPH tab's canvas, over the blank cells left for it
     pub canvas: Option<Canvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
@@ -260,6 +262,7 @@ impl Painter {
                 top: row_top,
                 y,
                 bands: view.bands,
+                slides: view.slides,
             };
             self.paint_row(brush, &row, view.panes, (body, false));
             row_top += height;
@@ -273,6 +276,7 @@ impl Painter {
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
+                    slides: &[],
                 };
                 self.paint_row(brush, &row, &[], (Some(sliding), true));
             }
@@ -322,9 +326,12 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
+            let slide = text_slide(row.slides, row.y, &columns).filter(|_| inside.is_none());
+            let blanked = slide.map(|slide| blank_span(cells, slide));
+            let drawn = blanked.as_deref().unwrap_or(cells);
             let quads = self.rows.row(
                 columns.start,
-                &cells[columns.clone()],
+                &drawn[columns.clone()],
                 prose,
                 &row.content,
                 |out| {
@@ -332,7 +339,7 @@ impl Painter {
                     brush.piece(
                         out,
                         &Row {
-                            cells,
+                            cells: drawn,
                             looks,
                         },
                         columns.clone(),
@@ -342,12 +349,52 @@ impl Painter {
                 },
             );
             match inside {
-                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip),
+                Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
                 None => self.frame.extend_lowered(quads, row.top),
+            }
+            if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
+                self.paint_slide(brush, cells, slide, row.top);
             }
         }
         self.cuts = cuts;
     }
+
+    /// The two lines of `slide` moving through the row whose top is `top`
+    /// and that is a cell of `brush` tall, cut to that row. The row's own
+    /// cells hold the new line, left blank under the swipe.
+    #[allow(clippy::cast_possible_truncation)]
+    fn paint_slide(&mut self, brush: &mut Brush<'_>, cells: &[Cell], slide: &TextSlide, top: i32) {
+        self.scratch.clear();
+        brush.slide_line(&mut self.scratch, cells, slide);
+        let height = brush.metrics.cell.height.round() as i32;
+        self.frame
+            .extend_clipped(&self.scratch, top, top..top + height);
+    }
+}
+
+/// The status line sliding through `columns` of screen row `y`.
+fn text_slide<'a>(
+    slides: &'a [TextSlide],
+    y: u16,
+    columns: &Range<usize>,
+) -> Option<&'a TextSlide> {
+    slides.iter().find(|slide| {
+        slide.y == y
+            && columns.start < usize::from(slide.x.saturating_add(slide.width))
+            && usize::from(slide.x) < columns.end
+    })
+}
+
+/// `cells` with the sliding line's columns blank, so its resting glyphs
+/// are not drawn under the swipe.
+fn blank_span(cells: &[Cell], slide: &TextSlide) -> Vec<Cell> {
+    let mut blank = cells.to_vec();
+    let start = usize::from(slide.x).min(blank.len());
+    let end = (start + usize::from(slide.width)).min(blank.len());
+    for cell in &mut blank[start..end] {
+        cell.set_symbol(" ");
+    }
+    blank
 }
 
 /// A sliding body: its cells, how many pixels up it is drawn, and the
@@ -366,6 +413,8 @@ struct Painted<'a> {
     y: u16,
     /// The lists drawn at their taller pitch
     bands: &'a [ListBand],
+    /// Status lines sliding through this frame
+    slides: &'a [TextSlide],
 }
 
 #[cfg(test)]

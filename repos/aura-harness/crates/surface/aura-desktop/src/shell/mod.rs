@@ -469,6 +469,7 @@ impl Shell {
                 bar: &self.bar,
                 chrome: &self.chrome,
                 slide: self.glide.slide(&self.tabs.front().tui),
+                slides: self.tabs.front().tui.text_slides(),
                 canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
                 workflow: refresh::workflow_of(
                     self.tabs.front(),
@@ -501,6 +502,7 @@ impl Shell {
             || front.bench_animating()
             || front.log_animating()
             || front.chat_animating()
+            || front.status_sliding()
     }
 
     /// Whether the cursor is on screen and blinking.

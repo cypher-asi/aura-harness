@@ -6,8 +6,10 @@
 //! subagents it spawned in a tree below it, drawn as nested agents are
 //! under PROJECTS. Each takes two rows: the permanent agent it is an
 //! instance of (`subagent` for a subagent of none), with its code at the
-//! right, then in gray what it works on, its title (a subagent's
-//! subtask), else `Working…` or `Idle`. A member has the `@` that marks a
+//! right, then what it is doing. While it works that line follows the
+//! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
+//! up into the row; otherwise it is the title (a subagent's subtask),
+//! else `Working…` or `Idle`. A member has the `@` that marks a
 //! permanent agent on AGENTS in its icon column, and a subagent the line
 //! from the member that spawned it; either shows the spinner there while
 //! it works. A member that runs in the cloud has the `☁` PROJECTS shows
@@ -65,8 +67,11 @@ use super::chrome::{Body, ScrollView};
 use super::modals::placement_name;
 use super::side_list::render_empty;
 use super::text::display_width;
-use crate::app::{AgentRowEnd, HoverTarget, PanelFocus, CHANNEL_MEMBER_ROWS};
-use crate::components::{cell_style, detail_row, tree_row, CellState, Info, StatusIcon, Value};
+use crate::animation::AURA_WIDTH;
+use crate::app::{AgentRowEnd, HoverTarget, MemberLine, PanelFocus, CHANNEL_MEMBER_ROWS};
+use crate::components::{
+    cell_style, detail_row, tree_row, CellState, Info, StatusIcon, Value, ROW_INSET,
+};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
 use crate::{App, Theme};
@@ -76,7 +81,6 @@ use ratatui::{
     text::Line,
     Frame,
 };
-
 /// What a member's second row says while it works with no title.
 const WORKING: &str = "Working…";
 /// What a member's second row says while it waits with no title.
@@ -131,18 +135,46 @@ pub(super) fn render_channel_members(
         .max()
         .unwrap_or(0);
     let shown = app.shown_channel_members();
-    let lines: Vec<Line> = shown
-        .iter()
-        .skip(first)
-        .flat_map(|&index| member_rows(app, (width, code_width), &channel.members, index, theme))
-        .take(visible)
-        .collect();
+    let origin = body.rows();
+    let mut y = origin.y;
+    let mut lines = Vec::new();
+    for &index in shown.iter().skip(first) {
+        if lines.len() >= visible {
+            break;
+        }
+        let drawn = member_rows(app, (width, code_width), &channel.members, index, theme);
+        lines.push(drawn.lines[0].clone());
+        y = y.saturating_add(1);
+        if lines.len() >= visible {
+            break;
+        }
+        app.note_member_status(
+            &drawn.agent,
+            &drawn.said,
+            theme.animate_spinners,
+            (y, usize::from(origin.x) + drawn.lead, drawn.room),
+        );
+        lines.push(drawn.lines[1].clone());
+        y = y.saturating_add(1);
+    }
     let view = ScrollView {
         total: shown.len() * CHANNEL_MEMBER_ROWS,
         visible,
         first: first * CHANNEL_MEMBER_ROWS,
     };
     body.draw(frame, lines, view, theme);
+}
+
+/// One member's two rows, who it is, and what its second row says and
+/// where.
+struct MemberDrawn<'a> {
+    lines: [Line<'a>; CHANNEL_MEMBER_ROWS],
+    agent: String,
+    said: MemberLine,
+    /// Columns from the row's left to the status text
+    lead: usize,
+    /// Columns the status text may cover
+    room: usize,
 }
 
 /// Member `index` of `members`, on two rows: the permanent agent it is an
@@ -158,7 +190,7 @@ fn member_rows<'a>(
     members: &[AgentSummary],
     index: usize,
     theme: &Theme,
-) -> [Line<'a>; CHANNEL_MEMBER_ROWS] {
+) -> MemberDrawn<'a> {
     let member = &members[index];
     let selected = if app.focus() == PanelFocus::Sandbox {
         app.selected_channel_member() == index
@@ -196,15 +228,25 @@ fn member_rows<'a>(
         &[],
     );
     let (said, color) = member_status(app, member, theme);
+    let detail = status_guides(&guides);
+    let (lead, room) = status_room(&detail, width);
     let status = cell_style(theme, state, Style::default().fg(color));
-    let status_row = detail_row(
-        width,
-        &status_guides(&guides),
-        &said,
-        (status.bg, status.text),
-        theme,
-    );
-    [name_row, status_row]
+    let status_row = detail_row(width, &detail, &said.text, (status.bg, status.text), theme);
+    MemberDrawn {
+        lines: [name_row, status_row],
+        agent: member.id.clone(),
+        said,
+        lead,
+        room,
+    }
+}
+
+/// Columns from a detail row's left to its text, and how wide that text
+/// may be, matching [`detail_row`].
+fn status_room(guides: &str, width: usize) -> (usize, usize) {
+    let lead = format!("{:ROW_INSET$}{guides}{}", "", " ".repeat(AURA_WIDTH + 1));
+    let lead = display_width(&lead);
+    (lead, width.saturating_sub(lead + ROW_INSET))
 }
 
 /// A member's icon column: the spinner while it, or a subagent folded
@@ -249,41 +291,56 @@ fn member_name(member: &AgentSummary) -> &str {
 /// What a member's second row says, and in which color: why its work
 /// failed, in red; that it is starting on its cloud machine, that its
 /// turn waits for the one already under way there, or that Aura
-/// reconnects to the turn running there; else its
-/// title, else the subtask it was spawned for, else whether it is
-/// working, in gray.
-fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Color) {
+/// reconnects to the turn running there; else, while it works, the step
+/// it is on; else its title, else the subtask it was spawned for, else
+/// whether it is working, in gray. Only the step and the title or idle
+/// line slide when they change.
+fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
+    let fixed = |text: String, color: Color| (MemberLine::fixed(text), color);
     if let Some(why) = &member.error {
-        return (
+        return fixed(
             format!("{FAILED}: {why}"),
             crate::renderer::failure_color(theme),
         );
     }
     if member.starting && !app.agent_thinking(member) {
-        return (
+        return fixed(
             super::member_tooltip::starting_status(member),
             theme.colors.muted,
         );
     }
     if member.waiting_for_sign_in {
-        return (WAITING_FOR_SIGN_IN.to_string(), theme.colors.warning);
+        return fixed(WAITING_FOR_SIGN_IN.to_string(), theme.colors.warning);
     }
     if member.waiting {
-        return (WAITING.to_string(), theme.colors.muted);
+        return fixed(WAITING.to_string(), theme.colors.muted);
     }
     if member.reconnecting && member.start_step.is_none() {
-        return (RECONNECTING.to_string(), theme.colors.muted);
+        return fixed(RECONNECTING.to_string(), theme.colors.muted);
     }
     // A reconnect, or a turn's wake or node update, at a step.
     if let Some(step) = &member.start_step {
-        return (super::member_tooltip::step_status(step), theme.colors.muted);
+        return fixed(super::member_tooltip::step_status(step), theme.colors.muted);
     }
     if let Some(said) = warning_status(member) {
-        return (said, theme.colors.warning);
+        return fixed(said, theme.colors.warning);
     }
-    if let Some(said) = update_failed_line(app, member, theme) {
-        return said;
+    if let Some((said, color)) = update_failed_line(app, member, theme) {
+        return fixed(said, color);
     }
+    let said = live_line(app, member).unwrap_or_else(|| resting_line(app, member));
+    (said, theme.colors.muted)
+}
+
+/// The step a working member is on, from its chat.
+fn live_line(app: &App, member: &AgentSummary) -> Option<MemberLine> {
+    app.agent_thinking(member)
+        .then(|| app.now_line(&member.id))
+        .flatten()
+}
+
+/// The title or subtask a member rests on, else `Working…` or `Idle`.
+fn resting_line(app: &App, member: &AgentSummary) -> MemberLine {
     let said = member
         .title
         .as_deref()
@@ -292,16 +349,16 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (String, Co
         .filter(|status| !status.is_empty())
         .map_or_else(
             || {
-                let status = if app.agent_thinking(member) {
+                if app.agent_thinking(member) {
                     WORKING
                 } else {
                     IDLE
-                };
-                status.to_string()
+                }
+                .to_string()
             },
             str::to_string,
         );
-    (said, theme.colors.muted)
+    MemberLine::resting(said)
 }
 
 /// [`update_failed_status`] in red, for a member whose node the hub

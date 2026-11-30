@@ -79,6 +79,23 @@ pub fn post_summary_user_prompt(text: &str) -> String {
     format!("Message:\n{text}\n\nSummarize it in one line.")
 }
 
+/// System prompt for the one line under a working agent's name that says
+/// what it is doing right now. The line it rewrites is already a tool
+/// label, often a long command, and the row is only a few words wide.
+pub const NOW_LINE_SYSTEM_PROMPT: &str = "\
+You name what a coding agent is doing right now, for one short line under \
+its name in a narrow list. Reply with only that line: 2 to 6 words in \
+sentence case naming the action, such as \"Running the member tests\", \
+\"Reading the parser\" or \"Editing the status row\". Keep file and crate \
+names when they are the point. No quotes, no trailing period, no prefix \
+like \"Now:\".";
+
+/// The user message for that line: the long label of the step under way.
+#[must_use]
+pub fn now_line_user_prompt(label: &str) -> String {
+    format!("The agent's current step:\n{label}\n\nName what it is doing.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +111,13 @@ mod tests {
     fn subtask_prompt_holds_the_task() {
         let prompt = subtask_title_user_prompt("Implement the parser escapes");
         assert!(prompt.contains("Task:\nImplement the parser escapes"));
+    }
+
+    #[test]
+    fn now_line_prompt_holds_the_step() {
+        let prompt = now_line_user_prompt("Ran cargo test -p aura-ui-terminal");
+        assert!(prompt.contains("The agent's current step:\nRan cargo test"));
+        assert!(prompt.ends_with("Name what it is doing."));
     }
 
     #[test]

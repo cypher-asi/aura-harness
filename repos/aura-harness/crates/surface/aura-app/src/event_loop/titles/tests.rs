@@ -86,6 +86,20 @@ fn last_reply_skips_empty_assistant_messages() {
 }
 
 #[tokio::test]
+async fn a_long_step_is_shortened_and_cleaned() {
+    let provider = MockProvider::simple_response("\"Running the member tests.\"");
+    let config = AgentLoopConfig::for_agent("aura-claude-opus-4-7");
+    let line = condense_now(
+        &provider,
+        &config,
+        "aura-claude-haiku-4-5",
+        "Ran cargo test -p aura-ui-terminal --lib renderer::tests::channel_members",
+    )
+    .await;
+    assert_eq!(line.as_deref(), Some("Running the member tests"));
+}
+
+#[tokio::test]
 async fn generate_asks_the_title_model_and_cleans_its_answer() {
     let provider = MockProvider::simple_response("\"Task build issue.\"");
     let config = AgentLoopConfig::for_agent("aura-claude-opus-4-7");

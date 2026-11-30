@@ -166,6 +166,7 @@ pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
         bar: &shell.bar,
         chrome: &shell.chrome,
         slide: shell.glide.slide(&shell.tabs.front().tui),
+        slides: shell.tabs.front().tui.text_slides(),
         canvas: super::refresh::canvas_of(shell.tabs.front(), &shell.tui_theme, shell.palette),
         workflow: None,
         context: shell.context.as_ref(),

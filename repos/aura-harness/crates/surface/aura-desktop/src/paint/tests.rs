@@ -46,6 +46,7 @@ impl Stage {
             bar: &self.bar,
             chrome: &self.chrome,
             slide: None,
+            slides: &[],
             canvas: None,
             workflow: None,
             context: None,
@@ -114,6 +115,60 @@ fn a_row_is_its_backgrounds_then_its_text() {
     assert!(h.x >= 17 && h.x < i.x && i.right() <= 34);
     assert!(h.y >= 56 && h.bottom() <= 74, "{h:?}");
     assert_eq!(h.color, rgba(stage.palette.fg));
+}
+
+#[test]
+fn a_status_line_slides_inside_its_row() {
+    use aura_ui_terminal::TextSlide;
+
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    stage.buffer.set_string(2, 0, "Working…", Style::default());
+    let mut painter = Painter::default();
+    let resting = painter.paint_with(&stage.view(), &mut text).clone();
+    let resting_glyphs: Vec<_> = resting
+        .quads
+        .iter()
+        .filter(|quad| quad.fill == Fill::Mask)
+        .copied()
+        .collect();
+    assert!(!resting_glyphs.is_empty());
+    let baseline = resting_glyphs[0].bottom();
+
+    let slide = TextSlide {
+        y: 0,
+        x: 2,
+        width: 12,
+        from: "Working…".to_string(),
+        to: "Read parser.rs".to_string(),
+        t: 0.5,
+    };
+    let view = View {
+        slides: std::slice::from_ref(&slide),
+        ..stage.view()
+    };
+    let scene = painter.paint_with(&view, &mut text);
+    let glyphs: Vec<_> = scene
+        .quads
+        .iter()
+        .filter(|quad| quad.fill == Fill::Mask)
+        .copied()
+        .collect();
+    // Row 0 of the grid spans 38 to 56.
+    assert!(
+        glyphs
+            .iter()
+            .all(|glyph| glyph.y >= 38 && glyph.bottom() <= 56),
+        "clipped to row 0: {glyphs:?}"
+    );
+    assert!(
+        glyphs.iter().any(|glyph| glyph.bottom() < baseline),
+        "the old line leaves upward: {glyphs:?}"
+    );
+    assert!(
+        glyphs.iter().any(|glyph| glyph.y > resting_glyphs[0].y),
+        "the new line comes in from below: {glyphs:?}"
+    );
 }
 
 /// `xx ` in the prose face, `xx` of inline code, ` xx` in the prose

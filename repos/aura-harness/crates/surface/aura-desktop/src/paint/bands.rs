@@ -184,8 +184,14 @@ impl Painter {
                 origin: brush.origin,
             };
             let cache = self.tall_rows.at(band.tall);
-            let quads = piece_quads(cache, &mut stretched, cells, columns, &row.content);
+            let slide = super::text_slide(row.slides, row.y, columns);
+            let blanked = slide.map(|slide| super::blank_span(cells, slide));
+            let painted = blanked.as_deref().unwrap_or(cells);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, &row.content);
             self.frame.extend_clipped(quads, at, clip);
+            if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
+                self.paint_slide(&mut stretched, cells, slide, at);
+            }
         } else {
             let quads = piece_quads(&mut self.rows, brush, cells, columns, &row.content);
             self.frame.extend_clipped(quads, at, clip);
