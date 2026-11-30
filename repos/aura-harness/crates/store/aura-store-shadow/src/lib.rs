@@ -57,6 +57,9 @@ pub use domains::{
     integrations, CloudState, Domain, DomainCheck, DomainFinding, DomainReport, Families,
     FamilyTable, GateLearning, HistoryAndRules, Integrations, LocalRow, MergeQueues, Registry,
     APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
+    Domain, DomainCheck, DomainFinding, DomainReport, Families, FamilyTable, GateLearning,
+    HistoryAndRules, LocalRow, MergeQueues, OwedReports, Registry, APPROVALS_FILE,
+    PROCESS_HISTORY_FILE, RULES_KEY, SETTINGS,
 };
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

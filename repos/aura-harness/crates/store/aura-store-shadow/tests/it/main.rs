@@ -11,6 +11,7 @@ mod gate;
 mod history;
 mod integrations;
 mod merge_queue;
+mod owed;
 mod pg;
 mod primary;
 mod reads;

@@ -19,6 +19,8 @@ PR (section 7.1): the registry, the agent settings, the integrations,
 Gate's learning data, the process history and approval rules, and the
 cloud state are copied and verified so far, and so is the merge queue,
 out of order.
+data, the process history and approval rules, and the owed reports are
+copied and verified so far, and so is the merge queue, out of order.
 
 The goal: one canonical Postgres database on PlanetScale holds everything
 aura keeps, for many users and organizations. Every row is keyed by
@@ -200,6 +202,11 @@ codes (Gate's at 13 and 14 for a while). Those rows exist only in dev
 databases, since the mode's default is `off`: reset such a database's
 `keyed_rows`, and the next pass copies every store again under its code.
 Bodies are
+stable codes): `agents` 1, `projects` 2, `registry_meta` 3,
+`runtime_capabilities` 4, `user_tool_defaults` 5, `process_history` 13,
+`approval_rules` 14, `owed_reports` 15, `gate_attempts` 18,
+`gate_replay_criteria` 19; the merge queue's `merge_queues` 40 and
+`merge_history` 41, numbered apart from the stores added in order. Bodies are
 sealed, so separate tables would give the server nothing more to filter
 on, and one shape keeps every statement a fixed constant that the
 tenancy test checks. `writer_id` is the copying data directory's
@@ -474,6 +481,11 @@ starting. Local data is never deleted and nothing is copied down.
 The order of the rest: agent memories, channels, workflows, owed
 reports, sessions and chat notes (with blobs), file
 checkpoint metadata, traces, and last the
+| Owed reports | `owed_reports` | copied and verified: each entry of `D/inbox-owed.json`'s `owed` list, keyed `<agent hex>/<id>`, as compact JSON; an answered report leaves the copy at the next pass. The file's pending inbox (queued work, undelivered mail, running turns, threads, parked agents, flows) is Phase 6's. A file that doesn't parse fails the pass rather than delete the copy's rows |
+| Merge queue | `merge_queues`, `merge_history` | copied and verified; the queue runs from its files under its file locks as before |
+
+The order of the rest: agent memories, channels, workflows, integrations, sessions and chat notes (with blobs), file
+checkpoint metadata, traces, cloud state, and last the
 merge queue, which in Phase 5 is only copied and verified: its file
 locks stay, and a row lock is a separate change, opt-in behind its own
 setting, once primary has run cleanly for a while.
