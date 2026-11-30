@@ -13,6 +13,7 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "agent_heads",
     "record_entries",
     "keyed_rows",
+    "blobs",
 ];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
@@ -120,6 +121,25 @@ pub(crate) const PUT_KEYED: &str = "INSERT INTO keyed_rows \
 pub(crate) const DELETE_KEYED: &str = "DELETE FROM keyed_rows \
      WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND row_key = ANY($4::bytea[])";
 
+/// One writer's blob chunks of one kind: hash, index and digest, no bodies.
+pub(crate) const BLOB_CHUNK_IDS: &str = "SELECT hash, chunk, digest FROM blobs \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 ORDER BY hash, chunk";
+
+/// One blob chunk's sealed body.
+pub(crate) const BLOB_CHUNK_BODY: &str = "SELECT body FROM blobs \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND hash = $4 AND chunk = $5";
+
+/// Put one blob chunk, replacing one with the same hash and index.
+pub(crate) const PUT_BLOB_CHUNK: &str = "INSERT INTO blobs \
+     (org_id, user_id, writer_id, kind, hash, chunk, digest, body) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+     ON CONFLICT (org_id, writer_id, kind, hash, chunk) DO UPDATE \
+     SET user_id = EXCLUDED.user_id, digest = EXCLUDED.digest, body = EXCLUDED.body";
+
+/// Delete every chunk of one writer's blobs of one kind, by hash.
+pub(crate) const DELETE_BLOBS: &str = "DELETE FROM blobs \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND hash = ANY($4::bytea[])";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -157,6 +177,10 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("KEYED_ROWS", KEYED_ROWS),
     ("PUT_KEYED", PUT_KEYED),
     ("DELETE_KEYED", DELETE_KEYED),
+    ("BLOB_CHUNK_IDS", BLOB_CHUNK_IDS),
+    ("BLOB_CHUNK_BODY", BLOB_CHUNK_BODY),
+    ("PUT_BLOB_CHUNK", PUT_BLOB_CHUNK),
+    ("DELETE_BLOBS", DELETE_BLOBS),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];

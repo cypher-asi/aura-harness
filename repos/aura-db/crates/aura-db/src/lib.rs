@@ -13,6 +13,8 @@
 //!   record, with its invariants (section 3.1).
 //! - [`put_keyed`], [`keyed_rows`] and [`Table`]: the small stores of
 //!   phase 5, each row a sealed body under its key, per writer.
+//! - [`put_blob_chunk`], [`blob_chunk_ids`] and [`BlobChunk`]: their
+//!   large values, content-addressed, in chunks (section 2.4).
 //!
 //! This is the Postgres layer; `aura-store-db` is the local RocksDB store.
 //!
@@ -27,6 +29,7 @@
 //!   ([`DbConfig::acquire_timeout`]) and each statement
 //!   ([`DbConfig::statement_timeout`], set on every connection).
 
+mod blobs;
 mod config;
 mod error;
 mod mode;
@@ -38,6 +41,9 @@ mod signin;
 mod tenant;
 mod url;
 
+pub use blobs::{
+    blob_chunk_body, blob_chunk_ids, delete_blobs, put_blob_chunk, BlobChunk, BlobChunkId,
+};
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};

@@ -13,5 +13,6 @@ mod merge_queue;
 mod pg;
 mod primary;
 mod reads;
+mod sessions;
 mod sync;
 mod verify;
