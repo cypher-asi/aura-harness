@@ -97,17 +97,17 @@ fn a_click_opens_a_plan_and_its_fold_glyph_folds_it() {
 }
 
 #[test]
-fn a_new_plan_opens_the_tasks_tab_but_its_updates_do_not() {
+fn a_plan_leaves_the_open_side_tab_alone() {
     let mut app = App::new();
-    app.process_command(UiCommand::SetPlan(Some(plan("a", &[Todo, Todo]))));
-    assert_eq!(app.side_tab(), SidePanelTab::Tasks);
-
     app.show_side_tab(SidePanelTab::Sandbox);
+    app.process_command(UiCommand::SetPlan(Some(plan("a", &[Todo, Todo]))));
+    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+
     app.process_command(UiCommand::SetPlan(Some(plan("a", &[Done, Todo]))));
     assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
 
     app.process_command(UiCommand::SetPlan(Some(plan("b", &[Todo]))));
-    assert_eq!(app.side_tab(), SidePanelTab::Tasks);
+    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
 }
 
 #[test]
