@@ -141,6 +141,50 @@ fn a_project_below_the_repos_top_maps_into_the_worktree() {
 }
 
 #[test]
+fn a_new_member_starts_at_origins_target_not_the_shared_checkouts_branch() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project();
+    let shipped = git(&repo, &["rev-parse", "main"]);
+    // Another member works in the shared checkout, on its own branch with
+    // a commit origin doesn't have.
+    git(&repo, &["checkout", "-q", "-b", "aura/older-member"]);
+    std::fs::write(repo.join("theirs.txt"), "unpushed\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "their unpushed work"]);
+
+    let worktree = member_worktree_path(&data, "ffff6666");
+    let folder = provision_member_worktree(&repo, &worktree, "aura/new-ffff6666")
+        .unwrap()
+        .unwrap();
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), shipped);
+    assert!(!folder.join("theirs.txt").exists());
+    // It tracks nothing, so a plain push never goes to the target.
+    let upstream = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "@{upstream}"])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert!(!upstream.status.success());
+}
+
+#[test]
+fn a_repo_without_origin_starts_members_at_its_head() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project();
+    git(&repo, &["remote", "remove", "origin"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let worktree = member_worktree_path(&data, "abab7777");
+    let folder = provision_member_worktree(&repo, &worktree, "aura/x-abab7777")
+        .unwrap()
+        .unwrap();
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
 fn a_folder_outside_git_gets_no_worktree() {
     let dir = tempfile::tempdir().unwrap();
     let got = provision_member_worktree(dir.path(), &dir.path().join("w"), "aura/x").unwrap();
