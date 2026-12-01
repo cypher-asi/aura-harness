@@ -662,17 +662,38 @@ to open a pull request. Three things keep them in the queue:
   clean fast-forward of a local target described above.
 - **Local channels:** each member works in a git worktree of its own,
   `<data dir>/worktrees/<agent id>`, on its own branch
-  `aura/<definition>-<id8>` started at the repository's HEAD
-  (`isolation/member.rs`, set when it joins in `channels/join.rs`). Its
-  subagents work in its worktree. A project folder below the
-  repository's top maps to the same folder inside the worktree. So a
-  member's ship commits and pushes only its own work.
+  `aura/<definition>-<id8>` (`isolation/member.rs`, set when it joins in
+  `channels/join.rs`). Its subagents work in its worktree. A project
+  folder below the repository's top maps to the same folder inside the
+  worktree. So a member's ship commits and pushes only its own work.
+  - The branch starts at what is shipped, `origin/<target>` (the target
+    `.aura/merge-queue.toml` names, else `main`), never at the shared
+    checkout's HEAD, which is often an older member's task branch with
+    commits `origin` lacks. Without that ref it starts at HEAD. It tracks
+    nothing.
+  - The worktree is a checkout of the channel's repository: same history,
+    same `origin`, and the same common git dir, which is what the merge
+    queue keys on, so `git_ship` from it lands in the channel's queue.
+  - The member's `<channel>` block names the worktree as its checkout
+    (`channels/prompt.rs`): its file, command and git tools run there,
+    and the project folder is the user's shared checkout to leave alone.
+    Without that line a member took the project folder for its own, hit
+    the sandbox writing there, and took its worktree for a sandbox it
+    couldn't ship from. The coordinator is told each member works in its
+    own checkout, so briefs name files by their path inside the project.
+  - Confined commands (`yolo`) may write the worktree's git dirs, which
+    live outside it (`<repo>/.git/worktrees/<name>` and `<repo>/.git`;
+    `aura-exec-tools/src/confine`), so `git add` and `git commit` from
+    `run_command` work there as in a main checkout. Only a real worktree
+    counts: its gitdir must point back at the `.git` file naming it.
   - Archiving a member removes its worktree if it holds no uncommitted
     work, and keeps it otherwise. The branch and its commits always
     stay. Restoring the member adds the worktree back on its branch.
   - A project folder outside git, or a repository with no commit yet,
     keeps the old shared folder. There the hub still doesn't ask an
     agent to ship in a folder another member shares.
+  - A member that joined before worktrees existed keeps the project
+    folder it was given; nothing moves it.
 
 ## 8. Fewer conflicts between parallel agents
 
