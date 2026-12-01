@@ -41,7 +41,7 @@ fn shown(app: &App) -> Vec<String> {
         .unwrap_or_default();
     app.shown_channel_members()
         .into_iter()
-        .map(|i| members[i].id.clone())
+        .filter_map(|i| members.get(i).map(|member| member.id.clone()))
         .collect()
 }
 
@@ -103,18 +103,18 @@ fn test_a_click_on_the_marker_folds_and_one_on_the_name_opens_the_chat() {
     let (tx, mut rx) = mpsc::channel(64);
     let mut app = folding_app();
     app.link.event_tx = Some(tx);
-    // `co` on rows 5 and 6, `re` on 7 and 8, from column 81.
-    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 10));
-    app.click_channel_member(82, 7);
+    // ACTIVE on rows 5 and 6, `co` on 7 and 8, `re` on 9 and 10.
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 12));
+    app.click_channel_member(82, 9);
     assert_eq!(shown(&app), ["co", "re", "s1", "s3", "ux"]);
     // Its status row is not the marker: it opens the member.
-    app.click_channel_member(82, 8);
+    app.click_channel_member(82, 10);
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
-    app.click_channel_member(82, 7);
+    app.click_channel_member(82, 9);
     assert_eq!(shown(&app), ["co", "re", "ux"]);
     // A member without subagents has no marker: the click opens it.
     let mut asked = None;
-    app.click_channel_member(82, 9);
+    app.click_channel_member(82, 11);
     while let Ok(event) = rx.try_recv() {
         if let UiEvent::FocusAgent(id) | UiEvent::SelectAgent(id) = event {
             asked = Some(id);

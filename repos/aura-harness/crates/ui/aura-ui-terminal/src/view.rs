@@ -15,9 +15,11 @@
 //! The terminal UI still lays a hosted panel out in the grid, so clicks,
 //! the wheel and text selection keep working on its cells.
 
+use crate::animation::AURA_WIDTH;
 use crate::app::content_runs_in;
 use crate::components::{
-    content_text, mark_drop, truncate_record_info, CellState, DropLine, InfoDoc, ROW_INSET,
+    cell_style, content_text, mark_drop, truncate_record_info, CellState, DropLine, InfoDoc,
+    ROW_INSET,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
@@ -151,9 +153,9 @@ pub enum ListRow {
     Heading(String),
     /// A kernel record, in KERNEL's columns
     Record(RecordRow),
-    /// A header on two rows, a blank one then its name, as MEMBERS heads
-    /// its ARCHIVE. The name is written as it is given.
-    Section(String),
+    /// A header on two rows, its fold chevron and name with a blank row,
+    /// as MEMBERS heads ACTIVE and ARCHIVED. The name is written as given.
+    Section(SectionRow),
     /// A blank row, as PROJECTS leaves between one project and the next.
     Blank,
     /// A thread or a message of INBOX.
@@ -161,6 +163,18 @@ pub enum ListRow {
     /// Rows already laid out, as QUEUE's entries are, each the lines the
     /// terminal draws for that row.
     Lines(Vec<Line<'static>>),
+}
+
+/// A list section on two rows: its chevron and name, and a blank row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionRow {
+    pub label: String,
+    /// Open shows `▾`, folded shows `▸`.
+    pub open: bool,
+    /// The name leads, then the blank row. Otherwise the blank row leads.
+    pub name_first: bool,
+    /// Lit while the pointer is on the header.
+    pub hovered: bool,
 }
 
 /// A kernel record as KERNEL lists it: its number, status and kind, what
@@ -203,13 +217,7 @@ impl ListRow {
     pub fn lines(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
         match self {
             Self::Item(item) => item.lines(width, theme),
-            Self::Section(label) => vec![
-                Line::default(),
-                Line::from(Span::styled(
-                    format!("{:ROW_INSET$}{label}", ""),
-                    content_text(theme),
-                )),
-            ],
+            Self::Section(section) => section_lines(section, theme),
             Self::Blank => vec![Line::default()],
             Self::Mail(row) => vec![row.line(width, theme)],
             Self::Lines(lines) => lines.clone(),
@@ -241,6 +249,28 @@ impl ListRow {
             Self::Mail(row) => row.line(width, theme),
             Self::Lines(lines) => lines.first().cloned().unwrap_or_default(),
         }
+    }
+}
+
+/// A section header's two rows: the chevron in the icon column, then the
+/// name, with the blank row above ARCHIVED and below ACTIVE.
+fn section_lines(section: &SectionRow, theme: &Theme) -> Vec<Line<'static>> {
+    let chevron = if section.open { "▾" } else { "▸" };
+    let title = format!("{:ROW_INSET$}{chevron:<AURA_WIDTH$} {}", "", section.label);
+    let cell = cell_style(
+        theme,
+        CellState::of(false, section.hovered),
+        content_text(theme),
+    );
+    let style = match cell.bg {
+        Some(bg) => cell.text.bg(bg),
+        None => cell.text,
+    };
+    let title = Line::from(Span::styled(title, style));
+    if section.name_first {
+        vec![title, Line::default()]
+    } else {
+        vec![Line::default(), title]
     }
 }
 
