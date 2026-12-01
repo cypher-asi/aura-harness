@@ -76,6 +76,7 @@ impl App {
                 app.project_drag_hit(),
                 app.queue_pointer_state(),
                 app.todo_drawer_pointer_state(),
+                app.plan_bar_pointer_state(),
                 (app.scrollbar_held(), app.scroll_offset, app.detail.scroll),
             )
         };
@@ -134,9 +135,9 @@ impl App {
         false
     }
 
-    /// The side column's toggle, the queue, the to-do drawer, the bench
-    /// panel, right clicks and the chat panel's scrollbar. Returns whether
-    /// one took the event.
+    /// The side column's toggle, the queue, the plan bar, the to-do
+    /// drawer, the bench panel, right clicks and the chat panel's
+    /// scrollbar. Returns whether one took the event.
     fn mouse_on_chrome(&mut self, mouse: MouseEvent) -> bool {
         let (column, row) = (mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
@@ -153,6 +154,7 @@ impl App {
             return true;
         }
         if self.queue_mouse(mouse.kind, column, row)
+            || self.plan_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
         {

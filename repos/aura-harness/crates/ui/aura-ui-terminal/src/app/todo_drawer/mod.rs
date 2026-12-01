@@ -73,10 +73,6 @@ pub(crate) struct TodoDrawer {
     history_open: bool,
     /// Where the history row was drawn in the last frame
     history_row: Option<Rect>,
-    /// The plan row in the last frame, with the plan's path
-    plan_row: Option<(Rect, String)>,
-    /// Whether the pointer is on the plan row
-    plan_hovered: bool,
     /// First entry shown while the history is open: the history row when
     /// it opens, then wherever the wheel moves it
     history_scroll: usize,
@@ -257,8 +253,6 @@ impl App {
             .item_hits
             .iter()
             .position(|(area, _)| super::contains(Some(*area), column, row));
-        let plan = self.todo_drawer.plan_row.as_ref().map(|(area, _)| *area);
-        self.todo_drawer.plan_hovered = super::contains(plan, column, row);
         self.hover_todo_maximize(column, row);
     }
 
@@ -305,34 +299,6 @@ impl App {
     /// Record where the drawer drew its history row this frame.
     pub(crate) fn set_todo_history_row(&mut self, row: Option<Rect>) {
         self.todo_drawer.history_row = row;
-    }
-
-    /// Record where the plan row went this frame, with the plan's path.
-    pub(crate) fn set_todo_plan_row(&mut self, row: Option<(Rect, String)>) {
-        if row.is_none() {
-            self.todo_drawer.plan_hovered = false;
-        }
-        self.todo_drawer.plan_row = row;
-    }
-
-    /// Whether the pointer is on the plan row.
-    #[must_use]
-    pub(crate) const fn todo_plan_hovered(&self) -> bool {
-        self.todo_drawer.plan_hovered
-    }
-
-    /// A left press on the plan row opens the plan. Returns whether it
-    /// was one.
-    fn click_todo_plan(&mut self, column: u16, row: u16) -> bool {
-        let Some((area, path)) = self.todo_drawer.plan_row.clone() else {
-            return false;
-        };
-        if !super::contains(Some(area), column, row) {
-            return false;
-        }
-        self.clear_selection();
-        self.open_plan_at(&path, None);
-        true
     }
 
     /// Note when the items of `agent`'s list `todos` went into progress,
@@ -404,7 +370,7 @@ impl App {
     ) -> bool {
         let on_header = super::contains(self.todo_drawer.header, column, row);
         if matches!(kind, MouseEventKind::Down(MouseButton::Left))
-            && (self.click_todo_maximize(column, row) || self.click_todo_plan(column, row))
+            && self.click_todo_maximize(column, row)
         {
             return true;
         }

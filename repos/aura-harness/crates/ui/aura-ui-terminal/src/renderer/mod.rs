@@ -40,6 +40,7 @@ mod memory;
 mod mention_menu;
 mod modals;
 mod overlays;
+mod plan_bar;
 mod plan_doc;
 mod plans;
 mod policies;
@@ -113,9 +114,9 @@ struct FrameLayout {
     header: Rect,
     swarm: Option<Rect>,
     right: Option<Rect>,
-    /// The Chat column's rows: chat, to-do drawer, benchmarks, queue,
-    /// input and footer
-    chat_column: [Rect; 6],
+    /// The Chat column's rows: chat, plan bar, to-do drawer, benchmarks,
+    /// queue, input and footer
+    chat_column: [Rect; 7],
     /// The footer row under the right column, when it is shown
     under_right: Option<Rect>,
 }
@@ -196,34 +197,26 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     }
 }
 
-/// Split the Chat `column` into the chat, to-do drawer, benchmarks,
-/// queue, input and footer rows.
-fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 6] {
-    // The queue, benchmark and to-do panels give up rows before the chat
-    // does: the chat keeps three and the input one. The queue takes its
-    // rows first, then the benchmark panel, then the to-do drawer, so the
-    // drawer is the first to go short.
-    let queue_rows = queue_panel::height(app).min(
-        content
-            .height
-            .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3),
-    );
-    let bench_rows = bench_panel::height(app).min(
-        content
-            .height
-            .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows),
-    );
-    let drawer_rows = todo_drawer::height(app, column.width).min(
-        content
-            .height
-            .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows + bench_rows),
-    );
-    let max_input_rows = content
+/// Split the Chat `column` into the chat, plan bar, to-do drawer,
+/// benchmarks, queue, input and footer rows.
+fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
+    // The panels under the chat give up rows before the chat does: the
+    // chat keeps three and the input one. The queue takes its rows first,
+    // then the benchmark panel, then the plan bar, then the to-do drawer,
+    // so the drawer is the first to go short.
+    let mut left = content
         .height
-        .saturating_sub(
-            hud::FOOTER_ROWS + input::BOX_ROWS + 3 + queue_rows + bench_rows + drawer_rows,
-        )
-        .max(1);
+        .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3);
+    let mut take = |wanted: u16| {
+        let rows = wanted.min(left);
+        left -= rows;
+        rows
+    };
+    let queue_rows = take(queue_panel::height(app));
+    let bench_rows = take(bench_panel::height(app));
+    let plan_rows = take(plan_bar::height(app));
+    let drawer_rows = take(todo_drawer::height(app, column.width));
+    let max_input_rows = left.saturating_add(1);
     // The terminal's prompt follows its output inside the chat, so it
     // takes no rows of its own under it.
     let input_rows = if app.terminal_inline() {
@@ -235,6 +228,7 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 6] {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Min(3),
+            Constraint::Length(plan_rows),
             Constraint::Length(drawer_rows),
             Constraint::Length(bench_rows),
             Constraint::Length(queue_rows),
@@ -242,7 +236,9 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 6] {
             Constraint::Length(hud::FOOTER_ROWS),
         ])
         .split(column);
-    [rows[0], rows[1], rows[2], rows[3], rows[4], rows[5]]
+    [
+        rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6],
+    ]
 }
 
 /// Images, the detail view and the selection over the Chat panel's body.
@@ -255,19 +251,20 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
     }
 }
 
-/// The to-do drawer, the benchmark and queue panels, the input, the
-/// footer with the context ring at its right end, and the notice. Under a
-/// modal the notice is the modal's status instead.
+/// The plan bar, the to-do drawer, the benchmark and queue panels, the
+/// input, the footer with the context ring at its right end, and the
+/// notice. Under a modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
-    todo_drawer::render(frame, chat_column[1], app, theme);
-    bench_panel::render(frame, chat_column[2], app, theme);
-    queue_panel::render(frame, chat_column[3], app, theme);
+    plan_bar::render(frame, chat_column[1], app, theme);
+    todo_drawer::render(frame, chat_column[2], app, theme);
+    bench_panel::render(frame, chat_column[3], app, theme);
+    queue_panel::render(frame, chat_column[4], app, theme);
     // The terminal's prompt was drawn in the chat panel's body.
     if !app.terminal_inline() {
-        input::show_input(frame, chat_column[4], app, theme, false);
+        input::show_input(frame, chat_column[5], app, theme, false);
     }
-    let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[5]));
+    let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[6]));
     let footer_gap = hud::render_footer(frame, footer, app, theme);
     app.set_footer_area(footer);
     if app.modal().is_some() {

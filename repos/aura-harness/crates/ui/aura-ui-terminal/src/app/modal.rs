@@ -215,6 +215,7 @@ impl App {
         self.select.scrollbar_grab = None;
         self.drop_queue_press();
         self.drop_todo_drawer_hover();
+        self.drop_plan_bar_hover();
     }
 
     /// Esc, or a press off the modal on top: the approval is denied, the
