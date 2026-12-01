@@ -4,11 +4,11 @@
 
 use super::*;
 use crate::app::apps::workflows::tests::views;
-use crate::app::{AgentsTab, PanelFocus};
+use crate::app::AgentsTab;
 use crate::canvas::{Hit, RunStatus};
 use crate::events::{SaveRejection, UiCommand, WorkflowDetail, WorkflowRequest, WorkflowUpdate};
 use aura_core_workflows as core;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use tokio::sync::mpsc;
 
 fn id<T: TryFrom<String>>(text: &str) -> T
@@ -271,10 +271,17 @@ fn runs_and_their_steps_show_on_the_canvas_as_they_come() {
     )));
     assert_eq!(app.open_workflow_state().unwrap().runs.len(), 1);
 
-    // Opening its log asks for its steps.
+    // A click on it opens its log, which asks for its steps.
     requests(&mut rx);
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    draw(&mut app);
+    let rows = app.open_workflow_state().unwrap().panel_rows;
+    let rows = rows.expect("the runs are drawn");
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: rows.x + 2,
+        row: rows.y,
+        modifiers: KeyModifiers::NONE,
+    });
     let asked = requests(&mut rx);
     assert!(
         matches!(&asked[..], [WorkflowRequest::RunLog(run)] if run.as_str() == "r-1"),

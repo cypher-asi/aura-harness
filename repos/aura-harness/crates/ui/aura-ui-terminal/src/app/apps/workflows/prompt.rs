@@ -38,12 +38,8 @@ impl App {
         }
     }
 
-    /// Ask whether to delete the highlighted workflow.
-    pub(super) fn ask_delete_workflow(&mut self) {
-        let Some(row) = self.workflows.rows.get(self.workflows.selected) else {
-            self.notify_workflow("Pick a workflow to delete");
-            return;
-        };
+    /// Ask whether to delete `row`'s workflow.
+    pub(super) fn ask_delete_workflow(&mut self, row: &WorkflowView) {
         let asking = Asking::ConfirmDelete {
             id: row.id.clone(),
             prompt: format!("Delete \"{}\"? y/N ", row.name),

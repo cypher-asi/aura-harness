@@ -16,12 +16,11 @@
 //! its drags; let go where it went down, it opens the channel.
 //!
 //! The list is all the tab ever shows: the open channel's chat is in the
-//! chat panel, and its members and details in the right column. While the
-//! panel is focused the keyboard's row is lit; otherwise the open
-//! channel's row is, as PROJECTS lights the agent on screen.
+//! chat panel, and its members and details in the right column. The open
+//! channel's row is lit, as PROJECTS lights the agent on screen.
 
 use super::{draw_list, split_pinned, working_icon};
-use crate::app::{HoverTarget, PanelFocus};
+use crate::app::HoverTarget;
 use crate::components::{cell_style, list_row, mark_drop, CellState, DropLine, StatusIcon};
 use crate::events::ChannelSummary;
 use crate::renderer::chrome::ScrollView;
@@ -41,7 +40,6 @@ pub(super) fn render_channels(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Swarm;
     let (rows_area, bottom_row) = split_pinned(app, area, body);
     let visible = usize::from(rows_area.height);
     app.set_channel_rows_area(rows_area);
@@ -49,20 +47,12 @@ pub(super) fn render_channels(
     app.sync_channels_scroll(visible);
 
     let width = usize::from(body.width);
-    let lit = if is_focused {
-        Some(app.selected_channel())
-    } else {
-        app.open_channel_row()
-    };
+    let lit = app.open_channel_row();
     let first = app.channels_scroll();
     let lines = channel_lines(app, (width, first, visible), lit, theme);
 
     let new_index = app.channels().len();
-    let state = row_state(
-        app,
-        new_index,
-        (is_focused && lit == Some(new_index), false),
-    );
+    let state = row_state(app, new_index, (false, false));
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
     let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
     let new_channel = list_row(width, 0, icon, "New channel", cell, None);
@@ -73,15 +63,7 @@ pub(super) fn render_channels(
         first,
     };
     let pinned = Some((bottom_row, new_channel));
-    draw_list(
-        frame,
-        (area, rows_area),
-        lines,
-        pinned,
-        view,
-        theme,
-        is_focused,
-    );
+    draw_list(frame, (area, rows_area), lines, pinned, view, theme);
 }
 
 /// The channels' rows from `first`, `visible` of them, `width` columns

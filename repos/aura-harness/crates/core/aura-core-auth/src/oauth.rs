@@ -126,6 +126,33 @@ impl LinkedAccount {
     }
 }
 
+/// One linked account of a plan, as the model layer routes between them
+/// ([`crate::CredentialResolver::accounts`]). Not secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanAccount {
+    /// The link's local id ([`LinkedAccount::id`]), stable while it stays
+    /// linked.
+    pub id: String,
+    /// Subscription provider.
+    pub provider: ProviderKind,
+    /// Email or other display label.
+    pub label: String,
+    /// Plan tier reported by the provider (e.g. `Max 20x`, `Plus`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+}
+
+impl From<&LinkedAccount> for PlanAccount {
+    fn from(link: &LinkedAccount) -> Self {
+        Self {
+            id: link.id.clone(),
+            provider: link.provider,
+            label: link.label.clone(),
+            plan: link.plan.clone(),
+        }
+    }
+}
+
 /// Result of a successful code exchange or refresh.
 #[derive(Debug, Clone)]
 pub struct LinkGrant {

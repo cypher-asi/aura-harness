@@ -88,7 +88,7 @@ fn test_coming_to_channels_opens_one_and_leaving_the_tab_closes_it() {
 
     app.handle_key(key(KeyCode::Enter));
     assert!(app.channel_open());
-    assert!(rx.try_recv().is_err(), "it is open already");
+    assert!(rx.try_recv().is_err(), "an empty input sends nothing");
     assert_eq!(app.agents_tab(), AgentsTab::Channels, "the list stays");
 
     // Esc and Backspace leave the channel open: the tab is how to leave.
@@ -96,8 +96,7 @@ fn test_coming_to_channels_opens_one_and_leaving_the_tab_closes_it() {
     app.handle_key(key(KeyCode::Backspace));
     assert!(app.channel_open());
 
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+    app.show_agents_tab(AgentsTab::Projects);
     assert!(!app.channel_open());
     assert!(matches!(rx.try_recv(), Ok(UiEvent::CloseChannel)));
     assert!(
@@ -106,34 +105,30 @@ fn test_coming_to_channels_opens_one_and_leaving_the_tab_closes_it() {
     );
 
     // Coming back opens the channel it was left on.
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(app.channel_open());
     assert!(matches!(rx.try_recv(), Ok(UiEvent::OpenChannel(id)) if id == "c1"));
 }
 
 /// The app with `#zode` listed, coordinated by `bb`, so `aa`, on screen,
-/// is not a member; the agents panel focused on PROJECTS, Left away from
-/// CHANNELS.
+/// is not a member; the agents panel on PROJECTS.
 fn app_with_others_channel() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = app_with_agents();
     app.process_command(UiCommand::SetChannels(vec![zode("bb")]));
-    app.focus = PanelFocus::Swarm;
     (app, rx)
 }
 
 #[test]
 fn test_leaving_channels_gives_back_the_agent_there_was_before() {
     let (mut app, mut rx) = app_with_others_channel();
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::OpenChannel(_))));
     // The session confirms the coordinator on screen.
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
     assert!(app.channel_open());
 
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+    app.show_agents_tab(AgentsTab::Projects);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::CloseChannel)));
     assert!(
         matches!(
@@ -150,7 +145,7 @@ fn test_opening_a_channel_shows_its_coordinator_at_once_not_the_agent_before() {
     load_chat_of(&mut app, "aa", "aa's history");
     assert!(app.messages().iter().any(|m| m.content() == "aa's history"));
 
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     // Asked for before the channel, so the session has it active by then
     // and does not load it twice.
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
@@ -174,14 +169,14 @@ fn test_opening_a_channel_shows_its_coordinator_at_once_not_the_agent_before() {
 #[test]
 fn test_reopening_a_channel_shows_the_coordinators_held_chat_at_once() {
     let (mut app, mut rx) = app_with_others_channel();
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
     load_chat_of(&mut app, "bb", "coordinator history");
-    app.handle_key(key(KeyCode::Right));
+    app.show_agents_tab(AgentsTab::Projects);
     app.process_command(UiCommand::SetActiveAgent("aa".to_string()));
     while rx.try_recv().is_ok() {}
 
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::FocusAgent(id)) if id == "bb"));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::OpenChannel(id)) if id == "c1"));
     assert!(!app.chat_loading(), "the held chat needs no reload");
@@ -191,7 +186,7 @@ fn test_reopening_a_channel_shows_the_coordinators_held_chat_at_once() {
 #[test]
 fn test_a_non_member_on_screen_takes_the_user_back_to_projects() {
     let (mut app, mut rx) = app_with_others_channel();
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(_))));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::OpenChannel(_))));
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
@@ -206,26 +201,6 @@ fn test_a_non_member_on_screen_takes_the_user_back_to_projects() {
     assert!(rx.try_recv().is_err(), "nothing is asked for in its place");
 }
 
-/// Shift+arrows go between the channel's five tabs only, from MEMBERS,
-/// ending on INFO.
-fn shift_arrows_cycle_the_channel_tabs(app: &mut App) {
-    let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
-    for (code, tab) in [
-        (KeyCode::Right, SidePanelTab::ChannelInfo),
-        (KeyCode::Right, SidePanelTab::ChannelQueue),
-        (KeyCode::Right, SidePanelTab::Tasks),
-        (KeyCode::Right, SidePanelTab::ChannelHistory),
-        (KeyCode::Right, SidePanelTab::ChannelMembers),
-        (KeyCode::Left, SidePanelTab::ChannelHistory),
-        (KeyCode::Left, SidePanelTab::Tasks),
-        (KeyCode::Left, SidePanelTab::ChannelQueue),
-        (KeyCode::Left, SidePanelTab::ChannelInfo),
-    ] {
-        assert!(app.handle_side_tab_key(shift(code)));
-        assert_eq!(app.side_tab(), tab);
-    }
-}
-
 /// [`app_with_others_channel`] come to its channel from a layout of the
 /// user's own: Record shown, the side panel hidden and not maximized, on
 /// TRACE.
@@ -235,14 +210,14 @@ fn channel_over_own_layout() -> (App, mpsc::Receiver<UiEvent>) {
     app.panels.side_expanded = false;
     app.panels.sandbox_visible = false;
     app.side.tab = SidePanelTab::Trace;
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(app.channel_open());
     (app, rx)
 }
 
 #[test]
 fn test_an_open_channel_fills_the_right_column_with_its_tabs() {
-    let (mut app, _rx) = channel_over_own_layout();
+    let (app, _rx) = channel_over_own_layout();
     assert!(!app.record_panel_visible(), "no Kernel panel in a channel");
     assert!(
         app.sandbox_panel_visible(),
@@ -260,8 +235,6 @@ fn test_an_open_channel_fills_the_right_column_with_its_tabs() {
             SidePanelTab::ChannelHistory,
         ]
     );
-
-    shift_arrows_cycle_the_channel_tabs(&mut app);
 }
 
 #[test]
@@ -289,8 +262,7 @@ fn test_an_open_channel_keeps_the_agent_panels_away_and_gives_back_the_users() {
     // the tab there was before the channel.
     app.show_side_tab(SidePanelTab::Tasks);
     assert_eq!(app.side_tab(), SidePanelTab::Tasks);
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Right));
+    app.show_agents_tab(AgentsTab::Projects);
     assert!(!app.channel_open());
     assert!(app.record_panel_visible());
     assert!(!app.sandbox_panel_visible());
@@ -303,7 +275,7 @@ fn test_an_open_channel_keeps_the_agent_panels_away_and_gives_back_the_users() {
 fn test_a_channel_dropped_from_the_list_gives_back_the_side_tab() {
     let (mut app, _rx) = app_with_others_channel();
     app.side.tab = SidePanelTab::Tasks;
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
 
     app.process_command(UiCommand::SetChannels(Vec::new()));
@@ -326,48 +298,20 @@ fn test_channel_side_tabs_are_listed_and_reached_only_in_a_channel() {
     ];
     for tab in channel_tabs {
         assert!(!SidePanelTab::tabs(false).contains(&tab));
+        assert!(SidePanelTab::tabs(true).contains(&tab));
     }
-    for &tab in SidePanelTab::tabs(false) {
-        assert!(!tab.next(false).is_channel_tab(), "{tab:?}");
-        assert!(!tab.prev(false).is_channel_tab(), "{tab:?}");
-    }
-    assert_eq!(
-        SidePanelTab::ChannelInfo.next(true),
-        SidePanelTab::ChannelQueue
-    );
-    assert_eq!(SidePanelTab::ChannelQueue.next(true), SidePanelTab::Tasks);
-    assert_eq!(SidePanelTab::Tasks.next(true), SidePanelTab::ChannelHistory);
-    assert_eq!(
-        SidePanelTab::ChannelHistory.next(true),
-        SidePanelTab::ChannelMembers
-    );
-    assert_eq!(
-        SidePanelTab::Sandbox.next(true),
-        SidePanelTab::ChannelMembers
-    );
 
     let mut app = App::new();
     app.show_side_tab(SidePanelTab::Trace);
-    app.show_side_tab(SidePanelTab::ChannelMembers);
-    app.show_side_tab(SidePanelTab::ChannelInfo);
-    app.show_side_tab(SidePanelTab::ChannelQueue);
-    app.show_side_tab(SidePanelTab::ChannelHistory);
-    assert_eq!(app.side_tab(), SidePanelTab::Trace, "no channel is open");
-    let mut shown = Vec::new();
-    for _ in 0..SidePanelTab::tabs(false).len() * 2 {
-        app.handle_side_tab_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-        shown.push(app.side_tab());
-        app.handle_side_tab_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-        app.handle_side_tab_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-        shown.push(app.side_tab());
+    for tab in channel_tabs {
+        app.show_side_tab(tab);
     }
-    assert!(!shown.iter().any(|tab| tab.is_channel_tab()), "{shown:?}");
+    assert_eq!(app.side_tab(), SidePanelTab::Trace, "no channel is open");
 }
 
 #[test]
 fn test_a_channel_has_only_the_chat_tab() {
     let (mut app, _rx) = app_with_channel();
-    app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.chat_tab(), ChatTab::Chat);
 
     for tab in ChatTab::ALL {
@@ -376,7 +320,6 @@ fn test_a_channel_has_only_the_chat_tab() {
         app.restore_chat_tab(tab);
         assert_eq!(app.chat_tab(), ChatTab::Chat, "{tab:?} put back");
     }
-    app.focus = PanelFocus::Chat;
     app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
     app.handle_command("/log");
     assert_eq!(app.chat_tab(), ChatTab::Chat);
@@ -386,8 +329,7 @@ fn test_a_channel_has_only_the_chat_tab() {
     );
 
     // Back among the agents the tabs come back.
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Right));
+    app.show_agents_tab(AgentsTab::Projects);
     app.show_chat_tab(ChatTab::Terminal);
     assert_eq!(app.chat_tab(), ChatTab::Terminal);
     assert!(!app.chat_tab_layout(80).cells.is_empty());
@@ -406,9 +348,7 @@ fn test_opening_a_channel_puts_the_chat_on_chat() {
             ..crate::events::ChannelSummary::default()
         },
     ]));
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    app.show_agents_tab(AgentsTab::Channels);
     assert_eq!(
         app.chat_tab(),
         ChatTab::Chat,
@@ -419,8 +359,7 @@ fn test_opening_a_channel_puts_the_chat_on_chat() {
 #[test]
 fn test_channels_with_nothing_open_hide_the_right_column_and_refuse_to_send() {
     let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Left));
+    app.show_agents_tab(AgentsTab::Channels);
     assert_eq!(app.agents_tab(), AgentsTab::Channels);
     assert!(app.app_empty(), "no channel to open");
     assert!(!app.record_panel_visible());

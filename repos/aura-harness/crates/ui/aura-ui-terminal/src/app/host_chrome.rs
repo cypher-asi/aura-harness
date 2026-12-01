@@ -1,7 +1,7 @@
 //! What the front end (host) draws or decides itself: the panels' title
-//! bars and lists, the GRAPH canvas, the context ring at the bottom right
-//! of the chat text, the dividers between panels, the host's workspaces
-//! and where each agent runs.
+//! bars and lists, the GRAPH canvas, the context ring at the right end of
+//! the footer, the dividers between panels, the host's workspaces and
+//! where each agent runs.
 
 use super::{context_menu, host_tab, PaneChrome, PaneSplits};
 use crate::view::PaneView;

@@ -144,6 +144,14 @@ fn print_plan_linked(auth: &AuthManager, kind: ProviderKind, link: &LinkedAccoun
         owner_label(&auth.owner()),
     );
     println!("  {}", describe_link(link));
+    let accounts = auth.links_of(kind).len();
+    if accounts > 1 {
+        println!(
+            "  {accounts} {} accounts are linked: each conversation runs on the one with the \
+             most usage left, and moves to another when it nears a limit.",
+            kind.label()
+        );
+    }
     if kind == ProviderKind::OpenRouter {
         println!(
             "  Pick an `openrouter/<vendor>/<model>` model with /model; those turns bill your \
@@ -161,8 +169,8 @@ pub(crate) async fn cmd_logout(args: LogoutArgs) -> anyhow::Result<()> {
     let auth = manager()?;
     if args.all {
         for link in auth.links() {
-            auth.unlink(link.provider).await?;
-            println!("{} {} unlinked", "✓".green().bold(), link.provider.label());
+            auth.unlink(link.provider, Some(&link.id)).await?;
+            println!("{} {} unlinked", "✓".green().bold(), link_name(&link));
         }
         return logout_zos(&auth).await;
     }
@@ -170,11 +178,27 @@ pub(crate) async fn cmd_logout(args: LogoutArgs) -> anyhow::Result<()> {
     if kind == ProviderKind::Zos {
         return logout_zos(&auth).await;
     }
-    match auth.unlink(kind).await? {
-        Some(_) => println!("{} {} unlinked", "✓".green().bold(), kind.label()),
-        None => println!("{} No {} plan is linked", "ℹ".blue().bold(), kind.label()),
+    match (
+        auth.unlink(kind, args.account.as_deref()).await?,
+        args.account,
+    ) {
+        (Some(link), _) => println!("{} {} unlinked", "✓".green().bold(), link_name(&link)),
+        (None, Some(account)) => println!(
+            "{} No {} account matches {account}",
+            "ℹ".blue().bold(),
+            kind.label()
+        ),
+        (None, None) => println!("{} No {} plan is linked", "ℹ".blue().bold(), kind.label()),
     }
     Ok(())
+}
+
+/// `Claude (a@x.com)`, or the provider alone for a link with no email.
+fn link_name(link: &LinkedAccount) -> String {
+    match link.label.as_str() {
+        "" => link.provider.label().to_string(),
+        label => format!("{} ({label})", link.provider.label()),
+    }
 }
 
 async fn logout_zos(auth: &AuthManager) -> anyhow::Result<()> {
@@ -204,17 +228,47 @@ pub(crate) async fn cmd_whoami() -> anyhow::Result<()> {
         None => println!("  Not logged in to zOS. Run `aura login` for cloud models."),
     }
     println!("{}", "Plans".cyan().bold());
+    let book = plan_book();
+    let now = aura_core_types::time::now_ms() / 1000;
     for kind in auth.subscription_kinds() {
-        match auth.link(kind) {
-            Some(link) => println!("  {}", describe_link(&link)),
-            None => println!(
+        let links = auth.links_of(kind);
+        if links.is_empty() {
+            println!(
                 "  {}: not linked. Run `aura login {}`.",
                 kind.label(),
                 kind.id()
-            ),
+            );
+        }
+        for (place, link) in links.iter().enumerate() {
+            let place = if links.len() > 1 {
+                format!("{}. ", place + 1)
+            } else {
+                String::new()
+            };
+            let usage = (book.status(&link.id))
+                .and_then(|status| aura_model::plan_pool::usage_text(&status, now))
+                .map(|usage| format!(" ({usage})"))
+                .unwrap_or_default();
+            println!("  {place}{}{usage}", describe_link(link));
+        }
+        if links.len() > 1 {
+            println!(
+                "     Calls go to the account with the most usage left; `aura logout {} <email \
+                 or number>` unlinks one.",
+                kind.id()
+            );
         }
     }
     Ok(())
+}
+
+/// What this machine's aura processes learned of the linked plan
+/// accounts' usage (`AURA_HOME/plan_status.json`).
+fn plan_book() -> aura_model::PlanBook {
+    aura_config::AuraHome::resolve().map_or_else(
+        |_| aura_model::PlanBook::in_memory(),
+        |home| aura_model::PlanBook::at(home.path.join(aura_model::plan_pool::PLAN_STATUS_FILE)),
+    )
 }
 
 pub(crate) fn cmd_auth(command: &AuthCommand) -> anyhow::Result<()> {

@@ -6,7 +6,7 @@ use crate::components::{cell_style, list_row, list_row_ending, CellState, Status
 use crate::renderer::chrome::ScrollView;
 use crate::renderer::text::display_width;
 use crate::{
-    app::{AgentRowEnd, HoverTarget, PanelFocus},
+    app::{AgentRowEnd, HoverTarget, MenuTarget},
     App, Theme,
 };
 use ratatui::{layout::Rect, style::Style, text::Line, Frame};
@@ -33,16 +33,8 @@ pub(super) fn render_roster(
         first: app.definitions_scroll(),
     };
     let lines = lines.into_iter().skip(view.first).take(visible).collect();
-    let focused = app.focus() == PanelFocus::Swarm;
-    draw_list(
-        frame,
-        (area, rows),
-        lines,
-        Some((pinned, new_agent)),
-        view,
-        theme,
-        focused,
-    );
+    let pinned = Some((pinned, new_agent));
+    draw_list(frame, (area, rows), lines, pinned, view, theme);
 }
 
 /// Roster rows: a gray `@`, the name and, at the far right, the muted
@@ -52,15 +44,14 @@ pub(super) fn render_roster(
 /// out as its codes are ([`AgentRowEnd::definition`]): left-aligned in a
 /// column as wide as the widest one, one space from the edge, in the time
 /// color on the row's fill. A long name is cut first; a row that would
-/// leave the name fewer than four columns drops its abbreviation. A
-/// selected row still paints the `@` in the selection text color.
+/// leave the name fewer than four columns drops its abbreviation. The
+/// row under the pointer, and the row whose menu is open, are lit.
 pub(in crate::renderer) fn build_definition_lines<'a>(
     app: &App,
     inner: Rect,
     theme: &Theme,
 ) -> Vec<Line<'a>> {
-    let is_focused = app.focus() == PanelFocus::Swarm;
-    let selected = app.selected_definition();
+    let menu_target = app.context_menu().map(|menu| &menu.target);
     let width = inner.width as usize;
     let definitions = app.definitions();
     let abbreviation_width = definitions
@@ -91,10 +82,10 @@ pub(in crate::renderer) fn build_definition_lines<'a>(
     names
         .enumerate()
         .map(|(i, (marker, name, text, icon_color, abbreviation))| {
-            let is_selected = i == selected && is_focused;
-            let is_hovered =
-                matches!(app.hover(), Some(HoverTarget::DefinitionRow(row)) if row == i);
-            let state = CellState::of(is_selected, is_hovered);
+            let is_hovered = matches!(app.hover(), Some(HoverTarget::DefinitionRow(row)) if row == i)
+                || abbreviation.is_some()
+                    && matches!(menu_target, Some(MenuTarget::Definition(open)) if open == name);
+            let state = CellState::of(false, is_hovered);
             let cell = cell_style(theme, state, Style::default().fg(text));
             let icon = StatusIcon::new(marker, icon_color);
             match abbreviation {

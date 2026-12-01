@@ -225,24 +225,12 @@ fn test_default_layout_draws_spawns_under_their_parent() {
     );
 }
 
-/// Tabs to the agents panel and draws it 200 wide.
-fn tab_to_agents_panel(app: &mut crate::App) -> Vec<String> {
-    for _ in 0..3 {
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::Tab,
-        ));
-    }
-    render_rows(app, 200)
-}
-
 /// The default layout with the agents panel's roster tab open, drawn
 /// 120 wide.
 fn roster_tab() -> (crate::App, Vec<String>) {
+    use crate::app::{AgentsTab, PaneTab};
     let (mut app, _rows) = drawn_layout();
-    tab_to_agents_panel(&mut app);
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Right,
-    ));
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Roster));
     let rows = render_rows(&mut app, 120);
     (app, rows)
 }
@@ -250,9 +238,8 @@ fn roster_tab() -> (crate::App, Vec<String>) {
 #[test]
 fn test_default_layout_agents_panel_shows_no_cursor_arrow() {
     let (mut app, _rows) = drawn_layout();
-    // Tab to the agents panel. Neither the selected row nor any other
-    // shows a cursor arrow.
-    let rows = tab_to_agents_panel(&mut app);
+    // Neither the lit row nor any other shows a cursor arrow.
+    let rows = render_rows(&mut app, 200);
     let panel: Vec<String> = rows.iter().map(|r| r.chars().take(30).collect()).collect();
     assert!(
         panel.iter().all(|r| !r.contains('>')),
@@ -289,11 +276,7 @@ fn test_default_layout_roster_tab_lists_definitions_and_new_agent() {
 #[test]
 fn test_default_layout_roster_at_sign_is_gray_and_name_white() {
     let (mut app, _rows) = roster_tab();
-    // The roster `@` is gray; the agent name stays white. Selection paints
-    // both in the selection text color, so step off the row first.
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Down,
-    ));
+    // The roster `@` is gray; the agent name stays white.
     let buffer = render_buffer(&mut app, 120);
     let theme = test_theme();
     let reviewer_row = row_of(&buffer, "reviewer");
@@ -301,9 +284,6 @@ fn test_default_layout_roster_at_sign_is_gray_and_name_white() {
     let (_, name) = find_cell(&buffer, reviewer_row, "reviewer").unwrap();
     assert_eq!(at.fg, Some(theme.colors.muted));
     assert_eq!(name.fg, Some(theme.colors.list_primary));
-    app.handle_key(crossterm::event::KeyEvent::from(
-        crossterm::event::KeyCode::Up,
-    ));
 }
 
 /// An app showing the roster of `definitions`, each a name and its
@@ -380,22 +360,37 @@ fn roster_rows_end_in_their_abbreviation_lined_up_at_the_far_right() {
     let after = &new_agent[new_agent.find("New agent").unwrap() + "New agent".len()..];
     let after = &after[..after.find('│').expect("border")];
     assert!(after.chars().all(|c| c == ' '), "{new_agent:?}");
+}
 
-    // The abbreviation is in the time color on the row's fill, on the
-    // selected first row as on the others.
+#[test]
+fn a_roster_abbreviation_is_in_the_time_color_on_its_row_fill_lit_or_not() {
+    let mut app = roster_app(&[
+        ("rust-engineer", Some("REN")),
+        ("reviewer", Some("REV")),
+        ("explorer", Some("EXP")),
+    ]);
     let theme = test_theme();
     let buffer = render_buffer(&mut app, 120);
+    let lit = row_of(&buffer, "rust-engineer");
+    let (name_at, _) = find_cell(&buffer, lit, "rust-engineer").unwrap();
+    mouse_at(
+        &mut app,
+        crossterm::event::MouseEventKind::Moved,
+        (name_at, lit),
+    );
+    let buffer = render_buffer(&mut app, 120);
+    let (_, at) = find_cell(&buffer, lit, "@").unwrap();
+    assert_eq!(
+        at.bg,
+        Some(theme.colors.surface_hover),
+        "lit under the pointer"
+    );
     for (name, abbreviation) in [("rust-engineer", "REN"), ("explorer", "EXP")] {
         let line = row_of(&buffer, name);
         let (_, cell) = find_cell(&buffer, line, &format!("{abbreviation} ")).unwrap();
         let (_, at) = find_cell(&buffer, line, "@").unwrap();
         assert_eq!(cell.bg, at.bg, "{name}");
-        let time = if name == "rust-engineer" {
-            theme.colors.on_selection
-        } else {
-            theme.colors.muted
-        };
-        assert_eq!(cell.fg, Some(time), "{name}");
+        assert_eq!(cell.fg, Some(theme.colors.muted), "{name}");
     }
 }
 

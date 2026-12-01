@@ -1,0 +1,167 @@
+//! Several accounts of one plan.
+
+use super::*;
+
+/// Sign in to the account `subject` / `email` by paste.
+async fn link_account(
+    manager: &AuthManager,
+    sub: &FakeSub,
+    subject: &str,
+    email: &str,
+) -> LinkedAccount {
+    *sub.next_account.lock().unwrap() = Some((subject.into(), email.into()));
+    link_by_paste(manager).await
+}
+
+fn two_accounts() -> (tempfile::TempDir, AuthManager, Arc<FakeSub>) {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, sub) = manager(
+        dir.path(),
+        FakeSub {
+            expires_in: 3600,
+            ..FakeSub::default()
+        },
+    );
+    (dir, manager, sub)
+}
+
+#[tokio::test]
+async fn a_second_account_is_added_and_both_sign_requests() {
+    let (_dir, manager, sub) = two_accounts();
+    let a = link_account(&manager, &sub, "s-a", "a@x.com").await;
+    let b = link_account(&manager, &sub, "s-b", "b@x.com").await;
+    assert_ne!(a.id, b.id);
+
+    let accounts = manager.accounts(ProviderKind::Claude).await;
+    let labels: Vec<&str> = accounts.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(labels, ["a@x.com", "b@x.com"], "in the order linked");
+    let signed = manager
+        .account_credential(ProviderKind::Claude, &b.id)
+        .await
+        .unwrap();
+    assert_eq!(signed.bearer, "access-b@x.com");
+    let first = manager
+        .inference_credential(ProviderKind::Claude)
+        .await
+        .unwrap();
+    assert_eq!(
+        first.bearer, "access-a@x.com",
+        "the first account by default"
+    );
+
+    let summary = manager.summary();
+    assert_eq!(
+        summary.subscriptions,
+        [ProviderKind::Claude],
+        "each provider once"
+    );
+    assert_eq!(summary.plan_names, ["Claude ×2"]);
+    assert_eq!(manager.linked_plans(&Owner::Local), [ProviderKind::Claude]);
+}
+
+#[tokio::test]
+async fn signing_in_to_a_linked_account_again_keeps_its_id_and_place() {
+    let (_dir, manager, sub) = two_accounts();
+    let a = link_account(&manager, &sub, "s-a", "a@x.com").await;
+    let b = link_account(&manager, &sub, "s-b", "b@x.com").await;
+    let again = link_account(&manager, &sub, "s-a", "a@x.com").await;
+    assert_eq!(again.id, a.id);
+    let ids: Vec<String> = manager
+        .links_of(ProviderKind::Claude)
+        .into_iter()
+        .map(|l| l.id)
+        .collect();
+    assert_eq!(ids, [a.id, b.id]);
+}
+
+#[tokio::test]
+async fn unlinking_with_several_accounts_names_one() {
+    let (_dir, manager, sub) = two_accounts();
+    link_account(&manager, &sub, "s-a", "a@x.com").await;
+    let b = link_account(&manager, &sub, "s-b", "b@x.com").await;
+    link_account(&manager, &sub, "s-c", "c@x.com").await;
+
+    let err = manager
+        .unlink(ProviderKind::Claude, None)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("a@x.com, b@x.com, c@x.com"),
+        "{err}"
+    );
+
+    let removed = manager
+        .unlink(ProviderKind::Claude, Some("B@x.com"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(removed.id, b.id, "by email, any case");
+    let removed = manager
+        .unlink(ProviderKind::Claude, Some("2"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(removed.label, "c@x.com", "by place");
+    assert!(manager
+        .unlink(ProviderKind::Claude, Some("nobody@x.com"))
+        .await
+        .unwrap()
+        .is_none());
+    let last = manager.unlink(ProviderKind::Claude, None).await.unwrap();
+    assert_eq!(last.unwrap().label, "a@x.com", "the only one needs no name");
+}
+
+#[tokio::test]
+async fn a_refused_account_token_is_refreshed_before_it_is_sent_again() {
+    let (_dir, manager, sub) = two_accounts();
+    link_account(&manager, &sub, "s-a", "a@x.com").await;
+    let b = link_account(&manager, &sub, "s-b", "b@x.com").await;
+    manager.refused(&b.id);
+    let signed = manager
+        .account_credential(ProviderKind::Claude, &b.id)
+        .await
+        .unwrap();
+    assert_eq!(signed.bearer, "access-1", "refreshed");
+    assert_eq!(sub.refreshes.load(Ordering::SeqCst), 1, "only b refreshed");
+    let other = manager
+        .inference_credential(ProviderKind::Claude)
+        .await
+        .unwrap();
+    assert_eq!(other.bearer, "access-a@x.com");
+}
+
+#[tokio::test]
+async fn an_account_that_needs_a_new_sign_in_is_left_out() {
+    let (_dir, manager, sub) = two_accounts();
+    let mut a = link_account(&manager, &sub, "s-a", "a@x.com").await;
+    link_account(&manager, &sub, "s-b", "b@x.com").await;
+    a.status = aura_core_auth::LinkStatus::ReauthRequired {
+        reason: "revoked".into(),
+    };
+    manager.vault().update_link(&a).unwrap();
+    let labels: Vec<String> = manager
+        .accounts(ProviderKind::Claude)
+        .await
+        .into_iter()
+        .map(|a| a.label)
+        .collect();
+    assert_eq!(labels, ["b@x.com"]);
+    let signed = manager
+        .inference_credential(ProviderKind::Claude)
+        .await
+        .unwrap();
+    assert_eq!(signed.bearer, "access-b@x.com", "the first usable account");
+    assert!(manager
+        .account_credential(ProviderKind::Claude, &a.id)
+        .await
+        .is_err());
+
+    let pending = manager
+        .begin_link(ProviderKind::Claude, LinkMode::Paste)
+        .await
+        .unwrap();
+    assert!(
+        pending.request.login_hint.as_deref() == Some("a@x.com"),
+        "the sign-in suggests the account that needs it"
+    );
+}

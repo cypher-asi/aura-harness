@@ -219,20 +219,6 @@ const SELECTION_SCROLL_EVERY: Duration = Duration::from_millis(40);
 /// scrolls a row per row the pointer is past the edge, up to this.
 const SELECTION_SCROLL_MOST: u16 = 8;
 
-/// Which panel has focus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PanelFocus {
-    /// Swarm panel (agent list)
-    Swarm,
-    /// Chat panel (default)
-    #[default]
-    Chat,
-    /// Records panel
-    Records,
-    /// Sandbox panel (file tree)
-    Sandbox,
-}
-
 /// Application state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppState {
@@ -295,8 +281,6 @@ pub struct App {
     pub(super) link: KernelLink,
     /// The corner notification and its timer
     pub(super) notifications: Notifications,
-    /// Which panel has focus
-    pub(super) focus: PanelFocus,
     /// Which panels are shown, and which fill the room of the others
     pub(super) panels: PanelLayout,
     /// File tree of the active agent's sandbox
@@ -357,8 +341,8 @@ pub struct App {
     pub(super) context_menu: Option<context_menu::ContextMenu>,
     /// Usage, todos and jobs of the agent on screen
     pub(super) hud: Hud,
-    /// The context ring at the bottom right of the chat text, when a
-    /// front end draws it itself
+    /// The context ring at the right end of the footer, when a front end
+    /// draws it itself
     context_indicator: Option<context_panel::ContextIndicator>,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,

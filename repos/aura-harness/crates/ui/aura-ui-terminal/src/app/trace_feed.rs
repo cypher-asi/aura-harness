@@ -8,14 +8,13 @@ use crate::app::wheel_views::WheelList;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use super::context_menu::{MenuItem, MenuTarget, RowMenu};
 use super::file_view::FileView;
 use super::graph::node_title;
-use super::processes::SIDE_PAGE;
 use super::side_scope::AgentFilter;
 use super::trace_json::{node_json, NodeLink};
 use super::{App, DetailView};
 use crate::events::{TraceNode, TraceNodeStatus, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 /// Entries kept in the feed for each agent.
@@ -375,20 +374,6 @@ impl App {
         self.areas.trace_scroll = scroll;
     }
 
-    /// Keys of the TRACE tab.
-    pub(super) fn handle_trace_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.trace_feed.move_by(-1),
-            KeyCode::Down => self.trace_feed.move_by(1),
-            KeyCode::PageUp => self.trace_feed.move_by(-SIDE_PAGE),
-            KeyCode::PageDown => self.trace_feed.move_by(SIDE_PAGE),
-            KeyCode::Home => self.trace_feed.select(0),
-            KeyCode::End => self.trace_feed.select(usize::MAX),
-            KeyCode::Enter => self.open_selected_trace_entry(),
-            _ => {}
-        }
-    }
-
     /// Open the highlighted step over the chat panel as JSON, the way the
     /// run graph opens a node.
     pub(super) fn open_selected_trace_entry(&mut self) {
@@ -412,20 +397,29 @@ impl App {
         self.open_detail(DetailView::File(Box::new(view)));
     }
 
-    /// Open the highlighted entry's run in the graph with the entry
-    /// selected.
-    pub(super) fn open_selected_trace_in_graph(&mut self) {
-        let Some(entry) = self.trace_feed.selected_entry().cloned() else {
-            return;
+    /// The menu of the TRACE step at a screen cell, highlighting it: open
+    /// it in its run's graph.
+    pub(in crate::app) fn step_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.trace_row_at(column, row)?;
+        self.trace_feed.select(index);
+        let entry = self.trace_feed.selected_entry()?;
+        let target = MenuTarget::Step {
+            run_id: entry.run_id.clone(),
+            node_id: entry.node.id.clone(),
         };
-        if self.graph.run_id() == entry.run_id && self.graph.node(&entry.node.id).is_some() {
-            self.graph.select_id(&entry.node.id);
+        Some((target, vec![MenuItem::OpenInGraph]))
+    }
+
+    /// Open run `run_id` in the graph with node `node_id` selected.
+    pub(in crate::app) fn open_step_in_graph(&mut self, run_id: String, node_id: &str) {
+        if self.graph.run_id() == run_id && self.graph.node(node_id).is_some() {
+            self.graph.select_id(node_id);
             self.open_detail(DetailView::Graph);
             return;
         }
-        self.pending.graph_node = Some(entry.node.id.clone());
+        self.pending.graph_node = Some(node_id.to_string());
         if let Some(tx) = &self.link.event_tx {
-            let _ = tx.try_send(UiEvent::OpenGraph(Some(entry.run_id)));
+            let _ = tx.try_send(UiEvent::OpenGraph(Some(run_id)));
         }
     }
 }

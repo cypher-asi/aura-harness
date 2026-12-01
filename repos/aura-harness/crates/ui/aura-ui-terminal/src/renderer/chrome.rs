@@ -66,18 +66,18 @@ pub(super) const fn padded(inner: Rect) -> Rect {
 pub(super) fn render_body_block(
     frame: &mut Frame,
     area: Rect,
-    focus: (bool, bool),
+    hosted: bool,
     theme: &Theme,
 ) -> Option<Rect> {
-    let block = body_block(focus, theme);
+    let block = body_block(hosted, theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     (inner.height > 0).then(|| pad_top(inner))
 }
 
 /// The border of a panel's body, below its header bar.
-pub(super) fn body_block<'a>((is_focused, hosted): (bool, bool), theme: &Theme) -> Block<'a> {
-    let border_color = border_color(is_focused, theme);
+pub(super) fn body_block<'a>(hosted: bool, theme: &Theme) -> Block<'a> {
+    let border_color = border_color(theme);
     let border_set = if hosted {
         ratatui::symbols::border::Set {
             top_left: "├",
@@ -93,9 +93,9 @@ pub(super) fn body_block<'a>((is_focused, hosted): (bool, bool), theme: &Theme) 
         .border_style(Style::default().fg(border_color))
 }
 
-/// A panel's border is dim gray, focused or not. The accent outlines the
-/// selected tab, not the panel.
-pub(super) const fn border_color(_is_focused: bool, theme: &Theme) -> Color {
+/// A panel's border is dim gray. The accent outlines the selected tab,
+/// not the panel.
+pub(super) const fn border_color(theme: &Theme) -> Color {
     theme.colors.faint
 }
 
@@ -108,38 +108,28 @@ pub(super) struct Body {
     panel: Rect,
     /// Where the tab's rows go
     rows: Rect,
-    focused: bool,
 }
 
 impl Body {
     /// The body of the panel bordered by `panel`, its rows drawn in
     /// `rows`.
-    pub(super) const fn new(panel: Rect, rows: Rect, focused: bool) -> Self {
-        Self {
-            panel,
-            rows,
-            focused,
-        }
+    pub(super) const fn new(panel: Rect, rows: Rect) -> Self {
+        Self { panel, rows }
     }
 
     /// The body of a single-line list in the panel bordered by `panel`,
     /// its `rows` cut to those that fit at the list pitch (see
     /// [`App::list_rows`]): a terminal keeps them all.
-    pub(super) fn list(app: &mut App, panel: Rect, rows: Rect, focused: bool) -> Self {
-        Self::new(panel, app.list_rows(panel, rows), focused)
+    pub(super) fn list(app: &mut App, panel: Rect, rows: Rect) -> Self {
+        Self::new(panel, app.list_rows(panel, rows))
     }
 
     /// The body of a list whose items take `item_rows` rows each, such as
     /// a channel's MEMBERS, its `rows` cut to the whole items that fit at
     /// the list pitch (see [`App::list_items`]): a terminal keeps them all.
-    pub(super) fn items(
-        app: &mut App,
-        (panel, rows): (Rect, Rect),
-        item_rows: usize,
-        focused: bool,
-    ) -> Self {
+    pub(super) fn items(app: &mut App, (panel, rows): (Rect, Rect), item_rows: usize) -> Self {
         let item_rows = u16::try_from(item_rows).unwrap_or(1);
-        Self::new(panel, app.list_items(panel, rows, item_rows), focused)
+        Self::new(panel, app.list_items(panel, rows, item_rows))
     }
 
     /// Where the rows are drawn.
@@ -172,7 +162,7 @@ impl Body {
         theme: &Theme,
     ) {
         frame.render_widget(Paragraph::new(lines), self.rows);
-        render_scrollbar(frame, self.panel, self.rows, view, self.focused, theme);
+        render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 
     /// Draw `list`, what `tab` shows, a row an item, then the scrollbar,
@@ -215,7 +205,7 @@ impl Body {
         };
         let shown: Vec<Line<'_>> = lines.into_iter().skip(first).take(view.visible).collect();
         frame.render_widget(Paragraph::new(shown), pad_sides(self.rows));
-        render_scrollbar(frame, self.panel, self.rows, view, self.focused, theme);
+        render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 }
 
@@ -231,25 +221,20 @@ pub(super) struct ScrollView {
 }
 
 /// A scrollbar on `panel`'s right border, beside the `rows` a list is drawn
-/// in, when the list is longer than fits. A list that fits keeps the plain
-/// border.
+/// in, when the list is longer than fits: a `muted` thumb on a track of
+/// the border's color. A list that fits keeps the plain border.
 pub(super) fn render_scrollbar(
     frame: &mut Frame,
     panel: Rect,
     rows: Rect,
     view: ScrollView,
-    is_focused: bool,
     theme: &Theme,
 ) {
     let Some(column) = scrollbar_track(panel, rows, view) else {
         return;
     };
-    let border = border_color(is_focused, theme);
-    let thumb = if is_focused {
-        theme.colors.foreground
-    } else {
-        theme.colors.muted
-    };
+    let border = border_color(theme);
+    let thumb = theme.colors.muted;
     // Positions run from 0 to the last first row, so the thumb reaches the
     // bottom of the track when the list's last row is on screen.
     let mut state = ScrollbarState::new(view.total - view.visible + 1)
@@ -291,23 +276,23 @@ mod tests {
         let narrow = Rect::new(1, 1, 4, 6);
         assert_eq!(pad_sides(narrow), narrow, "no columns to spare");
 
-        let body = Body::new(Rect::new(0, 0, 22, 8), pad_top(inner), true);
+        let body = Body::new(Rect::new(0, 0, 22, 8), pad_top(inner));
         assert_eq!(body.rows(), Rect::new(1, 2, 20, 5), "rows meet the borders");
         assert_eq!(body.visible(), 5);
         assert_eq!(body.width(), 20);
         assert_eq!(body.text_width(), 16);
     }
 
-    /// The rows of a focused 30x6 panel with a document `lines` long
-    /// drawn from line `first`.
+    /// The rows of a 30x6 panel with a document `lines` long drawn from
+    /// line `first`.
     fn document(lines: usize, first: usize) -> Vec<String> {
         let theme = Theme::cyber();
         let mut terminal = Terminal::new(TestBackend::new(30, 6)).expect("test terminal");
         terminal
             .draw(|frame| {
                 let panel = frame.area();
-                let inner = render_body_block(frame, panel, (true, false), &theme).unwrap();
-                let body = Body::new(panel, inner, true);
+                let inner = render_body_block(frame, panel, false, &theme).unwrap();
+                let body = Body::new(panel, inner);
                 let lines = (0..lines)
                     .map(|n| Line::from(format!("line {n}")))
                     .collect();

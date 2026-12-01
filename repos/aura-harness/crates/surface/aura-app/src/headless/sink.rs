@@ -271,6 +271,18 @@ impl TurnEventSink for HeadlessSink {
                     Err(e) => debug!(error = %e, "Unreadable plan fallback notice"),
                 }
             }
+            aura_agent::PROGRESS_PLAN_SWITCH => {
+                match serde_json::from_str::<aura_agent::PlanSwitchNotice>(&message) {
+                    Ok(notice) => tracing::warn!(
+                        plan = notice.plan.label(),
+                        from = %notice.from,
+                        to = %notice.to,
+                        "{}",
+                        notice.chat_text(aura_core_types::time::now_ms() / 1000)
+                    ),
+                    Err(e) => debug!(error = %e, "Unreadable plan switch notice"),
+                }
+            }
             _ => {}
         }
     }

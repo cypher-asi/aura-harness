@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::{AgentsTab, App, AppState, PanelFocus, ProjectListRow};
+use crate::app::{AgentsTab, App, AppState, ProjectListRow};
 use crate::events::{AgentSummary, UiCommand, UiEvent};
 use crossterm::event::{KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use tokio::sync::mpsc;

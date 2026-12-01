@@ -3,10 +3,10 @@
 
 use super::channels::channels_app;
 use super::*;
-use crate::app::{HistoryKind, PaneTab, PanelFocus, SidePanelTab};
+use crate::app::{HistoryKind, PaneTab, SidePanelTab};
 use crate::components::MessageRole;
 use crate::events::{prompt_key, ChannelPostAuthor, ChannelPostView, MessageData, UiCommand};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{MouseButton, MouseEventKind};
 
 const LONG: &str = "Please make every link in the footer open in a new tab, and while you \
                     are there check the privacy link points at the new policy page as well";
@@ -91,17 +91,26 @@ fn test_a_long_typed_message_shows_its_summary_by_its_prompt_key() {
     assert!(rows.contains("Footer links open in new tabs"), "{rows}");
 }
 
+/// Click the first cell showing `text` on the screen drawn 160 by 40.
+fn click_text(app: &mut crate::App, text: &str) {
+    let rows = render_rows_sized(app, 160, 40);
+    let y = rows
+        .iter()
+        .position(|row| row.contains(text))
+        .unwrap_or_else(|| panic!("no {text:?} in:\n{}", rows.join("\n")));
+    let x = char_column(&rows[y], text);
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+}
+
 #[test]
-fn test_enter_on_a_typed_message_jumps_the_chat_back_to_it() {
+fn test_a_click_on_a_typed_message_jumps_the_chat_back_to_it() {
     let mut app = typed_app();
-    app.focus = PanelFocus::Sandbox;
     let rows = render_rows_sized(&mut app, 160, 40);
     assert!(rows.iter().any(|row| row.contains("note 79")), "at its end");
 
     // The oldest, far back in the chat, is the last item.
-    app.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
-    render_rows_sized(&mut app, 160, 40);
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    click_text(&mut app, "Please make every link");
     assert!(app.chat_jumping());
     let rows = render_rows_sized(&mut app, 160, 40);
     let screen = rows.join("\n");
@@ -120,7 +129,6 @@ fn test_a_members_chat_keeps_the_typed_messages_listed() {
         3,
         "read from the coordinator's held chat"
     );
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    click_text(&mut app, "Please make every link");
     assert!(app.chat_jumping(), "the jump waits for the channel's chat");
 }

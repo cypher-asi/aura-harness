@@ -58,16 +58,15 @@ impl App {
 
     /// Where "Move to workspace" can send what the menu was opened on.
     /// A new workspace is left out for the only project listed: it has
-    /// a workspace of its own already. Nothing for an archived agent.
+    /// a workspace of its own already. Only a project and a live agent
+    /// move.
     fn workspace_targets(&self, target: &MenuTarget) -> Vec<WorkspaceTarget> {
         match target {
             MenuTarget::Project(_) | MenuTarget::Agent(_) => self
                 .host
                 .workspaces
                 .targets(self.listed_project_count() > 1),
-            MenuTarget::Archived(_) | MenuTarget::Channel(_) | MenuTarget::Integration(_) => {
-                Vec::new()
-            }
+            _ => Vec::new(),
         }
     }
 

@@ -11,11 +11,11 @@
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
 //! connected `Ok` (success), not connected `Off` (a hollow `○`, muted), failed
-//! `Failed` (error), a Connect or Test running `Busy` (warning). Like any
-//! list's icon, it takes the selection's text color on the selected row.
+//! `Failed` (error), a Connect or Test running `Busy` (warning). The row
+//! under the pointer, and the row whose menu is open, are lit.
 
 use super::draw_list;
-use crate::app::{HoverTarget, MenuTarget, PanelFocus};
+use crate::app::{HoverTarget, MenuTarget};
 use crate::components::{cell_style, list_row, CellState, StatusDot, StatusIcon};
 use crate::events::{IntegrationState, IntegrationView};
 use crate::renderer::chrome::ScrollView;
@@ -46,7 +46,6 @@ pub(super) fn render_integrations(
     let visible = usize::from(rows.height);
     app.set_integration_rows_area(rows);
     let first = app.sync_integrations_scroll(visible);
-    let focused = app.focus() == PanelFocus::Swarm;
     let total = app.integrations().len();
     let lines = if total == 0 {
         let text = if app.integrations_loaded() {
@@ -63,10 +62,9 @@ pub(super) fn render_integrations(
             .skip(first)
             .take(visible)
             .map(|(index, view)| {
-                let selected = focused && index == app.selected_integration();
                 let hovered = app.hover() == Some(HoverTarget::IntegrationRow(index))
                     || matches!(menu_target, Some(MenuTarget::Integration(id)) if *id == view.id);
-                let state = CellState::of(selected, hovered);
+                let state = CellState::of(false, hovered);
                 row_line(view, state, usize::from(rows.width), theme)
             })
             .collect()
@@ -76,7 +74,7 @@ pub(super) fn render_integrations(
         visible,
         first,
     };
-    draw_list(frame, (area, rows), lines, None, view, theme, focused);
+    draw_list(frame, (area, rows), lines, None, view, theme);
 }
 
 /// An integration's row: its state's dot, then its name.

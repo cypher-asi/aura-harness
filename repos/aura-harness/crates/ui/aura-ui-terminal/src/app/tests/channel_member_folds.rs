@@ -1,11 +1,11 @@
 //! Folding subagents on a channel's MEMBERS side tab: folded by default,
-//! opened and folded by key and by a click on the marker, with the
-//! highlight kept on a shown member.
+//! opened and folded by a click on the marker, with the highlight kept on
+//! a shown member.
 
 use super::*;
 
-/// `#zode` open on MEMBERS, focused: `co`, then `re` with subagents `s1`
-/// (which has `s2`) and `s3`, then `ux`. Nothing unfolded.
+/// `#zode` open on MEMBERS: `co`, then `re` with subagents `s1` (which
+/// has `s2`) and `s3`, then `ux`. Nothing unfolded.
 fn folding_app() -> App {
     use crate::events::{AgentSummary, ChannelSummary};
     let member = |id: &str, depth: usize| AgentSummary {
@@ -30,7 +30,6 @@ fn folding_app() -> App {
         ..ChannelSummary::default()
     }]));
     app.open_channel_by_id("c1");
-    app.focus = PanelFocus::Sandbox;
     app
 }
 
@@ -55,54 +54,35 @@ fn highlighted(app: &App) -> String {
 }
 
 #[test]
-fn test_subagents_start_folded_and_the_highlight_moves_over_shown_members() {
-    let mut app = folding_app();
+fn test_subagents_start_folded() {
+    let app = folding_app();
     assert_eq!(shown(&app), ["co", "re", "ux"]);
     assert_eq!(app.channel_member_fold(1), Some(true));
     assert_eq!(app.channel_member_fold(0), None, "no subagents to fold");
-    for (code, id) in [
-        (KeyCode::Down, "re"),
-        (KeyCode::Down, "ux"),
-        (KeyCode::Down, "ux"),
-    ] {
-        app.handle_key(key(code));
-        assert_eq!(highlighted(&app), id);
-    }
-    app.handle_key(key(KeyCode::Up));
-    assert_eq!(highlighted(&app), "re");
+    assert_eq!(highlighted(&app), "co");
 }
 
 #[test]
-fn test_space_and_right_open_a_member_and_left_folds_it() {
+fn test_a_member_opens_and_folds_one_level_at_a_time() {
     let mut app = folding_app();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_channel_member(1);
     assert_eq!(shown(&app), ["co", "re", "s1", "s3", "ux"]);
-    app.handle_key(key(KeyCode::Char(' ')));
-    assert_eq!(shown(&app), ["co", "re", "ux"], "Space folds it again");
+    app.toggle_channel_member(1);
+    assert_eq!(shown(&app), ["co", "re", "ux"], "it folds again");
 
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(shown(&app), ["co", "re", "s1", "s3", "ux"]);
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Right));
+    app.toggle_channel_member(1);
+    app.toggle_channel_member(2);
     assert_eq!(shown(&app), ["co", "re", "s1", "s2", "s3", "ux"]);
-    // Left on an open member folds it; on a folded one, goes up.
-    app.handle_key(key(KeyCode::Left));
+    app.toggle_channel_member(2);
     assert_eq!(shown(&app), ["co", "re", "s1", "s3", "ux"]);
-    assert_eq!(highlighted(&app), "s1");
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(highlighted(&app), "re");
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(shown(&app), ["co", "re", "ux"]);
+    app.toggle_channel_member(0);
+    assert_eq!(shown(&app).len(), 5, "no subagents to fold");
 }
 
 #[test]
 fn test_folding_over_the_highlight_parks_it_on_the_folded_member() {
     let mut app = folding_app();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
+    app.select_channel_member(4);
     assert_eq!(highlighted(&app), "s3");
     app.toggle_channel_member(1);
     assert_eq!(highlighted(&app), "re");
@@ -116,8 +96,6 @@ fn test_highlighting_a_hidden_member_from_elsewhere_unfolds_the_members_above_it
     app.select_channel_member(3);
     assert_eq!(highlighted(&app), "s2");
     assert_eq!(shown(&app), ["co", "re", "s1", "s2", "s3", "ux"]);
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(highlighted(&app), "ux");
 }
 
 #[test]

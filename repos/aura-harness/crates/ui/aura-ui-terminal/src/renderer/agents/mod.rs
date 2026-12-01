@@ -41,7 +41,7 @@ use super::chrome::{render_body_block, render_scrollbar, ScrollView};
 use super::header::{self, PanelHeader};
 use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
-    app::{AgentsTab, HoverTarget, Pane, PanelFocus},
+    app::{AgentsTab, HoverTarget, Pane},
     host::PlacementView,
     App, Theme,
 };
@@ -57,8 +57,7 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
     let header = agents_header(app, bar);
     header::show(frame, app, (Pane::Agents, panel, bar), &header, theme);
 
-    let chrome = (header.focused, header.hosted);
-    if let Some(body) = render_body_block(frame, area, chrome, theme) {
+    if let Some(body) = render_body_block(frame, area, header.hosted, theme) {
         match app.agents_tab() {
             AgentsTab::Channels => channels::render_channels(frame, area, body, app, theme),
             AgentsTab::Projects => projects::render_projects(frame, area, body, app, theme),
@@ -119,7 +118,6 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
         scope: None,
         lead_icons: leads.into_iter().zip(cells).filter_map(icon_tab).collect(),
         icon_tab: icon_tab((last, end.icon)),
-        focused: app.focus() == PanelFocus::Swarm,
         hosted,
     }
 }
@@ -158,13 +156,12 @@ fn draw_list(
     pinned: Option<(Rect, Line<'_>)>,
     view: ScrollView,
     theme: &Theme,
-    focused: bool,
 ) {
     frame.render_widget(Paragraph::new(lines), rows);
     if let Some((row, line)) = pinned {
         frame.render_widget(Paragraph::new(line), row);
     }
-    render_scrollbar(frame, area, rows, view, focused, theme);
+    render_scrollbar(frame, area, rows, view, theme);
 }
 
 /// What follows an agent's name in every list it is in: `(P)` while it

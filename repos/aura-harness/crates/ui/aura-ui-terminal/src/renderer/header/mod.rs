@@ -323,7 +323,6 @@ pub(super) struct PanelHeader<'a, T> {
     /// More tabs drawn as their icons, left of `icon_tab`, from left to
     /// right
     pub lead_icons: Vec<IconTab<T>>,
-    pub focused: bool,
     /// Whether the front end draws the bar: the grid keeps only its frame
     pub hosted: bool,
 }
@@ -397,7 +396,6 @@ impl<T: HostTab> PanelHeader<'_, T> {
             closable: self.close.is_some(),
             expand: self.expand.map(|button| button.expanded),
             scope: self.scope.map(|button| button.on),
-            focused: self.focused,
         }
     }
 }

@@ -116,6 +116,27 @@ fn capitalized(word: &str) -> Option<String> {
     Some(first.to_uppercase().chain(chars).collect())
 }
 
+/// How long a limit that said nothing of its reset is taken to last.
+const UNKNOWN_RESET_SECS: u64 = 15 * 60;
+
+/// The shortest a limit is taken to last, so a reset given as now is not
+/// asked for again at once.
+const MIN_LIMIT_SECS: u64 = 60;
+
+impl LimitReached {
+    /// When the limit resets as of `now` (Unix seconds): its reset time,
+    /// else `now` plus its wait, else a quarter hour from `now`; never
+    /// sooner than a minute from `now`.
+    #[must_use]
+    pub fn back_at(&self, now: u64) -> u64 {
+        let said = self
+            .resets_at
+            .or_else(|| self.wait.map(|wait| now.saturating_add(wait.as_secs())))
+            .unwrap_or_else(|| now.saturating_add(UNKNOWN_RESET_SECS));
+        said.max(now.saturating_add(MIN_LIMIT_SECS))
+    }
+}
+
 /// Seconds since the Unix epoch.
 pub(crate) fn now_unix() -> u64 {
     std::time::SystemTime::now()

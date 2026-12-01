@@ -25,7 +25,6 @@ pub(super) fn render_terminal(
     (area, body, padded): (Rect, Rect, Rect),
     app: &mut App,
     theme: &Theme,
-    is_focused: bool,
 ) {
     // The output keeps at least a row, the prompt the rest it wants.
     let most = padded.height.saturating_sub(1).max(1);
@@ -54,7 +53,7 @@ pub(super) fn render_terminal(
             theme,
             &LiveTail::default(),
         );
-        render_chat_scroll(frame, app, (area, output), (&rows, is_focused), theme);
+        render_chat_scroll(frame, app, (area, output), &rows, theme);
         shown_rows(
             rows.total.saturating_sub(rows.padding),
             rows.first,

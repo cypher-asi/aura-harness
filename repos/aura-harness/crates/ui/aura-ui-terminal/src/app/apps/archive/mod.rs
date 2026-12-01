@@ -157,38 +157,18 @@ impl App {
         Some(self.shown_as(index))
     }
 
-    /// Fold or open archived agent `index`. One with nothing under it
-    /// folds the agent it sits under instead. A highlight left inside a
-    /// folded agent moves onto it.
+    /// Fold or open archived agent `index`; one with nothing under it
+    /// stays as it is. A highlight left inside a folded agent moves onto
+    /// it.
     pub(in crate::app) fn toggle_archived(&mut self, index: usize) {
-        let Some(index) = (if self.archived_has_spawns(index) {
-            Some(index)
-        } else {
-            self.archived_parent(index)
-        }) else {
+        if !self.archived_has_spawns(index) {
             return;
-        };
+        }
         let id = self.archived.items[index].id.clone();
         if !self.project_list.opened_archived.remove(&id) {
             self.project_list.opened_archived.insert(id);
         }
         self.select_archived_row(self.archived.selected);
-    }
-
-    /// Move the highlight `delta` drawn agent rows down (up when
-    /// negative), stopping at either end.
-    pub(in crate::app) fn move_archived_by(&mut self, delta: isize) {
-        let shown = self.shown_archived();
-        let Some(at) = shown.iter().position(|&i| i == self.archived.selected) else {
-            self.select_archived_row(self.archived.selected);
-            return;
-        };
-        let target = at
-            .saturating_add_signed(delta)
-            .min(shown.len().saturating_sub(1));
-        if let Some(&index) = shown.get(target) {
-            self.archived.selected = index;
-        }
     }
 
     /// Highlighted archived agent: an index into [`Self::archived`].
@@ -300,23 +280,6 @@ impl App {
         }
     }
 
-    /// Keys of the Archive. Returns whether the key was used.
-    pub(in crate::app) fn handle_archive_key(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Up => self.move_archived_by(-1),
-            KeyCode::Down => self.move_archived_by(1),
-            KeyCode::PageUp => self.move_archived_by(-5),
-            KeyCode::PageDown => self.move_archived_by(5),
-            KeyCode::Home => self.move_archived_by(isize::MIN),
-            KeyCode::End => self.move_archived_by(isize::MAX),
-            KeyCode::Enter => self.open_selected_archived(),
-            KeyCode::Char(' ') => self.toggle_archived(self.archived.selected),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            _ => return false,
-        }
-        true
-    }
-
     /// Show the highlighted archived agent's chat, staying on the Archive.
     /// It stays archived.
     fn open_selected_archived(&mut self) {
@@ -354,21 +317,6 @@ impl App {
         match self.project_rows().get(self.project_list.selected)? {
             ProjectListRow::Agent { index } => self.agents.get(*index).map(|a| a.id.clone()),
             _ => None,
-        }
-    }
-
-    /// Delete in the projects list: archive the highlighted agent.
-    pub(in crate::app) fn archive_selected_agent(&mut self) {
-        if let Some(id) = self.highlighted_agent() {
-            self.archive_agent(id);
-        }
-    }
-
-    /// Shift+Delete in the projects list: ask to remove the highlighted
-    /// agent's project.
-    pub(in crate::app) fn remove_selected_project(&mut self) {
-        if let Some(id) = self.highlighted_agent() {
-            self.request_remove_project_of(&id);
         }
     }
 

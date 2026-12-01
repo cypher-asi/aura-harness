@@ -79,8 +79,8 @@ pub struct View<'a> {
     pub canvas: Option<Canvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
-    /// The context ring and its card, over the blank cells at the bottom
-    /// right of the chat text
+    /// The context ring and its card, over the blank cells at the right
+    /// end of the footer
     pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
 }
 

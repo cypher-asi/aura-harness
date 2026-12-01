@@ -11,8 +11,9 @@
 //!
 //! ## Invariants
 //!
-//! - Generated files ([`crate::resolve::Generated`]) never count: the
-//!   queue resolves their conflicts itself.
+//! - Generated files ([`crate::resolve::Generated`]) and the target's
+//!   union files ([`UnionFiles`]) never count: the queue resolves their
+//!   conflicts itself.
 //! - A branch never overlaps itself, nor work of the same agent.
 //! - Files are recorded for the head they were read from only; a newer
 //!   push of the entry waits for its own.
@@ -26,6 +27,7 @@ use crate::git;
 use crate::integrate::RepoPaths;
 use crate::resolve::Generated;
 use crate::state::QueueState;
+use crate::union_files::UnionFiles;
 use chrono::{DateTime, Duration, Utc};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -94,10 +96,11 @@ pub struct Overlap {
     pub files: Vec<String>,
 }
 
-/// Whether a change to `path` can conflict in a way someone must resolve.
+/// Whether a change to `path` can conflict in a way someone must resolve:
+/// not a generated file, nor one of `union`.
 #[must_use]
-pub fn counts(path: &str) -> bool {
-    Generated::of(path).is_none()
+pub fn counts(path: &str, union: &UnionFiles) -> bool {
+    Generated::classify(path, union).is_none()
 }
 
 /// The work in flight among `entries` (oldest first) at `now`: the
@@ -132,14 +135,15 @@ pub fn open_work(entries: &[MergeEntry], now: DateTime<Utc>) -> Vec<Work> {
 }
 
 /// Each piece of `others` that changes a file `subject` changes too,
-/// with those files; work of the same branch or agent is skipped.
+/// with those files; work of the same branch or agent is skipped, and so
+/// are generated files and those of `union`.
 #[must_use]
-pub fn find(subject: &Work, others: &[Work]) -> Vec<Overlap> {
+pub fn find(subject: &Work, others: &[Work], union: &UnionFiles) -> Vec<Overlap> {
     let mine: BTreeSet<&str> = subject
         .files
         .iter()
         .map(String::as_str)
-        .filter(|path| counts(path))
+        .filter(|path| counts(path, union))
         .collect();
     others
         .iter()

@@ -36,7 +36,7 @@ pub use form::{
 pub(crate) use list::BENCH_ROWS;
 pub use list::{BenchAgent, BenchRow};
 
-use crate::app::{AgentsTab, App, NotificationType, PanelFocus};
+use crate::app::{AgentsTab, App, NotificationType};
 use crate::events::{BenchExample, BenchRequest, BenchSession, BenchStatus, BenchView, UiEvent};
 use ratatui::layout::Rect;
 use std::collections::HashSet;
@@ -76,7 +76,7 @@ pub struct BenchState {
     /// What the chat panel shows in BENCH, kept while another app is in
     /// front; `None` for nothing
     pub mode: Option<BenchMode>,
-    /// The list's highlighted row, by what Enter on it shows; `None` for
+    /// The list's highlighted row, by what a click on it shows; `None` for
     /// the first row
     highlight: Option<BenchMode>,
     /// Benchmarks unfolded over their agents in the list, by id
@@ -354,19 +354,11 @@ impl App {
     }
 
     /// Drop the form for what was shown before it, a benchmark if it is
-    /// still listed or an agent, and hand the keys back to the list.
+    /// still listed or an agent.
     fn drop_bench_form(&mut self) {
         self.bench.mode = None;
         if let Some(mode) = self.bench.before_form.take() {
             self.show_bench(mode);
-        }
-        self.focus_bench_list();
-    }
-
-    /// Hand the keys to the list, when the agents panel is on screen.
-    fn focus_bench_list(&mut self) {
-        if self.swarm_panel_visible() {
-            self.focus = PanelFocus::Swarm;
         }
     }
 

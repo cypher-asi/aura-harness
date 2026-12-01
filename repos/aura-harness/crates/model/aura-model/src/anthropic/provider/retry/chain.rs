@@ -32,6 +32,7 @@ fn emit_retry_observation(err: &ApiError, sleep: Duration, attempt_that_failed: 
         status,
         message: Some(crate::truncate_body(&message, 200)),
         plan_fallback: None,
+        plan_switch: None,
     };
     emit_retry(info);
 }

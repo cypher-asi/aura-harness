@@ -1044,6 +1044,7 @@ dependencies = [
  "aura-exec-traits",
  "chrono",
  "dirs",
+ "glob",
  "rustix 1.1.3",
  "serde",
  "serde_json",
@@ -1253,6 +1254,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "tempfile",
  "terminal_size",
  "thiserror 1.0.69",
  "tokio",
@@ -1413,7 +1415,6 @@ dependencies = [
  "tracing",
  "uuid",
  "workspace-hack",
- "zeroize",
  "zstd",
 ]
 

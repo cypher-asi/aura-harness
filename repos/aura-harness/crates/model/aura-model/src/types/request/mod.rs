@@ -96,6 +96,11 @@ pub struct ModelRequest {
     /// ([`crate::plan_fallback`]); `None` leaves it to the provider's
     /// default (`AURA_PLAN_LIMIT_FALLBACK`).
     pub plan_limit_fallback: Option<crate::PlanLimitFallback>,
+    /// The conversation a plan call belongs to (its agent's id): a plan's
+    /// calls for one conversation stay on one of its linked accounts,
+    /// keeping their prompt cache warm ([`crate::plan_pool`]). `None` for
+    /// a call on its own.
+    pub plan_affinity: Option<String>,
     /// Optional request-contract metadata used by provider-bound validation.
     pub metadata: ModelRequestMetadata,
 }

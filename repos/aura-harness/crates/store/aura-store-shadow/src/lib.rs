@@ -52,8 +52,8 @@ mod sync;
 mod verify;
 
 pub use checked::CheckedHeads;
-// Every store's domain, from its own slot in `domains/mod.rs`, so adding
-// a store changes no line here.
+// The shared domain code, and `stores`: every store, each in its own
+// module, so adding a store changes no line here.
 pub use domains::*;
 pub use reads::{PgReads, PAUSE};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};

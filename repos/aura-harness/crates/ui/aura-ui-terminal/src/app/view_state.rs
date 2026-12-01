@@ -154,12 +154,6 @@ impl App {
         self.notifications.current.as_ref()
     }
 
-    /// Get which panel has focus.
-    #[must_use]
-    pub const fn focus(&self) -> PanelFocus {
-        self.focus
-    }
-
     /// Check if the Record panel is visible. It hides while the side
     /// panel is maximized over it, and with no agent on screen.
     #[must_use]
@@ -210,9 +204,6 @@ impl App {
     /// their room back. The chat keeps whichever tab or view it shows.
     pub fn toggle_chat_expanded(&mut self) {
         self.panels.chat_expanded = !self.panels.chat_expanded;
-        if self.panels.chat_expanded {
-            self.focus = PanelFocus::Chat;
-        }
     }
 
     /// Whether the side panel fills the right column, the Record panel
@@ -222,17 +213,14 @@ impl App {
         self.panels.side_expanded
     }
 
-    /// Maximize the side panel over the Record panel, focused, or put it
-    /// back below it with the split it had. The channel app's panel fills
-    /// the column anyway, so there this does nothing.
+    /// Maximize the side panel over the Record panel, or put it back below
+    /// it with the split it had. The channel app's panel fills the column
+    /// anyway, so there this does nothing.
     pub fn toggle_side_expanded(&mut self) {
         if self.channel_app() {
             return;
         }
         self.panels.side_expanded = !self.panels.side_expanded;
-        if self.panels.side_expanded {
-            self.focus = PanelFocus::Sandbox;
-        }
     }
 
     /// Whether the right column, the Record panel above the side panel,
@@ -262,9 +250,6 @@ impl App {
                 Some((self.panels.record_visible, self.panels.sandbox_visible));
             self.panels.record_visible = false;
             self.panels.sandbox_visible = false;
-            if matches!(self.focus, PanelFocus::Records | PanelFocus::Sandbox) {
-                self.focus = PanelFocus::Chat;
-            }
             return;
         }
         self.panels.chat_expanded = false;
@@ -290,22 +275,9 @@ impl App {
     fn toggle_channel_side(&mut self) {
         if self.sandbox_panel_visible() {
             self.panels.channel_side_hidden = true;
-            self.keep_channel_focus_on_screen();
             return;
         }
         self.panels.chat_expanded = false;
         self.panels.channel_side_hidden = false;
-    }
-
-    /// In the channel app, move the focus to the chat when it is on a
-    /// panel not on screen: the channel's panel the hamburger button hid,
-    /// or the agent panels the app leaves away. Keys would otherwise move
-    /// a highlight or switch a tab no one sees. Called wherever the
-    /// channel's layout can change under the focus, and before each key.
-    /// The agent apps keep the focus they have.
-    pub(super) fn keep_channel_focus_on_screen(&mut self) {
-        if self.channel_app() && !self.panel_visible(self.focus) {
-            self.focus = PanelFocus::Chat;
-        }
     }
 }

@@ -30,7 +30,6 @@ fn right_clicking_a_project_lists_its_actions() {
             rows.join("\n")
         );
     }
-    assert_eq!(app.focus(), PanelFocus::Swarm);
 }
 
 #[test]

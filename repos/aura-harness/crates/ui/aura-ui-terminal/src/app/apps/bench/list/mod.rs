@@ -5,27 +5,22 @@
 //! agent per arm, which only labels the runs under it, then the runs and
 //! the agents they spawned.
 //!
-//! - Benchmarks start folded. Space on one, or a click on its arrow (the
-//!   spinner while it runs), unfolds or folds it; Space on one of its agents
-//!   folds it, and the highlight moves onto it. A benchmark unfolds when
-//!   one of its agents is shown, and when the form starts it.
-//! - The highlight stays on its row as rows come and go, and passes over
-//!   the arms.
-//! - Enter or a click on a benchmark shows it, Enter handing it the keys.
-//!   On an agent it shows the agent's chat, which takes the keys so that
-//!   what is typed goes to the agent rather than to the list's own `n`,
-//!   `r` and `c`; Esc on CHAT hands them back.
+//! - Benchmarks start folded. A click on one's arrow (the spinner while
+//!   it runs) unfolds or folds it. A benchmark unfolds when one of its
+//!   agents is shown, and when the form starts it.
+//! - The highlight stays on its row as rows come and go. An arm takes no
+//!   click.
+//! - A click on a benchmark shows it; on an agent it shows the agent's
+//!   chat. The list's menu (a right click) reads the list again and stops
+//!   the benchmark that runs.
 
 use super::{BenchMode, BenchRequest};
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::wheel_views::WheelList;
-use crate::app::{contains, App, PanelFocus};
-use crate::events::{starts_project, AgentSummary};
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::app::{contains, App};
+use crate::events::{starts_project, AgentSummary, BenchStatus};
 use ratatui::layout::Rect;
 use std::ops::Range;
-
-/// Rows a PageUp or PageDown moves the highlight by.
-const PAGE_STEP: isize = 5;
 
 /// A row of BENCH's list as drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +34,8 @@ pub enum BenchRow {
 }
 
 /// Rows each item of the list takes on screen: its name, then its
-/// detail. The keys, the wheel, the pointer and the highlight all move by
-/// item; "+ New bench", pinned, is the one item on a single row.
+/// detail. The wheel, the pointer and the highlight all move by item;
+/// "+ New bench", pinned, is the one item on a single row.
 pub(crate) const BENCH_ROWS: usize = 2;
 
 /// An agent that works for a benchmark, where the list finds it.
@@ -70,24 +65,6 @@ struct BenchTree {
 /// Whether `row` takes the highlight: all but an arm's.
 const fn takes_highlight(row: BenchRow) -> bool {
     !matches!(row, BenchRow::Agent(BenchAgent { arm: true, .. }))
-}
-
-/// The row nearest `target` that takes the highlight, looking on past it
-/// the way the highlight moves first, `down` or up.
-fn landing(rows: &[BenchRow], target: usize, down: bool) -> usize {
-    let takes = |&row: &usize| takes_highlight(rows[row]);
-    let (ahead, behind) = if down {
-        (
-            (target..rows.len()).find(takes),
-            (0..target).rev().find(takes),
-        )
-    } else {
-        (
-            (0..=target).rev().find(takes),
-            (target + 1..rows.len()).find(takes),
-        )
-    };
-    ahead.or(behind).unwrap_or(target)
 }
 
 impl App {
@@ -187,7 +164,7 @@ impl App {
         }
     }
 
-    /// What Enter on row `row` of `rows` shows; `None` on an arm.
+    /// What a click on row `row` of `rows` shows; `None` on an arm.
     fn bench_row_mode(&self, rows: &[BenchRow], row: usize) -> Option<BenchMode> {
         match *rows.get(row)? {
             BenchRow::Bench(index) => Some(BenchMode::Detail(self.bench.benches[index].id.clone())),
@@ -239,6 +216,7 @@ impl App {
     }
 
     /// Highlighted row of the list, an index into [`Self::bench_rows`].
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn selected_bench(&self) -> usize {
         self.highlighted_bench_row(&self.bench_rows())
@@ -312,8 +290,7 @@ impl App {
     }
 
     /// Clicking a benchmark's arrow folds or unfolds it. Clicking a row
-    /// otherwise highlights it and shows it, as Enter does, but a
-    /// benchmark leaves the keys on the list.
+    /// otherwise highlights it and shows it.
     pub(in crate::app) fn click_bench_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.bench_row_at(column, row) else {
             return;
@@ -326,66 +303,38 @@ impl App {
             {
                 self.toggle_bench_fold(bench);
             }
-            _ => self.activate_bench_row(false),
+            _ => self.activate_bench_row(),
         }
     }
 
-    /// Move the highlight `delta` rows, past the arms, as the wheel does.
-    pub(in crate::app) fn move_bench_highlight(&mut self, delta: isize) {
+    /// Show the highlighted row: a benchmark, an agent's chat or the form.
+    fn activate_bench_row(&mut self) {
         let rows = self.bench_rows();
-        let target = self
-            .highlighted_bench_row(&rows)
-            .saturating_add_signed(delta)
-            .min(rows.len() - 1);
-        let row = landing(&rows, target, delta > 0);
-        self.bench.highlight = self.bench_row_mode(&rows, row);
-    }
-
-    /// Keys of the BENCH list. Returns whether the key was used.
-    pub(in crate::app) fn handle_bench_list_key(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Up => self.move_bench_highlight(-1),
-            KeyCode::Down => self.move_bench_highlight(1),
-            KeyCode::PageUp => self.move_bench_highlight(-PAGE_STEP),
-            KeyCode::PageDown => self.move_bench_highlight(PAGE_STEP),
-            KeyCode::Home => self.move_bench_highlight(isize::MIN),
-            KeyCode::End => self.move_bench_highlight(isize::MAX),
-            KeyCode::Enter => self.activate_bench_row(true),
-            KeyCode::Char(' ') => self.fold_highlighted_bench(),
-            KeyCode::Char('n') => {
-                self.bench.highlight = Some(BenchMode::Form);
-                self.activate_bench_row(true);
-            }
-            KeyCode::Char('r') => self.send_bench(BenchRequest::List),
-            KeyCode::Char('c') => self.send_bench(BenchRequest::Cancel),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            _ => return false,
+        if let Some(mode) = self.bench_row_mode(&rows, self.highlighted_bench_row(&rows)) {
+            self.show_bench(mode);
         }
-        true
     }
 
-    /// Space: fold or unfold the highlighted benchmark, or fold the one
-    /// the highlighted agent works for.
-    fn fold_highlighted_bench(&mut self) {
-        let rows = self.bench_rows();
-        match rows.get(self.highlighted_bench_row(&rows)) {
-            Some(&BenchRow::Bench(bench)) => self.toggle_bench_fold(bench),
-            Some(&BenchRow::Agent(agent)) => self.toggle_bench_fold(agent.bench),
+    /// The list's menu, on any of its rows: read the list again, and stop
+    /// the benchmark that runs while one does.
+    pub(in crate::app) fn bench_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        self.bench_row_at(column, row)?;
+        let running = self
+            .bench
+            .benches
+            .iter()
+            .any(|view| view.status == BenchStatus::Running);
+        let stop = running.then_some(MenuItem::StopBench);
+        let items = [MenuItem::Reload].into_iter().chain(stop).collect();
+        Some((MenuTarget::Bench, items))
+    }
+
+    /// Run `item` of the list's menu.
+    pub(in crate::app) fn run_bench_item(&mut self, item: MenuItem) {
+        match item {
+            MenuItem::Reload => self.send_bench(BenchRequest::List),
+            MenuItem::StopBench => self.send_bench(BenchRequest::Cancel),
             _ => {}
-        }
-    }
-
-    /// Show the highlighted row. A benchmark takes the keys on `enter`;
-    /// an agent's chat and the form always take them.
-    fn activate_bench_row(&mut self, enter: bool) {
-        let rows = self.bench_rows();
-        let Some(mode) = self.bench_row_mode(&rows, self.highlighted_bench_row(&rows)) else {
-            return;
-        };
-        let takes_keys = enter || !matches!(mode, BenchMode::Detail(_));
-        self.show_bench(mode);
-        if takes_keys {
-            self.focus = PanelFocus::Chat;
         }
     }
 }

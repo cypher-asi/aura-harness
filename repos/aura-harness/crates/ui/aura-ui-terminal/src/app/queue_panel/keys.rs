@@ -1,6 +1,6 @@
 //! Keyboard handling for the queued-messages panel.
 
-use crate::app::{App, AppState, PanelFocus};
+use crate::app::{App, AppState};
 use crate::terminal::KeyResult;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -33,7 +33,6 @@ impl App {
         }
         let enters = key.code == KeyCode::Up
             && key.modifiers == KeyModifiers::SHIFT
-            && self.focus == PanelFocus::Chat
             && matches!(self.state(), AppState::Idle | AppState::Processing)
             && !self.queue().is_empty();
         if !enters {

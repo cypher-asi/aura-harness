@@ -114,8 +114,7 @@ fn done_items_fold_their_tasks_and_folds_stick() {
     let mut app = app_on_tasks(Vec::new(), tasks());
     assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
 
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Right);
+    toggle_row(&mut app, 2);
     assert_eq!(
         shape(app.task_list()),
         ["=Earlier", "-No Plan", "-x", "  @p1"]
@@ -128,13 +127,14 @@ fn done_items_fold_their_tasks_and_folds_stick() {
     );
     assert_eq!(selected_shape(&app), "-x", "and so does the highlight");
 
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Left);
+    toggle_row(&mut app, 3);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "+x"],
-        "Left on a task with nothing under it folds the item it is under"
+        ["=Earlier", "-No Plan", "-x", "  @p1"],
+        "a task with nothing under it has nothing to fold"
     );
+    toggle_row(&mut app, 2);
+    assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
     assert_eq!(selected_shape(&app), "+x");
 }
 
@@ -148,7 +148,7 @@ fn a_new_request_keeps_the_highlight_on_its_item() {
             vec![item("x", Todo, None), item("y", Todo, None)],
         )],
     );
-    press(&mut app, KeyCode::End);
+    app.task_list.select(usize::MAX);
     assert_eq!(selected_shape(&app), "y");
     app.process_command(UiCommand::UpsertTask(request(
         "two",

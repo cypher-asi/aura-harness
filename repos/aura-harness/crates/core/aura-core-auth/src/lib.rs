@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 pub use aura_core_types::UserId;
 pub use oauth::{
     AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant, LinkStatus,
-    LinkedAccount, LoopbackRedirect, OAuthTokens, RedirectStrategy,
+    LinkedAccount, LoopbackRedirect, OAuthTokens, PlanAccount, RedirectStrategy,
 };
 pub use provider::{
     Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER, CODEX_CLIENT_VERSION,

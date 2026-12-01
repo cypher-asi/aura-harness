@@ -23,7 +23,6 @@ use super::chrome::{border_color, pad_sides, PAD_SIDE};
 use super::input::join_divider;
 use super::text::display_width;
 use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
-use crate::app::PanelFocus;
 use crate::events::{BenchCost, BenchLiveRun, BenchPhase, BenchView};
 use crate::{App, Theme};
 use ratatui::{
@@ -78,7 +77,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .then(|| app.animation_frame())
         .filter(|_| progress.phase.under_way());
 
-    let inner = draw_border(frame, area, app.focus() == PanelFocus::Chat, theme);
+    let inner = draw_border(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
     let (line, tab_areas, toggle) =
@@ -102,10 +101,10 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 
 /// Clear `area` and draw its border, joined to the Chat body's above;
 /// returns what is inside.
-fn draw_border(frame: &mut Frame, area: Rect, focused: bool, theme: &Theme) -> Rect {
+fn draw_border(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(focused, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);

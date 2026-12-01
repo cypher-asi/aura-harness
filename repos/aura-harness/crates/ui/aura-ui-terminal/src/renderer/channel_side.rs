@@ -70,7 +70,7 @@ use super::modals::placement_name;
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{AgentRowEnd, HoverTarget, MemberLine, PanelFocus, CHANNEL_MEMBER_ROWS};
+use crate::app::{AgentRowEnd, HoverTarget, MemberLine, Pane, CHANNEL_MEMBER_ROWS};
 use crate::components::{
     cell_style, detail_row, tree_row, CellState, Info, StatusIcon, Value, ROW_INSET,
 };
@@ -122,8 +122,7 @@ pub(super) fn render_channel_members(
         render_empty(frame, inner, "No members yet.", theme);
         return;
     }
-    let focused = app.focus() == PanelFocus::Sandbox;
-    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS, focused);
+    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS);
     let visible = body.visible();
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.
@@ -182,9 +181,9 @@ struct MemberDrawn<'a> {
 /// instance of, under the guides from the agent that spawned it, after
 /// its icon ([`member_icon`]), and its plan mode ([`agent_badge`]), with
 /// its cloud ([`agent_cloud`]) and its code at the right, the code in a
-/// column `code_width` wide; then, in gray, what it works on. Lit by the
-/// keyboard while the panel is focused, else when it is the agent in the
-/// chat, or the folded member that agent is hidden under.
+/// column `code_width` wide; then, in gray, what it works on. Lit when it
+/// is the agent in the chat, or the folded member that agent is hidden
+/// under.
 fn member_rows<'a>(
     app: &App,
     (width, code_width): (usize, usize),
@@ -193,14 +192,10 @@ fn member_rows<'a>(
     theme: &Theme,
 ) -> MemberDrawn<'a> {
     let member = &members[index];
-    let selected = if app.focus() == PanelFocus::Sandbox {
-        app.selected_channel_member() == index
-    } else {
-        members
-            .iter()
-            .position(|member| member.id == app.active_agent_id())
-            .is_some_and(|active| app.shown_channel_member_of(active) == index)
-    };
+    let selected = members
+        .iter()
+        .position(|member| member.id == app.active_agent_id())
+        .is_some_and(|active| app.shown_channel_member_of(active) == index);
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
     let name = if member.depth == 0 {
@@ -417,10 +412,10 @@ pub(super) fn render_channel_info(
     let Some(channel) = app.open_channel() else {
         return;
     };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let body = Body::new(area, inner);
     let lines = info_lines(app, channel, body.text_width(), theme);
     let first = app.sync_channel_info_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
+    app.set_document_rows(Pane::Side, body.rows(), first);
     body.draw_document(frame, lines, first, theme);
 }
 

@@ -17,9 +17,9 @@ use aura_ui::events::{
 };
 use aura_ui_terminal::components::CellState;
 use aura_ui_terminal::view::PaneView;
-use aura_ui_terminal::{Pane, PaneTab, RecordsTab, SidePanelTab};
+use aura_ui_terminal::{PaneTab, RecordsTab, SidePanelTab};
 use ratatui::buffer::Cell;
-use winit::event::MouseScrollDelta;
+use winit::event::{MouseButton, MouseScrollDelta};
 
 const MEMBERS: PaneTab = PaneTab::Records(RecordsTab::Members);
 const TRACE: PaneTab = PaneTab::Side(SidePanelTab::Trace);
@@ -179,17 +179,23 @@ fn members_paint_from_their_view_as_from_the_grid() {
 
     h.shell.pointer_moved(on_row(&h, MEMBERS, 1));
     h.shell.frame(h.now);
-    let states: Vec<_> = view_of(&h, MEMBERS)
-        .list
-        .items
-        .iter()
-        .map(|i| i.state)
-        .collect();
-    assert_eq!(states, [CellState::Selected, CellState::Hovered]);
+    assert_eq!(member_states(&h), [CellState::Normal, CellState::Hovered]);
     same_both_ways("panels-members-hovered", &mut h);
 
-    h.shell.tabs.front_mut().tui.focus_pane(Pane::Chat);
-    same_both_ways("panels-members-unfocused", &mut h);
+    // A click shows the reviewer's process over the chat, which lights
+    // its row.
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.pointer_moved(on_row(&h, MEMBERS, 0));
+    h.shell.frame(h.now);
+    assert_eq!(member_states(&h), [CellState::Hovered, CellState::Selected]);
+    same_both_ways("panels-members-shown", &mut h);
+}
+
+/// The states MEMBERS' rows are drawn in.
+fn member_states(h: &Stage) -> Vec<CellState> {
+    let view = view_of(h, MEMBERS);
+    view.list.items.iter().map(|item| item.state).collect()
 }
 
 #[test]

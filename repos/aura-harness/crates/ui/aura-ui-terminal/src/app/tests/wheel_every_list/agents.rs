@@ -6,7 +6,6 @@ use super::*;
 pub(super) fn fill_agents(app: &mut App, tab: AgentsTab) -> List {
     list_rows(app, tab);
     app.show_agents_tab(tab);
-    app.focus = PanelFocus::Swarm;
     let highlight: fn(&App) -> Option<usize> = match tab {
         AgentsTab::Channels => |app| Some(app.selected_channel()),
         AgentsTab::Projects => |app| Some(app.selected_agent()),
@@ -20,6 +19,7 @@ pub(super) fn fill_agents(app: &mut App, tab: AgentsTab) -> List {
         name: format!("{tab:?}"),
         area: |app| app.areas.swarm,
         highlight,
+        arrows: false,
     }
 }
 

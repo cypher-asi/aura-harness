@@ -253,8 +253,8 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
 }
 
 /// The to-do drawer, the benchmark and queue panels, the input, the
-/// footer and the notice. Under a modal the notice is the modal's status
-/// instead.
+/// footer with the context ring at its right end, and the notice. Under a
+/// modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
     todo_drawer::render(frame, chat_column[1], app, theme);
@@ -264,8 +264,9 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     if !app.terminal_inline() {
         input::show_input(frame, chat_column[4], app, theme, false);
     }
-    let footer_gap = hud::render_footer(frame, inset_edges(chat_column[5]), app, theme);
-    app.set_footer_area(inset_edges(chat_column[5]));
+    let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[5]));
+    let footer_gap = hud::render_footer(frame, footer, app, theme);
+    app.set_footer_area(footer);
     if app.modal().is_some() {
         return;
     }

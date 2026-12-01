@@ -2,7 +2,7 @@
 //! the pointer.
 
 use super::selection::Selection;
-use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, PanelFocus, RecordsTab};
+use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, Pane, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
@@ -14,15 +14,15 @@ const WHEEL_ROWS: usize = 3;
 const WHEEL_DELTA: isize = WHEEL_ROWS as isize;
 
 impl App {
-    pub(super) fn panel_at(&self, column: u16, row: u16) -> Option<PanelFocus> {
+    pub(super) fn panel_at(&self, column: u16, row: u16) -> Option<Pane> {
         if contains(self.areas.swarm, column, row) {
-            Some(PanelFocus::Swarm)
+            Some(Pane::Agents)
         } else if contains(self.areas.records, column, row) {
-            Some(PanelFocus::Records)
+            Some(Pane::Records)
         } else if contains(self.areas.sandbox, column, row) {
-            Some(PanelFocus::Sandbox)
+            Some(Pane::Side)
         } else if contains(self.areas.chat, column, row) {
-            Some(PanelFocus::Chat)
+            Some(Pane::Chat)
         } else {
             None
         }
@@ -43,8 +43,8 @@ impl App {
 
     /// Handle a mouse event: the wheel scrolls the panel under the pointer,
     /// or the input box's text while it has more rows than the box shows,
-    /// a left click focuses it, clicking an agent row switches to it,
-    /// clicking a record shows it over the chat panel, and clicking a
+    /// clicking an agent row switches to it, clicking a record shows it
+    /// over the chat panel, and clicking a
     /// sandbox row selects it and opens or closes a directory, or shows a
     /// file over the chat panel.
     /// Dragging with the left button selects text inside the panel the
@@ -247,16 +247,15 @@ impl App {
         }
     }
 
-    /// A left press on the input box focuses the Chat panel, so its
-    /// border lights up and keys go to the input. Returns whether the
-    /// press was on the box.
+    /// A left press on the input box clears the selection; keys go to the
+    /// input wherever the pointer is. Returns whether the press was on
+    /// the box.
     fn press_input(&mut self, mouse: MouseEvent) -> bool {
         let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left)
             && contains(self.areas.input, mouse.column, mouse.row);
         if !pressed {
             return false;
         }
-        self.focus = PanelFocus::Chat;
         self.clear_selection();
         true
     }
@@ -285,9 +284,9 @@ impl App {
 
     /// The wheel over `panel` scrolls the detail view, the flow view or
     /// the panel.
-    fn wheel_panel(&mut self, panel: PanelFocus, mouse: MouseEvent) {
+    fn wheel_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let step = WHEEL_ROWS;
-        let over_detail = panel == PanelFocus::Chat && self.detail.view.is_some();
+        let over_detail = panel == Pane::Chat && self.detail.view.is_some();
         if matches!(
             mouse.kind,
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
@@ -298,7 +297,7 @@ impl App {
         match mouse.kind {
             MouseEventKind::ScrollUp if over_detail => self.scroll_detail_up(step),
             MouseEventKind::ScrollDown if over_detail => self.scroll_detail_down(step),
-            _ if panel == PanelFocus::Chat && self.flow.is_open() => {
+            _ if panel == Pane::Chat && self.flow.is_open() => {
                 self.clear_selection();
                 self.scroll_flow(mouse.kind, mouse.modifiers, step);
             }
@@ -310,12 +309,12 @@ impl App {
         // The hover stays put: rows scrolling under a still pointer don't move it.
     }
 
-    /// A left press focuses `panel`, opens an image or copies code in the
-    /// chat panel, or starts a selection and clicks what is under it.
-    fn press_panel(&mut self, panel: PanelFocus, mouse: MouseEvent) {
+    /// A left press opens an image or copies code in the chat panel, or
+    /// starts a selection and clicks what is under it in `panel`. The keys
+    /// stay with the input.
+    fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
-        self.focus = panel;
-        if panel == PanelFocus::Chat
+        if panel == Pane::Chat
             && (self.open_image_at(column, row) || self.copy_code_at(column, row))
         {
             self.clear_selection();
@@ -324,20 +323,20 @@ impl App {
         }
         self.start_selection(panel, Position::new(column, row));
         match panel {
-            PanelFocus::Swarm => {
+            Pane::Agents => {
                 if !self.press_project(column, row) && !self.press_channel(column, row) {
                     self.click_agents_panel(column, row);
                 }
             }
-            PanelFocus::Sandbox => self.click_side_panel(column, row),
-            PanelFocus::Records => self.click_records_panel(column, row),
-            PanelFocus::Chat => self.click_chat_panel(column, row),
+            Pane::Side => self.click_side_panel(column, row),
+            Pane::Records => self.click_records_panel(column, row),
+            Pane::Chat => self.click_chat_panel(column, row),
         }
         self.hover = self.hover_target(column, row);
     }
 
     /// Start selecting text in `panel` at `at`, if it has selectable text.
-    fn start_selection(&mut self, panel: PanelFocus, at: Position) {
+    fn start_selection(&mut self, panel: Pane, at: Position) {
         self.select.selection = self.new_selection(panel, at);
         self.select.selecting = self.select.selection.is_some().then_some(at);
     }

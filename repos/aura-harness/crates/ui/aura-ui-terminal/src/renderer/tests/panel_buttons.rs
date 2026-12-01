@@ -178,12 +178,11 @@ fn test_hovered_agent_row_shows_an_archive_button_left_of_its_time() {
 
 #[test]
 fn test_header_hamburger_hides_and_restores_the_right_column() {
-    use crate::app::{HoverTarget, PanelFocus};
+    use crate::app::HoverTarget;
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let mut app = app_with_model(None);
     app.panels.sandbox_visible = false;
-    app.focus = PanelFocus::Records;
     let rows = render_rows(&mut app, 120);
     assert!(rows[0].trim_end().ends_with('☰'), "{:?}", rows[0]);
     assert!(!rows[0].contains("http://"), "{:?}", rows[0]);
@@ -200,7 +199,6 @@ fn test_header_hamburger_hides_and_restores_the_right_column() {
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left)));
     assert!(!app.side_column_shown());
     assert!(!app.record_panel_visible());
-    assert_eq!(app.focus(), PanelFocus::Chat, "off the hidden panel");
     let hidden = render_rows(&mut app, 120);
     assert!(
         !hidden.iter().any(|row| row.contains("No records yet")),
@@ -271,7 +269,7 @@ fn side_panel(rows: &[String]) -> (usize, usize, usize) {
 
 #[test]
 fn test_expand_button_maximizes_the_side_panel_over_the_record_panel() {
-    use crate::app::{HoverTarget, PanelFocus};
+    use crate::app::HoverTarget;
     use crossterm::event::{MouseButton, MouseEventKind};
 
     let mut app = crate::App::new();
@@ -294,7 +292,6 @@ fn test_expand_button_maximizes_the_side_panel_over_the_record_panel() {
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (expand, row));
     assert!(app.side_expanded());
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
 
     let rows = render_rows(&mut app, 120);
     let screen = rows.join("\n");

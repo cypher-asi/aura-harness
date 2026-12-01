@@ -93,7 +93,10 @@ async fn openrouter_unlink_and_rejected_key() {
         .link_api_key(ProviderKind::OpenRouter, OPENROUTER_KEY)
         .await
         .unwrap();
-    let removed = manager.unlink(ProviderKind::OpenRouter).await.unwrap();
+    let removed = manager
+        .unlink(ProviderKind::OpenRouter, None)
+        .await
+        .unwrap();
     assert_eq!(removed.map(|l| l.provider), Some(ProviderKind::OpenRouter));
     assert!(manager.link(ProviderKind::OpenRouter).is_none());
     assert!(matches!(

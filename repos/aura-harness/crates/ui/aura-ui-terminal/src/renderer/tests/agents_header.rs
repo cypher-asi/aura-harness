@@ -53,11 +53,9 @@ struct ProjectRows {
     researcher_agent: u16,
 }
 
-/// Two agents in two projects, the first active, focus on the agents
-/// panel.
+/// Two agents in two projects, the first active.
 fn project_list_app() -> crate::App {
     use crate::events::{AgentSummary, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let (tx, _rx) = tokio::sync::mpsc::channel(8);
     let mut app = crate::App::new().with_event_sender(tx);
@@ -72,9 +70,6 @@ fn project_list_app() -> crate::App {
         agent("bb", "Researcher"),
     ]));
     app.process_command(UiCommand::SetActiveAgent("aa".to_string()));
-    for _ in 0..3 {
-        app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::empty()));
-    }
     app
 }
 
@@ -167,20 +162,23 @@ fn check_selection_spans_the_panel(app: &mut crate::App, r: ProjectRows) -> (u16
     (left, right)
 }
 
+/// Click the project list's row `row`, then move the pointer off it.
+fn click_row(app: &mut crate::App, row: u16) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), (4, row));
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), (4, row));
+    hover(app, 0);
+}
+
 fn check_fold_and_reopen(app: &mut crate::App, r: ProjectRows, left: u16) {
     use crate::app::ProjectListRow;
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let colors = test_theme().colors;
-    // Up skips the project header: projects are never highlighted, and
-    // with no agent above the highlight stays put.
     let cursor = app.selected_agent();
-    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::empty()));
-    assert_eq!(app.selected_agent(), cursor);
-
     // Folding and reopening the active agent's project highlights neither
     // the project nor anything else, then the agent again.
-    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::empty()));
+    click_row(app, r.project_row);
     assert!(matches!(
         app.project_rows()[0],
         ProjectListRow::Project {
@@ -194,7 +192,7 @@ fn check_fold_and_reopen(app: &mut crate::App, r: ProjectRows, left: u16) {
     assert_eq!(project.fg, Some(colors.list_primary));
     assert!((r.project_row..buffer.area.height)
         .all(|y| buffer[(left, y)].style().bg != Some(colors.selection)));
-    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::empty()));
+    click_row(app, r.project_row);
     assert_eq!(app.selected_agent(), cursor);
     let buffer = render_buffer(app, 120);
     let (_, agent) = find_cell(&buffer, r.selected_row, "Terminal Agent").unwrap();
@@ -204,14 +202,13 @@ fn check_fold_and_reopen(app: &mut crate::App, r: ProjectRows, left: u16) {
 }
 
 fn check_away_from_the_panel(app: &mut crate::App, r: ProjectRows, right: u16) {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
+    use crossterm::event::MouseEventKind;
 
     let colors = test_theme().colors;
     // Away from the panel, the agent shown in the chat stays selected
     // wherever the cursor was. The other rows sit on the panel background,
     // projects and agents alike in the list's first tier, none of them bold.
     mouse_at(app, MouseEventKind::Moved, (right + 10, r.researcher_agent));
-    app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::empty()));
     let buffer = render_buffer(app, 120);
     let (_, active) = find_cell(&buffer, r.selected_row, "Terminal Agent").unwrap();
     assert_eq!(active.bg, Some(colors.selection));
@@ -256,7 +253,6 @@ fn test_active_agent_is_selected_on_open() {
         },
     ]));
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
-    assert_ne!(app.focus(), crate::app::PanelFocus::Swarm);
 
     let buffer = render_buffer(&mut app, 120);
     let colors = test_theme().colors;

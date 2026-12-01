@@ -52,7 +52,7 @@ fn a_wheeled_feed_stays_put_while_new_steps_come_in() {
     app.trace_feed.push("a", "r", &steps);
     assert_eq!(app.sync_trace_scroll(10), 30, "on the newest step");
 
-    app.wheel_panel_rows(super::super::PanelFocus::Sandbox, -3);
+    app.wheel_panel_rows(super::super::Pane::Side, -3);
     assert_eq!(app.sync_trace_scroll(10), 27);
     // The highlight follows the newest step; the rows stay put.
     let newest = [node("d40", "decision", TraceNodeStatus::Ok)];
@@ -60,9 +60,9 @@ fn a_wheeled_feed_stays_put_while_new_steps_come_in() {
     assert_eq!(app.trace_feed.selected(), 40);
     assert_eq!(app.sync_trace_scroll(10), 27);
 
-    // A key brings the rows back to the highlight.
-    app.follow_highlights();
-    assert_eq!(app.sync_trace_scroll(10), 31);
+    // A highlight moved off the newest brings the rows back to it.
+    app.trace_feed.select(5);
+    assert_eq!(app.sync_trace_scroll(10), 5);
 }
 
 #[test]

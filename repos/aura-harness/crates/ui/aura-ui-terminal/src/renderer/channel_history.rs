@@ -21,14 +21,14 @@
 //! A message longer than [`POST_SUMMARY_MIN_CHARS`] shows its one-line
 //! summary once the session sent one, else the message cut at a word.
 //! Line breaks fold into spaces. The time is local: the minute for today,
-//! the month, day and minute before. The highlight lights while the panel
-//! has the focus; the pointer lights the item under it.
+//! the month, day and minute before. The pointer lights the item under
+//! it.
 
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{HistoryItem, HistoryKind, HoverTarget, PanelFocus, HISTORY_ROWS};
+use crate::app::{HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
 use crate::components::{cell_style, detail_row, list_row, CellState, StatusIcon, ROW_INSET};
 use crate::events::{wants_summary, ChannelSummary, POST_SUMMARY_MIN_CHARS};
 use crate::{App, Theme};
@@ -56,8 +56,7 @@ pub(super) fn render_channel_history(
         render_empty(frame, inner, NO_MESSAGES, theme);
         return;
     }
-    let focused = app.focus() == PanelFocus::Sandbox;
-    let body = Body::items(app, (area, inner), HISTORY_ROWS, focused);
+    let body = Body::items(app, (area, inner), HISTORY_ROWS);
     app.set_channel_history_rows(Some(body.rows()));
     // A panel too short for an item's two rows still shows its text.
     let visible = (body.visible() / HISTORY_ROWS).max(1);
@@ -87,9 +86,8 @@ fn item_rows(
     width: usize,
     theme: &Theme,
 ) -> [Line<'static>; HISTORY_ROWS] {
-    let selected = app.focus() == PanelFocus::Sandbox && app.selected_history_item() == index;
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
-    let state = CellState::of(selected, hovered);
+    let state = CellState::of(false, hovered);
     let text = cell_style(theme, state, crate::components::list_primary(theme));
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
     let icon = StatusIcon::new(kind_mark(item.kind), theme.colors.muted);

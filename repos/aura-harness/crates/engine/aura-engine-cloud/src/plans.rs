@@ -1,11 +1,15 @@
 //! Plan tokens for cloud machines: each user's Claude, ChatGPT and
 //! OpenRouter tokens as boxd host-bound secrets.
 //!
-//! Every owner (user) who places agents gets three unattached boxd
-//! secrets, one per plan ([`names::plan_secret`]), each bound to its
-//! provider's API host. A machine lists only its owner's three names, so
-//! it holds only `bxds_` placeholders for that owner's tokens, and boxd's
-//! egress proxy puts the real token into requests to that host.
+//! Every owner (user) who places agents gets unattached boxd secrets, one
+//! per plan account ([`names::plan_slot_secret`]: up to
+//! [`names::MAX_PLAN_ACCOUNTS`] Claude and ChatGPT accounts, one
+//! OpenRouter key), each bound to its provider's API host. A machine
+//! lists only its owner's names, so it holds only `bxds_` placeholders
+//! for that owner's tokens, and boxd's egress proxy puts the real token
+//! into requests to that host. A plan's first account keeps the one name
+//! older nodes know; the templates name each slot's account, and the node
+//! routes the plan's calls between them.
 //!
 //! [`PlanSync`] keeps the values fresh: it reads each owner's credential
 //! through [`PlanCredentials`] (refreshed once half its lifetime is over,
@@ -26,8 +30,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
-use aura_core_auth::{InferenceCredential, Owner, ProviderKind};
+use aura_core_auth::{Owner, PlanAccount, ProviderKind};
 use aura_core_protocol::cloud::PlanTemplate;
 use aura_core_types::time::now_ms;
 use parking_lot::Mutex;
@@ -57,37 +60,12 @@ pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
     }
 }
 
-/// Where the hub reads its users' plan credentials. The app implements
-/// it over its credential vault; a web service over its users' store.
-#[async_trait]
-pub trait PlanCredentials: Send + Sync {
-    /// `owner`'s `kind` credential, refreshed once half its lifetime is
-    /// over (a machine keeps its token while no hub runs) and always when
-    /// it expires within `margin_secs`; `Ok(None)` when `owner` has not
-    /// linked it.
-    ///
-    /// # Errors
-    ///
-    /// When the link needs a new sign-in or the refresh failed.
-    async fn credential(
-        &self,
-        owner: &Owner,
-        kind: ProviderKind,
-        margin_secs: i64,
-    ) -> Result<Option<InferenceCredential>, String>;
+mod credentials;
 
-    /// The plans `owner` has linked and can use.
-    fn linked(&self, owner: &Owner) -> Vec<ProviderKind>;
+pub use credentials::PlanCredentials;
 
-    /// The headers and preamble `kind` requests need (bearer empty).
-    fn shape(&self, kind: ProviderKind) -> Option<InferenceCredential>;
-
-    /// Headers that belong to this owner's link, on top of [`Self::shape`].
-    /// ChatGPT's account id is per user, so it cannot live on the shape.
-    fn owner_headers(&self, _owner: &Owner, _kind: ProviderKind) -> Vec<(String, String)> {
-        Vec::new()
-    }
-}
+/// One secret of a plan: the plan and the account's place (from 0).
+type Slot = (ProviderKind, usize);
 
 /// One plan's state for an owner, for the HOST tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,8 +85,8 @@ pub struct PlanStatus {
 #[derive(Default)]
 struct OwnerState {
     /// Hash of the value each secret holds now.
-    hashes: HashMap<ProviderKind, [u8; 32]>,
-    synced_ms: HashMap<ProviderKind, u64>,
+    hashes: HashMap<Slot, [u8; 32]>,
+    synced_ms: HashMap<Slot, u64>,
     failures: u32,
     retry_at: Option<Instant>,
     error: Option<String>,
@@ -159,39 +137,76 @@ impl PlanSync {
         }
     }
 
-    /// The three secret names of `owner`, in [`PLAN_KINDS`] order.
+    /// The secret names of `owner`: each plan's first, in [`PLAN_KINDS`]
+    /// order, then the other accounts' slots.
     #[must_use]
     pub fn secret_names(&self, owner: &Owner) -> Vec<String> {
         let tag = names::owner_tag(owner);
-        PLAN_KINDS
-            .iter()
-            .filter_map(|kind| names::plan_secret(&tag, &self.install, *kind))
+        all_slots()
+            .filter_map(|(kind, slot)| names::plan_slot_secret(&tag, &self.install, kind, slot))
             .collect()
     }
 
-    /// The templates a machine of `owner` gets in its claim: one per
-    /// plan, linked or not, so a plan linked later works there at once.
+    /// The templates a machine of `owner` gets in its claim, in
+    /// [`Self::secret_names`] order: each plan's first, linked or not, so
+    /// a plan linked later works there at once, and a slot of each other
+    /// account. Each names the account whose token its secret holds.
     #[must_use]
     pub fn templates(&self, owner: &Owner) -> Vec<PlanTemplate> {
         let tag = names::owner_tag(owner);
-        PLAN_KINDS
+        let linked = self.credentials.linked(owner);
+        let accounts: HashMap<ProviderKind, Vec<Option<PlanAccount>>> = PLAN_KINDS
             .iter()
-            .filter_map(|kind| {
-                let env = names::plan_secret(&tag, &self.install, *kind)?;
-                let shape = self.credentials.shape(*kind);
+            .map(|kind| (*kind, self.slots_of(owner, *kind, &linked)))
+            .collect();
+        all_slots()
+            .filter_map(|(kind, slot)| {
+                let account = accounts[&kind].get(slot).cloned().flatten();
+                if slot > 0 && account.is_none() {
+                    return None;
+                }
+                let env = names::plan_slot_secret(&tag, &self.install, kind, slot)?;
+                let shape = self.credentials.shape(kind);
                 let mut headers = shape
                     .as_ref()
                     .map(|s| s.headers.clone())
                     .unwrap_or_default();
-                headers.extend(self.credentials.owner_headers(owner, *kind));
+                headers.extend(match &account {
+                    Some(account) => self.credentials.account_headers(owner, kind, &account.id),
+                    None => self.credentials.owner_headers(owner, kind),
+                });
                 Some(PlanTemplate {
                     provider: kind.id().to_string(),
                     env,
                     headers,
                     system_preamble: shape.and_then(|s| s.system_preamble),
                     placeholder: None,
+                    account: account.as_ref().map(|a| a.id.clone()),
+                    label: account.map(|a| a.label),
                 })
             })
+            .collect()
+    }
+
+    /// What each of `owner`'s `kind` secrets holds, in slot order: an
+    /// account's token, or (`None`) the plan's one credential. Empty when
+    /// `kind` is not among the `linked` plans.
+    fn slots_of(
+        &self,
+        owner: &Owner,
+        kind: ProviderKind,
+        linked: &[ProviderKind],
+    ) -> Vec<Option<PlanAccount>> {
+        if !linked.contains(&kind) {
+            return Vec::new();
+        }
+        let accounts = self.credentials.accounts(owner, kind);
+        if accounts.is_empty() {
+            return vec![None];
+        }
+        (accounts.into_iter())
+            .take(names::plan_slots(kind))
+            .map(Some)
             .collect()
     }
 
@@ -226,8 +241,8 @@ impl PlanSync {
         }
     }
 
-    /// Point `owner`'s `kind` secret at [`UNLINKED`] now (they signed out
-    /// of it).
+    /// Point `owner`'s `kind` secrets at [`UNLINKED`] now (they signed out
+    /// of it); the next sync puts back any account still linked.
     ///
     /// # Errors
     ///
@@ -236,7 +251,10 @@ impl PlanSync {
         let tag = names::owner_tag(owner);
         let gate = self.gate(&tag);
         let _one = gate.lock().await;
-        self.set(&tag, kind, UNLINKED).await
+        for slot in 0..names::plan_slots(kind) {
+            self.set(&tag, (kind, slot), UNLINKED).await?;
+        }
+        Ok(())
     }
 
     /// Delete `owner`'s secrets and forget them (the user was removed).
@@ -264,12 +282,15 @@ impl PlanSync {
             .filter_map(|kind| {
                 let host = plan_host(*kind)?;
                 let unlinked = hash(host, UNLINKED);
+                let holds_token = |slot| {
+                    state
+                        .and_then(|s| s.hashes.get(&(*kind, slot)))
+                        .is_some_and(|h| *h != unlinked)
+                };
                 Some(PlanStatus {
                     kind: *kind,
-                    linked: state
-                        .and_then(|s| s.hashes.get(kind))
-                        .is_some_and(|h| *h != unlinked),
-                    synced_ms: state.and_then(|s| s.synced_ms.get(kind).copied()),
+                    linked: (0..names::plan_slots(*kind)).any(holds_token),
+                    synced_ms: state.and_then(|s| s.synced_ms.get(&(*kind, 0)).copied()),
                     host,
                     error: state.and_then(|s| s.error.clone()),
                 })
@@ -288,43 +309,60 @@ impl PlanSync {
         let linked = self.credentials.linked(owner);
         let mut first_error: Option<String> = None;
         for kind in PLAN_KINDS {
-            let value = if linked.contains(&kind) {
-                let Some(value) = self.linked_value(owner, &tag, kind, &mut first_error).await
-                else {
-                    continue;
+            let accounts = self.slots_of(owner, kind, &linked);
+            for slot in 0..names::plan_slots(kind) {
+                let value = match accounts.get(slot) {
+                    Some(account) => {
+                        let account = account.as_ref().map(|a| a.id.as_str());
+                        let held = (kind, slot);
+                        let value = self.linked_value(owner, &tag, held, account, &mut first_error);
+                        let Some(value) = value.await else {
+                            continue;
+                        };
+                        value
+                    }
+                    None => zeroize::Zeroizing::new(UNLINKED.to_string()),
                 };
-                value
-            } else {
-                zeroize::Zeroizing::new(UNLINKED.to_string())
-            };
-            if let Err(err) = self.set(&tag, kind, &value).await {
-                self.fail(&tag, err.to_string());
-                if strict {
-                    return Err(err);
+                if let Err(err) = self.set(&tag, (kind, slot), &value).await {
+                    self.fail(&tag, err.to_string());
+                    if strict {
+                        return Err(err);
+                    }
+                    return Ok(());
                 }
-                return Ok(());
             }
         }
         self.note_synced(tag, first_error);
         Ok(())
     }
 
-    /// What `owner`'s `kind` secret holds while they have that plan
-    /// linked: its bearer token, or [`UNLINKED`] when they have none.
-    /// `None` keeps whatever the secret holds now: the credential failed
-    /// (noted in `first_error`), and the secret was set before.
+    /// What `owner`'s secret `slot` holds while they have its plan linked:
+    /// the bearer token of `account` (or of the plan's one credential), or
+    /// [`UNLINKED`] when they have none. `None` keeps whatever the secret
+    /// holds now: the credential failed (noted in `first_error`), and the
+    /// secret was set before.
     async fn linked_value(
         &self,
         owner: &Owner,
         tag: &str,
-        kind: ProviderKind,
+        slot: Slot,
+        account: Option<&str>,
         first_error: &mut Option<String>,
     ) -> Option<zeroize::Zeroizing<String>> {
-        match self
-            .credentials
-            .credential(owner, kind, PLAN_MARGIN_SECS)
-            .await
-        {
+        let kind = slot.0;
+        let credential = match account {
+            Some(account) => {
+                (self.credentials)
+                    .account_credential(owner, kind, account, PLAN_MARGIN_SECS)
+                    .await
+            }
+            None => {
+                (self.credentials)
+                    .credential(owner, kind, PLAN_MARGIN_SECS)
+                    .await
+            }
+        };
+        match credential {
             Ok(Some(credential)) => Some(zeroize::Zeroizing::new(credential.bearer)),
             Ok(None) => Some(zeroize::Zeroizing::new(UNLINKED.to_string())),
             Err(err) => {
@@ -335,7 +373,7 @@ impl PlanSync {
                     .owners
                     .lock()
                     .get(tag)
-                    .is_some_and(|s| s.hashes.contains_key(&kind));
+                    .is_some_and(|s| s.hashes.contains_key(&slot));
                 (!known).then(|| zeroize::Zeroizing::new(UNLINKED.to_string()))
             }
         }
@@ -369,9 +407,10 @@ impl PlanSync {
         state.error = Some(error);
     }
 
-    /// Set `tag`'s `kind` secret to `value` unless it already holds it.
-    async fn set(&self, tag: &str, kind: ProviderKind, value: &str) -> CloudResult<()> {
-        let Some(name) = names::plan_secret(tag, &self.install, kind) else {
+    /// Set `tag`'s secret `slot` to `value` unless it already holds it.
+    async fn set(&self, tag: &str, slot: Slot, value: &str) -> CloudResult<()> {
+        let kind = slot.0;
+        let Some(name) = names::plan_slot_secret(tag, &self.install, kind, slot.1) else {
             return Ok(());
         };
         let Some(host) = plan_host(kind) else {
@@ -382,7 +421,7 @@ impl PlanSync {
             .owners
             .lock()
             .get(tag)
-            .and_then(|s| s.hashes.get(&kind))
+            .and_then(|s| s.hashes.get(&slot))
             .is_some_and(|h| *h == digest);
         if unchanged {
             return Ok(());
@@ -395,13 +434,23 @@ impl PlanSync {
                 replace_in: vec!["headers".to_string()],
             })
             .await?;
-        tracing::info!(owner = %tag, plan = kind.id(), linked = value != UNLINKED, "plan secret set");
+        tracing::info!(owner = %tag, plan = kind.id(), slot = slot.1, linked = value != UNLINKED, "plan secret set");
         let mut owners = self.owners.lock();
         let state = owners.entry(tag.to_string()).or_default();
-        state.hashes.insert(kind, digest);
-        state.synced_ms.insert(kind, now_ms());
+        state.hashes.insert(slot, digest);
+        state.synced_ms.insert(slot, now_ms());
         Ok(())
     }
+}
+
+/// Every plan secret's slot: each plan's first, in [`PLAN_KINDS`] order,
+/// then the others.
+fn all_slots() -> impl Iterator<Item = Slot> {
+    let first = PLAN_KINDS.iter().map(|kind| (*kind, 0));
+    let others = PLAN_KINDS
+        .iter()
+        .flat_map(|kind| (1..names::plan_slots(*kind)).map(move |slot| (*kind, slot)));
+    first.chain(others)
 }
 
 #[cfg(test)]

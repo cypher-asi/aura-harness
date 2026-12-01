@@ -5,8 +5,9 @@
 //! merge-tree --write-tree` of the target and the entry's head. It needs
 //! no worktree and writes nothing a checkout sees (only loose objects and,
 //! for a remote entry, private refs it deletes again), so it runs beside
-//! the processor. Conflicts only in generated files ([`crate::resolve`])
-//! don't count: the queue resolves those itself.
+//! the processor. Conflicts only in generated files and the target's
+//! union files ([`crate::resolve`]) don't count: the queue resolves those
+//! itself.
 //!
 //! The probe is a warning, never a verdict: the entry stays queued, and
 //! the real merge at its turn decides. Its agent can fix the conflict
@@ -17,6 +18,7 @@ use crate::error::QueueError;
 use crate::git;
 use crate::integrate::RepoPaths;
 use crate::resolve;
+use crate::union_files::UnionFiles;
 
 /// What a probe found: the files that would conflict, against which
 /// commit of the target.
@@ -96,7 +98,8 @@ async fn merge_tree(
             reason: merged.stderr,
         });
     }
-    let (real, _generated) = resolve::split(&conflicted);
+    let union = UnionFiles::at(dir, &tip, timeout).await?;
+    let (real, _generated) = resolve::split(&conflicted, &union);
     Ok((!real.is_empty()).then_some(Conflict {
         target_tip: tip,
         files: real,

@@ -241,7 +241,6 @@ fn test_click_sandbox_row_selects_and_toggles_dir() {
     app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 11));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
     let names: Vec<&str> = app
         .sandbox()
         .rows()
@@ -266,7 +265,6 @@ fn test_click_agent_row_switches_and_new_row_creates() {
 
     // Projects take lines 4 and 7, agents 5 and 8, the gap 6.
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 8));
-    assert_eq!(app.focus(), PanelFocus::Swarm);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 6));
@@ -425,22 +423,18 @@ fn test_wheel_over_agents_scrolls_without_switching() {
     assert_eq!(app.agents_scroll(), 3);
     assert_eq!(app.selected_agent(), selected);
     assert!(rx.try_recv().is_err());
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert_eq!(app.scroll_offset(), 0);
 
     // Three rows a notch, as in the chat.
+    app.handle_mouse(mouse(MouseEventKind::ScrollDown, 5, 5));
     app.handle_mouse(mouse(MouseEventKind::ScrollUp, 5, 5));
     assert_eq!(app.agents_scroll(), 0);
-    app.handle_mouse(mouse(MouseEventKind::ScrollDown, 5, 5));
-    assert_eq!(app.agents_scroll(), 3);
 
-    // A key brings the highlight back into view. Up from the first agent
-    // has no agent to reach, so the highlight stays where it is.
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::empty()));
-    assert_eq!(app.selected_agent(), selected);
+    // A highlight the session moves brings its row back into view.
+    app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
+    assert_ne!(app.selected_agent(), selected);
     app.sync_agents_scroll(2);
-    assert_eq!(app.agents_scroll(), 1);
+    assert_eq!(app.agents_scroll(), 3);
 }
 
 #[test]

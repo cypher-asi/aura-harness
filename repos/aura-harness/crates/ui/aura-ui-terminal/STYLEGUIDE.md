@@ -227,11 +227,17 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 
 ### Borders and Panels
 
-- **Every panel**: `faint` border, focused or not, and the input box's
-  the same way. The accent is not a panel border
+- **Every panel**: `faint` border, and the input box's the same way. No
+  panel is ever selected, so none is drawn as one. The accent is not a
+  panel border
 - **Menus**: `muted` border
+- **Notices**: one too long for the row under the right column wraps in
+  a box over the bottom third of that column's lowest panel: a menu's
+  border on a `surface` fill, a blank column in from the panel's sides
+  and standing on its bottom border. The fill hides the list under it,
+  in the desktop too, where the list's rows are drawn taller
 - **The to-do drawer, queue and benchmark panels**: the Chat panel's
-  border, focused or not, joined to it by `├`/`┤`
+  border, joined to it by `├`/`┤`
 - **Approval dialog**: `warning` border
 - **Code blocks and step rules**: `faint`
 - **Spacing**: panels side by side sit one blank column apart and one
@@ -329,14 +335,14 @@ without moving the highlight (`WheelViews`).
     3d ago · user · added
 ```
 
-⏎ or a click opens a memory's history in the tab: a `muted` title (its
-id, its change count, `Esc to go back`), the memory's text now or
-`Removed.`, then each transaction about it, oldest first, as
+A click opens a memory's history in the tab: a `← MEMORY` row in `text`,
+underlined under the pointer, which goes back to the list; a `muted`
+title (its id and its change count); the memory's text now or
+`Removed.`; then each transaction about it, oldest first, as
 `#seq added/edited/removed/imported · who · when` in `list_primary`. The
-text the transaction set follows it, indented and `muted`. ↑↓ scroll the
-history and Esc goes back to the list. A memory's history comes from the
-kernel's record, so a cloud agent's memories show once its record is
-copied back.
+text the transaction set follows it, indented and `muted`. The wheel
+scrolls the history. A memory's history comes from the kernel's record,
+so a cloud agent's memories show once its record is copied back.
 
 Opening a thread or a message shows the conversation over the chat,
 headed `THREAD` and its subject, in capitals, with its message count.
@@ -347,9 +353,9 @@ two columns. Headers and text are `text`, as the chat is. `n`/`p`
 move between messages, ⏎ or Space folds one, `e`/`c` unfold or fold
 them all, and Esc closes the view.
 
-- **Frame and dividers**: `faint`, whether or not the panel is focused
-- **Selected tab**: an accent border around the cell, focused or not.
-  The label is `text`, with no fill and no bold
+- **Frame and dividers**: `faint`
+- **Selected tab**: an accent border around the cell. The label is
+  `text`, with no fill and no bold
 - **Hovered inactive tab**: `surface_hover` fill with a `muted` label
 - **Other tabs**: `muted` label, no fill
 - **Title**: `text` in capitals, no fill and no bold, like the selected
@@ -378,11 +384,10 @@ ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
 All light as the labelled tabs do when shown or under the pointer.
 While the pointer is over an icon tab, its name (`Archive`,
 `Integrations`, `Bench`, `Host`) shows on the row under the bar,
-right-aligned under the icon and shaded like a hovered button. Left and
-Right move through the tabs in the order drawn; Alt+1 to Alt+7 keep
-their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4, ARCHIVE 5,
-INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an icon keeps its
-key.
+right-aligned under the icon and shaded like a hovered button. Alt+1 to
+Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4,
+ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an
+icon keeps its key.
 
 ```text
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
@@ -419,9 +424,9 @@ started (`components::relative_time`), cut with `…`.
   the right, its runs and checks under it), a run (its name at the
   right, the spinner while it works, its check, cost and time under it)
   and the agents a run spawned, `muted`, with their title.
-- The whole item is one row of the list: the keys, the wheel, a click or
-  the pointer on either of its rows move by item, and the wheel never
-  moves the highlight. A click on the icon column folds or unfolds.
+- The whole item is one row of the list: the wheel, a click or the
+  pointer on either of its rows move by item, and the wheel never moves
+  the highlight. A click on the icon column folds or unfolds.
 - In the desktop an item is 2.5 grid rows tall, its two lines 1.25
   each, as MEMBERS' are (see the list spacing at the end).
 
@@ -446,11 +451,12 @@ workflows' rows are built.
 +  New workflow
 ```
 
-Its keys: Enter or a click opens the workflow in the main area, where
-its canvas is drawn; `n` makes one and `r` renames it, both asking for
-the name on the input line; `c` duplicates, `e` turns it on or off, `g`
-runs it now; `x` or Delete asks `Delete "name"? y/N` on the input line
-and deletes only on `y`.
+A click opens the workflow in the main area, where its canvas is drawn,
+and a click on `+ New workflow` makes one, asking for its name on the
+input line. A row's right-click menu holds `Open`, `Rename…` (asking for
+the name the same way), `Duplicate`, `Turn on` or `Turn off`, `Run now`
+and `Delete…`, which asks `Delete "name"? y/N` on the input line and
+deletes only on `y`.
 
 ### Integrations
 
@@ -461,8 +467,8 @@ MEMBERS). No per-integration glyph is drawn, and nothing else goes on
 the row, no description, status or action. The dot is the shared `components::StatusDot`
 (`aura-ui-widgets`), as a channel's QUEUE marks its merges: `●` in
 `success` connected, hollow `○` in `muted` not connected, `●` in
-`error` failed, `◐` in `success` while a Connect or Test runs. On the
-highlighted row the dot takes the selection's colours, as every list's
+`error` failed, `◐` in `success` while a Connect or Test runs. On a row
+lit in the selection's colours the dot takes them too, as every list's
 icon does.
 
 ```text
@@ -472,8 +478,8 @@ icon does.
 ```
 
 What can be done with one is in its menu, as for a project: a click or
-a right click opens it at the pointer, Enter under the highlighted
-row's name. It holds `Connect…`, `Settings` with a `›` and a submenu of
+a right click opens it at the pointer. It holds `Connect…`, `Settings`
+with a `›` and a submenu of
 the settings, each with its current value, `Test` and `Disconnect`,
 only those that apply. No letter key runs an action. Connect asks for
 the key in the input, masked like a password; a CLI login says what to
@@ -490,8 +496,8 @@ What the rows are depends on what the tab shows:
 - **Lists** (SANDBOX, REPO, PROCESSES, TRACE, TASKS, KERNEL, MEMBERS, INBOX,
   MEMORY,
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
-  status glyph, its name and its details on the right. ↑↓ move the
-  selection and ⏎ opens it.
+  status glyph, its name and its details on the right. A click opens it,
+  the wheel scrolls the list and a right click opens the row's menu.
 - **Both lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
   ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
   drawer, the queued-messages panel, TASKS and the file lists) are in
@@ -514,10 +520,9 @@ What the rows are depends on what the tab shows:
   `list_secondary` under the title, who does it and how it stands
   (`RUS200 · working`, `FEN6 · done`, `closed`, `cancelled`,
   `failed: <why>`). The item under
-  the pointer or the keyboard fills all its rows. Tasks list newest
-  first by their last update, and the highlight stays on its task when
-  the order changes. A click on any of its rows, or ⏎, opens the agent the
-  row was given to.
+  the pointer, and the item whose menu is open, fill all their rows.
+  Tasks list newest first by their last update. A click on any of its
+  rows opens the agent the row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -533,19 +538,20 @@ What the rows are depends on what the tab shows:
   (`· to members`, `· to the coordinator`, `· plan · RUS3`, the code
   of the member planning it). A message over 80 characters shows its
   one-line model summary once it comes, until then the message cut at a
-  word with `…`. The highlight and the pointer light the item as a
-  `list_row` does. ⏎ or a click jumps the chat back to the message: it
-  scrolls so the message starts a row below the top and lights its rows
-  in `selection` on `on_selection` for 1.2 seconds; the focus stays on
-  the list. A `/plan` request opens its planner's own chat instead,
-  jumped and lit the same way, or says the planner has left. The wheel scrolls the list only, never the highlight.
+  word with `…`. The pointer lights the item as a `list_row` does. A
+  click jumps the chat back to the message: it scrolls so the message
+  starts a row below the top and lights its rows in `selection` on
+  `on_selection` for 1.2 seconds. A `/plan` request opens its planner's
+  own chat instead, jumped and lit the same way, or says the planner has
+  left. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as
   a document built with `components::Info`. The whole document scrolls
-  with ↑↓, PgUp/PgDn and Home/End. Its plain color is `list_primary`
-  in a side panel (`Info::side_panel()`) and `text` where it opens in
-  place of the chat or over it (the RECORD and PROCESS views, a
-  project's info box).
+  with the wheel, a line a notch; one shown over the chat (the RECORD and
+  PROCESS views) also with ↑↓, PgUp/PgDn and Home/End. Its plain color is
+  `list_primary` in a side panel (`Info::side_panel()`) and `text` where
+  it opens in place of the chat or over it (the RECORD and PROCESS views,
+  a project's info box).
 - **A channel's INFO** is sections only: its top is a `CHANNEL` section
   with the `#slug`, the title and the description on indented lines
   under it, as COORDINATOR, MEMBERS, PROJECT and AGENTS RUN have theirs.
@@ -576,22 +582,19 @@ What the rows are depends on what the tab shows:
     first failing test, else what happened), else `PR #12` as a link
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
-  - **Lit:** the highlight (while the panel has the focus) and the
-    pointer fill all four rows, as MEMBERS fills its two. On the lit
-    entry row 1 shows its actions as `muted` links before the code
-    (`run next · cancel`); a narrow row drops the code, then the last
-    actions, to keep the title eight columns.
+  - **Lit:** the pointer fills all four rows, as MEMBERS fills its two.
+    On the lit entry row 1 shows its actions as `muted` links before the
+    code (`run next · cancel`); a narrow row drops the code, then the
+    last actions, to keep the title eight columns.
   - **Actions** by state: a failed merge can be requeued; a waiting one
     prioritized (run next) or cancelled, and a parked one unparked too;
     a running or merged one has none. Each sends one `QueueAction` and
     opens no page; the row shows what the next `MergeQueueView` says.
-  - **Keys:** ↑↓ move by entry, PgUp/PgDn a page, Home/End to the ends;
-    on the highlighted entry `r` requeues, `p` prioritizes, `x` cancels
-    and `u` unparks, each only when the entry offers it. The wheel
-    scrolls an entry a notch and never moves the highlight.
-  - **Detail:** Enter, or a click on an entry off its links, shows that
-    entry as a document in place of the list, under a `← QUEUE` row that
-    goes back (as Esc does): BROKEN, its state and sha, its branch, its
+  - **The wheel** scrolls an entry a notch. No key works the list: its
+    actions are the links on the lit entry.
+  - **Detail:** a click on an entry off its links shows that entry as a
+    document in place of the list, under a `← QUEUE` row that goes
+    back: BROKEN, its state and sha, its branch, its
     failing tests and their output first, then Agent, Found, Queued,
     Started, Finished, Attempts, Merged, PR, Overlaps, what happened and
     its actions, one link a line. The pointer on a time there shows it
@@ -614,7 +617,8 @@ RESOURCES  1 near full             section   plain, then a muted note
 ● MERGED  a1b2c3d                 marked    a status dot, then a section
   aura/feat-parser                 link      plain, underlined
 
-[p] pull changes  [s] sleep        actions   primary keys, muted labels
+[ pull changes ]  [ sleep ]       buttons   text, shaded under the pointer;
+                                             wrap onto the next row
 ```
 
 - **Sections**: titled in the plain color, regular weight, flush left, with
@@ -676,30 +680,31 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │ ▸ Finished to-dos  1                         │
 ├──────────────────────────────────────────────┤
-│  →  Add a follow-up                   ◔ 23%  │
+│  →  Add a follow-up                          │
 └──────────────────────────────────────────────┘
- qwen3:4b · 96% cached · 2 calls  ● Ready
+ qwen3:4b · 2 calls     ● Ready  ⌂ local  ◔ 23%
 ```
 
-- **Context ring**: how full the agent's context window is sits at the
-  right end of the input box's first row, two columns left of `■ Stop`
-  while a turn runs: a ring that fills clockwise by quarters (`○` up to
-  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`) and the share,
-  `◔ 25%`. With no window known it is the tokens alone (`50.0k`); under
-  `gate` it is left out. It takes the share's colour: `muted`, `warning`
-  from 75%, `error` from 90%, on `surface_hover` while the pointer is on
-  it. The typed text wraps before it, and a box too narrow to leave
-  eight columns for typing drops the ring before the stop button.
-- **Context card**: the pointer on the ring opens a card above the input
-  box, right-aligned with it and standing on its divider. Like the `/`
-  menu it has a `CONTEXT` title and a hint, `click for details`, in its
-  bottom border. Inside are `25% full`, in `text` until the share
-  warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
-  an estimate), then the stacked bar and a row per part with tokens,
-  the part's glyph in its colour beside its name, its tokens at the
-  right. Free space has no row; the bar shows it. A short chat drops
-  part rows from the end, and with no room for the share and the bar
-  there is no card. The menus and modals draw over it.
+- **Context ring**: how full the agent's context window is ends the
+  footer, two columns past the placement switch: a ring that fills
+  clockwise by quarters (`○` up to 12%, `◔` to 37%, `◑` to 62%, `◕` to
+  87%, then `●`) and the share, `◔ 25%`. With no window known it is the
+  tokens alone (`50.0k`); under `gate` it is left out. It takes the
+  share's colour: `muted`, `warning` from 75%, `error` from 90%, on
+  `surface_hover` while the pointer is on it. It stays there whichever
+  chat tab is shown. A footer too narrow to keep eight columns beside it
+  goes without it; the placement switch gives way first.
+- **Context card**: the pointer on the ring opens a card above it,
+  right-aligned with it and standing on the row above the footer, over
+  the input box. Like the `/` menu it has a `CONTEXT` title and a hint,
+  `click for details`, in its bottom border. Inside are `25% full`, in
+  `text` until the share warns, with `50.0k / 200k tokens` in `muted`
+  at the right (`~` before an estimate), then the stacked bar and a row
+  per part with tokens, the part's glyph in its colour beside its name,
+  its tokens at the right. Free space has no row; the bar shows it. A
+  short Chat column drops part rows from the end, and with no room for
+  the share and the bar there is no card. The menus and modals draw
+  over it.
 
 ```text
          ┌ CONTEXT ───────────────────────────────┐
@@ -709,8 +714,7 @@ under a fold arrow, then the timeline, newest first.
          │ █ Tools                           8.0k │
          │ █ Messages                       37.5k │
          └───────────────────── click for details ┘
-├─────────────────────────────────────────────────┤
-│  →  Add a follow-up                      ◔ 25%  │
+                            ● Ready  ⌂ local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -940,9 +944,9 @@ under a fold arrow, then the timeline, newest first.
   many are still open, and the wheel over the drawer's rows scrolls
   them; elsewhere on the chat the wheel scrolls the chat. A click on an item opens the
   agent it was given to, as its MEMBERS row would; an item given to no
-  agent opens nothing. The drawer has no highlight, so no key opens an
-  item; on TASKS, a click and ⏎ both open the agent a row was given to
-  (a todo's task's agent, else its assignee), never the request's. It gives up rows before the queue, the benchmark panel and
+  agent opens nothing. No key opens an item; on TASKS, a click opens the
+  agent a row was given to (a todo's task's agent, else its assignee),
+  never the request's. It gives up rows before the queue, the benchmark panel and
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
   While the agent works to a plan, the plan heads the drawer's items on
@@ -963,11 +967,13 @@ under a fold arrow, then the timeline, newest first.
   2,000 characters; a bigger one is refused whole and says so.
 - **Footer**: the mode outside agent mode, the approval level, the model
   and what the agent has used in `muted`, separated by `faint` dots,
-  with the status at the right, on the screen's last row. Parts that
-  don't fit drop from the right.
-- **Placement switch**: the footer's right end, `⌂ local` in `muted` or
-  `☁  cloud` in `primary`, with the machine's state when it isn't ready
-  and the owner for another user's agent. Under the pointer it lights
+  with the status, the placement switch and the context ring at the
+  right, on the screen's last row. Parts that don't fit drop from the
+  right.
+- **Placement switch**: the footer's right end, two columns before the
+  context ring, `⌂ local` in `muted` or `☁  cloud` in `primary`, with
+  the machine's state when it isn't ready and the owner for another
+  user's agent. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
   move or on another user's agent. A click shows the move at once: a
@@ -1070,19 +1076,24 @@ column with its panel; the agents panel stays.
   the agent. A selected node shows its settings as `label  value` rows.
   A webhook ignition's settings show its URL and secret once, when the
   secret is made: the secret in `text`, `Shown once: only its hash is
-  kept` under it in `warning`, and a `[ copy secret ]` button (or `c`).
-  After that only `[ regenerate secret ]` (or `g`), which makes a new one.
+  kept` under it in `warning`, and a `[ copy secret ]` button. After
+  that only `[ regenerate secret ]`, which makes a new one.
   Esc goes back to the runs, then closes the workflow.
 
 ### Interactive Elements
 
-- **Selected item**: `selection` fill, `on_selection` text
+- **Selected item**: `selection` fill, `on_selection` text. No panel
+  has the keys, so no list lights a highlight of its own. The agents
+  panel's lists light what is on screen (the agent, channel, benchmark
+  or workflow); the RECORD and side panels light the row whose menu is
+  open and the row whose view is open over the chat
 - **Hover state**: `surface_hover` fill
 - **The wheel** scrolls a list's rows and never moves its highlight, so it
-  never opens a channel or an agent; keys and clicks do. A list scrolled
-  past its highlight stays put until the highlight moves or a key is
-  pressed, then shows the highlight again. The lists in dialogs (the
-  model selector, the folder browser) scroll the same way.
+  never opens a channel or an agent; clicks do. A list scrolled past its
+  highlight stays put until the highlight moves (a click, a menu item,
+  the session jumping to another agent), then shows the highlight again;
+  typing leaves it where it is. The lists in dialogs (the model
+  selector, the folder browser) scroll the same way.
   The hover stays on what it was on while the wheel scrolls rows under
   a still pointer, and so do the hover's underline and tooltip; the
   pointer's next move updates it.
@@ -1220,9 +1231,9 @@ and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
 
-The context ring sits at the bottom right of the chat text, in the
-margin beside it. On the desktop (`App::set_host_rings`) those cells
-stay blank and the window draws the ring and its card itself: Cursor's
+The context ring ends the footer, past the placement switch. On the
+desktop (`App::set_host_rings`) those cells stay blank and the window
+draws the ring and its card itself: Cursor's
 progress ring, a faint track in the ring's colour with the arc in full
 colour over it, clockwise from the top, as tall as the text's capitals,
 and above it a panel of how full the window is. A terminal shows the

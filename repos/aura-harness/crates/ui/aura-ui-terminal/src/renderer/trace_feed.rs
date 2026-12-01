@@ -2,9 +2,9 @@
 
 use super::chrome::Body;
 use super::graph::status_glyph;
-use super::side_list::{render_empty, render_hidden};
-use crate::app::{HoverTarget, PanelFocus};
-use crate::components::{CellState, StatusIcon};
+use super::side_list::{render_empty, render_hidden, Lit};
+use crate::app::{HoverTarget, MenuTarget};
+use crate::components::StatusIcon;
 use crate::view::{ListItem, ListView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, Frame};
@@ -18,7 +18,6 @@ pub(super) fn render_trace_feed(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     let feed = app.trace_feed();
     if feed.is_empty() && feed.hidden() > 0 {
         render_hidden(frame, inner, ("steps", feed.hidden()), theme);
@@ -29,29 +28,19 @@ pub(super) fn render_trace_feed(
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_trace_scroll(visible);
     app.set_trace_rows_area(body.rows(), scroll);
-    let list = trace_list(app, (scroll, visible), is_focused, theme);
+    let list = trace_list(app, (scroll, visible), theme);
     let tab = PaneTab::Side(SidePanelTab::Trace);
     body.draw_list(frame, app, (tab, list), theme);
 }
 
-/// The steps on screen, the `visible` from `first` on: the panel's cursor
-/// on one while it is `focused`.
-fn trace_list(
-    app: &App,
-    (first, visible): (usize, usize),
-    focused: bool,
-    theme: &Theme,
-) -> ListView {
-    let hovered = match app.hover() {
-        Some(HoverTarget::TraceRow(index)) => Some(index),
-        _ => None,
-    };
+/// The steps on screen, the `visible` from `first` on.
+fn trace_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
+    let lit = trace_lit(app);
     let feed = app.trace_feed();
-    let selected = feed.selected();
     let items = feed
         .entries()
         .enumerate()
@@ -60,7 +49,7 @@ fn trace_list(
         .map(|(i, entry)| {
             let (glyph, color) = status_glyph(entry.node.status, theme);
             ListItem {
-                state: CellState::of(focused && i == selected, hovered == Some(i)),
+                state: lit.state(i, false),
                 depth: 0,
                 icon: StatusIcon::new(glyph, color),
                 name: entry.node.label.clone(),
@@ -75,4 +64,18 @@ fn trace_list(
         total: feed.len(),
         note: None,
     }
+}
+
+/// The steps the pointer lights: the hovered one, and the selected one
+/// while its menu is open.
+fn trace_lit(app: &App) -> Lit {
+    let hovered = match app.hover() {
+        Some(HoverTarget::TraceRow(index)) => Some(index),
+        _ => None,
+    };
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Step { .. })
+    );
+    Lit::new(hovered, (app.trace_feed().selected(), menu_open))
 }

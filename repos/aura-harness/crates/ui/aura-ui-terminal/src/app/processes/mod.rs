@@ -2,15 +2,13 @@
 //! and the user have running, with the agent that started each one.
 
 use super::{contains, tab_at, App, DetailView, HoverTarget, NotificationType};
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::file_view::FileView;
 use crate::app::wheel_views::WheelList;
 use crate::events::{ProcessSummary, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 pub use side_tab::SidePanelTab;
-
-/// Rows PageUp/PageDown move the highlight in every side-panel tab.
-pub(super) const SIDE_PAGE: isize = 10;
 
 impl App {
     /// Which view the panel below the Record panel shows.
@@ -116,106 +114,8 @@ impl App {
         self.side.processes.selected_item()
     }
 
-    fn select_process(&mut self, index: usize) {
+    pub(in crate::app) fn select_process(&mut self, index: usize) {
         self.side.processes.selected = index.min(self.side.processes.len().saturating_sub(1));
-    }
-
-    fn move_process_selection(&mut self, delta: isize) {
-        self.select_process(self.side.processes.selected.saturating_add_signed(delta));
-    }
-
-    pub(super) fn scroll_processes(&mut self, delta: isize) {
-        self.move_process_selection(delta);
-    }
-
-    /// Navigation keys of the Processes tab.
-    pub(super) fn handle_processes_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.move_process_selection(-1),
-            KeyCode::Down => self.move_process_selection(1),
-            KeyCode::PageUp => self.move_process_selection(-SIDE_PAGE),
-            KeyCode::PageDown => self.move_process_selection(SIDE_PAGE),
-            KeyCode::Home => self.select_process(0),
-            KeyCode::End => self.select_process(usize::MAX),
-            KeyCode::Enter => self.open_selected_process(),
-            _ => {}
-        }
-    }
-
-    /// Shift+Left/Right switches the side panel's tab from either tab.
-    pub(super) fn handle_side_tab_key(&mut self, key: KeyEvent) -> bool {
-        if !key.modifiers.contains(KeyModifiers::SHIFT) {
-            return false;
-        }
-        match key.code {
-            KeyCode::Left => self.show_side_tab(self.side.tab.prev(self.channel_open())),
-            KeyCode::Right => self.show_side_tab(self.side.tab.next(self.channel_open())),
-            _ => return false,
-        }
-        true
-    }
-
-    /// Keys of the side panel's lists that would otherwise go to the input,
-    /// used while it is empty: Home/End jump, Space folds in the trees, and
-    /// each tab's letters (`[`/`]`/`o`/`r` on Repo, `o`/`k`/`l` on
-    /// Processes, `g` on Trace, `p`/`t` on Tasks, `r`/`p`/`x`/`u` on QUEUE).
-    pub(super) fn handle_side_list_shortcut(&mut self, key: KeyEvent) -> bool {
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
-            return false;
-        }
-        match (self.side.tab, key.code) {
-            (_, KeyCode::Home | KeyCode::End) => self.jump_side_list(key),
-            (SidePanelTab::Sandbox, KeyCode::Char(' ')) => self.sandbox.toggle_selected(),
-            (SidePanelTab::Repo, KeyCode::Char(' ')) => self.toggle_repo_changes(),
-            (SidePanelTab::ChannelMembers, KeyCode::Char(' ')) => {
-                self.toggle_channel_member(self.selected_channel_member());
-            }
-            (SidePanelTab::Repo, KeyCode::Char('[')) => self.step_repo_filter(false),
-            (SidePanelTab::Repo, KeyCode::Char(']')) => self.step_repo_filter(true),
-            (SidePanelTab::Repo, KeyCode::Char('o')) => self.open_selected_repo_page(),
-            (SidePanelTab::Repo, KeyCode::Char('r')) => self.request_repo(true),
-            (SidePanelTab::Tasks, KeyCode::Char(' ')) => self.task_list.toggle_selected(),
-            (SidePanelTab::Tasks, KeyCode::Char('p')) => self.open_selected_row_plan(),
-            (SidePanelTab::Tasks, KeyCode::Char('t')) => self.jump_to_todo_task(),
-            (SidePanelTab::Processes, KeyCode::Char('o')) => self.jump_to_selected_owner(),
-            (SidePanelTab::Processes, KeyCode::Char('k') | KeyCode::Delete) => {
-                self.request_kill_selected();
-            }
-            (SidePanelTab::Processes, KeyCode::Char('l')) => self.open_selected_log(),
-            (SidePanelTab::Trace, KeyCode::Char('g')) => self.open_selected_trace_in_graph(),
-            (SidePanelTab::ChannelQueue, KeyCode::Char(letter)) => {
-                return self.channel_queue_letter(letter)
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// Home or End on the side panel's open tab: its first or last row,
-    /// or a document's top or end.
-    fn jump_side_list(&mut self, key: KeyEvent) {
-        let index = if key.code == KeyCode::End {
-            usize::MAX
-        } else {
-            0
-        };
-        match self.side.tab {
-            SidePanelTab::Sandbox => self.sandbox.select(index),
-            SidePanelTab::Repo => self.select_repo_row(index),
-            SidePanelTab::Processes => self.select_process(index),
-            SidePanelTab::Host => {
-                self.host_key(key);
-            }
-            SidePanelTab::Trace => self.trace_feed.select(index),
-            SidePanelTab::Tasks => self.task_list.select(index),
-            SidePanelTab::ChannelMembers => self.select_channel_member(index),
-            SidePanelTab::ChannelHistory => self.select_channel_history(index),
-            SidePanelTab::ChannelInfo => self.handle_channel_info_key(key),
-            SidePanelTab::ChannelQueue => self.handle_channel_queue_key(key),
-        }
     }
 
     pub(super) fn open_selected_process(&mut self) {
@@ -225,7 +125,7 @@ impl App {
     }
 
     /// Show the agent that started the highlighted process in the chat.
-    fn jump_to_selected_owner(&mut self) {
+    pub(in crate::app) fn jump_to_selected_owner(&mut self) {
         let Some(process) = self.selected_process_data() else {
             return;
         };
@@ -248,7 +148,7 @@ impl App {
     }
 
     /// Open a background command's output in the file view.
-    fn open_selected_log(&mut self) {
+    pub(in crate::app) fn open_selected_log(&mut self) {
         let Some(path) = self
             .selected_process_data()
             .and_then(|p| p.log_path.clone())
@@ -264,7 +164,7 @@ impl App {
     }
 
     /// Ask to confirm killing the highlighted process.
-    fn request_kill_selected(&mut self) {
+    pub(in crate::app) fn request_kill_selected(&mut self) {
         let Some(process) = self.selected_process_data().cloned() else {
             return;
         };
@@ -307,6 +207,40 @@ impl App {
         true
     }
 
+    /// The menu of the process at a screen cell, highlighting it: open the
+    /// agent that started it, show its log and kill it, each where it
+    /// applies.
+    pub(in crate::app) fn process_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.process_row_at(column, row)?;
+        self.select_process(index);
+        let process = self.selected_process_data()?;
+        let has_owner = !(process.owner_agent_id.is_empty() && process.jump_agent_id.is_empty());
+        let offered = [
+            (MenuItem::OpenAgent, has_owner),
+            (MenuItem::ShowLog, process.log_path.is_some()),
+            (MenuItem::Kill, process.status.is_live() && process.killable),
+        ];
+        let items = offered
+            .into_iter()
+            .filter_map(|(item, offer)| offer.then_some(item));
+        Some((MenuTarget::Process(process.id.clone()), items.collect()))
+    }
+
+    /// Run `item` of process `id`'s menu.
+    pub(in crate::app) fn run_process_item(&mut self, item: MenuItem, id: &str) {
+        let listed = self.processes().iter().position(|process| process.id == id);
+        let Some(index) = listed else {
+            return;
+        };
+        self.select_process(index);
+        match item {
+            MenuItem::OpenAgent => self.jump_to_selected_owner(),
+            MenuItem::ShowLog => self.open_selected_log(),
+            MenuItem::Kill => self.request_kill_selected(),
+            _ => {}
+        }
+    }
+
     /// Clicking a tab shows it. Clicking a row highlights it and opens it
     /// over the chat panel at once, the same in every tab: a file, a
     /// process's details, a trace step, a plan (at the clicked todo), a
@@ -341,7 +275,7 @@ impl App {
                     self.open_selected_process();
                 }
             }
-            SidePanelTab::Host => {}
+            SidePanelTab::Host => self.click_host(column, row),
             SidePanelTab::Trace => {
                 if let Some(index) = self.trace_row_at(column, row) {
                     self.trace_feed.select(index);
@@ -376,7 +310,7 @@ impl App {
         (index < self.sandbox.rows().len()).then_some(index)
     }
 
-    fn trace_row_at(&self, column: u16, row: u16) -> Option<usize> {
+    pub(super) fn trace_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let rows = self
             .areas
             .trace_rows
@@ -414,7 +348,9 @@ impl App {
             SidePanelTab::Processes => self
                 .process_row_at(column, row)
                 .map(HoverTarget::ProcessRow),
-            SidePanelTab::Host => None,
+            SidePanelTab::Host => self
+                .host_button_at(column, row)
+                .map(HoverTarget::HostButton),
             SidePanelTab::Trace => self.trace_row_at(column, row).map(HoverTarget::TraceRow),
             SidePanelTab::Tasks => self.task_row_at(column, row).map(HoverTarget::TaskRow),
             SidePanelTab::ChannelMembers => self

@@ -54,13 +54,12 @@ fn views() -> Vec<IntegrationView> {
     ]
 }
 
-/// INTEGRATIONS in front and focused, drawn, listing [`views`].
+/// INTEGRATIONS in front, drawn, listing [`views`].
 fn integrations_app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Integrations);
     app.process_command(UiCommand::SetIntegrations(views()));
-    app.focus = PanelFocus::Swarm;
     drawn_text(&mut app);
     // The list asked for on showing the tab.
     while rx.try_recv().is_ok() {}
@@ -79,10 +78,9 @@ fn cell_with(app: &mut App, text: &str) -> (u16, u16) {
     (u16::try_from(column).unwrap(), u16::try_from(row).unwrap())
 }
 
-/// Highlight row `index` and open its menu with Enter.
+/// Open row `index`'s menu, as a click on it does.
 fn open_menu_on(app: &mut App, index: usize) {
-    app.select_integration(index);
-    app.handle_key(key(KeyCode::Enter));
+    app.open_integration_menu(index, ratatui::layout::Position::new(0, 0));
 }
 
 fn sent(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, IntegrationAction)> {
@@ -93,7 +91,7 @@ fn sent(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, IntegrationAction)>
 }
 
 #[test]
-fn test_enter_opens_the_highlighted_rows_menu_with_what_applies_to_it() {
+fn test_a_rows_menu_offers_what_applies_to_it() {
     let (mut app, _rx) = integrations_app();
     open_menu_on(&mut app, 0);
     let target = app.context_menu().map(|menu| menu.target.clone());
@@ -107,8 +105,7 @@ fn test_enter_opens_the_highlighted_rows_menu_with_what_applies_to_it() {
     let not_connected = [MenuItem::Connect, MenuItem::Test];
     assert_eq!(menu_items(&app), not_connected, "nothing to disconnect");
     app.handle_key(key(KeyCode::Esc));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    open_menu_on(&mut app, 2);
     let all = [
         MenuItem::Connect,
         MenuItem::Settings,

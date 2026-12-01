@@ -181,7 +181,6 @@ fn panel_tabs_and_dividers_belong_to_the_window() {
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
     stage.drag(tab, tab);
     assert_eq!(stage.shell.tabs.front().tui.chat_tab(), ChatTab::Terminal);
-    assert!(stage.chat().focused);
     assert_eq!(stage.chat().active, Some(terminal));
 
     let before = stage.chat().area;

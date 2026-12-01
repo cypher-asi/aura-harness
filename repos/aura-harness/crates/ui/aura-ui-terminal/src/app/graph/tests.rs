@@ -148,7 +148,7 @@ fn r_jumps_to_the_linked_record_row() {
 }
 
 #[test]
-fn feed_entries_open_as_json_and_g_opens_the_graph() {
+fn feed_entries_open_as_json_and_open_in_graph_opens_the_graph() {
     let mut app = loaded();
     app.process_command(UiCommand::GraphUpsert {
         run_id: "r".into(),
@@ -167,7 +167,7 @@ fn feed_entries_open_as_json_and_g_opens_the_graph() {
     assert!(matches!(&view.body, crate::app::file_view::FileBody::Text(t) if t.contains("\"s2\"")));
 
     app.close_detail();
-    app.open_selected_trace_in_graph();
+    app.open_step_in_graph("r".into(), "s2");
     assert_eq!(app.detail_view(), Some(&DetailView::Graph));
     assert_eq!(app.graph().selected_node().unwrap().id, "s2");
 }

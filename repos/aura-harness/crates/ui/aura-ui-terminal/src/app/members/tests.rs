@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::Pane;
 use crate::events::{AgentSummary, UiCommand, UiEvent};
 use tokio::sync::mpsc;
 
@@ -149,6 +150,21 @@ fn a_new_session_starts_a_run_no_one_has_joined() {
     assert_eq!(listed(&app), rows(&[(LEAD, 0), ("cc", 1)]));
 }
 
+/// Where the tests lay the MEMBERS rows out.
+const ROWS: Rect = Rect::new(80, 4, 40, 10);
+
+/// The screen cell of member row `index`.
+fn member_cell(index: usize) -> (u16, u16) {
+    (ROWS.x + 1, ROWS.y + u16::try_from(index).unwrap())
+}
+
+/// Click member row `index`, the rows laid out at [`ROWS`].
+fn click_member(app: &mut App, index: usize) {
+    app.set_member_rows_area(ROWS, 0);
+    let (column, row) = member_cell(index);
+    app.click_records_panel(column, row);
+}
+
 #[test]
 fn the_highlight_stays_on_its_member_as_others_join() {
     let mut app = app_with_lead();
@@ -157,7 +173,7 @@ fn the_highlight_stays_on_its_member_as_others_join() {
         member("dd", ProcessKind::Task, LEAD, 20),
     ]));
     app.show_members();
-    assert!(app.handle_records_shortcut(KeyEvent::from(KeyCode::End)));
+    click_member(&mut app, 2);
     assert_eq!(app.members()[app.selected_member()].agent_id, "dd");
     app.process_command(UiCommand::SetProcesses(vec![
         member("bb", ProcessKind::Task, LEAD, 10),
@@ -168,7 +184,7 @@ fn the_highlight_stays_on_its_member_as_others_join() {
 }
 
 #[test]
-fn enter_opens_a_members_process_and_o_its_chat() {
+fn a_click_opens_a_members_process_and_its_menu_its_chat() {
     let (tx, mut rx) = mpsc::channel(8);
     let mut app = app_with_lead().with_event_sender(tx);
     app.process_command(UiCommand::SetProcesses(vec![
@@ -176,37 +192,29 @@ fn enter_opens_a_members_process_and_o_its_chat() {
         member("cc", ProcessKind::Agent, LEAD, 20),
     ]));
     app.show_members();
-    app.handle_members_key(KeyEvent::from(KeyCode::Down));
-    app.handle_members_key(KeyEvent::from(KeyCode::Enter));
+    click_member(&mut app, 1);
     assert!(
         matches!(app.detail_view(), Some(DetailView::Process(p)) if p.id == "task:bb"),
-        "Enter opens the member's process"
+        "a click opens the member's process"
     );
 
-    assert!(app.handle_records_shortcut(KeyEvent::from(KeyCode::Char('o'))));
+    let (column, row) = member_cell(1);
+    assert!(app.open_row_menu(Pane::Records, column, row));
+    app.pick_menu_item(MenuItem::OpenChat);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 
-    // A background agent's chat is its tree's, so there is none to open.
-    app.handle_members_key(KeyEvent::from(KeyCode::Down));
-    assert!(app.handle_records_shortcut(KeyEvent::from(KeyCode::Char('o'))));
+    // The lead's chat is open, and a background agent's is its tree's,
+    // so neither row has a menu.
+    for index in [0, 2] {
+        let (column, row) = member_cell(index);
+        assert!(!app.open_row_menu(Pane::Records, column, row), "{index}");
+    }
+    assert_eq!(app.selected_member(), 2, "a right click highlights the row");
     assert!(rx.try_recv().is_err());
 }
 
 #[test]
-fn shift_left_and_right_switch_the_kernel_panels_tab() {
-    let mut app = app_with_lead();
-    assert_eq!(app.records_tab(), RecordsTab::Kernel);
-    let shift_right = KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT);
-    assert!(app.handle_records_shortcut(shift_right));
-    assert_eq!(app.records_tab(), RecordsTab::Members);
-    assert!(app.handle_records_shortcut(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT)));
-    assert_eq!(app.records_tab(), RecordsTab::Kernel);
-    // Plain letters stay the input's while KERNEL is open.
-    assert!(!app.handle_records_shortcut(KeyEvent::from(KeyCode::Char('o'))));
-}
-
-#[test]
-fn keys_reach_the_members_tab_through_the_focused_kernel_panel() {
+fn a_record_jump_goes_back_to_the_records() {
     let mut app = app_with_lead();
     app.process_command(UiCommand::SetProcesses(vec![member(
         "bb",
@@ -214,16 +222,7 @@ fn keys_reach_the_members_tab_through_the_focused_kernel_panel() {
         LEAD,
         10,
     )]));
-    app.focus = PanelFocus::Records;
-    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    assert_eq!(app.records_tab(), RecordsTab::Members);
-    app.handle_key(KeyEvent::from(KeyCode::Down));
-    assert_eq!(app.selected_member(), 1);
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
-    assert!(matches!(app.detail_view(), Some(DetailView::Process(p)) if p.id == "task:bb"));
-
-    // A record jump goes back to the records.
-    app.close_detail();
+    app.show_members();
     app.show_turn_records(0);
     assert_eq!(app.records_tab(), RecordsTab::Members, "no records to show");
     app.process_command(UiCommand::SetRecords(vec![
@@ -231,7 +230,6 @@ fn keys_reach_the_members_tab_through_the_focused_kernel_panel() {
     ]));
     app.show_turn_records(0);
     assert_eq!(app.records_tab(), RecordsTab::Kernel);
-    assert_eq!(app.focus(), PanelFocus::Records);
 }
 
 #[test]
@@ -245,12 +243,11 @@ fn clicking_a_tab_in_the_kernel_bar_shows_it() {
 }
 
 #[test]
-fn the_members_command_shows_the_tab_focused() {
+fn the_members_command_shows_the_tab() {
     let mut app = app_with_lead();
     app.handle_command("/kernel");
     assert!(!app.record_panel_visible());
     app.handle_command("/members");
     assert!(app.record_panel_visible());
     assert_eq!(app.records_tab(), RecordsTab::Members);
-    assert_eq!(app.focus(), PanelFocus::Records);
 }

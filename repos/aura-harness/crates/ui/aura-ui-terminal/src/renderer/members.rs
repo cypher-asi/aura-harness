@@ -4,9 +4,8 @@
 
 use super::chrome::Body;
 use super::processes::{format_elapsed, status_icon};
-use super::side_list::render_empty;
-use crate::app::{HoverTarget, MemberRow, PanelFocus};
-use crate::components::CellState;
+use super::side_list::{render_empty, shown_process, Lit};
+use crate::app::{HoverTarget, MemberRow, MenuTarget};
 use crate::view::{ListItem, ListView};
 use crate::{App, PaneTab, RecordsTab, Theme};
 use aura_core_types::time::now_ms;
@@ -21,34 +20,32 @@ pub(super) fn render_members(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Records;
     if app.members().is_empty() {
         render_empty(frame, inner, "No agent on screen.", theme);
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_members_scroll(visible);
-    let list = members_list(app, (scroll, visible), is_focused, theme);
+    let list = members_list(app, (scroll, visible), theme);
     app.set_member_rows_area(body.rows(), scroll);
     let tab = PaneTab::Records(RecordsTab::Members);
     body.draw_list(frame, app, (tab, list), theme);
 }
 
-/// The members on screen, the `visible` from `first` on: the panel's
-/// cursor on one while it is `focused`.
-fn members_list(
-    app: &App,
-    (first, visible): (usize, usize),
-    focused: bool,
-    theme: &Theme,
-) -> ListView {
+/// The members on screen, the `visible` from `first` on.
+fn members_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let hovered = match app.hover() {
         Some(HoverTarget::MemberRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.selected_member();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Member(_))
+    );
+    let lit = Lit::new(hovered, (app.selected_member(), menu_open));
+    let shown = shown_process(app);
     let now = now_ms();
     let items = app
         .members()
@@ -56,13 +53,16 @@ fn members_list(
         .enumerate()
         .skip(first)
         .take(visible)
-        .map(|(i, member)| ListItem {
-            state: CellState::of(focused && i == selected, hovered == Some(i)),
-            depth: member.depth,
-            icon: status_icon(app, member.status, theme),
-            name: member.label.clone(),
-            detail: None,
-            end: Some(member_time(member, now)),
+        .map(|(i, member)| {
+            let process = member.process.as_ref().map(|process| process.id.as_str());
+            ListItem {
+                state: lit.state(i, process.is_some() && process == shown),
+                depth: member.depth,
+                icon: status_icon(app, member.status, theme),
+                name: member.label.clone(),
+                detail: None,
+                end: Some(member_time(member, now)),
+            }
         })
         .collect();
     let total = app.members().len();

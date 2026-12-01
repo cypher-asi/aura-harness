@@ -21,10 +21,9 @@ mod strip;
 mod tests;
 
 use super::chrome::{Body, ScrollView};
-use super::side_list::render_empty;
+use super::side_list::{render_empty, Lit};
 use crate::app::repo_tab::RepoFilter;
-use crate::app::{HoverTarget, PanelFocus};
-use crate::components::CellState;
+use crate::app::{HoverTarget, MenuTarget};
 use crate::{App, Theme};
 use aura_core_types::time::now_ms;
 use ratatui::{layout::Rect, text::Line, Frame};
@@ -69,15 +68,18 @@ pub(super) fn render_repo(
 /// Draw the rows into `list`, the body below the strip of the panel
 /// bordered by `area`, and record where they went.
 fn render_list(frame: &mut Frame, area: Rect, list: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
-    let body = Body::list(app, area, list, is_focused);
+    let body = Body::list(app, area, list);
     let visible = body.visible();
     let scroll = app.sync_repo_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::RepoRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.repo_selected();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Repo(_))
+    );
+    let lit = Lit::new(hovered, (app.repo_selected(), menu_open));
     let look = Look {
         width: body.width(),
         now: now_ms(),
@@ -93,10 +95,7 @@ fn render_list(frame: &mut Frame, area: Rect, list: Rect, app: &mut App, theme: 
         .enumerate()
         .skip(scroll)
         .take(visible)
-        .map(|(i, &row)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
-            row_line(view, row, state, look, theme)
-        })
+        .map(|(i, &row)| row_line(view, row, lit.state(i, false), look, theme))
         .collect();
     let shown = ScrollView {
         total: rows.len(),

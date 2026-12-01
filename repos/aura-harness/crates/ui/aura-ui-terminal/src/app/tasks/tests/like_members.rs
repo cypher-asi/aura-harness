@@ -3,7 +3,6 @@
 //! first, and the highlight kept on its task when the order changes.
 
 use super::*;
-use crossterm::event::KeyCode;
 
 fn at(ms: u64, mut task: TaskView) -> TaskView {
     task.updated_ms = ms;
@@ -25,9 +24,11 @@ fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
     // The highlight is on `old`; a newer update of it moves it to the top,
     // and the highlight goes with it.
     let mut app = app_on_tasks(Vec::new(), vec![older.clone(), newer.clone()]);
-    while selected_shape(&app).trim() != "@old" {
-        press(&mut app, KeyCode::Down);
-    }
+    let old = shape(app.task_list())
+        .iter()
+        .position(|row| row.trim() == "@old")
+        .unwrap();
+    app.task_list.select(old);
     let moved = at(9_000, older);
     app.process_command(UiCommand::SetTasks(vec![newer, moved]));
     assert_eq!(selected_shape(&app).trim(), "@old", "still on its task");

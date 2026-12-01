@@ -67,7 +67,6 @@ fn plan_app() -> (App, mpsc::Receiver<UiEvent>) {
         ],
     });
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelHistory));
-    app.focus = PanelFocus::Sandbox;
     let mut rx = rx;
     while rx.try_recv().is_ok() {}
     (app, rx)
@@ -149,13 +148,18 @@ fn test_a_long_plan_request_shows_its_summary_by_its_seq() {
     assert!(text.contains("Plan the magic"), "{text}");
 }
 
+/// Click HISTORY's first item, the newest.
+fn click_newest(app: &mut App) {
+    app.set_channel_history_rows(Some(Rect::new(100, 6, 30, 20)));
+    app.click_channel_history(105, 6);
+}
+
 #[test]
-fn test_enter_on_a_plan_request_opens_the_planners_chat_at_it() {
+fn test_a_click_on_a_plan_request_opens_the_planners_chat_at_it() {
     let (mut app, mut rx) = plan_app();
     let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
     draw(&mut app, &mut screen);
-    app.handle_key(key(KeyCode::Home));
-    app.handle_key(key(KeyCode::Enter));
+    click_newest(&mut app);
     assert_eq!(
         app.active_agent_id(),
         "pl",
@@ -194,8 +198,7 @@ fn test_a_request_whose_planner_left_says_so_and_stays() {
         channel_id: "c1".to_string(),
         posts: vec![post(3, "/plan gone", 5_000, Some("zz"))],
     });
-    app.handle_key(key(KeyCode::Home));
-    app.handle_key(key(KeyCode::Enter));
+    click_newest(&mut app);
     assert_eq!(app.active_agent_id(), "co");
     assert!(!app.chat_jumping());
     let notice = app

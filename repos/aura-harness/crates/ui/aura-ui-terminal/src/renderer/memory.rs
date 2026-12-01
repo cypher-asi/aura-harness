@@ -11,22 +11,32 @@
 //! Each memory takes two rows: its text in `list_primary`, then, muted,
 //! when it last changed, by whom and how (`relative_time`, `detail_row`).
 //! Opening one lists its transactions, oldest first: the record sequence,
-//! the change, who made it and when, then what it said after.
+//! the change, who made it and when, then what it said after. `← MEMORY`
+//! above them goes back to the list, as QUEUE's `← QUEUE` does.
 
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
-use crate::app::{HoverTarget, PanelFocus, MEMORY_ROWS};
+use crate::app::{HoverTarget, MEMORY_ROWS};
 use crate::components::{
     cell_style, detail_row, list_primary, list_row, relative_time, CellState, StatusIcon,
 };
 use crate::{App, Theme};
 use aura_core_types::memory::{Memory, MemoryAuthor, MemoryChange, MemoryPayload};
 use chrono::{DateTime, Local, TimeZone};
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::Line,
+    Frame,
+};
 
 /// What MEMORY says before the agent keeps anything.
 pub(super) const NO_MEMORIES: &str =
     "No memories yet. The agent keeps one with `remember`; each change is a record of its kernel.";
+
+/// The row an open memory's history starts with, which goes back to the
+/// list.
+pub(super) const BACK: &str = " ← MEMORY";
 
 /// Draw the MEMORY tab into `inner`, the body below the tab bar of the
 /// panel bordered by `area`.
@@ -38,11 +48,20 @@ pub(super) fn render_memory(
     theme: &Theme,
 ) {
     app.set_memory_rows(None);
+    app.set_memory_back(None);
     let now = Local::now();
     if let Some(lines) = history_lines(app, &now, theme) {
-        let body = Body::new(area, inner, app.focus() == PanelFocus::Records);
+        let body = Body::new(area, inner);
         let total = lines.len();
         let first = app.sync_memory_history_scroll(body.visible(), total);
+        if first == 0 {
+            let rows = body.rows();
+            let back = Rect {
+                height: rows.height.min(1),
+                ..rows
+            };
+            app.set_memory_back(Some(back));
+        }
         let shown: Vec<Line> = lines.into_iter().skip(first).take(body.visible()).collect();
         let view = ScrollView {
             total,
@@ -56,8 +75,7 @@ pub(super) fn render_memory(
         render_empty(frame, inner, NO_MEMORIES, theme);
         return;
     }
-    let focused = app.focus() == PanelFocus::Records;
-    let body = Body::items(app, (area, inner), MEMORY_ROWS, focused);
+    let body = Body::items(app, (area, inner), MEMORY_ROWS);
     app.set_memory_rows(Some(body.rows()));
     // A panel too short for a memory's two rows still shows its text.
     let visible = (body.visible() / MEMORY_ROWS).max(1);
@@ -87,9 +105,8 @@ fn memory_rows(
     (width, now): (usize, &DateTime<Local>),
     theme: &Theme,
 ) -> [Line<'static>; MEMORY_ROWS] {
-    let selected = app.focus() == PanelFocus::Records && app.selected_memory() == index;
     let hovered = app.hover() == Some(HoverTarget::MemoryRow(index));
-    let state = CellState::of(selected, hovered);
+    let state = CellState::of(false, hovered);
     let text = cell_style(theme, state, list_primary(theme));
     let icon = StatusIcon::new("◆", theme.colors.muted);
     let first = list_row(width, 0, icon, &one_line(&memory.text), text, None);
@@ -122,19 +139,21 @@ pub(super) fn detail_text(memory: &Memory, now: &DateTime<Local>) -> String {
     text
 }
 
-/// The open memory's history, oldest first, when one is open: a title,
-/// then for each transaction its change and who made it when, and the
-/// text it set.
+/// The open memory's history, oldest first, when one is open: the
+/// [`BACK`] row, underlined under the pointer, a title, then for each
+/// transaction its change and who made it when, and the text it set.
 fn history_lines(app: &App, now: &DateTime<Local>, theme: &Theme) -> Option<Vec<Line<'static>>> {
     let (id, memory, txs) = app.open_memory()?;
     let muted = Style::default().fg(theme.colors.muted);
+    let mut back = Style::default().fg(theme.colors.text);
+    if app.hover() == Some(HoverTarget::MemoryBack) {
+        back = back.add_modifier(Modifier::UNDERLINED);
+    }
     let mut lines = vec![
+        Line::styled(BACK, back),
+        Line::default(),
         Line::styled(
-            format!(
-                " {} · {} change(s) · Esc to go back",
-                short_id(&id.to_string()),
-                txs.len()
-            ),
+            format!(" {} · {} change(s)", short_id(&id.to_string()), txs.len()),
             muted,
         ),
         Line::styled(

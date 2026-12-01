@@ -39,32 +39,76 @@ fn long_warning(app: &mut crate::App) {
     app.tick();
 }
 
-#[test]
-fn test_long_notification_wraps_over_the_bottom_third_of_the_lowest_right_panel() {
+/// The screen with a long warning raised over the lowest right panel: its
+/// cells, its rows, and the rows the warning changed.
+fn raised_warning() -> (ratatui::buffer::Buffer, Vec<String>, Vec<usize>) {
     let mut app = app_with_model(None);
     let before = render_rows(&mut app, 120);
     long_warning(&mut app);
-    let rows = render_rows(&mut app, 120);
+    let buffer = render_buffer(&mut app, 120);
+    let rows: Vec<String> = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect();
+    let changed = (0..rows.len()).filter(|&y| rows[y] != before[y]).collect();
+    (buffer, rows, changed)
+}
 
+#[test]
+fn test_long_notification_wraps_in_a_box_over_the_bottom_third_of_the_lowest_right_panel() {
+    let (_, rows, changed) = raised_warning();
     let n = rows.len();
     let (_, _, chat_right) = chat_panel(&rows);
-    let right = |row: &str| row.chars().skip(chat_right + 1).collect::<String>();
+    let right = |y: usize| rows[y].chars().skip(chat_right + 1).collect::<String>();
     let top = rows.iter().position(|row| row.contains("SBX")).unwrap() - 1;
     let bottom = n - 2;
     let third = (bottom + 1 - top) / 3;
-    let changed: Vec<usize> = (0..n).filter(|&y| rows[y] != before[y]).collect();
     assert_eq!(changed.len(), third, "{changed:?}");
     assert!(
         changed.iter().all(|&y| y >= bottom - third && y < bottom),
-        "only the bottom third of the panel, inside its border: {changed:?}"
+        "only the bottom third of the panel, standing on its border: {changed:?}"
     );
 
-    let rule = right(&rows[changed[0]]);
-    assert!(rule.trim().starts_with('├'), "{rule:?}");
-    assert!(rule.trim().ends_with('┤'), "{rule:?}");
-    assert!(right(&rows[changed[1]]).contains("! w0 w1 w2"), "{rows:?}");
-    assert!(right(&rows[changed[2]]).contains("w7"), "wraps: {rows:?}");
-    assert_eq!(rows[n - 1], before[n - 1], "the footer row stays clear");
+    let (first, last) = (changed[0], changed[third - 1]);
+    let edge = |y: usize| right(y).trim().to_string();
+    assert!(edge(first).starts_with("│ ┌"), "{:?}", edge(first));
+    assert!(edge(first).ends_with("┐ │"), "{:?}", edge(first));
+    assert!(right(first + 1).contains("│ │ ! w0 w1 w2"), "{rows:?}");
+    assert!(right(first + 2).contains("w6"), "wraps: {rows:?}");
+    assert!(edge(last).starts_with("│ └"), "{:?}", edge(last));
+    assert!(edge(last).ends_with("┘ │"), "{:?}", edge(last));
+}
+
+#[test]
+fn test_long_notification_box_is_filled_a_blank_column_in_from_the_panel() {
+    let (buffer, rows, changed) = raised_warning();
+    let theme = test_theme();
+    let (_, _, chat_right) = chat_panel(&rows);
+    let panel: Vec<char> = rows[rows.len() - 2].chars().collect();
+    let left = (chat_right + 1..panel.len())
+        .find(|&x| panel[x] == '└')
+        .unwrap();
+    let right = panel.iter().rposition(|&c| c == '┘').unwrap();
+    let cell = |x: usize, y: usize| &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
+    assert_eq!(
+        cell(left + 2, changed[0]).fg,
+        theme.colors.muted,
+        "a menu's border"
+    );
+    for &y in &changed {
+        assert_eq!(
+            cell(left + 1, y).symbol(),
+            " ",
+            "a blank column in, row {y}"
+        );
+        assert_eq!(cell(right - 1, y).symbol(), " ", "row {y}");
+        for x in left + 2..right - 1 {
+            assert_eq!(cell(x, y).bg, theme.colors.surface, "filled at ({x}, {y})");
+        }
+    }
 }
 
 #[test]

@@ -303,7 +303,11 @@ fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_mode
         let tx = tx.clone();
         Arc::new(move |info: aura_model::RetryInfo| {
             if let Some(notice) = &info.plan_fallback {
-                send_plan_fallback(&tx, notice);
+                send_notice(&tx, aura_model::plan_fallback::PLAN_FALLBACK_STAGE, notice);
+                return;
+            }
+            if let Some(notice) = &info.plan_switch {
+                send_notice(&tx, aura_model::plan_pool::PLAN_SWITCH_STAGE, notice);
                 return;
             }
             let progress = AgentLoopEvent::Progress {
@@ -330,27 +334,29 @@ fn retry_observer(event_tx: Option<&Sender<AgentLoopEvent>>) -> Option<aura_mode
     })
 }
 
-/// Tell the turn's events that a call ran on its plan's zOS twin, or
-/// went back to the plan: a [`PLAN_FALLBACK_STAGE`] progress frame with
+/// Tell the turn's events that a call ran on its plan's zOS twin or went
+/// back to the plan ([`PLAN_FALLBACK_STAGE`]), or ran on another of the
+/// plan's accounts ([`PLAN_SWITCH_STAGE`]): a `stage` progress frame with
 /// the notice as JSON, which nothing waits out.
 ///
 /// [`PLAN_FALLBACK_STAGE`]: aura_model::plan_fallback::PLAN_FALLBACK_STAGE
-fn send_plan_fallback(tx: &Sender<AgentLoopEvent>, notice: &aura_model::PlanFallbackNotice) {
+/// [`PLAN_SWITCH_STAGE`]: aura_model::plan_pool::PLAN_SWITCH_STAGE
+fn send_notice(tx: &Sender<AgentLoopEvent>, stage: &str, notice: &impl serde::Serialize) {
     let message = match serde_json::to_string(notice) {
         Ok(json) => json,
         Err(e) => {
-            tracing::warn!(error = %e, "Unwritable plan fallback notice");
+            tracing::warn!(error = %e, stage, "Unwritable plan notice");
             return;
         }
     };
     let progress = AgentLoopEvent::Progress {
-        stage: aura_model::plan_fallback::PLAN_FALLBACK_STAGE.to_string(),
+        stage: stage.to_string(),
         tool_name: None,
         elapsed_ms: None,
         message: Some(message),
     };
     if let Err(e) = tx.try_send(progress) {
-        tracing::warn!("plan fallback event channel full or closed: {e}");
+        tracing::warn!(stage, "plan notice event channel full or closed: {e}");
     }
 }
 
@@ -377,6 +383,7 @@ mod tests {
             status: None,
             message: None,
             plan_fallback: Some(notice.clone()),
+            plan_switch: None,
         });
         match rx.try_recv() {
             Ok(AgentLoopEvent::Progress { stage, message, .. }) => {
@@ -386,6 +393,41 @@ mod tests {
                 assert_eq!(sent, notice);
             }
             other => panic!("expected the plan fallback frame, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "no retry line, no debug retry");
+    }
+
+    #[test]
+    fn a_call_on_another_account_is_a_plan_switch_frame_not_a_retry() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let observer = retry_observer(Some(&tx)).expect("an observer for a turn with events");
+        let notice = aura_model::PlanSwitchNotice {
+            plan: aura_model::Plan::Claude,
+            from: "a@x.com".to_string(),
+            to: "b@x.com".to_string(),
+            reason: aura_model::plan_pool::SwitchReason::Limit,
+            window: Some("7d".to_string()),
+            until: Some(42),
+        };
+        observer(aura_model::RetryInfo {
+            reason: aura_model::plan_pool::REASON_SWITCH.to_string(),
+            attempt: 1,
+            wait_ms: 0,
+            provider: "anthropic".to_string(),
+            model: "claude/claude-opus-4-7".to_string(),
+            status: None,
+            message: None,
+            plan_fallback: None,
+            plan_switch: Some(notice.clone()),
+        });
+        match rx.try_recv() {
+            Ok(AgentLoopEvent::Progress { stage, message, .. }) => {
+                assert_eq!(stage, crate::events::PROGRESS_PLAN_SWITCH);
+                let sent: aura_model::PlanSwitchNotice =
+                    serde_json::from_str(&message.unwrap()).unwrap();
+                assert_eq!(sent, notice);
+            }
+            other => panic!("expected the plan switch frame, got {other:?}"),
         }
         assert!(rx.try_recv().is_err(), "no retry line, no debug retry");
     }
@@ -403,6 +445,7 @@ mod tests {
             status: Some(529),
             message: Some("Overloaded".to_string()),
             plan_fallback: None,
+            plan_switch: None,
         });
         match rx.try_recv() {
             Ok(AgentLoopEvent::Progress { stage, message, .. }) => {

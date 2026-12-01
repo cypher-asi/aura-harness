@@ -2,9 +2,8 @@ use super::*;
 
 #[test]
 fn test_processes_tab_lists_processes() {
-    use crate::app::PanelFocus;
+    use crate::app::{PaneTab, SidePanelTab};
     use crate::events::{ProcessKind, ProcessStatus, ProcessSummary, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let mut app = crate::App::new();
     app.process_command(UiCommand::SetProcesses(vec![
@@ -24,13 +23,7 @@ fn test_processes_tab_lists_processes() {
             ..ProcessSummary::default()
         },
     ]));
-    while app.focus() != PanelFocus::Sandbox {
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    // Sandbox, then on past REPO to PROCESSES.
-    for _ in 0..2 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    }
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::Processes));
     let screen = render_rows(&mut app, 175).join("\n");
     let row = screen.lines().find(|r| r.contains("cargo build")).unwrap();
     assert!(row.contains("command"), "{row}");
@@ -41,9 +34,8 @@ fn test_processes_tab_lists_processes() {
 
 #[test]
 fn test_trace_tab_lists_live_steps() {
-    use crate::app::PanelFocus;
+    use crate::app::{PaneTab, SidePanelTab};
     use crate::events::{TraceNode, TraceNodeStatus, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let mut app = crate::App::new();
     app.process_command(UiCommand::GraphUpsert {
@@ -67,13 +59,7 @@ fn test_trace_tab_lists_live_steps() {
             },
         ],
     });
-    while app.focus() != PanelFocus::Sandbox {
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    // Sandbox, then back past HOST and TASKS to TRACE.
-    for _ in 0..3 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    }
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::Trace));
     let screen = render_rows(&mut app, 160).join("\n");
     assert!(!screen.contains("ISSUES"), "{screen}");
     let row = screen
@@ -161,22 +147,15 @@ fn auth_tasks() -> Vec<crate::events::TaskView> {
 }
 
 /// An app with the plans and tasks above, its TASKS tab open in the
-/// focused side panel, and that screen drawn 160 wide.
+/// side panel, and that screen drawn 160 wide.
 fn tasks_tab() -> (crate::App, Vec<String>) {
-    use crate::app::PanelFocus;
+    use crate::app::{PaneTab, SidePanelTab};
     use crate::events::UiCommand;
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let mut app = crate::App::new();
     app.process_command(UiCommand::SetPlans(auth_and_parser_plans()));
     app.process_command(UiCommand::SetTasks(auth_tasks()));
-    while app.focus() != PanelFocus::Sandbox {
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    // Sandbox, then back past HOST to TASKS.
-    for _ in 0..2 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    }
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::Tasks));
     let rows = render_rows_sized(&mut app, 160, 60);
     (app, rows)
 }
@@ -264,15 +243,9 @@ fn test_tasks_tab_lines_todos_up_under_their_plans_fold_arrow() {
 
 #[test]
 fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
-    use crate::app::PanelFocus;
-    use crossterm::event::{KeyCode, KeyEvent};
-
     let (mut app, _rows) = tasks_tab();
-    // Names are content gray. The marker carries the state. Unfocused, so
-    // no row wears the selection colors.
-    while app.focus() == PanelFocus::Sandbox {
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
+    // Names are content gray. The marker carries the state. No row is
+    // under the pointer, so none wears the selection colors.
     let theme = test_theme();
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 60)).unwrap();
     terminal

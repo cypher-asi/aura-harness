@@ -18,10 +18,9 @@ pub use switch::{switch_label, switch_rect, SWITCH_GAP};
 use std::collections::HashMap;
 
 use super::scroll::InfoScroll;
-use super::{App, NotificationType, SidePanelTab};
+use super::{contains, App, NotificationType, SidePanelTab};
 use crate::events::UiEvent;
 use crate::host::{HostAction, HostView, PlacementState, PlacementView};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 /// Cloud state the app keeps.
@@ -33,6 +32,8 @@ pub(crate) struct CloudUi {
     host: Option<HostView>,
     /// How far the HOST tab is scrolled.
     pub(crate) host_scroll: InfoScroll,
+    /// The HOST tab's buttons in the last frame, each with its cells.
+    buttons: Vec<(Rect, HostAction)>,
     /// The switch's button in the last frame: its cells and padding.
     switch: Option<Rect>,
     /// The last move that landed, for the sweep across its new label.
@@ -170,26 +171,26 @@ impl App {
         }
     }
 
-    /// Keys of the HOST tab: arrows scroll, a button's letter works it.
-    /// Returns whether the key was the tab's.
-    pub(super) fn host_key(&mut self, key: KeyEvent) -> bool {
-        if self.host.cloud.host_scroll.key(key.code) {
-            return true;
-        }
-        match key.code {
-            KeyCode::Char(ch) => {
-                let action = self
-                    .host_view()
-                    .and_then(|view| view.actions.iter().copied().find(|a| a.key() == ch));
-                match action {
-                    Some(action) => {
-                        self.request_host_action(action);
-                        true
-                    }
-                    None => false,
-                }
-            }
-            _ => false,
+    /// Record where the HOST tab drew its buttons this frame, each with
+    /// what it does (none while they are scrolled off).
+    pub fn set_host_buttons(&mut self, buttons: Vec<(Rect, HostAction)>) {
+        self.host.cloud.buttons = buttons;
+    }
+
+    /// The HOST button at a screen cell, by its place among them.
+    pub(super) fn host_button_at(&self, column: u16, row: u16) -> Option<usize> {
+        self.host
+            .cloud
+            .buttons
+            .iter()
+            .position(|&(area, _)| contains(Some(area), column, row))
+    }
+
+    /// A click on a HOST button works it.
+    pub(super) fn click_host(&mut self, column: u16, row: u16) {
+        if let Some(index) = self.host_button_at(column, row) {
+            let (_, action) = self.host.cloud.buttons[index];
+            self.request_host_action(action);
         }
     }
 

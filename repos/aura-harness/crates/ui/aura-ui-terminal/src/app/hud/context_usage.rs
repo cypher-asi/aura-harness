@@ -1,5 +1,5 @@
 //! What fills an agent's context window, part by part, for the CONTEXT
-//! panel, the ring at the bottom right of the chat text and the card the
+//! panel, the ring at the right end of the footer and the card the
 //! pointer over the ring opens.
 //!
 //! The total is the real one: the prompt tokens the model reported for

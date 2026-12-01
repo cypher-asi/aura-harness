@@ -149,7 +149,7 @@ pub(super) fn render_detail_view(frame: &mut Frame, area: Rect, app: &mut App, t
         return;
     }
     let hosted = app.host_chrome();
-    let rows = padded(body_block((true, hosted), theme).inner(area));
+    let rows = padded(body_block(hosted, theme).inner(area));
     if let Some(view) = app.image_view_mut() {
         let rect = draw_image(frame, (area, rows, hosted), view, theme);
         app.set_detail_image_rect(Some(rect));
@@ -309,7 +309,7 @@ fn draw_image(
         width,
         height,
     };
-    let block = body_block((true, hosted), theme);
+    let block = body_block(hosted, theme);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines), centered);
@@ -326,11 +326,11 @@ fn draw_frame(
     view: ScrollView,
     theme: &Theme,
 ) {
-    let block = body_block((true, hosted), theme).title_bottom(footer);
+    let block = body_block(hosted, theme).title_bottom(footer);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines), rows);
-    render_scrollbar(frame, area, rows, view, true, theme);
+    render_scrollbar(frame, area, rows, view, theme);
 }
 
 #[cfg(test)]

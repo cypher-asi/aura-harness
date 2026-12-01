@@ -23,6 +23,7 @@ use crate::credentialed::CredentialedProvider;
 use crate::error::ReasonerError;
 use crate::mock::MockProvider;
 use crate::openai_responses::OpenAiResponsesProvider;
+use crate::plan_pool::{PlanBook, PlanPool};
 use crate::routed::RoutedProvider;
 use crate::ModelProvider;
 
@@ -115,13 +116,28 @@ pub fn with_session_overrides(
 /// the user's linked plan and `openrouter/*` to OpenRouter's
 /// Anthropic-compatible Messages API with the user's OpenRouter key, all
 /// via `subscriptions`; everything else goes to aura-router. Without a
-/// resolver, plan and OpenRouter models fail with an auth error.
+/// resolver, plan and OpenRouter models fail with an auth error. What the
+/// plans' calls tell of their accounts is kept in memory only; see
+/// [`routed_provider_with`].
 ///
 /// # Errors
 ///
 /// Returns [`ReasonerError`] if HTTP client construction fails.
 pub fn routed_provider(
     subscriptions: Option<Arc<dyn CredentialResolver>>,
+) -> Result<ProviderSelection, ReasonerError> {
+    routed_provider_with(subscriptions, Arc::new(PlanBook::in_memory()))
+}
+
+/// [`routed_provider`], keeping what the plans' calls tell of their
+/// linked accounts in `book` ([`crate::plan_pool`]).
+///
+/// # Errors
+///
+/// Returns [`ReasonerError`] if HTTP client construction fails.
+pub fn routed_provider_with(
+    subscriptions: Option<Arc<dyn CredentialResolver>>,
+    book: Arc<PlanBook>,
 ) -> Result<ProviderSelection, ReasonerError> {
     let local_cfg = AnthropicConfig::local_from_env();
     let router_cfg = AnthropicConfig::from_env();
@@ -146,15 +162,17 @@ pub fn routed_provider(
             .without_router_body_extensions()
             .with_reasoning_origin(ReasoningOrigin::OpenRouter);
         routed = routed
-            .with_claude(Arc::new(CredentialedProvider::new(
+            .with_claude(Arc::new(PlanPool::new(
                 ProviderKind::Claude,
                 Arc::new(claude),
                 resolver.clone(),
+                book.clone(),
             )))
-            .with_chatgpt(Arc::new(CredentialedProvider::new(
+            .with_chatgpt(Arc::new(PlanPool::new(
                 ProviderKind::Chatgpt,
                 Arc::new(chatgpt),
                 resolver.clone(),
+                book,
             )))
             .with_openrouter(Arc::new(CredentialedProvider::new(
                 ProviderKind::OpenRouter,

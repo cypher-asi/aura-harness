@@ -102,14 +102,28 @@ fn app_with_record() -> App {
     app
 }
 
-/// Focuses the records panel and opens the selected record.
+/// Opens the selected record, as a click on its row does.
 fn open_record(app: &mut App) {
-    use crossterm::event::{KeyCode, KeyEvent};
+    app.open_detail(DetailView::Record);
+}
 
-    while app.focus() != crate::app::PanelFocus::Records {
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+/// Clicks the first cell on screen showing `name`: a row of the side
+/// panel's file tree opens its file.
+fn click_text(app: &mut App, name: &str) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+
+    let width = name.chars().count();
+    let (row, column) = screen(app)
+        .iter()
+        .enumerate()
+        .find_map(|(y, row)| {
+            let end = row.len().saturating_sub(width);
+            let x = (0..end).find(|&x| row[x..x + width].concat() == name)?;
+            Some((y, x))
+        })
+        .unwrap_or_else(|| panic!("no {name} on screen"));
+    let down = MouseEventKind::Down(MouseButton::Left);
+    app.handle_mouse(header_mouse(row, column, down));
 }
 
 /// The top-left and bottom-right `(row, column)` corners of a box.
@@ -126,7 +140,7 @@ fn reopened_record() -> (App, Corners) {
     screen(&mut app);
     app.handle_key(KeyEvent::from(KeyCode::Esc));
     screen(&mut app);
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    open_record(&mut app);
     screen(&mut app);
     (app, chat)
 }
@@ -245,9 +259,7 @@ fn the_record_close_button_closes_the_record() {
 fn the_named_header_bar_has_no_tabs_to_click() {
     use crate::app::ChatTab;
     use crate::events::UiCommand;
-    use crossterm::event::{
-        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-    };
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("notes.md"), "# Notes\n").unwrap();
@@ -264,10 +276,7 @@ fn the_named_header_bar_has_no_tabs_to_click() {
         })
         .expect("no TERMINAL tab");
 
-    while app.focus() != crate::app::PanelFocus::Sandbox {
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    click_text(&mut app, "notes.md");
     screen(&mut app);
     app.handle_mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -289,10 +298,7 @@ fn file_view_numbers_lines_and_scrolls() {
     std::fs::write(dir.path().join("main.rs"), body).unwrap();
     let mut app = App::new();
     app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
-    while app.focus() != crate::app::PanelFocus::Sandbox {
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    click_text(&mut app, "main.rs");
 
     let text = |app: &mut App| {
         screen(app)

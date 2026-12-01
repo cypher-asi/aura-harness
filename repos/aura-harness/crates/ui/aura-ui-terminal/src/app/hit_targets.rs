@@ -15,10 +15,11 @@ pub(crate) enum HoverTarget {
     ExpandChat,
     /// The stop button in the input box, shown while a turn runs.
     StopTurn,
-    /// The context ring at the bottom right of the chat text; the card of
-    /// what fills the context shows above it while the pointer is on it.
+    /// The context ring at the right end of the footer; the card of what
+    /// fills the context shows above it while the pointer is on it.
     ContextRing,
-    /// The placement switch at the right end of the footer.
+    /// The placement switch at the right end of the footer, before the
+    /// context ring.
     PlacementSwitch,
     /// A row in the projects list, including "+ New project".
     ProjectRow(usize),
@@ -63,6 +64,9 @@ pub(crate) enum HoverTarget {
     InboxRow(usize),
     /// A memory in the Record panel's MEMORY tab.
     MemoryRow(usize),
+    /// The `← MEMORY` row of a memory's history, which goes back to the
+    /// list.
+    MemoryBack,
     /// A label or icon in the side panel's tab bar.
     SideTab(SidePanelTab),
     /// The `*` button at the right end of the side panel's tab bar.
@@ -75,6 +79,8 @@ pub(crate) enum HoverTarget {
     SideToggle,
     /// A row in the Processes tab.
     ProcessRow(usize),
+    /// A button of the HOST tab, by its place among them.
+    HostButton(usize),
     /// A row in the Trace tab.
     TraceRow(usize),
     /// A row in the Tasks tab.

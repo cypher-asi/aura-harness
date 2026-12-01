@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::{AgentsTab, PanelFocus};
+use crate::app::AgentsTab;
 use crate::events::UiCommand;
 use crossterm::event::KeyModifiers;
 use tokio::sync::mpsc;
@@ -23,7 +23,6 @@ fn app() -> (App, mpsc::Receiver<UiEvent>) {
         agent("cc", 0),
     ]));
     app.process_command(UiCommand::SetActiveAgent("bb".into()));
-    app.focus = PanelFocus::Swarm;
     (app, rx)
 }
 
@@ -81,9 +80,8 @@ fn the_empty_archive_says_so_inside_the_panels_padding() {
 #[test]
 fn archived_agents_hang_on_tree_lines_from_the_one_they_ran_for() {
     let (mut app, _rx) = nested_archive();
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_archived(0);
+    app.toggle_archived(1);
     let rows = screen(&mut app, 100);
     let column = |text: &str| cell_of(&rows, text).0;
     assert_eq!(column("└▾  EE"), column("DD"), "{}", rows.join("\n"));
@@ -91,16 +89,9 @@ fn archived_agents_hang_on_tree_lines_from_the_one_they_ran_for() {
 }
 
 #[test]
-fn delete_archives_the_highlighted_agent() {
+fn remove_project_asks_first_and_names_the_project() {
     let (mut app, mut rx) = app();
-    app.handle_key(key(KeyCode::Delete));
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::ArchiveAgent(id)) if id == "bb"));
-}
-
-#[test]
-fn shift_delete_removes_the_project_only_once_confirmed() {
-    let (mut app, mut rx) = app();
-    app.handle_key(KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
+    app.handle_command("/remove-project");
     assert!(rx.try_recv().is_err());
     assert!(app
         .notification()
@@ -115,31 +106,6 @@ fn shift_delete_removes_the_project_only_once_confirmed() {
 }
 
 #[test]
-fn enter_in_the_archive_opens_the_agent_and_stays_there() {
-    let (mut app, mut rx) = app();
-    app.process_command(UiCommand::SetArchivedAgents(vec![
-        agent("dd", 0),
-        agent("ee", 1),
-    ]));
-    app.show_agents_tab(AgentsTab::Archive);
-    assert_eq!(app.agents_tab(), AgentsTab::Archive);
-    assert_eq!(app.archived().len(), 2);
-    assert!(
-        matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "dd"),
-        "the highlighted agent opens on coming to the Archive"
-    );
-
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_archived(), 1);
-    app.handle_key(key(KeyCode::Enter));
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "ee"));
-    assert!(rx.try_recv().is_err(), "nothing is restored");
-    assert_eq!(app.agents_tab(), AgentsTab::Archive);
-    assert_eq!(app.active_agent_id(), "ee", "on screen at once");
-}
-
-#[test]
 fn each_agent_app_shows_what_it_was_left_on() {
     let (mut app, mut rx) = app();
     app.process_command(UiCommand::SetArchivedAgents(vec![
@@ -147,8 +113,8 @@ fn each_agent_app_shows_what_it_was_left_on() {
         agent("ee", 0),
     ]));
     app.show_agents_tab(AgentsTab::Archive);
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    let rows = screen(&mut app, 100);
+    click(&mut app, cell_of(&rows, "EE"));
     assert_eq!(app.active_agent_id(), "ee");
 
     app.show_agents_tab(AgentsTab::Projects);
@@ -209,14 +175,18 @@ fn clicking_an_archived_agent_opens_it_and_stays_on_the_archive() {
         agent("ee", 1),
     ]));
     app.show_agents_tab(AgentsTab::Archive);
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "dd"));
-    app.handle_key(key(KeyCode::Char(' ')));
+    assert!(
+        matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "dd"),
+        "the highlighted agent opens on coming to the Archive"
+    );
+    app.toggle_archived(0);
     let rows = screen(&mut app, 100);
     click(&mut app, cell_of(&rows, "EE"));
     assert_eq!(app.selected_archived(), 1);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "ee"));
     assert!(rx.try_recv().is_err(), "nothing is restored");
     assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    assert_eq!(app.active_agent_id(), "ee", "on screen at once");
 
     // A day header opens nothing.
     let rows = screen(&mut app, 100);
@@ -330,7 +300,7 @@ fn the_highlight_follows_its_agent_when_a_newer_one_comes_in() {
         agent("ee", 0),
     ]));
     app.show_agents_tab(AgentsTab::Archive);
-    app.handle_key(key(KeyCode::Down));
+    app.select_archived_row(1);
     assert_eq!(app.selected_archived(), 1);
 
     app.process_command(UiCommand::SetArchivedAgents(vec![
@@ -387,14 +357,11 @@ fn the_archive_keeps_what_was_opened_in_it() {
     assert!(!app.archived_folded(3), "gg has nothing to fold");
 
     // Folded at first; opened one level at a time.
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_archived(0);
     assert_eq!(shown_ids(&app), ["dd", "ee", "gg", "hh"]);
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_archived(1);
     assert_eq!(shown_ids(&app), ["dd", "ee", "ff", "gg", "hh"]);
-    app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(shown_ids(&app).len(), 5, "other tabs leave it alone");
+    app.select_archived_row(1);
 
     // Coming back finds them as they were left, highlight included.
     let selected = app.selected_archived();
@@ -405,25 +372,19 @@ fn the_archive_keeps_what_was_opened_in_it() {
 }
 
 #[test]
-fn the_highlight_moves_over_drawn_rows_only() {
+fn a_highlight_folded_away_moves_onto_the_agent_over_it() {
     let (mut app, _rx) = nested_archive();
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.archived()[app.selected_archived()].id, "gg");
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(app.archived()[app.selected_archived()].id, "hh");
-    app.handle_key(key(KeyCode::Up));
-    app.handle_key(key(KeyCode::Up));
-    assert_eq!(app.selected_archived(), 0);
+    app.select_archived_row(2);
+    assert_eq!(app.selected_archived(), 0, "ff is under folded dd");
 
-    // Space on a subagent with nothing under it folds its parent and
-    // moves the highlight onto it.
-    app.handle_key(key(KeyCode::End));
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Down));
+    app.toggle_archived(4);
+    app.select_archived_row(5);
     assert_eq!(app.archived()[app.selected_archived()].id, "ii");
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_archived(4);
     assert_eq!(app.archived()[app.selected_archived()].id, "hh");
     assert!(app.archived_folded(4));
+    app.toggle_archived(3);
+    assert!(!app.archived_folded(3), "gg has nothing to fold");
 }
 
 #[test]
@@ -472,7 +433,7 @@ fn the_marker_folds_and_the_rest_of_the_row_opens_the_chat() {
 #[test]
 fn a_nested_marker_is_its_icon_column_past_the_tree_line() {
     let (mut app, mut rx) = nested_archive();
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.toggle_archived(0);
     let (marker, row) = cell_of(&screen(&mut app, 100), "└▸  EE");
     click(&mut app, (marker + 2, row));
     assert!(!app.archived_folded(1), "the blank beside ▸ opens EE");
