@@ -167,7 +167,7 @@ fn bench_lines<'a>(
         icon,
         (
             &name,
-            fold.map(|fold| RowBadge::new(fold, theme.colors.muted)),
+            fold.map(|fold| RowBadge::shape(fold, theme.colors.muted)),
         ),
         cell,
         (&end, None),

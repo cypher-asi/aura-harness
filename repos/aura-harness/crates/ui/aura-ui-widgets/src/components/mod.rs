@@ -20,6 +20,7 @@ mod message;
 mod modal;
 mod progress;
 mod relative_time;
+mod row_badge;
 mod status;
 mod status_dot;
 pub mod syntax;
@@ -46,8 +47,8 @@ pub use input::InputField;
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, list_primary,
     list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
-    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, RowBadge, RowCloud,
-    StatusIcon, CONTENT_MARK, MAX_NAME_ROWS, PLAN_BADGE, ROW_INSET, TIME_COLUMNS,
+    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, StatusIcon,
+    CONTENT_MARK, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};
@@ -57,6 +58,7 @@ pub use modal::{
 };
 pub use progress::ProgressBar;
 pub use relative_time::{exact_time, parse_time, relative_time, relative_time_changes};
+pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
 pub use tool_card::{ToolCard, ToolStatus};

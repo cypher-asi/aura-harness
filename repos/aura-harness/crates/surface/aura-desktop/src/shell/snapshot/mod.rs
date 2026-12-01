@@ -14,6 +14,7 @@ mod fixtures;
 mod flows;
 mod graph;
 mod panels;
+mod plan_badge;
 mod screens;
 mod support;
 mod tabs;
