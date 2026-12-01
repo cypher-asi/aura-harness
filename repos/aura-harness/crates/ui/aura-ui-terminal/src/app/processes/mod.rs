@@ -247,7 +247,8 @@ impl App {
     /// task's agent; a REPO row's diff goes in the chat. Directories have
     /// nothing to open, so a click folds them; plans and tasks fold when
     /// their fold glyph is clicked.
-    pub(super) fn click_side_panel(&mut self, column: u16, row: u16) {
+    /// What a press on the side panel does, once the hit is known.
+    pub(super) fn act_side(&mut self, column: u16, row: u16) {
         if self.side_scope_at(column, row) {
             self.toggle_side_scope();
             return;

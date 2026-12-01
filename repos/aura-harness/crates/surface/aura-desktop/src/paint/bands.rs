@@ -38,6 +38,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+/// Corner radius of a tall list row's background, in pixels.
+const ROW_CORNER: u8 = 6;
+
 /// Add to `cuts` the edges of the bands crossing screen row `y` and of
 /// the spans drawn over them, so each piece is inside a band or out of
 /// it, and covered or not.
@@ -311,6 +314,7 @@ impl Painter {
                 metrics: pitch.metrics(brush.metrics),
                 palette: brush.palette,
                 origin: brush.origin,
+                corner: ROW_CORNER,
             };
             let cache = self.tall_rows.at(band.tall);
             let slide = super::text_slide(row.slides, row.y, columns);

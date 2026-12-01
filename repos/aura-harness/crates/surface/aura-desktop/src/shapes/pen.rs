@@ -122,6 +122,7 @@ pub fn stamp(
             fill: Fill::Mask,
             u: slot.u,
             v: slot.v,
+            radius: 0,
             motion: Motion::Still,
         });
     }

@@ -41,16 +41,9 @@ fn wheel_down(h: &mut Stage, tab: PaneTab, notches: usize) {
 }
 
 /// The window point in the middle of the second cell of `text` on screen.
+/// A hosted panel's rows are blank, so the words are read from its view.
 fn point_of(h: &Stage, text: &str) -> Point {
-    let cols = usize::from(h.shell.cols);
-    let mut rows = h.shell.cells.chunks_exact(cols).enumerate();
-    let (x, y) = rows
-        .find_map(|(y, row)| {
-            let line: String = row.iter().map(|cell| cell.symbol()).collect();
-            let at = line.find(text)?;
-            Some((line[..at].chars().count(), y))
-        })
-        .unwrap_or_else(|| panic!("no {text:?} on screen"));
+    let (x, y) = find_text(h, text).unwrap_or_else(|| panic!("no {text:?} on screen"));
     let (cell, area) = (h.shell.metrics.cell, h.shell.grid_area());
     let origin = h.shell.metrics.origin(area, h.shell.cols);
     let top = origin.y + tab_bar::height(&h.shell.metrics);
@@ -59,6 +52,35 @@ fn point_of(h: &Stage, text: &str) -> Point {
         origin.x + (x as f32 + 1.5) * cell.width,
         top + (y as f32 + 0.5) * cell.height,
     )
+}
+
+/// Where `text` is, in a hosted panel's view or, failing that, the cells.
+fn find_text(h: &Stage, text: &str) -> Option<(usize, usize)> {
+    let theme = aura_ui_terminal::Theme::by_name("cyber");
+    let cols = h.shell.cols;
+    let views = h.shell.tabs.front().tui.pane_views();
+    for view in views {
+        let (buffer, _) = view.draw(cols, &theme);
+        for k in 0..view.rows.height {
+            let line: String = (0..cols)
+                .map(|x| buffer.cell((x, k)).map_or("", |cell| cell.symbol()))
+                .collect();
+            if let Some(at) = line.find(text) {
+                let x = line[..at].chars().count();
+                return Some((x, usize::from(view.rows.y + k)));
+            }
+        }
+    }
+    let cols = usize::from(cols);
+    h.shell
+        .cells
+        .chunks_exact(cols)
+        .enumerate()
+        .find_map(|(y, row)| {
+            let line: String = row.iter().map(|cell| cell.symbol()).collect();
+            let at = line.find(text)?;
+            Some((line[..at].chars().count(), y))
+        })
 }
 
 fn tool(name: &str, state: ToolPolicyState, rule: &str) -> ToolPolicyView {

@@ -1226,16 +1226,19 @@ the list says while it has nothing to list, the item pinned under it
 ("+ New channel") and where a dragged item would land. The terminal
 draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and
-paints them itself, pixel for pixel as it painted the grid's cells:
+paints them itself, and a tall list's row has rounded corners:
 CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS, WORKFLOWS and BENCH
 on the left, KERNEL, MEMBERS and INBOX in the Kernel panel, a channel's
 MEMBERS, HISTORY, MEMORY and QUEUE, and SANDBOX, REPO, PROCESSES, TASKS
 and TRACE below it.
-The grid still holds the list, for the pointer and text selection; the
+The terminal still draws the cells. The desktop leaves a hosted panel's
+rows blank and takes the pointer and a copy from the view
+(`App::panel_target_at`, `App::panel_press`, `App::panel_wheel`); the
 pinned row and what is drawn over the list, a menu or a notice, still
 come from the grid, and a fold chevron turning after a click turns in
-the list's own row as in the grid's. A new list tab builds a view the
-same way, so both front ends show one list.
+the list's own row. A wheel over a panel keeps the fraction of a row
+and scrolls whole rows. A new list tab builds a view the same way, so
+both front ends show one list.
 
 A tab that describes one thing hands over its info document the same
 way: POLICIES in the Kernel panel, HOST, a channel's INFO and QUEUE

@@ -132,6 +132,7 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 /// the input at the bottom of the Chat panel and the footer under it. The
 /// side columns end level with the input.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    app.note_theme(theme);
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);

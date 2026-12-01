@@ -169,6 +169,7 @@ fn picture_quads(text: &mut TextSystem, quads: &mut Vec<Quad>) {
             fill: Fill::Image,
             u: slot.u,
             v: slot.v,
+            radius: 0,
             motion: Motion::Still,
         });
     }
@@ -246,6 +247,7 @@ fn the_gpu_follows_the_atlas_as_it_grows_and_starts_over() {
                 fill: Fill::Image,
                 u: slot.u,
                 v: slot.v + 40,
+                radius: 0,
                 motion: Motion::Still,
             });
         }
@@ -374,6 +376,7 @@ fn a_quad_is_encoded_as_the_shader_reads_it() {
         fill: Fill::Mask,
         u: 512,
         v: 96,
+        radius: 0,
         motion: Motion::Still,
     };
     let mut bytes = Vec::new();

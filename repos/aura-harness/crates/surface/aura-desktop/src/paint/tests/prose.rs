@@ -19,6 +19,7 @@ fn prose_with_code(text: &mut TextSystem, reversed: bool) -> Layers {
         metrics: Metrics::new(14.0),
         palette: stage.palette,
         origin: 0.0,
+        corner: 0,
     };
     let cells = &buffer.content;
     let looks = brush.looks(cells);

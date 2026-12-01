@@ -134,7 +134,8 @@ impl App {
     }
 
     /// Clicking a tab shows it; clicking a row acts on the visible list.
-    pub(super) fn click_agents_panel(&mut self, column: u16, row: u16) {
+    /// What a press on the agents panel does, once the hit is known.
+    pub(super) fn act_agents(&mut self, column: u16, row: u16) {
         if self.on_agent_tabs(column, row) {
             if let Some(tab) = self.agent_tab_at(column, row) {
                 self.show_agents_tab(tab);

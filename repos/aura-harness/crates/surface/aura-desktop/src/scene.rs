@@ -120,6 +120,9 @@ pub struct Quad {
     /// Top-left corner of the quad's pixels in the atlas, unless solid
     pub u: u32,
     pub v: u32,
+    /// Corner radius in pixels. `0` is a square, and the high byte of the
+    /// fill the shader reads.
+    pub radius: u8,
     /// Set when a later frame rewrites this quad instead of repainting it.
     pub motion: Motion,
 }
@@ -139,8 +142,16 @@ impl Quad {
             fill: Fill::Solid,
             u: 0,
             v: 0,
+            radius: 0,
             motion: Motion::Still,
         })
+    }
+
+    /// `self` with its corners rounded to `radius` pixels.
+    #[must_use]
+    pub const fn rounded(mut self, radius: u8) -> Self {
+        self.radius = radius;
+        self
     }
 
     /// The first column right of the quad.
@@ -188,7 +199,22 @@ impl Quad {
 
 /// A rectangle from its corner and its size, in `color`.
 pub fn fill(out: &mut Vec<Quad>, x: f32, y: f32, width: f32, height: f32, color: Color) {
-    out.extend(Quad::solid(x, y, x + width, y + height, rgba(color)));
+    fill_round(out, x, y, width, height, color, 0);
+}
+
+/// [`fill`] with corners rounded to `radius` pixels. `0` is [`fill`].
+pub fn fill_round(
+    out: &mut Vec<Quad>,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    color: Color,
+    radius: u8,
+) {
+    out.extend(
+        Quad::solid(x, y, x + width, y + height, rgba(color)).map(|quad| quad.rounded(radius)),
+    );
 }
 
 /// The first pixel whose center is at or after `edge`.

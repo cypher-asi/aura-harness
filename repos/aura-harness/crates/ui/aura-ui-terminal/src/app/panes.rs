@@ -42,6 +42,17 @@ impl PaneTab {
         }
     }
 
+    /// The panel this tab belongs to.
+    #[must_use]
+    pub const fn pane(self) -> Pane {
+        match self {
+            Self::Agents(_) => Pane::Agents,
+            Self::Chat(_) => Pane::Chat,
+            Self::Records(_) => Pane::Records,
+            Self::Side(_) => Pane::Side,
+        }
+    }
+
     /// Label for bars too narrow for `label`.
     #[must_use]
     pub const fn short_label(self) -> &'static str {
@@ -131,7 +142,8 @@ impl App {
 
     /// Hand the lists of the side panels that have views to the front end
     /// as they are drawn ([`Self::pane_views`]), for it to draw them
-    /// itself. The grid still holds them, for the pointer and selection.
+    /// itself. While this is on, those rows are left blank after the
+    /// frame is captured: the pointer and a copy read the view.
     pub fn set_host_panels(&mut self, on: bool) {
         self.host.panels = on;
     }
@@ -158,6 +170,11 @@ impl App {
         if self.host.panels {
             self.host.pane_views.push(view);
         }
+    }
+
+    /// Remember `theme` for a copy taken from a hosted panel's view.
+    pub(crate) fn note_theme(&mut self, theme: &crate::Theme) {
+        self.host.theme = Some(theme.clone());
     }
 
     /// Move the dividers between panels; the next frame lays them out so.

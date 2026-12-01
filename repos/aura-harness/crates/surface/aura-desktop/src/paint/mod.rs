@@ -199,6 +199,7 @@ impl Painter {
             metrics,
             palette,
             origin: origin.x,
+            corner: 0,
         };
         self.paint_rows(&mut brush, view, top, height);
 
