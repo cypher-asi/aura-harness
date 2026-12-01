@@ -423,15 +423,14 @@ impl Shell {
         }
     }
 
-    /// The grid as the window paints it, a line per row: a hosted side
-    /// panel's rows are read from its view, as their cells are blank
-    /// ([`crate::router::testing::painted`]).
+    /// The grid as text, a line per row.
     #[cfg(test)]
     pub fn text(&self) -> String {
-        let views = self.tabs.front().tui.pane_views();
         let mut out = String::new();
-        for line in crate::router::testing::painted(&self.cells, self.cols, views) {
-            out.push_str(&line);
+        for row in self.cells.chunks(usize::from(self.cols.max(1))) {
+            for cell in row {
+                out.push_str(cell.symbol());
+            }
             out.push('\n');
         }
         out

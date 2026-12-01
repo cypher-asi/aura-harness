@@ -22,8 +22,5 @@ restart to give them the new prompt.
 
 ##### Internal
 
-- The desktop tests read a hosted side panel's words from its view, as
-  the window paints them, since its grid cells are blank; the tests of
-  the grid path run with hosted panels off. The side-panel plan test
-  opens TASKS first, as a plan no longer switches tabs. These had been
-  failing on main and turning every entry away.
+- The side-panel plan test opens TASKS first, as a plan no longer
+  switches tabs. It had been failing on main and turning entries away.

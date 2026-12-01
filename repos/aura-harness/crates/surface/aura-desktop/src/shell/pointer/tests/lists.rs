@@ -52,8 +52,6 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     use aura_ui::events::AgentSummary;
 
     let mut stage = stage();
-    // The grid path these read: with hosted panels the rows are blank.
-    stage.shell.tabs.front_mut().tui.set_host_panels(false);
     let agents = [("a0", 0), ("a1", 1)]
         .map(|(id, depth)| AgentSummary {
             id: id.to_string(),
@@ -138,8 +136,6 @@ fn twelve_agents(stage: &mut Stage) {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn a_click_low_on_a_taller_list_row_opens_the_agent_drawn_there() {
     let mut stage = stage();
-    // The grid path these read: with hosted panels the rows are blank.
-    stage.shell.tabs.front_mut().tui.set_host_panels(false);
     twelve_agents(&mut stage);
     let band = {
         let tui = &stage.shell.tabs.front().tui;

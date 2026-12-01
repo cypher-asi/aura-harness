@@ -13,53 +13,12 @@ pub fn screen(tui: &mut App) -> Vec<String> {
         .draw(|frame| aura_ui_terminal::render(frame, tui, &theme))
         .expect("a test backend draws");
     let buffer = terminal.backend().buffer();
-    painted(&buffer.content, buffer.area.width, tui.pane_views())
-}
-
-/// The grid `cells`, `cols` wide, as the window paints it, a line per
-/// row: a hosted side panel's rows are blank in the grid and drawn from
-/// its view, so its words are read from `views` there. What was drawn
-/// over those rows afterwards (a menu) stays, as the window shows it.
-pub fn painted(
-    cells: &[ratatui::buffer::Cell],
-    cols: u16,
-    views: &[aura_ui_terminal::view::PaneView],
-) -> Vec<String> {
-    let width = usize::from(cols.max(1));
-    let mut rows: Vec<Vec<(bool, String)>> = cells
+    let width = usize::from(buffer.area.width);
+    buffer
+        .content
         .chunks(width)
-        .map(|row| {
-            row.iter()
-                .map(|cell| (is_blank(cell), cell.symbol().to_string()))
-                .collect()
-        })
-        .collect();
-    let theme = aura_ui_terminal::Theme::by_name("cyber");
-    for view in views {
-        let (buffer, _) = view.draw(cols, &theme);
-        for k in 0..view.rows.height {
-            let Some(row) = rows.get_mut(usize::from(view.rows.y + k)) else {
-                continue;
-            };
-            for x in view.rows.x..view.rows.right() {
-                let slot = row.get_mut(usize::from(x));
-                if let (Some((true, slot)), Some(cell)) = (slot, buffer.cell((x, k))) {
-                    cell.symbol().clone_into(slot);
-                }
-            }
-        }
-    }
-    rows.into_iter()
-        .map(|row| row.into_iter().map(|(_, symbol)| symbol).collect())
+        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
         .collect()
-}
-
-/// Whether `cell` is as a hosted panel's rows are left: reset, nothing
-/// drawn in it since.
-fn is_blank(cell: &ratatui::buffer::Cell) -> bool {
-    let mut plain = cell.clone();
-    plain.set_skip(false);
-    plain == ratatui::buffer::Cell::default()
 }
 
 /// The cell where `text` first shows in `rows`.
