@@ -276,9 +276,12 @@ fn test_tasks_tab_colors_plans_and_todos_by_their_state() {
 
 #[test]
 fn test_active_plan_shows_in_the_side_panel_not_above_the_input() {
+    use crate::app::{PaneTab, SidePanelTab};
     use crate::events::{PlanView, TodoState, UiCommand};
 
     let mut app = crate::App::new();
+    // A plan leaves the side panel on the tab you have open, so open TASKS.
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::Tasks));
     app.process_command(UiCommand::SetPlan(Some(PlanView {
         path: ".aura/plans/mnda_00000001.plan.md".into(),
         name: "Edit the MNDA requirement".into(),
