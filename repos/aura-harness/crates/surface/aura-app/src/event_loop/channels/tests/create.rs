@@ -265,6 +265,8 @@ fn coordinator_turns_only_assign_and_check_in() {
             "forget",
             "get_agent_state",
             "list_agents",
+            "manage_members",
+            "member_log",
             "queue_cancel",
             "queue_hold",
             "queue_prioritize",
@@ -290,6 +292,8 @@ fn only_coordinator_turns_offer_the_queue_and_channel_views() {
         assert!(
             !tools.iter().any(|t| t.name.starts_with("queue_")
                 || t.name.starts_with("cloud_")
+                || t.name.starts_with("member")
+                || t.name == "manage_members"
                 || t.name == "channel_tasks"),
             "{definition:?}"
         );

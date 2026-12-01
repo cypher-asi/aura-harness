@@ -88,7 +88,6 @@ fn the_close_box_closes_what_covers_the_chat() {
     stage.drag(close, close);
     assert!(stage.shell.tabs.front().tui.detail_view().is_none());
     assert!(!stage.chat().closable);
-    assert!(stage.chat().focused);
 }
 
 #[test]
@@ -155,7 +154,6 @@ fn the_star_box_switches_the_side_panels_lists_to_the_project() {
     let tui = &stage.shell.tabs.front().tui;
     assert_eq!(tui.side_scope(), SideScope::Project);
     assert_eq!(side(&stage).scope, Some(true));
-    assert!(side(&stage).focused);
 }
 
 #[test]

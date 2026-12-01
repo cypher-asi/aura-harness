@@ -1,7 +1,9 @@
-//! The terminal app's log file, `AURA_HOME/logs/aura.log`.
+//! The app's log file, `AURA_HOME/logs/aura.log`.
 //!
 //! Terminal mode draws on stdout and reads stderr's terminal, so its
 //! `tracing` output can't go to either: it goes to this file instead.
+//! The desktop window writes it as well as stderr, so what either did
+//! can be read back the same way, by a coordinator's `member_log` too.
 //!
 //! # Invariant
 //!
@@ -26,7 +28,7 @@ pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// Rotated files kept beside the current one: `aura.log.1` to `.KEEP`.
 pub(crate) const KEEP: usize = 3;
 
-/// Where the terminal app's log goes in `home`, the resolved `AURA_HOME`.
+/// Where the app's log goes in `home`, the resolved `AURA_HOME`.
 #[must_use]
 pub(crate) fn log_path(home: &Path) -> PathBuf {
     aura_config::app_log_path(home)
@@ -140,6 +142,12 @@ fn filter() -> EnvFilter {
     EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
+/// The log at [`log_path`] in `home`, opened to append.
+fn log_file(home: &Path) -> io::Result<LogFile> {
+    let file = Rotating::open(log_path(home), MAX_BYTES, KEEP)?;
+    Ok(LogFile(Arc::new(Mutex::new(file))))
+}
+
 /// Send the terminal app's `tracing` output to [`log_path`] in `home`,
 /// never to stdout or stderr. Returns the log's path, or why it couldn't
 /// be opened (the app then runs without one).
@@ -149,12 +157,7 @@ fn filter() -> EnvFilter {
 /// When the folder or the file can't be made, or a subscriber is already
 /// installed.
 pub(crate) fn init(home: &Path) -> io::Result<PathBuf> {
-    let path = log_path(home);
-    let file = LogFile(Arc::new(Mutex::new(Rotating::open(
-        path.clone(),
-        MAX_BYTES,
-        KEEP,
-    )?)));
+    let file = log_file(home)?;
     let layer = fmt::layer()
         .with_ansi(false)
         .with_target(true)
@@ -164,13 +167,39 @@ pub(crate) fn init(home: &Path) -> io::Result<PathBuf> {
         .with(layer)
         .try_init()
         .map_err(io::Error::other)?;
-    Ok(path)
+    Ok(log_path(home))
+}
+
+/// Send the desktop window's `tracing` output, as far as `filter` lets
+/// it through, to stderr and to the log in `AURA_HOME`. A log that can't
+/// be opened is skipped: stderr still gets everything.
+pub fn start_desktop(filter: EnvFilter) {
+    let file = aura_config::AuraHome::resolve()
+        .ok()
+        .and_then(|home| log_file(&home.path).ok());
+    let to_file = file.map(|file| {
+        fmt::layer()
+            .with_ansi(false)
+            .with_target(true)
+            .with_writer(move || file.clone())
+    });
+    let started = tracing_subscriber::registry()
+        .with(filter)
+        .with(fmt::layer().with_writer(io::stderr))
+        .with(to_file)
+        .try_init();
+    if started.is_ok() {
+        tracing::info!(
+            version = env!("CARGO_PKG_VERSION"),
+            "aura desktop app started"
+        );
+    }
 }
 
 /// Send terminal mode's `tracing` output to the log in `AURA_HOME`; the
 /// screen and its terminal stay untouched. A log that can't be opened is
 /// skipped: the app runs without one.
-pub(crate) fn start() {
+pub fn start() {
     let Ok(home) = aura_config::AuraHome::resolve() else {
         return;
     };

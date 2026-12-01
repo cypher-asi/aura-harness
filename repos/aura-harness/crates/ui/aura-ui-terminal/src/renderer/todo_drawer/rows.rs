@@ -30,20 +30,10 @@
 //!
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
-use super::super::hud::truncate;
-use super::super::plans::{marker, marker_color};
-use super::super::side_list::{name_style, Tone};
-use super::super::tasks::CLOSED_MARK;
-use super::super::text::display_width;
-use crate::app::TodoAgent;
-use crate::components::{list_secondary, wrap_title, MAX_NAME_ROWS};
 use crate::events::{PlanView, TodoState, TodoView};
-use crate::{App, Theme};
+use crate::App;
 use lines::*;
-pub(super) use lines::{count_spans, entry_lines, item_lines, short_duration};
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use std::time::Duration;
+pub(super) use lines::{count_spans, entry_lines};
 
 /// Rows the plan takes: its name, then where the factory stands with it.
 const PLAN_ROWS: usize = 2;

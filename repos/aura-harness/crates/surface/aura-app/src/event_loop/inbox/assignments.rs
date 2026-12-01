@@ -231,13 +231,21 @@ fn named(field: Option<&str>) -> Option<String> {
 }
 
 /// How soon the member `peer`, `new` or not, starts the work assigned.
-fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> &'static str {
+fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> String {
+    let agent = peer.agent.agent_id;
     if new {
-        "new member"
-    } else if hub.is_working(peer.agent.agent_id) {
-        "busy: it starts when free"
+        "new member".into()
+    } else if hub.is_working(agent) {
+        "busy: it starts when free".into()
+    } else if let Some(why) = hub.recovery.plan_wait(agent) {
+        let until = crate::event_loop::recover::plan_wait_until(&why);
+        format!("held on a plan limit: this waits until {until}")
+    } else if hub.recovery.sign_in_wait(agent).is_some() {
+        "held for a sign-in: this waits until one works again".into()
+    } else if hub.recovery.is_held(agent) {
+        "held for a retry: this waits until it carries on".into()
     } else {
-        "starting now"
+        "starting now".into()
     }
 }
 

@@ -25,9 +25,9 @@ use crate::app::wheel_views::WheelList;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::{contains, processes::SIDE_PAGE, App, PanelFocus, RecordsTab};
+use super::context_menu::{MenuItem, MenuTarget, RowMenu};
+use super::{contains, App, RecordsTab};
 use crate::events::MailView;
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 /// Messages kept, across every agent; the oldest go first.
@@ -207,7 +207,7 @@ impl App {
         (index < self.inbox_rows().len()).then_some(index)
     }
 
-    /// Show the Kernel panel's INBOX tab, focused, as `/inbox` does.
+    /// Show the Kernel panel's INBOX tab, as `/inbox` does.
     /// CHANNELS has no Kernel panel, nor does BENCH but on an agent of a
     /// benchmark, so there this only says so: changing the layout flags
     /// here would leave a different layout behind when the user goes back
@@ -220,7 +220,6 @@ impl App {
         self.panels.record_visible = true;
         self.panels.side_expanded = false;
         self.show_records_tab(RecordsTab::Inbox);
-        self.focus = PanelFocus::Records;
     }
 
     /// File a message sent between agents under its thread. A message of
@@ -281,42 +280,10 @@ impl App {
         self.inbox.select(index);
     }
 
-    /// Move the INBOX tab's highlight by `delta` rows, as the wheel does.
-    pub(super) fn scroll_inbox(&mut self, delta: isize) {
-        let index = self.selected_inbox_row().saturating_add_signed(delta);
-        self.select_inbox_row(index);
-    }
-
     /// Click on row `index` of the INBOX tab: highlight it and open it.
     pub(super) fn click_inbox_row(&mut self, index: usize) {
         self.select_inbox_row(index);
         self.open_selected_inbox_row();
-    }
-
-    /// Navigation keys of the INBOX tab: arrows and pages move, Left
-    /// folds the thread, Right unfolds it and Enter opens it.
-    pub(super) fn handle_inbox_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.scroll_inbox(-1),
-            KeyCode::Down => self.scroll_inbox(1),
-            KeyCode::PageUp => self.scroll_inbox(-SIDE_PAGE),
-            KeyCode::PageDown => self.scroll_inbox(SIDE_PAGE),
-            KeyCode::Left => self.fold_selected_thread(),
-            KeyCode::Right => self.unfold_selected_thread(),
-            KeyCode::Enter => self.open_selected_inbox_row(),
-            _ => {}
-        }
-    }
-
-    /// Home/End of the INBOX tab, which would otherwise go to the empty
-    /// input.
-    pub(super) fn handle_inbox_shortcut(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Home => self.select_inbox_row(0),
-            KeyCode::End => self.select_inbox_row(usize::MAX),
-            _ => return false,
-        }
-        true
     }
 
     /// The highlighted row of the INBOX tab, if it lists any.
@@ -325,31 +292,32 @@ impl App {
         listed.rows.get(listed.selected)
     }
 
-    /// Fold the highlighted thread, or the thread of the highlighted
-    /// message, which moves the highlight to the thread's row.
-    fn fold_selected_thread(&mut self) {
-        let Some(row) = self.selected_inbox() else {
-            return;
-        };
-        let thread_id = row.thread_id().to_string();
-        if let Some(index) = self.inbox_rows().iter().position(
-            |row| matches!(row, InboxRow::Thread { thread_id: id, .. } if *id == thread_id),
-        ) {
-            self.select_inbox_row(index);
-        }
-        if self.inbox.expanded.remove(&thread_id) {
-            self.refresh_inbox();
-        }
+    /// The menu of the INBOX row at a screen cell, highlighting it: fold
+    /// or unfold its thread.
+    pub(in crate::app) fn thread_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.inbox_row_at(column, row)?;
+        self.select_inbox_row(index);
+        let thread_id = self.selected_inbox()?.thread_id().to_string();
+        Some((MenuTarget::Thread(thread_id), vec![MenuItem::Fold]))
     }
 
-    /// Unfold the highlighted thread.
-    fn unfold_selected_thread(&mut self) {
-        let Some(InboxRow::Thread { thread_id, .. }) = self.selected_inbox() else {
-            return;
-        };
-        let thread_id = thread_id.clone();
-        if self.inbox.expanded.insert(thread_id) {
-            self.refresh_inbox();
+    /// Whether thread `thread_id` lists its messages under it.
+    pub(in crate::app) fn thread_unfolded(&self, thread_id: &str) -> bool {
+        self.inbox.expanded.contains(thread_id)
+    }
+
+    /// Fold thread `thread_id`'s messages under its row, or unfold them.
+    /// The highlight goes to the thread's row, which stays listed.
+    pub(in crate::app) fn toggle_thread(&mut self, thread_id: &str) {
+        if !self.inbox.expanded.remove(thread_id) {
+            self.inbox.expanded.insert(thread_id.to_string());
+        }
+        self.refresh_inbox();
+        let thread_row = self.inbox_rows().iter().position(
+            |row| matches!(row, InboxRow::Thread { thread_id: id, .. } if id == thread_id),
+        );
+        if let Some(index) = thread_row {
+            self.select_inbox_row(index);
         }
     }
 

@@ -300,9 +300,8 @@ fn test_spawn_guides_join_each_agent_to_its_parent() {
 /// The Tasks tab, drawn for a request with two items and one part doing
 /// none of them.
 fn tasks_tab_rows() -> Vec<String> {
-    use crate::app::PanelFocus;
+    use crate::app::{PaneTab, SidePanelTab};
     use crate::events::{TaskState, TaskView, TodoState, TodoView, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let todo = |content: &str, state, assignee: Option<&str>| TodoView {
         content: content.into(),
@@ -335,13 +334,7 @@ fn tasks_tab_rows() -> Vec<String> {
             ..TaskView::default()
         },
     ]));
-    while app.focus() != PanelFocus::Sandbox {
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    // Sandbox, then back past HOST to TASKS.
-    for _ in 0..2 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    }
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::Tasks));
     render_rows_sized(&mut app, 200, 60)
 }
 

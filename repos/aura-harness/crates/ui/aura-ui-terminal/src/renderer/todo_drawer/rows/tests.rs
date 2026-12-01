@@ -1,5 +1,14 @@
+use super::lines::{item_lines, short_duration};
 use super::*;
+use crate::app::TodoAgent;
+use crate::components::MAX_NAME_ROWS;
+use crate::renderer::plans::marker_color;
+use crate::renderer::side_list::{name_style, Tone};
+use crate::renderer::text::display_width;
+use crate::Theme;
 use ratatui::style::Modifier;
+use ratatui::text::Line;
+use std::time::Duration;
 
 fn todo(state: TodoState) -> TodoView {
     TodoView {

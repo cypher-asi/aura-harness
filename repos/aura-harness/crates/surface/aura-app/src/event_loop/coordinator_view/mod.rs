@@ -2,8 +2,10 @@
 //! the work: its channel's merge queue ([`QueueStatusTool`], and the
 //! changes of [`actions`]), its channel's tasks and plans
 //! ([`ChannelTasksTool`]), its members' cloud machines ([`machines`]:
-//! their status, and replacing a stuck one), and a notice as entries
-//! land, fail or park ([`notify`]).
+//! their status, and replacing a stuck one), what its members did
+//! ([`member_log`]), its members themselves ([`members`]: archive, stop,
+//! retry, plan fallbacks), a notice as entries land, fail or park
+//! ([`notify`]), and word of members held on trouble ([`troubles`]).
 //!
 //! ## Invariants
 //!
@@ -14,16 +16,31 @@
 //!   cloud runner when it runs one, and the drawer's task files) and
 //!   change nothing.
 //! - Nothing secret is in what they return: branch names, shas, PR
-//!   addresses, task titles and cut test output.
+//!   addresses, task titles, cut test output, and redacted logs.
+//! - A coordinator is woken only for what it can act on: trouble it can't
+//!   fix goes to its channel, which wakes no model ([`troubles`]).
 
 pub(crate) mod actions;
 pub(crate) mod machines;
+pub(crate) mod member_log;
+pub(crate) mod members;
 pub(crate) mod notify;
 pub(crate) mod queue;
 pub(crate) mod tasks;
+pub(crate) mod troubles;
 
 #[cfg(test)]
 mod tests;
+
+/// What the hub keeps for the coordinators' care of their members: their
+/// asks of the members' cloud machines ([`machines`]) and of the members
+/// ([`members`]), and the held members told of ([`troubles`]).
+#[derive(Default)]
+pub(crate) struct Coordinated {
+    pub(crate) machines: machines::MachineDesk,
+    pub(crate) members: members::MemberDesk,
+    pub(crate) troubles: troubles::Troubles,
+}
 
 use super::subagents::{lock, AgentHub};
 use super::HubLink;
@@ -69,6 +86,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
     .chain(machines::definitions())
+    .chain([member_log::definition(), members::definition()])
     .collect()
 }
 

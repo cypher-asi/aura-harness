@@ -43,6 +43,7 @@ impl Stage {
             content: &[],
             panes: &[],
             bands: &[],
+            lists: &[],
             cursor: self.cursor,
             metrics: Metrics::new(14.0),
             palette: self.palette,

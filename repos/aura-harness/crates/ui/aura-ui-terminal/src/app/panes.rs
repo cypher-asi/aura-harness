@@ -1,32 +1,25 @@
 //! Panels for a front end that draws their title bars itself: what each
-//! bar shows, and the calls its tabs and dividers make.
+//! bar shows, and the calls its tabs and dividers make; and the lists it
+//! draws itself.
 //!
 //! The grid keeps a framed, empty row where each title goes (see
 //! [`App::set_host_chrome`]); the front end draws the title, the tabs and
 //! the info over it, and maps clicks on them back here instead of passing
-//! them to [`App::handle_mouse`].
+//! them to [`App::handle_mouse`]. A list with a view is handed over as
+//! it is drawn ([`App::set_host_panels`]), and stays in the grid too.
 
-use super::{AgentsTab, App, ChatTab, PanelFocus, RecordsTab, SidePanelTab};
+use super::{AgentsTab, App, ChatTab, RecordsTab, SidePanelTab};
+use crate::view::PaneView;
 use ratatui::{layout::Rect, style::Color};
 
-/// The panels a front end can draw title bars for.
+/// The panels on screen: the ones a front end can draw title bars for,
+/// and the one under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
     Agents,
     Chat,
     Records,
     Side,
-}
-
-impl Pane {
-    const fn focus(self) -> PanelFocus {
-        match self {
-            Self::Agents => PanelFocus::Swarm,
-            Self::Chat => PanelFocus::Chat,
-            Self::Records => PanelFocus::Records,
-            Self::Side => PanelFocus::Sandbox,
-        }
-    }
 }
 
 /// A tab of any panel.
@@ -57,15 +50,6 @@ impl PaneTab {
             Self::Chat(tab) => tab.short_label(),
             Self::Records(tab) => tab.short_label(),
             Self::Side(tab) => tab.short_label(),
-        }
-    }
-
-    const fn pane(self) -> Pane {
-        match self {
-            Self::Agents(_) => Pane::Agents,
-            Self::Chat(_) => Pane::Chat,
-            Self::Records(_) => Pane::Records,
-            Self::Side(_) => Pane::Side,
         }
     }
 }
@@ -103,7 +87,6 @@ pub struct PaneChrome {
     /// [`App::toggle_pane_scope`] works; `Some(true)` while the panel's
     /// lists show the whole project's items rather than the active agent's
     pub scope: Option<bool>,
-    pub focused: bool,
 }
 
 /// Where the dividers between panels sit, as shares of the room they
@@ -146,6 +129,37 @@ impl App {
         self.host.pane_chrome.push(chrome);
     }
 
+    /// Hand the lists of the side panels that have views to the front end
+    /// as they are drawn ([`Self::pane_views`]), for it to draw them
+    /// itself. The grid still holds them, for the pointer and selection.
+    pub fn set_host_panels(&mut self, on: bool) {
+        self.host.panels = on;
+    }
+
+    #[must_use]
+    pub const fn host_panels(&self) -> bool {
+        self.host.panels
+    }
+
+    /// The lists the panels drew in the last frame, while the front end
+    /// draws them ([`Self::set_host_panels`]).
+    #[must_use]
+    pub fn pane_views(&self) -> &[PaneView] {
+        &self.host.pane_views
+    }
+
+    pub(crate) fn clear_pane_views(&mut self) {
+        self.host.pane_views.clear();
+    }
+
+    /// Keep `view`, the list a panel just drew, for a front end that
+    /// draws the lists.
+    pub(crate) fn show_pane_view(&mut self, view: PaneView) {
+        if self.host.panels {
+            self.host.pane_views.push(view);
+        }
+    }
+
     /// Move the dividers between panels; the next frame lays them out so.
     pub fn set_pane_splits(&mut self, splits: PaneSplits) {
         self.host.pane_splits = splits;
@@ -156,9 +170,9 @@ impl App {
         self.host.pane_splits
     }
 
-    /// Show `tab` and focus its panel, as clicking it in a drawn bar does.
+    /// Show `tab`, as clicking it in a drawn bar does.
     pub fn select_pane_tab(&mut self, tab: PaneTab) {
-        self.focus_pane(tab.pane());
+        self.clear_selection();
         match tab {
             PaneTab::Agents(tab) => self.show_agents_tab(tab),
             PaneTab::Chat(tab) => {
@@ -171,26 +185,19 @@ impl App {
         }
     }
 
-    /// Focus `pane`, as clicking its title bar does.
-    pub fn focus_pane(&mut self, pane: Pane) {
-        self.focus = pane.focus();
-        self.clear_selection();
-    }
-
-    /// Close what covers `pane` and focus it, as its bar's close button
-    /// does: on the chat, a view over it, else a channel member's chat.
+    /// Close what covers `pane`, as its bar's close button does: on the
+    /// chat, a view over it, else a channel member's chat.
     pub fn close_pane_view(&mut self, pane: Pane) {
-        self.focus_pane(pane);
+        self.clear_selection();
         if pane == Pane::Chat {
             self.close_chat_view();
         }
     }
 
     /// Expand `pane` to fill the screen, or the side panel the right
-    /// column, or restore it, and focus it, as its bar's expand button
-    /// does.
+    /// column, or restore it, as its bar's expand button does.
     pub fn expand_pane(&mut self, pane: Pane) {
-        self.focus_pane(pane);
+        self.clear_selection();
         match pane {
             Pane::Chat => self.toggle_chat_expanded(),
             Pane::Side => self.toggle_side_expanded(),
@@ -199,9 +206,9 @@ impl App {
     }
 
     /// Switch `pane`'s lists between the active agent's items and the
-    /// whole project's, and focus it, as its bar's scope box does.
+    /// whole project's, as its bar's scope box does.
     pub fn toggle_pane_scope(&mut self, pane: Pane) {
-        self.focus_pane(pane);
+        self.clear_selection();
         if pane == Pane::Side {
             self.toggle_side_scope();
         }
@@ -213,32 +220,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selecting_a_tab_shows_it_and_focuses_its_panel() {
+    fn selecting_a_tab_shows_it() {
         let mut app = App::new();
         app.select_pane_tab(PaneTab::Side(SidePanelTab::Trace));
         assert_eq!(app.side_tab(), SidePanelTab::Trace);
-        assert_eq!(app.focus(), PanelFocus::Sandbox);
 
         app.select_pane_tab(PaneTab::Chat(ChatTab::Terminal));
         assert_eq!(app.chat_tab(), ChatTab::Terminal);
-        assert_eq!(app.focus(), PanelFocus::Chat);
 
         app.select_pane_tab(PaneTab::Agents(AgentsTab::Roster));
         assert_eq!(app.agents_tab(), AgentsTab::Roster);
-        assert_eq!(app.focus(), PanelFocus::Swarm);
 
         app.select_pane_tab(PaneTab::Records(RecordsTab::Members));
         assert_eq!(app.records_tab(), RecordsTab::Members);
-        assert_eq!(app.focus(), PanelFocus::Records);
-
-        app.focus_pane(Pane::Chat);
-        app.focus_pane(Pane::Records);
-        assert_eq!(app.focus(), PanelFocus::Records);
-        assert_eq!(
-            app.records_tab(),
-            RecordsTab::Members,
-            "focus keeps the tab"
-        );
     }
 
     #[test]
@@ -247,16 +241,13 @@ mod tests {
         app.open_detail(super::super::DetailView::Graph);
         app.close_pane_view(Pane::Chat);
         assert!(app.detail_view().is_none());
-        assert_eq!(app.focus(), PanelFocus::Chat);
     }
 
     #[test]
     fn the_chat_expands_over_the_other_panels_and_back() {
         let mut app = App::new();
-        app.focus_pane(Pane::Records);
         app.expand_pane(Pane::Chat);
         assert!(app.chat_expanded());
-        assert_eq!(app.focus(), PanelFocus::Chat);
         assert!(!app.swarm_panel_visible());
         assert!(!app.record_panel_visible());
         assert!(!app.sandbox_panel_visible());
@@ -276,10 +267,8 @@ mod tests {
             ..PaneSplits::default()
         };
         app.set_pane_splits(splits);
-        app.focus_pane(Pane::Records);
         app.expand_pane(Pane::Side);
         assert!(app.side_expanded());
-        assert_eq!(app.focus(), PanelFocus::Sandbox);
         assert!(!app.record_panel_visible());
         assert!(app.sandbox_panel_visible());
         assert!(app.swarm_panel_visible());

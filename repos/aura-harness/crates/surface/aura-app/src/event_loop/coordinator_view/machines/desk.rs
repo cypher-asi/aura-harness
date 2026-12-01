@@ -34,6 +34,15 @@ pub(crate) enum MachineAsk {
         /// Where the status goes
         reply: oneshot::Sender<Result<serde_json::Value, String>>,
     },
+    /// Read the end of its node log
+    Log {
+        /// The member
+        member: AgentId,
+        /// How many lines
+        lines: usize,
+        /// Where the lines go
+        reply: oneshot::Sender<Result<String, String>>,
+    },
 }
 
 /// A replace, as the coordinator asked it.

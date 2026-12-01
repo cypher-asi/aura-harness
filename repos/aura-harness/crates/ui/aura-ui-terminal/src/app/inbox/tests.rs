@@ -1,9 +1,12 @@
 use super::*;
-use crate::app::DetailView;
+use crate::app::{DetailView, Pane};
 use crate::events::{AgentSummary, ProcessKind, ProcessStatus, ProcessSummary, UiCommand};
-use crossterm::event::KeyModifiers;
+use crossterm::event::{KeyCode, KeyEvent};
 
 const LEAD: &str = "aa";
+
+/// Where the tests lay the INBOX rows out.
+const ROWS: Rect = Rect::new(80, 3, 40, 10);
 
 fn mail(id: u64, thread: &str, from: &str, to: &str, sent_ms: u64) -> MailView {
     MailView {
@@ -60,6 +63,25 @@ fn threads(app: &App) -> Vec<String> {
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::from(code)
+}
+
+/// The screen cell of INBOX row `index`, the rows laid out at [`ROWS`].
+fn row_cell(app: &mut App, index: usize) -> (u16, u16) {
+    app.set_inbox_rows_area(ROWS, 0);
+    (ROWS.x + 1, ROWS.y + u16::try_from(index).unwrap())
+}
+
+/// Click INBOX row `index`.
+fn click(app: &mut App, index: usize) {
+    let (column, row) = row_cell(app, index);
+    app.click_records_panel(column, row);
+}
+
+/// Fold or unfold the thread of INBOX row `index` from its menu.
+fn fold(app: &mut App, index: usize) {
+    let (column, row) = row_cell(app, index);
+    assert!(app.open_row_menu(Pane::Records, column, row));
+    app.pick_menu_item(MenuItem::Fold);
 }
 
 /// The thread shown over the chat and its highlighted message.
@@ -133,21 +155,18 @@ fn every_thread_is_listed_with_no_agent_on_screen() {
 }
 
 #[test]
-fn right_unfolds_a_thread_and_left_folds_it_from_a_message() {
+fn the_menu_unfolds_a_thread_and_folds_it_from_a_message() {
     let mut app = app_with_lead();
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     send(&mut app, mail(2, "t1", "bb", LEAD, 200));
     app.show_inbox();
-    app.handle_key(key(KeyCode::Right));
+    fold(&mut app, 0);
     assert_eq!(app.inbox_rows().len(), 3);
     assert!(matches!(
         &app.inbox_rows()[1],
         InboxRow::Message { message_id: 1, preview, .. } if preview == "message 1 second line"
     ));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_inbox_row(), 2);
-    app.handle_key(key(KeyCode::Left));
+    fold(&mut app, 2);
     assert_eq!(app.inbox_rows().len(), 1);
     assert_eq!(app.selected_inbox_row(), 0);
     assert!(matches!(
@@ -160,23 +179,21 @@ fn right_unfolds_a_thread_and_left_folds_it_from_a_message() {
 }
 
 #[test]
-fn enter_on_a_message_opens_its_thread_there_and_marks_it_read() {
+fn clicking_a_message_opens_its_thread_there_and_marks_it_read() {
     let mut app = app_with_lead();
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     send(&mut app, mail(2, "t1", "bb", LEAD, 200));
     send(&mut app, mail(3, "t2", "bb", LEAD, 50));
     assert_eq!(app.inbox_header_counts(), (2, 2));
     app.show_inbox();
-    app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    fold(&mut app, 0);
+    click(&mut app, 1);
     assert_eq!(open_thread(&app), Some(("t1".into(), Some(1))));
     assert_eq!(app.inbox_header_counts(), (1, 2));
 
     // A thread row opens at its newest message.
     app.handle_key(key(KeyCode::Esc));
-    assert!(app.handle_records_shortcut(key(KeyCode::End)));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, 3);
     assert_eq!(open_thread(&app), Some(("t2".into(), Some(3))));
     assert_eq!(app.inbox_header_counts(), (0, 2));
 }
@@ -199,8 +216,7 @@ fn clicking_a_row_selects_and_opens_it() {
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     send(&mut app, mail(2, "t2", LEAD, "bb", 200));
     app.show_inbox();
-    app.set_inbox_rows_area(Rect::new(80, 3, 40, 10), 0);
-    app.click_records_panel(85, 4);
+    click(&mut app, 1);
     assert_eq!(app.selected_inbox_row(), 1);
     assert_eq!(open_thread(&app), Some(("t1".into(), Some(1))));
 }
@@ -211,7 +227,7 @@ fn the_highlight_stays_on_its_thread_as_mail_arrives() {
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     send(&mut app, mail(2, "t2", LEAD, "bb", 200));
     app.show_inbox();
-    app.handle_key(key(KeyCode::Down));
+    click(&mut app, 1);
     send(&mut app, mail(3, "t3", LEAD, "bb", 300));
     send(&mut app, mail(4, "t4", LEAD, "bb", 400));
     let selected = &app.inbox_rows()[app.selected_inbox_row()];
@@ -230,26 +246,7 @@ fn mail_lists_the_rows_only_once_they_are_wanted() {
 }
 
 #[test]
-fn shift_right_cycles_through_every_tab() {
-    let mut app = app_with_lead();
-    let right = KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT);
-    let left = KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT);
-    for tab in [
-        RecordsTab::Members,
-        RecordsTab::Policies,
-        RecordsTab::Inbox,
-        RecordsTab::Memory,
-        RecordsTab::Kernel,
-    ] {
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), tab);
-    }
-    assert!(app.handle_records_shortcut(left));
-    assert_eq!(app.records_tab(), RecordsTab::Memory);
-}
-
-#[test]
-fn the_inbox_command_shows_the_tab_focused() {
+fn the_inbox_command_shows_the_tab() {
     for command in ["/inbox", "/mail"] {
         let mut app = app_with_lead();
         app.handle_command("/kernel");
@@ -257,7 +254,6 @@ fn the_inbox_command_shows_the_tab_focused() {
         app.handle_command(command);
         assert!(app.record_panel_visible());
         assert_eq!(app.records_tab(), RecordsTab::Inbox);
-        assert_eq!(app.focus(), PanelFocus::Records);
     }
 }
 

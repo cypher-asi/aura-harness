@@ -2,9 +2,9 @@
 //! optional badge and detail, and a time or code at the right end, on
 //! the row's selected, hovered or plain colors.
 
+use super::row_badge::{RowBadge, RowCloud, MIN_NAME_BESIDE_BADGE};
 use super::{AgentButton, AgentRowEnd};
 use crate::animation::AURA_WIDTH;
-use crate::themes::Theme;
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
@@ -28,6 +28,7 @@ const INSET: &str = " ";
 pub const ROW_INSET: usize = INSET.len();
 
 /// What sits in the icon column of a projects-list row.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusIcon {
     glyph: String,
     color: Color,
@@ -209,53 +210,6 @@ pub fn tree_row<'a>(
     indented_row(width, indent, icon, label, cell, end, buttons)
 }
 
-/// What an agent row says after its name when the agent is in plan mode.
-pub const PLAN_BADGE: &str = " (P)";
-
-/// The fewest name columns a row keeps beside its badge; narrower rows
-/// drop the badge instead.
-const MIN_NAME_BESIDE_BADGE: usize = 2;
-
-/// A short marker drawn right after a row's name in its own color, which
-/// it keeps on selected and hovered rows. The name is cut to make room for
-/// it, so it stays visible after a long name.
-#[derive(Debug, Clone, Copy)]
-pub struct RowBadge<'a> {
-    pub text: &'a str,
-    pub color: Color,
-    /// A second marker right after it, in its own color: the owner of
-    /// another user's cloud agent after its plan-mode `(P)`, so neither
-    /// hides the other
-    pub then: Option<(&'a str, Color)>,
-}
-
-/// A cloud agent's cloud, drawn after a blank in its row's cloud column
-/// ([`AgentRowEnd::with_cloud`]), so the clouds of a list line up: `text`
-/// (`☁ `, or `☁ !` while its node couldn't be updated) in `color`, which
-/// it keeps on selected and hovered rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowCloud<'a> {
-    pub text: &'a str,
-    pub color: Color,
-}
-
-impl<'a> RowBadge<'a> {
-    /// `text` in `color`, with no second marker.
-    #[must_use]
-    pub const fn new(text: &'a str, color: Color) -> Self {
-        Self {
-            text,
-            color,
-            then: None,
-        }
-    }
-
-    /// Columns the badge takes, both markers counted.
-    fn width(&self) -> usize {
-        display_width(self.text) + self.then.map_or(0, |(text, _)| display_width(text))
-    }
-}
-
 /// The text of a projects-list row: its name, then an optional badge and
 /// an optional muted detail.
 #[derive(Debug, Clone, Copy)]
@@ -357,10 +311,8 @@ fn label_spans<'a>(
     let padding = rest.saturating_sub(display_width(&detail));
     let mut spans = vec![Span::styled(name, fill.patch(cell.text))];
     if let Some(badge) = badge {
-        spans.push(Span::styled(badge.text.to_string(), fill.fg(badge.color)));
-        if let Some((text, color)) = badge.then {
-            spans.push(Span::styled(text.to_string(), fill.fg(color)));
-        }
+        let content = cell.text.underline_color == Some(CONTENT_MARK);
+        spans.extend(badge.spans(fill, content));
     }
     spans.extend([
         Span::styled(detail, fill.fg(cell.time)),

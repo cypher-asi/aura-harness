@@ -301,6 +301,32 @@ fn a_symbol_is_drawn_once_for_each_place_in_a_pixel() {
 }
 
 #[test]
+fn an_upright_lines_edges_are_where_its_stroke_is_inked() {
+    let at = cell(16.8, 36.0);
+    let lines = [
+        ('│', Side::Left),
+        ('│', Side::Right),
+        ('┃', Side::Left),
+        ('┤', Side::Right),
+        ('├', Side::Left),
+    ];
+    for (c, inner) in lines {
+        let (x0, x1) = upright_line(c, at, inner).unwrap_or_else(|| panic!("{c}"));
+        let (quads, text) = drawn(c, at);
+        // Above the middle, where only the upright stroke is.
+        let inked = |x: f32| coverage(&quads, text.atlas(), x as i32, 38) > 0;
+        assert!(inked(x0) && inked(x1 - 1.0), "{c}: {x0}..{x1}");
+        assert!(!inked(x0 - 1.0) && !inked(x1), "{c}: {x0}..{x1}");
+    }
+    assert_eq!(upright_line('├', at, Side::Right), None, "it branches in");
+    assert_eq!(upright_line('┤', at, Side::Left), None);
+    assert_eq!(upright_line('─', at, Side::Left), None, "nothing upright");
+    assert_eq!(upright_line('┐', at, Side::Left), None, "half way down");
+    assert_eq!(upright_line('╭', at, Side::Right), None);
+    assert_eq!(upright_line('a', at, Side::Right), None);
+}
+
+#[test]
 fn arcs_turn_corners_on_the_circle_touching_both_legs() {
     let mut outline = Outline::new();
     outline.move_to(Point::new(0.0, 10.0));

@@ -4,7 +4,7 @@
 
 use super::{prompt_spans, Plan, TextArea, PLACEHOLDER_GAP, STOP_LABEL};
 use crate::{
-    app::{HoverTarget, InputRows, PanelFocus},
+    app::{HoverTarget, InputRows},
     renderer::text::display_width,
     App, Theme,
 };
@@ -21,10 +21,7 @@ use ratatui::{
 pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(crate::renderer::chrome::border_color(
-            app.focus() == PanelFocus::Chat,
-            theme,
-        )));
+        .border_style(Style::default().fg(crate::renderer::chrome::border_color(theme)));
     let block = if app.editing_queued() {
         block.title_bottom(crate::renderer::queue_panel::editing_title(
             theme.colors.warning,

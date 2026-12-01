@@ -96,20 +96,6 @@ impl AgentsTab {
         }
     }
 
-    /// The next tab (`forward`) or the one before, wrapping, for Left /
-    /// Right: in the order the bar draws them, the labels then the icons.
-    pub(in crate::app) const fn shifted(self, forward: bool) -> Self {
-        match (self, forward) {
-            (Self::Channels, true) | (Self::Roster, false) => Self::Projects,
-            (Self::Projects, true) | (Self::Workflows, false) => Self::Roster,
-            (Self::Roster, true) | (Self::Archive, false) => Self::Workflows,
-            (Self::Workflows, true) | (Self::Integrations, false) => Self::Archive,
-            (Self::Archive, true) | (Self::Bench, false) => Self::Integrations,
-            (Self::Integrations, true) | (Self::Channels, false) => Self::Bench,
-            (Self::Bench, true) | (Self::Projects, false) => Self::Channels,
-        }
-    }
-
     /// The tab Alt+`digit` brings to the front: 1 to 7, in [`Self::ALL`]'s
     /// order.
     #[must_use]

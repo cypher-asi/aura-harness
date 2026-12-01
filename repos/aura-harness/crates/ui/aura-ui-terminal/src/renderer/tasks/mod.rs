@@ -34,10 +34,10 @@
 use super::agents::aura_icon;
 use super::chrome::{Body, ScrollView};
 use super::plans::todo_style;
-use super::side_list::{name_style, render_empty, render_hidden, Tone};
+use super::side_list::{name_style, render_empty, render_hidden, Lit, Tone};
 use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
-use crate::app::{HoverTarget, PanelFocus};
+use crate::app::{HoverTarget, MenuTarget};
 use crate::components::{
     cell_style, content_text, format_ago, list_row, truncate_record_info, wrapped_list_row,
     CellState, StatusIcon, ROW_INSET,
@@ -76,7 +76,6 @@ pub(super) fn render_tasks(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     let list = app.task_list();
     if list.rows().is_empty() {
         // Hidden tasks are named first: the plans are left out with them.
@@ -93,7 +92,7 @@ pub(super) fn render_tasks(
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     app.set_tasks_width(body.width());
     let scroll = app.sync_tasks_scroll(body.visible());
     app.set_task_rows_area(body.rows(), scroll);
@@ -101,24 +100,24 @@ pub(super) fn render_tasks(
         Some(HoverTarget::TaskRow(index)) => Some(index),
         _ => None,
     };
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Task(_))
+    );
     let view = TreeView {
         first: scroll,
-        focused: is_focused,
-        hovered,
+        lit: Lit::new(hovered, (app.task_list().selected(), menu_open)),
     };
     let (lines, scroll) = task_tree_lines(app.task_list(), view, &body, app, theme);
     body.draw(frame, lines, scroll, theme);
 }
 
-/// How a task tree is drawn: where it starts and which row is lit.
+/// How a task tree is drawn: where it starts and which rows are lit.
 #[derive(Debug, Clone, Copy)]
 struct TreeView {
     /// First row drawn
     first: usize,
-    /// Whether the panel has focus, so the highlighted row is lit
-    focused: bool,
-    /// Row under the mouse
-    hovered: Option<usize>,
+    lit: Lit,
 }
 
 /// The rows of `list` from `view.first` that fit in `body`, and how much
@@ -139,8 +138,7 @@ fn task_tree_lines(
         if lines.len() >= visible {
             break;
         }
-        let lit = view.focused && i == list.selected();
-        let state = CellState::of(lit, view.hovered == Some(i));
+        let state = view.lit.state(i, false);
         lines.extend(row_lines(list, row, (width, state), app, theme));
         if row.is_item() {
             lines.push(detail::detail_line(list, row, (width, state), app, theme));

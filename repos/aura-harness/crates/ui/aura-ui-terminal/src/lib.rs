@@ -45,6 +45,7 @@ pub mod layout;
 pub use aura_ui::mode_command;
 pub mod pace;
 pub use aura_ui::sandbox;
+pub mod view;
 
 mod app;
 mod input_wrap;
@@ -66,9 +67,9 @@ pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, ContextIndicator,
     ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
-    OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelFocus, PanelLink, ProjectPick,
-    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret,
-    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink, ProjectPick, ProseMeasure,
+    ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret, WorkflowGraph,
+    WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

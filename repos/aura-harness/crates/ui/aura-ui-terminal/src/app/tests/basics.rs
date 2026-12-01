@@ -147,20 +147,3 @@ fn test_right_at_end_stays() {
     app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::empty()));
     assert_eq!(app.cursor_pos(), 1);
 }
-
-// ========================================================================
-// Panel focus
-// ========================================================================
-
-#[test]
-fn test_default_focus_is_chat() {
-    let app = App::new();
-    assert_eq!(app.focus(), PanelFocus::Chat);
-}
-
-#[test]
-fn test_panel_focus_equality() {
-    assert_eq!(PanelFocus::Chat, PanelFocus::Chat);
-    assert_ne!(PanelFocus::Chat, PanelFocus::Swarm);
-    assert_ne!(PanelFocus::Chat, PanelFocus::Records);
-}

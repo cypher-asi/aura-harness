@@ -1,14 +1,11 @@
 //! QUEUE's actions, RUS207's: an entry's (requeue a failed merge;
 //! prioritize or cancel a waiting one, and unpark a parked one too; none
-//! for a running or merged one) as muted links on its first row while it
-//! is lit, and as keys on the highlighted entry (`r` requeue, `p`
-//! prioritize, `x` cancel, `u` unpark); and the queue's hold above the
-//! list. Each sends exactly one `QueueAction`, the queue's own with no
-//! id, and opens no page.
+//! for a running or merged one) as muted links on its first row while the
+//! pointer is on it; and the queue's hold above the list. Each sends
+//! exactly one `QueueAction`, the queue's own with no id, and opens no
+//! page. Letters are the input's.
 
-use super::channel_queue::{
-    focus_side, press, queue_app_with_events, resting_queue_app, send_queue, zode_queue,
-};
+use super::channel_queue::{press, queue_app, queue_app_with_events, send_queue, zode_queue};
 use super::*;
 use crate::events::{MergeQueueView, MergeStateView, UiEvent};
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
@@ -57,13 +54,6 @@ fn click(
     one_action(&drain(rx), text)
 }
 
-/// Press `key` on the highlighted entry: what it sent.
-fn key(app: &mut crate::App, rx: &mut Receiver<UiEvent>, key: char) -> Vec<UiEvent> {
-    drain(rx);
-    press(app, KeyCode::Char(key));
-    drain(rx)
-}
-
 fn action(name: &str, id: Option<&str>) -> (String, Option<String>) {
     (name.to_string(), id.map(str::to_string))
 }
@@ -81,7 +71,7 @@ fn waiting_queue() -> MergeQueueView {
 
 #[test]
 fn test_a_failed_entry_offers_requeue_and_the_queue_hold() {
-    let mut rest = resting_queue_app();
+    let mut rest = queue_app();
     send_queue(&mut rest, zode_queue());
     let screen = render_rows_sized(&mut rest, 140, 60).join("\n");
     assert!(!screen.contains("requeue"), "nothing at rest: {screen}");
@@ -111,11 +101,16 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
     let held = line_with(&rows, "Held by COO2");
     assert!(rows[held].contains("COO2: main is"), "{}", rows[held]);
     assert!(line_with(&rows, "Resume the queue") < line_with(&rows, "lexer"));
-    // The parked entry is highlighted: the side panel is narrow, so it
+    // The parked entry under the pointer: the side panel is narrow, so it
     // keeps its first action, unpark, and its code.
+    let (x, y) = at(&rows, "feat/lexer");
+    mouse_at(&mut app, MouseEventKind::Moved, (x, y));
+    let rows = render_rows_sized(&mut app, 140, 60);
     let parked = line_with(&rows, "lexer");
     assert!(rows[parked].contains("let run") && rows[parked].contains("RE36"));
-    // A waiting one under the pointer gives up its code for both of its.
+    let unparked = click(&mut app, &mut rx, &rows, "let run");
+    assert_eq!(unparked, action("unpark", Some("q3")));
+    // A waiting one gives up its code for both of its.
     let (x, y) = at(&rows, "docs/readme");
     mouse_at(&mut app, MouseEventKind::Moved, (x, y));
     let rows = render_rows_sized(&mut app, 140, 60);
@@ -125,8 +120,6 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
         "{}",
         rows[waiting]
     );
-    let unparked = click(&mut app, &mut rx, &rows, "let run");
-    assert_eq!(unparked, action("unpark", Some("q3")));
     let cancelled = click(&mut app, &mut rx, &rows, "cancel");
     assert_eq!(cancelled, action("cancel", Some("q1")));
     let resumed = click(&mut app, &mut rx, &rows, "Resume the queue");
@@ -135,76 +128,13 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
 }
 
 #[test]
-fn test_r_p_x_and_u_run_only_what_the_highlighted_entry_offers() {
+fn test_letters_type_into_the_input_and_run_no_action() {
     let (mut app, mut rx) = app_with(waiting_queue());
-    focus_side(&mut app);
     render_rows_sized(&mut app, 140, 60);
-    let entries = [
-        // Waiting and parked: unpark, prioritize and cancel.
-        (
-            "q3",
-            [
-                ('u', Some("unpark")),
-                ('p', Some("prioritize")),
-                ('x', Some("cancel")),
-                ('r', None),
-            ],
-        ),
-        // Failed: requeue alone.
-        (
-            "q2",
-            [
-                ('r', Some("requeue")),
-                ('p', None),
-                ('x', None),
-                ('u', None),
-            ],
-        ),
-        // Waiting: prioritize and cancel.
-        (
-            "q1",
-            [
-                ('p', Some("prioritize")),
-                ('x', Some("cancel")),
-                ('u', None),
-                ('r', None),
-            ],
-        ),
-    ];
-    for (at, (id, keys)) in entries.into_iter().enumerate() {
-        if at > 0 {
-            press(&mut app, KeyCode::Down);
-        }
-        for (letter, sends) in keys {
-            let events = key(&mut app, &mut rx, letter);
-            match sends {
-                Some(name) => assert_eq!(one_action(&events, name), action(name, Some(id))),
-                None => assert!(events.is_empty(), "{letter} on {id}: {events:?}"),
-            }
-        }
+    drain(&mut rx);
+    for letter in ['r', 'p', 'x', 'u'] {
+        press(&mut app, KeyCode::Char(letter));
     }
-    assert!(app.input().is_empty(), "the keys are not typed");
-    assert!(app.opened_links().is_empty(), "actions open no page");
-}
-
-#[test]
-fn test_running_and_merged_entries_take_no_action_keys() {
-    let (mut app, mut rx) = app_with(zode_queue());
-    focus_side(&mut app);
-    render_rows_sized(&mut app, 140, 60);
-    for entry in ["running", "merged"] {
-        if entry == "merged" {
-            press(&mut app, KeyCode::End);
-            render_rows_sized(&mut app, 140, 60);
-            assert_eq!(app.selected_channel_queue_entry(), 2);
-        }
-        for letter in ['r', 'p', 'x', 'u'] {
-            let events = key(&mut app, &mut rx, letter);
-            assert!(
-                events.is_empty(),
-                "{letter} on the {entry} entry: {events:?}"
-            );
-        }
-    }
-    assert!(app.input().is_empty(), "the keys are not typed");
+    assert_eq!(app.input(), "rpxu");
+    assert!(drain(&mut rx).is_empty(), "no QueueAction");
 }

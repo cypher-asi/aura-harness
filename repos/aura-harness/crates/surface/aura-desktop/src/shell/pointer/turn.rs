@@ -122,10 +122,17 @@ impl Shell {
         if !self.drawn_alone(turn.cell) {
             return;
         }
+        let chevron = shapes::chevron(turn.degrees(now));
+        let flipped = |cell: &&mut Cell| arrow(cell.symbol()) == Some(turn.opens());
         let at = usize::from(turn.cell.y) * usize::from(self.cols) + usize::from(turn.cell.x);
-        let shown = self.cells.get_mut(at);
-        if let Some(cell) = shown.filter(|cell| arrow(cell.symbol()) == Some(turn.opens())) {
-            cell.set_char(shapes::chevron(turn.degrees(now)));
+        if let Some(cell) = self.cells.get_mut(at).filter(flipped) {
+            cell.set_char(chevron);
+        }
+        let (x, y) = (turn.cell.x, turn.cell.y);
+        for list in &mut self.lists {
+            if let Some(cell) = list.cell_mut(x, y).filter(flipped) {
+                cell.set_char(chevron);
+            }
         }
     }
 

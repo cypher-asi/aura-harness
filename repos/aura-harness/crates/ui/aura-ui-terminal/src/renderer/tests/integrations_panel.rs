@@ -116,31 +116,39 @@ fn each_integration_is_one_row_of_its_dot_and_name() {
         assert!(!screen.contains(helper), "{helper:?} is drawn:\n{screen}");
     }
 
-    // GitHub is highlighted; boxd's dot, hollow, is muted.
+    // boxd's dot, hollow, is muted; its row is lit under the pointer.
     let theme = test_theme();
     let buffer = render_buffer(&mut app, 140);
     let boxd = row_of(&buffer, "boxd");
     let (column, _) = find_cell(&buffer, boxd, "○").unwrap();
     assert_eq!(buffer[(column, boxd)].fg, theme.colors.muted);
-    app.handle_key(KeyEvent::from(KeyCode::Down));
-    let buffer = render_buffer(&mut app, 140);
     let (name, _) = find_cell(&buffer, boxd, "boxd").unwrap();
+    assert_eq!(buffer[(name, boxd)].bg, ratatui::style::Color::Reset);
+    mouse_at(&mut app, MouseEventKind::Moved, (name, boxd));
+    let buffer = render_buffer(&mut app, 140);
     assert_eq!(
         buffer[(name, boxd)].bg,
-        theme.colors.selection,
-        "highlighted"
+        theme.colors.surface_hover,
+        "lit under the pointer"
     );
     let github = row_of(&buffer, "GitHub");
     let (column, _) = find_cell(&buffer, github, "●").unwrap();
     assert_eq!(buffer[(column, github)].fg, theme.colors.success);
 }
 
+/// Click the name of integration `name`'s row.
+fn click_row(app: &mut crate::App, name: &str) {
+    let buffer = render_buffer(app, 140);
+    let row = row_of(&buffer, name);
+    let (column, _) = find_cell(&buffer, row, name).unwrap();
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), (column, row));
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), (column, row));
+}
+
 #[test]
 fn connect_from_the_menu_asks_for_the_key_masked() {
     let mut app = integrations_app();
-    render_rows(&mut app, 140);
-    app.handle_key(KeyEvent::from(KeyCode::Down));
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    click_row(&mut app, "boxd");
     let rows = render_rows(&mut app, 140);
     let boxd = line_with(&rows, "boxd");
     assert!(
@@ -173,7 +181,7 @@ fn many(n: usize) -> crate::App {
 }
 
 #[test]
-fn the_wheel_scrolls_the_rows_and_a_key_brings_the_highlight_back() {
+fn the_wheel_scrolls_the_rows_and_keys_leave_them_there() {
     let mut app = many(30);
     let rows = render_rows(&mut app, 140);
     assert!(rows.iter().any(|r| r.contains("Service 00")));
@@ -194,10 +202,10 @@ fn the_wheel_scrolls_the_rows_and_a_key_brings_the_highlight_back() {
 
     app.handle_key(KeyEvent::from(KeyCode::Down));
     let rows = render_rows(&mut app, 140);
-    assert_eq!(app.selected_integration(), 1);
+    assert_eq!(app.selected_integration(), 0, "the key went to the input");
     assert!(
-        rows.iter().any(|r| r.contains("Service 01")),
-        "a key move follows the highlight again"
+        rows.iter().all(|r| !r.contains("Service 00")),
+        "the rows stay where the wheel put them"
     );
 }
 
@@ -244,19 +252,7 @@ fn names_start_where_the_other_lists_names_do() {
 #[test]
 fn a_click_on_a_row_opens_that_integrations_menu() {
     let mut app = integrations_app();
-    let buffer = render_buffer(&mut app, 140);
-    let row = row_of(&buffer, "boxd");
-    let (column, _) = find_cell(&buffer, row, "boxd").unwrap();
-    mouse_at(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Left),
-        (column, row),
-    );
-    mouse_at(
-        &mut app,
-        MouseEventKind::Up(MouseButton::Left),
-        (column, row),
-    );
+    click_row(&mut app, "boxd");
     assert!(
         matches!(
             app.context_menu().map(|menu| &menu.target),

@@ -23,18 +23,26 @@
 //! channel…", which opens the channel form on it (title, description and
 //! project), and "Archive channel…", which asks for `y` first.
 //!
-//! On INTEGRATIONS a click or a right click on a row, or Enter, opens
-//! the integration's menu: "Connect…", "Settings", whose submenu lists
-//! its settings, "Test" and "Disconnect", each only where it applies
-//! (see `apps/integrations.rs`).
+//! On INTEGRATIONS a click or a right click on a row opens the
+//! integration's menu: "Connect…", "Settings", whose submenu lists its
+//! settings, "Test" and "Disconnect", each only where it applies (see
+//! `apps/integrations.rs`).
+//!
+//! The panels take no keys, so what a list's rows do beyond a click is
+//! in their menu too: a workflow's, a permanent agent's, BENCH's, a
+//! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
+//! and a TRACE step's (see `lists.rs`).
 
 mod input;
+mod lists;
 mod open;
 mod run;
 mod workspace;
 
 use super::contains;
+use super::tasks::TaskRow;
 use crossterm::event::KeyCode;
+pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
 
 /// Where a project is to go.
@@ -168,6 +176,24 @@ pub(crate) enum MenuTarget {
     Channel(String),
     /// An integration, by id
     Integration(String),
+    /// A workflow of WORKFLOWS, by id
+    Workflow(String),
+    /// A permanent agent of AGENTS, by name
+    Definition(String),
+    /// BENCH's list
+    Bench,
+    /// A member of the Kernel panel's MEMBERS tab, by agent id
+    Member(String),
+    /// A thread of the Kernel panel's INBOX tab, by id
+    Thread(String),
+    /// A process of the PROCESSES tab, by id
+    Process(String),
+    /// A row of the REPO tab, with its PR's page when it has one
+    Repo(Option<String>),
+    /// A row of the TASKS tab
+    Task(TaskRow),
+    /// A step of the TRACE tab, by its run's id and its node's
+    Step { run_id: String, node_id: String },
 }
 
 /// An entry of the menu.
@@ -193,6 +219,33 @@ pub(crate) enum MenuItem {
     Test,
     /// Removes the integration's stored key
     Disconnect,
+    /// Asks for a new name
+    Rename,
+    Duplicate,
+    /// Turns a workflow on or off
+    Enable,
+    RunNow,
+    /// Asks before deleting
+    Delete,
+    /// Starts an instance of the permanent agent
+    Start,
+    /// Opens the permanent agent's file to edit
+    Edit,
+    /// Asks the session for the list again
+    Reload,
+    /// Cancels the running benchmark
+    StopBench,
+    /// Shows the agent that started the process
+    OpenAgent,
+    ShowLog,
+    /// Asks before killing the process
+    Kill,
+    /// Opens the PR's page on GitHub
+    OpenPage,
+    OpenPlan,
+    GoToTask,
+    OpenInGraph,
+    OpenChat,
 }
 
 impl MenuItem {

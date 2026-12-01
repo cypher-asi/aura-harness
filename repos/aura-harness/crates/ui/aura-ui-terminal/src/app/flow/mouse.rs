@@ -1,7 +1,7 @@
 //! The mouse over the GRAPH tab: wheel, clicks, drags and hovering.
 
 use super::{cells, FlowMode, WHEEL_COLUMNS};
-use crate::app::{App, PanelFocus};
+use crate::app::App;
 use crossterm::event::{KeyModifiers, MouseEventKind};
 
 impl App {
@@ -26,7 +26,6 @@ impl App {
         let Some(spot) = self.flow.layout.spot_at(x, y) else {
             return false;
         };
-        self.focus = PanelFocus::Chat;
         if self.flow.click(spot) {
             self.open_flow_node();
         }

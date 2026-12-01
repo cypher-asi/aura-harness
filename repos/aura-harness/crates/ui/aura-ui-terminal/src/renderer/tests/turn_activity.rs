@@ -282,7 +282,7 @@ fn record_at(seq: u64, ts_ms: u64) -> crate::events::RecordSummary {
 
 #[test]
 fn test_open_thinking_shows_its_reasoning_and_jumps_to_turn_records() {
-    use crate::app::PanelFocus;
+    use crate::app::DetailView;
     use crate::events::UiCommand;
 
     let mut app = crate::App::new();
@@ -306,13 +306,13 @@ fn test_open_thinking_shows_its_reasoning_and_jumps_to_turn_records() {
     assert!(open.contains("→ records for this turn"), "{open}");
 
     click_text(&mut app, "records for this turn");
-    assert_eq!(app.focus(), PanelFocus::Records);
+    assert_eq!(app.detail_view(), Some(&DetailView::Record));
     assert_eq!(app.selected_record(), 1);
 }
 
 #[test]
 fn test_clicking_the_working_indicator_jumps_to_turn_records() {
-    use crate::app::PanelFocus;
+    use crate::app::DetailView;
     use crate::events::UiCommand;
 
     let mut app = crate::App::new();
@@ -322,7 +322,7 @@ fn test_clicking_the_working_indicator_jumps_to_turn_records() {
     app.process_command(UiCommand::NewRecord(record_at(2, now)));
 
     click_text(&mut app, "Thinking…");
-    assert_eq!(app.focus(), PanelFocus::Records);
+    assert_eq!(app.detail_view(), Some(&DetailView::Record));
     assert_eq!(app.selected_record(), 1);
 }
 

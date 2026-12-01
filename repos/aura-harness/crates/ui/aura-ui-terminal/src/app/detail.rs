@@ -76,19 +76,6 @@ impl App {
         }
     }
 
-    /// Unfold the highlighted directory; on an open directory or a file,
-    /// do nothing.
-    pub(crate) fn expand_selected_sandbox_dir(&mut self) {
-        let closed_dir = self
-            .sandbox
-            .rows()
-            .get(self.sandbox.selected())
-            .is_some_and(|row| row.kind == SandboxEntryKind::Dir && !row.expanded);
-        if closed_dir {
-            self.sandbox.toggle_selected();
-        }
-    }
-
     pub(crate) fn scroll_detail_up(&mut self, lines: usize) {
         self.detail.scroll = self.detail.scroll.saturating_sub(lines);
         self.detail_scrolled();

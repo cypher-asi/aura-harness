@@ -1,4 +1,5 @@
 use super::*;
+use crate::themes::Theme;
 
 fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|span| &*span.content).collect()

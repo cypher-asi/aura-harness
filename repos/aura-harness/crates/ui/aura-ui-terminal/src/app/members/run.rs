@@ -99,10 +99,6 @@ impl Members {
     pub(super) fn select(&mut self, index: usize) {
         self.selected = index.min(self.rows.len().saturating_sub(1));
     }
-
-    pub(super) fn move_by(&mut self, delta: isize) {
-        self.select(self.selected.saturating_add_signed(delta));
-    }
 }
 
 /// The ids in the run (the lead's included) and the candidates that

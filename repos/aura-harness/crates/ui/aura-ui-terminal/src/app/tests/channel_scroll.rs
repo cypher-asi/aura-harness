@@ -50,7 +50,7 @@ fn post_in_zode(app: &mut App, count: u64) {
 
 /// Scroll the chat `rows` up, as the wheel over it does, and draw it.
 fn scroll_chat_up(app: &mut App, screen: &mut Screen, rows: usize) {
-    app.scroll_panel_up(PanelFocus::Chat, rows);
+    app.scroll_up(rows);
     draw(app, screen);
 }
 

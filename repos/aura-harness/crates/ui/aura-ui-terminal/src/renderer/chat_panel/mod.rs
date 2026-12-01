@@ -21,7 +21,7 @@ use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
         tab_bar::TabLayout,
-        ChatTab, HoverTarget, Pane, PanelFocus,
+        ChatTab, HoverTarget, Pane,
     },
     App, Theme,
 };
@@ -45,27 +45,23 @@ pub(super) use text_area::{breathing_room, terminal_text_area};
 /// the run graph covers the body, the bar names it. BENCH shows a
 /// benchmark, or the form that sets one up, under a bar with no tabs.
 pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Chat;
     let hosted = app.host_chrome();
     let panel = area;
     let (bar, area) = header::split(area, hosted);
-    // A view over the body draws it focused; a member's chat is the chat.
-    let named = detail_header(app, theme)
-        .map(|named| (named, true))
-        .or_else(|| member_chat_header(app, theme).map(|named| (named, is_focused)));
-    if let Some(((title, info), focused)) = named {
-        render_detail_bar(frame, app, (panel, bar), (&title, info), focused, theme);
+    let named = detail_header(app, theme).or_else(|| member_chat_header(app, theme));
+    if let Some((title, info)) = named {
+        render_detail_bar(frame, app, (panel, bar), (&title, info), theme);
     } else {
-        render_tab_bar(frame, app, (panel, bar), is_focused, theme);
+        render_tab_bar(frame, app, (panel, bar), theme);
     }
 
     // An app showing nothing shows none of the agent's tabs either.
     let empty = app.app_empty();
-    if !empty && render_other_tab(frame, area, app, theme, is_focused) {
+    if !empty && render_other_tab(frame, area, app, theme) {
         return;
     }
 
-    let Some(body) = render_body_block(frame, area, (is_focused, hosted), theme) else {
+    let Some(body) = render_body_block(frame, area, hosted, theme) else {
         return;
     };
 
@@ -73,7 +69,7 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
     let padded = terminal_text_area(body, terminal);
     app.set_chat_width(padded.width);
     if app.terminal_inline() {
-        terminal::render_terminal(frame, (area, body, padded), app, theme, is_focused);
+        terminal::render_terminal(frame, (area, body, padded), app, theme);
         return;
     }
     app.set_chat_text_area(padded);
@@ -89,7 +85,7 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         };
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
             let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
-            render_chat_scroll(frame, app, (area, padded), (&rows, is_focused), theme);
+            render_chat_scroll(frame, app, (area, padded), &rows, theme);
         }
     }
 }
@@ -125,13 +121,12 @@ fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<Header
 }
 
 /// The bar naming the record, file, process or graph covering the body,
-/// or the member whose own chat is on screen; lit when `focused`.
+/// or the member whose own chat is on screen.
 fn render_detail_bar(
     frame: &mut Frame,
     app: &mut App,
     (panel, bar): (Rect, Rect),
     (title, info): (&str, Option<HeaderInfo>),
-    focused: bool,
     theme: &Theme,
 ) {
     let hosted = app.host_chrome();
@@ -151,20 +146,13 @@ fn render_detail_bar(
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused,
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
 }
 
 /// The CHAT | TERMINAL | GRAPH tab bar, titled with the app's name.
-fn render_tab_bar(
-    frame: &mut Frame,
-    app: &mut App,
-    (panel, bar): (Rect, Rect),
-    is_focused: bool,
-    theme: &Theme,
-) {
+fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), theme: &Theme) {
     let hosted = app.host_chrome();
     let tabs = header::tabs_beside_expand(bar);
     let expand = Some(expand_button(app, header::expand_cell(bar, false)));
@@ -201,7 +189,6 @@ fn render_tab_bar(
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: is_focused,
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
@@ -209,27 +196,21 @@ fn render_tab_bar(
 
 /// Draw the benchmark, the flow or the run log when one of them takes the
 /// body; returns whether one did.
-fn render_other_tab(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    theme: &Theme,
-    is_focused: bool,
-) -> bool {
+fn render_other_tab(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> bool {
     if app.bench_draws_center() {
-        super::benchmarks::render_benchmarks(frame, area, app, theme, is_focused);
+        super::benchmarks::render_benchmarks(frame, area, app, theme);
         return true;
     }
     if app.workflow_draws_center() {
-        super::workflow_canvas::render_workflow(frame, area, app, theme, is_focused);
+        super::workflow_canvas::render_workflow(frame, area, app, theme);
         return true;
     }
     if matches!(app.chat_tab(), ChatTab::Graph | ChatTab::Time) {
-        super::flow::render_flow(frame, area, app, theme, is_focused);
+        super::flow::render_flow(frame, area, app, theme);
         return true;
     }
     if app.chat_tab() == ChatTab::Log {
-        super::run_log::render_run_log(frame, area, app, theme, is_focused);
+        super::run_log::render_run_log(frame, area, app, theme);
         return true;
     }
     false
@@ -290,7 +271,7 @@ fn render_chat_scroll(
     frame: &mut Frame,
     app: &mut App,
     (area, padded): (Rect, Rect),
-    (rows, is_focused): (&ChatRows, bool),
+    rows: &ChatRows,
     theme: &Theme,
 ) {
     let view = ScrollView {
@@ -298,7 +279,7 @@ fn render_chat_scroll(
         visible: padded.height as usize,
         first: rows.first,
     };
-    render_scrollbar(frame, area, padded, view, is_focused, theme);
+    render_scrollbar(frame, area, padded, view, theme);
     let last = view.total.saturating_sub(view.visible);
     let scrollbar = chat_scrollbar(ScrollTarget::Chat, (area, padded), view, last);
     app.set_chat_scrollbar(scrollbar, frame.buffer_mut());

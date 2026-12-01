@@ -6,13 +6,12 @@ use super::*;
 use crate::app::HoverTarget;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
-/// The app on BENCH with `count` benchmarks, the panel focused, drawn.
+/// The app on BENCH with `count` benchmarks, newest first, drawn.
 fn many(count: usize) -> App {
     let (mut app, _rx) = app_with_benches();
     let benches = (0..count).map(|n| view(&n.to_string())).collect();
     app.process_command(UiCommand::BenchList { benches });
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
     draw(&mut app);
     app
 }
@@ -58,13 +57,13 @@ fn the_pointer_lights_and_picks_an_item_from_either_of_its_rows() {
 }
 
 #[test]
-fn keys_move_an_item_at_a_time_and_the_wheel_never_moves_the_highlight() {
+fn the_wheel_never_moves_the_highlight_and_a_moved_one_comes_into_view() {
     let mut app = many(30);
     assert_eq!(app.selected_bench(), 0);
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_bench(), 1, "one item, not one row");
-
     let [at, _] = rows_of(&app, 1);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    assert_eq!(app.selected_bench(), 1);
+
     for _ in 0..4 {
         mouse(&mut app, MouseEventKind::ScrollDown, at);
     }
@@ -74,13 +73,11 @@ fn keys_move_an_item_at_a_time_and_the_wheel_never_moves_the_highlight() {
 
     // The highlight stays in view as it moves: only the items that fit
     // on two rows each count.
-    app.handle_key(key(KeyCode::Home));
-    for _ in 0..20 {
-        app.handle_key(key(KeyCode::Down));
-    }
+    app.show_bench(detail("9"));
     draw(&mut app);
     let area = app.bench.rows_area.unwrap();
     let fit = usize::from(area.height) / crate::app::BENCH_ROWS;
     let (first, lit) = (app.bench_list_scroll(), app.selected_bench());
+    assert_eq!(lit, 20, "the newest first");
     assert!(first <= lit && lit < first + fit, "{first} {lit} {fit}");
 }

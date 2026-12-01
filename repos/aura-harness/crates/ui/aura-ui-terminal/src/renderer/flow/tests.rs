@@ -82,7 +82,7 @@ fn screen(app: &mut App, width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let theme = Theme::cyber();
     terminal
-        .draw(|frame| render_flow(frame, frame.area(), app, &theme, true))
+        .draw(|frame| render_flow(frame, frame.area(), app, &theme))
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..height)

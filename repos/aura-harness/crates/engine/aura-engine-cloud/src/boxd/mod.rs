@@ -17,6 +17,7 @@
 //!   makes boxd kill the remote command.
 
 mod provider;
+mod spec;
 mod streams;
 mod wire;
 

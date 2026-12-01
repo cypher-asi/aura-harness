@@ -11,7 +11,7 @@
 
 use super::chrome::render_body_block;
 use crate::app::workflow::WorkflowPanel;
-use crate::app::{OpenWorkflow, PanelFocus, PanelLink};
+use crate::app::{OpenWorkflow, PanelLink};
 use crate::canvas::term::{self, subtitle, title};
 use crate::canvas::{duration, Node, NodeKind, Placement};
 use crate::components::{cell_style, detail_row, list_primary, CellState};
@@ -57,12 +57,11 @@ pub(super) fn render_workflow_canvas(
     app: &mut App,
     theme: &Theme,
 ) -> bool {
-    let focused = app.focus() == PanelFocus::Chat;
     let hosted = app.host_canvas();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
-    let Some(body) = render_body_block(frame, area, (focused, false), theme) else {
+    let Some(body) = render_body_block(frame, area, false, theme) else {
         return true;
     };
     workflow.editor.view.area = body;
@@ -107,12 +106,11 @@ pub(super) fn render_workflow_panel(
     app: &mut App,
     theme: &Theme,
 ) -> bool {
-    let focused = app.focus() == PanelFocus::Sandbox;
     let now_ms = now_ms();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
-    let Some(body) = render_body_block(frame, area, (focused, false), theme) else {
+    let Some(body) = render_body_block(frame, area, false, theme) else {
         return true;
     };
     let width = usize::from(body.width);

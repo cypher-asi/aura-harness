@@ -69,6 +69,31 @@ fn center(cell: Rectangle, t: f32) -> (f32, f32) {
     (x, y)
 }
 
+/// A side of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// The left and right edges of the line [`draw`] runs down through
+/// `cell` for the box-drawing character `c`, when it runs one from top
+/// to bottom with nothing branching off it to the `inner` side: where a
+/// fill on that side meets the line.
+pub fn upright_line(c: char, cell: Rectangle, inner: Side) -> Option<(f32, f32)> {
+    let [up, right, down, left] = box_edges(c)?;
+    let branch = match inner {
+        Side::Left => left,
+        Side::Right => right,
+    };
+    if up == 0 || up != down || branch > 0 {
+        return None;
+    }
+    let width = f32::from(up) * light(cell);
+    let (x, _) = center(cell, width);
+    Some((x, x + width))
+}
+
 fn rect(out: &mut Vec<Quad>, x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 4]) {
     out.extend(Quad::solid(x0, y0, x1, y1, color));
 }

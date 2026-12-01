@@ -4,11 +4,11 @@
 use super::*;
 use crate::chrome::Chrome;
 use crate::grid::Palette;
-use crate::paint::View;
+use crate::paint::{PanelList, View};
 use crate::scene::{Fill, Quad};
 use crate::tab_bar::{self, Bar};
 use crate::text::TextSystem;
-use aura_ui_terminal::TextSlide;
+use aura_ui_terminal::{ContentRun, TextSlide};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color as TermColor, Style};
@@ -89,6 +89,20 @@ fn paint(buffer: &Buffer, bands: &[ListBand]) -> (Vec<Quad>, i32) {
 
 /// [`paint`], with `slides` moving through their rows.
 fn paint_sliding(buffer: &Buffer, bands: &[ListBand], slides: &[TextSlide]) -> (Vec<Quad>, i32) {
+    paint_view(buffer, bands, slides, (&[], &[], &[]))
+}
+
+/// What a grid has besides its cells: the runs of the content face, the
+/// panels and the lists drawn from their views.
+type Beside<'a> = (&'a [ContentRun], &'a [Rect], &'a [PanelList]);
+
+/// [`paint_sliding`], with what the grid has `beside` its cells.
+fn paint_view(
+    buffer: &Buffer,
+    bands: &[ListBand],
+    slides: &[TextSlide],
+    (content, panes, lists): Beside<'_>,
+) -> (Vec<Quad>, i32) {
     let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
     let (bar, chrome) = (Bar::default(), Chrome::default());
     let metrics = metrics();
@@ -98,9 +112,10 @@ fn paint_sliding(buffer: &Buffer, bands: &[ListBand], slides: &[TextSlide]) -> (
         cols: COLS,
         rows: ROWS,
         prose: &[],
-        content: &[],
-        panes: &[],
+        content,
+        panes,
         bands,
+        lists,
         cursor: None,
         metrics,
         palette,
@@ -216,3 +231,4 @@ fn a_status_line_slides_inside_its_tall_row() {
 }
 
 mod centring;
+mod views;

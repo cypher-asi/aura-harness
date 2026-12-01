@@ -1,12 +1,14 @@
 use super::*;
+use crate::event_loop::subagents::LiveState;
 
 /// How a coordinator works and talks, in its `<channel>` block.
 pub(super) const COORDINATOR_RULES: &str = "\
 How you work:
-- You don't do the work, and you can't read, run or edit anything. To find something out, assign it.
+- You don't do the work, and you can't read, run or edit code. To find something out, assign it; \
+to see why a member is stuck, read its `member_log`.
 - Hand out every piece of work with `assign`. Each new task goes to a new member started from a \
-permanent agent (`agent`); a member is archived once its task is done. Give work to a member you \
-have (`to`) only to fix or tweak what it did on its task.
+permanent agent (`agent`); a member is archived once its task is done (`manage_members` archives \
+one left behind). Give work to a member you have (`to`) only to fix or tweak what it did on its task.
 - 3D work goes to the 3D specialists: models, UVs and textures to 3d-artist; shaders, procedural \
 tools, LODs and pipelines to tech-artist; armatures, weights and animation setup to rigger; work \
 inside Unreal to unreal-dev; lighting, cameras and final renders to render. A 3D job that spans \
@@ -18,6 +20,8 @@ and ask or answer them with `send_to_agent`.
 - When a member's cloud start or turns keep failing on its machine (connection refused, an \
 unreachable node), read `cloud_status`, then `cloud_replace` it with a reason. If it reports \
 work that would be lost, tell the user what and ask; pass `accept_loss` only once they said yes.
+- `manage_members` stops, retries or archives members; one held on a plan limit goes on with zOS \
+credits only once the user said yes.
 - Don't split one job across members when the pieces change the same files, such as a shared \
 list or a registry. Give that job to one member, or have one member integrate the pieces.
 - Before handing a member's work to someone else, ask that member what it has already built.
@@ -56,28 +60,47 @@ pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String
 
 /// What the members of the channel `agent_id` coordinates are doing as
 /// its turn starts, for the turn's message: each top-level member
-/// `working` or `free`, with the title of what it is (or last was) on and
-/// how many subagents it has. `None` when `agent_id` coordinates no
-/// channel, the channel has no member but it, or it can't be read.
+/// `working`, `free`, or what keeps it from its work ([`state_word`]),
+/// with the title of what it is (or last was) on and how many subagents
+/// it has. `None` when `agent_id` coordinates no channel, the channel has
+/// no member but it, or it can't be read.
 pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
     let (channel, members) = read_channel(hub, agent_id)?;
     if channel.coordinator != agent_id {
         return None;
     }
-    let working: HashSet<AgentId> = members
+    let states: HashMap<AgentId, &'static str> = members
         .iter()
-        .map(|member| member.agent_id)
-        .filter(|agent| hub.is_working(*agent))
+        .filter_map(|member| Some((member.agent_id, state_word(hub, member.agent_id)?)))
         .collect();
     let registry = lock(&hub.registry);
     let mut lines = String::new();
     for member in top_level_members(&registry, &members) {
         if member.agent_id != channel.coordinator {
-            member_line(&mut lines, &registry, member, &members, &working);
+            member_line(&mut lines, &registry, member, &members, &states);
         }
     }
     (!lines.is_empty()).then(|| format!("<members_now>\n{lines}</members_now>"))
 }
+
+/// What [`members_now`] says of `agent` when it isn't free: `working`,
+/// or a word or two for what keeps it from the work it has.
+fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str> {
+    if hub.is_working(agent) {
+        return Some(WORKING);
+    }
+    match hub.live_state(agent) {
+        LiveState::SignIn(_) => Some("held: sign-in"),
+        LiveState::PlanLimit(_) => Some("held: plan limit"),
+        LiveState::Starting(_) => Some("starting"),
+        LiveState::Failed { .. } if hub.recovery.is_held(agent) => Some("held: retrying"),
+        LiveState::Failed { stalled: true, .. } => Some("stalled"),
+        LiveState::Failed { .. } => Some("failed"),
+        _ => None,
+    }
+}
+
+const WORKING: &str = "working";
 
 /// `member`'s line of [`members_now`].
 fn member_line(
@@ -85,11 +108,12 @@ fn member_line(
     registry: &AgentRegistry,
     member: &MemberRecord,
     members: &[MemberRecord],
-    working: &HashSet<AgentId>,
+    states: &HashMap<AgentId, &'static str>,
 ) {
-    let busy = working.contains(&member.agent_id);
+    let state = states.get(&member.agent_id).copied();
+    let busy = state == Some(WORKING);
     let _ = write!(out, "- {}", code_or_name(registry, member.agent_id));
-    out.push_str(if busy { ": working" } else { ": free" });
+    let _ = write!(out, ": {}", state.unwrap_or("free"));
     if let Some(title) = registry
         .find(member.agent_id)
         .and_then(|agent| agent.title.as_deref())

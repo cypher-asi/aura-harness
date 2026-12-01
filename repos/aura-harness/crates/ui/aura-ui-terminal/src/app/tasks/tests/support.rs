@@ -112,18 +112,20 @@ pub(super) fn list_of(plans: Vec<PlanView>, tasks: Vec<TaskView>) -> TaskList {
     list
 }
 
-/// An app on the focused TASKS tab listing `plans` and `tasks`.
+/// An app on the TASKS tab listing `plans` and `tasks`.
 pub(super) fn app_on_tasks(plans: Vec<PlanView>, tasks: Vec<TaskView>) -> App {
     let mut app = App::new();
     app.process_command(UiCommand::SetPlans(plans));
     app.process_command(UiCommand::SetTasks(tasks));
-    app.focus = PanelFocus::Sandbox;
     app.show_side_tab(SidePanelTab::Tasks);
     app
 }
 
-pub(super) fn press(app: &mut App, code: KeyCode) {
-    app.handle_key(KeyEvent::from(code));
+/// Highlight row `index` and fold or open what is under it, as a click
+/// on its fold glyph does.
+pub(super) fn toggle_row(app: &mut App, index: usize) {
+    app.task_list.select(index);
+    app.task_list.toggle_selected();
 }
 
 pub(super) fn selected_shape(app: &App) -> String {

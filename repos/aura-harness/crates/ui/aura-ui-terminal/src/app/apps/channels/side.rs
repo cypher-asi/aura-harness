@@ -6,11 +6,9 @@
 
 use super::fold;
 use crate::animation::AURA_WIDTH;
-use crate::app::processes::SIDE_PAGE;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use crate::components::ROW_INSET;
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 /// Rows each member takes on the MEMBERS side tab: its name, then what it
@@ -21,6 +19,7 @@ impl App {
     /// Highlighted member of the MEMBERS side tab: an index into the open
     /// channel's members, always one that is shown, or past them an
     /// archived member (see `archive`).
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn selected_channel_member(&self) -> usize {
         self.channels.member_selected
@@ -165,24 +164,6 @@ impl App {
         self.channels.set_member_selected(index);
     }
 
-    /// Move the MEMBERS highlight `delta` rows over the members shown, as
-    /// the wheel does, past the ARCHIVE header.
-    pub(in crate::app) fn move_channel_member(&mut self, delta: isize) {
-        let shown = self.channels.shown_members();
-        let selected = self.channels.member_selected;
-        let row = shown.iter().position(|&i| i == selected).unwrap_or(0);
-        let mut row = row
-            .saturating_add_signed(delta)
-            .min(shown.len().saturating_sub(1));
-        let header = self.channels.archive_header();
-        if delta < 0 && header.is_some() && shown.get(row).copied() == header {
-            row = row.saturating_sub(1);
-        }
-        if let Some(&index) = shown.get(row) {
-            self.channels.set_member_selected(index);
-        }
-    }
-
     /// Fold member `index` over its subagents, or unfold it. A highlight
     /// on one of the rows it hides moves to it.
     pub(in crate::app) fn toggle_channel_member(&mut self, index: usize) {
@@ -209,17 +190,6 @@ impl App {
         self.channels.set_member_selected(selected);
     }
 
-    /// Left on a member: fold it when it is open, else go to the member
-    /// that spawned it.
-    fn fold_or_leave_channel_member(&mut self) {
-        let index = self.channels.member_selected;
-        if self.channel_member_fold(index) == Some(false) {
-            self.set_channel_member_folded(index, true);
-        } else if let Some(parent) = fold::parent_of(self.channels.members(), index) {
-            self.channels.set_member_selected(parent);
-        }
-    }
-
     /// Clicking a member's fold marker folds or opens it; clicking it
     /// elsewhere highlights it and opens its chat, or the channel's on the
     /// coordinator's row.
@@ -228,27 +198,6 @@ impl App {
             self.toggle_channel_member(index);
         } else if let Some(index) = self.channel_member_row_at(column, row) {
             self.open_channel_member(index);
-        }
-    }
-
-    /// Keys of the MEMBERS side tab, which move its highlight over the
-    /// members shown; Space folds or opens the highlighted member over its
-    /// subagents, Right opens it and Left folds it (or goes to the member
-    /// above); Enter opens the highlighted member's chat, as a click does.
-    pub(in crate::app) fn handle_channel_members_key(&mut self, key: KeyEvent) {
-        let selected = self.channels.member_selected;
-        match key.code {
-            KeyCode::Up => self.move_channel_member(-1),
-            KeyCode::Down => self.move_channel_member(1),
-            KeyCode::PageUp => self.move_channel_member(-SIDE_PAGE),
-            KeyCode::PageDown => self.move_channel_member(SIDE_PAGE),
-            KeyCode::Home => self.select_channel_member(0),
-            KeyCode::End => self.select_channel_member(usize::MAX),
-            KeyCode::Char(' ') => self.toggle_channel_member(selected),
-            KeyCode::Right => self.set_channel_member_folded(selected, false),
-            KeyCode::Left => self.fold_or_leave_channel_member(),
-            KeyCode::Enter => self.open_channel_member(selected),
-            _ => {}
         }
     }
 
@@ -264,10 +213,5 @@ impl App {
     /// Scroll the INFO side tab by `delta` lines, as the wheel does.
     pub(in crate::app) fn scroll_channel_info(&mut self, delta: isize) {
         self.channels.info_scroll.by(delta);
-    }
-
-    /// Keys of the INFO side tab, which scroll it.
-    pub(in crate::app) fn handle_channel_info_key(&mut self, key: KeyEvent) {
-        self.channels.info_scroll.key(key.code);
     }
 }

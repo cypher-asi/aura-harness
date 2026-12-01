@@ -105,7 +105,6 @@ fn test_an_agent_comes_back_with_its_records_and_files_where_it_left_them() {
 #[test]
 fn test_alt_digits_bring_each_app_to_the_front() {
     let (mut app, _rx) = app_with_agents();
-    app.focus = PanelFocus::Chat;
     for (digit, tab) in ['1', '2', '3', '4'].into_iter().zip(AgentsTab::ALL) {
         app.handle_key(KeyEvent::new(KeyCode::Char(digit), KeyModifiers::ALT));
         assert_eq!(app.agents_tab(), tab);
@@ -194,7 +193,7 @@ fn test_agent_new_command_emits_create_agent() {
 fn test_project_folds_its_first_agent() {
     use super::super::ProjectListRow;
 
-    let (mut app, mut rx) = app_with_agents();
+    let (mut app, mut rx) = app_with_agent_areas();
     assert_eq!(
         app.project_rows(),
         vec![
@@ -213,8 +212,8 @@ fn test_project_folds_its_first_agent() {
         ]
     );
 
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Char(' ')));
+    // A click on the project's header, on line 4.
+    click_at(&mut app, (5, 4));
     assert!(rx.try_recv().is_err());
     assert_eq!(
         app.project_rows(),
@@ -233,7 +232,7 @@ fn test_project_folds_its_first_agent() {
         ]
     );
 
-    app.handle_key(key(KeyCode::Enter));
+    click_at(&mut app, (5, 4));
     assert!(app
         .project_rows()
         .iter()

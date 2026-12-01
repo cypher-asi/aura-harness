@@ -1,11 +1,11 @@
-//! Cutting and wrapping an info panel's text to its width.
+//! Cutting and wrapping an info body's text to its columns.
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// `text` on one line, cut to `width` columns and ending in `…` when cut.
 /// Line breaks and other control characters turn into spaces, but unlike
-/// [`super::super::truncate_record_info`] runs of spaces are kept, so text spaced
-/// into columns stays in them.
+/// [`super::super::truncate_record_info`] runs of spaces are kept, so text
+/// spaced into columns stays in them.
 pub fn truncate_line(text: &str, width: usize) -> String {
     let line: String = text
         .chars()

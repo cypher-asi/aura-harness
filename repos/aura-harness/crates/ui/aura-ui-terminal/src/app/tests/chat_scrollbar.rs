@@ -284,8 +284,10 @@ fn long_file_over_the_chat() -> (
     std::fs::write(dir.path().join("long.txt"), text).unwrap();
     let mut app = App::new();
     app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(key(KeyCode::Enter));
+    // A click on its row, the tree's first, opens it.
+    app.areas.sandbox = Some(Rect::new(80, 10, 30, 10));
+    app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
+    click_at(&mut app, (85, 11));
     assert!(matches!(app.detail_view(), Some(DetailView::File(_))));
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(90, 30)).unwrap();
     draw(&mut app, &mut terminal);

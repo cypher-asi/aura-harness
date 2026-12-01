@@ -32,7 +32,7 @@ impl CellState {
 pub struct CellStyle {
     pub bg: Option<Color>,
     pub text: Style,
-    icon: Option<Color>,
+    pub(super) icon: Option<Color>,
     pub time: Color,
 }
 

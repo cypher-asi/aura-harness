@@ -6,11 +6,11 @@ use super::chrome::Body;
 use super::header::HeaderInfo;
 use super::processes::format_elapsed;
 use super::side_list::render_empty;
-use crate::app::PanelFocus;
-use crate::components::{Info, Value};
+use crate::app::Pane;
+use crate::components::{Info, InfoDoc, Value};
 use crate::events::{PolicyView, ToolPolicyState};
 use crate::mode_command::ApprovalLevel;
-use crate::{App, Theme};
+use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 use unicode_width::UnicodeWidthStr;
 
@@ -37,15 +37,17 @@ pub(super) fn render_policies(
         render_empty(frame, inner, "No kernel open for this agent.", theme);
         return;
     };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Records);
-    let lines = policy_lines(view, body.text_width(), theme);
+    let body = Body::new(area, inner);
+    let (lines, doc) = policy_doc(view, body.text_width(), theme);
     let first = app.sync_policies_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Records, body.rows(), first);
-    body.draw_document(frame, lines, first, theme);
+    app.set_document_rows(Pane::Records, body.rows(), first);
+    let tab = PaneTab::Records(RecordsTab::Policies);
+    body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
 
-/// Every line of the document for a body `width` columns wide.
-fn policy_lines(view: &PolicyView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+/// Every line of the document for a body `width` columns wide, and the
+/// document they are.
+fn policy_doc(view: &PolicyView, width: usize, theme: &Theme) -> (Vec<Line<'static>>, InfoDoc) {
     let mut info = Info::new(width, theme).side_panel();
 
     push_status(&mut info, view);
@@ -53,7 +55,7 @@ fn policy_lines(view: &PolicyView, width: usize, theme: &Theme) -> Vec<Line<'sta
     push_capabilities(&mut info, view);
     push_tools(&mut info, view, width, theme);
     push_lists(&mut info, view);
-    info.into_lines()
+    info.into_parts()
 }
 
 /// STATUS, first half: mode, approval, commands and prompts.
@@ -258,6 +260,19 @@ mod tests {
         app
     }
 
+    /// Turn the wheel over the Kernel panel down to the document's end.
+    fn wheel_to_the_end(app: &mut App) {
+        let panel = app.areas.records.expect("the Kernel panel is drawn");
+        for _ in 0..40 {
+            app.handle_mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::ScrollDown,
+                column: panel.x + 2,
+                row: panel.y + 2,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            });
+        }
+    }
+
     #[test]
     fn the_tab_lists_status_capabilities_and_how_each_tool_resolves() {
         let mut app = app_on_policies();
@@ -283,9 +298,7 @@ mod tests {
         assert!(!screen.contains("⇧←→ tabs"), "no tab spells out its keys");
 
         // The panel is short: the last sections are further down.
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        wheel_to_the_end(&mut app);
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("`cargo test` commands"), "{screen}");
         assert!(screen.contains("INTEGRATIONS"), "{screen}");
@@ -324,9 +337,7 @@ mod tests {
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Strict)));
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("STRICT │"), "the header names the level");
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        wheel_to_the_end(&mut app);
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("ignored at strict"), "{screen}");
     }

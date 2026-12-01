@@ -73,6 +73,8 @@ pub(crate) use cloud::cloud_home;
 pub use command_output::TerminalCommandOutput;
 pub use coordinator_view::actions::{ActionKind, QueueActionTool};
 pub use coordinator_view::machines::{CloudReplaceTool, CloudStatusTool};
+pub use coordinator_view::member_log::MemberLogTool;
+pub use coordinator_view::members::ManageMembersTool;
 pub use coordinator_view::{ChannelTasksTool, QueueStatusTool};
 pub(crate) use delivery::deliver_with_images;
 pub use flow::{FlowFeed, FlowInbox};

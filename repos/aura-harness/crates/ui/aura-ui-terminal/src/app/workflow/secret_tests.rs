@@ -7,7 +7,7 @@ use super::*;
 use crate::canvas::Selected;
 use crate::events::{UiCommand, WorkflowDetail, WorkflowRequest, WorkflowUpdate};
 use aura_core_workflows as core;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 /// `workflow(version)` with its ignition a webhook.
 fn webhooked(version: u32) -> core::Workflow {
@@ -52,8 +52,22 @@ fn screen(app: &mut App) -> String {
         .join("\n")
 }
 
-fn key(app: &mut App, c: char) {
-    app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+/// Draw the panel and press its `link` button.
+fn press(app: &mut App, link: &PanelLink) {
+    screen(app);
+    let at = app
+        .open_workflow_state()
+        .unwrap()
+        .links
+        .iter()
+        .find(|(_, l)| l == link)
+        .map_or_else(|| panic!("no {link:?} button"), |(at, _)| *at);
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: at.x,
+        row: at.y,
+        modifiers: KeyModifiers::NONE,
+    });
 }
 
 #[test]
@@ -75,20 +89,7 @@ fn a_new_secret_shows_once_on_the_ignition_with_its_warning() {
     assert!(shown.contains("Shown once"), "{shown}");
     assert!(shown.contains("[ copy secret ]"), "{shown}");
 
-    // The copy button copies it.
-    let link = app
-        .open_workflow_state()
-        .unwrap()
-        .links
-        .iter()
-        .find(|(_, l)| *l == PanelLink::CopySecret);
-    let (at, _) = link.cloned().expect("the copy button's cells");
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: at.x,
-        row: at.y,
-        modifiers: KeyModifiers::NONE,
-    });
+    press(&mut app, &PanelLink::CopySecret);
     assert_eq!(app.select.copy_pending_text.as_deref(), Some("whsec_one"));
 
     // Closed and opened again, it isn't there to show.
@@ -110,8 +111,7 @@ fn regenerating_asks_for_a_new_secret_and_shows_it() {
     app.process_command(detail_of(webhooked(5)));
     app.process_command(secret("whsec_one"));
     requests(&mut rx);
-    app.focus = crate::app::PanelFocus::Sandbox;
-    key(&mut app, 'g');
+    press(&mut app, &PanelLink::RegenerateSecret);
     let asked = requests(&mut rx);
     assert!(
         matches!(&asked[..], [WorkflowRequest::RotateWebhookSecret { id }] if id.as_str() == "wf-1"),
@@ -123,7 +123,7 @@ fn regenerating_asks_for_a_new_secret_and_shows_it() {
         shown.contains("whsec_two") && !shown.contains("whsec_one"),
         "{shown}"
     );
-    key(&mut app, 'c');
+    press(&mut app, &PanelLink::CopySecret);
     assert_eq!(app.select.copy_pending_text.as_deref(), Some("whsec_two"));
 }
 

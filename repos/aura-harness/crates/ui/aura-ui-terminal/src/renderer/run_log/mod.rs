@@ -61,14 +61,8 @@ const HEADER_LINES: u16 = 3;
 const TOP_LINES: u16 = HEADER_LINES + 1;
 
 /// Draw the LOG tab in `area`, the chat panel below its header bar.
-pub(super) fn render_run_log(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    theme: &Theme,
-    is_focused: bool,
-) {
-    let padded = reset_chat(frame, area, app, theme, is_focused);
+pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let padded = reset_chat(frame, area, app, theme);
     if padded.width < 16 || padded.height < TOP_LINES + 2 {
         app.run_log_mut().set_hits(Vec::new(), None);
         return;
@@ -113,14 +107,8 @@ pub(super) fn render_run_log(
 /// Draw the panel's border and clear what the chat tab left in `app`;
 /// returns the inner area below its blank top row, less a column each
 /// side.
-fn reset_chat(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    theme: &Theme,
-    is_focused: bool,
-) -> Rect {
-    let block = body_block((is_focused, app.host_chrome()), theme);
+fn reset_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
+    let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     app.set_chat_layout(Vec::new(), 0);

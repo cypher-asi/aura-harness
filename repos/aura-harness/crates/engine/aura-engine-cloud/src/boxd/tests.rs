@@ -154,6 +154,19 @@ fn secrets_map_to_unattached_host_bound_vars() {
 }
 
 #[test]
+fn a_machines_secrets_are_patched_as_one_list_without_a_reboot() {
+    let names = [
+        "AURA_3F9C0A1B_AB12CD_CLAUDE".to_string(),
+        "AURA_3F9C0A1B_AB12CD_2_CLAUDE".to_string(),
+    ];
+    let request = spec::secrets_request("aura-re36-3f9c", &names);
+    assert_eq!(request.vm, "aura-re36-3f9c");
+    let patch: serde_json::Value = serde_json::from_str(&request.patch).expect("json");
+    assert_eq!(patch, serde_json::json!({ "secrets": names }));
+    assert!(!request.reboot && !request.dry_run && !request.retry_packages);
+}
+
+#[test]
 fn restores_with_secrets_put_labels_in_the_spec() {
     let mut spec = NewMachine::named("aura-re36-3f9c");
     spec.labels.insert("aura.owner".into(), "3f9c0a1b".into());

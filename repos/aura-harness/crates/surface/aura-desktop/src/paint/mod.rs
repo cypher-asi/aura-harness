@@ -13,15 +13,21 @@
 //! text: text is never covered by the background of the row below it.
 //! What is drawn over a list band comes after all of it, so it covers the
 //! text under it.
+//!
+//! The side panels' lists and documents the terminal UI hands over as
+//! views are painted from those ([`panels`]), not from the grid's cells.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
 mod bands;
+mod bleed;
 mod brush;
 mod motion;
+pub mod panels;
 
 pub use bands::cell_in_bands;
+pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::Canvas;
@@ -32,6 +38,7 @@ use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
 use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
+use bleed::Borders;
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
@@ -54,6 +61,9 @@ pub struct View<'a> {
     pub panes: &'a [Rect],
     /// The single-line lists drawn at their taller pitch
     pub bands: &'a [ListBand],
+    /// The side panels' lists drawn from their views, which their bands
+    /// paint instead of the grid's cells
+    pub lists: &'a [PanelList],
     /// The cell the cursor is on, while it shows
     pub cursor: Option<Position>,
     pub metrics: Metrics,
@@ -262,6 +272,7 @@ impl Painter {
                 top: row_top,
                 y,
                 bands: view.bands,
+                lists: view.lists,
                 slides: view.slides,
             };
             self.paint_row(brush, &row, view.panes, (body, false));
@@ -276,6 +287,7 @@ impl Painter {
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
+                    lists: &[],
                     slides: &[],
                 };
                 self.paint_row(brush, &row, &[], (Some(sliding), true));
@@ -284,8 +296,9 @@ impl Painter {
     }
 
     /// Paint `row` piece by piece, cut at the borders of the `panes` that
-    /// cross it. The pieces inside a sliding `body` go up by its slide,
-    /// cut to its pixel rows; with `only_body`, the others are left out.
+    /// cross it, the fills beside a border run on to its line. The pieces
+    /// inside a sliding `body` go up by its slide, cut to its pixel rows;
+    /// with `only_body`, the others are left out.
     #[allow(clippy::cast_possible_truncation)]
     fn paint_row(
         &mut self,
@@ -312,8 +325,9 @@ impl Painter {
         let cuts = std::mem::take(&mut self.cuts);
         for piece in cuts.windows(2) {
             let columns = piece[0]..piece[1];
-            if let Some(band) = bands::band_at(row.bands, row.y, &columns) {
-                self.paint_band_piece(brush, row, band, &columns);
+            let borders = Borders::of(panes, row.y, &columns);
+            let band = bands::band_at(row.bands, row.y, &columns);
+            if band.is_some_and(|band| self.paint_in_band(brush, row, band, (&columns, borders))) {
                 continue;
             }
             let inside = body.as_ref().filter(|(body, ..)| {
@@ -326,12 +340,14 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
-            self.paint_piece(brush, (row, &mut looks), &columns, prose, inside);
+            let borders = borders.outside(prose.and(flow.as_ref()));
+            self.paint_piece(brush, (row, &mut looks), (&columns, borders), prose, inside);
         }
         self.cuts = cuts;
     }
 
     /// Paint the `columns` of `row` with the `prose` that flows in them,
+    /// their fills run on to the lines of the `borders` beside them,
     /// raised and cut as the sliding body they are `inside` is, and the
     /// status line sliding through them. `looks` are the row's, made the
     /// first time a piece is drawn rather than taken from the cache.
@@ -339,7 +355,7 @@ impl Painter {
         &mut self,
         brush: &mut Brush<'_>,
         (row, looks): (&Painted<'_>, &mut Option<Vec<brush::Look>>),
-        columns: &Range<usize>,
+        (columns, borders): (&Range<usize>, Borders),
         prose: Option<&ProseRow>,
         inside: Option<&Sliding>,
     ) {
@@ -366,10 +382,15 @@ impl Painter {
                 );
             },
         );
-        match inside {
-            Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
-            None => self.frame.extend_lowered(quads, row.top),
+        let (top, clip) = match inside {
+            Some((_, by, clip)) => (row.top - by, Some(clip.clone())),
+            None => (row.top, None),
+        };
+        match clip.clone() {
+            Some(clip) => self.frame.extend_clipped(quads, top, clip),
+            None => self.frame.extend_lowered(quads, top),
         }
+        self.paint_bleed(brush, (drawn, cells), (columns, borders), (top, clip));
         if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
             self.paint_slide(brush, cells, slide, row.top);
         }
@@ -429,6 +450,8 @@ struct Painted<'a> {
     y: u16,
     /// The lists drawn at their taller pitch
     bands: &'a [ListBand],
+    /// The lists drawn from their views
+    lists: &'a [PanelList],
     /// Status lines sliding through this frame
     slides: &'a [TextSlide],
 }

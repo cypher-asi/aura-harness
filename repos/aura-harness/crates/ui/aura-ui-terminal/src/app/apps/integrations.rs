@@ -2,8 +2,8 @@
 //! row each with its status dot and name.
 //!
 //! What can be done with one is in its menu (see `context_menu`), which
-//! a click or a right click on its row opens there, and Enter opens on
-//! the highlighted row: "Connect…" asks for a key, "Settings" lists the
+//! a click or a right click on its row opens there: "Connect…" asks for
+//! a key, "Settings" lists the
 //! settings in a submenu and asks for the one picked, "Test" runs the
 //! health check and "Disconnect" removes the stored key. What an action
 //! said shows as a notice once the session sends the list back with it.
@@ -13,11 +13,9 @@
 //! `UiEvent::Integration`. A key typed for Connect is masked in the input
 //! and goes only into that event, whose `Debug` hides it.
 
-use super::super::{contains, follow_selection, App, AppState, NotificationType};
-use crate::animation::AURA_WIDTH;
+use super::super::{contains, App, AppState, NotificationType};
 use crate::app::context_menu::MenuItem;
 use crate::app::wheel_views::WheelList;
-use crate::components::ROW_INSET;
 use crate::events::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
     UiEvent,
@@ -154,42 +152,9 @@ impl App {
         self.send_integration("", IntegrationAction::Refresh);
     }
 
-    pub(in crate::app) fn move_integration_highlight(&mut self, delta: isize) {
-        self.select_integration(self.integrations.selected.saturating_add_signed(delta));
-    }
-
     /// Highlight row `index`, kept inside the list.
     pub(in crate::app) fn select_integration(&mut self, index: usize) {
         self.integrations.selected = index.min(self.integrations.rows.len().saturating_sub(1));
-    }
-
-    /// The list's keys: Up and Down move the highlight, Enter opens the
-    /// highlighted row's menu. Returns whether it took `key`.
-    pub(super) fn handle_integrations_key(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Up => self.move_integration_highlight(-1),
-            KeyCode::Down => self.move_integration_highlight(1),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            KeyCode::Enter => {
-                let index = self.integrations.selected;
-                return self.open_integration_menu(index, self.integration_menu_anchor(index));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// Where row `index`'s menu opens from the keyboard: under its name,
-    /// on the row the list shows it on once it follows the highlight.
-    fn integration_menu_anchor(&self, index: usize) -> Position {
-        let Some(rows) = self.areas.integration_rows else {
-            return Position::default();
-        };
-        let total = self.integrations.rows.len();
-        let first = follow_selection(self.integrations.scroll, index, rows.height.into(), total);
-        let row = u16::try_from(index.saturating_sub(first)).unwrap_or(0);
-        let column = u16::try_from(ROW_INSET + AURA_WIDTH + 1).unwrap_or(0);
-        Position::new(rows.x.saturating_add(column), rows.y.saturating_add(row))
     }
 
     /// A click or a right click on the list: the menu of the row under
@@ -226,18 +191,9 @@ impl App {
                 ),
                 None => format!("{} has no stored key to remove", row.name),
             }),
-            // Opens its submenu instead of running.
-            MenuItem::Settings
-            | MenuItem::AddAgent
-            | MenuItem::Info
-            | MenuItem::Fold
-            | MenuItem::Open
-            | MenuItem::Archive
-            | MenuItem::MoveToWorkspace
-            | MenuItem::RemoveProject
-            | MenuItem::Restore
-            | MenuItem::EditChannel
-            | MenuItem::ArchiveChannel => {}
+            // Settings opens its submenu instead of running; nothing else
+            // is in an integration's menu.
+            _ => {}
         }
     }
 

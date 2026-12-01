@@ -17,16 +17,21 @@
 //! COST
 //!   Now       €0.0500/h est.
 //!
-//! [p] pull changes  [s] sleep  [m] move
+//! [ pull changes ]  [ sleep ]  [ move ]
 //! ```
+//!
+//! A click on a button works it. Buttons that do not fit on one line go
+//! on to the next.
 
-use super::chrome::Body;
+use super::chrome::{pad_sides, Body};
 use super::side_list::render_empty;
 use crate::animation::shimmer_spans;
-use crate::app::{switch_button, switch_label, switch_rect, PanelFocus, SideScope, SWITCH_GAP};
+use crate::app::{
+    switch_button, switch_label, switch_rect, HoverTarget, Pane, SideScope, SWITCH_GAP,
+};
 use crate::components::{Info, Value};
-use crate::host::{HostView, PlacementState, PlacementView};
-use crate::{App, Theme};
+use crate::host::{HostAction, HostView, PlacementState, PlacementView};
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -103,9 +108,10 @@ fn switch_spans(
     }
 }
 
-/// Every line of `view`, the agent's host or (in project scope) every
-/// host of the project, for a body `width` columns wide.
-fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+/// The document of `view`, the agent's host or (in project scope) every
+/// host of the project, for a body `width` columns wide, up to its
+/// buttons.
+fn host_info<'t>(view: &HostView, project: bool, width: usize, theme: &'t Theme) -> Info<'t> {
     let mut info = Info::new(width, theme).side_panel();
     info.title(&view.title);
     info.status(&view.status);
@@ -143,13 +149,15 @@ fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Ve
             }
         }
     }
-    let actions: Vec<(char, &str)> = view
-        .actions
-        .iter()
-        .map(|action| (action.key(), action.label()))
-        .collect();
-    info.actions(&actions);
-    info.into_lines()
+    info
+}
+
+/// The HOST buttons, `[ pull changes ]  [ sleep ]`, by label, the one
+/// under the pointer `hovered`.
+fn buttons(actions: &[HostAction], hovered: Option<usize>) -> Vec<(&'static str, bool)> {
+    let buttons = actions.iter().enumerate();
+    let buttons = buttons.map(|(index, action)| (action.label(), hovered == Some(index)));
+    buttons.collect()
 }
 
 /// The merge queue runners' rows, under their own heading, in the list
@@ -183,21 +191,48 @@ pub(super) fn render_host(
     app: &mut App,
     theme: &Theme,
 ) {
+    app.set_host_buttons(Vec::new());
     let Some(view) = app.host_view() else {
         render_empty(frame, inner, "Reading the host…", theme);
         return;
     };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let body = Body::new(area, inner);
     let project = app.side_scope() == SideScope::Project;
-    let lines = host_lines(view, project, body.text_width(), theme);
+    let actions = view.actions.clone();
+    let mut info = host_info(view, project, body.text_width(), theme);
+    let hovered = match app.hover() {
+        Some(HoverTarget::HostButton(index)) => Some(index),
+        _ => None,
+    };
+    let spots = info.buttons(&buttons(&actions, hovered));
+    let (lines, doc) = info.into_parts();
     let first = app.sync_host_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
-    body.draw_document(frame, lines, first, theme);
+    app.set_document_rows(Pane::Side, body.rows(), first);
+    let text = pad_sides(body.rows());
+    let areas = spots
+        .into_iter()
+        .zip(actions)
+        .filter_map(|((line, x, width), action)| {
+            let row = line
+                .checked_sub(first)
+                .filter(|&row| row < body.visible())?;
+            let y = text.y + u16::try_from(row).ok()?;
+            (x < text.width).then(|| {
+                (
+                    Rect::new(text.x + x, y, width.min(text.width - x), 1),
+                    action,
+                )
+            })
+        });
+    app.set_host_buttons(areas.collect());
+    let tab = PaneTab::Side(SidePanelTab::Host);
+    body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::ButtonSpot;
     use crate::host::{HostAction, HostFact, HostRow, HostSection};
     use ratatui::style::Modifier;
 
@@ -206,6 +241,28 @@ mod tests {
             .iter()
             .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect()
+    }
+
+    fn host_lines(
+        view: &HostView,
+        project: bool,
+        width: usize,
+        theme: &Theme,
+    ) -> Vec<Line<'static>> {
+        host_info(view, project, width, theme).into_lines()
+    }
+
+    /// The HOST buttons on their own, `width` columns wide, and where each
+    /// is.
+    fn button_lines(
+        actions: &[HostAction],
+        hovered: Option<usize>,
+        width: usize,
+        theme: &Theme,
+    ) -> (Vec<Line<'static>>, Vec<ButtonSpot>) {
+        let mut info = Info::new(width, theme);
+        let spots = info.buttons(&buttons(actions, hovered));
+        (info.into_lines(), spots)
     }
 
     fn view() -> HostView {
@@ -264,7 +321,9 @@ mod tests {
             assert!(shown.contains("cypher-asi/aura-harness"), "{shown}");
             let detail = format!("aura-queue-1a2b3c4d · 16x64 · {state} · €0.94/h · €2.10 today");
             assert!(shown.contains(&detail), "{state}: {shown}");
-            assert!(shown.contains("stop queue runner"), "{shown}");
+            let (buttons, _) = button_lines(&view.actions, None, 140, &theme);
+            let buttons = text(&buttons).join("\n");
+            assert!(buttons.contains("[ stop queue runner ]"), "{buttons}");
         }
         assert!(!text(&host_lines(&view(), false, 140, &theme))
             .join("\n")
@@ -292,11 +351,29 @@ mod tests {
         assert_eq!(fg("91 GiB of 100 GiB"), Some(theme.colors.success));
     }
 
+    /// The whole screen `app` draws at 160×40, a line per row.
+    fn screen(app: &mut App) -> String {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        terminal
+            .draw(|frame| crate::renderer::render(frame, app, &Theme::cyber()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn a_long_view_scrolls_inside_a_scrollbar() {
         use crate::events::{AgentSummary, UiCommand};
         use crate::{PaneTab, SidePanelTab};
-        use ratatui::{backend::TestBackend, Terminal};
 
         let mut app = App::new();
         app.process_command(UiCommand::SetAgents(vec![AgentSummary {
@@ -314,21 +391,6 @@ mod tests {
             .collect();
         app.process_command(UiCommand::SetHost(Box::new(long)));
         app.select_pane_tab(PaneTab::Side(SidePanelTab::Host));
-        fn screen(app: &mut App) -> String {
-            let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
-            terminal
-                .draw(|frame| crate::renderer::render(frame, app, &Theme::cyber()))
-                .unwrap();
-            let buffer = terminal.backend().buffer();
-            (0..buffer.area.height)
-                .map(|y| {
-                    (0..buffer.area.width)
-                        .map(|x| buffer[(x, y)].symbol())
-                        .collect::<String>()
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
         let all = screen(&mut app);
         assert!(all.contains("boxd · aura-re36-3f9c"), "{all}");
         assert!(
@@ -336,13 +398,19 @@ mod tests {
             "no tab spells out its keys: {all}"
         );
         assert!(all.contains('┃'), "the scrollbar's thumb: {all}");
-        assert!(!all.contains("[p] pull changes"), "the buttons are below");
+        assert!(!all.contains("[ pull changes ]"), "the buttons are below");
 
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        let side = app.areas.sandbox.expect("the side panel");
+        for _ in 0..40 {
+            app.handle_mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::ScrollDown,
+                column: side.x + 2,
+                row: side.y + 3,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            });
+        }
         let all = screen(&mut app);
-        assert!(all.contains("[p] pull changes"), "{all}");
+        assert!(all.contains("[ pull changes ]"), "{all}");
         assert!(!all.contains("boxd · aura-re36-3f9c"), "{all}");
     }
 
@@ -358,9 +426,17 @@ mod tests {
                 .any(|l| l.contains("Memory    ████░░░░░░ 6.0 GiB of 16.0 GiB")),
             "{lines:?}"
         );
-        assert!(lines
-            .last()
-            .is_some_and(|l| l.contains("[p] pull changes") && l.contains("[s] sleep")));
+        let theme = Theme::default();
+        let (buttons, spots) = button_lines(&view.actions, None, 80, &theme);
+        assert_eq!(text(&buttons), ["[ pull changes ]  [ sleep ]"]);
+        assert_eq!(spots, [(0, 0, 16), (0, 18, 9)]);
+        let (buttons, spots) = button_lines(&view.actions, None, 20, &theme);
+        assert_eq!(
+            text(&buttons),
+            ["[ pull changes ]", "[ sleep ]"],
+            "a button that does not fit goes on the next line"
+        );
+        assert_eq!(spots, [(0, 0, 16), (1, 0, 9)]);
         assert!(
             !lines.iter().any(|l| l == "PROJECT"),
             "project rows only in project scope"

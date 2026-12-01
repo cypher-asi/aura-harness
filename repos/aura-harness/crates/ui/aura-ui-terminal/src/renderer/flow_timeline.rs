@@ -40,7 +40,6 @@ pub(super) fn render_timeline(
     inner: Rect,
     app: &mut App,
     theme: &Theme,
-    is_focused: bool,
 ) {
     let footer: u16 = if inner.height >= 8 { 2 } else { 0 };
     let rows_shown = usize::from(inner.height.saturating_sub(1 + footer)).max(1);
@@ -63,22 +62,17 @@ pub(super) fn render_timeline(
     }
 
     let state = app.flow().timeline();
-    render_scrollbar(
-        frame,
-        area,
-        Rect {
-            y: view.rows_top,
-            height: u16::try_from(rows_shown).unwrap_or(u16::MAX),
-            ..inner
-        },
-        ScrollView {
-            total: state.timeline().rows.len(),
-            visible: rows_shown,
-            first: state.scroll(),
-        },
-        is_focused,
-        theme,
-    );
+    let rows = Rect {
+        y: view.rows_top,
+        height: u16::try_from(rows_shown).unwrap_or(u16::MAX),
+        ..inner
+    };
+    let scroll = ScrollView {
+        total: state.timeline().rows.len(),
+        visible: rows_shown,
+        first: state.scroll(),
+    };
+    render_scrollbar(frame, area, rows, scroll, theme);
 }
 
 /// Follow the selection in `rows_shown` rows, store where the rows and

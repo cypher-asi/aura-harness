@@ -3,7 +3,7 @@
 //! `‹` and `›` where it is cut.
 
 use crate::app::repo_tab::RepoFilter;
-use crate::app::{HoverTarget, PanelFocus};
+use crate::app::HoverTarget;
 use crate::renderer::header::tab_style;
 use crate::{App, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
@@ -72,8 +72,6 @@ struct Lit {
     active: RepoFilter,
     /// The filter under the pointer
     hovered: Option<RepoFilter>,
-    /// Whether the panel has focus
-    focused: bool,
 }
 
 /// Draw the strip of filters into the one-row `strip`, the picked one lit
@@ -90,7 +88,6 @@ pub(super) fn render_strip(frame: &mut Frame, strip: Rect, app: &mut App, theme:
             Some(HoverTarget::RepoFilter(filter)) => Some(filter),
             _ => None,
         },
-        focused: app.focus() == PanelFocus::Sandbox,
     };
     let pieces = pieces(&filters);
     let widths: Vec<u16> = pieces.iter().map(|piece| piece.width()).collect();
@@ -137,7 +134,7 @@ fn draw_pieces(
         match piece {
             Piece::Filter(filter) => {
                 let hovered = lit.hovered == Some(filter);
-                let style = tab_style(filter == lit.active, hovered, lit.focused, theme);
+                let style = tab_style(filter == lit.active, hovered, theme);
                 buf.set_style(cell, style);
                 let room = usize::from(width.saturating_sub(1));
                 buf.set_stringn(x + 1, y, filter.label(), room, style);

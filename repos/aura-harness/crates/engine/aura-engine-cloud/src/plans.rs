@@ -454,4 +454,4 @@ fn all_slots() -> impl Iterator<Item = Slot> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

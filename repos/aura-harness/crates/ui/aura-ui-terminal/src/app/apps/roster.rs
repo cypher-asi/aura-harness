@@ -5,9 +5,9 @@
 //! one, an archived one, or a member of a channel, which the projects
 //! list leaves out unless its channel works in a project. Each
 //! channel's coordinator is an instance of `coordinator`, which only
-//! making a channel starts: Enter on it opens its latest instance, as a
-//! click does, instead of asking the session for a new one.
+//! making a channel starts, so its menu has no Start.
 
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, AgentsTab, App, NotificationType};
 use crate::events::{AgentDefinitionSummary, AgentSummary, UiEvent};
@@ -28,7 +28,7 @@ pub(super) fn no_instance_message(name: &str) -> String {
     if name == COORDINATOR_DEFINITION {
         NO_COORDINATOR.to_string()
     } else {
-        format!("No {name} agent has run yet. Enter on it starts one.")
+        format!("No {name} agent has run yet. Start in its menu (a right click) starts one.")
     }
 }
 
@@ -121,24 +121,29 @@ impl App {
         self.definitions.selected_item().map(|d| d.name.clone())
     }
 
-    /// Spawn the highlighted permanent agent, or create one on the
-    /// "+ New agent" row. `coordinator` is not spawned: its latest
-    /// instance opens, as a click does.
-    pub(in crate::app) fn activate_definition_row(&mut self) {
-        match self.selected_definition_name() {
-            Some(name) if name == COORDINATOR_DEFINITION => self.open_coordinator(),
-            Some(name) => self.instantiate_definition(&name),
-            None => self.edit_definition(None),
-        }
+    /// The menu of the permanent agent at a screen cell, highlighting it:
+    /// start an instance, edit it and delete it. `coordinator` has no
+    /// Start: the session starts one only for a new channel.
+    pub(in crate::app) fn definition_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.definition_row_at(column, row)?;
+        let name = self.definitions().get(index)?.name.clone();
+        self.select_definition_row(index);
+        let start = (name != COORDINATOR_DEFINITION).then_some(MenuItem::Start);
+        let items = start.into_iter().chain([MenuItem::Edit, MenuItem::Delete]);
+        Some((MenuTarget::Definition(name), items.collect()))
     }
 
-    /// Open the latest channel coordinator in AGENTS, or say that making
-    /// a channel starts one. The session refuses to start one by itself.
-    fn open_coordinator(&mut self) {
-        self.open_definition(COORDINATOR_DEFINITION);
-        if self.latest_instance(COORDINATOR_DEFINITION).is_none() {
-            self.notifications.current =
-                Some((NO_COORDINATOR.to_string(), NotificationType::Warning));
+    /// Run `item` of permanent agent `name`'s menu.
+    pub(in crate::app) fn run_definition_item(&mut self, item: MenuItem, name: &str) {
+        let Some(index) = self.definitions().iter().position(|d| d.name == name) else {
+            return;
+        };
+        self.select_definition_row(index);
+        match item {
+            MenuItem::Start => self.instantiate_definition(name),
+            MenuItem::Edit => self.edit_definition(Some(name.to_string())),
+            MenuItem::Delete => self.request_delete_selected(),
+            _ => {}
         }
     }
 
@@ -210,7 +215,7 @@ impl App {
     }
 
     /// Ask to confirm deleting the highlighted permanent agent.
-    fn request_delete_selected(&mut self) {
+    pub(in crate::app) fn request_delete_selected(&mut self) {
         let Some(name) = self.selected_definition_name() else {
             return;
         };
@@ -231,39 +236,6 @@ impl App {
             self.send(UiEvent::DeleteDefinition(name));
         }
         true
-    }
-
-    /// Letter shortcuts of the focused panel, used while the input is empty.
-    pub(in crate::app) fn handle_definitions_shortcut(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Char('e') => {
-                let name = self.selected_definition_name();
-                self.edit_definition(name);
-            }
-            KeyCode::Char('n') => self.edit_definition(None),
-            KeyCode::Char('d') | KeyCode::Delete => self.request_delete_selected(),
-            _ => return false,
-        }
-        true
-    }
-
-    /// Navigation keys of the focused panel.
-    pub(in crate::app) fn handle_definitions_key(&mut self, key: KeyEvent) {
-        let last = self.definitions.len();
-        let selected = self.definitions.selected;
-        match key.code {
-            KeyCode::Up => self.select_definition_row(selected.saturating_sub(1)),
-            KeyCode::Down => self.select_definition_row(selected + 1),
-            KeyCode::PageUp => {
-                self.select_definition_row(selected.saturating_sub(5));
-            }
-            KeyCode::PageDown => self.select_definition_row(selected + 5),
-            KeyCode::Home => self.select_definition_row(0),
-            KeyCode::End => self.select_definition_row(last),
-            KeyCode::Enter => self.activate_definition_row(),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            _ => {}
-        }
     }
 
     /// Clicking a row highlights it and shows its latest instance's chat;

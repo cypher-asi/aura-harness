@@ -64,6 +64,9 @@ pub(crate) enum HoverTarget {
     InboxRow(usize),
     /// A memory in the Record panel's MEMORY tab.
     MemoryRow(usize),
+    /// The `← MEMORY` row of a memory's history, which goes back to the
+    /// list.
+    MemoryBack,
     /// A label or icon in the side panel's tab bar.
     SideTab(SidePanelTab),
     /// The `*` button at the right end of the side panel's tab bar.
@@ -76,6 +79,8 @@ pub(crate) enum HoverTarget {
     SideToggle,
     /// A row in the Processes tab.
     ProcessRow(usize),
+    /// A button of the HOST tab, by its place among them.
+    HostButton(usize),
     /// A row in the Trace tab.
     TraceRow(usize),
     /// A row in the Tasks tab.

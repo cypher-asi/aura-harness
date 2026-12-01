@@ -91,7 +91,7 @@ fn view() -> LogView {
 fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
     terminal
-        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default(), true))
+        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default()))
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -197,7 +197,7 @@ fn steps_read_as_calls_and_results_with_their_columns_lined_up() {
 fn color_of(app: &mut App, needle: &str) -> ratatui::style::Color {
     let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
     terminal
-        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default(), true))
+        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default()))
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)

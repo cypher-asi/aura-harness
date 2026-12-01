@@ -135,10 +135,15 @@ impl Standings {
 pub(crate) const WAITING_STATE: &str = "waiting for its machine";
 const WAITING_WHY: &str =
     "its machine is still running an earlier turn, which must end before this one starts";
+/// What peers are told of an agent a plan or credit limit stopped.
+pub(crate) const PLAN_LIMIT_STATE: &str = "waiting on a plan limit";
+/// Most characters of a limit's reason peers are told.
+const WHY_CHARS: usize = 200;
 
 /// What `agent`'s peers are told of it: `waiting for its machine`,
-/// `working`, `starting in the cloud` (at which step), `stalled` or
-/// `failed` (with why), `queued` or `idle`. Its rows show the same
+/// `working`, `waiting for sign-in` or `waiting on a plan limit` (with
+/// why), `starting in the cloud` (at which step), `stalled` or `failed`
+/// (with why), `queued` or `idle`. Its rows show the same
 /// [`AgentHub::live_state`].
 pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
     let view = |state, why| StateView { state, why };
@@ -157,6 +162,12 @@ pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
             "waiting for sign-in",
             Some(format!("{why}; it carries on once a sign-in works again")),
         ),
+        LiveState::PlanLimit(why) => {
+            let until = crate::event_loop::recover::plan_wait_until(&why);
+            let why: String = why.chars().take(WHY_CHARS).collect();
+            let why = format!("{why}; its work waits until {until}");
+            view(PLAN_LIMIT_STATE, Some(why))
+        }
         LiveState::Starting(step) => {
             let at = at_step(step.as_ref());
             view(

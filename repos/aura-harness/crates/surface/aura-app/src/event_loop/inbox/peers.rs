@@ -125,8 +125,7 @@ pub(crate) async fn channel_member(
     coordinator: AgentId,
     target: &str,
 ) -> Result<(AgentId, String), String> {
-    let not_coordinator =
-        || "only a channel's coordinator acts on its members' machines".to_string();
+    let not_coordinator = || "only a channel's coordinator acts on its members".to_string();
     let circle = circle(hub, coordinator).await.ok_or_else(not_coordinator)?;
     if !circle.coordinates() {
         return Err(not_coordinator());
@@ -144,6 +143,84 @@ pub(crate) async fn channel_member(
         ));
     }
     Ok((peer.agent.agent_id, peer.agent.short().to_string()))
+}
+
+/// Whether `caller` coordinates a channel.
+pub(crate) async fn coordinates(hub: &Arc<AgentHub>, caller: AgentId) -> bool {
+    circle(hub, caller)
+        .await
+        .is_some_and(|circle| circle.coordinates())
+}
+
+/// The archived member of the channel `coordinator` runs that `target`
+/// names (by code, name or hex id), and its code or name: what
+/// [`channel_member`] finds among the archived.
+///
+/// # Errors
+/// Why not: `coordinator` runs no channel, or `target` names no archived
+/// member of its channel.
+pub(crate) async fn archived_member(
+    hub: &Arc<AgentHub>,
+    coordinator: AgentId,
+    target: &str,
+) -> Result<(AgentId, String), String> {
+    let hub = Arc::clone(hub);
+    let target = target.trim().trim_start_matches('@').to_string();
+    tokio::task::spawn_blocking(move || find_archived(&hub, coordinator, &target))
+        .await
+        .unwrap_or_else(|error| Err(format!("its channel couldn't be read: {error}")))
+}
+
+/// [`archived_member`], reading the channel store synchronously.
+fn find_archived(
+    hub: &AgentHub,
+    coordinator: AgentId,
+    target: &str,
+) -> Result<(AgentId, String), String> {
+    let not_coordinator = || "only a channel's coordinator acts on its members".to_string();
+    let (channel, members) = read_channel(hub, coordinator).ok_or_else(not_coordinator)?;
+    if channel.coordinator != coordinator {
+        return Err(not_coordinator());
+    }
+    let registry = lock(&hub.registry);
+    let hex = target.to_ascii_lowercase();
+    let named = |agent: &&RegisteredAgent| {
+        agent
+            .code
+            .as_deref()
+            .is_some_and(|code| code.eq_ignore_ascii_case(target))
+            || agent.agent_id().to_hex() == hex
+            || agent.name.eq_ignore_ascii_case(target)
+    };
+    let found = members
+        .iter()
+        .filter(|record| {
+            record.agent_id != coordinator && channels::is_channel_agent(&registry, record)
+        })
+        .filter_map(|record| registry.find(record.agent_id))
+        .find(named)
+        .map(Named::of)
+        .ok_or_else(|| format!("no member of your channel is named `{target}`"))?;
+    let archived = registry
+        .find(found.agent_id)
+        .is_some_and(|agent| agent.archived);
+    if !archived {
+        return Err(format!("{} isn't archived", found.full()));
+    }
+    Ok((found.agent_id, found.short().to_string()))
+}
+
+/// The id of the channel `member` is a member of, and its coordinator;
+/// `None` for a coordinator, a member's subagent, an agent in no channel,
+/// or when the channel can't be read (logged). Reads the channel store
+/// synchronously, as [`circle_of`] does.
+pub(crate) fn member_channel(hub: &AgentHub, member: AgentId) -> Option<(String, AgentId)> {
+    let (channel, members) = read_channel(hub, member)?;
+    let registry = lock(&hub.registry);
+    let joined = members
+        .iter()
+        .any(|record| record.agent_id == member && channels::is_channel_agent(&registry, record));
+    (joined && channel.coordinator != member).then_some((channel.id, channel.coordinator))
 }
 
 /// The circle of `caller`; `None` for an agent the registry doesn't have,

@@ -1,10 +1,10 @@
 use super::*;
-use crate::app::ChatTab;
+use crate::app::context_menu::MenuItem;
+use crate::app::{ChatTab, Pane};
 use crate::events::UiCommand;
 use crate::repo::{
     ChangeKind, EventKind, EventState, RepoBranch, RepoChange, RepoEvent, RepoTarget, RepoWorktree,
 };
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 
@@ -85,13 +85,8 @@ fn app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
     app.active_agent_id = "aa".into();
-    app.focus = PanelFocus::Sandbox;
     app.show_side_tab(SidePanelTab::Repo);
     (app, rx)
-}
-
-fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
 }
 
 fn opened_target(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(RepoTarget, String)> {
@@ -149,18 +144,18 @@ fn all_lists_the_summary_changes_and_timeline_and_a_filter_narrows_it() {
             RepoRow::Event(2),
         ]
     );
-    app.handle_key(key(KeyCode::Char(']')));
+    app.step_repo_filter(true);
     assert_eq!(app.repo_filter(), RepoFilter::Changes);
     assert_eq!(app.repo_rows(), [RepoRow::Summary, RepoRow::Change(0)]);
-    app.handle_key(key(KeyCode::Char(']')));
+    app.step_repo_filter(true);
     assert_eq!(app.repo_filter(), RepoFilter::Commits);
     assert_eq!(
         app.repo_rows(),
         [RepoRow::Summary, RepoRow::Event(0), RepoRow::Event(2)]
     );
-    app.handle_key(key(KeyCode::Char('[')));
-    app.handle_key(key(KeyCode::Char('[')));
-    app.handle_key(key(KeyCode::Char('[')));
+    for _ in 0..3 {
+        app.step_repo_filter(false);
+    }
     assert_eq!(app.repo_filter(), RepoFilter::Branches, "it wraps around");
     assert_eq!(app.repo_rows(), [RepoRow::Branch(0)]);
 }
@@ -169,18 +164,17 @@ fn all_lists_the_summary_changes_and_timeline_and_a_filter_narrows_it() {
 fn the_changes_fold_and_the_highlight_keeps_its_row() {
     let (mut app, _rx) = app();
     app.process_command(UiCommand::SetRepo(Box::new(view("aa"))));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.repo_rows()[app.repo_selected()], RepoRow::Change(0));
-    app.handle_key(key(KeyCode::Left));
+    app.select_repo_row(1);
+    assert_eq!(app.repo_rows()[app.repo_selected()], RepoRow::Changes);
+    app.open_selected_repo_row();
     assert!(app.repo_changes_folded());
     assert_eq!(app.repo_rows()[app.repo_selected()], RepoRow::Changes);
-    app.handle_key(key(KeyCode::Char(' ')));
+    app.open_selected_repo_row();
     assert!(!app.repo_changes_folded());
 
     // A refresh with a new commit on top keeps the highlight on its push.
-    app.handle_key(key(KeyCode::End));
-    app.handle_key(key(KeyCode::Up));
+    app.select_repo_row(4);
+    assert_eq!(app.repo_rows()[app.repo_selected()], RepoRow::Event(1));
     let mut newer = view("aa");
     newer.events.insert(0, commit(60, "Newer", "cccc3333"));
     app.process_command(UiCommand::SetRepo(Box::new(newer)));
@@ -195,10 +189,10 @@ fn the_changes_fold_and_the_highlight_keeps_its_row() {
 }
 
 #[test]
-fn enter_posts_the_rows_diff_and_brings_the_chat_forward() {
+fn opening_a_row_posts_its_diff_and_brings_the_chat_forward() {
     let (mut app, mut rx) = app();
     app.process_command(UiCommand::SetRepo(Box::new(view("aa"))));
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_repo_row();
     assert_eq!(
         opened_target(&mut rx),
         Some((
@@ -207,7 +201,7 @@ fn enter_posts_the_rows_diff_and_brings_the_chat_forward() {
         ))
     );
     app.select_repo_row(3);
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_repo_row();
     assert_eq!(
         opened_target(&mut rx),
         Some((
@@ -220,7 +214,7 @@ fn enter_posts_the_rows_diff_and_brings_the_chat_forward() {
     assert_eq!(app.chat_tab(), ChatTab::Chat);
 
     app.set_repo_filter(RepoFilter::Branches);
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_repo_row();
     assert!(
         opened_target(&mut rx).is_none(),
         "the branch checked out has no diff of its own"
@@ -228,8 +222,18 @@ fn enter_posts_the_rows_diff_and_brings_the_chat_forward() {
     assert!(app.notification().is_some());
 }
 
+/// The items of the menu of REPO row `index`, with rows drawn from row 13.
+fn menu_of(app: &mut App, index: usize) -> Vec<MenuItem> {
+    app.set_repo_rows_area(Some(Rect::new(81, 13, 28, 10)), 0);
+    let row = 13 + u16::try_from(index).unwrap();
+    assert!(app.open_row_menu(Pane::Side, 85, row));
+    app.context_menu()
+        .map(|menu| menu.items.clone())
+        .unwrap_or_default()
+}
+
 #[test]
-fn o_opens_a_prs_page_on_github_alone() {
+fn the_menu_opens_a_prs_page_on_github_alone() {
     let (mut app, _rx) = app();
     let with_pr = |url: &str| {
         let mut view = view("aa");
@@ -248,15 +252,18 @@ fn o_opens_a_prs_page_on_github_alone() {
     let pr = app
         .repo_rows()
         .iter()
-        .position(|&row| row == RepoRow::Event(0));
-    app.select_repo_row(pr.unwrap());
+        .position(|&row| row == RepoRow::Event(0))
+        .unwrap();
+    assert_eq!(
+        menu_of(&mut app, pr),
+        [MenuItem::OpenPage, MenuItem::Reload]
+    );
     assert_eq!(app.selected_repo_page().as_deref(), Some(page));
 
     app.process_command(UiCommand::SetRepo(with_pr("file:///etc/passwd")));
     assert_eq!(app.repo_rows()[app.repo_selected()], RepoRow::Event(0));
     assert_eq!(app.selected_repo_page(), None);
-    app.handle_key(key(KeyCode::Char('o')));
-    assert!(app.notification().is_some(), "o says why it opens nothing");
+    assert_eq!(menu_of(&mut app, pr), [MenuItem::Reload], "no page to open");
 
     app.select_repo_row(0);
     assert_eq!(app.selected_repo_page(), None, "the sync row has no page");
@@ -268,7 +275,7 @@ fn another_agents_view_is_not_shown_or_opened() {
     app.process_command(UiCommand::SetRepo(Box::new(view("bb"))));
     assert!(app.repo_view().is_none());
     assert!(app.repo_rows().is_empty());
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_repo_row();
     assert!(opened_target(&mut rx).is_none());
 }
 
@@ -306,6 +313,7 @@ fn the_tab_asks_at_once_then_waits_for_its_answer() {
     app.repo.asked = Some(("aa".into(), then));
     app.refresh_repo_tab();
     assert_eq!(asked(&mut rx), 1);
-    app.handle_key(key(KeyCode::Char('r')));
-    assert_eq!(asked(&mut rx), 1, "r asks at once");
+    assert!(menu_of(&mut app, 0).contains(&MenuItem::Reload));
+    app.pick_menu_item(MenuItem::Reload);
+    assert_eq!(asked(&mut rx), 1, "Reload asks at once");
 }

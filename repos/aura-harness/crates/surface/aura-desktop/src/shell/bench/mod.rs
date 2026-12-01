@@ -6,6 +6,7 @@
 //! lead to.
 
 mod history;
+mod panels;
 mod scroll;
 
 use super::keys::Press;

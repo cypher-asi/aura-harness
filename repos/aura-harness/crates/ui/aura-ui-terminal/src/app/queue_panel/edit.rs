@@ -2,7 +2,7 @@
 //! under the text that will run.
 
 use super::{Draft, PendingRename, QueueEdit, MAX_PENDING_RENAMES};
-use crate::app::{App, NotificationType, PanelFocus};
+use crate::app::{App, NotificationType};
 use crate::events::UiEvent;
 
 impl App {
@@ -24,7 +24,6 @@ impl App {
         let draft = self.take_draft(text);
         self.queue_panel.editing = Some(QueueEdit { id, draft });
         self.queue_panel.selected = None;
-        self.focus = PanelFocus::Chat;
         self.input.slash_dismissed = true;
     }
 

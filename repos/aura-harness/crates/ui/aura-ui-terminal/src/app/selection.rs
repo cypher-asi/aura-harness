@@ -9,7 +9,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, PanelFocus};
+use super::{App, Pane};
 
 /// A drag selection inside one panel. Like a terminal selection it runs
 /// from the anchor to the head in reading order, so rows between the two
@@ -204,14 +204,14 @@ impl App {
     /// only the rows its body scrolls through, or its message area. The
     /// agents panel on the left is navigation, so its text is never
     /// selected.
-    pub(super) fn selectable_area(&self, panel: PanelFocus) -> Option<Rect> {
+    pub(super) fn selectable_area(&self, panel: Pane) -> Option<Rect> {
         let area = match panel {
-            PanelFocus::Chat if self.areas.chat_rows.is_some() => return self.areas.chat_rows,
-            PanelFocus::Chat if self.detail.view.is_some() => self.areas.chat,
-            PanelFocus::Chat => return self.areas.chat_text.or(self.areas.chat),
-            PanelFocus::Swarm => return None,
-            PanelFocus::Records => self.areas.records,
-            PanelFocus::Sandbox => self.areas.sandbox,
+            Pane::Chat if self.areas.chat_rows.is_some() => return self.areas.chat_rows,
+            Pane::Chat if self.detail.view.is_some() => self.areas.chat,
+            Pane::Chat => return self.areas.chat_text.or(self.areas.chat),
+            Pane::Agents => return None,
+            Pane::Records => self.areas.records,
+            Pane::Side => self.areas.sandbox,
         }?;
         Some(Rect {
             x: area.x.saturating_add(1),

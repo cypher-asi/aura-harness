@@ -90,13 +90,12 @@ fn test_records_selection_moved_up_stays_put() {
     for seq in 0..3 {
         new_record(&mut app, seq);
     }
-    app.focus = PanelFocus::Records;
-    app.handle_key(key(KeyCode::Up));
+    // As a click on the second record does.
+    app.records.selected = 1;
     new_record(&mut app, 3);
     assert_eq!(selected_seq(&app), 1);
 
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
+    app.records.selected = 3;
     new_record(&mut app, 4);
     assert_eq!(selected_seq(&app), 4);
 }
@@ -127,8 +126,7 @@ fn test_set_records_replaces_existing_records_and_follows_newest() {
     for seq in 0..5 {
         new_record(&mut app, seq);
     }
-    app.focus = PanelFocus::Records;
-    app.handle_key(key(KeyCode::Up));
+    app.records.selected = 3;
     assert_eq!(selected_seq(&app), 3);
 
     set_records(&mut app, 100..103);

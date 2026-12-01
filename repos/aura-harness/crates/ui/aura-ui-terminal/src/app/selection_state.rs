@@ -24,7 +24,7 @@ pub(crate) struct SelectionState {
     pub(crate) scrollbar_cells: Vec<Cell>,
     /// The panel whose scroll view `selection` is in, whose rows scroll
     /// under it (see `drag_scroll`)
-    pub(crate) scroll_panel: Option<super::PanelFocus>,
+    pub(crate) scroll_panel: Option<super::Pane>,
     /// When the view last scrolled for a selection dragged past its edge
     pub(crate) selection_scrolled: Option<Instant>,
     /// The last step the view scrolled the selection, up or down, and the

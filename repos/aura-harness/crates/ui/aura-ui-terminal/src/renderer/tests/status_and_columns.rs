@@ -205,7 +205,7 @@ fn test_showing_the_right_column_keeps_the_agents_column_in_place() {
 }
 
 #[test]
-fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_reach_the_bottom() {
+fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_end_with_the_chat() {
     use crate::app::Pane;
     let mut app = crate::App::new();
     app.set_host_chrome(true);
@@ -216,28 +216,38 @@ fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_reach_the_bott
         "the front end has it:\n{screen}"
     );
     assert_eq!(app.side_toggle_area(), None);
-    let last = u16::try_from(rows.len()).unwrap();
-    for chrome in app.pane_chrome() {
-        let area = chrome.area;
-        if chrome.pane != Pane::Side {
-            assert_eq!(area.y, 0, "{:?} starts at the top:\n{screen}", chrome.pane);
+    let chrome = app.pane_chrome();
+    let chat = chrome.iter().find(|c| c.pane == Pane::Chat).expect("chat");
+    let chat = chat.area;
+    let footer_row = u16::try_from(rows.len() - 1).unwrap();
+    for pane in chrome {
+        let area = pane.area;
+        if pane.pane != Pane::Side {
+            assert_eq!(area.y, 0, "{:?} starts at the top:\n{screen}", pane.pane);
         }
-        if matches!(chrome.pane, Pane::Agents | Pane::Side) {
-            assert_eq!(area.bottom(), last, "{:?}:\n{screen}", chrome.pane);
+        if matches!(pane.pane, Pane::Agents | Pane::Side) {
+            let bottom = area.bottom();
+            assert_eq!(bottom, footer_row, "{:?}:\n{screen}", pane.pane);
         }
     }
-    let bottom = &rows[rows.len() - 1];
+    let input_bottom = &rows[rows.len() - 2];
     assert_eq!(
-        bottom.matches('└').count(),
-        2,
-        "beside the footer: {bottom:?}"
+        input_bottom.matches('└').count(),
+        3,
+        "level with the input box:\n{screen}"
+    );
+    let footer = &rows[rows.len() - 1];
+    assert!(
+        !footer.contains('└') && !footer.contains('│'),
+        "the footer is the chat's: {footer:?}"
     );
 
     app.notify_copied(4, &Ok(()));
     let rows = render_rows(&mut app, 150);
-    let bottom = &rows[rows.len() - 1];
-    assert!(bottom.contains("✓ Copied 4 characters"), "{bottom:?}");
-    assert_eq!(bottom.matches('└').count(), 2, "in the footer: {bottom:?}");
+    let footer: Vec<char> = rows[rows.len() - 1].chars().collect();
+    let notice: String = footer[usize::from(chat.right())..].iter().collect();
+    let notice = notice.trim_end();
+    assert!(notice.ends_with("✓ Copied 4 characters"), "{notice:?}");
 
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 150);

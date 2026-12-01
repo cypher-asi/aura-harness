@@ -60,28 +60,21 @@ fn plain_enter_still_sends_a_multi_line_message() {
 }
 
 #[test]
-fn newline_keys_on_an_empty_line_break_it_from_any_panel() {
+fn newline_keys_on_an_empty_line_break_it() {
     for (code, modifiers) in NEWLINE_KEYS {
         let (tx, mut rx) = mpsc::channel(8);
         let mut app = App::new().with_event_sender(tx);
-        assert_eq!(app.focus, PanelFocus::Chat);
         app.handle_key(KeyEvent::new(code, modifiers));
         assert_eq!(app.input(), "\n", "{code:?} {modifiers:?}");
         assert_eq!(app.cursor_pos(), 1);
         assert!(rx.try_recv().is_err());
     }
 
-    // Typing goes to the prompt from any panel, and so does a line break,
-    // even before anything is typed.
-    for focus in [PanelFocus::Records, PanelFocus::Swarm, PanelFocus::Sandbox] {
-        let mut app = App::new();
-        app.focus = focus;
-        app.handle_key(shift_enter());
-        assert_eq!(app.input(), "\n", "{focus:?}");
-        type_chars(&mut app, "x");
-        app.handle_key(shift_enter());
-        assert_eq!(app.input(), "\nx\n", "{focus:?}");
-    }
+    let mut app = App::new();
+    app.handle_key(shift_enter());
+    type_chars(&mut app, "x");
+    app.handle_key(shift_enter());
+    assert_eq!(app.input(), "\nx\n");
 }
 
 #[test]

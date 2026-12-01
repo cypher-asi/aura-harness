@@ -9,7 +9,7 @@ use super::super::super::text::display_width;
 use super::*;
 use crate::app::TodoAgent;
 use crate::components::{list_secondary, wrap_title, MAX_NAME_ROWS};
-use crate::events::{PlanView, TodoState, TodoView};
+use crate::events::{TodoState, TodoView};
 use crate::{App, Theme};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -86,7 +86,7 @@ pub(in crate::renderer::todo_drawer) fn entry_lines(
             lines.push(history_line(app, open, theme));
             lines
         }
-        Entry::Plan(plan) => super::plan_row::plan_lines(plan, room, theme).into(),
+        Entry::Plan(plan) => super::super::plan_row::plan_lines(plan, room, theme).into(),
     }
 }
 

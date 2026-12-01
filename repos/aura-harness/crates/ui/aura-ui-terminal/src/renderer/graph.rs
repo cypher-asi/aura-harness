@@ -135,18 +135,12 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     let first = app.graph_mut().sync_scroll(&rows, visible);
     let lines = tree_lines(app, &rows, first, visible, usize::from(tree.width), theme);
     frame.render_widget(Paragraph::new(lines), tree);
-    render_scrollbar(
-        frame,
-        area,
-        tree,
-        ScrollView {
-            total: rows.len(),
-            visible,
-            first,
-        },
-        true,
-        theme,
-    );
+    let view = ScrollView {
+        total: rows.len(),
+        visible,
+        first,
+    };
+    render_scrollbar(frame, area, tree, view, theme);
 
     app.graph_mut().set_tree_area(Some(tree));
     app.set_detail_bounds(0, visible);
@@ -155,7 +149,7 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
 /// Draw the graph's frame over `area` and return where the tree's rows go
 /// inside it, below its blank top row.
 fn render_frame(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
-    let block = body_block((true, app.host_chrome()), theme);
+    let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);

@@ -63,6 +63,7 @@ fn paint_on(
         content: &[],
         panes: &[],
         bands,
+        lists: &[],
         cursor: None,
         metrics,
         palette,

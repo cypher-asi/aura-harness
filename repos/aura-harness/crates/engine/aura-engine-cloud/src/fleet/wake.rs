@@ -19,6 +19,8 @@ struct WakeTarget {
     ledger: String,
     /// Whether its node holds a token already.
     claimed: bool,
+    /// Whether its node holds the plan routes it is to have.
+    plans_sent: bool,
 }
 
 /// How an idle machine goes to sleep: the state, the ledger event and
@@ -49,7 +51,8 @@ impl Sleep {
 
 impl VmFleet {
     /// Wake `agent`'s machine if it sleeps, and claim it if it has no
-    /// token yet, so it can take work.
+    /// token yet, so it can take work. A node claimed already whose plan
+    /// routes changed gets them first ([`Self::set_plans`]).
     ///
     /// # Errors
     ///
@@ -70,7 +73,7 @@ impl VmFleet {
         agent: &str,
         boot: &BootReporter,
     ) -> CloudResult<MachineView> {
-        let gate = Arc::clone(self.wakes.lock().entry(agent.to_string()).or_default());
+        let gate = self.claim_gate(agent);
         let _one = gate.lock().await;
         let target = self.wake_target(agent)?;
         if target.state == VmState::Destroying {
@@ -86,6 +89,10 @@ impl VmFleet {
         if !target.claimed {
             self.claim_reported(agent, &target.machine.name, &[], Accept::Any, boot)
                 .await?;
+        } else if !target.plans_sent {
+            if let Err(err) = self.resend_plans(agent).await {
+                tracing::warn!(%agent, error = %err, "could not send the node its owner's plan routes; it keeps the ones it has");
+            }
         }
         self.view(agent).ok_or(CloudError::NotFound {
             what: "machine",
@@ -107,7 +114,7 @@ impl VmFleet {
         agent: &str,
         boot: &BootReporter,
     ) -> CloudResult<Option<MachineView>> {
-        let gate = Arc::clone(self.wakes.lock().entry(agent.to_string()).or_default());
+        let gate = self.claim_gate(agent);
         let _one = gate.lock().await;
         let target = self.wake_target(agent)?;
         if target.state == VmState::Destroying {
@@ -138,6 +145,7 @@ impl VmFleet {
             state: entry.state.clone(),
             ledger: entry.ledger.clone(),
             claimed: entry.node_token.is_some(),
+            plans_sent: entry.plans_sent,
         })
     }
 

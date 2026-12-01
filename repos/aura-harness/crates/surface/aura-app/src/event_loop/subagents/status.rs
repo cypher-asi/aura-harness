@@ -348,7 +348,7 @@ impl AgentHub {
             LiveState::SignIn(_) => row.waiting_for_sign_in = true,
             // A turn whose machine wakes or whose node updates first.
             LiveState::Working => row.start_step = self.status.start_step(agent_id),
-            LiveState::Queued(_) | LiveState::Idle => {}
+            LiveState::PlanLimit(_) | LiveState::Queued(_) | LiveState::Idle => {}
         }
     }
 
@@ -371,6 +371,9 @@ impl AgentHub {
         }
         if let Some(why) = self.recovery.sign_in_wait(agent) {
             return LiveState::SignIn(why);
+        }
+        if let Some(why) = self.recovery.plan_wait(agent) {
+            return LiveState::PlanLimit(why);
         }
         if let Some(why) = status.failure(agent) {
             let stalled = self.standing.is_stalled(agent);
@@ -398,6 +401,10 @@ pub(crate) enum LiveState {
     /// The model refused its sign-in, for this reason: it waits for one
     /// that works, its work kept
     SignIn(String),
+    /// A plan or credit limit stopped it, for this reason: its work
+    /// waits until the reset the reason names, or, naming none, until a
+    /// model call works again
+    PlanLimit(String),
     /// Its work failed, or stalled, because of `why`
     Failed {
         /// Why

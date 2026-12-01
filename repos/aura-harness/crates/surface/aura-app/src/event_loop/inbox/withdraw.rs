@@ -6,7 +6,8 @@
 //! An assignment taken back never starts. It stays owed, marked
 //! withdrawn, until the member's queue reaches it: the event loop then
 //! drops it unrun and forgets it ([`take_withdrawn`]). One already
-//! running is not stopped; it still reports as usual.
+//! running is not stopped; it still reports as usual, unless its
+//! coordinator stopped the turn ([`take_back`]).
 
 use super::*;
 
@@ -25,6 +26,31 @@ pub(crate) fn withdraw(hub: &AgentHub, coordinator: AgentId, member: AgentId) ->
         marked += 1;
     }
     marked
+}
+
+/// Take back all `coordinator` asked of `member`, whose turn it stops:
+/// what a turn started on is forgotten, so the stopped turn tells it
+/// nothing; the rest is marked withdrawn and never starts. Returns how
+/// many were taken back.
+pub(crate) fn take_back(hub: &AgentHub, coordinator: AgentId, member: AgentId) -> usize {
+    let mut state = lock(&hub.inbox.state);
+    let Some(owed) = state.owed.get_mut(&member) else {
+        return 0;
+    };
+    let before = owed.len();
+    owed.retain(|request| request.from != coordinator || !request.taken);
+    let mut taken = before - owed.len();
+    for request in owed
+        .iter_mut()
+        .filter(|request| request.from == coordinator && !request.withdrawn)
+    {
+        request.withdrawn = true;
+        taken += 1;
+    }
+    if owed.is_empty() {
+        state.owed.remove(&member);
+    }
+    taken
 }
 
 /// Mark as withdrawn the assignments `coordinator` gave for its todo

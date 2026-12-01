@@ -10,5 +10,4 @@
   the hamburger that hides or shows the right column sit at its right
   end, before the window buttons.
 - The grid no longer keeps a header row under the bar, and sits as far
-  below the bar as above the window's bottom edge: the side columns run
-  down beside the footer, and a notice shows in the footer.
+  below the bar as above the window's bottom edge.

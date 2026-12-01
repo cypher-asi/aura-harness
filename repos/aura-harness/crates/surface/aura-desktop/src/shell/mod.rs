@@ -44,7 +44,7 @@ pub use window::run;
 use crate::chrome::Chrome;
 use crate::geom::Size;
 use crate::grid::{Metrics, Palette};
-use crate::paint::{Painter, View};
+use crate::paint::{Painter, PanelList};
 use crate::router::{self, Arrangement, Tabs};
 use crate::scene::Scene;
 use crate::tab::{Settings, Tab};
@@ -152,6 +152,8 @@ pub struct Shell {
     content: Vec<aura_ui_terminal::ContentRun>,
     /// Where its panels are, in cells
     panes: Vec<Rect>,
+    /// Its side panels' lists, drawn from what they show
+    lists: Vec<PanelList>,
     cursor: Option<Position>,
     chrome: Chrome,
     bar: Bar,
@@ -221,6 +223,7 @@ impl Shell {
             context: None,
             content: Vec::new(),
             panes: Vec::new(),
+            lists: Vec::new(),
             cursor: None,
             chrome: Chrome::default(),
             bar: Bar::default(),
@@ -350,38 +353,7 @@ impl Shell {
             self.painter.apply_motion(animation);
             self.stats.retouched(started.elapsed());
         } else {
-            self.cursor_shown = self.cursor_on(now);
-            self.drawn = now;
-            let view = View {
-                size: self.window,
-                cells: &self.cells,
-                cols: self.cols,
-                rows: self.rows,
-                prose: &self.prose,
-                content: &self.content,
-                panes: &self.panes,
-                bands: self.tabs.front().tui.list_bands(),
-                cursor: self.cursor.filter(|_| self.cursor_shown),
-                metrics: self.metrics,
-                palette: self.palette,
-                bar: &self.bar,
-                chrome: &self.chrome,
-                slide: self.glide.slide(&self.tabs.front().tui),
-                slides: self.tabs.front().tui.text_slides(),
-                canvas: refresh::canvas_of(self.tabs.front(), &self.tui_theme, self.palette),
-                workflow: refresh::workflow_of(
-                    self.tabs.front(),
-                    (&self.tui_theme, self.palette),
-                    self.pointer.on_grid,
-                    &self.metrics,
-                ),
-                context: self.context.as_ref(),
-            };
-            // After the UI is rendered: it measures prose with these fonts.
-            self.painter.paint(&view);
-            self.painter.apply_motion(animation);
-            let painted = started.elapsed().saturating_sub(rendered);
-            self.stats.frame(rendered, painted, self.painter.built());
+            self.paint_frame(now, animation, (started, rendered));
         }
         self.painter.scene()
     }

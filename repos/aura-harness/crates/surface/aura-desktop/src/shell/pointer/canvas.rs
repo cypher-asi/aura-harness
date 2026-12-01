@@ -91,14 +91,14 @@ impl Shell {
     }
 
     /// A press and release on the canvas that did not drag: it works the
-    /// card there, or focuses the chat panel on empty canvas.
+    /// card there, or clears the text selection on empty canvas.
     pub(super) fn click_canvas(&mut self, at: Point) {
         let Some((x, y)) = self.canvas_point(at) else {
             return;
         };
         let tui = &mut self.tabs.front_mut().tui;
         if !tui.click_flow_at(x, y) {
-            tui.focus_pane(aura_ui_terminal::Pane::Chat);
+            tui.clear_selection();
         }
     }
 

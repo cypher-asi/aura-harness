@@ -10,18 +10,18 @@
 //! a ⤢ button that maximizes the panel over the Record panel, or restores
 //! it.
 
-use super::chrome::{render_body_block, Body, ScrollView};
+use super::chrome::{render_body_block, Body};
 use super::header::{self, PanelHeader};
-use super::side_list::{name_style, render_empty, Tone};
+use super::side_list::render_empty;
 use crate::app::sandbox::{SandboxEntryKind, SandboxRow};
-use crate::app::{HoverTarget, Pane, PanelFocus, SidePanelTab, SideScope};
-use crate::components::{cell_style, list_row, CellState, StatusIcon};
+use crate::app::{DetailView, HoverTarget, Pane, PaneTab, SidePanelTab, SideScope};
+use crate::components::{CellState, StatusIcon};
+use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Theme};
-use ratatui::{layout::Rect, text::Line, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// Render the panel: its header bar, then the open tab.
 pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     let hosted = app.host_chrome();
     let panel = area;
     let (bar, area) = header::split(area, hosted);
@@ -63,12 +63,11 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
             icon,
             cell: end.icon,
         }),
-        focused: is_focused,
         hosted,
     };
     header::show(frame, app, (Pane::Side, panel, bar), &header, theme);
 
-    if let Some(body) = render_body_block(frame, area, (is_focused, hosted), theme) {
+    if let Some(body) = render_body_block(frame, area, hosted, theme) {
         render_tab(frame, area, body, app, theme);
     }
 }
@@ -103,7 +102,7 @@ fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &
             super::channel_side::render_channel_members(frame, area, body, app, theme);
         }
         SidePanelTab::ChannelInfo => {
-            super::channel_side::render_channel_info(frame, area, body, app, theme);
+            super::channel_info::render_channel_info(frame, area, body, app, theme);
         }
         SidePanelTab::ChannelQueue => {
             super::channel_queue::render_channel_queue(frame, area, body, app, theme);
@@ -115,43 +114,45 @@ fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &
 }
 
 /// Draw the sandbox tree into `inner`, the body below the tab bar of the
-/// panel bordered by `area`.
+/// panel bordered by `area`. The file shown over the chat is lit.
 fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     if app.sandbox().rows().is_empty() {
         render_empty(frame, inner, &empty_message(app), theme);
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_sandbox_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::SandboxRow(index)) => Some(index),
         _ => None,
     };
+    let shown = match app.detail_view() {
+        Some(DetailView::File(view)) => Some(view.path.as_path()),
+        _ => None,
+    };
     let tree = app.sandbox();
-    let selected = tree.selected();
-    let width = body.width();
-
-    let lines: Vec<Line> = tree
+    let rows = tree
         .rows()
         .iter()
         .enumerate()
         .skip(scroll)
         .take(visible)
         .map(|(i, row)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
-            sandbox_line(row, state, width, theme)
+            let state = CellState::of(shown == Some(row.path.as_path()), hovered == Some(i));
+            ListRow::Item(sandbox_item(row, state, theme))
         })
         .collect();
-    let view = ScrollView {
-        total: tree.rows().len(),
-        visible,
+    let list = ListView {
+        rows,
         first: scroll,
+        total: tree.rows().len(),
+        ..ListView::default()
     };
     app.set_sandbox_rows_area(body.rows(), scroll);
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Side(SidePanelTab::Sandbox);
+    body.draw_list(frame, app, (tab, list), theme);
 }
 
 /// What a tree with no rows says; a cloud machine's tree says why it has
@@ -175,34 +176,36 @@ fn empty_message(app: &App) -> String {
     }
 }
 
-/// A tree row: the fold glyph of a directory (none for files), then the
-/// name, `foreground` unless it is a dot entry or a "more" placeholder.
-fn sandbox_line<'a>(row: &SandboxRow, state: CellState, width: usize, theme: &Theme) -> Line<'a> {
-    let muted = theme.colors.muted;
+/// A tree item: the fold glyph of a directory (none for files), then the
+/// name, a symlink's with `@`.
+fn sandbox_item(row: &SandboxRow, state: CellState, theme: &Theme) -> ListItem {
     let (glyph, name) = match row.kind {
         SandboxEntryKind::Dir => (if row.expanded { "▾" } else { "▸" }, row.name.clone()),
         SandboxEntryKind::File => (" ", row.name.clone()),
         SandboxEntryKind::Symlink => (" ", format!("{}@", row.name)),
         SandboxEntryKind::More(_) => (" ", row.name.clone()),
     };
-    let tone = Tone::active_if(
-        !row.name.starts_with('.') && !matches!(row.kind, SandboxEntryKind::More(_)),
-    );
-    list_row(
-        width,
-        row.depth,
-        StatusIcon::new(glyph, muted),
-        &name,
-        cell_style(theme, state, name_style(tone, theme)),
-        None,
-    )
+    ListItem {
+        depth: row.depth,
+        ..ListItem::new(state, StatusIcon::new(glyph, theme.colors.muted), name)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ratatui::style::Color;
+    use ratatui::text::Line;
     use std::path::PathBuf;
+
+    fn sandbox_line(
+        row: &SandboxRow,
+        state: CellState,
+        width: usize,
+        theme: &Theme,
+    ) -> Line<'static> {
+        sandbox_item(row, state, theme).line(width, theme)
+    }
 
     fn row(name: &str, kind: SandboxEntryKind) -> SandboxRow {
         SandboxRow {
