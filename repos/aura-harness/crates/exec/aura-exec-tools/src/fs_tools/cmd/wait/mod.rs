@@ -6,6 +6,13 @@
 //! deadline, so a command could sit for minutes past the timeout it was
 //! given.
 
+mod group;
+mod pipes;
+
+pub(super) use pipes::read_capped;
+#[cfg(test)]
+pub(super) use pipes::PIPE_KEEP_BYTES;
+
 use super::live::LiveOutput;
 use super::output::{
     output_to_tool_result, output_to_tool_result_with_program, truncate_output,
@@ -17,6 +24,8 @@ use super::{ProcessTags, ThresholdResult};
 use crate::error::ToolError;
 use crate::sandbox::Sandbox;
 use aura_core_types::ToolResult;
+use group::{end_group, killed_status, signal_group};
+use pipes::{finish_reader, reader_finished, spawn_reader, take_kept, Kept, READER_GRACE};
 use tracing::instrument;
 
 /// Run a command with threshold-based execution.
@@ -198,72 +207,6 @@ fn finish_wait(
     }
 }
 
-/// Bytes of a pipe's output kept from its start, and as many from its
-/// end; the middle of a runaway program's output is dropped as it is
-/// read, so many agents' builds can't fill memory.
-pub(super) const PIPE_KEEP_BYTES: usize = 512 * 1024;
-
-/// Output kept from a pipe: its start, its end, and how much was cut
-/// between them.
-#[derive(Default)]
-struct Kept {
-    head: Vec<u8>,
-    tail: std::collections::VecDeque<u8>,
-    cut: usize,
-}
-
-impl Kept {
-    fn push(&mut self, mut bytes: &[u8]) {
-        if self.head.len() < PIPE_KEEP_BYTES {
-            let room = (PIPE_KEEP_BYTES - self.head.len()).min(bytes.len());
-            self.head.extend_from_slice(&bytes[..room]);
-            bytes = &bytes[room..];
-        }
-        self.tail.extend(bytes);
-        if self.tail.len() > PIPE_KEEP_BYTES {
-            let over = self.tail.len() - PIPE_KEEP_BYTES;
-            self.tail.drain(..over);
-            self.cut += over;
-        }
-    }
-
-    fn finish(self) -> Vec<u8> {
-        let mut head = self.head;
-        if self.cut > 0 {
-            let cut = self.cut;
-            head.extend_from_slice(
-                format!("\n... ({cut} bytes of output dropped) ...\n").as_bytes(),
-            );
-        }
-        head.extend(self.tail);
-        head
-    }
-}
-
-/// Read `pipe` to its end, keeping its first and last [`PIPE_KEEP_BYTES`]
-/// and a line saying how much was cut between them. `live` is shown every
-/// chunk as it is read.
-pub(super) fn read_capped<R: std::io::Read>(mut pipe: R, live: &LiveOutput) -> Vec<u8> {
-    let mut kept = Kept::default();
-    let mut chunk = [0u8; 64 * 1024];
-    loop {
-        let n = match pipe.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        };
-        live.push(&chunk[..n]);
-        kept.push(&chunk[..n]);
-    }
-    kept.finish()
-}
-
-/// How long to keep reading after the process is dead, or after a stop,
-/// for output still in the pipe. Past this, a pipe a background process
-/// still holds is given up.
-const READER_GRACE: std::time::Duration = std::time::Duration::from_millis(200);
-
 /// Wait for a child process with a hard timeout (kills on timeout).
 ///
 /// The deadline covers the whole wait, including reading output after the
@@ -398,104 +341,5 @@ fn deadline_hit(
         status,
         timed_out: true,
         held_open,
-    }
-}
-
-/// Whether `reader` has finished, or there was no pipe.
-fn reader_finished(reader: Option<&std::thread::JoinHandle<()>>) -> bool {
-    reader.is_none_or(std::thread::JoinHandle::is_finished)
-}
-
-/// Wait out [`READER_GRACE`] for `reader` to finish. One still blocked,
-/// on a pipe a background process kept, is left to drain it: joining
-/// would wait for that process. What it keeps is capped.
-fn finish_reader(reader: Option<std::thread::JoinHandle<()>>) {
-    let Some(reader) = reader else {
-        return;
-    };
-    let start = std::time::Instant::now();
-    while !reader.is_finished() && start.elapsed() < READER_GRACE {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    if reader.is_finished() {
-        let _ = reader.join();
-    }
-}
-
-fn take_kept(kept: &std::sync::Mutex<Kept>) -> Vec<u8> {
-    std::mem::take(
-        &mut *kept
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
-    .finish()
-}
-
-/// Read `pipe` to its end into `kept`, showing each chunk on `live`.
-fn spawn_reader<R>(
-    pipe: R,
-    live: LiveOutput,
-    kept: std::sync::Arc<std::sync::Mutex<Kept>>,
-) -> std::thread::JoinHandle<()>
-where
-    R: std::io::Read + Send + 'static,
-{
-    std::thread::spawn(move || {
-        let mut pipe = pipe;
-        let mut chunk = [0u8; 64 * 1024];
-        loop {
-            let n = match pipe.read(&mut chunk) {
-                Ok(0) => return,
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return,
-            };
-            live.push(&chunk[..n]);
-            kept.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(&chunk[..n]);
-        }
-    })
-}
-
-/// Kill `child`'s process group and wait briefly for it to exit. Never
-/// blocks on a process that will not die.
-fn end_group(child: &mut std::process::Child) {
-    signal_group(child.id());
-    let _ = child.kill();
-    for _ in 0..50 {
-        match child.try_wait() {
-            Ok(Some(_)) | Err(_) => return,
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
-        }
-    }
-}
-
-/// `SIGKILL` the process group `pid` leads. The leader may already have
-/// exited; members it left behind still get the signal.
-fn signal_group(pid: u32) {
-    #[cfg(unix)]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", "--", &format!("-{pid}")])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-    }
-}
-
-/// Status for a process that was killed and could not be reaped.
-fn killed_status() -> std::process::ExitStatus {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::ExitStatusExt::from_raw(9)
-    }
-    #[cfg(not(unix))]
-    {
-        std::os::windows::process::ExitStatusExt::from_raw(1)
     }
 }
