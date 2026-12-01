@@ -180,6 +180,9 @@ fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRe
         channel.slug, channel.title
     );
     write_about(&mut out, registry, channel);
+    if has_known_project(registry, channel) {
+        out.push_str(CHECKOUTS_NOTE);
+    }
     out.push_str("Members:\n");
     for member in top_level_members(registry, members) {
         let _ = write!(out, "- {}", label(registry, member.agent_id));
@@ -214,6 +217,7 @@ fn render_member(
         channel.title
     );
     write_about(&mut out, registry, channel);
+    write_own_checkout(&mut out, registry, agent_id);
     let others: Vec<String> = top_level_members(registry, members)
         .filter(|member| member.agent_id != agent_id && member.agent_id != channel.coordinator)
         .map(|member| label(registry, member.agent_id))
@@ -254,6 +258,34 @@ fn write_about(out: &mut String, registry: &AgentRegistry, channel: &ChannelReco
         ),
         None => out.push_str("Project: none. The channel's agents work in its own folder.\n"),
     }
+}
+
+/// What a coordinator of a channel with a project is told of where its
+/// members work, so its briefs name files any member can find.
+pub(super) const CHECKOUTS_NOTE: &str = "Each member works in its own checkout of the project's \
+repository (a git worktree on this computer, a clone on a cloud machine), so name files in briefs \
+by their path inside the project, not by the project folder's absolute path.\n";
+
+/// The line telling `agent_id`, a member working in a member worktree
+/// of its own ([`crate::isolation::member`]), that it works there: its
+/// tools are rooted there, not in the project folder the block names, so
+/// without it the member takes the project folder for its own and its
+/// tools for a sandbox it can't ship from. Nothing for any other member.
+fn write_own_checkout(out: &mut String, registry: &AgentRegistry, agent_id: AgentId) {
+    let Some(folder) = registry.find(agent_id).and_then(|a| a.folder.as_deref()) else {
+        return;
+    };
+    if !crate::isolation::member::is_member_worktree(registry.data_dir(), folder) {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "Your checkout: {}. It is your own git worktree of the project's repository, on a branch \
+         of your own, and your file, command and git tools run there: read any path a brief gives \
+         inside the project there. Leave the project folder itself alone; it is the user's shared \
+         checkout. Ship with `git_ship` from your checkout: the merge queue lands it.",
+        folder.display()
+    );
 }
 
 /// Whether `member` is one of its channel's own agents: the coordinator
