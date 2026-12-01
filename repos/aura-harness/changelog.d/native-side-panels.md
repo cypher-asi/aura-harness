@@ -13,7 +13,7 @@
   them still comes from the grid. `AURA_DESKTOP_NATIVE_PANELS=0` paints
   them from the grid.
 - Desktop screens of MEMBERS and TRACE (hovered, a member's process
-  shown over the chat, scrolled, a narrow window) painted both ways and
-  compared pixel for pixel, saved with a picture of the difference when they differ, and a
+  shown over the chat, scrolled, under a notice, a narrow window)
+  painted both ways and compared pixel for pixel, saved with a picture of the difference when they differ, and a
   benchmark of a full TRACE scrolled and growing, drawn both ways
   (`side_panel_timings`).

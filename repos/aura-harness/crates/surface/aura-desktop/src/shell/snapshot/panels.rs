@@ -222,6 +222,27 @@ fn trace_paints_from_its_view_as_from_the_grid_as_it_scrolls() {
 }
 
 #[test]
+fn a_notice_over_trace_still_comes_from_the_grid() {
+    let mut h = stage();
+    on_trace(&mut h, 40);
+    let words: Vec<String> = (0..40).map(|n| format!("word{n}")).collect();
+    h.shell.copied(0, Err(words.join(" ")));
+    h.shell.frame(h.now);
+    let view = view_of(&h, TRACE);
+    let tui = &h.shell.tabs.front().tui;
+    let band = tui
+        .list_bands()
+        .iter()
+        .find(|b| b.rows.start == view.rows.y);
+    let band = band.expect("TRACE is drawn taller");
+    assert!(
+        band.rows.clone().any(|y| band.covered(y).next().is_some()),
+        "the notice's box is over the list"
+    );
+    same_both_ways("panels-trace-notice", &mut h);
+}
+
+#[test]
 fn a_narrow_window_paints_its_lists_from_their_views_as_from_the_grid() {
     let mut h = stage();
     on_trace(&mut h, 40);
