@@ -63,7 +63,7 @@
 //! ```
 
 use super::agents::projects::{spawn_guides, status_guides};
-use super::agents::{agent_badge, working_icon, FAILED_ICON};
+use super::agents::{agent_badge, agent_cloud, working_icon, FAILED_ICON};
 use super::channel_archive;
 use super::chrome::{Body, ScrollView};
 use super::modals::placement_name;
@@ -180,11 +180,11 @@ struct MemberDrawn<'a> {
 
 /// Member `index` of `members`, on two rows: the permanent agent it is an
 /// instance of, under the guides from the agent that spawned it, after
-/// its icon ([`member_icon`]), and its plan mode or its cloud
-/// ([`member_badge`]), with its code at the right, in a column
-/// `code_width` wide; then, in gray, what it works on. Lit by the keyboard
-/// while the panel is focused, else when it is the agent in the chat, or
-/// the folded member that agent is hidden under.
+/// its icon ([`member_icon`]), and its plan mode ([`agent_badge`]), with
+/// its cloud ([`agent_cloud`]) and its code at the right, the code in a
+/// column `code_width` wide; then, in gray, what it works on. Lit by the
+/// keyboard while the panel is focused, else when it is the agent in the
+/// chat, or the folded member that agent is hidden under.
 fn member_rows<'a>(
     app: &App,
     (width, code_width): (usize, usize),
@@ -209,23 +209,21 @@ fn member_rows<'a>(
         theme.colors.muted
     };
     let cell = cell_style(theme, state, Style::default().fg(name));
-    let end = AgentRowEnd::definition(width, (member_code(app, member), code_width));
     let guides = spawn_guides(members, index);
-    let cloud = super::agents::cloud_mark(app, member);
+    let mark = super::agents::cloud_mark(app, member);
+    let cloud = agent_cloud(theme, app.cloud_agent_active(member), mark.as_ref());
+    let end = AgentRowEnd::definition(width, (member_code(app, member), code_width))
+        .with_cloud(cloud.is_some());
     let name_row = tree_row(
         width,
         (&guides, theme.colors.faint),
         member_icon(app, (member, index), theme),
         (
             member_name(member),
-            agent_badge(
-                theme,
-                (member.plan_mode, app.cloud_agent_active(member)),
-                cloud.as_ref(),
-            ),
+            agent_badge(theme, member.plan_mode, mark.as_ref()),
         ),
         cell,
-        &end,
+        (&end, cloud),
         &[],
     );
     let (said, color) = member_status(app, member, theme);

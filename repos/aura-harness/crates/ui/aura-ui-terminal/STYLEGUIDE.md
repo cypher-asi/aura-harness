@@ -180,14 +180,19 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   Uploading build 40% · 18s` (the percent in steps of five), the spinner
   in place of the `@` so its time counts up. Once the console ends the
   row reads as before.
-- **Cloud**: an agent that runs in the cloud has `☁` after its name on
-  every row it is on (PROJECTS, a channel's MEMBERS, its subagents),
-  whatever it is doing. It is in the accent (`success`) while the agent
-  is active (working, in a turn, starting in the cloud, reconnecting or
-  waiting for its machine) and `muted` while it is idle, asleep or
-  failed (its red marker shows the failure). Another user's agent's
-  cloud is `faint`, with the owner's name, whatever it does. Plan mode's
-  `(P)` comes first and the cloud after it. While the hub couldn't
+- **Cloud**: an agent that runs in the cloud has `☁` on every row it is
+  on (PROJECTS, a channel's MEMBERS, its subagents), whatever it is
+  doing, in a column of its own just left of the time or code
+  (`components::CLOUD_COLUMNS`). The column is the same on every row of
+  a list: a time beside a cloud keeps all five of its columns
+  (`TIME_COLUMNS`) however it reads, a long name is cut with `…` before
+  the column, and the archive `✕` of a hovered row shows left of it. It
+  is in the accent (`success`) while the agent is active (working, in a
+  turn, starting in the cloud, reconnecting or waiting for its machine)
+  and `muted` while it is idle, asleep or failed (its red marker shows
+  the failure). Another user's agent's cloud is `faint`, and the owner's
+  name follows the agent's own, `faint` too. Plan mode's `(P)` comes
+  right after the name, before an owner's name. While the hub couldn't
   bring the agent's cloud node up to its build, the cloud and a `!`
   after it are in the failure red (`☁!`), whatever it does: its turns
   run on the old node without the commit tools. A channel member's second

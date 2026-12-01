@@ -66,7 +66,7 @@ impl App {
     /// The button at `column` on projects-list row `index`, if the row is
     /// an agent's, and the agent's id. Where the buttons sit follows the
     /// row's time, which is formatted against the clock just as the
-    /// renderer does it, and the code column.
+    /// renderer does it, its cloud column and the code column.
     pub(in crate::app) fn agent_button_hit(
         &self,
         index: usize,
@@ -81,7 +81,8 @@ impl App {
         let ago = agent
             .last_active_ms
             .map(|ms| crate::renderer::format_ago(ms, now));
-        let end = AgentRowEnd::agent(ago.as_deref());
+        let end =
+            AgentRowEnd::agent(ago.as_deref()).with_cloud(self.cloud_owner(&agent.id).is_some());
         let offset = column.checked_sub(list.x)?;
         let button = agent_button_at(list.width, &end, offset)?;
         Some((button, agent.id.clone()))

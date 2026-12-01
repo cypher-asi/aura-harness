@@ -163,7 +163,7 @@ fn a_planning_cloud_agent_shows_its_plan_badge_then_its_cloud() {
     )]));
     place(&mut app, "rus", Doing::Planning);
     let buffer = render_buffer(&mut app, 140);
-    let at = row_of(&buffer, "Rustacean (P) ☁");
+    let at = row_of(&buffer, "Rustacean (P)");
     let colors = test_theme().colors;
     let (plan, _) = find_cell(&buffer, at, "(P)").expect("the plan badge");
     assert_eq!(buffer[(plan, at)].fg, colors.success);
@@ -172,6 +172,73 @@ fn a_planning_cloud_agent_shows_its_plan_badge_then_its_cloud() {
         .find(|cell| cell.symbol() == "☁")
         .expect("the cloud after it");
     assert_eq!(cloud.fg, colors.success, "a planning turn is active: lit");
+}
+
+#[test]
+fn every_cloud_on_projects_sits_in_one_column_whatever_its_name_and_time() {
+    let now = aura_core_types::time::now_ms();
+    let mut app = crate::App::new();
+    let agent = |id: &str, name: &str, depth, ago_ms: Option<u64>| AgentSummary {
+        id: id.to_string(),
+        name: name.to_string(),
+        depth,
+        last_active_ms: ago_ms.map(|ago| now - ago),
+        ..AgentSummary::default()
+    };
+    app.process_command(UiCommand::SetAgents(vec![
+        agent("lead", "Lead", 0, None),
+        agent("rus", "Rustacean", 0, Some(5 * 60 * 1000)),
+        agent("sub", "Subtask", 1, None),
+        agent(
+            "long",
+            "An agent named far too long for its row",
+            0,
+            Some(1000),
+        ),
+    ]));
+    app.process_command(UiCommand::SetActiveAgent("lead".to_string()));
+    for id in ["rus", "sub", "long"] {
+        place(&mut app, id, Doing::Idle);
+    }
+    let rows = render_rows(&mut app, 140);
+    let cloud_at = |name: &str| char_column(row(&rows, name), "☁");
+    let column = cloud_at("Rustacean");
+    assert_eq!(cloud_at("Subtask"), column, "a subagent's, with no time");
+    assert_eq!(cloud_at("An agent"), column, "a long name's");
+    let long = row(&rows, "An agent");
+    let before_cloud = long[..long.find('☁').unwrap()].trim_end();
+    assert!(before_cloud.ends_with('…'), "cut before it: {long}");
+    assert!(long.contains("☁   now │"), "{long}");
+    let rus = row(&rows, "Rustacean");
+    assert!(rus.contains("☁    5m │"), "{rus}");
+}
+
+#[test]
+fn a_cloud_agents_archive_button_is_where_the_pointer_finds_it_and_the_cloud_stays() {
+    use crate::app::HoverTarget;
+    use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+    let moved = |column: usize, row: usize| MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: u16::try_from(column).unwrap(),
+        row: u16::try_from(row).unwrap(),
+        modifiers: KeyModifiers::empty(),
+    };
+    let mut app = projects_with_subagent();
+    place(&mut app, "rus", Doing::Idle);
+    let before = render_rows(&mut app, 140);
+    let line = line_with(&before, "Rustacean");
+    app.handle_mouse(moved(char_column(&before[line], "Rustacean"), line));
+    let hovered = render_rows(&mut app, 140);
+    let cloud = char_column(&hovered[line], "☁");
+    assert_eq!(cloud, char_column(&before[line], "☁"), "it stays on hover");
+    let button = char_column(&hovered[line], "✕");
+    assert!(button < cloud, "left of the cloud: {}", hovered[line]);
+    app.handle_mouse(moved(button, line));
+    assert!(
+        matches!(app.hover(), Some(HoverTarget::ArchiveAgent(_))),
+        "{:?}",
+        app.hover()
+    );
 }
 
 /// The placement the app sends a cloud agent: from the hub's saved

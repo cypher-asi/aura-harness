@@ -167,7 +167,7 @@ pub fn list_row_ending<'a>(
         badge: None,
         detail,
     };
-    indented_row(width, indent, icon, label, cell, end, &[])
+    indented_row(width, indent, icon, label, cell, (end, None), &[])
 }
 
 /// [`list_row`] for an agent in a project's tree: indented by `guides`,
@@ -175,14 +175,15 @@ pub fn list_row_ending<'a>(
 /// spawn with no icon has its elbow run on through the icon column. The
 /// `badge`, if any, is drawn right after the name (see [`RowBadge`]). The
 /// `buttons`, each with its color, are drawn left of `end`, the time,
-/// where `agent_button_offset` says they are.
+/// where `agent_button_offset` says they are. `cloud`, if any, is drawn
+/// into `end`'s cloud column ([`AgentRowEnd::with_cloud`]).
 pub fn tree_row<'a>(
     width: usize,
     (guides, color): (&str, Color),
     icon: StatusIcon,
     (name, badge): (&str, Option<RowBadge<'_>>),
     mut cell: CellStyle,
-    end: &AgentRowEnd<'_>,
+    end: (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
     buttons: &[(AgentButton, Color)],
 ) -> Line<'a> {
     let fill = cell
@@ -217,9 +218,20 @@ const MIN_NAME_BESIDE_BADGE: usize = 2;
 pub struct RowBadge<'a> {
     pub text: &'a str,
     pub color: Color,
-    /// A second marker right after it, in its own color: a cloud agent's
-    /// cloud after its plan-mode `(P)`, so neither hides the other
+    /// A second marker right after it, in its own color: the owner of
+    /// another user's cloud agent after its plan-mode `(P)`, so neither
+    /// hides the other
     pub then: Option<(&'a str, Color)>,
+}
+
+/// A cloud agent's cloud, drawn after a blank in its row's cloud column
+/// ([`AgentRowEnd::with_cloud`]), so the clouds of a list line up: `text`
+/// (`☁ `, or `☁ !` while its node couldn't be updated) in `color`, which
+/// it keeps on selected and hovered rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowCloud<'a> {
+    pub text: &'a str,
+    pub color: Color,
 }
 
 impl<'a> RowBadge<'a> {
@@ -254,7 +266,7 @@ fn indented_row<'a>(
     icon: StatusIcon,
     label: RowLabel<'_>,
     cell: CellStyle,
-    end: &AgentRowEnd<'_>,
+    end: (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
     buttons: &[(AgentButton, Color)],
 ) -> Line<'a> {
     let fill = cell
@@ -262,24 +274,9 @@ fn indented_row<'a>(
         .map_or_else(Style::default, |bg| Style::default().bg(bg));
     let icon_width = display_width(&icon.glyph);
     let icon_pad = AURA_WIDTH.saturating_sub(icon_width) + 1;
-    // Buttons sit just left of the time and code, laid out from the same
-    // pieces as `agent_button_offset`. Rows without buttons keep the
-    // same time and code, so neither moves when the pointer comes.
-    let time = end.time_cell(!buttons.is_empty());
-    let code = end.code_cell();
-    let buttons: Vec<Span<'a>> = buttons
-        .iter()
-        .map(|&(button, color)| Span::styled(button.label(), fill.fg(color)))
-        .collect();
-    let button_width: usize = buttons.iter().map(Span::width).sum();
-    let text_width = width.saturating_sub(
-        indent.width()
-            + icon_width
-            + icon_pad
-            + button_width
-            + display_width(&time)
-            + display_width(&code),
-    );
+    let end = end_spans(end, buttons, cell, fill);
+    let end_width: usize = end.iter().map(Span::width).sum();
+    let text_width = width.saturating_sub(indent.width() + icon_width + icon_pad + end_width);
     let icon_color = cell.icon.unwrap_or(icon.color);
     let mut spans = vec![
         indent,
@@ -287,14 +284,46 @@ fn indented_row<'a>(
         Span::styled(" ".repeat(icon_pad), fill),
     ];
     spans.extend(label_spans(label, text_width, cell, fill));
-    spans.extend(buttons);
-    spans.push(Span::styled(time, fill.fg(cell.time)));
+    spans.extend(end);
+    Line::from(spans)
+}
+
+/// What a row draws right of its label: its buttons, then `end`'s cloud
+/// column with `cloud` in it, its time and its code.
+fn end_spans<'a>(
+    (end, cloud): (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
+    buttons: &[(AgentButton, Color)],
+    cell: CellStyle,
+    fill: Style,
+) -> Vec<Span<'a>> {
+    // Buttons sit just left of the cloud, time and code, laid out from the
+    // same pieces as `agent_button_offset`. Rows without buttons keep the
+    // same cloud, time and code, so none moves when the pointer comes.
+    let mut spans: Vec<Span<'a>> = buttons
+        .iter()
+        .map(|&(button, color)| Span::styled(button.label(), fill.fg(color)))
+        .collect();
+    let column = end.cloud_cell();
+    if !column.is_empty() {
+        let (text, color) = cloud.map_or(("", cell.time), |cloud| (cloud.text, cloud.color));
+        let text = truncate_record_info(text, display_width(&column) - 1);
+        let pad = display_width(&column).saturating_sub(1 + display_width(&text));
+        spans.push(Span::styled(
+            format!(" {text}{}", " ".repeat(pad)),
+            fill.fg(color),
+        ));
+    }
+    spans.push(Span::styled(
+        end.time_cell(!buttons.is_empty()),
+        fill.fg(cell.time),
+    ));
     // The code keeps the time's color on the row's fill, so it stays on
     // selected and hovered rows. No span at all without a code column.
+    let code = end.code_cell();
     if !code.is_empty() {
         spans.push(Span::styled(code, fill.fg(cell.time)));
     }
-    Line::from(spans)
+    spans
 }
 
 /// A row's name, badge, detail and padding, filling the `text_width`

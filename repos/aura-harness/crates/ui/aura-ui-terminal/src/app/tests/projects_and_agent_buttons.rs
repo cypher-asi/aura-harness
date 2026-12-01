@@ -197,6 +197,28 @@ fn test_agent_row_end_is_the_time_alone_even_for_coded_agents() {
 }
 
 #[test]
+fn test_a_cloud_rows_end_keeps_its_cloud_column_and_time_column_whatever_the_time() {
+    let cloud = |ago| AgentRowEnd::time(ago).with_cloud(true);
+    // The cloud column, then the time at the right of its five columns.
+    assert_eq!(cloud(Some("5m")).text(false), "      5m ");
+    assert_eq!(cloud(Some("now")).text(false), "     now ");
+    assert_eq!(cloud(None).text(true), " ".repeat(9));
+    for ago in [Some("5m"), Some("now"), None] {
+        assert_eq!(
+            agent_button_offset(30, &cloud(ago), AgentButton::Archive),
+            20,
+            "the button left of the cloud, {ago:?}"
+        );
+    }
+    let coded = AgentRowEnd::definition(30, (Some("REN3"), 4)).with_cloud(true);
+    assert_eq!(
+        coded.text(false),
+        "     REN3 ",
+        "no time column beside a code"
+    );
+}
+
+#[test]
 fn test_an_agents_buttons_leave_room_for_its_time() {
     use crossterm::event::MouseEventKind;
     let (tx, _rx) = mpsc::channel(8);

@@ -124,7 +124,7 @@ fn a_tree_row_keeps_its_whole_width_at_narrow_widths() {
                 icon,
                 ("Researcher", None),
                 cell,
-                &end,
+                (&end, None),
                 buttons,
             );
             let line_text = text(&line);
@@ -162,7 +162,7 @@ fn agent_rows_without_codes_are_laid_out_as_before() {
             icon,
             ("Researcher", None),
             cell,
-            &end,
+            (&end, None),
             buttons,
         ))
     };

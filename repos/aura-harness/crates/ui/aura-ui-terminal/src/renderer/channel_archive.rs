@@ -77,7 +77,7 @@ pub(super) fn rows<'a>(
         StatusIcon::new("", theme.colors.muted),
         (member_name(member), None),
         cell_style(theme, state, gray),
-        &end,
+        (&end, None),
         &[],
     );
     let task = cell_style(theme, state, gray);

@@ -157,7 +157,7 @@ impl Archive<'_> {
                 CellState::of(selected, hovered),
                 Style::default().fg(name),
             ),
-            &AgentRowEnd::time(ago.as_deref()),
+            (&AgentRowEnd::time(ago.as_deref()), None),
             &[],
         ))
     }

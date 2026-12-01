@@ -2,7 +2,7 @@
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
 use super::drop_marks::drop_line_at;
-use super::{agent_badge, draw_list, split_pinned, working_icon, FAILED_ICON};
+use super::{agent_badge, agent_cloud, draw_list, split_pinned, working_icon, FAILED_ICON};
 use crate::components::mark_drop;
 pub(in crate::renderer) use crate::components::DROP_RAIL;
 use crate::components::{
@@ -344,18 +344,18 @@ impl<'s> Swarm<'s> {
             (button, color)
         });
         let buttons: &[_] = if state.pointer_on_row { &buttons } else { &[] };
-        let cloud = super::cloud_mark(app, agent);
-        let active = app.cloud_agent_active(agent);
-        let badge = agent_badge(self.theme, (agent.plan_mode, active), cloud.as_ref());
+        let mark = super::cloud_mark(app, agent);
+        let badge = agent_badge(theme, agent.plan_mode, mark.as_ref());
         let badge = with_zos_badge(badge, agent.plan_fallback.is_some(), theme);
-        let end = AgentRowEnd::agent(ago.as_deref());
+        let cloud = agent_cloud(theme, app.cloud_agent_active(agent), mark.as_ref());
+        let end = AgentRowEnd::agent(ago.as_deref()).with_cloud(cloud.is_some());
         tree_row(
             self.width,
             (&spawn_guides(app.agents(), index), theme.colors.faint),
             icon,
             (&agent.name, badge),
             cell,
-            &end,
+            (&end, cloud),
             buttons,
         )
     }
