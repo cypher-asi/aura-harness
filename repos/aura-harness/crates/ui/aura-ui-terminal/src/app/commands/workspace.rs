@@ -1,7 +1,7 @@
 //! The active agent's workspace: its sandbox tree, files opened in the
 //! editor, plans and tasks.
 
-use crate::app::{App, SidePanelTab};
+use crate::app::App;
 use crate::events::{PlanView, UiCommand};
 use std::path::PathBuf;
 
@@ -43,14 +43,9 @@ impl App {
         self.ticks.sandbox_stale = true;
     }
 
+    /// Show `plan` as the one being worked on. The side panel stays on
+    /// the tab the user has open.
     fn cmd_set_plan(&mut self, plan: Option<PlanView>) {
-        let current = self.account.active_plan.as_ref().map(|p| p.path.as_str());
-        if plan
-            .as_ref()
-            .is_some_and(|p| Some(p.path.as_str()) != current)
-        {
-            self.show_side_tab(SidePanelTab::Tasks);
-        }
         self.task_list.set_current_plan(plan.as_ref());
         self.account.active_plan = plan;
     }

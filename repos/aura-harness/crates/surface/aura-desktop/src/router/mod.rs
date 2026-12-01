@@ -217,15 +217,26 @@ impl Tabs {
 
     /// The agent the tab at `index` speaks for: the one it shows, or none
     /// (empty) when it shows none or one whose project moved to another
-    /// tab. An agent not listed, new or archived, still counts.
+    /// tab. An agent not listed, new or archived, still counts. So does a
+    /// channel's coordinator or member while CHANNELS on this tab shows
+    /// them: their project may live on another tab, and treating the tab
+    /// as showing nobody would ask for its first project agent on every
+    /// frame, each ask rebuilding the agent lists.
     fn shown_by(&self, index: usize) -> &str {
         let Some(tab) = self.tabs.get(index) else {
             return "";
         };
         let agent = tab.agent();
         match self.owner(agent) {
-            Some(owner) if owner != index => "",
+            Some(owner) if owner != index && !self.on_its_channel(tab, agent) => "",
             _ => agent,
         }
+    }
+
+    /// Whether `tab` has CHANNELS in front and `agent` is that channel's
+    /// coordinator or a member, so [`Self::shown_by`] keeps them.
+    fn on_its_channel(&self, tab: &Tab, agent: &str) -> bool {
+        tab.tui.agents_tab() == aura_ui_terminal::AgentsTab::Channels
+            && self.is_channel_member(agent)
     }
 }
