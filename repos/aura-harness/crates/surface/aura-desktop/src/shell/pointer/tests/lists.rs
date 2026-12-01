@@ -66,19 +66,18 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
         UiCommand::SetActiveAgent("a0".to_string()),
     ]);
     stage.draw();
-    let cols = usize::from(stage.shell.cols);
-    let rows: Vec<String> = (stage.shell.cells.chunks(cols))
-        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
-        .collect();
+    let rows: Vec<String> = stage.shell.text().lines().map(String::from).collect();
     let row = rows.iter().position(|text| text.contains("Agent a0"));
     let row = row.expect("a0 is listed");
-    let on_row = &stage.shell.cells[row * cols..(row + 1) * cols];
+    let row = u16::try_from(row).unwrap();
+    let on_row = stage.shell.shown_row(row);
     let col = on_row.iter().position(|cell| cell.symbol() == "▾");
-    let col = col.expect("a0 is open over the agent it spawned");
-    let at = row * cols + col;
-    let shown = |stage: &Stage| stage.shell.cells[at].symbol().to_string();
+    let col = u16::try_from(col.expect("a0 is open over the agent it spawned")).unwrap();
+    let shown = |stage: &Stage| {
+        let row = stage.shell.shown_row(row);
+        row[usize::from(col)].symbol().to_string()
+    };
 
-    let (col, row) = (u16::try_from(col).unwrap(), u16::try_from(row).unwrap());
     stage.shell.pointer_moved(cell_point(&stage, col, row));
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
@@ -99,11 +98,14 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     assert!(!stage.shell.dirty(), "and the frames stop");
 }
 
-/// The agent on grid row `y` of `band`, as the panels drew it: `a01` for
-/// `Agent 01`.
-fn agent_on(band: &aura_ui_terminal::ListBand, y: u16) -> String {
-    let text: String = band
-        .row(y)
+/// The agent on grid row `y` of `band`, as the window shows it: `a01`
+/// for `Agent 01`.
+fn agent_on(stage: &Stage, band: &aura_ui_terminal::ListBand, y: u16) -> String {
+    let columns = usize::from(band.columns.start)..usize::from(band.columns.end);
+    let row = stage.shell.shown_row(y);
+    let text: String = row
+        .get(columns)
+        .unwrap_or_default()
         .iter()
         .map(ratatui::buffer::Cell::symbol)
         .collect();
@@ -150,7 +152,7 @@ fn a_click_low_on_a_taller_list_row_opens_the_agent_drawn_there() {
     // header, near its bottom: on the plain grid that pixel is on a
     // lower row.
     let k = 4;
-    let id = agent_on(&band, band.rows.start + k);
+    let id = agent_on(&stage, &band, band.rows.start + k);
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);
