@@ -1,28 +1,25 @@
 use super::*;
 use aura_ui_terminal::components::{CellState, StatusIcon};
-use aura_ui_terminal::view::{ListItem, ListView};
+use aura_ui_terminal::view::{ListItem, ListRow, ListView, RowEnd};
 use aura_ui_terminal::{PaneTab, SidePanelTab};
 use ratatui::layout::Rect;
 
 /// One step of TRACE in a panel at column 4, row 2, its rows inside the
 /// borders from row 3.
 fn view(theme: &Theme) -> PaneView {
+    let icon = StatusIcon::new("✓", theme.colors.success);
     PaneView {
         tab: PaneTab::Side(SidePanelTab::Trace),
         panel: Rect::new(4, 2, 32, 8),
         rows: Rect::new(5, 3, 30, 2),
+        pinned: None,
         list: ListView {
-            items: vec![ListItem {
-                state: CellState::Normal,
-                depth: 0,
-                icon: StatusIcon::new("✓", theme.colors.success),
-                name: "Read the file".into(),
-                detail: None,
-                end: Some("#3".into()),
-            }],
-            first: 0,
+            rows: vec![ListRow::Item(ListItem {
+                end: Some(RowEnd::Text("#3".into())),
+                ..ListItem::new(CellState::Normal, icon, "Read the file")
+            })],
             total: 1,
-            note: None,
+            ..ListView::default()
         },
     }
 }

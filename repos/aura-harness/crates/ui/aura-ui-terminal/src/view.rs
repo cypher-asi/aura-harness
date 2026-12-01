@@ -1,7 +1,7 @@
 //! What a side panel's list shows, for a front end that draws the panels
 //! itself.
 //!
-//! A list tab builds a [`ListView`] of the items on screen as it renders:
+//! A list tab builds a [`ListView`] of the rows on screen as it renders:
 //! what each item is and how it stands, not cells. The terminal draws the
 //! view through the list widgets ([`ListView::lines`]). A front end that
 //! hosts the panels ([`App::set_host_panels`](crate::App::set_host_panels))
@@ -14,12 +14,15 @@
 //! the wheel and text selection keep working on its cells.
 
 use crate::app::content_runs_in;
-use crate::components::{cell_style, content_text, list_row_with_detail, CellState, StatusIcon};
+use crate::components::{
+    cell_style, content_text, list_row_ending, mark_drop, tree_row, truncate_record_info,
+    AgentRowEnd, CellState, DropLine, StatusIcon, ROW_INSET,
+};
 use crate::renderer::empty_line;
 use crate::{ContentRun, PaneTab, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 /// One panel's list as it is on screen this frame.
@@ -32,6 +35,9 @@ pub struct PaneView {
     /// Where the list's rows are: inside the borders, below the blank row
     /// on top, cut to the rows that fit at the list pitch
     pub rows: Rect,
+    /// The panel's bottom row, under the rows, when the list pins an item
+    /// there ([`ListView::pinned`])
+    pub pinned: Option<Rect>,
     pub list: ListView,
 }
 
@@ -51,17 +57,32 @@ impl PaneView {
     }
 }
 
-/// A list's items on screen, from `first` on, a row each.
+/// A list's rows on screen, from `first` on.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ListView {
-    pub items: Vec<ListItem>,
-    /// The index of the first item on screen
+    pub rows: Vec<ListRow>,
+    /// The index of the first row on screen
     pub first: usize,
-    /// Items in the whole list
+    /// Rows in the whole list
     pub total: usize,
-    /// A muted line a blank row under the items, saying what the list
+    /// What the list says on its first row while it has nothing to list
+    pub empty: Option<String>,
+    /// A muted line a blank row under the rows, saying what the list
     /// waits for
     pub note: Option<String>,
+    /// The item on the panel's bottom row, under the list however it
+    /// scrolls: what adds to it, such as "New channel"
+    pub pinned: Option<ListItem>,
+    /// Where a dragged item would land, by the list's row indexes
+    pub drop: Option<DropLine>,
+}
+
+/// One row of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ListRow {
+    Item(ListItem),
+    /// A header over the items under it, as ARCHIVE heads each day
+    Heading(String),
 }
 
 /// One item of a list: its icon, its name and what is said about it.
@@ -70,40 +91,127 @@ pub struct ListItem {
     pub state: CellState,
     /// Levels it is indented, under the item that started it
     pub depth: usize,
+    /// In a list drawn as a tree, its lines up to the item: a column for
+    /// each level above it, `│` where that level goes on, then the branch
+    /// to it, `├` or `└`, which runs on to its name; empty at the top
+    /// level. A tree's items have no detail.
+    pub guides: Option<String>,
     pub icon: StatusIcon,
     /// What the item is: the list's first tier
     pub name: String,
     /// What is said about it, muted after its name
     pub detail: Option<String>,
-    /// At the row's right end: a time, a step number
-    pub end: Option<String>,
+    /// At the row's right end
+    pub end: Option<RowEnd>,
+}
+
+/// What an item's row ends in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowEnd {
+    /// A time, a step number
+    Text(String),
+    /// A code in a column `column` wide, the width of the list's widest,
+    /// as the roster's rows end in their abbreviations; left out of a row
+    /// too narrow to keep the name readable beside it
+    Code { code: Option<String>, column: usize },
 }
 
 impl ListItem {
+    /// The item `name` with `icon` and nothing more.
+    #[must_use]
+    pub fn new(state: CellState, icon: StatusIcon, name: impl Into<String>) -> Self {
+        Self {
+            state,
+            depth: 0,
+            guides: None,
+            icon,
+            name: name.into(),
+            detail: None,
+            end: None,
+        }
+    }
+
     /// The item as a row `width` columns wide.
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
         let cell = cell_style(theme, self.state, content_text(theme));
-        list_row_with_detail(
-            width,
-            self.depth,
-            self.icon.clone(),
-            (&self.name, self.detail.as_deref()),
-            cell,
-            self.end.as_deref(),
-        )
+        let end = match &self.end {
+            None => AgentRowEnd::time(None),
+            Some(RowEnd::Text(text)) => AgentRowEnd::time(Some(text)),
+            Some(RowEnd::Code { code, column }) => {
+                AgentRowEnd::definition(width, (code.as_deref(), *column))
+            }
+        };
+        let icon = self.icon.clone();
+        match &self.guides {
+            Some(guides) => tree_row(
+                width,
+                (guides, theme.colors.faint),
+                icon,
+                (&self.name, None),
+                cell,
+                (&end, None),
+                &[],
+            ),
+            None => list_row_ending(
+                width,
+                self.depth,
+                icon,
+                (&self.name, self.detail.as_deref()),
+                cell,
+                &end,
+            ),
+        }
+    }
+}
+
+impl ListRow {
+    /// The item on the row, unless it is a heading.
+    #[must_use]
+    pub const fn item(&self) -> Option<&ListItem> {
+        match self {
+            Self::Item(item) => Some(item),
+            Self::Heading(_) => None,
+        }
+    }
+
+    /// The row `width` columns wide; a heading is in capitals from the
+    /// icon column on, in the names' gray.
+    #[must_use]
+    pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
+        match self {
+            Self::Item(item) => item.line(width, theme),
+            Self::Heading(label) => {
+                let room = width.saturating_sub(2 * ROW_INSET);
+                let label = truncate_record_info(&label.to_uppercase(), room);
+                Line::from(Span::styled(
+                    format!("{:ROW_INSET$}{label}", ""),
+                    content_text(theme),
+                ))
+            }
+        }
     }
 }
 
 impl ListView {
-    /// The list's rows `width` columns wide: an item a row, then the
-    /// note.
+    /// The list's rows `width` columns wide: a row each, the edge a
+    /// dragged item would land on underlined in the accent, then the
+    /// note. With nothing to list, the line saying so.
     #[must_use]
     pub fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
+        if let (true, Some(empty)) = (self.rows.is_empty(), &self.empty) {
+            return vec![empty_line(empty, width, theme)];
+        }
+        let columns = usize::from(width);
         let mut lines: Vec<Line<'static>> = self
-            .items
+            .rows
             .iter()
-            .map(|item| item.line(usize::from(width), theme))
+            .zip(self.first..)
+            .map(|(row, index)| {
+                let mut line = row.line(columns, theme);
+                mark_drop(&mut line, self.drop, index, columns, theme.colors.success);
+                line
+            })
             .collect();
         if let Some(note) = &self.note {
             lines.push(Line::from(""));
@@ -111,71 +219,14 @@ impl ListView {
         }
         lines
     }
+
+    /// The pinned item as a row `width` columns wide.
+    #[must_use]
+    pub fn pinned_line(&self, width: u16, theme: &Theme) -> Option<Line<'static>> {
+        let item = self.pinned.as_ref()?;
+        Some(item.line(usize::from(width), theme))
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn item(name: &str, state: CellState) -> ListItem {
-        ListItem {
-            state,
-            depth: 1,
-            icon: StatusIcon::new("✓", Theme::cyber().colors.success),
-            name: name.into(),
-            detail: Some("ran the suite".into()),
-            end: Some("#12".into()),
-        }
-    }
-
-    fn text(line: &Line<'_>) -> String {
-        line.spans.iter().map(|span| &*span.content).collect()
-    }
-
-    #[test]
-    fn an_item_is_a_list_row_and_the_note_follows_a_blank_row() {
-        let theme = Theme::cyber();
-        let list = ListView {
-            items: vec![
-                item("Read the file", CellState::Normal),
-                item("Fix the parser", CellState::Selected),
-            ],
-            first: 0,
-            total: 2,
-            note: Some("No agents joined yet.".into()),
-        };
-        let lines = list.lines(40, &theme);
-        assert_eq!(lines.len(), 4);
-        assert!(text(&lines[0]).starts_with("   ✓  Read the file  ran the suite"));
-        assert!(text(&lines[0]).ends_with(" #12 "), "{:?}", text(&lines[0]));
-        assert_eq!(text(&lines[2]), "");
-        assert_eq!(text(&lines[3]), "  No agents joined yet.");
-        let fill = |line: &Line<'_>| line.spans[0].style.bg;
-        assert_eq!(fill(&lines[0]), None);
-        assert_eq!(fill(&lines[1]), Some(theme.colors.selection));
-    }
-
-    #[test]
-    fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
-        let theme = Theme::cyber();
-        let view = PaneView {
-            tab: PaneTab::Side(crate::SidePanelTab::Trace),
-            panel: Rect::new(4, 2, 32, 8),
-            rows: Rect::new(5, 3, 30, 3),
-            list: ListView {
-                items: vec![item("Read the file", CellState::Normal)],
-                first: 0,
-                total: 1,
-                note: None,
-            },
-        };
-        let (buffer, runs) = view.draw(40, &theme);
-        assert_eq!(buffer.area, Rect::new(0, 0, 40, 3));
-        let row: String = (0..40).map(|x| buffer[(x, 0)].symbol()).collect();
-        assert!(row.starts_with("        ✓  Read the file  ran"), "{row:?}");
-        assert!(row.ends_with(" #12      "), "{row:?}");
-        let name = runs.first().expect("the name is in the content face");
-        assert_eq!((name.y, name.x), (0, 11));
-        assert!((0..40).all(|x| buffer[(x, 0)].underline_color != crate::components::CONTENT_MARK));
-    }
-}
+mod tests;
