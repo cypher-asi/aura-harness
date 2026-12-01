@@ -228,10 +228,10 @@ fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
     text.write(&mut out.over, &label, end);
 }
 
-/// A tab's box: outlined in the accent while the tab is shown, whether or
-/// not its bar has focus, with the label in the content gray; shaded under
-/// the pointer; otherwise outlined faintly with a muted label. Gives the
-/// ink of what is drawn in it.
+/// A tab's box: outlined in the accent while the tab is shown, with the
+/// label in the content gray; shaded under the pointer; otherwise
+/// outlined faintly with a muted label. Gives the ink of what is drawn in
+/// it.
 pub(super) fn tab_box(
     out: &mut Vec<Quad>,
     rect: Rectangle,

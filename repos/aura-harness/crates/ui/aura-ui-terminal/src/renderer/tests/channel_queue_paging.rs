@@ -2,9 +2,7 @@
 //! `N older merges` under the list counts the rest, and the last entry
 //! coming on screen asks for the next page, once per page.
 
-use super::channel_queue::{
-    focus_side, press, queue_app_with_events, send_queue, sent, zode_queue,
-};
+use super::channel_queue::{queue_app_with_events, send_queue, sent, zode_queue};
 use super::*;
 use crate::events::{MergeQueueView, UiEvent};
 
@@ -50,20 +48,25 @@ fn test_a_whole_history_asks_for_nothing() {
 
 #[test]
 fn test_older_merges_are_asked_for_once_the_last_entry_is_on_screen() {
-    use crossterm::event::KeyCode;
+    use crossterm::event::MouseEventKind;
     let (mut app, mut rx) = queue_app_with_events();
     let mut long = paged_queue(10);
     for _ in 0..6 {
         long.entries.extend(zode_queue().entries);
     }
+    let entries = long.entries.len();
     send_queue(&mut app, long);
-    render_rows_sized(&mut app, 140, 30);
+    let rows = render_rows_sized(&mut app, 140, 30);
     assert!(
         sent(&mut rx).is_empty(),
         "the last entry is not on screen yet"
     );
-    focus_side(&mut app);
-    press(&mut app, KeyCode::End);
+    let top = line_with(&rows, "lexer");
+    let column = u16::try_from(char_column(&rows[top], "lexer")).unwrap();
+    let at = (column, u16::try_from(top).unwrap());
+    for _ in 0..entries {
+        mouse_at(&mut app, MouseEventKind::ScrollDown, at);
+    }
     render_rows_sized(&mut app, 140, 30);
     let asked = sent(&mut rx);
     assert!(

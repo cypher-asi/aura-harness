@@ -18,7 +18,6 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         closable: false,
         expand: None,
         scope: None,
-        focused: false,
     }
 }
 

@@ -4,8 +4,8 @@
 use super::agents::aura_icon;
 use super::chrome::{Body, ScrollView};
 use super::overlays::DETAIL_LABEL_WIDTH;
-use super::side_list::{name_style, render_empty, render_hidden, Tone};
-use crate::app::{HoverTarget, PanelFocus};
+use super::side_list::{name_style, render_empty, render_hidden, shown_process, Lit, Tone};
+use crate::app::{HoverTarget, MenuTarget};
 use crate::components::{cell_style, list_row, CellState, Info, StatusIcon, Value};
 use crate::events::{ProcessKind, ProcessStatus, ProcessSummary};
 use crate::{App, Theme};
@@ -21,7 +21,6 @@ pub(super) fn render_processes(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     if app.processes().is_empty() && app.hidden_processes() > 0 {
         render_hidden(frame, inner, ("processes", app.hidden_processes()), theme);
         return;
@@ -31,14 +30,19 @@ pub(super) fn render_processes(
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_processes_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::ProcessRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.selected_process();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Process(_))
+    );
+    let lit = Lit::new(hovered, (app.selected_process(), menu_open));
+    let shown = shown_process(app);
     let now = now_ms();
     let width = body.width();
     let lines: Vec<Line> = app
@@ -48,7 +52,7 @@ pub(super) fn render_processes(
         .skip(scroll)
         .take(visible)
         .map(|(i, process)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
+            let state = lit.state(i, shown == Some(process.id.as_str()));
             process_line(app, process, (state, width, now), theme)
         })
         .collect();

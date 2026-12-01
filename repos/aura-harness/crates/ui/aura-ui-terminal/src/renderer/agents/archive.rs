@@ -18,7 +18,7 @@ use crate::components::{
 use crate::renderer::chrome::ScrollView;
 use crate::renderer::side_list::empty_line;
 use crate::{
-    app::{AgentRowEnd, ArchiveRow, HoverTarget, MenuTarget, PanelFocus},
+    app::{AgentRowEnd, ArchiveRow, HoverTarget, MenuTarget},
     App, Theme,
 };
 use aura_core_types::time::now_ms;
@@ -50,8 +50,7 @@ pub(super) fn render_archive(
         visible,
         first,
     };
-    let focused = app.focus() == PanelFocus::Swarm;
-    draw_list(frame, (area, body), lines, None, view, theme, focused);
+    draw_list(frame, (area, body), lines, None, view, theme);
 }
 
 /// Archive rows: a muted header for each day agents were archived on, then
@@ -60,8 +59,7 @@ pub(super) fn render_archive(
 /// An agent with agents under it shows ▸ in the icon column while folded
 /// over them, as it starts, and ▾ once opened. Empty, a single muted line.
 /// Only the rows in `window` are drawn; the total comes with them.
-/// Unfocused, the agent on screen keeps the highlight, or the folded agent
-/// over it.
+/// The agent on screen is lit, or the folded agent over it.
 fn build_archived_lines<'a>(
     app: &App,
     inner: Rect,
@@ -81,7 +79,6 @@ fn build_archived_lines<'a>(
         app,
         theme,
         inner,
-        is_focused: app.focus() == PanelFocus::Swarm,
         shown_active: app.shown_active_archived(),
         now_ms: now_ms(),
         menu_target: app.context_menu().map(|menu| &menu.target),
@@ -106,7 +103,6 @@ struct Archive<'s> {
     app: &'s App,
     theme: &'s Theme,
     inner: Rect,
-    is_focused: bool,
     shown_active: Option<usize>,
     now_ms: u64,
     menu_target: Option<&'s MenuTarget>,
@@ -128,11 +124,7 @@ impl Archive<'_> {
     fn agent_line<'a>(&self, index: usize) -> Option<Line<'a>> {
         let (app, theme) = (self.app, self.theme);
         let agent = app.archived().get(index)?;
-        let selected = if self.is_focused {
-            index == app.selected_archived()
-        } else {
-            self.shown_active == Some(index)
-        };
+        let selected = self.shown_active == Some(index);
         let hovered = matches!(app.hover(), Some(HoverTarget::ArchivedRow(i)) if i == index)
             || matches!(self.menu_target, Some(MenuTarget::Archived(id)) if *id == agent.id);
         let ago = agent.last_active_ms.map(|ms| format_ago(ms, self.now_ms));

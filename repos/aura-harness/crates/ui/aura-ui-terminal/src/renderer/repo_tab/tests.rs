@@ -5,7 +5,7 @@ use crate::events::UiCommand;
 use crate::repo::{
     ChangeKind, EventKind, EventState, RepoBranch, RepoChange, RepoEvent, RepoTarget, RepoView,
 };
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{backend::TestBackend, Terminal};
 
 fn screen(app: &mut App, width: u16) -> Vec<String> {
@@ -177,7 +177,8 @@ fn a_narrow_strip_is_cut_around_the_picked_filter() {
     assert!(!rows[strip].contains("Branches"), "{}", rows[strip]);
 
     for _ in 0..4 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+        let rows = screen(&mut app, 150);
+        click(&mut app, column_of(&rows[strip], "›"), strip);
     }
     assert_eq!(app.repo_filter(), RepoFilter::Branches);
     let rows = screen(&mut app, 150);

@@ -232,7 +232,6 @@ fn test_a_selection_dragged_past_a_benchmark_scrolls_it() {
 #[test]
 fn test_a_selection_dragged_past_a_record_scrolls_it() {
     use crate::events::{RecordStatus, RecordSummary, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent};
 
     let mut app = crate::App::new();
     app.process_command(UiCommand::NewRecord(RecordSummary {
@@ -256,10 +255,8 @@ fn test_a_selection_dragged_past_a_record_scrolls_it() {
         ts_ms: 0,
         policy: None,
     }));
-    while app.focus() != crate::app::PanelFocus::Records {
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    // As a click on its row does.
+    app.open_detail(crate::app::DetailView::Record);
     assert_eq!(app.detail_view(), Some(&crate::app::DetailView::Record));
 
     let copied = select_past_the_bottom(&mut app, "Sequence", "line 40");

@@ -38,7 +38,7 @@ pub(super) fn app_with_agents() -> (App, mpsc::Receiver<UiEvent>) {
 // Agents panel: roster tab
 // ========================================================================
 
-/// Agents panel focused on the roster tab.
+/// The agents panel on the roster tab.
 pub(super) fn app_with_definitions() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = app_with_agents();
     app.process_command(UiCommand::SetAgentDefinitions(vec![
@@ -53,9 +53,7 @@ pub(super) fn app_with_definitions() -> (App, mpsc::Receiver<UiEvent>) {
             ..Default::default()
         },
     ]));
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), crate::app::AgentsTab::Roster);
+    app.show_agents_tab(crate::app::AgentsTab::Roster);
     (app, rx)
 }
 
@@ -352,9 +350,7 @@ pub(super) fn zode(coordinator: &str) -> crate::events::ChannelSummary {
 pub(super) fn app_with_channel() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, mut rx) = app_with_agents();
     app.process_command(UiCommand::SetChannels(vec![zode("aa")]));
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    app.show_agents_tab(AgentsTab::Channels);
     assert!(app.channel_open(), "coming to CHANNELS opens it");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::OpenChannel(id)) if id == "c1"));
     (app, rx)
@@ -395,7 +391,6 @@ pub(super) fn app_in_channel(active: &str) -> (tempfile::TempDir, App) {
     // then the test's agent comes on screen as a member's chat would.
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.process_command(UiCommand::SetActiveAgent(active.to_string()));
-    app.focus = PanelFocus::Chat;
     (dir, app)
 }
 

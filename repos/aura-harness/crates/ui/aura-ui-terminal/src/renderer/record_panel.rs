@@ -9,7 +9,7 @@ use super::text::display_width;
 use crate::components::truncate_record_info;
 use crate::events::{RecordStatus, RecordSummary};
 use crate::{
-    app::{HoverTarget, Pane, PanelFocus, RecordsTab},
+    app::{DetailView, HoverTarget, Pane, RecordsTab},
     App, Theme,
 };
 use ratatui::{
@@ -23,7 +23,6 @@ use ratatui::{
 /// the open tab's count or permissions after the tabs, over the kernel's
 /// records, the agents of the run, or the policy the kernel enforces.
 pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Records;
     let hosted = app.host_chrome();
     let panel = area;
     let (bar, area) = header::split(area, hosted);
@@ -47,12 +46,11 @@ pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, 
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: is_focused,
         hosted,
     };
     header::show(frame, app, (Pane::Records, panel, bar), &header, theme);
 
-    let Some(inner) = render_body_block(frame, area, (is_focused, hosted), theme) else {
+    let Some(inner) = render_body_block(frame, area, hosted, theme) else {
         return;
     };
     if tab == RecordsTab::Members {
@@ -109,14 +107,13 @@ fn header_info(app: &App, tab: RecordsTab, theme: &Theme) -> Option<HeaderInfo> 
 /// Draw the kernel's records into `inner`, the body below the tab bar of
 /// the panel bordered by `area`.
 fn render_records(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Records;
     let records = app.records();
     if records.is_empty() {
         render_empty_records(frame, inner, theme);
         return;
     }
 
-    let body = Body::new(area, inner, is_focused);
+    let body = Body::new(area, inner);
     let visible = body.visible();
     let scroll = app.sync_records_scroll(visible);
     app.set_record_rows_area(body.rows());
@@ -134,7 +131,7 @@ fn render_empty_records(frame: &mut Frame, inner: Rect, theme: &Theme) {
 }
 
 /// Lines `width` columns wide for the `rows` records starting at index
-/// `first`.
+/// `first`. The record shown over the chat is highlighted.
 fn build_record_lines<'a>(
     app: &App,
     width: usize,
@@ -142,8 +139,8 @@ fn build_record_lines<'a>(
     rows: usize,
     theme: &Theme,
 ) -> Vec<Line<'a>> {
-    let is_focused = app.focus() == PanelFocus::Records;
-    let selected = app.selected_record();
+    let shown =
+        matches!(app.detail_view(), Some(DetailView::Record)).then(|| app.selected_record());
     let hovered = match app.hover() {
         Some(HoverTarget::RecordRow(index)) => Some(index),
         _ => None,
@@ -151,7 +148,7 @@ fn build_record_lines<'a>(
     let mut lines: Vec<Line> = Vec::new();
 
     for (i, record) in app.records().iter().enumerate().skip(first).take(rows) {
-        let highlighted = i == selected && is_focused;
+        let highlighted = shown == Some(i);
         lines.push(record_line(
             record,
             (highlighted, hovered == Some(i)),
@@ -163,7 +160,7 @@ fn build_record_lines<'a>(
 }
 
 /// One record row `width` columns wide; `(highlighted, hovered)` say
-/// whether it is the focused selection and whether the mouse is over it.
+/// whether it is shown over the chat and whether the mouse is over it.
 fn record_line<'a>(
     record: &RecordSummary,
     (highlighted, hovered): (bool, bool),

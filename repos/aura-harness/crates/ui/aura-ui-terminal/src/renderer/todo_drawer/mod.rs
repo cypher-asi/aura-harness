@@ -45,7 +45,7 @@ use super::chrome::{border_color, PAD_SIDE};
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
-use crate::app::{AppState, PanelFocus};
+use crate::app::AppState;
 use crate::events::TodoState;
 use crate::{App, Theme};
 use ratatui::{
@@ -121,7 +121,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     app.note_todo_drawer_height(area.height);
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(app.focus() == PanelFocus::Chat, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);

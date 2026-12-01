@@ -35,7 +35,6 @@ use super::input::join_divider;
 use super::list_drawer::{self, ITEM_ROWS};
 use super::text::display_width;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
-use crate::app::PanelFocus;
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -99,7 +98,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     }
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(app.focus() == PanelFocus::Chat, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);

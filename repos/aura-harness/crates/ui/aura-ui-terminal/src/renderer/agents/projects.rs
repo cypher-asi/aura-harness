@@ -11,7 +11,7 @@ use crate::components::{
 use crate::renderer::chrome::ScrollView;
 use crate::{
     animation::AURA_WIDTH,
-    app::{AgentButton, AgentRowEnd, HoverTarget, MenuTarget, PanelFocus, ProjectListRow},
+    app::{AgentButton, AgentRowEnd, HoverTarget, MenuTarget, ProjectListRow},
     App, Theme,
 };
 use aura_core_types::time::now_ms;
@@ -39,16 +39,8 @@ pub(super) fn render_projects(
         visible,
         first,
     };
-    let focused = app.focus() == PanelFocus::Swarm;
-    draw_list(
-        frame,
-        (area, rows),
-        lines,
-        Some((pinned, new_project)),
-        view,
-        theme,
-        focused,
-    );
+    let pinned = Some((pinned, new_project));
+    draw_list(frame, (area, rows), lines, pinned, view, theme);
 }
 
 /// A project is its own row under a folder icon, with a "+" on the right
@@ -60,11 +52,8 @@ pub(super) fn render_projects(
 /// folder's column beside agents that are thinking; idle agents leave it
 /// blank. An agent with spawns shows ▾ there, ▸ when folded over them;
 /// a busy one shows the ring alone, which still folds it.
-/// Space folds an agent over its spawns, or the project of a leaf, which
-/// hides every agent under it. Every row is one
-/// line, and only the highlighted one has a background: the keyboard cursor
-/// while the panel is focused, otherwise the agent shown in the chat, or
-/// the folded agent it is hidden under.
+/// Every row is one line, and only the highlighted one has a background:
+/// the agent shown in the chat, or the folded agent it is hidden under.
 /// Projects are never highlighted. The
 /// last line is "+ New project", which the panel pins to its bottom row:
 ///
@@ -158,9 +147,7 @@ struct Swarm<'s> {
     theme: &'s Theme,
     width: usize,
     now_ms: u64,
-    is_focused: bool,
-    selected: usize,
-    /// Unfocused, the agent in the chat is lit, or the folded agent over it.
+    /// The agent in the chat is lit, or the folded agent over it.
     shown_active: Option<usize>,
     menu_target: Option<&'s MenuTarget>,
     /// Rows of the project or agent being dragged, while one is
@@ -193,8 +180,6 @@ impl<'s> Swarm<'s> {
             theme,
             width: inner.width as usize,
             now_ms: now_ms(),
-            is_focused: app.focus() == PanelFocus::Swarm,
-            selected: app.selected_agent(),
             shown_active: app.shown_active_agent(),
             menu_target: app.context_menu().map(|menu| &menu.target),
             dragged,
@@ -209,12 +194,8 @@ impl<'s> Swarm<'s> {
     fn row_state(&self, row: ProjectListRow, row_index: usize) -> RowState {
         let hover = self.app.hover();
         let is_selected = match row {
-            ProjectListRow::Project { .. }
-            | ProjectListRow::EmptyProject { .. }
-            | ProjectListRow::Gap => false,
-            _ if self.is_focused => row_index == self.selected,
             ProjectListRow::Agent { index } => self.shown_active == Some(index),
-            ProjectListRow::NewProject => false,
+            _ => false,
         };
         let add_hovered =
             matches!(hover, Some(HoverTarget::AddToProject(index)) if index == row_index);

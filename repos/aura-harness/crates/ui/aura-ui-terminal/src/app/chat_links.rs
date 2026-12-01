@@ -6,7 +6,7 @@
 //! readily open a file, run a program or hand an odd scheme to whatever
 //! handles it, so any other link is drawn as one but is not clickable.
 
-use super::{contains, App, HoverTarget, LinkHit, NotificationType, PanelFocus};
+use super::{contains, App, HoverTarget, LinkHit, NotificationType, Pane};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 
@@ -149,15 +149,21 @@ impl App {
     }
 
     /// What a right click at a screen cell does before the input box's
-    /// paste: on a web link in the chat it copies its address, on the
-    /// agents panel or the side panel it opens their menu. Returns whether
-    /// it did one.
+    /// paste: on a web link in the chat it copies its address, on a
+    /// panel's row it opens the row's menu. Returns whether it did one.
     pub(super) fn right_click_takes(&mut self, column: u16, row: u16) -> bool {
-        self.copy_link_at(column, row)
-            || (self.panel_at(column, row) == Some(PanelFocus::Swarm)
-                && self.open_context_menu(column, row))
-            || (self.panel_at(column, row) == Some(PanelFocus::Sandbox)
-                && self.open_channel_side_menu(column, row))
+        if self.copy_link_at(column, row) {
+            return true;
+        }
+        match self.panel_at(column, row) {
+            Some(Pane::Agents) => self.open_context_menu(column, row),
+            Some(Pane::Side) => {
+                self.open_channel_side_menu(column, row)
+                    || self.open_row_menu(Pane::Side, column, row)
+            }
+            Some(Pane::Records) => self.open_row_menu(Pane::Records, column, row),
+            Some(Pane::Chat) | None => false,
+        }
     }
 
     /// Copy the full address of the web link at a screen cell, as it is

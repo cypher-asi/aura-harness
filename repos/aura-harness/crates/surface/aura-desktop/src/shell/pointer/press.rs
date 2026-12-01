@@ -45,8 +45,8 @@ impl Shell {
     /// A button went down on a panel's title bar, a divider or the
     /// hamburger box: left picks the tab, closes what covers the panel,
     /// expands or restores it, switches its lists between the agent's and
-    /// the project's, focuses the panel, starts dragging the divider, or
-    /// hides or shows the right column.
+    /// the project's, clears the text selection, starts dragging the
+    /// divider, or hides or shows the right column.
     pub(super) fn chrome_press(&mut self, hit: chrome::Hit, button: MouseButton) {
         if button != MouseButton::Left {
             return;
@@ -57,7 +57,7 @@ impl Shell {
             chrome::Hit::Close(pane) => tui.close_pane_view(pane),
             chrome::Hit::Expand(pane) => tui.expand_pane(pane),
             chrome::Hit::Scope(pane) => tui.toggle_pane_scope(pane),
-            chrome::Hit::Bar(pane) => tui.focus_pane(pane),
+            chrome::Hit::Bar(_) => tui.clear_selection(),
             chrome::Hit::Divider(divider) => self.pointer.dragging = Some(divider),
             chrome::Hit::SideToggle => tui.toggle_side_column(),
         }

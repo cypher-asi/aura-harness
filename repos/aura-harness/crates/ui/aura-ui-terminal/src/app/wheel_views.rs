@@ -4,9 +4,9 @@
 //! frame scrolls as little as needed to keep the highlight in view (see
 //! [`follow_selection`]). The wheel moves that first row instead and
 //! leaves the list where it put it, the highlight possibly off screen,
-//! until the highlight moves (a key, a click, the session jumping to
-//! another agent) or any key is pressed; then the list follows its
-//! highlight again.
+//! until the highlight moves (a click, a menu item, the session jumping
+//! to another agent); then the list follows its highlight again. Keys go
+//! to the chat input, so typing leaves a scrolled list where it is.
 //!
 //! The model selector and the folder browser, lists in dialogs, are
 //! scrolled the same way (see `modal`).
@@ -19,7 +19,7 @@
 //! `app/tests/wheel_every_list` turns the wheel over every tab of
 //! every panel and does not build until a new tab is part of it.
 
-use super::{follow_selection, AgentsTab, App, PanelFocus, RecordsTab, SidePanelTab};
+use super::{follow_selection, AgentsTab, App, Pane, RecordsTab, SidePanelTab};
 
 /// The lists whose rows the wheel scrolls apart from their highlight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,11 +75,6 @@ impl WheelViews {
                 highlight: None,
             });
         }
-    }
-
-    /// Every list follows its highlight again.
-    pub(crate) fn clear(&mut self) {
-        self.detached.clear();
     }
 
     /// Whether `list` is left where the wheel put it.
@@ -164,14 +159,14 @@ impl App {
 
     /// The wheel over `panel` scrolls its rows `delta` rows, or the chat
     /// as it always has; no highlight moves.
-    pub(super) fn wheel_panel_rows(&mut self, panel: PanelFocus, delta: isize) {
+    pub(super) fn wheel_panel_rows(&mut self, panel: Pane, delta: isize) {
         let lines = delta.unsigned_abs();
         match panel {
-            PanelFocus::Chat if delta < 0 => self.scroll_panel_up(panel, lines),
-            PanelFocus::Chat => self.scroll_panel_down(panel, lines),
-            PanelFocus::Swarm => self.wheel_agents_panel(delta),
-            PanelFocus::Records => self.wheel_records(delta),
-            PanelFocus::Sandbox => self.wheel_side_panel(delta),
+            Pane::Chat if delta < 0 => self.scroll_up(lines),
+            Pane::Chat => self.scroll_down(lines),
+            Pane::Agents => self.wheel_agents_panel(delta),
+            Pane::Records => self.wheel_records(delta),
+            Pane::Side => self.wheel_side_panel(delta),
         }
     }
 
@@ -250,11 +245,6 @@ impl App {
         };
         *scroll = wheeled(*scroll, delta);
         self.panels.wheel.detach(list);
-    }
-
-    /// Every list follows its highlight again, as a key press asks.
-    pub(super) fn follow_highlights(&mut self) {
-        self.panels.wheel.clear();
     }
 }
 

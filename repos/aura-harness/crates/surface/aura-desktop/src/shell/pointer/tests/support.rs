@@ -49,10 +49,20 @@ impl Stage {
     }
 }
 
-/// A record shown over the chat.
+/// The window point at the middle of cell `(col, row)` of the grid.
+pub(super) fn cell_point(stage: &Stage, col: u16, row: u16) -> Point {
+    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
+    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
+    let bar = tab_bar::height(&stage.shell.metrics);
+    Point::new(
+        origin.x + (f32::from(col) + 0.5) * cell.width,
+        origin.y + (f32::from(row) + 0.5) * cell.height + bar,
+    )
+}
+
+/// A record shown over the chat, as a click on its row shows it.
 pub(super) fn record_over_the_chat() -> Stage {
     use aura_ui::events::{RecordStatus, RecordSummary};
-    use crossterm::event::{KeyCode, KeyEvent};
 
     let mut stage = stage();
     stage.seed(false);
@@ -79,9 +89,28 @@ pub(super) fn record_over_the_chat() -> Stage {
     })]);
     stage.draw();
     assert!(!stage.chat().closable, "the chat's own tabs don't close");
-    let tui = &mut stage.shell.tabs.front_mut().tui;
-    tui.focus_pane(Pane::Records);
-    tui.handle_key(KeyEvent::from(KeyCode::Enter));
+    let records = {
+        let tui = &stage.shell.tabs.front().tui;
+        let pane = tui.pane_chrome().iter().find(|c| c.pane == Pane::Records);
+        pane.expect("the records panel has a bar").area
+    };
+    let (left, width) = (usize::from(records.x), usize::from(records.width));
+    let text = stage.shell.text();
+    let rows: Vec<String> = text
+        .lines()
+        .skip(usize::from(records.y))
+        .take(usize::from(records.height))
+        .map(|line| line.chars().skip(left).take(width).collect())
+        .collect();
+    let row = rows
+        .iter()
+        .position(|cells| cells.contains("#60"))
+        .unwrap_or_else(|| panic!("the record's row is drawn:\n{}", rows.join("\n")));
+    let row = records.y + u16::try_from(row).expect("a grid row");
+    let at = cell_point(&stage, records.x + records.width / 2, row);
+    stage.shell.pointer_moved(at);
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
     stage
 }

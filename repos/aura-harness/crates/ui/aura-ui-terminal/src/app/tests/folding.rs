@@ -88,26 +88,14 @@ fn folding_an_agent_parks_a_hidden_highlight_on_it() {
 }
 
 #[test]
-fn space_folds_an_agent_with_spawns_and_a_leaf_folds_its_project() {
+fn space_types_into_the_input_and_folds_nothing() {
     let (mut app, mut rx) = app_with_spawn_tree();
-    app.focus = PanelFocus::Swarm;
     app.project_list.selected = app.row_of_agent(1).expect("bb shown");
     app.handle_key(key(KeyCode::Char(' ')));
-    assert!(app.agent_folded(1));
-    assert_eq!(shown_agents(&app), [0, 1, 3, 4], "the project stays open");
-    app.handle_key(key(KeyCode::Char(' ')));
+    assert_eq!(app.input(), " ");
     assert!(!app.agent_folded(1));
-
-    app.project_list.selected = app.row_of_agent(3).expect("dd shown");
-    app.handle_key(key(KeyCode::Char(' ')));
-    assert!(matches!(
-        app.project_rows()[0],
-        ProjectListRow::Project {
-            expanded: false,
-            ..
-        }
-    ));
-    assert!(rx.try_recv().is_err(), "folding switches no agent");
+    assert_eq!(shown_agents(&app), [0, 1, 2, 3, 4]);
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
@@ -241,32 +229,6 @@ fn clicking_a_fold_marker_keeps_a_wheel_scrolled_list_put() {
 }
 
 #[test]
-fn shift_space_folds_the_project_from_any_agent() {
-    let (mut app, mut rx) = app_with_spawn_tree();
-    app.focus = PanelFocus::Swarm;
-    let shift_space = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT);
-    for agent in [0, 1] {
-        app.project_list.selected = app.row_of_agent(agent).expect("shown");
-        app.handle_key(shift_space);
-        assert!(!app.agent_folded(agent), "the agent itself stays open");
-        assert!(
-            matches!(
-                app.project_rows()[0],
-                ProjectListRow::Project {
-                    expanded: false,
-                    ..
-                }
-            ),
-            "agent {agent} folds its project"
-        );
-        // The highlight parks on the header, so Shift+Space opens it.
-        app.handle_key(shift_space);
-        assert_eq!(shown_agents(&app), [0, 1, 2, 3, 4]);
-    }
-    assert!(rx.try_recv().is_err(), "folding switches no agent");
-}
-
-#[test]
 fn a_busy_agents_ring_is_its_fold_button() {
     use crossterm::event::{MouseButton, MouseEventKind};
     let (mut app, mut rx) = app_with_spawn_tree();
@@ -332,7 +294,7 @@ fn the_folded_agent_over_the_active_one_stands_for_it() {
     assert_eq!(app.shown_active_agent(), Some(1));
     app.toggle_agent(0);
     assert_eq!(app.shown_active_agent(), Some(0), "the nearest one shown");
-    app.toggle_selected_project();
+    app.toggle_project(app.project_root(0).expect("aa is in a project"));
     assert_eq!(app.shown_active_agent(), None, "under a folded project");
 }
 

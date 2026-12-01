@@ -33,7 +33,6 @@ fn app_with(txs: Vec<(u64, MemoryPayload)>) -> App {
         all: true,
     }));
     app.show_records_tab(crate::app::RecordsTab::Memory);
-    app.focus = crate::app::PanelFocus::Records;
     app
 }
 
@@ -53,8 +52,13 @@ fn screen(app: &mut App) -> String {
         .join("\n")
 }
 
-fn key(app: &mut App, code: KeyCode) {
-    app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+fn click(app: &mut App, (column, row): (u16, u16)) {
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    });
 }
 
 #[test]
@@ -94,7 +98,7 @@ fn the_tab_lists_the_memories_newest_changed_first_with_who_and_how() {
 }
 
 #[test]
-fn opening_a_memory_shows_each_transaction_about_it_and_esc_goes_back() {
+fn a_click_opens_a_memory_with_each_transaction_about_it_and_back_goes_back() {
     let (a, other) = (MemoryId::generate(), MemoryId::generate());
     let mut app = app_with(vec![
         tx(4, add(a, "first"), MemoryAuthor::User),
@@ -114,7 +118,9 @@ fn opening_a_memory_shows_each_transaction_about_it_and_esc_goes_back() {
         "second",
         "newest changed"
     );
-    key(&mut app, KeyCode::Enter);
+    screen(&mut app);
+    let rows = app.memory.rows_area.expect("drawn");
+    click(&mut app, (rows.x + 2, rows.y));
     let (_, _, history) = app.open_memory().expect("open");
     assert_eq!(
         history.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
@@ -139,7 +145,8 @@ fn opening_a_memory_shows_each_transaction_about_it_and_esc_goes_back() {
         assert!(shown.contains(needle), "{needle} in\n{shown}");
     }
     assert!(!shown.contains("unrelated"));
-    key(&mut app, KeyCode::Esc);
+    let back = app.memory.back_area.expect("the back row is drawn");
+    click(&mut app, (back.x + 1, back.y));
     assert!(app.open_memory().is_none());
     assert_eq!(app.memories().len(), 1);
 }
@@ -174,12 +181,7 @@ fn the_wheel_scrolls_the_list_without_moving_the_selection() {
         selected,
         "the wheel doesn't move the highlight"
     );
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: rows.x + 2,
-        row: rows.y,
-        modifiers: KeyModifiers::NONE,
-    });
+    click(&mut app, (rows.x + 2, rows.y));
     assert!(
         app.open_memory().is_some(),
         "a click opens the row under it"

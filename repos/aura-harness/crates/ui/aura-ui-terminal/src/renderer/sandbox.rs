@@ -14,14 +14,13 @@ use super::chrome::{render_body_block, Body, ScrollView};
 use super::header::{self, PanelHeader};
 use super::side_list::{name_style, render_empty, Tone};
 use crate::app::sandbox::{SandboxEntryKind, SandboxRow};
-use crate::app::{HoverTarget, Pane, PanelFocus, SidePanelTab, SideScope};
+use crate::app::{DetailView, HoverTarget, Pane, SidePanelTab, SideScope};
 use crate::components::{cell_style, list_row, CellState, StatusIcon};
 use crate::{App, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 
 /// Render the panel: its header bar, then the open tab.
 pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     let hosted = app.host_chrome();
     let panel = area;
     let (bar, area) = header::split(area, hosted);
@@ -63,12 +62,11 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
             icon,
             cell: end.icon,
         }),
-        focused: is_focused,
         hosted,
     };
     header::show(frame, app, (Pane::Side, panel, bar), &header, theme);
 
-    if let Some(body) = render_body_block(frame, area, (is_focused, hosted), theme) {
+    if let Some(body) = render_body_block(frame, area, hosted, theme) {
         render_tab(frame, area, body, app, theme);
     }
 }
@@ -115,23 +113,25 @@ fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &
 }
 
 /// Draw the sandbox tree into `inner`, the body below the tab bar of the
-/// panel bordered by `area`.
+/// panel bordered by `area`. The file shown over the chat is lit.
 fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme: &Theme) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     if app.sandbox().rows().is_empty() {
         render_empty(frame, inner, &empty_message(app), theme);
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_sandbox_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::SandboxRow(index)) => Some(index),
         _ => None,
     };
+    let shown = match app.detail_view() {
+        Some(DetailView::File(view)) => Some(view.path.as_path()),
+        _ => None,
+    };
     let tree = app.sandbox();
-    let selected = tree.selected();
     let width = body.width();
 
     let lines: Vec<Line> = tree
@@ -141,7 +141,7 @@ fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme:
         .skip(scroll)
         .take(visible)
         .map(|(i, row)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
+            let state = CellState::of(shown == Some(row.path.as_path()), hovered == Some(i));
             sandbox_line(row, state, width, theme)
         })
         .collect();

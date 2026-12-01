@@ -36,14 +36,8 @@ use unicode_width::UnicodeWidthChar;
 use wires::{LEFT, RIGHT};
 
 /// Draw the GRAPH tab in `area`, the chat panel below its header bar.
-pub(super) fn render_flow(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    theme: &Theme,
-    is_focused: bool,
-) {
-    let block = body_block((is_focused, app.host_chrome()), theme);
+pub(super) fn render_flow(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     clear_chat_layout(app, inner);
@@ -66,7 +60,7 @@ pub(super) fn render_flow(
         // Drawn in cells by every front end.
         app.flow_mut().set_view(None, false);
         app.flow_mut().set_minimap(None);
-        render_timeline(frame, area, pad_top(inner), app, theme, is_focused);
+        render_timeline(frame, area, pad_top(inner), app, theme);
         return;
     }
     app.flow_mut().timeline_mut().set_view(None);
@@ -76,18 +70,12 @@ pub(super) fn render_flow(
 
     let total = app.flow().layout().height;
     let visible = usize::from(inner.height);
-    render_scrollbar(
-        frame,
-        area,
-        inner,
-        ScrollView {
-            total,
-            visible,
-            first: whole(first.1).min(total.saturating_sub(visible)),
-        },
-        is_focused,
-        theme,
-    );
+    let view = ScrollView {
+        total,
+        visible,
+        first: whole(first.1).min(total.saturating_sub(visible)),
+    };
+    render_scrollbar(frame, area, inner, view, theme);
 }
 
 /// Nothing of the conversation is on screen to click or select.

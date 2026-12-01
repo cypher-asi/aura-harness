@@ -5,7 +5,6 @@ use super::*;
 fn bench_by_difficulty_app() -> crate::App {
     use crate::app::BY_DIFFICULTY;
     use crate::events::{ModelOptionView, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let model = |id: &str, label: &str, group: &str| ModelOptionView {
         id: id.to_string(),
@@ -38,11 +37,7 @@ fn bench_by_difficulty_app() -> crate::App {
         plans: Vec::new(),
         thinking: None,
     });
-    app.handle_key(KeyEvent::new(KeyCode::Char('4'), KeyModifiers::ALT));
-    while app.focus() != crate::app::PanelFocus::Swarm {
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    app.handle_key(KeyEvent::from(KeyCode::Char('n')));
+    submit(&mut app, "/bench new");
     assert_eq!(app.bench().mode, Some(crate::app::BenchMode::Form));
     app.bench_mut().form.b = BY_DIFFICULTY.to_string();
     app.bench_mut().form.b_models = Default::default();

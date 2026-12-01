@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::{AgentsTab, ChatTab};
 use crate::events::{BenchArm, BenchRun, BenchView, UiCommand, UiEvent};
-use crossterm::event::KeyModifiers;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc;
 
 fn agent(id: &str, depth: usize, bench_run: bool) -> AgentSummary {
@@ -56,15 +56,61 @@ fn app() -> (App, mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
-/// [`app`] in BENCH with the keys on the list, `c1` unfolded and
-/// highlighted.
-fn unfolded() -> (App, mpsc::Receiver<UiEvent>) {
+/// Screen row the list's first item starts on in [`in_bench`].
+const FIRST_ROW: u16 = 2;
+
+/// Screen row of "+ New bench" in [`in_bench`].
+const NEW_BENCH_ROW: u16 = 22;
+
+/// Lay the list out from [`FIRST_ROW`], two rows an item, with
+/// "+ New bench" on [`NEW_BENCH_ROW`].
+fn lay_out(app: &mut App) {
+    app.set_bench_rows_area(Rect::new(1, FIRST_ROW, 40, NEW_BENCH_ROW - FIRST_ROW));
+    app.set_new_bench_area(Rect::new(1, NEW_BENCH_ROW, 40, 1));
+}
+
+/// [`app`] in BENCH, its list laid out.
+fn in_bench() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = app();
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
+    lay_out(&mut app);
     (app, rx)
+}
+
+/// [`in_bench`] with `c1` unfolded and highlighted.
+fn unfolded() -> (App, mpsc::Receiver<UiEvent>) {
+    let (mut app, rx) = in_bench();
+    fold(&mut app, "c1");
+    (app, rx)
+}
+
+/// The column of a row's icon, where a click folds a benchmark.
+fn arrow() -> u16 {
+    1 + u16::try_from(crate::components::ROW_INSET).unwrap()
+}
+
+/// The screen row of row `id` of the list, as [`ids`] writes it.
+fn row_of(app: &App, id: &str) -> u16 {
+    if id == "+" {
+        return NEW_BENCH_ROW;
+    }
+    let index = ids(app)
+        .iter()
+        .position(|row| row == id)
+        .unwrap_or_else(|| panic!("no {id} in {:?}", ids(app)));
+    FIRST_ROW + u16::try_from(index * BENCH_ROWS).unwrap()
+}
+
+/// Click row `id` past its icon, which shows it.
+fn click(app: &mut App, id: &str) {
+    let row = row_of(app, id);
+    app.click_bench_row(10, row);
+}
+
+/// Click benchmark `id`'s icon, which folds or unfolds it.
+fn fold(app: &mut App, id: &str) {
+    let row = row_of(app, id);
+    app.click_bench_row(arrow(), row);
 }
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -99,21 +145,18 @@ fn agent_mode(agent: &str) -> BenchMode {
 
 #[test]
 fn a_benchmark_unfolds_over_its_arms_runs_and_the_agents_they_spawned() {
-    let (mut app, _rx) = app();
-    app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
+    let (mut app, _rx) = in_bench();
     assert_eq!(ids(&app), ["c2", "c1", "+"], "folded at first");
     assert!(!app.bench_has_agents(0), "c2 has none listed");
     assert!(app.bench_has_agents(1));
 
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
+    fold(&mut app, "c1");
     assert!(app.bench_unfolded(1));
     assert_eq!(
         ids(&app),
         ["c2", "c1", "[arm-a]", "a-1", "scout", "a-2", "[arm-b]", "b-1", "+"]
     );
-    app.handle_key(key(KeyCode::Char(' ')));
+    fold(&mut app, "c1");
     assert_eq!(ids(&app), ["c2", "c1", "+"]);
 
     // Archived, they unfold from the Archive, where `c1` is at the top.
@@ -127,7 +170,7 @@ fn a_benchmark_unfolds_over_its_arms_runs_and_the_agents_they_spawned() {
         .collect();
     app.process_command(UiCommand::SetAgents(listed));
     app.process_command(UiCommand::SetArchivedAgents(archived));
-    app.handle_key(key(KeyCode::Char(' ')));
+    fold(&mut app, "c1");
     assert_eq!(
         ids(&app),
         ["c2", "c1", "[arm-a]", "a-1", "scout", "a-2", "[arm-b]", "b-1", "+"]
@@ -143,54 +186,43 @@ fn a_benchmark_unfolds_over_its_arms_runs_and_the_agents_they_spawned() {
 }
 
 #[test]
-fn the_highlight_passes_over_the_arms_and_stays_on_its_row() {
+fn the_highlight_stays_on_its_row_as_runs_start_above_it() {
     let (mut app, _rx) = unfolded();
     assert_eq!(highlighted(&app), "c1");
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(highlighted(&app), "a-1", "past arm-a");
-    for _ in 0..3 {
-        app.handle_key(key(KeyCode::Down));
-    }
-    assert_eq!(highlighted(&app), "b-1", "past arm-b");
-    app.handle_key(key(KeyCode::Up));
+    click(&mut app, "a-2");
     assert_eq!(highlighted(&app), "a-2");
 
-    // A run starting above it does not move it.
     let mut more = agents();
     more.insert(5, agent("a-3", 3, true));
     app.process_command(UiCommand::SetAgents(more));
     assert_eq!(highlighted(&app), "a-2");
-
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(highlighted(&app), "+");
-    app.handle_key(key(KeyCode::Home));
-    assert_eq!(highlighted(&app), "c2");
 }
 
 #[test]
-fn space_on_an_agent_folds_its_benchmark_onto_it() {
+fn folding_a_benchmark_over_the_agent_shown_lights_the_benchmark() {
     let (mut app, _rx) = unfolded();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(highlighted(&app), "scout");
-    app.handle_key(key(KeyCode::Char(' ')));
+    click(&mut app, "scout");
+    assert_eq!(app.shown_bench_row(), Some(4));
+    fold(&mut app, "c1");
     assert_eq!(ids(&app), ["c2", "c1", "+"]);
-    assert_eq!(highlighted(&app), "c1");
-    app.handle_key(key(KeyCode::Char(' ')));
-    assert_eq!(highlighted(&app), "c1", "unfolding leaves it there");
+    assert_eq!(
+        app.shown_bench_row(),
+        Some(1),
+        "its benchmark stands for it"
+    );
+    fold(&mut app, "c1");
+    assert_eq!(app.shown_bench_row(), Some(4), "unfolding lights it again");
 }
 
 #[test]
-fn an_agent_shows_in_bench_with_its_tabs_and_takes_the_keys() {
+fn an_agent_shows_in_bench_with_its_tabs() {
     let (mut app, mut rx) = unfolded();
     while rx.try_recv().is_ok() {}
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, "a-1");
     assert_eq!(app.agents_tab(), AgentsTab::Bench);
     assert_eq!(app.bench.mode, Some(agent_mode("a-1")));
     assert_eq!(app.active_agent_id(), "a-1", "on screen at once");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "a-1"));
-    assert_eq!(app.focus(), PanelFocus::Chat, "typing goes to it");
     assert!(!app.no_agent_on_screen());
     assert_eq!(app.app_chat_title(), None, "the agent's own header");
     assert!(!app.chat_tab_layout(80).cells.is_empty(), "with its tabs");
@@ -202,12 +234,10 @@ fn an_agent_shows_in_bench_with_its_tabs_and_takes_the_keys() {
     app.process_command(UiCommand::SetActiveAgent("a-1".to_string()));
     assert_eq!(app.agents_tab(), AgentsTab::Bench);
 
-    // Esc takes LOG back to CHAT, then hands the keys to the list.
+    // Esc takes LOG back to CHAT.
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.chat_tab(), ChatTab::Chat);
-    assert_eq!(app.focus(), PanelFocus::Chat);
-    app.handle_key(key(KeyCode::Esc));
-    assert_eq!(app.focus(), PanelFocus::Swarm);
+    assert_eq!(app.bench.mode, Some(agent_mode("a-1")));
 
     // Any other agent coming on screen brings PROJECTS back.
     app.process_command(UiCommand::SetActiveAgent("other".to_string()));
@@ -219,28 +249,20 @@ fn a_benchmark_and_its_agents_take_turns_with_the_chat_tabs() {
     let (mut app, _rx) = app();
     app.show_chat_tab(ChatTab::Graph);
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    lay_out(&mut app);
+    fold(&mut app, "c1");
+    click(&mut app, "a-1");
     assert_eq!(app.chat_tab(), ChatTab::Chat, "a-1 starts on CHAT");
     app.show_chat_tab(ChatTab::Log);
 
     // A benchmark puts the agent's tabs away, and the agent coming
     // back has them back.
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Home));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, "c2");
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c2".to_string())));
     assert_eq!(app.chat_tab(), ChatTab::Chat);
     assert!(app.chat_tab_layout(80).cells.is_empty());
     assert!(app.no_agent_on_screen());
-    app.focus = PanelFocus::Swarm;
-    for _ in 0..2 {
-        app.handle_key(key(KeyCode::Down));
-    }
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, "a-1");
     assert_eq!(app.bench.mode, Some(agent_mode("a-1")));
     assert_eq!(app.chat_tab(), ChatTab::Log);
 
@@ -264,11 +286,9 @@ fn a_benchmark_and_its_agents_take_turns_with_the_chat_tabs() {
 #[test]
 fn the_form_opened_over_an_agent_goes_back_to_it() {
     let (mut app, _rx) = unfolded();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, "a-1");
     app.show_chat_tab(ChatTab::Log);
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Char('n')));
+    click(&mut app, "+");
     assert_eq!(app.bench.mode, Some(BenchMode::Form));
     assert_eq!(app.chat_tab(), ChatTab::Chat);
 
@@ -280,8 +300,7 @@ fn the_form_opened_over_an_agent_goes_back_to_it() {
 #[test]
 fn coming_back_to_bench_shows_a_benchmark_for_an_agent_gone() {
     let (mut app, _rx) = unfolded();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, "a-1");
     app.show_agents_tab(AgentsTab::Projects);
     let mut gone = agents();
     gone.retain(|agent| agent.id != "a-1");
@@ -295,16 +314,11 @@ fn coming_back_to_bench_shows_a_benchmark_for_an_agent_gone() {
 
 #[test]
 fn a_click_folds_on_the_arrow_and_shows_elsewhere() {
-    let (mut app, _rx) = app();
-    app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
-    app.set_bench_rows_area(Rect::new(1, 2, 40, 12));
-    app.set_new_bench_area(Rect::new(1, 14, 40, 1));
-    let arrow = 1 + u16::try_from(crate::components::ROW_INSET).unwrap();
-    let blank = arrow + u16::try_from(crate::animation::AURA_WIDTH).unwrap();
+    let (mut app, _rx) = in_bench();
+    let blank = arrow() + u16::try_from(crate::animation::AURA_WIDTH).unwrap();
     // Two rows an item: c2 on screen rows 2 and 3, c1 on 4 and 5. c1's
     // icon column unfolds it, and shows nothing.
-    app.click_bench_row(arrow, 4);
+    app.click_bench_row(arrow(), 4);
     assert!(app.bench_unfolded(1));
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c2".to_string())));
     assert_eq!(app.bench_row_at(10, 6), None, "arm-a takes no click");
@@ -313,17 +327,11 @@ fn a_click_folds_on_the_arrow_and_shows_elsewhere() {
     // Its detail row, under the name, is the item too.
     app.click_bench_row(10, 5);
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c1".to_string())));
-    assert_eq!(
-        app.focus(),
-        PanelFocus::Swarm,
-        "a benchmark leaves the keys"
-    );
     app.click_bench_row(10, 9);
     assert_eq!(app.bench.mode, Some(agent_mode("a-1")));
-    assert_eq!(app.focus(), PanelFocus::Chat, "an agent takes them");
 
     // c2 has no agents: its icon column shows it.
-    app.click_bench_row(arrow, 2);
+    app.click_bench_row(arrow(), 2);
     assert_eq!(app.bench.mode, Some(BenchMode::Detail("c2".to_string())));
     // The blank after c1's icon column folds it, as its arrow does.
     app.click_bench_row(blank, 4);
@@ -343,7 +351,6 @@ fn l_shows_a_run_s_log_under_its_benchmark() {
     app.process_command(UiCommand::BenchUpsert(Box::new(c1)));
     app.show_agents_tab(AgentsTab::Bench);
     app.show_bench(BenchMode::Detail("c1".to_string()));
-    app.focus = PanelFocus::Chat;
     app.handle_key(key(KeyCode::Right));
     app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
     assert_eq!(app.agents_tab(), AgentsTab::Bench);

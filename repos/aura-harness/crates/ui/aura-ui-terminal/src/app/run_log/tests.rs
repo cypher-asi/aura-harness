@@ -348,7 +348,7 @@ fn the_tab_animates_only_while_it_fades() {
 
 #[test]
 fn l_in_a_benchmark_shows_the_log_of_the_picked_run() {
-    use crate::app::{AgentsTab, PanelFocus};
+    use crate::app::AgentsTab;
     use crate::events::{BenchArm, BenchRun, BenchView, UiCommand};
     let (tx, mut rx) = tokio::sync::mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
@@ -367,7 +367,6 @@ fn l_in_a_benchmark_shows_the_log_of_the_picked_run() {
         }],
     });
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Chat;
     app.handle_key(KeyEvent::from(KeyCode::Right));
     while rx.try_recv().is_ok() {}
     app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));

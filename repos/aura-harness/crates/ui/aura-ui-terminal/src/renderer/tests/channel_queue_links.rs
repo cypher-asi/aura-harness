@@ -2,9 +2,7 @@
 //! opens the PR, each underlining under the pointer; its times read
 //! relative and redraw the tab only once due.
 
-use super::channel_queue::{
-    queue_buffer, resting_queue_app, row_text, send_queue, zode_queue, TALL,
-};
+use super::channel_queue::{queue_app, queue_buffer, row_text, send_queue, zode_queue, TALL};
 use super::*;
 use crossterm::event::{MouseButton, MouseEventKind};
 
@@ -26,7 +24,7 @@ fn linked_queue(app: &mut crate::App, web: Option<&str>, text: &str) -> (u16, u1
 
 #[test]
 fn test_a_click_on_a_branch_opens_it_on_github_and_the_header_opens_nothing() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     let at = linked_queue(&mut app, Some("https://github.com/o/r"), "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     assert_eq!(
@@ -40,7 +38,7 @@ fn test_a_click_on_a_branch_opens_it_on_github_and_the_header_opens_nothing() {
 
 #[test]
 fn test_a_branch_of_a_repo_off_github_opens_nothing() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     let at = linked_queue(&mut app, None, "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     assert!(app.opened_links().is_empty());
@@ -49,7 +47,7 @@ fn test_a_branch_of_a_repo_off_github_opens_nothing() {
 #[test]
 fn test_the_pointer_on_a_branch_underlines_it_alone() {
     use ratatui::style::Modifier;
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     let at = linked_queue(&mut app, Some("https://github.com/o/r"), "feat/lexer");
     let theme = test_theme();
     let rest = queue_buffer(&mut app, &theme);
@@ -70,7 +68,7 @@ fn test_the_pointer_on_a_branch_underlines_it_alone() {
 
 #[test]
 fn test_queue_times_read_relative_and_say_when_they_next_change() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     let mut queue = zode_queue();
     queue.entries[0].state = crate::events::MergeStateView::Queued;
     queue.entries[0].queued_at =
@@ -100,7 +98,7 @@ fn test_queue_times_read_relative_and_say_when_they_next_change() {
 #[test]
 fn test_the_tab_is_drawn_again_only_once_a_time_is_due() {
     use std::time::{Duration, Instant};
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     render_rows(&mut app, 140);
     app.set_channel_queue_marks(
         Vec::new(),
@@ -134,7 +132,7 @@ fn queue_with_pr(app: &mut crate::App, pr: &str) {
 
 #[test]
 fn test_a_click_on_a_pr_opens_it_and_the_branch_still_opens_the_branch() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     queue_with_pr(&mut app, "https://github.com/o/r/pull/12");
     let rows = render_rows_sized(&mut app, 140, TALL);
     let pr_row = line_with(&rows, "PR #12");
@@ -166,7 +164,7 @@ fn test_a_click_on_a_pr_opens_it_and_the_branch_still_opens_the_branch() {
 #[test]
 fn test_the_pointer_on_a_pr_underlines_it_and_not_the_branch() {
     use ratatui::style::Modifier;
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     queue_with_pr(&mut app, "https://github.com/o/r/pull/12");
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
@@ -192,7 +190,7 @@ fn test_the_pointer_on_a_pr_underlines_it_and_not_the_branch() {
 
 #[test]
 fn test_a_pr_address_without_a_number_fits_its_row_and_still_opens() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     let url = "https://git.example.com/o/r/merge_requests/new?source=fix-escapes";
     queue_with_pr(&mut app, url);
     let rows = render_rows_sized(&mut app, 140, TALL);

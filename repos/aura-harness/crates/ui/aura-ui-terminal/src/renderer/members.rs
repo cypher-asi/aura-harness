@@ -4,9 +4,9 @@
 
 use super::chrome::{Body, ScrollView};
 use super::processes::{format_elapsed, status_icon};
-use super::side_list::{empty_line, name_style, render_empty, Tone};
-use crate::app::{HoverTarget, MemberRow, PanelFocus};
-use crate::components::{cell_style, list_row, CellState};
+use super::side_list::{empty_line, name_style, render_empty, shown_process, Lit, Tone};
+use crate::app::{HoverTarget, MemberRow, MenuTarget};
+use crate::components::{cell_style, list_row};
 use crate::{App, Theme};
 use aura_core_types::time::now_ms;
 use ratatui::{layout::Rect, text::Line, Frame};
@@ -20,20 +20,24 @@ pub(super) fn render_members(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Records;
     if app.members().is_empty() {
         render_empty(frame, inner, "No agent on screen.", theme);
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_members_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::MemberRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.selected_member();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Member(_))
+    );
+    let lit = Lit::new(hovered, (app.selected_member(), menu_open));
+    let shown = shown_process(app);
     let now = now_ms();
     let width = body.width();
     let mut lines: Vec<Line> = app
@@ -43,7 +47,8 @@ pub(super) fn render_members(
         .skip(scroll)
         .take(visible)
         .map(|(i, member)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
+            let process = member.process.as_ref().map(|process| process.id.as_str());
+            let state = lit.state(i, process.is_some() && process == shown);
             let cell = cell_style(
                 theme,
                 state,

@@ -3,7 +3,7 @@
 
 use super::{App, WorkflowPanel};
 use crate::app::wheel_views::wheeled;
-use crate::app::{contains, PanelFocus};
+use crate::app::{contains, AppState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 impl App {
@@ -30,10 +30,7 @@ impl App {
         let editor = &mut workflow.editor;
         match mouse.kind {
             MouseEventKind::Moved => editor.point(column, row),
-            MouseEventKind::Down(MouseButton::Left) => {
-                self.focus = PanelFocus::Chat;
-                editor.press(column, row);
-            }
+            MouseEventKind::Down(MouseButton::Left) => editor.press(column, row),
             MouseEventKind::Drag(MouseButton::Left) => editor.drag(column, row),
             MouseEventKind::Up(MouseButton::Left) => editor.release(column, row),
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -66,7 +63,6 @@ impl App {
                 workflow.panel_scroll = wheeled(workflow.panel_scroll, delta);
             }
             MouseEventKind::Down(MouseButton::Left) => {
-                self.focus = PanelFocus::Sandbox;
                 let link = workflow
                     .links
                     .iter()
@@ -93,38 +89,33 @@ impl App {
         true
     }
 
-    /// A key while a workflow is open and the chat column or its panel has
-    /// the focus. Returns whether it took the key.
+    /// A key while a workflow is open: Esc goes back from the panel's log
+    /// or settings, then closes the workflow; with nothing typed, the
+    /// canvas takes Delete and Backspace, the arrows and the zoom keys.
+    /// A prompt on the input line (a name to type, a delete to confirm)
+    /// takes every key first. Returns whether it took the key.
     pub(crate) fn workflow_key(&mut self, key: KeyEvent) -> bool {
-        let focus = self.focus;
+        if !matches!(self.state(), AppState::Idle | AppState::Processing) {
+            return false;
+        }
+        let typing = !self.input.text.is_empty();
         let Some(workflow) = self.workflow.as_mut() else {
             return false;
         };
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let editor = &mut workflow.editor;
-        match (key.code, focus) {
-            (KeyCode::Esc, _) if workflow.panel != WorkflowPanel::History => {
+        match key.code {
+            KeyCode::Esc if workflow.panel != WorkflowPanel::History => {
                 workflow.panel = WorkflowPanel::History;
                 workflow.panel_scroll = 0;
             }
-            (KeyCode::Esc, _) => self.close_workflow_graph(),
-            (KeyCode::Up | KeyCode::Down, PanelFocus::Sandbox) => {
-                workflow.move_run(key.code == KeyCode::Up);
-            }
-            (KeyCode::Char(c @ ('c' | 'g')), PanelFocus::Sandbox)
-                if workflow.panel == WorkflowPanel::Settings =>
-            {
-                self.secret_key(c);
-            }
-            (KeyCode::Enter, PanelFocus::Sandbox) if !workflow.runs.is_empty() => {
-                let run = workflow.selected_run;
-                self.open_run_log(run);
-            }
-            (KeyCode::Delete | KeyCode::Backspace, PanelFocus::Chat) => {
+            KeyCode::Esc => self.close_workflow_graph(),
+            _ if typing => return false,
+            KeyCode::Delete | KeyCode::Backspace => {
                 let _ = editor.remove_selected();
                 workflow.follow_selection();
             }
-            (KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down, PanelFocus::Chat) => {
+            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down => {
                 let (dx, dy) = arrow(key.code);
                 if alt {
                     editor.nudge((dx, dy));
@@ -134,7 +125,7 @@ impl App {
                     editor.view.clamp(editor.index().bounds());
                 }
             }
-            (KeyCode::Char(c @ ('+' | '=' | '-')), PanelFocus::Chat) => {
+            KeyCode::Char(c @ ('+' | '=' | '-')) => {
                 let to = editor.view.next_level(c != '-');
                 editor.view.zoom = to;
                 editor.view.clamp(editor.index().bounds());

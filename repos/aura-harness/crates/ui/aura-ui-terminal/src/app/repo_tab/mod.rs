@@ -26,7 +26,7 @@ mod tests;
 pub use filter::RepoFilter;
 pub use rows::RepoRow;
 
-use super::{App, NotificationType, PanelFocus, SidePanelTab};
+use super::{App, NotificationType, SidePanelTab};
 use crate::app::wheel_views::WheelList;
 use crate::events::UiEvent;
 use crate::repo::{RepoRequest, RepoView};
@@ -253,7 +253,6 @@ impl App {
         self.panels.sandbox_visible = true;
         self.panels.chat_expanded = false;
         self.show_side_tab(SidePanelTab::Repo);
-        self.focus = PanelFocus::Sandbox;
         if self.repo_on_screen() {
             self.request_repo(false);
         }

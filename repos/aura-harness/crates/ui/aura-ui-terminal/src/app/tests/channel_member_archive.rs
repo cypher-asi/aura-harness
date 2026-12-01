@@ -1,7 +1,7 @@
 //! The ARCHIVE section at the bottom of a channel's MEMBERS: the members
-//! archived once their task was done. The highlight moves into it past
-//! its header, Enter and a click show an archived member's chat, and a
-//! member archived while its chat is on screen keeps it there.
+//! archived once their task was done. A click shows an archived member's
+//! chat and none lands on its header, and a member archived while its
+//! chat is on screen keeps it there.
 
 use super::channel_member_chat::{app_in_channel_with_events, switch_request};
 use super::*;
@@ -46,28 +46,16 @@ fn test_archived_members_come_after_the_members_under_their_header() {
 }
 
 #[test]
-fn test_the_highlight_moves_into_the_archive_past_its_header() {
+fn test_an_archived_members_chat_keeps_the_channel_and_it_has_nothing_to_fold() {
     let (_dir, mut app, mut rx) = app_with_archive();
-    app.focus = PanelFocus::Sandbox;
-    app.select_channel_member(2);
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_channel_member(), 4, "over the header");
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
+    app.select_channel_member(9);
     assert_eq!(app.selected_channel_member(), 5, "clamped to the last");
-    app.handle_key(key(KeyCode::Up));
-    app.handle_key(key(KeyCode::Up));
-    assert_eq!(app.selected_channel_member(), 2, "back over the header");
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(app.selected_channel_member(), 5);
 
-    app.handle_key(key(KeyCode::Enter));
+    app.open_channel_member(5);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("new"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("new"));
     assert!(app.channel_open(), "its chat keeps the channel open");
-    // An archived member has nothing to fold or go up from.
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Left));
+    app.toggle_channel_member(5);
     assert_eq!(app.selected_channel_member(), 5);
     assert_eq!(app.shown_channel_members(), [0, 1, 2, 3, 4, 5]);
 }

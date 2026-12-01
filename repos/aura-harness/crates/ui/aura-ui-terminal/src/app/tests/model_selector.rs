@@ -219,56 +219,25 @@ fn test_agents_command_refreshes_when_opened() {
     assert!(matches!(rx.try_recv(), Ok(UiEvent::RefreshAgents)));
 }
 
-#[test]
-fn test_closing_focused_sandbox_returns_focus_to_chat() {
+/// An app over the sandbox at `dir`, its rows laid out in the side
+/// panel from screen row 11.
+fn app_with_sandbox_rows(dir: &std::path::Path) -> App {
     let mut app = App::new();
-    app.handle_key(key(KeyCode::Tab));
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
-    app.handle_command("/files");
-    assert_eq!(app.focus(), PanelFocus::Chat);
+    app.process_command(UiCommand::SetSandboxRoot(dir.to_path_buf()));
+    app.areas.sandbox = Some(Rect::new(80, 10, 30, 10));
+    app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
+    app
 }
 
 #[test]
-fn test_tab_cycles_visible_panels() {
-    let mut app = App::new();
-    let mut order = Vec::new();
-    for _ in 0..4 {
-        app.handle_key(key(KeyCode::Tab));
-        order.push(app.focus());
-    }
-    assert_eq!(
-        order,
-        [
-            PanelFocus::Records,
-            PanelFocus::Sandbox,
-            PanelFocus::Swarm,
-            PanelFocus::Chat
-        ]
-    );
-
-    app.handle_command("/record");
-    app.handle_command("/agents");
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Chat);
-}
-
-#[test]
-fn test_sandbox_keys_navigate_tree() {
+fn test_clicking_a_sandbox_directory_folds_it() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "").unwrap();
     std::fs::write(dir.path().join("notes.md"), "").unwrap();
 
-    let mut app = App::new();
-    app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
-    app.handle_key(key(KeyCode::Tab));
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
-
-    app.handle_key(key(KeyCode::Enter));
+    let mut app = app_with_sandbox_rows(dir.path());
+    click_at(&mut app, (85, 11));
     let names: Vec<&str> = app
         .sandbox()
         .rows()
@@ -276,40 +245,48 @@ fn test_sandbox_keys_navigate_tree() {
         .map(|r| r.name.as_str())
         .collect();
     assert_eq!(names, ["src", "lib.rs", "notes.md"]);
-
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.sandbox().selected(), 0);
-    app.handle_key(key(KeyCode::Left));
+    click_at(&mut app, (85, 11));
     assert_eq!(app.sandbox().rows().len(), 2);
 }
 
 #[test]
-fn test_arrows_move_input_cursor_when_panel_focused() {
+fn test_keys_stay_with_the_input_after_a_click_on_a_panel() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("notes.md"), "").unwrap();
 
-    let mut app = App::new();
-    app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
-    app.handle_key(key(KeyCode::Tab));
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
+    let mut app = app_with_sandbox_rows(dir.path());
+    click_at(&mut app, (85, 11));
+    let tree: Vec<String> = app
+        .sandbox()
+        .rows()
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
 
-    app.handle_key(key(KeyCode::Char('a')));
-    app.handle_key(key(KeyCode::Char('b')));
+    type_chars(&mut app, "ab");
     app.handle_key(key(KeyCode::Left));
     assert_eq!(app.cursor_pos(), 1);
     app.handle_key(key(KeyCode::Right));
     assert_eq!(app.cursor_pos(), 2);
-    assert_eq!(app.sandbox().rows().len(), 1);
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+    type_chars(&mut app, "c");
+    app.handle_key(key(KeyCode::Up));
+    assert_eq!(app.cursor_pos(), 1, "Up goes up the input");
+    app.handle_key(key(KeyCode::Down));
+    assert_eq!(app.cursor_pos(), 4, "Down goes down it");
+    app.handle_key(key(KeyCode::Tab));
+    type_chars(&mut app, "d");
+    assert_eq!(app.input(), "ab\ncd", "Tab moves no keys to a panel");
 
-    for focus in [PanelFocus::Records, PanelFocus::Swarm] {
-        app.focus = focus;
-        app.handle_key(key(KeyCode::Left));
-        assert_eq!(app.cursor_pos(), 1);
-        app.handle_key(key(KeyCode::Right));
-        assert_eq!(app.cursor_pos(), 2);
-    }
+    let after: Vec<String> = app
+        .sandbox()
+        .rows()
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(after, tree, "the tree took none of them");
+    assert_eq!(app.sandbox().selected(), 0);
 }
 
 #[test]

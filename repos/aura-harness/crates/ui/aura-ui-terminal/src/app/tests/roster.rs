@@ -1,11 +1,26 @@
 use super::*;
+use crate::app::context_menu::MenuItem;
+use crate::app::Pane;
+
+/// Lay out the roster's rows from row 4 and "+ New agent" on row 14.
+fn lay_out_roster(app: &mut App) {
+    app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
+    app.set_definition_rows_area(Rect::new(1, 4, 22, 10));
+    app.set_new_agent_area(Rect::new(1, 14, 22, 1));
+}
+
+/// Pick `item` from the menu of the roster's row `row`.
+fn pick(app: &mut App, row: u16, item: MenuItem) {
+    lay_out_roster(app);
+    assert!(app.open_row_menu(Pane::Agents, 5, 4 + row));
+    app.pick_menu_item(item);
+}
 
 #[test]
-fn test_enter_on_definition_instantiates_it() {
+fn test_start_on_a_definition_instantiates_it() {
     let (mut app, mut rx) = app_with_definitions();
 
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    pick(&mut app, 1, MenuItem::Start);
 
     assert!(matches!(
         rx.try_recv(),
@@ -14,54 +29,40 @@ fn test_enter_on_definition_instantiates_it() {
 }
 
 #[test]
-fn test_enter_on_new_row_creates_definition() {
+fn test_a_definitions_menu_edits_it() {
     let (mut app, mut rx) = app_with_definitions();
 
-    for _ in 0..3 {
-        app.handle_key(key(KeyCode::Down));
-    }
-    assert_eq!(app.selected_definition(), 2);
-    app.handle_key(key(KeyCode::Enter));
-
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::EditDefinition(None))));
-}
-
-#[test]
-fn test_definition_shortcuts_edit_and_create() {
-    let (mut app, mut rx) = app_with_definitions();
-
-    app.handle_key(key(KeyCode::Char('e')));
+    pick(&mut app, 0, MenuItem::Edit);
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::EditDefinition(Some(name))) if name == "explorer"
     ));
-
-    app.handle_key(key(KeyCode::Char('n')));
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::EditDefinition(None))));
     assert!(app.input().is_empty());
 }
 
 #[test]
-fn test_definition_shortcuts_type_when_input_not_empty() {
+fn test_letters_type_in_the_roster() {
     let (mut app, mut rx) = app_with_definitions();
 
-    app.handle_key(key(KeyCode::Char('h')));
-    app.handle_key(key(KeyCode::Char('e')));
+    for letter in ['e', 'n', 'd'] {
+        app.handle_key(key(KeyCode::Char(letter)));
+    }
 
     assert!(rx.try_recv().is_err());
-    assert_eq!(app.input(), "he");
+    assert_eq!(app.input(), "end");
 }
 
 #[test]
 fn test_delete_definition_needs_confirmation() {
     let (mut app, mut rx) = app_with_definitions();
 
-    app.handle_key(key(KeyCode::Char('d')));
+    pick(&mut app, 0, MenuItem::Delete);
     assert!(rx.try_recv().is_err());
     app.handle_key(key(KeyCode::Char('x')));
     assert!(rx.try_recv().is_err());
+    assert!(app.input().is_empty(), "the key answered the prompt");
 
-    app.handle_key(key(KeyCode::Char('d')));
+    pick(&mut app, 0, MenuItem::Delete);
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(
         rx.try_recv(),
@@ -92,7 +93,7 @@ fn test_spawn_allowed_while_processing() {
     let (mut app, mut rx) = app_with_definitions();
     app.chat_state = AppState::Processing;
 
-    app.handle_key(key(KeyCode::Enter));
+    pick(&mut app, 0, MenuItem::Start);
 
     assert!(matches!(
         rx.try_recv(),
@@ -114,37 +115,14 @@ fn test_open_editor_request_is_taken_once() {
 }
 
 #[test]
-fn test_arrows_toggle_agents_tabs_without_switching_agent() {
+fn test_arrows_edit_input_instead_of_toggling_tabs_or_agents() {
     let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
 
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
-    // Left of CHANNELS wraps to the bar's last icon, BENCH's wrench.
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Bench);
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
-
-    // BENCH asks for its list on the way; no agent is switched to.
-    while let Ok(event) = rx.try_recv() {
-        assert!(
-            matches!(event, UiEvent::Bench { .. }),
-            "only BENCH's list was asked for: {event:?}"
-        );
+    for code in [KeyCode::Right, KeyCode::Left, KeyCode::Down, KeyCode::Up] {
+        app.handle_key(key(code));
     }
-}
-
-#[test]
-fn test_arrows_edit_input_instead_of_toggling_tabs() {
-    let (mut app, _rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
+    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+    assert!(rx.try_recv().is_err(), "no agent is switched to");
 
     app.handle_key(key(KeyCode::Char('a')));
     app.handle_key(key(KeyCode::Left));
@@ -184,12 +162,10 @@ fn test_the_agents_app_shows_the_latest_instance_and_projects_gets_its_agent_bac
             ..Default::default()
         },
     ]));
-    app.focus = PanelFocus::Swarm;
 
     // Coming to AGENTS shows the highlighted one's latest instance, an
     // archived one included.
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
+    app.show_agents_tab(AgentsTab::Roster);
     assert_eq!(app.active_agent_id(), "x0");
     assert!(!app.app_empty());
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "x0"));
@@ -199,10 +175,9 @@ fn test_the_agents_app_shows_the_latest_instance_and_projects_gets_its_agent_bac
     assert_eq!(app.active_agent_id(), "r2");
 
     // PROJECTS gets back the agent it was left on, AGENTS the one it showed.
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+    app.show_agents_tab(AgentsTab::Projects);
     assert_eq!(app.active_agent_id(), "aa");
-    app.handle_key(key(KeyCode::Right));
+    app.show_agents_tab(AgentsTab::Roster);
     assert_eq!(app.active_agent_id(), "r2");
 }
 
@@ -228,7 +203,7 @@ fn test_the_agents_app_with_no_instance_shows_nothing_and_refuses_to_send() {
 fn test_spawning_from_roster_shows_projects() {
     let (mut app, mut rx) = app_with_definitions();
 
-    app.handle_key(key(KeyCode::Enter));
+    pick(&mut app, 0, MenuItem::Start);
 
     assert!(matches!(
         rx.try_recv(),
@@ -260,9 +235,7 @@ fn app_with_coordinator(
         definition("reviewer"),
     ]));
     app.process_command(UiCommand::SetChannels(channels));
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
+    app.show_agents_tab(AgentsTab::Roster);
     (app, rx)
 }
 
@@ -282,7 +255,7 @@ fn test_the_agents_app_opens_a_channel_coordinator_the_projects_list_leaves_out(
 }
 
 #[test]
-fn test_enter_on_coordinator_opens_its_latest_instead_of_starting_one() {
+fn test_the_coordinator_opens_its_latest_and_offers_no_start() {
     let (mut app, mut rx) = app_with_coordinator(Vec::new());
     assert!(app.app_empty());
     assert_eq!(
@@ -290,18 +263,16 @@ fn test_enter_on_coordinator_opens_its_latest_instead_of_starting_one() {
         "No coordinator has run yet. Make a channel to start one."
     );
 
-    // With no channel there is none to open: it says how to start one.
-    app.handle_key(key(KeyCode::Enter));
+    // Only the session starts one, for a new channel.
+    lay_out_roster(&mut app);
+    assert!(app.open_row_menu(Pane::Agents, 5, 4));
+    assert_eq!(menu_items(&app), [MenuItem::Edit, MenuItem::Delete]);
+    app.handle_key(key(KeyCode::Esc));
     assert!(rx.try_recv().is_err(), "nothing is started");
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
-    assert!(matches!(
-        app.notification(),
-        Some((text, NotificationType::Warning)) if text.contains("Make a channel")
-    ));
 
-    // A channel's coordinator opens, as a click would, and AGENTS stays.
+    // A channel's coordinator opens on a click, and AGENTS stays.
     app.process_command(UiCommand::SetChannels(vec![coordinated_zode()]));
-    app.handle_key(key(KeyCode::Enter));
+    app.click_definition_row(5, 4);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "co"));
     assert!(rx.try_recv().is_err(), "no InstantiateDefinition");
     assert_eq!(app.agents_tab(), AgentsTab::Roster);
@@ -329,7 +300,6 @@ fn test_clicking_tab_bar_switches_tabs() {
         0,
     ));
     assert_eq!(app.agents_tab(), AgentsTab::Roster);
-    assert_eq!(app.focus(), PanelFocus::Swarm);
 
     let divider = start(AgentsTab::Roster) - 1;
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), divider, 1));
@@ -463,31 +433,5 @@ fn test_refolding_project_keeps_active_agent_selected() {
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 4));
 
     assert_eq!(app.selected_agent(), active);
-    assert!(rx.try_recv().is_err());
-}
-
-#[test]
-fn test_arrow_in_agents_column_switches_immediately() {
-    let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
-
-    app.handle_key(key(KeyCode::Down));
-
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
-}
-
-#[test]
-fn test_enter_on_new_agent_row_creates_agent() {
-    let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
-
-    app.handle_key(key(KeyCode::Down));
-    let _ = rx.try_recv();
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_agent(), 5);
-    assert!(rx.try_recv().is_err());
-
-    app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::SelectingFolder);
     assert!(rx.try_recv().is_err());
 }

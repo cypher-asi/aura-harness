@@ -1,5 +1,4 @@
 use super::*;
-use crate::app::PanelFocus;
 use crate::canvas::{AgentStep, Edge, NodeKind, Placement, RunStatus, RunStep, Trigger};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
@@ -241,7 +240,6 @@ fn nodes_are_dragged_connected_and_deleted_from_the_app() {
         .unwrap()
         .at;
     assert_eq!(moved, (66, 12));
-    app.focus = PanelFocus::Chat;
     app.handle_key(KeyEvent::from(KeyCode::Delete));
     let graph = app.open_workflow_state().unwrap().editor.graph();
     assert!(graph.node("write").is_none());

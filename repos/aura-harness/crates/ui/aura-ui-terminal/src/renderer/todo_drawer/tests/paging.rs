@@ -113,14 +113,13 @@ fn the_wheel_scrolls_loaded_items_and_moves_no_highlight() {
     let first = tall(&mut app);
     click_on(&mut app, &first, "+55 more");
     let before = tall(&mut app);
-    let (focus, agent) = (app.focus(), app.active_agent_id().to_string());
+    let agent = app.active_agent_id().to_string();
     for _ in 0..3 {
         wheel(&mut app, on_rows(&before), MouseEventKind::ScrollDown);
     }
     let after = tall(&mut app);
     let (head, _) = header(&after).unwrap();
     assert!(after[head + 1].contains("Item 3 "), "{:?}", after[head + 1]);
-    assert_eq!(app.focus(), focus, "the focus stays");
     assert_eq!(app.active_agent_id(), agent, "no agent opened");
 
     // Alt+PgUp scrolls back a page, Alt+PgDn on.

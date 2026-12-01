@@ -1,15 +1,5 @@
+use super::support::cell_point;
 use super::*;
-
-/// The window point at the middle of cell `(col, row)` of the grid.
-fn cell_point(stage: &Stage, col: u16, row: u16) -> Point {
-    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
-    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
-    let bar = tab_bar::height(&stage.shell.metrics);
-    Point::new(
-        origin.x + (f32::from(col) + 0.5) * cell.width,
-        origin.y + (f32::from(row) + 0.5) * cell.height + bar,
-    )
-}
 
 #[test]
 fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {

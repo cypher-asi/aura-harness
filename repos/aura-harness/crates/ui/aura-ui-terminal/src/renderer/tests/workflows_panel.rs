@@ -2,7 +2,7 @@
 //! workflow", the open workflow in the main area, and the wheel.
 
 use super::*;
-use crate::app::{AgentsTab, PanelFocus};
+use crate::app::AgentsTab;
 use crate::events::{WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};
 use aura_core_types::time::now_ms;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
@@ -120,13 +120,16 @@ fn a_scheduled_run_today_shows_its_time() {
 
 #[test]
 fn an_open_workflow_takes_the_main_area() {
+    use crossterm::event::MouseButton;
+
     let mut app = workflows_app(views());
-    app.focus = PanelFocus::Swarm;
     let rows = render_rows(&mut app, 200);
     assert!(rows
         .iter()
         .any(|row| row.contains("Pick a workflow on the left")));
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
+    let buffer = render_buffer(&mut app, 200);
+    let row = row_of(&buffer, "nightly");
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (5, row));
     let rows = render_rows(&mut app, 200);
     assert!(rows.iter().any(|row| row.contains("Opening its canvas…")));
     assert!(rows.iter().filter(|row| row.contains("nightly")).count() >= 2);
@@ -142,7 +145,6 @@ fn the_wheel_scrolls_workflows_without_moving_the_highlight() {
         })
         .collect();
     let mut app = workflows_app(rows);
-    app.focus = PanelFocus::Swarm;
     let buffer = render_buffer(&mut app, 200);
     let row = row_of(&buffer, "flow 00");
     for _ in 0..5 {
@@ -154,7 +156,8 @@ fn the_wheel_scrolls_workflows_without_moving_the_highlight() {
     app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::empty()));
     let rows = render_rows(&mut app, 200);
     assert!(
-        rows.iter().any(|r| r.contains("flow 01")),
-        "a key brings it back"
+        rows.iter().all(|r| !r.contains("flow 00")),
+        "a key leaves it where the wheel put it"
     );
+    assert_eq!(app.selected_workflow(), 0);
 }

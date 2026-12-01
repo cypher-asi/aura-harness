@@ -1,7 +1,8 @@
 use super::*;
-use crate::app::PanelFocus;
+use crate::app::context_menu::MenuItem;
+use crate::app::Pane;
 use crate::events::{ProcessKind, ProcessStatus, UiCommand};
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use tokio::sync::mpsc;
 
 fn process(id: &str, status: ProcessStatus, killable: bool) -> ProcessSummary {
@@ -26,8 +27,9 @@ fn app() -> (App, mpsc::Receiver<UiEvent>) {
         process("b", ProcessStatus::Running, false),
         process("c", ProcessStatus::Exited, true),
     ]));
-    app.focus = PanelFocus::Sandbox;
     app.show_side_tab(SidePanelTab::Processes);
+    app.areas.sandbox = Some(Rect::new(80, 10, 30, 12));
+    app.set_process_rows_area(Rect::new(81, 13, 28, 8), 0);
     (app, rx)
 }
 
@@ -35,52 +37,36 @@ fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::from(code)
 }
 
-#[test]
-fn shift_arrows_switch_tabs_and_plain_arrows_stay_in_the_list() {
-    let mut app = App::new();
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    assert_eq!(app.side_tab(), SidePanelTab::Repo);
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.side_tab(), SidePanelTab::Repo);
-    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
-    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(
-        app.side_tab(),
-        SidePanelTab::Host,
-        "HOST's icon is the bar's last tab"
-    );
-    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(app.side_tab(), SidePanelTab::Tasks);
-    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(app.side_tab(), SidePanelTab::Trace);
-    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(app.side_tab(), SidePanelTab::Processes);
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.side_tab(), SidePanelTab::Processes);
-    for _ in 0..4 {
-        app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    }
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+/// The screen row of process row `index`.
+fn row_of(index: u16) -> u16 {
+    13 + index
+}
+
+/// Open the menu of process row `index` and pick `item` from it.
+fn pick(app: &mut App, index: u16, item: MenuItem) {
+    assert!(app.open_row_menu(Pane::Side, 82, row_of(index)));
+    app.pick_menu_item(item);
 }
 
 #[test]
-fn home_and_end_move_the_list_not_the_input() {
-    let (mut app, _rx) = app();
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(app.selected_process(), 2);
-    app.handle_key(key(KeyCode::Home));
+fn keys_leave_the_side_panel_to_the_pointer() {
+    let (mut app, mut rx) = app();
+    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(app.side_tab(), SidePanelTab::Processes);
+    for code in [KeyCode::End, KeyCode::Char('k'), KeyCode::Char('o')] {
+        app.handle_key(key(code));
+    }
     assert_eq!(app.selected_process(), 0);
-    assert!(app.input().is_empty());
+    assert!(app.pending.kill.is_none());
+    assert!(rx.try_recv().is_err(), "no agent is opened");
+    assert_eq!(app.input(), "ko");
 }
 
 #[test]
 fn selection_follows_the_process_across_updates() {
     let (mut app, _rx) = app();
-    app.handle_key(key(KeyCode::Down));
+    app.click_side_panel(82, row_of(1));
     assert_eq!(app.selected_process_data().unwrap().id, "b");
-    app.handle_key(key(KeyCode::Enter));
     assert!(matches!(app.detail_view(), Some(DetailView::Process(p)) if p.id == "b"));
 
     let mut finished = process("b", ProcessStatus::Killed, false);
@@ -99,39 +85,36 @@ fn selection_follows_the_process_across_updates() {
 }
 
 #[test]
-fn kill_asks_first_and_only_for_live_killable_processes() {
+fn kill_asks_first_and_only_live_killable_processes_offer_it() {
     let (mut app, mut rx) = app();
-    app.handle_key(key(KeyCode::Char('k')));
+    pick(&mut app, 0, MenuItem::Kill);
     assert_eq!(app.pending.kill.as_deref(), Some("a"));
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::KillProcess(id)) if id == "a"));
 
-    app.handle_key(key(KeyCode::Char('k')));
+    pick(&mut app, 0, MenuItem::Kill);
     app.handle_key(key(KeyCode::Char('n')));
     assert!(rx.try_recv().is_err());
     assert!(app.input().is_empty());
 
     for index in [1, 2] {
-        app.side.processes.selected = index;
-        app.handle_key(key(KeyCode::Delete));
-        assert!(app.pending.kill.is_none());
-        assert!(app.notification().is_some());
+        assert!(app.open_row_menu(Pane::Side, 82, row_of(index)));
+        let items = app.context_menu().map(|menu| menu.items.clone());
+        assert_eq!(items, Some(vec![MenuItem::OpenAgent]), "row {index}");
     }
 }
 
 #[test]
-fn o_opens_the_agent_at_the_root_of_the_process() {
+fn open_agent_opens_the_agent_at_the_root_of_the_process() {
     let (mut app, mut rx) = app();
-    app.handle_key(key(KeyCode::Char('o')));
+    pick(&mut app, 0, MenuItem::OpenAgent);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "root"));
 }
 
 #[test]
 fn clicking_tabs_and_rows() {
     let (mut app, _rx) = app();
-    app.areas.sandbox = Some(Rect::new(80, 10, 30, 12));
     app.set_side_tabs_area(Rect::new(81, 11, 28, 1));
-    app.set_process_rows_area(Rect::new(81, 13, 28, 8), 0);
     let click = |column, row| MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column,

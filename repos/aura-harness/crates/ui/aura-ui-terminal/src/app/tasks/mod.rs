@@ -75,12 +75,10 @@
 use crate::app::wheel_views::WheelList;
 use std::collections::HashMap;
 
-use super::processes::SIDE_PAGE;
 use super::side_scope::AgentFilter;
 use super::App;
 use crate::events::{PlanView, TaskView, TodoView};
 use chrono::NaiveDate;
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 mod actions;
@@ -467,24 +465,6 @@ impl App {
     pub fn set_task_rows_area(&mut self, area: Rect, scroll: usize) {
         self.areas.task_rows = Some(area);
         self.areas.tasks_scroll = scroll;
-    }
-
-    /// Keys of the TASKS tab: Enter opens the row, Right unfolds what is
-    /// under it and Left folds it. `p`, `t` and Space are side-list
-    /// shortcuts.
-    pub(super) fn handle_tasks_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.task_list.move_by(-1),
-            KeyCode::Down => self.task_list.move_by(1),
-            KeyCode::PageUp => self.task_list.move_by(-SIDE_PAGE),
-            KeyCode::PageDown => self.task_list.move_by(SIDE_PAGE),
-            KeyCode::Home => self.task_list.select(0),
-            KeyCode::End => self.task_list.select(usize::MAX),
-            KeyCode::Enter => self.open_selected_task_row(),
-            KeyCode::Right => self.task_list.set_selected_open(true),
-            KeyCode::Left => self.task_list.set_selected_open(false),
-            _ => {}
-        }
     }
 }
 

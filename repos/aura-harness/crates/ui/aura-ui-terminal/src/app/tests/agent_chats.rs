@@ -7,24 +7,21 @@ fn test_agents_column_visible_by_default() {
 }
 
 #[test]
-fn test_enter_in_agents_column_selects_agent() {
-    let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
+fn test_clicking_an_agent_selects_it() {
+    let (mut app, mut rx) = app_with_agent_areas();
 
-    // Down off the first agent skips the next project's header to its agent.
-    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::empty()));
+    // bb's row, under its project's header.
+    click_at(&mut app, (5, 8));
     assert_eq!(app.selected_agent(), 4);
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
 
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 }
 
 #[test]
-fn test_enter_on_active_agent_sends_nothing() {
-    let (mut app, mut rx) = app_with_agents();
-    app.focus = PanelFocus::Swarm;
+fn test_clicking_the_active_agent_sends_nothing() {
+    let (mut app, mut rx) = app_with_agent_areas();
 
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
+    click_at(&mut app, (5, 5));
 
     assert!(rx.try_recv().is_err());
 }
@@ -387,11 +384,9 @@ fn enter_again_right_after_queueing_sends_the_message_now() {
     submit(&mut app, "second");
     assert!(rx.try_recv().is_ok());
 
-    // Before the event loop's `SetQueue` arrives, and with another panel
-    // holding the keys.
+    // Before the event loop's `SetQueue` arrives.
     submit(&mut app, "third");
     assert!(rx.try_recv().is_ok());
-    app.focus = super::super::PanelFocus::Swarm;
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert!(matches!(
         rx.try_recv(),

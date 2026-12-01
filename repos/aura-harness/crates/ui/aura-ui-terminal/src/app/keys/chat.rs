@@ -7,7 +7,8 @@ use crate::{events::UiEvent, terminal::KeyResult};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
-    /// Handle key when chat panel is focused.
+    /// Handle a key for the input line and the chat, once no view or
+    /// overlay took it.
     pub(in crate::app) fn handle_chat_key(&mut self, key: KeyEvent) -> KeyResult {
         if self.chat_scroll_edge_key(key) || self.input_edge_key(key) {
             return KeyResult::continue_running();

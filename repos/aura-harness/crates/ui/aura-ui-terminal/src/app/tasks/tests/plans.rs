@@ -89,8 +89,14 @@ fn selecting_a_folded_task_opens_its_group_and_item() {
     assert_eq!(list.selected(), 1);
 }
 
+/// Pick Go to task from the menu of row `index`.
+fn go_to_task(app: &mut App, index: usize) {
+    let row = app.task_list().rows()[index];
+    app.run_task_item(MenuItem::GoToTask, row);
+}
+
 #[test]
-fn t_selects_the_task_doing_a_todo_or_item_or_says_why_not() {
+fn go_to_task_selects_the_task_doing_a_todo_or_item_or_says_why_not() {
     let (mut auth, mut tasks) = building();
     auth.todos[1].task = Some("build".to_string());
     tasks.push(part("p3", "r", R));
@@ -108,29 +114,24 @@ fn t_selects_the_task_doing_a_todo_or_item_or_says_why_not() {
         ]
     );
 
-    press(&mut app, KeyCode::Char('t'));
+    go_to_task(&mut app, 1);
     assert_eq!(notice(&app), Some("Select a todo to jump to its task"));
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Left);
-    press(&mut app, KeyCode::Char('t'));
+    toggle_row(&mut app, 2);
+    go_to_task(&mut app, 2);
     assert_eq!(selected_shape(&app), "  @p1", "the todo opens to show it");
 
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('t'));
+    go_to_task(&mut app, 4);
     assert_eq!(notice(&app), Some("This todo is part of the plan's build"));
     assert_eq!(selected_shape(&app), "#auth 1", "the highlight stays put");
 
-    press(&mut app, KeyCode::End);
-    press(&mut app, KeyCode::Char('t'));
+    go_to_task(&mut app, 9);
     assert_eq!(notice(&app), Some("No task is doing this todo"));
-    press(&mut app, KeyCode::Up);
-    press(&mut app, KeyCode::Up);
-    press(&mut app, KeyCode::Char('t'));
+    go_to_task(&mut app, 7);
     assert_eq!(selected_shape(&app), "  @p3", "an item's task");
 }
 
 #[test]
-fn enter_and_clicks_show_the_agent_and_fold_on_the_icon() {
+fn clicks_show_the_agent_and_fold_on_the_icon() {
     let (tx, mut rx) = mpsc::channel(8);
     let mut app = App::new().with_event_sender(tx);
     app.process_command(UiCommand::SetTasks(vec![

@@ -1,6 +1,6 @@
 //! The pointer: over the grid it is the terminal UI's mouse, cell by
 //! cell; on the panels' title bars and the borders between them it picks
-//! tabs, focuses panels and drags; on the tab bar it works the tabs and
+//! tabs, works the bars' boxes and drags; on the tab bar it works the tabs and
 //! the window, which has no frame from the system: empty bar space moves
 //! it and its edges resize it. On the GRAPH tab's canvas, which the
 //! window draws, it drags the view by the pixel, clicks cards, and with

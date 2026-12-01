@@ -17,15 +17,20 @@
 //! COST
 //!   Now       €0.0500/h est.
 //!
-//! [p] pull changes  [s] sleep  [m] move
+//! [ pull changes ]  [ sleep ]  [ move ]
 //! ```
+//!
+//! A click on a button works it. Buttons that do not fit on one line go
+//! on to the next.
 
-use super::chrome::Body;
+use super::chrome::{pad_sides, Body};
 use super::side_list::render_empty;
 use crate::animation::shimmer_spans;
-use crate::app::{switch_button, switch_label, switch_rect, PanelFocus, SideScope, SWITCH_GAP};
+use crate::app::{
+    switch_button, switch_label, switch_rect, HoverTarget, Pane, SideScope, SWITCH_GAP,
+};
 use crate::components::{Info, Value};
-use crate::host::{HostView, PlacementState, PlacementView};
+use crate::host::{HostAction, HostView, PlacementState, PlacementView};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -143,13 +148,56 @@ fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Ve
             }
         }
     }
-    let actions: Vec<(char, &str)> = view
-        .actions
-        .iter()
-        .map(|action| (action.key(), action.label()))
-        .collect();
-    info.actions(&actions);
     info.into_lines()
+}
+
+/// Columns between two HOST buttons.
+const BUTTON_GAP: &str = "  ";
+
+/// Where a HOST button is drawn: its line among the button lines, then
+/// its first column and width on that line.
+type ButtonSpot = (usize, u16, u16);
+
+/// The HOST buttons, `[ pull changes ]  [ sleep ]`, as many to a line as
+/// fit in `width` columns, the one under the pointer shaded as a hovered
+/// button. Returns the lines and where each button is on them.
+fn button_lines(
+    actions: &[HostAction],
+    hovered: Option<usize>,
+    width: usize,
+    theme: &Theme,
+) -> (Vec<Line<'static>>, Vec<ButtonSpot>) {
+    let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut spots = Vec::new();
+    let mut column = 0;
+    for (index, action) in actions.iter().enumerate() {
+        let label = format!("[ {} ]", action.label());
+        let label_width = label.chars().count();
+        match lines.last_mut() {
+            Some(spans) if column + BUTTON_GAP.len() + label_width <= width => {
+                spans.push(Span::raw(BUTTON_GAP));
+                column += BUTTON_GAP.len();
+            }
+            _ => {
+                lines.push(Vec::new());
+                column = 0;
+            }
+        }
+        let style = if hovered == Some(index) {
+            Style::default()
+                .fg(theme.colors.foreground)
+                .bg(theme.colors.surface_hover)
+        } else {
+            Style::default().fg(theme.colors.text)
+        };
+        let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+        spots.push((lines.len() - 1, at(column), at(label_width)));
+        if let Some(spans) = lines.last_mut() {
+            spans.push(Span::styled(label, style));
+        }
+        column += label_width;
+    }
+    (lines.into_iter().map(Line::from).collect(), spots)
 }
 
 /// The merge queue runners' rows, under their own heading, in the list
@@ -183,15 +231,44 @@ pub(super) fn render_host(
     app: &mut App,
     theme: &Theme,
 ) {
+    app.set_host_buttons(Vec::new());
     let Some(view) = app.host_view() else {
         render_empty(frame, inner, "Reading the host…", theme);
         return;
     };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let body = Body::new(area, inner);
     let project = app.side_scope() == SideScope::Project;
-    let lines = host_lines(view, project, body.text_width(), theme);
+    let actions = view.actions.clone();
+    let mut lines = host_lines(view, project, body.text_width(), theme);
+    let hovered = match app.hover() {
+        Some(HoverTarget::HostButton(index)) => Some(index),
+        _ => None,
+    };
+    let (buttons, spots) = button_lines(&actions, hovered, body.text_width(), theme);
+    let top = lines.len() + 1;
+    if !buttons.is_empty() {
+        lines.push(Line::default());
+        lines.extend(buttons);
+    }
     let first = app.sync_host_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
+    app.set_document_rows(Pane::Side, body.rows(), first);
+    let text = pad_sides(body.rows());
+    let areas = spots
+        .into_iter()
+        .zip(actions)
+        .filter_map(|((line, x, width), action)| {
+            let row = (top + line)
+                .checked_sub(first)
+                .filter(|&row| row < body.visible())?;
+            let y = text.y + u16::try_from(row).ok()?;
+            (x < text.width).then(|| {
+                (
+                    Rect::new(text.x + x, y, width.min(text.width - x), 1),
+                    action,
+                )
+            })
+        });
+    app.set_host_buttons(areas.collect());
     body.draw_document(frame, lines, first, theme);
 }
 
@@ -264,7 +341,9 @@ mod tests {
             assert!(shown.contains("cypher-asi/aura-harness"), "{shown}");
             let detail = format!("aura-queue-1a2b3c4d · 16x64 · {state} · €0.94/h · €2.10 today");
             assert!(shown.contains(&detail), "{state}: {shown}");
-            assert!(shown.contains("stop queue runner"), "{shown}");
+            let (buttons, _) = button_lines(&view.actions, None, 140, &theme);
+            let buttons = text(&buttons).join("\n");
+            assert!(buttons.contains("[ stop queue runner ]"), "{buttons}");
         }
         assert!(!text(&host_lines(&view(), false, 140, &theme))
             .join("\n")
@@ -336,13 +415,19 @@ mod tests {
             "no tab spells out its keys: {all}"
         );
         assert!(all.contains('┃'), "the scrollbar's thumb: {all}");
-        assert!(!all.contains("[p] pull changes"), "the buttons are below");
+        assert!(!all.contains("[ pull changes ]"), "the buttons are below");
 
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        let side = app.areas.sandbox.expect("the side panel");
+        for _ in 0..40 {
+            app.handle_mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::ScrollDown,
+                column: side.x + 2,
+                row: side.y + 3,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            });
+        }
         let all = screen(&mut app);
-        assert!(all.contains("[p] pull changes"), "{all}");
+        assert!(all.contains("[ pull changes ]"), "{all}");
         assert!(!all.contains("boxd · aura-re36-3f9c"), "{all}");
     }
 
@@ -358,9 +443,17 @@ mod tests {
                 .any(|l| l.contains("Memory    ████░░░░░░ 6.0 GiB of 16.0 GiB")),
             "{lines:?}"
         );
-        assert!(lines
-            .last()
-            .is_some_and(|l| l.contains("[p] pull changes") && l.contains("[s] sleep")));
+        let theme = Theme::default();
+        let (buttons, spots) = button_lines(&view.actions, None, 80, &theme);
+        assert_eq!(text(&buttons), ["[ pull changes ]  [ sleep ]"]);
+        assert_eq!(spots, [(0, 0, 16), (0, 18, 9)]);
+        let (buttons, spots) = button_lines(&view.actions, None, 20, &theme);
+        assert_eq!(
+            text(&buttons),
+            ["[ pull changes ]", "[ sleep ]"],
+            "a button that does not fit goes on the next line"
+        );
+        assert_eq!(spots, [(0, 0, 16), (1, 0, 9)]);
         assert!(
             !lines.iter().any(|l| l == "PROJECT"),
             "project rows only in project scope"

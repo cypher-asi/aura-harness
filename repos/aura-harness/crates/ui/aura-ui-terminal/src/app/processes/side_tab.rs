@@ -160,26 +160,4 @@ impl SidePanelTab {
             TabLayout::new(Self::LABELLED, Self::label, Self::short_label, width)
         }
     }
-
-    /// The tab after this one in [`Self::tabs`], wrapping around. A tab
-    /// that is not listed goes to the first.
-    pub(in crate::app) fn next(self, channel_open: bool) -> Self {
-        let tabs = Self::tabs(channel_open);
-        let next = tabs
-            .iter()
-            .position(|&tab| tab == self)
-            .map_or(0, |at| (at + 1) % tabs.len());
-        tabs.get(next).copied().unwrap_or_default()
-    }
-
-    /// The tab before this one in [`Self::tabs`], wrapping around. A tab
-    /// that is not listed goes to the last.
-    pub(in crate::app) fn prev(self, channel_open: bool) -> Self {
-        let tabs = Self::tabs(channel_open);
-        let prev = tabs
-            .iter()
-            .position(|&tab| tab == self)
-            .map_or(tabs.len() - 1, |at| (at + tabs.len() - 1) % tabs.len());
-        tabs.get(prev).copied().unwrap_or_default()
-    }
 }

@@ -3,7 +3,6 @@ use crate::app::tasks::TaskRow;
 use crate::events::{
     AgentSummary, PlanView, ProcessKind, TaskView, TodoState, TodoView, TraceNode, UiCommand,
 };
-use crossterm::event::{KeyCode, KeyEvent};
 
 fn agent(id: &str, project: &str, depth: usize) -> AgentSummary {
     AgentSummary {
@@ -381,15 +380,15 @@ fn dropping_the_current_plan_hides_it_and_clamps_the_highlight() {
 }
 
 #[test]
-fn t_on_a_todo_whose_task_the_scope_hides_points_at_the_button() {
+fn go_to_task_on_a_todo_whose_task_the_scope_hides_points_at_the_button() {
     let mut app = app();
     app.process_command(UiCommand::SetPlans(vec![plan("plan-a", Some("tb"))]));
-    app.focus = crate::app::PanelFocus::Sandbox;
     app.show_side_tab(crate::app::SidePanelTab::Tasks);
     app.task_list.select(2);
     assert_eq!(highlighted(&app).as_deref(), Some("#plan-a"));
 
-    app.handle_key(KeyEvent::from(KeyCode::Char('t')));
+    let row = app.task_list().rows()[2];
+    app.run_task_item(crate::app::context_menu::MenuItem::GoToTask, row);
     assert_eq!(
         app.notification().map(|(text, _)| text.as_str()),
         Some("Another agent is doing this todo; the * button lists it")

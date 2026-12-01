@@ -6,7 +6,7 @@ use super::chrome::Body;
 use super::header::HeaderInfo;
 use super::processes::format_elapsed;
 use super::side_list::render_empty;
-use crate::app::PanelFocus;
+use crate::app::Pane;
 use crate::components::{Info, Value};
 use crate::events::{PolicyView, ToolPolicyState};
 use crate::mode_command::ApprovalLevel;
@@ -37,10 +37,10 @@ pub(super) fn render_policies(
         render_empty(frame, inner, "No kernel open for this agent.", theme);
         return;
     };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Records);
+    let body = Body::new(area, inner);
     let lines = policy_lines(view, body.text_width(), theme);
     let first = app.sync_policies_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Records, body.rows(), first);
+    app.set_document_rows(Pane::Records, body.rows(), first);
     body.draw_document(frame, lines, first, theme);
 }
 
@@ -258,6 +258,19 @@ mod tests {
         app
     }
 
+    /// Turn the wheel over the Kernel panel down to the document's end.
+    fn wheel_to_the_end(app: &mut App) {
+        let panel = app.areas.records.expect("the Kernel panel is drawn");
+        for _ in 0..40 {
+            app.handle_mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::ScrollDown,
+                column: panel.x + 2,
+                row: panel.y + 2,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            });
+        }
+    }
+
     #[test]
     fn the_tab_lists_status_capabilities_and_how_each_tool_resolves() {
         let mut app = app_on_policies();
@@ -283,9 +296,7 @@ mod tests {
         assert!(!screen.contains("⇧←→ tabs"), "no tab spells out its keys");
 
         // The panel is short: the last sections are further down.
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        wheel_to_the_end(&mut app);
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("`cargo test` commands"), "{screen}");
         assert!(screen.contains("INTEGRATIONS"), "{screen}");
@@ -324,9 +335,7 @@ mod tests {
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Strict)));
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("STRICT │"), "the header names the level");
-        app.handle_key(crossterm::event::KeyEvent::from(
-            crossterm::event::KeyCode::End,
-        ));
+        wheel_to_the_end(&mut app);
         let screen = render_rows(&mut app, 240, 50).join("\n");
         assert!(screen.contains("ignored at strict"), "{screen}");
     }

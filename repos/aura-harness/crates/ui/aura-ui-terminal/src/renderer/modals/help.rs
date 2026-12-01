@@ -47,27 +47,22 @@ const COMMANDS: [(&str, &str); 32] = [
 ];
 
 /// The keys.
-const KEYS: [(&str, &str); 22] = [
+const KEYS: [(&str, &str); 20] = [
     ("Enter / Shift+Enter", "Send / new line"),
     ("@path", "Attach a file or folder"),
     ("Ctrl+V", "Paste an image (or text)"),
     ("Ctrl+G", "Edit the input in $EDITOR"),
     ("$ / Esc", "Open the terminal / back to chat"),
-    ("Tab", "Switch panels"),
     ("Shift+Tab", "Approval level (yolo→ask→strict)"),
-    ("↑/↓", "Navigate / History"),
+    ("↑/↓", "Input lines, then history"),
     ("Ctrl+↑/↓", "Input: to its start / end"),
     ("Ctrl+N", "New project (pick its folder)"),
-    ("Space / Shift+Space", "Fold agent / its project"),
-    ("Shift+←/→", "Panel tabs: TERMINAL, GRAPH"),
+    ("Shift+←/→", "Panel tabs, with nothing typed"),
+    ("Nothing typed", "Keys work GRAPH, TIME, LOG, BENCH"),
     ("Ctrl+X", "Chat panel full screen"),
-    ("o / k / l", "Process: open agent, kill, log"),
     ("Alt+↑/↓/1..7 Alt+T", "Agent, app, thinking level"),
-    (
-        "n r c x e g",
-        "Workflows: new, rename, copy, delete, on/off, run",
-    ),
-    ("Mouse", "Wheel/click agents to switch"),
+    ("Click / wheel", "Open a list's row / scroll it"),
+    ("Right-click", "A row's actions: fold, kill, run…"),
     ("PgUp/PgDn Ctrl+Home/End", "Scroll chat, to end"),
     ("Ctrl+O", "Expand/collapse thinking & tools"),
     ("Click", "A summary, then a step's details"),

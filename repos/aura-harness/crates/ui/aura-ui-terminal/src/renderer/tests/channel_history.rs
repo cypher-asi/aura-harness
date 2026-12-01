@@ -3,9 +3,9 @@
 
 use super::channels::channels_app;
 use super::*;
-use crate::app::{PaneTab, PanelFocus, SidePanelTab};
+use crate::app::{PaneTab, SidePanelTab};
 use crate::events::{ChannelPostAuthor, ChannelPostView, MessageData, UiCommand};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::backend::TestBackend;
 
 const LONG: &str = "Please make every link in the footer open in a new tab, and while you \
@@ -67,6 +67,15 @@ fn row_with(rows: &[String], needle: &str) -> usize {
     rows.iter()
         .position(|row| row.contains(needle))
         .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", rows.join("\n")))
+}
+
+/// Click the first cell showing `text` on the screen drawn 160 by 40.
+fn click_text(app: &mut crate::App, text: &str) {
+    let rows = render_rows_sized(app, 160, 40);
+    let y = row_with(&rows, text);
+    let x = char_column(&rows[y], text);
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
 }
 
 /// The side panel's column of `rows`, from the column of its tab bar.
@@ -221,9 +230,8 @@ fn draw(app: &mut crate::App) -> ratatui::buffer::Buffer {
 }
 
 #[test]
-fn test_enter_jumps_the_chat_back_to_the_message_and_lights_it() {
+fn test_a_click_jumps_the_chat_back_to_the_message_and_lights_it() {
     let mut app = history_app(three_posts());
-    app.focus = PanelFocus::Sandbox;
     let rows = render_rows_sized(&mut app, 160, 40);
     assert!(chat_shows(&rows, "note 79"), "the chat starts at its end");
     assert_eq!(
@@ -232,14 +240,8 @@ fn test_enter_jumps_the_chat_back_to_the_message_and_lights_it() {
         "only the list has it"
     );
 
-    // The oldest is the second item.
-    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert_eq!(
-        app.focus(),
-        PanelFocus::Sandbox,
-        "the focus stays on the list"
-    );
+    click_text(&mut app, "Kick off the footer work");
+    assert_eq!(app.selected_history_item(), 1, "the oldest, second");
     let buffer = draw(&mut app);
     let rows: Vec<String> = (0..buffer.area.height)
         .map(|y| {
@@ -284,7 +286,6 @@ fn test_a_click_on_an_item_jumps_and_the_wheel_moves_only_the_list() {
         })
         .collect();
     let mut app = history_app(posts);
-    app.focus = PanelFocus::Sandbox;
     let rows = render_rows_sized(&mut app, 160, 40);
     let y = row_with(&rows, "message number 29");
     let x = char_column(&rows[y], "message number 29");
@@ -317,7 +318,6 @@ fn test_a_jump_from_a_members_chat_goes_back_to_the_channels() {
     // The worker's own chat is on screen.
     app.process_command(UiCommand::SetActiveAgent("wk".to_string()));
     assert!(app.member_chat().is_some());
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    click_text(&mut app, "Kick off the footer work");
     assert!(app.chat_jumping(), "the jump waits for the channel's chat");
 }

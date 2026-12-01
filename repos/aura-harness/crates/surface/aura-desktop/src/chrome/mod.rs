@@ -3,7 +3,7 @@
 //! each as wide as its label and always outlined, then the panel's info
 //! at the right end. A panel without tabs shows its title in a box with a
 //! faint edge; a panel with tabs outlines the box of the one it shows in
-//! the accent, whether or not the panel has focus. Labels are never bold:
+//! the accent. Labels are never bold:
 //! the shown tab's and the title in the content gray, the others muted. A
 //! bar over a view that closes, such as a file shown over the chat, ends
 //! in a close box; a panel that expands to fill the window has an expand

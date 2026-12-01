@@ -25,8 +25,7 @@ pub(in crate::renderer) fn render_panel_header<T: Copy + PartialEq>(
     if bar.width < 2 || bar.height == 0 {
         return;
     }
-    let frame_style =
-        Style::default().fg(super::super::chrome::border_color(header.focused, theme));
+    let frame_style = Style::default().fg(super::super::chrome::border_color(theme));
     let buf = frame.buffer_mut();
     if header.hosted {
         draw_hosted_frame(buf, bar, frame_style);
@@ -155,7 +154,6 @@ fn draw_tabs<T: Copy + PartialEq>(
         let style = tab_style(
             header.active == Some(cell.tab),
             header.hovered == Some(cell.tab),
-            header.focused,
             theme,
         );
         let area = Rect::new(parts.bar.x + cell.start, parts.middle, width, 1);
@@ -165,7 +163,7 @@ fn draw_tabs<T: Copy + PartialEq>(
         draw_icon_tab(buf, header, icon, theme);
     }
     if let Some((button, cell)) = parts.scope {
-        let style = tab_style(button.on, button.hovered, header.focused, theme);
+        let style = tab_style(button.on, button.hovered, theme);
         draw_centered(buf, cell, SideScope::BUTTON, style);
     }
 }
@@ -183,7 +181,6 @@ fn draw_icon_tab<T: Copy + PartialEq>(
     let style = tab_style(
         header.active == Some(icon.tab),
         header.hovered == Some(icon.tab),
-        header.focused,
         theme,
     );
     buf.set_style(cell, style);
@@ -238,13 +235,8 @@ fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
 
 /// A tab cell's style. The selected tab is content gray with no fill;
 /// its accent border is drawn around the cell. A tab under the pointer
-/// is shaded. The panel's focus does not change it.
-pub(in crate::renderer) fn tab_style(
-    active: bool,
-    hovered: bool,
-    _focused: bool,
-    theme: &Theme,
-) -> Style {
+/// is shaded.
+pub(in crate::renderer) fn tab_style(active: bool, hovered: bool, theme: &Theme) -> Style {
     let colors = &theme.colors;
     if active {
         Style::default().fg(colors.text)
@@ -255,8 +247,8 @@ pub(in crate::renderer) fn tab_style(
     }
 }
 
-/// The accent border around the selected tab, focused or not. The frame
-/// is already drawn in dim gray; this recolors that tab's edges.
+/// The accent border around the selected tab. The frame is already drawn
+/// in dim gray; this recolors that tab's edges.
 fn outline_selected_tabs<T: Copy + PartialEq>(
     buf: &mut Buffer,
     parts: &BarParts,

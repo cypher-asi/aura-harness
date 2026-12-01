@@ -16,7 +16,7 @@
 
 use super::channel_side::{member_code, member_name};
 use super::text::display_width;
-use crate::app::{AgentRowEnd, HoverTarget, PanelFocus, CHANNEL_MEMBER_ROWS};
+use crate::app::{AgentRowEnd, HoverTarget, CHANNEL_MEMBER_ROWS};
 use crate::components::{
     cell_style, content_text, detail_row, tree_row, CellState, StatusIcon, ROW_INSET,
 };
@@ -60,13 +60,8 @@ pub(super) fn rows<'a>(
     let member = channel
         .archived_members
         .get(index.checked_sub(header + 1)?)?;
-    // Lit by the keyboard while the panel is focused, else while its
-    // chat is on screen.
-    let selected = if app.focus() == PanelFocus::Sandbox {
-        app.selected_channel_member() == index
-    } else {
-        member.id == app.active_agent_id()
-    };
+    // Lit while its chat is on screen.
+    let selected = member.id == app.active_agent_id();
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
     let gray = Style::default().fg(theme.colors.muted);

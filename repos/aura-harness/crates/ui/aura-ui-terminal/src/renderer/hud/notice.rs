@@ -129,7 +129,7 @@ fn render_raised_notice(
 
 /// A rule across `panel` at `rule`, in the color of the panel's border.
 fn draw_rule(frame: &mut Frame, panel: Rect, rule: Rect) {
-    // The rule takes the color of the panel's border, focused or not.
+    // The rule takes the color of the panel's border.
     let border = frame.buffer_mut()[(panel.x, rule.y)].style();
     let rule_line = format!(
         "├{}┤",

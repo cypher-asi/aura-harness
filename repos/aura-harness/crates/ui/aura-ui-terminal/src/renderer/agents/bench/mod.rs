@@ -25,11 +25,10 @@
 //! letter at the right), a run (its name there, the spinner while it
 //! works) and the agents a run spawned, muted. Nothing is bold.
 //!
-//! The whole two-row item is one row of the list: the keys, the wheel,
-//! the pointer and the highlight move by item (`BENCH_ROWS`). What an
-//! item shows, a benchmark's numbers, an agent's chat or the form, is in
-//! the chat panel. While the panel is focused the keyboard's item is
-//! lit; otherwise the item of what the chat panel shows is.
+//! The whole two-row item is one row of the list: the wheel, the pointer
+//! and the highlight move by item (`BENCH_ROWS`). What an item shows, a
+//! benchmark's numbers, an agent's chat or the form, is in the chat
+//! panel, and the item of what it shows is lit.
 
 mod detail;
 mod label;
@@ -38,7 +37,7 @@ mod tests;
 
 use super::projects::{spawn_guides_below, status_guides};
 use super::{draw_list, split_pinned_items, working_icon};
-use crate::app::{AgentRowEnd, BenchAgent, BenchRow, HoverTarget, PanelFocus, BENCH_ROWS};
+use crate::app::{AgentRowEnd, BenchAgent, BenchRow, HoverTarget, BENCH_ROWS};
 use crate::components::{
     cell_style, detail_row, list_row, tree_row, CellState, RowBadge, StatusIcon,
 };
@@ -60,7 +59,6 @@ pub(super) fn render_bench(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Swarm;
     let (rows_area, bottom_row) = split_pinned_items(app, area, body, BENCH_ROWS);
     let visible = usize::from(rows_area.height);
     app.set_bench_rows_area(rows_area);
@@ -69,11 +67,7 @@ pub(super) fn render_bench(
     app.sync_bench_list_scroll((visible / BENCH_ROWS).max(1));
 
     let width = usize::from(body.width);
-    let lit = if is_focused {
-        Some(app.selected_bench())
-    } else {
-        app.shown_bench_row()
-    };
+    let lit = app.shown_bench_row();
     let first = app.bench_list_scroll();
     let now = Local::now();
     let rows = app.bench_rows();
@@ -103,19 +97,11 @@ pub(super) fn render_bench(
         visible,
         first: first * BENCH_ROWS,
     };
-    draw_list(
-        frame,
-        (area, rows_area),
-        lines,
-        pinned,
-        view,
-        theme,
-        is_focused,
-    );
+    draw_list(frame, (area, rows_area), lines, pinned, view, theme);
 }
 
-/// Whether row `index` is lit, by the keyboard or as what the chat panel
-/// shows, or under the pointer.
+/// Whether row `index` is lit, as what the chat panel shows, or under the
+/// pointer.
 fn row_state(app: &App, index: usize, selected: bool) -> CellState {
     let hovered = app.hover() == Some(HoverTarget::BenchRow(index));
     CellState::of(selected, hovered)

@@ -1,14 +1,11 @@
 //! The CHANNELS list: following the agent on screen, the list and its
-//! posts arriving, its rows, archiving a channel, and its keys.
+//! posts arriving, its rows, and archiving a channel.
 
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, NotificationType};
 use crate::events::{ChannelPostView, ChannelSummary, UiEvent};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
-
-/// Rows a PageUp or PageDown moves the highlight by.
-const PAGE_STEP: usize = 5;
 
 impl App {
     /// The session put the active agent on screen. The coordinator of
@@ -53,6 +50,7 @@ impl App {
 
     /// Highlighted row of the list, where `channels().len()` is
     /// "+ New channel".
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn selected_channel(&self) -> usize {
         self.channels.selected
@@ -189,7 +187,8 @@ impl App {
         self.activate_channel_row();
     }
 
-    /// Move the highlight `delta` rows, as the wheel does.
+    /// Move the highlight `delta` rows.
+    #[cfg(test)]
     pub(in crate::app) fn move_channel_highlight(&mut self, delta: isize) {
         let row = self.channels.selected.saturating_add_signed(delta);
         self.channels.set_selected(row);
@@ -240,25 +239,6 @@ impl App {
             self.try_send_event(UiEvent::ArchiveChannel(id));
         } else {
             self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
-        }
-        true
-    }
-
-    /// Keys of the CHANNELS tab. Returns whether the key was used.
-    pub(in crate::app) fn handle_channels_key(&mut self, key: KeyEvent) -> bool {
-        let current = self.channels.selected;
-        match key.code {
-            KeyCode::Up => self.channels.set_selected(current.saturating_sub(1)),
-            KeyCode::Down => self.channels.set_selected(current + 1),
-            KeyCode::PageUp => self
-                .channels
-                .set_selected(current.saturating_sub(PAGE_STEP)),
-            KeyCode::PageDown => self.channels.set_selected(current + PAGE_STEP),
-            KeyCode::Home => self.channels.set_selected(0),
-            KeyCode::End => self.channels.set_selected(usize::MAX),
-            KeyCode::Enter => self.activate_channel_row(),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            _ => return false,
         }
         true
     }

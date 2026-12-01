@@ -10,9 +10,8 @@
 //!
 //! [`UiCommand::SetPolicies`]: crate::events::UiCommand::SetPolicies
 
-use super::{App, PanelFocus, RecordsTab};
+use super::{App, RecordsTab};
 use crate::events::{PolicyView, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// The policy of the agent on screen, once the event loop sent it.
@@ -31,7 +30,7 @@ impl App {
         }
     }
 
-    /// Show the Kernel panel's POLICIES tab, focused, as `/policies` does.
+    /// Show the Kernel panel's POLICIES tab, as `/policies` does.
     /// In CHANNELS, and in BENCH but on an agent of a benchmark, this only
     /// says so (see [`Self::show_inbox`]).
     pub(super) fn show_policies(&mut self) {
@@ -46,7 +45,6 @@ impl App {
             self.request_policies();
         }
         self.show_records_tab(RecordsTab::Policies);
-        self.focus = PanelFocus::Records;
     }
 
     /// Scroll the POLICIES tab by `delta` lines, as the wheel does. The
@@ -60,17 +58,6 @@ impl App {
     pub fn sync_policies_scroll(&mut self, total: usize, visible: usize) -> usize {
         self.side.policies_scroll.sync(total, visible)
     }
-
-    /// Navigation keys of the POLICIES tab.
-    pub(super) fn handle_policies_key(&mut self, key: KeyEvent) {
-        self.side.policies_scroll.key(key.code);
-    }
-
-    /// Home/End of the POLICIES tab, which would otherwise go to the
-    /// empty input.
-    pub(super) fn handle_policies_shortcut(&mut self, key: KeyEvent) -> bool {
-        matches!(key.code, KeyCode::Home | KeyCode::End) && self.side.policies_scroll.key(key.code)
-    }
 }
 
 #[cfg(test)]
@@ -78,7 +65,6 @@ mod tests {
     use super::*;
     use crate::events::{AgentSummary, UiCommand};
     use crate::mode_command::PermissionMode;
-    use crossterm::event::KeyModifiers;
     use tokio::sync::mpsc;
 
     fn app_with_agents() -> (App, mpsc::Receiver<UiEvent>) {
@@ -104,30 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn shift_right_cycles_through_every_tab() {
-        let (mut app, _rx) = app_with_agents();
-        let right = KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT);
-        let left = KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT);
-        assert_eq!(app.records_tab(), RecordsTab::Kernel);
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), RecordsTab::Members);
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), RecordsTab::Policies);
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), RecordsTab::Inbox);
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), RecordsTab::Memory);
-        assert!(app.handle_records_shortcut(right));
-        assert_eq!(app.records_tab(), RecordsTab::Kernel);
-        assert!(app.handle_records_shortcut(left));
-        assert_eq!(app.records_tab(), RecordsTab::Memory);
-        assert!(app.handle_records_shortcut(left));
-        assert_eq!(app.records_tab(), RecordsTab::Inbox);
-        assert!(app.handle_records_shortcut(left));
-        assert_eq!(app.records_tab(), RecordsTab::Policies);
-    }
-
-    #[test]
     fn opening_the_tab_asks_for_the_policy_of_the_agent_on_screen() {
         let (mut app, mut rx) = app_with_agents();
         app.show_records_tab(RecordsTab::Members);
@@ -139,14 +101,13 @@ mod tests {
     }
 
     #[test]
-    fn the_policies_command_shows_the_tab_focused_and_refreshes_it() {
+    fn the_policies_command_shows_the_tab_and_refreshes_it() {
         let (mut app, mut rx) = app_with_agents();
         app.handle_command("/kernel");
         assert!(!app.record_panel_visible());
         app.handle_command("/policies");
         assert!(app.record_panel_visible());
         assert_eq!(app.records_tab(), RecordsTab::Policies);
-        assert_eq!(app.focus(), PanelFocus::Records);
         assert_eq!(policy_requests(&mut rx), ["aa"]);
         app.handle_command("/perms");
         assert_eq!(policy_requests(&mut rx), ["aa"], "asked again");
@@ -174,15 +135,11 @@ mod tests {
     fn the_scroll_stays_inside_the_document() {
         let (mut app, _rx) = app_with_agents();
         app.show_records_tab(RecordsTab::Policies);
-        app.focus = PanelFocus::Records;
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::PageDown));
-        assert_eq!(app.sync_policies_scroll(30, 10), 1 + 10);
-        assert!(app.handle_records_shortcut(KeyEvent::from(KeyCode::End)));
+        app.scroll_policies(11);
+        assert_eq!(app.sync_policies_scroll(30, 10), 11);
+        app.scroll_policies(50);
         assert_eq!(app.sync_policies_scroll(30, 10), 20);
-        app.handle_key(KeyEvent::from(KeyCode::Up));
-        assert_eq!(app.sync_policies_scroll(30, 10), 19);
-        assert!(app.handle_records_shortcut(KeyEvent::from(KeyCode::Home)));
+        app.scroll_policies(-30);
         assert_eq!(app.sync_policies_scroll(30, 10), 0);
         assert_eq!(app.sync_policies_scroll(5, 10), 0, "a short document");
     }

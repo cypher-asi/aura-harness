@@ -121,22 +121,15 @@ fn lists_sharing_no_item_make_separate_rounds_newest_first() {
 }
 
 #[test]
-fn round_folds_stick_and_left_on_its_item_folds_it() {
+fn round_folds_stick() {
     let (ch, tasks) = rewritten();
     let mut app = app_on_tasks(vec![ch], tasks);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Right);
+    toggle_row(&mut app, 4);
     assert_eq!(selected_shape(&app), "~-b1");
     app.process_command(UiCommand::SetTasks(rewritten().1));
     assert_eq!(selected_shape(&app), "~-b1", "the fold survives updates");
 
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    assert_eq!(selected_shape(&app), "old c");
-    press(&mut app, KeyCode::Left);
+    toggle_row(&mut app, 4);
     assert_eq!(selected_shape(&app), "~+b1");
     assert_eq!(
         shape(app.task_list()),

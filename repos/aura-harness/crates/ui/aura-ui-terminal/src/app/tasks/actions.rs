@@ -1,6 +1,7 @@
 //! What the TASKS tab's rows open, and clicks on them.
 
 use super::TaskRow;
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::processes::on_row_icon;
 use crate::app::{contains, App, NotificationType, SideScope};
 
@@ -8,8 +9,8 @@ impl App {
     /// Open the highlighted row: a plan's file; the agent doing a todo,
     /// else the plan at the todo; the agent of a task or a round's first
     /// request; the agent an item was given to. The No Plan header has
-    /// nothing to open, so it folds. Click and Enter both come here.
-    pub(super) fn open_selected_task_row(&mut self) {
+    /// nothing to open, so it folds.
+    pub(in crate::app) fn open_selected_task_row(&mut self) {
         match self.task_list.rows.get(self.task_list.selected).copied() {
             Some(TaskRow::Plan { plan: None, .. }) => self.task_list.toggle_selected(),
             Some(TaskRow::Plan { .. }) => self.open_selected_plan(),
@@ -173,8 +174,37 @@ impl App {
         self.notifications.current = Some((message.into(), NotificationType::Warning));
     }
 
+    /// The menu of the TASKS row at a screen cell, highlighting it: open
+    /// the plan the row is of (the No Plan group has none), and on a todo
+    /// or an item, go to the task doing it.
+    pub(in crate::app) fn task_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.task_row_at(column, row)?;
+        self.task_list.select(index);
+        let target = *self.task_list.rows.get(index)?;
+        let plan = !matches!(target, TaskRow::Plan { plan: None, .. });
+        let task = matches!(target, TaskRow::Todo { .. } | TaskRow::Item { .. });
+        let offered = [(MenuItem::OpenPlan, plan), (MenuItem::GoToTask, task)];
+        let items = offered
+            .into_iter()
+            .filter_map(|(item, offer)| offer.then_some(item));
+        Some((MenuTarget::Task(target), items.collect()))
+    }
+
+    /// Run `item` of TASKS row `row`'s menu, on that row where it is now.
+    pub(in crate::app) fn run_task_item(&mut self, item: MenuItem, row: TaskRow) {
+        let Some(index) = self.task_list.rows.iter().position(|listed| *listed == row) else {
+            return;
+        };
+        self.task_list.select(index);
+        match item {
+            MenuItem::OpenPlan => self.open_selected_row_plan(),
+            MenuItem::GoToTask => self.jump_to_todo_task(),
+            _ => {}
+        }
+    }
+
     /// Clicking a row's fold glyph folds or opens what is under it;
-    /// clicking anywhere else on a row opens it as Enter does.
+    /// clicking anywhere else on a row opens it.
     pub(in crate::app) fn click_task_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.task_row_at(column, row) else {
             return;

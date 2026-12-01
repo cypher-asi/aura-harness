@@ -1,7 +1,7 @@
 //! Opening the menu, and what its items read.
 
 use super::{ContextMenu, MenuItem, MenuTarget, Submenu};
-use crate::app::{App, PanelFocus, ProjectListRow, SidePanelTab};
+use crate::app::{App, ProjectListRow, SidePanelTab};
 use crate::events::IntegrationState;
 use ratatui::layout::{Position, Rect};
 
@@ -29,20 +29,8 @@ impl App {
         match item {
             MenuItem::AddAgent => "Add agent",
             MenuItem::Info => "Project info",
-            MenuItem::Fold => {
-                let folded = match &menu.target {
-                    MenuTarget::Project(id) => self.project_list.collapsed_projects.contains(id),
-                    MenuTarget::Agent(id) => self.project_list.collapsed_agents.contains(id),
-                    MenuTarget::Archived(_)
-                    | MenuTarget::Channel(_)
-                    | MenuTarget::Integration(_) => false,
-                };
-                if folded {
-                    "Expand"
-                } else {
-                    "Collapse"
-                }
-            }
+            MenuItem::Fold if self.menu_target_folded(&menu.target) => "Expand",
+            MenuItem::Fold => "Collapse",
             MenuItem::Open => "Open",
             MenuItem::Archive => "Archive",
             MenuItem::MoveToWorkspace => "Move to workspace",
@@ -54,7 +42,43 @@ impl App {
             MenuItem::Settings => "Settings",
             MenuItem::Test => "Test",
             MenuItem::Disconnect => "Disconnect",
+            MenuItem::Rename => "Rename…",
+            MenuItem::Duplicate => "Duplicate",
+            MenuItem::Enable if self.menu_target_enabled(&menu.target) => "Turn off",
+            MenuItem::Enable => "Turn on",
+            MenuItem::RunNow => "Run now",
+            MenuItem::Delete => "Delete…",
+            MenuItem::Start => "Start",
+            MenuItem::Edit => "Edit…",
+            MenuItem::Reload => "Reload",
+            MenuItem::StopBench => "Stop benchmark",
+            MenuItem::OpenAgent => "Open agent",
+            MenuItem::ShowLog => "Show log",
+            MenuItem::Kill => "Kill…",
+            MenuItem::OpenPage => "Open PR page",
+            MenuItem::OpenPlan => "Open plan",
+            MenuItem::GoToTask => "Go to task",
+            MenuItem::OpenInGraph => "Open in graph",
+            MenuItem::OpenChat => "Open chat",
         }
+    }
+
+    /// Whether what the menu was opened on is folded, so Fold unfolds it.
+    fn menu_target_folded(&self, target: &MenuTarget) -> bool {
+        match target {
+            MenuTarget::Project(id) => self.project_list.collapsed_projects.contains(id),
+            MenuTarget::Agent(id) => self.project_list.collapsed_agents.contains(id),
+            MenuTarget::Thread(id) => !self.thread_unfolded(id),
+            _ => false,
+        }
+    }
+
+    /// Whether the workflow the menu was opened on is on.
+    fn menu_target_enabled(&self, target: &MenuTarget) -> bool {
+        let MenuTarget::Workflow(id) = target else {
+            return false;
+        };
+        self.workflow(id).is_some_and(|workflow| workflow.enabled)
     }
     /// A right click on the PROJECTS list: highlight the project or agent
     /// under the pointer and open its menu there. Returns whether a menu
@@ -98,7 +122,6 @@ impl App {
             _ => return false,
         };
         let items = self.with_workspace_item(&target, items);
-        self.focus = PanelFocus::Swarm;
         self.project_list.selected = index;
         self.panels
             .wheel
@@ -116,7 +139,6 @@ impl App {
         let Some(id) = self.archived.items.get(index).map(|a| a.id.clone()) else {
             return false;
         };
-        self.focus = PanelFocus::Swarm;
         self.select_archived_row(index);
         self.context_menu = Some(ContextMenu::new(
             MenuTarget::Archived(id),
@@ -171,7 +193,6 @@ impl App {
             .filter_map(|(item, offer)| offer.then_some(item))
             .collect();
         let target = MenuTarget::Integration(view.id.clone());
-        self.focus = PanelFocus::Swarm;
         self.select_integration(index);
         self.context_menu = Some(ContextMenu::new(target, items, anchor));
         true
@@ -180,7 +201,6 @@ impl App {
     /// Open channel `id`'s menu at `column`, `row`.
     fn open_menu_of_channel(&mut self, id: String, column: u16, row: u16) -> bool {
         let items = vec![MenuItem::EditChannel, MenuItem::ArchiveChannel];
-        self.focus = PanelFocus::Swarm;
         self.context_menu = Some(ContextMenu::new(
             MenuTarget::Channel(id),
             items,

@@ -13,14 +13,11 @@
 //!
 //! [`UiCommand::SetProcesses`]: crate::events::UiCommand::SetProcesses
 
-use super::{
-    contains, processes::SIDE_PAGE, tab_at, tab_bar::TabLayout, App, DetailView, NotificationType,
-    PanelFocus,
-};
+use super::{contains, tab_at, tab_bar::TabLayout, App, DetailView, NotificationType};
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::wheel_views::WheelList;
 use crate::events::{ProcessKind, ProcessStatus, ProcessSummary};
 use aura_core_types::time::now_ms;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 pub(crate) use run::Members;
 
@@ -72,28 +69,6 @@ impl RecordsTab {
         }
     }
 
-    /// The tab after this one, wrapping around, as Shift+Right goes.
-    const fn next(self) -> Self {
-        match self {
-            Self::Kernel => Self::Members,
-            Self::Members => Self::Policies,
-            Self::Policies => Self::Inbox,
-            Self::Inbox => Self::Memory,
-            Self::Memory => Self::Kernel,
-        }
-    }
-
-    /// The tab before this one, wrapping around, as Shift+Left goes.
-    const fn prev(self) -> Self {
-        match self {
-            Self::Kernel => Self::Memory,
-            Self::Members => Self::Kernel,
-            Self::Policies => Self::Members,
-            Self::Inbox => Self::Policies,
-            Self::Memory => Self::Inbox,
-        }
-    }
-
     /// The tabs' cells in a header bar `width` columns wide, with the open
     /// tab's count after them. The renderer draws the bar with this layout
     /// and clicks are mapped back through it.
@@ -140,11 +115,10 @@ impl App {
         }
     }
 
-    /// Highlight kernel record `index` on the KERNEL tab, focused, as a
-    /// jump from a turn, a flow card or a graph node does. Returns
-    /// whether it shows: in CHANNELS, and in BENCH but on an agent of a
-    /// benchmark, the Kernel panel is not on screen, and this only says
-    /// so.
+    /// Pick kernel record `index` on the KERNEL tab, for a jump from a
+    /// turn, a flow card or a graph node to show it. Returns whether it
+    /// shows: in CHANNELS, and in BENCH but on an agent of a benchmark,
+    /// the Kernel panel is not on screen, and this only says so.
     pub(super) fn show_kernel_record(&mut self, index: usize) -> bool {
         if self.agent_panels_hidden() {
             self.notify_no_agent_panels();
@@ -152,11 +126,10 @@ impl App {
         }
         self.records.selected = index;
         self.show_records_tab(RecordsTab::Kernel);
-        self.focus = PanelFocus::Records;
         true
     }
 
-    /// Show the Kernel panel's MEMBERS tab, focused, as `/members` does.
+    /// Show the Kernel panel's MEMBERS tab, as `/members` does.
     /// In CHANNELS, and in BENCH but on an agent of a benchmark, this only
     /// says so (see [`Self::show_inbox`]).
     pub(super) fn show_members(&mut self) {
@@ -167,7 +140,6 @@ impl App {
         self.panels.record_visible = true;
         self.panels.side_expanded = false;
         self.show_records_tab(RecordsTab::Members);
-        self.focus = PanelFocus::Records;
     }
 
     /// Record where the Kernel panel's header bar was drawn this frame.
@@ -296,7 +268,7 @@ impl App {
                     self.open_selected_member();
                 }
             }
-            // A read-only document: clicks only focus the panel.
+            // A read-only document.
             RecordsTab::Policies => {}
             RecordsTab::Inbox => {
                 if let Some(index) = self.inbox_row_at(column, row) {
@@ -304,63 +276,6 @@ impl App {
                 }
             }
             RecordsTab::Memory => self.click_memory(column, row),
-        }
-    }
-
-    /// Move the MEMBERS tab's highlight by `delta` rows, as the wheel does.
-    pub(super) fn scroll_members(&mut self, delta: isize) {
-        self.members.move_by(delta);
-    }
-
-    /// Keys of the Kernel panel that would otherwise go to the input, used
-    /// while it is empty: Shift+Left/Right switch its tab, on the MEMBERS
-    /// tab Home/End jump and `o` opens the member's chat, and on the
-    /// POLICIES tab Home/End jump.
-    pub(super) fn handle_records_shortcut(&mut self, key: KeyEvent) -> bool {
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
-            return false;
-        }
-        if key.modifiers.contains(KeyModifiers::SHIFT)
-            && matches!(key.code, KeyCode::Left | KeyCode::Right)
-        {
-            let tab = if key.code == KeyCode::Right {
-                self.records.tab.next()
-            } else {
-                self.records.tab.prev()
-            };
-            self.show_records_tab(tab);
-            return true;
-        }
-        if self.records.tab == RecordsTab::Policies {
-            return self.handle_policies_shortcut(key);
-        }
-        if self.records.tab == RecordsTab::Inbox {
-            return self.handle_inbox_shortcut(key);
-        }
-        if self.records.tab != RecordsTab::Members {
-            return false;
-        }
-        match key.code {
-            KeyCode::Home => self.members.select(0),
-            KeyCode::End => self.members.select(usize::MAX),
-            KeyCode::Char('o') => self.open_selected_member_chat(),
-            _ => return false,
-        }
-        true
-    }
-
-    /// Navigation keys of the MEMBERS tab.
-    pub(super) fn handle_members_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.members.move_by(-1),
-            KeyCode::Down => self.members.move_by(1),
-            KeyCode::PageUp => self.members.move_by(-SIDE_PAGE),
-            KeyCode::PageDown => self.members.move_by(SIDE_PAGE),
-            KeyCode::Enter => self.open_selected_member(),
-            _ => {}
         }
     }
 
@@ -381,36 +296,41 @@ impl App {
         }
     }
 
-    /// Show the highlighted member's chat, for a member that has one.
-    fn open_selected_member_chat(&mut self) {
-        let Some(row) = self.members.rows.get(self.members.selected) else {
-            return;
-        };
-        let target = row.process.as_ref().map(|process| {
-            if process.jump_agent_id.is_empty() {
-                process.owner_agent_id.clone()
-            } else {
-                process.jump_agent_id.clone()
-            }
-        });
-        match target {
-            _ if row.kind.is_none() => {
-                self.notifications.current = Some((
-                    format!("{} is already open", row.label),
-                    NotificationType::Success,
-                ));
-            }
-            // A background agent's row opens the agent at the top of its
-            // tree, which is this run's lead or another member.
-            Some(target) if target == row.agent_id => self.request_agent_switch(target),
-            _ => {
-                self.notifications.current = Some((
-                    format!("{} has no chat of its own", row.label),
-                    NotificationType::Warning,
-                ));
-            }
+    /// The menu of the member at a screen cell, highlighting it: open its
+    /// chat, for a member with one of its own.
+    pub(in crate::app) fn member_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.member_row_at(column, row)?;
+        self.members.select(index);
+        let member = self.members.rows.get(index)?;
+        member_chat(member)?;
+        Some((
+            MenuTarget::Member(member.agent_id.clone()),
+            vec![MenuItem::OpenChat],
+        ))
+    }
+
+    /// Show member `agent_id`'s chat, when it has one.
+    pub(in crate::app) fn open_member_chat(&mut self, agent_id: &str) {
+        let rows = &self.members.rows;
+        let chat = rows.iter().find(|member| member.agent_id == agent_id);
+        if let Some(target) = chat.and_then(member_chat) {
+            self.request_agent_switch(target);
         }
     }
+}
+
+/// The chat `member`'s menu opens: its own, when its process jumps to it,
+/// as a `task` instance's does. The lead's chat is open already, and a
+/// background agent's is the chat at the top of its tree.
+fn member_chat(member: &MemberRow) -> Option<String> {
+    member.kind.as_ref()?;
+    let process = member.process.as_ref()?;
+    let target = if process.jump_agent_id.is_empty() {
+        &process.owner_agent_id
+    } else {
+        &process.jump_agent_id
+    };
+    (*target == member.agent_id).then(|| target.clone())
 }
 
 mod run;

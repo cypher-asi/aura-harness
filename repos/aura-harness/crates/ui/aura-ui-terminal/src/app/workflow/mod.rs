@@ -4,8 +4,8 @@
 //!
 //! The WORKFLOWS tab opens one with [`App::open_workflow`] and closes it
 //! with [`App::close_workflow`]. While one is open it takes the pointer
-//! over its canvas and its panel, and the keys while the chat column has
-//! the focus. Each edit made on the canvas waits in
+//! over its canvas and its panel, and the canvas's keys while nothing is
+//! typed in the input line. Each edit made on the canvas waits in
 //! [`App::take_workflow_edits`] for the workflows core to validate and
 //! save it.
 
@@ -205,17 +205,6 @@ impl OpenWorkflow {
             WorkflowPanel::Log { run } => self.runs.get(run),
             WorkflowPanel::History | WorkflowPanel::Settings => self.runs.get(self.selected_run),
         }
-    }
-
-    /// Highlight the run before (`up`) or after the highlighted one.
-    pub(super) fn move_run(&mut self, up: bool) {
-        let last = self.runs.len().saturating_sub(1);
-        let at = self.selected_run;
-        self.selected_run = if up {
-            at.saturating_sub(1)
-        } else {
-            (at + 1).min(last)
-        };
     }
 
     /// Show the selected node's settings, or the history when nothing is

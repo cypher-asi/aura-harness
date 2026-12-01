@@ -1,6 +1,6 @@
-//! A task or to-do row in a channel opens the agent it was given to: in
-//! TASKS by a click or Enter, in the to-do drawer by a click. A row given
-//! to no agent opens nothing.
+//! A task or to-do row in a channel opens the agent it was given to by a
+//! click, in TASKS and in the to-do drawer. A row given to no agent opens
+//! nothing.
 
 use super::channel_member_chat::{app_in_channel_with_events, switch_request};
 use super::*;
@@ -62,16 +62,6 @@ fn select_item(app: &mut App, content: &str) -> usize {
 }
 
 #[test]
-fn test_enter_on_an_item_opens_the_member_it_was_given_to() {
-    let (_dir, mut app, mut rx) = channel_with_items();
-    app.focus = PanelFocus::Sandbox;
-    select_item(&mut app, "Review the parser");
-    app.handle_key(key(KeyCode::Enter));
-    assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
-    assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
-}
-
-#[test]
 fn test_a_click_on_an_item_opens_the_member_it_was_given_to() {
     let (_dir, mut app, mut rx) = channel_with_items();
     drawn_text(&mut app);
@@ -101,9 +91,8 @@ fn test_an_item_shows_who_does_it_on_its_second_row() {
 #[test]
 fn test_rows_given_to_no_agent_open_nothing() {
     let (_dir, mut app, mut rx) = channel_with_items();
-    app.focus = PanelFocus::Sandbox;
     select_item(&mut app, "Tidy the docs");
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_task_row();
     assert_eq!(switch_request(&mut rx), None, "not the request's agent");
     assert!(app.member_chat().is_none());
 
@@ -115,7 +104,7 @@ fn test_rows_given_to_no_agent_open_nothing() {
             .is_some_and(|task| task.id == "tx")
     });
     assert!(found, "the task of no agent has a row");
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_task_row();
     assert_eq!(switch_request(&mut rx), None);
     assert!(app.member_chat().is_none());
 }
@@ -153,7 +142,7 @@ fn test_a_click_on_a_drawer_item_opens_the_agent_it_was_given_to() {
 }
 
 #[test]
-fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
+fn test_opening_a_plans_todo_opens_the_agent_of_its_task() {
     use crate::events::PlanView;
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     app.process_command(UiCommand::SetPlans(vec![PlanView {
@@ -175,7 +164,6 @@ fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
         ..TaskView::default()
     }]));
     app.show_side_tab(SidePanelTab::Tasks);
-    app.focus = PanelFocus::Sandbox;
     while rx.try_recv().is_ok() {}
     let rows = app.task_list().rows().to_vec();
     let todo = rows
@@ -183,7 +171,7 @@ fn test_enter_on_a_plans_todo_opens_the_agent_of_its_task() {
         .position(|row| matches!(row, TaskRow::Todo { .. }))
         .unwrap_or_else(|| panic!("no todo row: {rows:?}"));
     app.task_list.select(todo);
-    app.handle_key(key(KeyCode::Enter));
+    app.open_selected_task_row();
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
 }
 

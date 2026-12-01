@@ -59,7 +59,7 @@ fn bench_draws_the_benchmark_it_shows() {
     let theme = Theme::default();
     let mut terminal = Terminal::new(TestBackend::new(120, 80)).unwrap();
     terminal
-        .draw(|frame| render_benchmarks(frame, frame.area(), &mut app, &theme, true))
+        .draw(|frame| render_benchmarks(frame, frame.area(), &mut app, &theme))
         .unwrap();
     let screen = format!("{:?}", terminal.backend().buffer());
     assert!(screen.contains("Compare #1"), "{screen}");
@@ -81,7 +81,7 @@ fn bench_draws_a_cancelled_benchmark_its_errors_and_notes_in_the_accent() {
     let theme = Theme::default();
     let mut terminal = Terminal::new(TestBackend::new(120, 80)).unwrap();
     terminal
-        .draw(|frame| render_benchmarks(frame, frame.area(), &mut app, &theme, true))
+        .draw(|frame| render_benchmarks(frame, frame.area(), &mut app, &theme))
         .unwrap();
     let buffer = terminal.backend().buffer();
     let screen = format!("{buffer:?}");
