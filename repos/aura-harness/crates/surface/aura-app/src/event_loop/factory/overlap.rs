@@ -20,7 +20,7 @@ use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::overlap::{self, Overlap, Work};
 use aura_exec_merge_queue::GIT_TIMEOUT;
-use aura_exec_merge_queue::{EntryId, MergeEntry, MergeQueue, RepoPaths};
+use aura_exec_merge_queue::{EntryId, MergeEntry, MergeQueue, RepoPaths, UnionFiles};
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -52,11 +52,12 @@ pub(super) async fn scan(hub: &AgentHub, queue: &MergeQueue, target: &str, id: &
         warn!(entry = %entry.id, %why, "Could not record the files a queued push changes");
     }
     let local = local_work(hub, repo, target).await;
-    remember_local(&repo.top, local.clone());
+    let union = union_files(repo, target).await;
+    remember(&repo.top, local.clone(), union.clone());
     let mut others = overlap::open_work(&entries, Utc::now());
     others.extend(local);
     let subject = Work::of_entry(&entry);
-    for found in overlap::find(&subject, &others) {
+    for found in overlap::find(&subject, &others, &union) {
         if told().first_time(&subject, &found) {
             info!(entry = %entry.id, with = %found.with.branch, files = found.files.len(), "Work overlaps");
             for notice in notices(&subject, &found) {
@@ -66,6 +67,16 @@ pub(super) async fn scan(hub: &AgentHub, queue: &MergeQueue, target: &str, id: &
             }
         }
     }
+}
+
+/// The union files of `repo`'s `target`, whose overlaps don't count; none
+/// when they can't be read.
+async fn union_files(repo: &RepoPaths, target: &str) -> UnionFiles {
+    let rev = format!("refs/heads/{target}");
+    UnionFiles::at(&repo.top, &rev, GIT_TIMEOUT)
+        .await
+        .inspect_err(|why| warn!(%why, "Could not read the target's union files"))
+        .unwrap_or_default()
 }
 
 /// The work in the local worktrees of `repo` that one agent each works
@@ -164,10 +175,11 @@ fn notices(subject: &Work, found: &Overlap) -> Vec<Notice> {
 pub(super) fn entry_overlaps(entries: &[MergeEntry], repo: &str) -> HashMap<EntryId, Vec<String>> {
     let mut others = overlap::open_work(entries, Utc::now());
     let open: Vec<Work> = others.clone();
-    others.extend(local_of(Path::new(repo)));
+    let (local, union) = remembered(Path::new(repo));
+    others.extend(local);
     open.into_iter()
         .filter_map(|work| {
-            let lines: Vec<String> = overlap::find(&work, &others)
+            let lines: Vec<String> = overlap::find(&work, &others, &union)
                 .iter()
                 .map(|found| {
                     format!(
@@ -217,17 +229,22 @@ fn told() -> std::sync::MutexGuard<'static, Told> {
     lock(TOLD.get_or_init(Mutex::default))
 }
 
-fn local_cache() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Vec<Work>>> {
-    static LOCAL: OnceLock<Mutex<HashMap<PathBuf, Vec<Work>>>> = OnceLock::new();
+/// Per repo top: the local worktrees' work and the target's union files,
+/// as last read.
+type Remembered = HashMap<PathBuf, (Vec<Work>, UnionFiles)>;
+
+fn local_cache() -> std::sync::MutexGuard<'static, Remembered> {
+    static LOCAL: OnceLock<Mutex<Remembered>> = OnceLock::new();
     lock(LOCAL.get_or_init(Mutex::default))
 }
 
-fn remember_local(top: &Path, work: Vec<Work>) {
-    local_cache().insert(top.to_path_buf(), work);
+fn remember(top: &Path, work: Vec<Work>, union: UnionFiles) {
+    local_cache().insert(top.to_path_buf(), (work, union));
 }
 
-/// The local worktrees' work last read for the repo whose top is `top`.
-fn local_of(top: &Path) -> Vec<Work> {
+/// The local worktrees' work and the union files last read for the repo
+/// whose top is `top`.
+fn remembered(top: &Path) -> (Vec<Work>, UnionFiles) {
     local_cache().get(top).cloned().unwrap_or_default()
 }
 

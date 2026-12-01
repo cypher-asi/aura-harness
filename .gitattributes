@@ -1,0 +1,10 @@
+# Lists that every Postgres store adds lines to, merged by union so two
+# branches that each add a store merge cleanly in either order, in git,
+# git_ship's pull of main and the merge queue alike
+# (repos/aura-harness/docs/postgres-stores.md, "Adding a store"). Only
+# add lines to these files; never edit one: a union keeps both sides of a
+# line both changed.
+repos/aura-db/crates/aura-db/src/codes.rs merge=union
+repos/aura-harness/crates/store/aura-store-shadow/src/domains/stores/mod.rs merge=union
+repos/aura-harness/crates/store/aura-store-shadow/tests/it/stores/mod.rs merge=union
+repos/aura-harness/docs/postgres-stores.md merge=union

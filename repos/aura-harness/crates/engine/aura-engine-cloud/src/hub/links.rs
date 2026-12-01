@@ -86,18 +86,7 @@ impl CloudHub {
         if !self.mail.first_sight(mail) {
             return ack(true, None);
         }
-        // Mail never crosses users. A machine placed by this computer's
-        // local profile may still mail the user signed in here.
-        let current = self.current_owner();
-        let sender = self.directory.owner_of_node(&mail.from_node);
-        let recipient = self
-            .directory
-            .owner_of(&mail.to)
-            .unwrap_or_else(|| names::owner_tag(&current));
-        let same = sender
-            .as_deref()
-            .is_some_and(|sender| names::one_operator(&current, sender, &recipient));
-        if !same {
+        if !self.one_user(mail) {
             self.mail.forget(mail);
             let why = format!("agent {} belongs to another user", mail.to);
             self.tell_refused(mail, &why);
@@ -133,6 +122,21 @@ impl CloudHub {
                 ack(false, Some(err))
             }
         }
+    }
+
+    /// Whether `mail`'s sender and recipient belong to one user. Mail
+    /// never crosses users; a machine placed by this computer's local
+    /// profile may still mail the user signed in here.
+    fn one_user(&self, mail: &MeshMail) -> bool {
+        let current = self.current_owner();
+        let sender = self.directory.owner_of_node(&mail.from_node);
+        let recipient = self
+            .directory
+            .owner_of(&mail.to)
+            .unwrap_or_else(|| names::owner_tag(&current));
+        sender
+            .as_deref()
+            .is_some_and(|sender| names::one_operator(&current, sender, &recipient))
     }
 
     /// Send `frame` toward the node holding `agent`: its socket, or a

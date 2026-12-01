@@ -146,8 +146,15 @@ fn test_status_line_shows_cache_and_cost_and_the_input_box_the_context() {
     assert!(status.contains("$3.42"), "{status:?}");
     assert!(status.contains("1 call"), "{status:?}");
     assert!(status.contains("1 queued"), "{status:?}");
+    // The ring sits at the bottom right of the chat text (not the input).
     let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
-    assert!(input.contains("◑ 62%  │"), "{input:?}");
+    assert!(!input.contains("62%"), "{input:?}");
+    let ring = app.context_ring_area().expect("the ring's area");
+    let chars: Vec<char> = rows[usize::from(ring.y)].chars().collect();
+    let shown: String = chars[usize::from(ring.x)..usize::from(ring.right())]
+        .iter()
+        .collect();
+    assert_eq!(shown, "◑ 62%");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! blob chunks, before and after its rows.
 
 use super::{count, opens_to, referenced, LocalBlob};
-use crate::domains::sessions::stored::read_piece;
+use crate::domains::stores::sessions::stored::read_piece;
 use crate::domains::sync::Digested;
 use crate::domains::Domain;
 use crate::{ShadowError, ShadowSync};

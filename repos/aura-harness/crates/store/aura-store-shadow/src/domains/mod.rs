@@ -19,75 +19,20 @@
 //! - A copy that is behind (rows not sent yet, changed or deleted since)
 //!   verifies clean; only a row that isn't what its digest says does not.
 
-// The shared code: one per line, sorted by name.
+// The code every store shares. The stores themselves are `stores`, each
+// in its own module.
 mod blobs;
+mod families;
+mod store;
+pub mod stores;
 mod sync;
 mod verify;
 
 pub use blobs::{BlobSource, LocalBlob, MAX_CHUNK};
+pub use families::{Families, FamilyTable};
+pub use store::{open_all, Opening, RecordRowOf, Store};
 pub use sync::DomainReport;
 pub use verify::{DomainCheck, DomainFinding};
-
-// The stores, one slot each, sorted by code (`aura_db::Table`). A store
-// adds its `mod` and `pub use` lines under its own slot's comment and
-// changes no other line, so stores landing in parallel merge cleanly;
-// `lib.rs` re-exports all of it, so it needs no line there.
-
-// 1-3: registry
-mod registry;
-pub use registry::Registry;
-
-// 4-5: agent settings
-mod families;
-pub use families::{Families, FamilyTable, SETTINGS};
-
-// 6: memories
-mod memories;
-pub use memories::Memories;
-
-// 7-9: channels
-mod channels;
-pub use channels::Channels;
-
-// 10-12: workflows
-mod workflows;
-pub use workflows::Workflows;
-
-// 13-14: process history and approval rules
-mod history;
-pub use history::{HistoryAndRules, APPROVALS_FILE, PROCESS_HISTORY_FILE, RULES_KEY};
-
-// 15: owed reports
-mod owed;
-pub use owed::OwedReports;
-
-// 16-17: integrations
-pub mod integrations;
-pub use integrations::Integrations;
-
-// 18-19: Gate's learning data
-mod gate;
-pub use gate::GateLearning;
-
-// 20-21: sessions and chat notes
-mod sessions;
-pub use sessions::{Limits, Sessions};
-
-// 22: file checkpoints
-mod checkpoints;
-pub use checkpoints::FileCheckpointMeta;
-
-// 25-27: cloud state
-mod cloud;
-pub use cloud::CloudState;
-
-// 40-41: merge queue
-mod merge_queue;
-pub use merge_queue::MergeQueues;
-
-// 110-112: traces
-mod traces;
-pub use traces::{RecordRowOf, Traces, RETENTION as TRACE_RETENTION};
 
 #[cfg(doc)]
 use crate::ShadowSync;

@@ -1,9 +1,11 @@
-//! Settling a merge that conflicted only in generated files.
+//! Settling a merge that conflicted only in generated or union files.
 //!
 //! Parallel branches conflict most often in files no one writes by hand
-//! line by line: the changelog every change adds an entry to, and the
-//! lockfiles a dependency change rewrites. When merging the target into
-//! an entry conflicts only there, the queue resolves them itself
+//! line by line: the changelog every change adds an entry to, the
+//! lockfiles a dependency change rewrites, and the lists every branch of
+//! a kind adds one line to ([`UnionFiles`]: the Postgres stores' lists,
+//! say). When merging the target into an entry conflicts only there, the
+//! queue resolves them itself
 //! ([`settle`]) and the merge carries on to the checks, which still run
 //! on exactly the commit that lands. Any other conflicted file is a real
 //! conflict: the merge is aborted and the entry goes back to its agent
@@ -14,6 +16,7 @@
 //! | `CHANGELOG.md` | Union of both sides over their base (`merge-file --union`) |
 //! | `Cargo.lock` | The target's side, then `cargo metadata` updates it |
 //! | `package-lock.json` | The target's side, then `npm install --package-lock-only` |
+//! | A union file ([`UnionFiles`], from the target's commit) | Union of both sides over their base, as `CHANGELOG.md` |
 //!
 //! ## Invariants
 //!
@@ -33,6 +36,7 @@ use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::error::QueueError;
 use crate::git;
+use crate::union_files::UnionFiles;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -50,6 +54,9 @@ pub enum Generated {
     CargoLock,
     /// `package-lock.json`: the target's, updated by npm
     NpmLock,
+    /// A list branches only add lines to ([`UnionFiles`]): both sides'
+    /// lines are kept
+    Union,
 }
 
 impl Generated {
@@ -65,11 +72,17 @@ impl Generated {
         }
     }
 
+    /// What `path` is, a union file of `union` included.
+    #[must_use]
+    pub fn classify(path: &str, union: &UnionFiles) -> Option<Self> {
+        Self::of(path).or_else(|| union.matches(path).then_some(Self::Union))
+    }
+
     /// The command that brings the lockfile up to date with its folder's
     /// manifest; none for the changelog.
     const fn regenerate(self) -> Option<(&'static str, &'static [&'static str])> {
         match self {
-            Self::Changelog => None,
+            Self::Changelog | Self::Union => None,
             Self::CargoLock => Some(("cargo", &["metadata", "--format-version", "1"])),
             Self::NpmLock => Some((
                 "npm",
@@ -104,15 +117,16 @@ pub enum Settled {
 /// `conflicted` split into the files someone writes and the generated
 /// ones, each in the order given.
 #[must_use]
-pub fn split(conflicted: &[String]) -> (Vec<String>, Vec<String>) {
+pub fn split(conflicted: &[String], union: &UnionFiles) -> (Vec<String>, Vec<String>) {
     conflicted
         .iter()
         .cloned()
-        .partition(|path| Generated::of(path).is_none())
+        .partition(|path| Generated::classify(path, union).is_none())
 }
 
 /// Settle the merge in progress in `worktree`, which conflicted in
-/// `conflicted`: resolve and commit when every file is generated.
+/// `conflicted`: resolve and commit when every file is generated or a
+/// union file of the target (`HEAD` of the merge in progress).
 /// Leaves the merge in progress on [`Settled::Conflict`]; the caller
 /// aborts it.
 ///
@@ -123,12 +137,13 @@ pub async fn settle(
     conflicted: &[String],
     config: &QueueConfig,
 ) -> Result<Settled, QueueError> {
-    let (real, generated) = split(conflicted);
+    let union_files = UnionFiles::at(worktree, "HEAD", config.git_timeout).await?;
+    let (real, generated) = split(conflicted, &union_files);
     if !real.is_empty() || generated.is_empty() {
         return Ok(Settled::Conflict { real, generated });
     }
     for path in &generated {
-        if let Err(why) = resolve_one(worktree, path, config).await {
+        if let Err(why) = resolve_one(worktree, path, &union_files, config).await {
             tracing::info!(%path, %why, "A generated file could not be resolved mechanically");
             return Ok(Settled::Conflict {
                 real: vec![format!("{path} ({why})")],
@@ -147,8 +162,14 @@ pub async fn settle(
 
 /// Resolve one generated file in the worktree and stage it. `Err` says
 /// why it can't be done mechanically.
-async fn resolve_one(worktree: &Path, path: &str, config: &QueueConfig) -> Result<(), String> {
-    let kind = Generated::of(path).ok_or_else(|| "not a generated file".to_string())?;
+async fn resolve_one(
+    worktree: &Path,
+    path: &str,
+    union_files: &UnionFiles,
+    config: &QueueConfig,
+) -> Result<(), String> {
+    let kind =
+        Generated::classify(path, union_files).ok_or_else(|| "not a generated file".to_string())?;
     let timeout = config.git_timeout;
     match kind.regenerate() {
         None => union(worktree, path, timeout).await?,
