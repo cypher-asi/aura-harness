@@ -21,6 +21,7 @@
 #![allow(clippy::cast_precision_loss)]
 
 mod bands;
+mod bleed;
 mod brush;
 mod motion;
 pub mod panels;
@@ -37,6 +38,7 @@ use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
 use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
+use bleed::Borders;
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
@@ -294,8 +296,9 @@ impl Painter {
     }
 
     /// Paint `row` piece by piece, cut at the borders of the `panes` that
-    /// cross it. The pieces inside a sliding `body` go up by its slide,
-    /// cut to its pixel rows; with `only_body`, the others are left out.
+    /// cross it, the fills beside a border run on to its line. The pieces
+    /// inside a sliding `body` go up by its slide, cut to its pixel rows;
+    /// with `only_body`, the others are left out.
     #[allow(clippy::cast_possible_truncation)]
     fn paint_row(
         &mut self,
@@ -322,8 +325,9 @@ impl Painter {
         let cuts = std::mem::take(&mut self.cuts);
         for piece in cuts.windows(2) {
             let columns = piece[0]..piece[1];
+            let borders = Borders::of(panes, row.y, &columns);
             if let Some(band) = bands::band_at(row.bands, row.y, &columns) {
-                self.paint_band_piece(brush, row, band, &columns);
+                self.paint_band_piece(brush, row, band, (&columns, borders));
                 continue;
             }
             let inside = body.as_ref().filter(|(body, ..)| {
@@ -336,12 +340,14 @@ impl Painter {
                 flow.as_ref()
                     .is_some_and(|f| columns.start <= f.start && f.end <= columns.end)
             });
-            self.paint_piece(brush, (row, &mut looks), &columns, prose, inside);
+            let borders = borders.outside(prose.and(flow.as_ref()));
+            self.paint_piece(brush, (row, &mut looks), (&columns, borders), prose, inside);
         }
         self.cuts = cuts;
     }
 
     /// Paint the `columns` of `row` with the `prose` that flows in them,
+    /// their fills run on to the lines of the `borders` beside them,
     /// raised and cut as the sliding body they are `inside` is, and the
     /// status line sliding through them. `looks` are the row's, made the
     /// first time a piece is drawn rather than taken from the cache.
@@ -349,7 +355,7 @@ impl Painter {
         &mut self,
         brush: &mut Brush<'_>,
         (row, looks): (&Painted<'_>, &mut Option<Vec<brush::Look>>),
-        columns: &Range<usize>,
+        (columns, borders): (&Range<usize>, Borders),
         prose: Option<&ProseRow>,
         inside: Option<&Sliding>,
     ) {
@@ -376,10 +382,15 @@ impl Painter {
                 );
             },
         );
-        match inside {
-            Some((_, by, clip)) => self.frame.extend_clipped(quads, row.top - by, clip.clone()),
-            None => self.frame.extend_lowered(quads, row.top),
+        let (top, clip) = match inside {
+            Some((_, by, clip)) => (row.top - by, Some(clip.clone())),
+            None => (row.top, None),
+        };
+        match clip.clone() {
+            Some(clip) => self.frame.extend_clipped(quads, top, clip),
+            None => self.frame.extend_lowered(quads, top),
         }
+        self.paint_bleed(brush, (drawn, cells), (columns, borders), (top, clip));
         if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
             self.paint_slide(brush, cells, slide, row.top);
         }

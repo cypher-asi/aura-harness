@@ -151,8 +151,8 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
 
 /// Lay out the header row, the side columns and the Chat column's rows. A
 /// front end that draws the chrome shows the header's contents in its own
-/// top bar, so the header gets no row then, and the side columns run down
-/// beside the footer to the bottom.
+/// top bar, so the header gets no row then. The side columns end level
+/// with the Chat panel, so the footer sits under the Chat column alone.
 fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     let hosted = app.host_chrome();
     let rows = Layout::default()
@@ -165,12 +165,11 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     // height comes from where the columns fall.
     let (swarm, column, right) = columns(content, app);
     let chat_column = chat_column_rows(content, column, app);
-    let footer_rows = if hosted { 0 } else { hud::FOOTER_ROWS };
     let above_footer = |side: Rect| Rect {
-        height: side.height.saturating_sub(footer_rows),
+        height: side.height.saturating_sub(hud::FOOTER_ROWS),
         ..side
     };
-    let under_right = right.filter(|_| !hosted).map(|side| Rect {
+    let under_right = right.map(|side| Rect {
         y: side.bottom().saturating_sub(hud::FOOTER_ROWS),
         height: hud::FOOTER_ROWS.min(side.height),
         ..side

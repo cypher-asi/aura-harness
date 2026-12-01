@@ -20,6 +20,7 @@
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
+use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
 use crate::geom::Size;
@@ -95,12 +96,18 @@ fn source<'r>(
     if let Some((cells, content)) = drawn {
         return (Cow::Borrowed(cells), content);
     }
-    let cells = if band.covered(row.y).next().is_some() {
+    (grid_cells(row, band), &row.content[..])
+}
+
+/// The cells of `row`, inside `band`, that no list's view holds are
+/// painted from: the grid's, with the band's copy of what the panels
+/// drew where something was drawn over it.
+fn grid_cells<'r>(row: &'r Painted<'_>, band: &ListBand) -> Cow<'r, [Cell]> {
+    if band.covered(row.y).next().is_some() {
         Cow::Owned(as_drawn(row.cells, band, row.y))
     } else {
         Cow::Borrowed(row.cells)
-    };
-    (cells, &row.content[..])
+    }
 }
 
 /// Where a band's lines go, the one place every part of a list row is
@@ -186,15 +193,16 @@ impl TallRows {
 impl Painter {
     /// Paint the piece `columns` of `row`, inside `band`: stretched when
     /// the list drew in its row, else under the stretched rows, cut at
-    /// the band's bottom; then, where something was drawn over the band,
-    /// that, unstretched, on top.
+    /// the band's bottom, its fills run on to the lines of the `borders`
+    /// beside it; then, where something was drawn over the band, that,
+    /// unstretched, on top.
     #[allow(clippy::cast_possible_truncation)]
     pub(super) fn paint_band_piece(
         &mut self,
         brush: &mut Brush<'_>,
         row: &Painted<'_>,
         band: &ListBand,
-        columns: &Range<usize>,
+        (columns, borders): (&Range<usize>, Borders),
     ) {
         let pitch = RowPitch::of(brush.metrics, band);
         let k = row.y - band.rows.start;
@@ -204,6 +212,8 @@ impl Painter {
         let clip = band_top..band_top + pixels(f32::from(rows) * pitch.grid);
         let (drawn, content) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
+        let lines = grid_cells(row, band);
+        let bleed = (columns, borders);
         let at = band_top + pixels(pitch.top(k));
         if k < band.shown {
             let mut stretched = Brush {
@@ -217,13 +227,15 @@ impl Painter {
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
             let quads = piece_quads(cache, &mut stretched, painted, columns, content);
-            self.frame.extend_clipped(quads, at, clip);
+            self.frame.extend_clipped(quads, at, clip.clone());
+            self.paint_bleed(&stretched, (painted, &lines), bleed, (at, Some(clip)));
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
             let quads = piece_quads(&mut self.rows, brush, cells, columns, content);
-            self.frame.extend_clipped(quads, at, clip);
+            self.frame.extend_clipped(quads, at, clip.clone());
+            self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
         if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {
             let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[]);

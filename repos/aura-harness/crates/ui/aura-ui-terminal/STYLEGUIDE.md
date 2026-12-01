@@ -1214,10 +1214,15 @@ maximize and close boxes. The box under the pointer fills with
 `surface_hover`, and a window tab whose agent works has a bar of the
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:
-the panels' tops are as far from the bar as the side columns' bottoms,
-which run down beside the footer, are from the window's bottom edge. A
-notice takes the footer's free cells, as there is no row under the
-right column.
+the panels' tops are as far from the bar as the footer is from the
+window's bottom edge. The side columns end level with the input box, as
+in a terminal, so the footer sits under the Chat column alone and a
+notice takes the row under the right column.
+
+A panel's side border is a line down the middle of its cells, so the
+window runs the fill of the cells beside a border on to its line: a
+hovered or selected row spans its panel from line to line, beside the
+scrollbar too, and its text stays where its cells are.
 
 The panels' title bars outline their boxes in `faint`, and a shown
 tab's in the accent; the box under the pointer lights up. The window
