@@ -20,8 +20,8 @@ impl App {
     }
 
     /// `/model`: open the selector; `/model <name>`: pick that model;
-    /// `/model fallback [zos|off]`: where the agent's `claude/*` calls go
-    /// once the Claude plan's limit is reached.
+    /// `/model fallback [zos|off|default]`: where the agent's `claude/*`
+    /// calls go once the Claude plan's limit is reached.
     fn model_command(&mut self, arg: &str) {
         if let Some(value) = plan_fallback_arg(arg) {
             let value = (!value.is_empty()).then(|| value.to_string());

@@ -86,8 +86,9 @@ fn needs_local_probe(models: &crate::model_selection::ModelSelection, typed: &st
             && models.resolve(typed).is_none_or(|id| is_local(&id)))
 }
 
-/// `/model fallback [zos|off]` for the agent on screen: report where its
-/// `claude/*` calls go at the plan's limit, or set it.
+/// `/model fallback [zos|off|default]` for the agent on screen: report
+/// where its `claude/*` calls go at the plan's limit, set it, or have it
+/// follow the default again.
 pub(in crate::event_loop) async fn handle_set_plan_fallback(
     state: &mut LoopState<'_>,
     value: Option<&str>,
@@ -96,26 +97,23 @@ pub(in crate::event_loop) async fn handle_set_plan_fallback(
     let _ = state.commands.send(command).await;
 }
 
+/// The word of `/model fallback default`, which drops the agent's own
+/// choice.
+const FOLLOW_DEFAULT: &str = "default";
+
 /// What `/model fallback` with `value` does and says.
 fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand {
     use aura_model::PlanLimitFallback;
-    let fallbacks = &state.hub.status.plan_fallbacks;
     let agent = state.active;
     let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
-        let now = fallbacks.of(agent);
-        let whose = if fallbacks.is_chosen(agent) {
-            "this agent's own, kept across restarts"
-        } else {
-            "the default (AURA_PLAN_LIMIT_FALLBACK)"
-        };
-        return system_message(format!(
-            "Plan-limit fallback: {} ({whose}). `/model fallback zos` continues a              claude/* model on its aura-router twin, billed to zOS, once the Claude plan's              limit is reached; `/model fallback off` stops there.",
-            now.as_str()
-        ));
+        return system_message(plan_fallback_status(state));
     };
+    if value.eq_ignore_ascii_case(FOLLOW_DEFAULT) {
+        return follow_default_reply(state);
+    }
     let Some(fallback) = PlanLimitFallback::parse(value) else {
         return UiCommand::ShowWarning(format!(
-            "Unknown plan-limit fallback: {value}. Use zos or off."
+            "Unknown plan-limit fallback: {value}. Use zos, off or default."
         ));
     };
     if let Err(e) = state.hub.choose_plan_fallback(agent, fallback) {
@@ -131,17 +129,59 @@ fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand 
         || state.agent_loop.config().auth_token.is_some();
     match fallback {
         PlanLimitFallback::Zos if !signed_in => UiCommand::ShowWarning(
-            "Plan-limit fallback: zos, but zOS is not signed in, so a Claude plan limit still              ends the turn. Sign in with /login."
+            "Plan-limit fallback: zos, but zOS is not signed in, so a Claude plan limit still \
+             ends the turn. Sign in with /login."
                 .to_string(),
         ),
         PlanLimitFallback::Zos => UiCommand::ShowSuccess(
-            "Plan-limit fallback: zos. At the Claude plan's limit this agent continues on              zOS credits until the plan resets."
+            "Plan-limit fallback: zos. At the Claude plan's limit this agent continues on \
+             zOS credits until the plan resets."
                 .to_string(),
         ),
         PlanLimitFallback::Off => UiCommand::ShowSuccess(
             "Plan-limit fallback: off. A Claude plan limit ends the turn.".to_string(),
         ),
     }
+}
+
+/// What `/model fallback` alone says: where the agent on screen's calls
+/// go at the plan's limit, and whether that is its own choice or the
+/// default.
+fn plan_fallback_status(state: &LoopState<'_>) -> String {
+    let fallbacks = &state.hub.status.plan_fallbacks;
+    let agent = state.active;
+    let whose = if fallbacks.is_chosen(agent) {
+        "this agent's own choice, kept across restarts; `/model fallback default` follows \
+         the default again"
+    } else {
+        "this agent follows the default (AURA_PLAN_LIMIT_FALLBACK)"
+    };
+    format!(
+        "Plan-limit fallback: {} ({whose}). `/model fallback zos` continues a claude/* model \
+         on its aura-router twin, billed to zOS, once the Claude plan's limit is reached; \
+         `/model fallback off` stops there.",
+        fallbacks.of(agent).as_str()
+    )
+}
+
+/// `/model fallback default`: drop the agent on screen's own choice, so
+/// it follows `AURA_PLAN_LIMIT_FALLBACK` again, after a restart too.
+fn follow_default_reply(state: &LoopState<'_>) -> UiCommand {
+    let agent = state.active;
+    let saved = state.hub.follow_default_plan_fallback(agent);
+    let now = state.hub.status.plan_fallbacks.of(agent).as_str();
+    if let Err(e) = saved {
+        warn!(agent = %agent, error = %e, "Could not drop the kept plan-limit fallback");
+        return UiCommand::ShowWarning(format!(
+            "Plan-limit fallback: follows the default (AURA_PLAN_LIMIT_FALLBACK), now {now}, \
+             but its kept choice could not be dropped ({e}), so it comes back when the app \
+             restarts."
+        ));
+    }
+    info!(agent = %agent, fallback = now, "Plan-limit fallback follows the default");
+    UiCommand::ShowSuccess(format!(
+        "Plan-limit fallback: follows the default (AURA_PLAN_LIMIT_FALLBACK), now {now}."
+    ))
 }
 
 /// Pin the thinking level of the next turns to `level`, or hand it back

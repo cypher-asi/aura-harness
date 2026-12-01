@@ -352,4 +352,9 @@ fn model_fallback_asks_for_the_plan_limit_fallback() {
         rx.try_recv(),
         Ok(UiEvent::SetPlanFallback(Some(value))) if value == "off"
     ));
+    app.handle_command("/model fallback default");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::SetPlanFallback(Some(value))) if value == "default"
+    ));
 }
