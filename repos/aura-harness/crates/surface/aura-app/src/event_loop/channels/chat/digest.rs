@@ -2,6 +2,7 @@
 //! channel activity a coordinator's turn starts with.
 
 use super::*;
+use aura_ui::events::ChannelCommand;
 
 /// Send every post of the channel `agent_id` coordinates to its chat,
 /// as its conversation loads. Nothing for other agents. Returns the
@@ -27,10 +28,10 @@ pub(crate) async fn send_posts_of(
             .collect()
     };
     AgentUi::new(commands.clone(), agent_id)
-        .send(UiCommand::SetChannelPosts {
+        .send(UiCommand::Channel(ChannelCommand::SetPosts {
             channel_id: channel.id.clone(),
             posts: views,
-        })
+        }))
         .await;
     Some((channel.id, mine))
 }

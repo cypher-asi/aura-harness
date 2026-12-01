@@ -1,0 +1,194 @@
+//! Commands for an agent's chat while another agent is on screen: they
+//! are applied to its kept view, and what the user should notice about
+//! them is raised as an alert or notification.
+
+use super::is_busy;
+use crate::app::{App, NotificationType, SidePanelTab};
+use crate::events::{QueuedItemView, TraceNode, UiCommand};
+use crate::renderer::format_elapsed;
+use crate::PermissionMode;
+use std::time::Instant;
+
+impl App {
+    /// Note something about `agent_id` that the user should notice even
+    /// when looking elsewhere: it needs an approval, or a long turn ended.
+    fn queue_alert(&mut self, agent_id: &str, command: &UiCommand) {
+        let on_screen = agent_id == self.active_agent_id || self.active_agent_id.is_empty();
+        let message = match command {
+            UiCommand::RequestApproval { tool, .. } => {
+                format!("{} needs approval to run {tool}", self.agent_name(agent_id))
+            }
+            UiCommand::Complete => {
+                let since = if on_screen {
+                    self.ticks.processing_since
+                } else {
+                    self.switching
+                        .views
+                        .get(agent_id)
+                        .and_then(|v| v.processing_since)
+                };
+                let Some(elapsed) = since.map(|since| since.elapsed()) else {
+                    return;
+                };
+                if elapsed < self.ticks.alert_settings.notify_after {
+                    return;
+                }
+                format!(
+                    "{} finished after {}",
+                    self.agent_name(agent_id),
+                    format_elapsed(elapsed)
+                )
+            }
+            _ => return,
+        };
+        self.ticks.alerts.push(message);
+    }
+
+    /// Apply `command` to the chat of `agent_id`, on screen or not. One
+    /// for a chat off screen asks for a frame ([`Self::take_redraw`]) only
+    /// when it changes something on screen.
+    pub(in crate::app) fn process_agent_command(&mut self, agent_id: &str, command: UiCommand) {
+        self.queue_alert(agent_id, &command);
+        if let UiCommand::SetMode(mode) = &command {
+            // The Agents panel marks every agent in plan mode, on screen
+            // or not; the chat's mode line follows below as before.
+            self.set_agent_plan_mode(agent_id, *mode == PermissionMode::Plan);
+        }
+        if let UiCommand::GraphUpsert { run_id, nodes } = command {
+            self.agent_graph_upsert(agent_id, &run_id, nodes);
+            return;
+        }
+        if agent_id == self.active_agent_id || self.active_agent_id.is_empty() {
+            self.process_command(command);
+            return;
+        }
+        if let UiCommand::SetQueue(queue) = command {
+            self.store_offscreen_queue(agent_id, queue);
+            return;
+        }
+        let asks = matches!(command, UiCommand::RequestApproval { .. });
+        if shows_active_agent_only(&command) {
+            // The Record and Sandbox panels, the plan strip and the Plans
+            // and Tasks tabs show the active agent only.
+            return;
+        }
+        self.process_offscreen_command(agent_id, command, asks);
+    }
+
+    /// A graph update of any agent: into the trace feed and the graph.
+    fn agent_graph_upsert(&mut self, agent_id: &str, run_id: &str, nodes: Vec<TraceNode>) {
+        self.trace_feed.push(agent_id, run_id, &nodes);
+        let graphed = self.upsert_graph(run_id, nodes);
+        // Any agent's step may be in the log on screen, as a subagent's.
+        self.log.mark_stale();
+        let feed_shown = self.sandbox_panel_visible() && self.side.tab == SidePanelTab::Trace;
+        self.ticks.redraw |= graphed || feed_shown;
+    }
+
+    /// The queue of an agent off screen.
+    fn store_offscreen_queue(&mut self, agent_id: &str, queue: Vec<QueuedItemView>) {
+        // The queue panel's state is the agent on screen's; this one
+        // only stores the queue, and confirms its edits.
+        self.confirm_queued_renames(agent_id, &queue);
+        self.switching
+            .views
+            .entry(agent_id.to_string())
+            .or_default()
+            .hud
+            .queue = queue;
+        // A confirmed rename shows in the chat's queued previews.
+        self.ticks.redraw = true;
+    }
+
+    /// Run `command` on the chat of `agent_id`, off screen, swapped in for
+    /// the time being, then tell what came of it.
+    fn process_offscreen_command(&mut self, agent_id: &str, command: UiCommand, asks: bool) {
+        let mut view = self.switching.views.remove(agent_id).unwrap_or_default();
+        let state = self.chat_state;
+        let notification = self.notifications.current.take();
+        let redraw = self.ticks.redraw;
+        let was_busy = view.busy;
+        self.swap_chat(&mut view);
+        self.chat_state = self.chat_state_for(was_busy);
+
+        self.process_command(command);
+
+        let busy = is_busy(self.chat_state);
+        if busy {
+            self.ticks.processing_since.get_or_insert_with(Instant::now);
+        } else {
+            self.ticks.processing_since = None;
+        }
+        let note = self.notifications.current.take();
+        self.chat_state = state;
+        self.swap_chat(&mut view);
+        view.busy = busy;
+        self.switching.views.insert(agent_id.to_string(), view);
+        if !busy {
+            self.shed_views(Some(agent_id));
+        }
+        self.ticks.redraw = redraw;
+
+        let name = self.agent_name(agent_id);
+        let noticed = match note {
+            Some((message, kind)) => Some((format!("{name}: {message}"), kind)),
+            None if asks => Some((
+                format!("{name} needs your approval; switch to it to answer"),
+                NotificationType::Warning,
+            )),
+            None if was_busy && !busy => {
+                Some((format!("{name} finished"), NotificationType::Success))
+            }
+            None => None,
+        };
+        match noticed {
+            Some(noticed) => {
+                self.notifications.current = Some(noticed);
+                self.ticks.redraw = true;
+            }
+            None => self.notifications.current = notification,
+        }
+    }
+
+    /// Display name of the agent with hex id `agent_id`.
+    fn agent_name(&self, agent_id: &str) -> String {
+        self.agents
+            .iter()
+            .find(|a| a.id == agent_id)
+            .map_or_else(|| "Agent".to_string(), |a| a.name.clone())
+    }
+
+    /// Note in the Agents panel and in the channels' MEMBERS whether the
+    /// agent with hex id `agent_id` is in plan mode, until the next list
+    /// says otherwise.
+    fn set_agent_plan_mode(&mut self, agent_id: &str, on: bool) {
+        if let Some(agent) = self.agents.iter_mut().find(|a| a.id == agent_id) {
+            if agent.plan_mode != on {
+                agent.plan_mode = on;
+                self.ticks.redraw = true;
+            }
+        }
+        if self.set_member_plan_mode(agent_id, on) {
+            self.ticks.redraw = true;
+        }
+    }
+}
+
+/// Whether `command` is for panels that show the active agent only.
+fn shows_active_agent_only(command: &UiCommand) -> bool {
+    matches!(
+        command,
+        UiCommand::NewRecord(_)
+            | UiCommand::ClearRecords
+            | UiCommand::SetRecords(_)
+            | UiCommand::SetSandboxRoot(_)
+            | UiCommand::SetSandboxRemote(_)
+            | UiCommand::SandboxListing { .. }
+            | UiCommand::SandboxFile { .. }
+            | UiCommand::SetPlan(_)
+            | UiCommand::SetPlans(_)
+            | UiCommand::SetTasks(_)
+            | UiCommand::UpsertTask(_)
+            | UiCommand::UpsertPlan(_)
+    )
+}

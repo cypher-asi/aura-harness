@@ -1,5 +1,6 @@
 use super::when::ago;
 use super::*;
+use crate::events::ChannelCommand;
 use crate::events::{MergeQueueView, MergeStateView, UiCommand};
 use crate::repo::{EventState, RepoEvent, RepoView};
 use chrono::{FixedOffset, TimeZone, Utc};
@@ -52,7 +53,7 @@ fn app_in_channel() -> App {
 }
 
 fn queue(state: MergeStateView) -> UiCommand {
-    UiCommand::SetMergeQueue {
+    UiCommand::Channel(ChannelCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
         queue: MergeQueueView {
             entries: vec![MergeEntryView {
@@ -63,7 +64,7 @@ fn queue(state: MergeStateView) -> UiCommand {
             }],
             ..MergeQueueView::default()
         },
-    }
+    })
 }
 
 fn pairs(facts: &[Fact]) -> Vec<(&str, &str)> {

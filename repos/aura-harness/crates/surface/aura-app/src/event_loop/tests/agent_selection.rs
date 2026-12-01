@@ -1,6 +1,7 @@
 //! Selecting and focusing agents and channels.
 
 use super::*;
+use aura_ui::events::ChannelCommand;
 
 #[tokio::test]
 async fn focusing_an_agent_makes_it_active_without_reloading_its_chat() {
@@ -105,7 +106,8 @@ async fn a_channel_opens_with_its_posts_before_its_chat_and_loads_it_once() {
     handle_ui_event(&mut state, create, &links).await;
     let sent = drain(&mut commands);
     let at = |wanted: fn(&UiCommand) -> bool| sent.iter().position(|(_, c)| wanted(c));
-    let posts = at(|c| matches!(c, UiCommand::SetChannelPosts { .. })).expect("posts sent");
+    let posts = at(|c| matches!(c, UiCommand::Channel(ChannelCommand::SetPosts { .. })))
+        .expect("posts sent");
     let chat = at(|c| matches!(c, UiCommand::LoadConversation(_))).expect("chat sent");
     assert!(
         posts < chat,

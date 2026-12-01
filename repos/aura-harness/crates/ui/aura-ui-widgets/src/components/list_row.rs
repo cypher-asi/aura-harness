@@ -11,6 +11,11 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+pub use cells::{
+    as_content, cell_style, chat_content, content_text, fill_style, list_primary, list_secondary,
+    CellState, CellStyle, CONTENT_MARK,
+};
+
 fn display_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
@@ -364,141 +369,6 @@ fn label_spans<'a>(
     spans
 }
 
-/// How a list cell is drawn, from strongest to weakest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CellState {
-    /// The keyboard cursor while the panel is focused, otherwise the agent
-    /// shown in the chat.
-    Selected,
-    /// Under the pointer.
-    Hovered,
-    Normal,
-}
-
-impl CellState {
-    pub const fn of(selected: bool, hovered: bool) -> Self {
-        if selected {
-            Self::Selected
-        } else if hovered {
-            Self::Hovered
-        } else {
-            Self::Normal
-        }
-    }
-}
-
-/// Colors for one list row. `icon` overrides the icon's own color.
-#[derive(Debug, Clone, Copy)]
-pub struct CellStyle {
-    pub bg: Option<Color>,
-    pub text: Style,
-    icon: Option<Color>,
-    pub time: Color,
-}
-
-/// Marks a cell as content-face text: the desktop sets it in the
-/// proportional face. Not a drawn underline, and never combined with
-/// [`Modifier::UNDERLINED`]. The terminal UI clears it after recording
-/// the run, so a terminal never shows it.
-pub const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
-
-/// Content-face text in a list's first tier: what an item is.
-#[must_use]
-pub fn content_text(theme: &Theme) -> Style {
-    as_content(theme, Style::default())
-}
-
-/// `style` as content-face text, in one of a list's two tiers. A meta
-/// gray (`muted`, `secondary`, `faint`) takes the second,
-/// `list_secondary`; any other foreground the first, `list_primary`. A
-/// failure, the accent, or text already on a selection fill keeps its
-/// color.
-#[must_use]
-pub fn as_content(theme: &Theme, style: Style) -> Style {
-    let colors = &theme.colors;
-    let selected = style.fg == Some(colors.on_selection) && style.bg == Some(colors.selection);
-    let second = [
-        colors.muted,
-        colors.secondary,
-        colors.faint,
-        colors.list_secondary,
-    ];
-    let fg = match style.fg {
-        Some(color) if selected || color == colors.error || color == colors.success => color,
-        Some(color) if second.contains(&color) => colors.list_secondary,
-        _ => colors.list_primary,
-    };
-    style.fg(fg).underline_color(CONTENT_MARK)
-}
-
-/// A list item's first tier, what it is: its name, kind or title, in
-/// `list_primary` and the content face. Pass it to [`cell_style`] for a
-/// row whose name has no color of its own meaning. A selected row still
-/// draws it in `on_selection`.
-#[must_use]
-pub fn list_primary(theme: &Theme) -> Style {
-    content_text(theme)
-}
-
-/// A list item's second tier, what is said about it: its status, its
-/// task, who and when, in `list_secondary` and the content face.
-#[must_use]
-pub fn list_secondary(theme: &Theme) -> Style {
-    as_content(theme, Style::default().fg(theme.colors.list_secondary))
-}
-
-/// Content-face text in the chat's gray, `text`: words that read as the
-/// chat does, such as a mail's body opened over it.
-#[must_use]
-pub fn chat_content(theme: &Theme) -> Style {
-    Style::default()
-        .fg(theme.colors.text)
-        .underline_color(CONTENT_MARK)
-}
-
-/// Rows sit on the panel background, turn a subtle gray under the pointer,
-/// and turn the selection color with dark text when selected. `text` is
-/// the row's name style when nothing else applies: a name is the list's
-/// first tier, set in the content face, whatever gray `text` says; a
-/// failure or the accent keeps its color.
-pub fn cell_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {
-    let colors = &theme.colors;
-    let status = text
-        .fg
-        .is_some_and(|fg| fg == colors.error || fg == colors.success);
-    let name = if status {
-        text
-    } else {
-        text.fg(colors.list_primary)
-    };
-    fill_style(theme, state, as_content(theme, name))
-}
-
-/// [`cell_style`] for a menu or dialog row: the same fills, with `text`
-/// left as given and on the terminal face.
-pub fn fill_style(theme: &Theme, state: CellState, text: Style) -> CellStyle {
-    let colors = &theme.colors;
-    let plain = |text: Style| CellStyle {
-        bg: None,
-        text,
-        icon: None,
-        time: colors.muted,
-    };
-    match state {
-        CellState::Selected => CellStyle {
-            bg: Some(colors.selection),
-            text: text.fg(colors.on_selection),
-            icon: Some(colors.on_selection),
-            time: colors.on_selection,
-        },
-        CellState::Hovered => CellStyle {
-            bg: Some(colors.surface_hover),
-            ..plain(text)
-        },
-        CellState::Normal => plain(text),
-    }
-}
-
 /// `now`, `5m`, `3h`, `2d`, `6w`: how long before `now_ms` `then_ms` was.
 pub fn format_ago(then_ms: u64, now_ms: u64) -> String {
     const MINUTE: u64 = 60;
@@ -580,72 +450,6 @@ pub fn truncate_record_info(info: &str, max_width: usize) -> String {
     format!("{}…", truncated.trim_end())
 }
 
+mod cells;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(line: &Line<'_>) -> String {
-        line.spans.iter().map(|span| &*span.content).collect()
-    }
-
-    #[test]
-    fn a_name_is_the_first_tier_and_a_meta_gray_the_second() {
-        let theme = Theme::default();
-        let colors = &theme.colors;
-        let fg = |color| as_content(&theme, Style::default().fg(color)).fg;
-        for first in [colors.text, colors.foreground, colors.primary] {
-            assert_eq!(fg(first), Some(colors.list_primary), "{first:?}");
-        }
-        for second in [colors.muted, colors.secondary, colors.faint] {
-            assert_eq!(fg(second), Some(colors.list_secondary), "{second:?}");
-        }
-        assert_eq!(fg(colors.error), Some(colors.error));
-        assert_eq!(content_text(&theme).fg, Some(colors.list_primary));
-        assert_eq!(list_secondary(&theme).fg, Some(colors.list_secondary));
-        assert_eq!(chat_content(&theme).fg, Some(colors.text));
-        for style in [
-            content_text(&theme),
-            list_secondary(&theme),
-            chat_content(&theme),
-        ] {
-            assert_eq!(style.underline_color, Some(CONTENT_MARK));
-        }
-    }
-
-    #[test]
-    fn a_long_name_wraps_under_itself_clear_of_the_time_column() {
-        let theme = Theme::default();
-        let title = "Wire the login handler into the session middleware";
-        let names = wrap_name(30, 1, title, TIME_COLUMNS);
-        assert!(names.len() > 1, "{names:?}");
-        assert_eq!(names.join(" "), title, "every word, in order");
-        let cell = cell_style(&theme, CellState::Normal, list_primary(&theme));
-        let icon = StatusIcon::new("✓", theme.colors.success);
-        let lines = wrapped_list_row(30, 1, icon, &names, cell, Some("5m"));
-        assert_eq!(lines.len(), names.len());
-        let column = |row: &str, name: &str| row.find(name).map(|at| row[..at].width());
-        let start = column(&text(&lines[0]), &names[0]).unwrap();
-        for (line, name) in lines.iter().zip(&names) {
-            let row = text(line);
-            assert_eq!(row.width(), 30, "{row:?}");
-            assert_eq!(column(&row, name), Some(start), "{row:?}");
-            assert!(name.width() <= 30 - start - TIME_COLUMNS, "{name:?}");
-            let span = line.spans.iter().find(|span| span.content == *name);
-            assert_eq!(
-                span.and_then(|span| span.style.fg),
-                Some(theme.colors.list_primary)
-            );
-        }
-        assert!(text(&lines[0]).ends_with(" 5m "), "{:?}", text(&lines[0]));
-    }
-
-    #[test]
-    fn a_name_past_the_most_rows_is_cut_on_the_last_and_one_with_no_room_is_whole() {
-        let long = "word ".repeat(80);
-        let names = wrap_name(24, 0, &long, 0);
-        assert_eq!(names.len(), MAX_NAME_ROWS);
-        assert!(names[MAX_NAME_ROWS - 1].ends_with('…'), "{names:?}");
-        assert_eq!(wrap_name(0, 0, "Fix\nthe parser", 0), ["Fix the parser"]);
-        assert_eq!(wrap_name(24, 0, "", 0), [""]);
-    }
-}
+mod tests;

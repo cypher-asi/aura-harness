@@ -4,6 +4,7 @@
 
 use super::*;
 use aura_store_db::{ChannelPost, ChannelRecord, NewChannel, PostAuthor};
+use aura_ui::events::ChannelCommand;
 
 /// A channel `#site` with the fixture's second agent as a member;
 /// returns the channel and the member's code.
@@ -41,7 +42,9 @@ fn posts_sent(commands: &[(Option<String>, UiCommand)], agent: AgentId) -> Vec<S
     commands
         .iter()
         .filter_map(|(to, command)| match command {
-            UiCommand::ChannelPost { post, .. } if to.as_deref() == Some(hex.as_str()) => {
+            UiCommand::Channel(ChannelCommand::Post { post, .. })
+                if to.as_deref() == Some(hex.as_str()) =>
+            {
                 Some(post.text.clone())
             }
             _ => None,
@@ -178,10 +181,10 @@ async fn a_long_message_to_the_coordinator_is_summarized_for_history() {
     let wanted = prompt_key(text);
     let found = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while let Some(command) = commands.recv().await {
-            if let UiCommand::SetPostSummaries {
+            if let UiCommand::Channel(ChannelCommand::SetPostSummaries {
                 channel_id,
                 summaries,
-            } = command
+            }) = command
             {
                 if summaries.iter().any(|(key, _)| *key == wanted) {
                     return channel_id;

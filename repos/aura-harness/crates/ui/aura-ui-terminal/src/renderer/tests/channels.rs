@@ -1,4 +1,5 @@
 use super::*;
+use crate::events::ChannelCommand;
 
 /// An app showing the CHANNELS tab with `#zode`, whose coordinator spawned
 /// a worker.
@@ -302,7 +303,7 @@ fn channel_posts_render_between_history_messages_by_time() {
         at(MessageRole::User, "kickoff question", 1000),
         at(MessageRole::Assistant, "coordinator answer", 3000),
     ]));
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![ChannelPostView {
             seq: 2,
@@ -316,7 +317,7 @@ fn channel_posts_render_between_history_messages_by_time() {
             at_ms: 2000,
             ..ChannelPostView::default()
         }],
-    });
+    }));
 
     let rows = render_rows(&mut app, 120);
     let screen = rows.join("\n");

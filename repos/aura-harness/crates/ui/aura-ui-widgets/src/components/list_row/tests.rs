@@ -1,0 +1,66 @@
+use super::*;
+
+fn text(line: &Line<'_>) -> String {
+    line.spans.iter().map(|span| &*span.content).collect()
+}
+
+#[test]
+fn a_name_is_the_first_tier_and_a_meta_gray_the_second() {
+    let theme = Theme::default();
+    let colors = &theme.colors;
+    let fg = |color| as_content(&theme, Style::default().fg(color)).fg;
+    for first in [colors.text, colors.foreground, colors.primary] {
+        assert_eq!(fg(first), Some(colors.list_primary), "{first:?}");
+    }
+    for second in [colors.muted, colors.secondary, colors.faint] {
+        assert_eq!(fg(second), Some(colors.list_secondary), "{second:?}");
+    }
+    assert_eq!(fg(colors.error), Some(colors.error));
+    assert_eq!(content_text(&theme).fg, Some(colors.list_primary));
+    assert_eq!(list_secondary(&theme).fg, Some(colors.list_secondary));
+    assert_eq!(chat_content(&theme).fg, Some(colors.text));
+    for style in [
+        content_text(&theme),
+        list_secondary(&theme),
+        chat_content(&theme),
+    ] {
+        assert_eq!(style.underline_color, Some(CONTENT_MARK));
+    }
+}
+
+#[test]
+fn a_long_name_wraps_under_itself_clear_of_the_time_column() {
+    let theme = Theme::default();
+    let title = "Wire the login handler into the session middleware";
+    let names = wrap_name(30, 1, title, TIME_COLUMNS);
+    assert!(names.len() > 1, "{names:?}");
+    assert_eq!(names.join(" "), title, "every word, in order");
+    let cell = cell_style(&theme, CellState::Normal, list_primary(&theme));
+    let icon = StatusIcon::new("✓", theme.colors.success);
+    let lines = wrapped_list_row(30, 1, icon, &names, cell, Some("5m"));
+    assert_eq!(lines.len(), names.len());
+    let column = |row: &str, name: &str| row.find(name).map(|at| row[..at].width());
+    let start = column(&text(&lines[0]), &names[0]).unwrap();
+    for (line, name) in lines.iter().zip(&names) {
+        let row = text(line);
+        assert_eq!(row.width(), 30, "{row:?}");
+        assert_eq!(column(&row, name), Some(start), "{row:?}");
+        assert!(name.width() <= 30 - start - TIME_COLUMNS, "{name:?}");
+        let span = line.spans.iter().find(|span| span.content == *name);
+        assert_eq!(
+            span.and_then(|span| span.style.fg),
+            Some(theme.colors.list_primary)
+        );
+    }
+    assert!(text(&lines[0]).ends_with(" 5m "), "{:?}", text(&lines[0]));
+}
+
+#[test]
+fn a_name_past_the_most_rows_is_cut_on_the_last_and_one_with_no_room_is_whole() {
+    let long = "word ".repeat(80);
+    let names = wrap_name(24, 0, &long, 0);
+    assert_eq!(names.len(), MAX_NAME_ROWS);
+    assert!(names[MAX_NAME_ROWS - 1].ends_with('…'), "{names:?}");
+    assert_eq!(wrap_name(0, 0, "Fix\nthe parser", 0), ["Fix the parser"]);
+    assert_eq!(wrap_name(24, 0, "", 0), [""]);
+}

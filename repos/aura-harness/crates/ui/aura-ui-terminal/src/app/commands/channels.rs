@@ -1,30 +1,37 @@
 //! Channels and the mail agents send each other.
 
 use crate::app::App;
-use crate::events::UiCommand;
+use crate::events::{ChannelCommand, UiCommand};
 
 impl App {
     /// Apply a command about channels or mail; any other comes back.
     pub(super) fn channel_ui_command(&mut self, cmd: UiCommand) -> Option<UiCommand> {
         match cmd {
             UiCommand::SetChannels(channels) => self.set_channels(channels),
-            UiCommand::ChannelPost { channel_id, post } => self.add_channel_post(channel_id, post),
-            UiCommand::SetChannelPosts { channel_id, posts } => {
-                self.set_channel_posts(channel_id, posts);
-            }
+            UiCommand::Channel(command) => self.channel_command(command),
             UiCommand::AddMail(mail) => self.add_mail(mail),
             UiCommand::SetThreadSubject { thread_id, subject } => {
                 self.set_thread_subject(thread_id, &subject);
             }
-            UiCommand::SetPostSummaries {
-                channel_id,
-                summaries,
-            } => self.set_post_summaries(channel_id, summaries),
-            UiCommand::SetMergeQueue { channel_id, queue } => {
-                self.set_merge_queue(channel_id, queue);
-            }
             other => return Some(other),
         }
         None
+    }
+
+    /// Apply a command for one channel's tabs.
+    fn channel_command(&mut self, command: ChannelCommand) {
+        match command {
+            ChannelCommand::Post { channel_id, post } => self.add_channel_post(channel_id, post),
+            ChannelCommand::SetPosts { channel_id, posts } => {
+                self.set_channel_posts(channel_id, posts);
+            }
+            ChannelCommand::SetPostSummaries {
+                channel_id,
+                summaries,
+            } => self.set_post_summaries(channel_id, summaries),
+            ChannelCommand::SetMergeQueue { channel_id, queue } => {
+                self.set_merge_queue(channel_id, queue);
+            }
+        }
     }
 }

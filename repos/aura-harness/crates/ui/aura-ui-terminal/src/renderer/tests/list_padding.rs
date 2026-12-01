@@ -8,6 +8,7 @@
 use super::channels::channels_app;
 use super::*;
 use crate::app::{AgentsTab, ListPitch, PaneTab, SidePanelTab};
+use crate::events::ChannelCommand;
 use crate::events::{AgentSummary, BenchView, IntegrationView, UiCommand};
 
 /// The desktop's pitch at its 14 pt font: 18 px cells, a gap of 9.
@@ -101,7 +102,7 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
     assert_eq!(band_over(&mut app, "subagent"), Some(TWO_LINES), "MEMBERS");
 
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![crate::events::ChannelPostView {
             seq: 1,
@@ -109,7 +110,7 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
             text: "Kick off the footer work".to_string(),
             ..crate::events::ChannelPostView::default()
         }],
-    });
+    }));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelHistory));
     assert_eq!(
         band_over(&mut app, "Kick off the footer work"),
@@ -123,10 +124,10 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
         None,
         "an empty QUEUE is a document on grid rows"
     );
-    app.process_command(UiCommand::SetMergeQueue {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
         queue: super::channel_queue::zode_queue(),
-    });
+    }));
     assert_eq!(band_over(&mut app, "feat/lexer"), Some(FOUR_LINES), "QUEUE");
     assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
     assert_eq!(

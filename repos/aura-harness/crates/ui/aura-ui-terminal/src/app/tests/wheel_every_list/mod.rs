@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::app::{AgentsTab, Dialog, RecordsTab, SidePanelTab};
+use crate::events::ChannelCommand;
 use crate::events::{
     AgentDefinitionSummary, ChannelPostAuthor, ChannelPostView, ChannelSummary, MailView, PlanView,
     ProcessKind, ProcessStatus, ProcessSummary, TaskView, TodoState, TodoView, TraceNode,
@@ -255,7 +256,7 @@ fn plan_rows(app: &mut App) {
 /// Many posts of the user in the open channel, for HISTORY.
 fn history_posts(app: &mut App) {
     for n in 0..ROWS as u64 {
-        app.process_command(UiCommand::ChannelPost {
+        app.process_command(UiCommand::Channel(ChannelCommand::Post {
             channel_id: "c1".to_string(),
             post: ChannelPostView {
                 seq: n + 1,
@@ -264,7 +265,7 @@ fn history_posts(app: &mut App) {
                 at_ms: 1_704_200_000_000 + n * 1000,
                 ..ChannelPostView::default()
             },
-        });
+        }));
     }
 }
 
@@ -284,7 +285,10 @@ fn queue_rows(app: &mut App) {
         ..crate::events::MergeQueueView::default()
     };
     let channel_id = "c1".to_string();
-    app.process_command(UiCommand::SetMergeQueue { channel_id, queue });
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id,
+        queue,
+    }));
 }
 
 /// Fill what the side panel's `tab` lists and show it.

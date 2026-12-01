@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::apps::PLANNER_GONE;
 use crate::app::HistoryKind;
+use crate::events::ChannelCommand;
 use crate::events::{
     AgentSummary, ChannelPostAuthor, ChannelPostView, ChannelSummary, MessageRole as Role,
 };
@@ -59,13 +60,13 @@ fn plan_app() -> (App, mpsc::Receiver<UiEvent>) {
         at(Role::Assistant, "Shipping.", 1_500),
     ];
     app.process_command(UiCommand::LoadConversation(history));
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![
             post(1, "@pl look at auth", 2_000, None),
             post(2, ASKED, 3_000, Some("pl")),
         ],
-    });
+    }));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelHistory));
     app.focus = PanelFocus::Sandbox;
     let mut rx = rx;
@@ -108,10 +109,10 @@ fn test_a_plan_request_seen_twice_is_listed_once_and_never_merged_with_typed_tex
     let (mut app, _rx) = plan_app();
     // The same request again, live: replaced by its `seq`.
     let again = post(2, ASKED, 3_000, Some("pl"));
-    app.process_command(UiCommand::ChannelPost {
+    app.process_command(UiCommand::Channel(ChannelCommand::Post {
         channel_id: "c1".to_string(),
         post: again,
-    });
+    }));
     let plans = |app: &App| {
         listed(app)
             .iter()
@@ -137,10 +138,10 @@ fn test_a_plan_request_seen_twice_is_listed_once_and_never_merged_with_typed_tex
 #[test]
 fn test_a_long_plan_request_shows_its_summary_by_its_seq() {
     let (mut app, _rx) = plan_app();
-    app.process_command(UiCommand::SetPostSummaries {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPostSummaries {
         channel_id: "c1".to_string(),
         summaries: vec![(2, "Plan the magic-link login".to_string())],
-    });
+    }));
     let item = &app.channel_history()[0];
     assert_eq!(item.summary.as_deref(), Some("Plan the magic-link login"));
     let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 40)).unwrap();
@@ -190,10 +191,10 @@ fn test_enter_on_a_plan_request_opens_the_planners_chat_at_it() {
 #[test]
 fn test_a_request_whose_planner_left_says_so_and_stays() {
     let (mut app, _rx) = plan_app();
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![post(3, "/plan gone", 5_000, Some("zz"))],
-    });
+    }));
     app.handle_key(key(KeyCode::Home));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.active_agent_id(), "co");

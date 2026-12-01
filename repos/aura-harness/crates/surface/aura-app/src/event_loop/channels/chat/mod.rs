@@ -23,6 +23,7 @@ use crate::event_loop::LoopState;
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_store_db::{ChannelPost, ChannelRecord, MemberRecord, NewPost, PostAuthor};
+use aura_ui::events::ChannelCommand;
 use aura_ui::events::{prompt_key, ChannelPostAuthor, ChannelPostView, ImageAttachment};
 use aura_ui::UiCommand;
 use std::collections::{HashMap, VecDeque};
@@ -365,10 +366,10 @@ async fn send_post(
 ) {
     let view = post_view(&lock(&hub.registry), post);
     AgentUi::new(commands.clone(), coordinator)
-        .send(UiCommand::ChannelPost {
+        .send(UiCommand::Channel(ChannelCommand::Post {
             channel_id: post.channel_id.clone(),
             post: view,
-        })
+        }))
         .await;
 }
 

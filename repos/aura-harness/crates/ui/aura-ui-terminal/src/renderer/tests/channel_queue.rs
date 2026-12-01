@@ -5,6 +5,7 @@
 
 use super::channels::channels_app;
 use super::*;
+use crate::events::ChannelCommand;
 use crate::events::{MergeEntryView, MergeQueueView, MergeStateView, UiCommand, UiEvent};
 
 /// When a merge of the tests was queued, and when one finished.
@@ -93,10 +94,10 @@ pub(super) fn zode_queue() -> MergeQueueView {
 
 /// Send `queue` to `app` as `#zode`'s.
 pub(super) fn send_queue(app: &mut crate::App, queue: MergeQueueView) {
-    app.process_command(UiCommand::SetMergeQueue {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
         queue,
-    });
+    }));
 }
 
 /// Rows of a screen tall enough for the whole queue below the channel's
