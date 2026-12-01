@@ -11,3 +11,12 @@
 - A change to aura-db checks only the harness crates that depend on it
   (aura-store-shadow, aura-app, aura-cli, aura-desktop and the root
   package), not the whole harness.
+
+##### Fixed
+
+- A queue build that fails on stale incremental state in the queue's
+  build cache (a link error on an undefined hidden symbol, as rustc's
+  incremental reuse of the optimized UI crates can produce, or an
+  internal compiler error) drops that state and builds once more,
+  instead of failing the entry and every later one that builds the same
+  crate. A change that really doesn't build still fails.

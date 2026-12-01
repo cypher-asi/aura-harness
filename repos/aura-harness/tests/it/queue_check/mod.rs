@@ -13,8 +13,9 @@
 //! Each case builds a small repo whose HEAD is a `--no-ff` merge, as the
 //! queue's trial merge is, with a stub `cargo` on `PATH` that records how
 //! it was called. The stub answers `cargo tree` from files the case
-//! writes (`.members`, `.dependents`) and fails it without them, and has
-//! nextest only when `QUEUE_CHECK_STUB_NEXTEST` is set.
+//! writes (`.members`, `.dependents`) and fails it without them, has
+//! nextest only when `QUEUE_CHECK_STUB_NEXTEST` is set, and fails one
+//! build with the text of the file `QUEUE_CHECK_FAIL_ONCE` names.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -37,6 +38,10 @@ case "$1" in
     done
     exit 0 ;;
   nextest) if [ "$2" = --version ]; then [ -n "$QUEUE_CHECK_STUB_NEXTEST" ]; exit $?; fi ;;
+  build)
+    if [ -n "$QUEUE_CHECK_FAIL_ONCE" ] && [ -f "$QUEUE_CHECK_FAIL_ONCE" ]; then
+      echo "$@" >> "$CARGO_CALLS"; cat "$QUEUE_CHECK_FAIL_ONCE"; rm -f "$QUEUE_CHECK_FAIL_ONCE"; exit 101
+    fi ;;
 esac
 echo "$@" >> "$CARGO_CALLS"
 [ -z "$CARGO_DB_URLS" ] || echo "${AURA_DB_TEST_URL:-unset} ${DATABASE_URL:-unset}" >> "$CARGO_DB_URLS"
@@ -229,6 +234,7 @@ impl Repo {
             .env_remove("AURA_QUEUE_BATCH")
             .env_remove("AURA_QUEUE_NEXTEST")
             .env_remove("QUEUE_CHECK_STUB_NEXTEST")
+            .env_remove("QUEUE_CHECK_FAIL_ONCE")
             .env_remove("CARGO_DB_URLS")
             .env_remove("AURA_DB_TEST_URL")
             .env_remove("DATABASE_URL")
@@ -458,41 +464,6 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
     repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
     let (_, calls) = repo.check_with("test", &[("AURA_QUEUE_SELECT", "0")]);
     assert_eq!(calls, [HARNESS_TEST]);
-}
-
-#[test]
-fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
-    let repo = harness();
-    repo.merge_entry_changing(&["crates/ui/src/lib.rs"]);
-    let (ok, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
-    assert!(ok);
-    assert_eq!(
-        calls,
-        [
-            "nextest run --no-tests=pass -p app -p aura -p ui",
-            "test --doc -p ui",
-        ],
-        "only ui keeps doctests"
-    );
-    // No doctests among the picked crates: no `cargo test --doc`.
-    let repo = harness();
-    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
-    let (_, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
-    assert_eq!(calls, ["nextest run --no-tests=pass -p app -p aura"]);
-    // Switched off, or a build: cargo alone.
-    let (_, calls) = repo.check_with(
-        "test",
-        &[
-            ("QUEUE_CHECK_STUB_NEXTEST", "1"),
-            ("AURA_QUEUE_NEXTEST", "0"),
-        ],
-    );
-    assert_eq!(calls, ["test -p app -p aura"]);
-    let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
-    assert_eq!(
-        calls,
-        ["build --lib --bins --tests --examples -p app -p aura"]
-    );
 }
 
 mod build;

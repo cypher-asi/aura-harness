@@ -262,6 +262,29 @@ fail_fast() {
     fi
 }
 
+# How a build fails when rustc reused stale incremental state from the
+# build cache: a link error on an undefined hidden symbol (seen on the
+# optimized UI crates), or an internal compiler error.
+STALE_INCREMENTAL='undefined hidden symbol|internal compiler error'
+
+# Run the cargo build `$@`; when it fails as stale incremental state makes
+# it fail ([`STALE_INCREMENTAL`]), drop the cache's incremental state and
+# build once more. That build starts the reused crates from scratch: a
+# change that really doesn't build fails it too.
+cargo_build() {
+    local log status=0
+    log=$(mktemp)
+    "$@" 2>&1 | tee "$log" || status=$?
+    if ((status != 0)) && grep -qE "$STALE_INCREMENTAL" "$log"; then
+        echo "queue-check: note: the build cache's incremental state was stale; built again without it"
+        rm -rf "${CARGO_TARGET_DIR:-target}"/*/incremental
+        status=0
+        "$@" || status=$?
+    fi
+    rm -f "$log"
+    return "$status"
+}
+
 # Run `$check` in the harness over the crates `$@` picks.
 check_harness() {
     local all=()
@@ -269,7 +292,7 @@ check_harness() {
     if [[ "$check" == build ]]; then
         local targets
         mapfile -t targets < <(build_targets "$@")
-        run cargo build "${targets[@]}" "$@"
+        run cargo_build cargo build "${targets[@]}" "$@"
     elif uses_nextest; then
         run cargo nextest run --no-tests=pass "${all[@]}" "$@"
         local docs
@@ -283,7 +306,11 @@ check_harness() {
 }
 
 run() {
-    echo "queue-check: harness: $*"
+    if [[ "$1" == cargo_build ]]; then
+        echo "queue-check: harness: ${*:2}"
+    else
+        echo "queue-check: harness: $*"
+    fi
     "$@"
 }
 
@@ -416,7 +443,11 @@ if $gateway; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
         echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
-        cargo "$check" "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+        if [[ "$check" == build ]]; then
+            cargo_build cargo build "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+        else
+            cargo test "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+        fi
     else
         echo "queue-check: gateway: no ${GATEWAY_DIR}/Cargo.toml yet; skipped"
     fi
@@ -428,7 +459,11 @@ if $db; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
         echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
-        SQLX_OFFLINE=true cargo "$check" "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
+        if [[ "$check" == build ]]; then
+            cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
+        else
+            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
+        fi
     else
         echo "queue-check: aura-db: no ${DB_DIR}/Cargo.toml yet; skipped"
     fi

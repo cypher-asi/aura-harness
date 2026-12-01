@@ -1,4 +1,5 @@
-//! The build check: what it builds, in one cargo run.
+//! What the build and test checks run: the build in one cargo run, the
+//! tests under nextest when it is installed.
 
 use super::*;
 
@@ -39,4 +40,75 @@ fn binaries_at_the_root() -> Repo {
     repo.write("Cargo.toml", "[package]\nname = \"aura\"\n");
     repo.commit("the root package has no library");
     repo
+}
+
+/// What the build check runs for a change to `app`.
+const APP_BUILD: &str = "build --lib --bins --tests --examples -p app -p aura";
+
+/// A build failing as stale incremental state in the build cache makes it
+/// fail is built once more without that state; any other failure isn't.
+#[test]
+fn a_build_failing_on_stale_incremental_state_is_built_again_without_it() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    let target = repo.path().join(".target");
+    let incremental = target.join("debug/incremental/app-1");
+    fs::create_dir_all(&incremental).unwrap();
+    let fail = repo.path().join(".fail-once");
+    fs::write(
+        &fail,
+        "rust-lld: error: undefined hidden symbol: anon.1.llvm.2\n",
+    )
+    .unwrap();
+    let env = [
+        ("QUEUE_CHECK_FAIL_ONCE", fail.to_str().unwrap()),
+        ("CARGO_TARGET_DIR", target.to_str().unwrap()),
+    ];
+    let (ok, calls) = repo.check_with("build", &env);
+    assert!(ok, "built again");
+    assert_eq!(calls, [APP_BUILD, APP_BUILD]);
+    assert!(!incremental.exists(), "its incremental state is gone");
+
+    // A change that doesn't build fails once, as before.
+    fs::create_dir_all(&incremental).unwrap();
+    fs::write(&fail, "error[E0308]: mismatched types\n").unwrap();
+    let (ok, calls) = repo.check_with("build", &env);
+    assert!(!ok);
+    assert_eq!(calls, [APP_BUILD]);
+    assert!(incremental.exists(), "its incremental state is kept");
+}
+
+#[test]
+fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/ui/src/lib.rs"]);
+    let (ok, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert!(ok);
+    assert_eq!(
+        calls,
+        [
+            "nextest run --no-tests=pass -p app -p aura -p ui",
+            "test --doc -p ui",
+        ],
+        "only ui keeps doctests"
+    );
+    // No doctests among the picked crates: no `cargo test --doc`.
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    let (_, calls) = repo.check_with("test", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert_eq!(calls, ["nextest run --no-tests=pass -p app -p aura"]);
+    // Switched off, or a build: cargo alone.
+    let (_, calls) = repo.check_with(
+        "test",
+        &[
+            ("QUEUE_CHECK_STUB_NEXTEST", "1"),
+            ("AURA_QUEUE_NEXTEST", "0"),
+        ],
+    );
+    assert_eq!(calls, ["test -p app -p aura"]);
+    let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
+    assert_eq!(
+        calls,
+        ["build --lib --bins --tests --examples -p app -p aura"]
+    );
 }
