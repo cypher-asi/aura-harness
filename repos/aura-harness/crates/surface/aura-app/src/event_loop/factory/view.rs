@@ -32,6 +32,7 @@ pub(crate) fn queue_view(
         web,
         broken: None,
         paused: None,
+        cleared: None,
     }
 }
 

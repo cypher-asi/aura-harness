@@ -197,7 +197,9 @@ impl MergeQueue {
         let read = blocking(move || {
             let (state, _) = store.load()?;
             let page = page_of(&state, finished, |skip, take| {
-                store.history().newest(state.history, skip, take)
+                store
+                    .history()
+                    .newest_since(state.history_from(), state.history, skip, take)
             })?;
             let page = page::with_holds(page, &state);
             Ok((state, page))

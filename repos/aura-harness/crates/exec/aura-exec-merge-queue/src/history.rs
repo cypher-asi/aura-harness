@@ -143,6 +143,21 @@ impl History {
         skip: u64,
         take: usize,
     ) -> Result<Vec<MergeEntry>, QueueError> {
+        self.newest_since(HistoryMark::default(), mark, skip, take)
+    }
+
+    /// [`Self::newest`] of the entries after `from` only: the history
+    /// shown since its last clear.
+    ///
+    /// # Errors
+    /// The file exists but can't be read.
+    pub(crate) fn newest_since(
+        &self,
+        from: HistoryMark,
+        mark: HistoryMark,
+        skip: u64,
+        take: usize,
+    ) -> Result<Vec<MergeEntry>, QueueError> {
         let io = |e| QueueError::io(&self.path, e);
         let mut file = match File::open(&self.path) {
             Ok(file) => file,
@@ -150,7 +165,7 @@ impl History {
             Err(e) => return Err(io(e)),
         };
         let end = mark.bytes.min(file.metadata().map_err(io)?.len());
-        let mut lines = BackwardLines::new(end);
+        let mut lines = BackwardLines::new(from.bytes.min(end), end);
         let mut found = Vec::with_capacity(take);
         let mut skipped = 0;
         while found.len() < take {
@@ -242,8 +257,11 @@ fn count(file: &mut File, len: u64) -> std::io::Result<HistoryMark> {
     }
 }
 
-/// The lines of a file before `end`, last first, read a block at a time.
+/// The lines of a file between `start` and `end`, last first, read a
+/// block at a time.
 struct BackwardLines {
+    /// Where reading stops
+    start: u64,
     /// Where the bytes not yet read end
     pos: u64,
     /// Read bytes not yet split off, from `pos`
@@ -251,8 +269,9 @@ struct BackwardLines {
 }
 
 impl BackwardLines {
-    fn new(end: u64) -> Self {
+    fn new(start: u64, end: u64) -> Self {
         Self {
+            start,
             pos: end,
             buffer: Vec::new(),
         }
@@ -270,11 +289,11 @@ impl BackwardLines {
                 }
                 continue;
             }
-            if self.pos == 0 {
+            if self.pos <= self.start {
                 let line = std::mem::take(&mut self.buffer);
                 return Ok((!line.is_empty()).then_some(line));
             }
-            let start = self.pos.saturating_sub(BLOCK);
+            let start = self.pos.saturating_sub(BLOCK).max(self.start);
             let mut block = vec![0; usize::try_from(self.pos - start).unwrap_or(0)];
             file.seek(SeekFrom::Start(start))?;
             file.read_exact(&mut block)?;

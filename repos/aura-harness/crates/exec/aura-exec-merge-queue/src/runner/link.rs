@@ -138,7 +138,10 @@ impl RunnerLink {
     /// answer, and a runner that can't be reached refuses it too: made on
     /// the hub alone it would be undone by the next mirror or hand-back.
     /// While the hub lands (the link stopped, or the hub holding the
-    /// lease) it is made on the hub's queue alone.
+    /// lease) it is made on the hub's queue alone. A clear of the history
+    /// is always the hub's alone: the QUEUE tab shows the hub's history,
+    /// and the mirror leaves out what finished before it
+    /// ([`crate::QueueState::cleared_away`]).
     ///
     /// # Errors
     /// The hub's queue can't be saved.
@@ -147,7 +150,10 @@ impl RunnerLink {
         action: crate::QueueAction,
         by: &str,
     ) -> Result<crate::runner::ActAnswer, QueueError> {
-        if self.is_stopped() || self.lease.holds().await {
+        if action == crate::QueueAction::ClearHistory
+            || self.is_stopped()
+            || self.lease.holds().await
+        {
             return self.local.act(action, by).await;
         }
         let entry = match action.id() {

@@ -7,7 +7,7 @@
 
 use super::view::queue_view;
 use aura_exec_merge_queue::MergeQueue;
-use aura_ui::events::MergeQueueView;
+use aura_ui::events::{HistoryClearedView, MergeQueueView};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -67,6 +67,7 @@ pub(crate) async fn views(
                     .paused
                     .as_ref()
                     .map(|paused| format!("{}: {}", paused.by, paused.reason));
+                view.cleared = page.cleared.as_ref().map(cleared_view);
                 slot.insert(view).clone()
             }
         };
@@ -75,9 +76,32 @@ pub(crate) async fn views(
     out
 }
 
+/// The last clear of a queue's history as QUEUE shows it.
+fn cleared_view(cleared: &aura_exec_merge_queue::Cleared) -> HistoryClearedView {
+    HistoryClearedView {
+        by: cleared.by.clone(),
+        at: cleared.at.to_rfc3339(),
+        merges: cleared.merges,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clear_shows_who_made_it_and_when() {
+        let cleared = aura_exec_merge_queue::Cleared {
+            by: "the user".to_string(),
+            at: chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap_or_default(),
+            merges: 12,
+            from: aura_exec_merge_queue::HistoryMark::default(),
+        };
+        let view = cleared_view(&cleared);
+        assert_eq!(view.by, "the user");
+        assert_eq!(view.at, "2023-11-14T22:13:20+00:00");
+        assert_eq!(view.merges, 12);
+    }
 
     #[test]
     fn a_window_starts_at_a_page_and_grows_a_page_at_a_time() {

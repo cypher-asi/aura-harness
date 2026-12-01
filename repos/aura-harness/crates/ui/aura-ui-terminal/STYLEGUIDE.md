@@ -559,8 +559,10 @@ What the rows are depends on what the tab shows:
 - **A channel's QUEUE** lists every merge, newest first, under a
   `MERGES INTO  main` section with the repo's folder, the `BROKEN`
   section when the target fails its own checks, and the hold (`Held by
-  …`, then `Hold the queue` or `Resume the queue` as a link), each on a
-  line of its own. Each merge is one list item of four rows
+  …`, then `Hold the queue` or `Resume the queue` as a link), then the
+  history (`History cleared by …` after a clear, and `Clear the history`
+  as a link while there are finished merges; it asks `y` to confirm),
+  each on a line of its own. Each merge is one list item of four rows
   (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
     column (`Waiting` queued, `Busy` testing, alone or in a batch,

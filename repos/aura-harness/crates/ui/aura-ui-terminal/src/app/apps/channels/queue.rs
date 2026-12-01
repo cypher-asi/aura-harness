@@ -13,13 +13,21 @@
 //! waiting one and unpark a parked one. Each sends one `QueueAction`
 //! with its action string; the tab keeps no state of its own about it,
 //! and what came of it arrives as chat lines and a new `MergeQueueView`.
+//!
+//! Above the list, `Clear the history` clears the finished merges from
+//! view once the next key is `y` ([`CLEAR_HISTORY`]); waiting and testing
+//! ones stay, and the queue keeps every merge on disk.
 
 use crate::app::scroll::InfoScroll;
 use crate::app::wheel_views::WheelList;
-use crate::app::{contains, App, HoverTarget};
+use crate::app::{contains, App, HoverTarget, NotificationType};
 use crate::events::{parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView, UiEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use std::time::Instant;
+
+/// The `QueueAction` that clears the finished history, asked to confirm.
+pub(crate) const CLEAR_HISTORY: &str = "clear_history";
 
 /// Rows each entry takes: its title, its branch, its state and timing,
 /// then why it stopped or its PR.
@@ -386,15 +394,44 @@ impl App {
     }
 
     /// Ask the session to do `action` to entry `id` of the open channel's
-    /// queue, or to the queue itself.
+    /// queue, or to the queue itself. Clearing the history asks to
+    /// confirm first ([`CLEAR_HISTORY`]).
     fn send_queue_action(&mut self, action: String, id: Option<String>) {
         let Some(channel_id) = self.channels.open.clone() else {
             return;
         };
+        if action == CLEAR_HISTORY {
+            self.notifications.current = Some((
+                "Clear the merge queue's finished history? Waiting and testing merges stay. \
+                 Press y to confirm"
+                    .to_string(),
+                NotificationType::Warning,
+            ));
+            self.pending.clear_queue_history = Some(channel_id);
+            return;
+        }
         self.try_send_event(UiEvent::QueueAction {
             channel_id,
             action,
             id,
         });
+    }
+
+    /// Resolve a pending clear of a queue's history with `key`: `y` clears
+    /// it, anything else cancels. Returns `false` when nothing was pending.
+    pub(in crate::app) fn handle_pending_clear_queue_history(&mut self, key: KeyEvent) -> bool {
+        let Some(channel_id) = self.pending.clear_queue_history.take() else {
+            return false;
+        };
+        if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            self.try_send_event(UiEvent::QueueAction {
+                channel_id,
+                action: CLEAR_HISTORY.to_string(),
+                id: None,
+            });
+        } else {
+            self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
+        }
+        true
     }
 }
