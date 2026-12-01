@@ -6,7 +6,7 @@ use super::chrome::Body;
 use super::processes::{format_elapsed, status_icon};
 use super::side_list::{render_empty, shown_process, Lit};
 use crate::app::{HoverTarget, MemberRow, MenuTarget};
-use crate::view::{ListItem, ListView};
+use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, PaneTab, RecordsTab, Theme};
 use aura_core_types::time::now_ms;
 use ratatui::{layout::Rect, Frame};
@@ -47,7 +47,7 @@ fn members_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
     let lit = Lit::new(hovered, (app.selected_member(), menu_open));
     let shown = shown_process(app);
     let now = now_ms();
-    let items = app
+    let rows = app
         .members()
         .iter()
         .enumerate()
@@ -55,23 +55,23 @@ fn members_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
         .take(visible)
         .map(|(i, member)| {
             let process = member.process.as_ref().map(|process| process.id.as_str());
-            ListItem {
-                state: lit.state(i, process.is_some() && process == shown),
+            let state = lit.state(i, process.is_some() && process == shown);
+            let icon = status_icon(app, member.status, theme);
+            ListRow::Item(ListItem {
                 depth: member.depth,
-                icon: status_icon(app, member.status, theme),
-                name: member.label.clone(),
-                detail: None,
-                end: Some(member_time(member, now)),
-            }
+                end: Some(RowEnd::Text(member_time(member, now))),
+                ..ListItem::new(state, icon, member.label.clone())
+            })
         })
         .collect();
     let total = app.members().len();
     ListView {
-        items,
+        rows,
         first,
         total,
         // The lead alone: say who would join.
         note: (total == 1 && visible >= 2).then(|| "No agents joined yet.".to_owned()),
+        ..ListView::default()
     }
 }
 

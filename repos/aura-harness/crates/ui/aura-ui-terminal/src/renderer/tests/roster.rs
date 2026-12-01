@@ -306,6 +306,18 @@ fn roster_app(definitions: &[(&str, Option<&str>)]) -> crate::App {
     app
 }
 
+/// Every roster row `width` columns wide, then "+ New agent".
+fn roster_lines(
+    app: &crate::App,
+    width: u16,
+    theme: &crate::Theme,
+) -> Vec<ratatui::text::Line<'static>> {
+    let list = super::super::agents::roster::roster_list(app, (0, usize::MAX), theme);
+    let mut lines = list.lines(width, theme);
+    lines.extend(list.pinned_line(width, theme));
+    lines
+}
+
 /// The text of each of `lines`.
 fn line_texts(lines: &[ratatui::text::Line<'_>]) -> Vec<String> {
     lines
@@ -402,8 +414,7 @@ fn a_narrow_roster_cuts_the_name_then_drops_the_abbreviation() {
     // ` `, the icon column and its pad, then ` REV `.
     let around = 1 + AURA_WIDTH + 1 + 5;
     for width in around..=around + 20 {
-        let inner = Rect::new(0, 0, u16::try_from(width).unwrap(), 10);
-        let lines = super::super::agents::roster::build_definition_lines(&app, inner, &theme);
+        let lines = roster_lines(&app, u16::try_from(width).unwrap(), &theme);
         let texts = line_texts(&lines);
         for (line, text) in lines.iter().zip(&texts) {
             assert_eq!(line.width(), width, "width {width}: {text:?}");
@@ -429,10 +440,7 @@ fn a_narrow_roster_cuts_the_name_then_drops_the_abbreviation() {
 
     // Roster rows without an abbreviation keep the plain layout.
     let plain = roster_app(&[("reviewer", None)]);
-    let inner = Rect::new(0, 0, 24, 10);
-    let texts = line_texts(&super::super::agents::roster::build_definition_lines(
-        &plain, inner, &theme,
-    ));
+    let texts = line_texts(&roster_lines(&plain, 24, &theme));
     let lead = " ".repeat(AURA_WIDTH);
     let name_width = 24 - 2 - AURA_WIDTH;
     assert_eq!(texts[0], format!(" @{lead}{:<name_width$}", "reviewer"));

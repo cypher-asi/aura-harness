@@ -4,32 +4,31 @@
 
 use super::*;
 use aura_ui_terminal::components::{CellState, StatusIcon};
-use aura_ui_terminal::view::{ListItem, ListView, PaneView};
+use aura_ui_terminal::view::{ListItem, ListRow, ListView, PaneView, RowEnd};
 use aura_ui_terminal::{PaneTab, SidePanelTab, Theme};
 
 /// Two steps of TRACE in a panel over the whole grid, the second
 /// highlighted, drawn in the band's two tall rows.
 fn steps(theme: &Theme) -> PaneView {
-    let step = |name: &str, state| ListItem {
-        state,
-        depth: 0,
-        icon: StatusIcon::new("✓", theme.colors.success),
-        name: name.into(),
-        detail: Some("ran".into()),
-        end: Some("#3".into()),
+    let step = |name: &str, state| {
+        ListRow::Item(ListItem {
+            detail: Some("ran".into()),
+            end: Some(RowEnd::Text("#3".into())),
+            ..ListItem::new(state, StatusIcon::new("✓", theme.colors.success), name)
+        })
     };
     PaneView {
         tab: PaneTab::Side(SidePanelTab::Trace),
         panel: Rect::new(0, 0, COLS, ROWS),
         rows: Rect::new(1, 0, COLS - 2, 2),
+        pinned: None,
         list: ListView {
-            items: vec![
+            rows: vec![
                 step("Read", CellState::Normal),
                 step("Edit", CellState::Selected),
             ],
-            first: 0,
             total: 2,
-            note: None,
+            ..ListView::default()
         },
     }
 }

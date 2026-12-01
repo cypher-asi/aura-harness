@@ -16,7 +16,7 @@ use aura_ui::events::{
     ProcessKind, ProcessStatus, ProcessSummary, TraceNode, TraceNodeStatus, UiCommand,
 };
 use aura_ui_terminal::components::CellState;
-use aura_ui_terminal::view::PaneView;
+use aura_ui_terminal::view::{ListRow, PaneView};
 use aura_ui_terminal::{PaneTab, RecordsTab, SidePanelTab};
 use ratatui::buffer::Cell;
 use winit::event::{MouseButton, MouseScrollDelta};
@@ -26,7 +26,7 @@ const TRACE: PaneTab = PaneTab::Side(SidePanelTab::Trace);
 
 /// Draw the screen, then check it paints the same from the lists' views
 /// as from the grid, and that the lists are painted from their views.
-fn same_both_ways(name: &str, h: &mut Stage) {
+pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
     h.shell.frame(h.now);
     let shell = &h.shell;
     assert!(!shell.lists.is_empty(), "{name}: no list drawn from a view");
@@ -95,7 +95,7 @@ fn save_diff(name: &str, shell: &Shell, native: &[u8], grid: &[u8]) {
 }
 
 /// The view of the list `tab` shows.
-fn view_of(h: &Stage, tab: PaneTab) -> PaneView {
+pub(super) fn view_of(h: &Stage, tab: PaneTab) -> PaneView {
     let views = h.shell.tabs.front().tui.pane_views();
     let view = views.iter().find(|view| view.tab == tab);
     view.expect("the list is drawn from its view").clone()
@@ -195,7 +195,8 @@ fn members_paint_from_their_view_as_from_the_grid() {
 /// The states MEMBERS' rows are drawn in.
 fn member_states(h: &Stage) -> Vec<CellState> {
     let view = view_of(h, MEMBERS);
-    view.list.items.iter().map(|item| item.state).collect()
+    let items = view.list.rows.iter().filter_map(ListRow::item);
+    items.map(|item| item.state).collect()
 }
 
 #[test]

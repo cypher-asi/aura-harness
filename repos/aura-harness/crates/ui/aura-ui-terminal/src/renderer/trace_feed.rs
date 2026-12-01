@@ -5,7 +5,7 @@ use super::graph::status_glyph;
 use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::{HoverTarget, MenuTarget};
 use crate::components::StatusIcon;
-use crate::view::{ListItem, ListView};
+use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, Frame};
 
@@ -41,28 +41,26 @@ pub(super) fn render_trace_feed(
 fn trace_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let lit = trace_lit(app);
     let feed = app.trace_feed();
-    let items = feed
+    let rows = feed
         .entries()
         .enumerate()
         .skip(first)
         .take(visible)
         .map(|(i, entry)| {
             let (glyph, color) = status_glyph(entry.node.status, theme);
-            ListItem {
-                state: lit.state(i, false),
-                depth: 0,
-                icon: StatusIcon::new(glyph, color),
-                name: entry.node.label.clone(),
+            let icon = StatusIcon::new(glyph, color);
+            ListRow::Item(ListItem {
                 detail: Some(entry.node.detail.clone()),
-                end: entry.node.seq.map(|seq| format!("#{seq}")),
-            }
+                end: entry.node.seq.map(|seq| RowEnd::Text(format!("#{seq}"))),
+                ..ListItem::new(lit.state(i, false), icon, entry.node.label.clone())
+            })
         })
         .collect();
     ListView {
-        items,
+        rows,
         first,
         total: feed.len(),
-        note: None,
+        ..ListView::default()
     }
 }
 

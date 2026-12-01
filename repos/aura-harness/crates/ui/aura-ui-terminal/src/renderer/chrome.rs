@@ -108,13 +108,28 @@ pub(super) struct Body {
     panel: Rect,
     /// Where the tab's rows go
     rows: Rect,
+    /// The row under them a list pins an item to
+    pinned: Option<Rect>,
 }
 
 impl Body {
     /// The body of the panel bordered by `panel`, its rows drawn in
     /// `rows`.
     pub(super) const fn new(panel: Rect, rows: Rect) -> Self {
-        Self { panel, rows }
+        Self {
+            panel,
+            rows,
+            pinned: None,
+        }
+    }
+
+    /// This body with the row `pinned` under its rows, where its list's
+    /// pinned item goes.
+    pub(super) const fn with_pinned(self, pinned: Rect) -> Self {
+        Self {
+            pinned: Some(pinned),
+            ..self
+        }
     }
 
     /// The body of a single-line list in the panel bordered by `panel`,
@@ -165,8 +180,9 @@ impl Body {
         render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 
-    /// Draw `list`, what `tab` shows, a row an item, then the scrollbar,
-    /// and hand the list to a front end that draws the panels' lists.
+    /// Draw `list`, what `tab` shows, a row each, then the scrollbar and
+    /// the pinned item on its row, and hand the list to a front end that
+    /// draws the panels' lists.
     pub(super) fn draw_list(
         &self,
         frame: &mut Frame,
@@ -180,10 +196,16 @@ impl Body {
             first: list.first,
         };
         self.draw(frame, list.lines(self.rows.width, theme), view, theme);
+        if let Some(row) = self.pinned {
+            if let Some(line) = list.pinned_line(row.width, theme) {
+                frame.render_widget(Paragraph::new(line), row);
+            }
+        }
         app.show_pane_view(PaneView {
             tab,
             panel: self.panel,
             rows: self.rows,
+            pinned: self.pinned,
             list,
         });
     }

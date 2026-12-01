@@ -74,6 +74,15 @@ impl PanelList {
             .and_then(|k| self.content.get(usize::from(k)))
             .map_or(&[], Vec::as_slice)
     }
+
+    /// The cell at column `x` of screen row `y`, when the list has it.
+    pub fn cell_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
+        if !self.rows.contains(&y) || !self.columns.contains(&usize::from(x)) {
+            return None;
+        }
+        let k = usize::from(y - self.rows.start);
+        self.cells.get_mut(k * self.width + usize::from(x))
+    }
 }
 
 /// The lists of `views`, drawn with `theme` for a grid `cols` wide.

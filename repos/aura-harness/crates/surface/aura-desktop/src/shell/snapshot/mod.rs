@@ -13,6 +13,7 @@
 mod fixtures;
 mod flows;
 mod graph;
+mod panel_lists;
 mod panels;
 mod plan_badge;
 mod screens;

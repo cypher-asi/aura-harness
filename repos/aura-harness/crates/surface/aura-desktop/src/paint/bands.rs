@@ -87,16 +87,46 @@ fn source<'r>(
     row: &'r Painted<'_>,
     band: &ListBand,
     columns: &Range<usize>,
-) -> (Cow<'r, [Cell]>, &'r [Range<usize>]) {
+) -> (Cow<'r, [Cell]>, Cow<'r, [Range<usize>]>) {
     let drawn = row
         .lists
         .iter()
         .filter(|list| list.holds(band, columns))
         .find_map(|list| Some((list.row(row.y, row.cells.len())?, list.content(row.y))));
     if let Some((cells, content)) = drawn {
-        return (Cow::Borrowed(cells), content);
+        return (Cow::Borrowed(cells), uncovered(content, band, row.y));
     }
-    (grid_cells(row, band), &row.content[..])
+    (grid_cells(row, band), Cow::Borrowed(&row.content[..]))
+}
+
+/// The content-face columns `content` of a list's row `y` in `band`, cut
+/// where something was drawn over the row: its text stops at a menu's
+/// edge, as the grid's does where the menu took its cells.
+fn uncovered<'r>(content: &'r [Range<usize>], band: &ListBand, y: u16) -> Cow<'r, [Range<usize>]> {
+    let covered: Vec<Range<usize>> = band
+        .covered(y)
+        .map(|span| usize::from(span.start)..usize::from(span.end))
+        .collect();
+    if covered.is_empty() {
+        return Cow::Borrowed(content);
+    }
+    let mut cut = Vec::with_capacity(content.len() + covered.len());
+    for run in content {
+        let mut start = run.start;
+        for span in &covered {
+            if span.end <= start || run.end <= span.start {
+                continue;
+            }
+            if start < span.start {
+                cut.push(start..span.start);
+            }
+            start = span.end;
+        }
+        if start < run.end {
+            cut.push(start..run.end);
+        }
+    }
+    Cow::Owned(cut)
 }
 
 /// The cells of `row`, inside `band`, that no list's view holds are
@@ -226,14 +256,14 @@ impl Painter {
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
-            let quads = piece_quads(cache, &mut stretched, painted, columns, content);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, &content);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(&stretched, (painted, &lines), bleed, (at, Some(clip)));
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns, content);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, &content);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
