@@ -88,7 +88,7 @@ pub(super) fn cmd_run_in_pty(
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || read_until_closed(reader, &tx));
 
-    let stop = Registration::new(tags, child.process_id());
+    let stop = Registration::new(tags, child.process_id(), Duration::from_millis(timeout_ms));
     let mut captured = Vec::new();
     let live = &tags.output;
     let waited = wait_capturing(child.as_mut(), &rx, &mut captured, timeout_ms, &stop, live);
@@ -330,7 +330,22 @@ fn kill_tree(child: &mut (dyn Child + Send + Sync)) -> std::io::Result<portable_
             .status();
     }
     let _ = child.kill();
-    child.wait()
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if start.elapsed() < Duration::from_millis(500) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "process did not exit",
+                ));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Turn raw terminal output into plain lines: `\r\n` becomes `\n`, and a

@@ -113,6 +113,67 @@ fn test_cmd_run_shell_script_timeout_kills_child_process_group() {
     panic!("timed-out shell child process leaked: {marker}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_background_process_holding_stdout_cannot_outlive_the_timeout() {
+    let (sandbox, _dir) = create_test_sandbox();
+    let marker = format!("aura-hold-stdout-{}", std::process::id());
+    let script = format!("echo before; sh -c 'sleep 60' {marker} &");
+    let start = std::time::Instant::now();
+
+    let result = cmd_run_shell_script(&sandbox, &script, None, 800, &ProcessTags::default());
+
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "took {:?}",
+        start.elapsed()
+    );
+    match result {
+        Err(ToolError::CommandFailed(msg)) => {
+            assert!(msg.contains("Command timed out"), "{msg}");
+            assert!(
+                msg.contains("background: true"),
+                "the model is told to background a server: {msg}"
+            );
+            assert!(msg.contains("before"), "{msg}");
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+    for _ in 0..20 {
+        if !command_fragment_running(&marker) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = std::process::Command::new("pkill")
+        .args(["-f", &marker])
+        .status();
+    panic!("background process holding stdout leaked: {marker}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_background_process_that_closes_stdout_lets_the_command_finish() {
+    let (sandbox, _dir) = create_test_sandbox();
+    let marker = format!("aura-bg-closed-{}", std::process::id());
+    let script = format!("echo done; sh -c 'sleep 60' {marker} >/dev/null 2>&1 &");
+    let start = std::time::Instant::now();
+
+    let result = cmd_run_shell_script(&sandbox, &script, None, 5_000, &ProcessTags::default())
+        .expect("a background process that closed its output must not hold the command");
+
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "took {:?}",
+        start.elapsed()
+    );
+    assert!(result.ok, "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("done"));
+    let _ = std::process::Command::new("pkill")
+        .args(["-f", &marker])
+        .status();
+}
+
 #[test]
 fn test_cmd_run_nonexistent_command_fails() {
     let (sandbox, _dir) = create_test_sandbox();

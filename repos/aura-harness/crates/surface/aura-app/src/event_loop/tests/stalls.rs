@@ -125,6 +125,89 @@ async fn work_that_cannot_start_reports_what_its_agent_owes() {
     assert_eq!(view.why.as_deref(), Some("its local model is not running"));
 }
 
+#[tokio::test]
+async fn a_command_past_its_timeout_is_stopped_then_the_turn_is_cancelled() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    while notices.try_recv().is_ok() {}
+
+    let registered = lock_registry_agent(&fixture, member);
+    let session = fixture
+        .hub
+        .factory
+        .open(&registered, Vec::new(), None)
+        .unwrap();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    state.hub.start_running(
+        member,
+        std::sync::Arc::clone(&session.kernel),
+        cancel.clone(),
+        None,
+    );
+    state.idle.insert(member, session);
+
+    let stuck = aura_exec_tools::register_past_deadline(&member.to_hex());
+    sweep(&mut state).await;
+    assert!(
+        aura_exec_tools::command_was_stopped(&member.to_hex()),
+        "the first sweep stops the command"
+    );
+    assert!(!cancel.is_cancelled(), "the turn is still going");
+    assert!(
+        notices.try_recv().is_err(),
+        "the coordinator is not told yet"
+    );
+
+    sweep(&mut state).await;
+    assert!(cancel.is_cancelled(), "still stuck: the turn is stopped");
+    let report = notices.try_recv().unwrap();
+    assert_eq!(report.to, coordinator);
+    let name = code(&fixture, member);
+    assert!(report.prompt.contains(&name), "{}", report.prompt);
+    assert!(
+        report.prompt.contains("past its timeout"),
+        "{}",
+        report.prompt
+    );
+    assert!(notices.try_recv().is_err(), "told once");
+
+    sweep(&mut state).await;
+    assert!(
+        notices.try_recv().is_err(),
+        "a later sweep does not tell again"
+    );
+    drop(stuck);
+}
+
+#[tokio::test]
+async fn a_new_overdue_command_is_stopped_rather_than_escalated() {
+    let (fixture, _commands) = fixture();
+    let _coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    while notices.try_recv().is_ok() {}
+
+    let ended = aura_exec_tools::register_past_deadline(&member.to_hex());
+    sweep(&mut state).await;
+    drop(ended);
+    sweep(&mut state).await;
+
+    let again = aura_exec_tools::register_past_deadline(&member.to_hex());
+    sweep(&mut state).await;
+    assert!(aura_exec_tools::command_was_stopped(&member.to_hex()));
+    assert!(
+        notices.try_recv().is_err(),
+        "a new command is stopped, not escalated"
+    );
+    drop(again);
+}
+
 /// The errors shown in `agent`'s chat so far, and the error its channel
 /// member row carries in the last channel list sent: `None` when none
 /// was sent since.

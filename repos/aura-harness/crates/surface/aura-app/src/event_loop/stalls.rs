@@ -15,6 +15,8 @@
 
 use super::agent_events::AgentUi;
 use super::delivery::{deliver, start_next};
+use super::notices::Notice;
+use super::standing::StuckCommand;
 use super::steering::SteerSource;
 use super::subagents::lock;
 use super::LoopState;
@@ -38,6 +40,7 @@ pub(super) const WENT_IDLE: &str =
 /// One sweep. Also brings the placed members' reaches up to date.
 pub(super) async fn sweep(state: &mut LoopState<'_>) {
     super::cloud::refresh_reach(state).await;
+    sweep_commands(state).await;
     let owing = state.hub.inbox.owing();
     let ids: HashSet<AgentId> = owing.iter().map(|(agent, _)| *agent).collect();
     state.hub.standing.keep_strikes(&ids);
@@ -57,6 +60,68 @@ pub(super) async fn sweep(state: &mut LoopState<'_>) {
             (count, true) if count >= RETRY_AFTER => give_up(state, agent).await,
             _ => {}
         }
+    }
+}
+
+/// Stop a foreground command that is still running past the timeout it
+/// was given. The wait should have returned on its own; one that is
+/// still registered next sweep has the turn stopped and its coordinator
+/// told, so the work is not left sitting.
+async fn sweep_commands(state: &mut LoopState<'_>) {
+    let overdue = aura_exec_tools::commands_past_deadline();
+    let mut still = HashSet::new();
+    for command in overdue {
+        let Ok(agent) = AgentId::from_hex(&command.agent_id) else {
+            continue;
+        };
+        still.insert(agent);
+        match state.hub.standing.command_stuck(agent, command.key) {
+            StuckCommand::Stop => {
+                let stopped = aura_exec_tools::stop_commands(&command.agent_id);
+                info!(%agent, stopped, "Stall sweep: command past its timeout; stopping it");
+            }
+            StuckCommand::Escalate => {
+                warn!(%agent, "Stall sweep: command still past its timeout; stopping the turn");
+                stop_stuck_turn(state, agent).await;
+            }
+            StuckCommand::Noted => {}
+        }
+    }
+    state.hub.standing.clear_commands_except(&still);
+}
+
+/// Cancel `member`'s turn and tell its coordinator the command would not
+/// end. A member with no coordinator is told itself.
+async fn stop_stuck_turn(state: &mut LoopState<'_>, member: AgentId) {
+    let _ = state.cloud.cancel(member);
+    let _ = state.hub.cancel(member);
+    let to = super::inbox::member_channel(&state.hub, member)
+        .map_or(member, |(_, coordinator)| coordinator);
+    let _ = state
+        .hub
+        .notices
+        .send(stuck_command_notice(to, &member_name(state, member)));
+}
+
+/// `member`'s code, or its name, or its id.
+fn member_name(state: &LoopState<'_>, member: AgentId) -> String {
+    lock(&state.hub.registry).find(member).map_or_else(
+        || member.to_hex(),
+        |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
+    )
+}
+
+/// What `to` is told when `name`'s command outlived its timeout.
+fn stuck_command_notice(to: AgentId, name: &str) -> Notice {
+    let line = format!(
+        "{name}'s command ran past its timeout and would not end, so the turn was stopped. \
+         Check in and hand the work back if it is still owed."
+    );
+    Notice {
+        to,
+        shown: format!("{name}'s command ran past its timeout and would not end."),
+        prompt: line,
+        inbox: None,
     }
 }
 

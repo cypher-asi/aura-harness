@@ -43,6 +43,25 @@ enum Retry {
     Spent,
 }
 
+/// A foreground command the sweep has already seen past its deadline.
+struct CommandHold {
+    /// Which run. A new command starts over.
+    key: u64,
+    /// The coordinator was told, so a later sweep does not tell it again.
+    told: bool,
+}
+
+/// What the stall sweep should do about a command past its deadline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StuckCommand {
+    /// First time: stop the command.
+    Stop,
+    /// Still the same command: stop the turn and tell the coordinator.
+    Escalate,
+    /// Already told.
+    Noted,
+}
+
 /// Queue lengths, stalls and the stall sweep's counts.
 #[derive(Default)]
 pub(crate) struct Standings {
@@ -51,6 +70,8 @@ pub(crate) struct Standings {
     /// Sweeps in a row each agent owing answers was seen idle, and how
     /// far it is with its retry.
     strikes: Mutex<HashMap<AgentId, (u8, Retry)>>,
+    /// Foreground commands seen past their deadline, per agent.
+    commands: Mutex<HashMap<AgentId, CommandHold>>,
 }
 
 impl Standings {
@@ -127,6 +148,27 @@ impl Standings {
     /// Forget the counts of agents not in `owing`, which owe nothing now.
     pub(crate) fn keep_strikes(&self, owing: &HashSet<AgentId>) {
         lock(&self.strikes).retain(|agent, _| owing.contains(agent));
+    }
+
+    /// `agent`'s foreground command `key` is past its deadline again.
+    pub(crate) fn command_stuck(&self, agent: AgentId, key: u64) -> StuckCommand {
+        let mut commands = lock(&self.commands);
+        match commands.get_mut(&agent) {
+            Some(hold) if hold.key == key && hold.told => StuckCommand::Noted,
+            Some(hold) if hold.key == key => {
+                hold.told = true;
+                StuckCommand::Escalate
+            }
+            _ => {
+                commands.insert(agent, CommandHold { key, told: false });
+                StuckCommand::Stop
+            }
+        }
+    }
+
+    /// Forget commands of agents that no longer have one past its deadline.
+    pub(crate) fn clear_commands_except(&self, still: &HashSet<AgentId>) {
+        lock(&self.commands).retain(|agent, _| still.contains(agent));
     }
 }
 
