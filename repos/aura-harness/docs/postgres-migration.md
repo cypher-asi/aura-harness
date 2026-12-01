@@ -165,26 +165,15 @@ registry, channels, workflows and memory.
 settings, placements and the like) share one table, `keyed_rows (org_id,
 user_id, writer_id, kind, row_key, digest, body)`, keyed `(org_id,
 writer_id, kind, row_key)` and partitioned like `record_entries`. `kind`
-is the table of the list above (`aura_db::Table`, a closed enum with
-stable codes). `rows.rs` is the one place a code is assigned: every
-Phase 5 store's tables are listed there, built or not, and a test pins
-the list, so stores written in parallel can't share a code.
+is the store's table (`aura_db::Table`, which each store declares in its
+own module with `Table::new(code, name)`). Every code given out, built or
+not, is a line of `aura_db::ASSIGNED`, merged by union so stores written
+in parallel add lines without conflicting; its tests keep codes unique
+and keep a landed code from moving.
 
-| Codes | Store | Tables |
-|---|---|---|
-| 1-5 | Registry, agent settings | `agents`, `projects`, `registry_meta`, `runtime_capabilities`, `user_tool_defaults` |
-| 6 | Memories | `memories` |
-| 7-9 | Channels | `channels`, `channel_members`, `channel_posts` |
-| 10-12 | Workflows | `workflows`, `workflow_runs`, `workflow_run_events` |
-| 13-14 | Process history, approvals | `process_history`, `approval_rules` |
-| 15 | Owed reports | `owed_reports` |
-| 16-17 | Integrations | `integrations`, `integration_secrets` |
-| 18-19 | Gate's learning data | `gate_attempts`, `gate_replay_criteria` |
-| 20-21 | Sessions | `sessions`, `chat_notes` |
-| 22 | File checkpoints | `file_checkpoints` |
-| 25-27 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` |
-| 40-41 | Merge queue | `merge_queues`, `merge_history` |
-| 110-112 | Traces | `trace_runs`, `trace_steps`, `trace_index` |
+The codes are in [`postgres-stores.md`](postgres-stores.md), one row
+per store; `aura_db::ASSIGNED` (`aura-db/src/codes.rs`) holds them for
+the tests.
 
 The merge queue (40, 41) and the traces (110 to 112) were numbered
 before the list, and a code doesn't move once assigned: the ranges
@@ -454,47 +443,8 @@ yet, or changed or deleted since) is clean; a copied row that doesn't
 open to the value its digest names is not, and keeps primary from
 starting. Local data is never deleted and nothing is copied down.
 
-Each store has one entry below, sorted by code (`aura_db::Table`), with
-a blank line between entries: a store's PR changes only its own entry,
-so stores landing in parallel merge cleanly.
-
-**Adding a store.** Its tables are already in `aura_db::Table`. The
-shared lists keep a commented slot per store, sorted by code, and a
-store adds its lines under its own slot's comment only: the `mod` and
-`pub use` lines in `aura-store-shadow/src/domains/mod.rs` (the crate
-root re-exports all of it), its test module in `tests/it/main.rs`, its
-dependencies in that crate's `Cargo.toml`, and its line in `aura-app`'s
-`db_shadow::domains(store, data_dir, secondary)`. Its code goes in its
-own folder, and its entry here changes from "not copied yet". Two stores
-that add a dependency can still both touch `Cargo.lock`.
-
-- **Registry** (1-3: `agents`, `projects`, `registry_meta`). Copied and verified.
-
-- **Agent settings** (4-5: `runtime_capabilities`, `user_tool_defaults`). Copied and verified, each family's rows as stored.
-
-- **Memories** (6: `memories`). Copied and verified: each row of `agent_memories` (#201) as stored, keyed by agent id and memory id, and each agent's import sources under its agent id and 16 `0xFF` bytes. The family is the fold of each agent's record, so the record's copy holds the same memories; it is copied as well because it is what the app reads. A removed memory leaves the copy at the next pass. The node's `memory_*` families are Phase 6's (section 5).
-
-- **Channels** (7-9: `channels`, `channel_members`, `channel_posts`). Copied and verified, each family's rows as stored; each pass lists every post and sends only the new ones. `channels` holds the slugs, legacy project links, seen marks and post summaries too, and `channel_members` the reverse index.
-
-- **Workflows** (10-12: `workflows`, `workflow_runs`, `workflow_run_events`). Copied and verified, each family's rows as stored; a run sends its changed summary and new events. `workflows` holds the versions, schedules and webhooks too, and `workflow_runs` the run index. A row over 8 MB (one `blobs` chunk, section 2.4) fails the pass until `blobs` is built; run events hold summaries, so none comes near it.
-
-- **Process history and approval rules** (13-14: `process_history`, `approval_rules`). Copied and verified from the data dir's `process_history.json` (a row per finished process, keyed by start time and row id) and `approvals.json` (one row, the file as stored, so no project folder is in the clear).
-
-- **Owed reports** (15: `owed_reports`). Copied and verified: each entry of `D/inbox-owed.json`'s `owed` list, keyed `<agent hex>/<id>`, as compact JSON; an answered report leaves the copy at the next pass. The file's pending inbox (queued work, undelivered mail, running turns, threads, parked agents, flows) is Phase 6's. A file that doesn't parse fails the pass rather than delete the copy's rows.
-
-- **Integrations** (16-17: `integrations`, `integration_secrets`). Copied and verified: each integration's `config.json` entry, and its credential from `secrets.sealed`, sealed like every body; sign-in tokens stay in the keychain or vault (D9).
-
-- **Gate's learning data** (18-19: `gate_attempts`, `gate_replay_criteria`). Copied and verified: each complete line of `gate/attempts.jsonl` by its line number, as stored (a last line without its newline waits for the next pass); each entry of `gate/replay_criteria.json` by its key, as compact JSON. A criteria file that doesn't parse fails the pass rather than delete the copy's rows.
-
-- **Sessions and chat notes** (20-21: `sessions`, `chat_notes`, and their large values in `blobs`). Copied and verified, each file under `sessions/` a row; over 64 KiB in 8 MB chunks in `blobs`, over 50 MB a file named by hash.
-
-- **File checkpoints** (22: `file_checkpoints`). Copied and verified: each turn manifest `checkpoints/<agent>/turns/<ms>.json` by agent id and start (ms), as stored; the copies of edited files under `blobs/` stay files (D7). A manifest that can't be read fails the pass rather than delete the copy's rows.
-
-- **Cloud state** (25-27: `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches`). Copied and verified, from the hub's `AURA_HOME/cloud`: each entry of `placements.json` and `snapshots.json` by `<field>/<entry>` (`agents/<hex>`, `records/<key>`; a field that isn't an object, `install`, by its name), as compact JSON; each agent's `at-sleep.json` by its agent id, as stored. An index file that doesn't parse fails the pass rather than delete the copy's rows; a saved patch over 50 MiB stays a file only (D8). Git bundles, recovery patches, build logs and the cloud build stay files (D7).
-
-- **Merge queue** (40-41: `merge_queues`, `merge_history`). Copied and verified; the queue runs from its files under its file locks as before; in Phase 5 it is only copied and verified: its file locks stay, and a row lock is a separate change, opt-in behind its own setting, once primary has run cleanly for a while.
-
-- **Traces** (110-112: `trace_runs`, `trace_steps`, `trace_index`). Copied and verified, each family's rows as stored, with two changes (D6): a run that started more than 90 days ago leaves the copy (the local store keeps it), and a record row that is exactly what its record entry derives to is copied as a reference to that entry.
+What each store copies, and how to add one, is in
+[`postgres-stores.md`](postgres-stores.md).
 
 **The merge queue's copy.** The repos are those of the folders the
 registry knows (every project's and agent's), each one's common git dir

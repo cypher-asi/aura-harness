@@ -713,6 +713,18 @@ Generated files are matched by name at any depth:
 | `CHANGELOG.md` | Union of both sides (`git merge-file --union` on the three stages), so both new entries stay |
 | `Cargo.lock` | The target's side, then `cargo metadata --format-version 1` in its folder brings it up to date with the merged manifests |
 | `package-lock.json` | The target's side, then `npm install --package-lock-only --ignore-scripts` |
+| A union file of the target | Union of both sides, as `CHANGELOG.md` |
+
+Union files are lists every branch of a kind only adds lines to (the
+Postgres stores' lists: `repos/aura-harness/docs/postgres-stores.md`).
+They are the files the target's `.gitattributes` gives `merge=union`, or
+that a pattern of `union = [...]` in the target's `.aura/merge-queue.toml`
+names, both read from the target's commit, so a push can't mark its own
+files (`union_files.rs`). `.gitattributes` also makes git union them in
+agents' own merges of main, so they seldom conflict at all; prefer it.
+Union keeps both versions of a line both sides changed, so the files hold
+list lines only, and a broken result fails the build or tests like any
+other.
 
 - If every conflict is in one of them, they are resolved, added and
   committed with the queue's merge message, and the entry goes on to the
@@ -730,7 +742,8 @@ Generated files are matched by name at any depth:
 
 - When a push is queued, the hub records which files the entry changes
   (`MergeEntry::files`, from `git diff --name-only <target>...<head>`,
-  `overlap::changed_files`). Generated files don't count.
+  `overlap::changed_files`). Generated files and the target's union files
+  don't count.
 - The work in flight is every queued or running entry, and every branch
   whose last entry failed and hasn't merged since: its agent is fixing
   it (`overlap::open_work`). Each local channel member's worktree on a

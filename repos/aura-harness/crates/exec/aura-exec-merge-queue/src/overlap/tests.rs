@@ -108,10 +108,19 @@ fn overlaps_share_files_someone_writes_with_other_owners_only() {
         work("aura/a", "other", &["src/x.rs"]),
         work("aura/e", "a", &["src/x.rs"]),
     ];
-    let found = find(&subject, &others);
+    let found = find(&subject, &others, &UnionFiles::none());
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].with.branch, "aura/b");
     assert_eq!(found[0].files, strings(&["src/x.rs", "src/y.rs"]));
+}
+
+#[test]
+fn the_targets_union_files_never_overlap() {
+    let subject = work("aura/a", "a", &["src/list.rs", "src/x.rs"]);
+    let others = [work("aura/b", "b", &["src/list.rs"])];
+    let union = UnionFiles::new(&[], Some("src/list.rs merge=union\n"));
+    assert!(find(&subject, &others, &union).is_empty());
+    assert_eq!(find(&subject, &others, &UnionFiles::none()).len(), 1);
 }
 
 #[test]

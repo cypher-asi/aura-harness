@@ -20,7 +20,7 @@ fn work(entry: Option<u64>, branch: &str, byte: u8, name: &str, files: &[&str]) 
 }
 
 fn overlap_of(subject: &Work, other: &Work) -> Overlap {
-    let mut found = overlap::find(subject, std::slice::from_ref(other));
+    let mut found = overlap::find(subject, std::slice::from_ref(other), &UnionFiles::none());
     assert_eq!(found.len(), 1, "{found:?}");
     found.remove(0)
 }

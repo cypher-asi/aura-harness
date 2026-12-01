@@ -7,6 +7,9 @@ use aura_db::{
     BlobChunkId, DbError, Table, Tenant, TenantTx, Uuid,
 };
 
+const SESSIONS: Table = Table::new(20, "sessions");
+const CHAT_NOTES: Table = Table::new(21, "chat_notes");
+
 fn chunk(hash: u8, index: u32, body: &str) -> BlobChunk {
     BlobChunk {
         hash: vec![hash; 32],
@@ -39,7 +42,7 @@ async fn ids(db: &TestDb, tenant: Tenant, writer: Uuid, table: Table) -> Vec<Blo
 
 async fn body(db: &TestDb, tenant: Tenant, writer: Uuid, hash: u8, index: u32) -> Option<Vec<u8>> {
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-    blob_chunk_body(&mut tx, writer, Table::Sessions, &[hash; 32], index)
+    blob_chunk_body(&mut tx, writer, SESSIONS, &[hash; 32], index)
         .await
         .unwrap()
 }
@@ -51,7 +54,7 @@ async fn chunks_are_put_read_replaced_and_deleted_per_writer_and_table() {
     };
     let tenant = ensure_personal_org(&db.app, "zos-a").await.unwrap();
     let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
-    let sessions = Table::Sessions;
+    let sessions = SESSIONS;
     put(
         &db,
         tenant,
@@ -62,7 +65,7 @@ async fn chunks_are_put_read_replaced_and_deleted_per_writer_and_table() {
     .await;
     put(&db, tenant, one, sessions, &[chunk(1, 0, "a0")]).await;
     put(&db, tenant, two, sessions, &[chunk(1, 0, "theirs")]).await;
-    put(&db, tenant, one, Table::ChatNotes, &[chunk(1, 0, "notes")]).await;
+    put(&db, tenant, one, CHAT_NOTES, &[chunk(1, 0, "notes")]).await;
 
     assert_eq!(
         ids(&db, tenant, one, sessions).await,
@@ -86,7 +89,7 @@ async fn chunks_are_put_read_replaced_and_deleted_per_writer_and_table() {
         "another writer's stay"
     );
     assert_eq!(
-        ids(&db, tenant, one, Table::ChatNotes).await,
+        ids(&db, tenant, one, CHAT_NOTES).await,
         [id(1, 0)],
         "another table's stay"
     );
@@ -103,12 +106,12 @@ async fn a_short_hash_is_refused_and_nothing_lands() {
     let mut bad = chunk(1, 0, "x");
     bad.hash.pop();
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-    let err = put_blob_chunk(&mut tx, writer, Table::Sessions, &bad)
+    let err = put_blob_chunk(&mut tx, writer, SESSIONS, &bad)
         .await
         .unwrap_err();
     assert!(matches!(err, DbError::InvalidBatch { .. }), "{err:?}");
     drop(tx);
-    assert!(ids(&db, tenant, writer, Table::Sessions).await.is_empty());
+    assert!(ids(&db, tenant, writer, SESSIONS).await.is_empty());
     db.close().await;
 }
 
@@ -120,8 +123,8 @@ async fn one_org_sees_none_of_another_orgs_blobs() {
     let alice = ensure_personal_org(&db.app, "zos-alice").await.unwrap();
     let bob = ensure_personal_org(&db.app, "zos-bob").await.unwrap();
     let writer = Uuid::now_v7();
-    put(&db, alice, writer, Table::Sessions, &[chunk(1, 0, "a")]).await;
-    assert!(ids(&db, bob, writer, Table::Sessions).await.is_empty());
+    put(&db, alice, writer, SESSIONS, &[chunk(1, 0, "a")]).await;
+    assert!(ids(&db, bob, writer, SESSIONS).await.is_empty());
     assert_eq!(body(&db, bob, writer, 1, 0).await, None);
 
     // Not by name of a partition either, with no tenant set.

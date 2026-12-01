@@ -1,25 +1,15 @@
 //! [`Families`]: a domain of whole RocksDB column families, each row a
 //! family's key and opened value, as stored. For stores that are a family
 //! or a few with no structure the copy needs to know about: the agent
-//! settings (`runtime_capabilities`, `user_tool_defaults`) and the like.
+//! settings ([`super::stores::settings`]) and the like.
 
 use super::{Domain, LocalRow};
 use aura_db::Table;
-use aura_store_db::{cf, RocksStore};
+use aura_store_db::RocksStore;
 use std::sync::Arc;
 
 /// Which column family goes in which table.
 pub type FamilyTable = (&'static str, Table);
-
-/// The agent settings: each agent's capability ledger and each user's
-/// tool permission defaults.
-pub const SETTINGS: &[FamilyTable] = &[
-    (cf::RUNTIME_CAPABILITIES, Table::RuntimeCapabilities),
-    (cf::USER_TOOL_DEFAULTS, Table::UserToolDefaults),
-];
-
-/// The tables of [`SETTINGS`], as [`Domain::tables`] gives them.
-const SETTINGS_TABLES: &[Table] = &[Table::RuntimeCapabilities, Table::UserToolDefaults];
 
 /// Whole column families of one local store, as one domain.
 pub struct Families {
@@ -30,14 +20,20 @@ pub struct Families {
 }
 
 impl Families {
-    /// The agent settings of `store` ([`SETTINGS`]).
+    /// `families` of `store`, as the domain `name` with `tables` (those of
+    /// `families`, as [`Domain::tables`] gives them).
     #[must_use]
-    pub const fn settings(store: Arc<RocksStore>) -> Self {
+    pub const fn new(
+        store: Arc<RocksStore>,
+        name: &'static str,
+        families: &'static [FamilyTable],
+        tables: &'static [Table],
+    ) -> Self {
         Self {
             store,
-            name: "settings",
-            families: SETTINGS,
-            tables: SETTINGS_TABLES,
+            name,
+            families,
+            tables,
         }
     }
 }
@@ -65,16 +61,5 @@ impl Domain for Families {
             );
         }
         Ok(rows)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_settings_tables_are_its_families_tables() {
-        let tables: Vec<Table> = SETTINGS.iter().map(|&(_, table)| table).collect();
-        assert_eq!(tables, SETTINGS_TABLES);
     }
 }

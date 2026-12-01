@@ -30,6 +30,7 @@
 //!   ([`DbConfig::statement_timeout`], set on every connection).
 
 mod blobs;
+mod codes;
 mod config;
 mod error;
 mod mode;
@@ -44,6 +45,7 @@ mod url;
 pub use blobs::{
     blob_chunk_body, blob_chunk_ids, delete_blobs, put_blob_chunk, BlobChunk, BlobChunkId,
 };
+pub use codes::ASSIGNED;
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};

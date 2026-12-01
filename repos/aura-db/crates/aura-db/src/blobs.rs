@@ -169,8 +169,8 @@ mod tests {
 
     #[test]
     fn an_index_past_the_column_is_refused() {
-        assert_eq!(index(Table::Sessions, 7).unwrap(), 7);
-        let err = index(Table::Sessions, u32::MAX).unwrap_err();
+        assert_eq!(index(Table::new(20, "sessions"), 7).unwrap(), 7);
+        let err = index(Table::new(20, "sessions"), u32::MAX).unwrap_err();
         assert!(matches!(err, DbError::InvalidBatch { .. }), "{err:?}");
     }
 }
