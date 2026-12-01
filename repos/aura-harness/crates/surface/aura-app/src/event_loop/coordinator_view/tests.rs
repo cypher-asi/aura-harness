@@ -92,6 +92,7 @@ fn page(state: &QueueState) -> QueuePage {
         held: None,
         hold: None,
         paused: None,
+        cleared: None,
     }
 }
 
