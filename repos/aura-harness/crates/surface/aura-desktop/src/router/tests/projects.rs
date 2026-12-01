@@ -88,6 +88,51 @@ fn a_channel_opens_in_its_tab_and_its_chat_is_not_held_back() {
 }
 
 #[test]
+fn an_open_channel_keeps_a_coordinator_whose_project_is_on_another_tab() {
+    let (mut tabs, mut events) = two_tabs();
+    // `a1`'s project is on the back tab; the front tab shows `a3`.
+    tabs.apply(UiCommand::SetChannels(vec![
+        aura_ui::events::ChannelSummary {
+            id: "ch".into(),
+            slug: "zode".into(),
+            coordinator_id: "a1".into(),
+            members: vec![AgentSummary {
+                id: "a1".into(),
+                name: "A1".into(),
+                ..AgentSummary::default()
+            }],
+            ..aura_ui::events::ChannelSummary::default()
+        },
+    ]));
+    tabs.front_mut()
+        .tui
+        .select_pane_tab(aura_ui_terminal::PaneTab::Agents(
+            aura_ui_terminal::AgentsTab::Channels,
+        ));
+    tabs.forward_events();
+    let asked = sent(&mut events).join(" ");
+    assert!(
+        asked.contains(r#"FocusAgent("a1")"#) || asked.contains(r#"SelectAgent("a1")"#),
+        "the channel's coordinator, not the tab's first agent: {asked}"
+    );
+    assert!(
+        !asked.contains("\"a3\""),
+        "the front tab's own agent is not asked for as well: {asked}"
+    );
+
+    // The session followed. Later frames, and a list that names the
+    // coordinator again, must not ask for `a3`.
+    switch(&mut tabs, TWO, "a1");
+    tabs.forward_events();
+    tabs.forward_events();
+    let again = sent(&mut events);
+    assert!(
+        again.is_empty(),
+        "the open channel is not asked to switch away: {again:?}"
+    );
+}
+
+#[test]
 fn the_window_starts_with_every_project_in_one_tab() {
     let (mut tabs, mut events) = tabs();
     start(&mut tabs, ONE, "a1");
