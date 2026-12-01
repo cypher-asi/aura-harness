@@ -149,6 +149,12 @@ fn test_status_line_shows_cache_cost_and_the_context_ring() {
     assert!(status.contains("⌂ local  ◑ 62%"), "{status:?}");
     let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
     assert!(!input.contains('◑'), "{input:?}");
+    let ring = app.context_ring_area().expect("the ring's area");
+    let chars: Vec<char> = rows[usize::from(ring.y)].chars().collect();
+    let shown: String = chars[usize::from(ring.x)..usize::from(ring.right())]
+        .iter()
+        .collect();
+    assert_eq!(shown, "◑ 62%");
 }
 
 #[test]
