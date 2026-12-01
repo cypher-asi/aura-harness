@@ -34,6 +34,12 @@
 # when `cargo tree` fails. An entry that only changes docs, changelog
 # fragments or plans checks nothing in the harness.
 #
+# The build check builds each picked crate's libraries, binaries and
+# examples and, in the same cargo run, its tests as `cargo test` builds
+# them (`--tests`): the tests' compile overlaps the rest instead of
+# following it, and the test check finds everything built and only runs
+# it. A test that doesn't compile fails the build check.
+#
 # Tests run with cargo-nextest when it is installed, doctests after them
 # with `cargo test --doc`; else with `cargo test`. They stop at the first
 # failing test, except while the queue tests a batch (`AURA_QUEUE_BATCH=1`):
@@ -48,8 +54,10 @@
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
 # check, skipped while `aura-db/Cargo.toml` doesn't exist, and, once the
-# harness depends on it (its `Cargo.lock` lists `aura-db`), the whole
-# harness's as well.
+# harness depends on it (its `Cargo.lock` lists `aura-db`), the harness's
+# for the crates that depend on aura-db, directly or not (`cargo tree
+# --invert`): no other harness crate builds with it. The whole harness is
+# checked when that can't be read.
 #
 # A test check of aura-db, or of a harness crate that is it or depends
 # on it directly, gets a throwaway Postgres of its own for the live suites
@@ -187,6 +195,40 @@ harness_selection() {
     awk '{ print "-p"; print }' <<<"$picked"
 }
 
+# Whether `$1`, a member's folder (empty for the root package), holds a
+# library.
+has_lib() {
+    local dir=${1:-.}
+    [[ -f "$dir/src/lib.rs" ]] || grep -q '^\[lib\]' "$dir/Cargo.toml" 2>/dev/null
+}
+
+# The target flags the build check passes for the crates `$@` picks, one
+# per line: their libraries, binaries and examples, and their tests as
+# `cargo test` builds them, all in one cargo run. The tests' compile then
+# overlaps the libraries' and binaries' instead of following it, and the
+# test check finds them built. `--lib` only when a picked crate has a
+# library: `cargo build --lib` fails when none does.
+build_targets() {
+    if [[ "$1" != --workspace ]]; then
+        local list picked name dir found=false
+        list=$(members) || list=''
+        picked=$(printf '%s\n' "$@" | grep -vx -- -p || true)
+        while IFS=$'\t' read -r name dir; do
+            [[ -n "$name" ]] || continue
+            grep -qFx -- "$name" <<<"$picked" || continue
+            if has_lib "$dir"; then
+                found=true
+                break
+            fi
+        done <<<"$list"
+        if ! $found; then
+            printf '%s\n' --bins --tests --examples
+            return
+        fi
+    fi
+    printf '%s\n' --lib --bins --tests --examples
+}
+
 # Of the crates `$@` picks, `-p` flags for those with doctests: a library
 # whose manifest doesn't turn them off. Most crates set `doctest = false`,
 # so most selections have none and `cargo test --doc` isn't run.
@@ -201,8 +243,8 @@ doctest_selection() {
     while IFS=$'\t' read -r name dir; do
         [[ -n "$name" ]] || continue
         grep -qFx -- "$name" <<<"$wanted" || continue
+        has_lib "$dir" || continue
         dir=${dir:-.}
-        [[ -f "$dir/src/lib.rs" ]] || grep -q '^\[lib\]' "$dir/Cargo.toml" 2>/dev/null || continue
         grep -qE '^doctest *= *false' "$dir/Cargo.toml" 2>/dev/null && continue
         printf -- '-p\n%s\n' "$name"
     done <<<"$list"
@@ -225,7 +267,9 @@ check_harness() {
     local all=()
     mapfile -t all < <(fail_fast)
     if [[ "$check" == build ]]; then
-        run cargo build "$@"
+        local targets
+        mapfile -t targets < <(build_targets "$@")
+        run cargo build "${targets[@]}" "$@"
     elif uses_nextest; then
         run cargo nextest run --no-tests=pass "${all[@]}" "$@"
         local docs
@@ -269,6 +313,44 @@ selection_uses_db() {
     [[ -n "$users" ]] && grep -qFxf <(printf '%s\n' "$users") <<<"$picked"
 }
 
+# The harness crates a change to aura-db can break: those that depend on
+# it, directly or not, as `-p` lines; `--workspace` when it can't tell or
+# selection is off.
+db_dependents() {
+    if [[ "${AURA_QUEUE_SELECT:-1}" == 0 ]]; then
+        echo --workspace
+        return
+    fi
+    local list users picked
+    if ! list=$(members) || [[ -z "$list" ]]; then
+        echo --workspace
+        return
+    fi
+    if ! users=$(cargo tree --locked --workspace -e normal,build,dev -i aura-db \
+        --prefix none --format '{p}' 2>/dev/null); then
+        echo --workspace
+        return
+    fi
+    picked=$(awk '{ print $1 }' <<<"$users" | grep -Fxf <(cut -f1 <<<"$list") | sort -u || true)
+    if [[ -z "$picked" ]]; then
+        echo --workspace
+        return
+    fi
+    awk '{ print "-p"; print }' <<<"$picked"
+}
+
+# Two selections (`--workspace`, `-p` lines, or nothing) as one.
+union_selection() {
+    if [[ "$1" == --workspace || "$2" == --workspace ]]; then
+        echo --workspace
+        return
+    fi
+    local picked
+    picked=$(printf '%s\n%s\n' "$1" "$2" | grep -vx -e -p -e '' | sort -u || true)
+    [[ -n "$picked" ]] || return 0
+    awk '{ print "-p"; print }' <<<"$picked"
+}
+
 # Whether this check runs tests that use aura-db.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
@@ -303,7 +385,8 @@ if files=$(changed_files); then
     fi
     if $db && harness_uses_db; then
         harness=true
-        selection=--workspace
+        db_users=$(cd "$HARNESS_DIR" && db_dependents)
+        selection=$(union_selection "$selection" "$db_users")
     fi
 else
     harness=true
@@ -331,6 +414,7 @@ if $gateway; then
     if [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
         echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
         cargo "$check" "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
     else
@@ -342,6 +426,7 @@ if $db; then
     if [[ -f "$DB_DIR/Cargo.toml" ]]; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
         echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
         SQLX_OFFLINE=true cargo "$check" "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
     else

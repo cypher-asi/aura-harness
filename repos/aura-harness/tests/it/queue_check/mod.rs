@@ -282,8 +282,8 @@ fn without_a_merge_to_compare_both_checks_run() {
     assert_eq!(
         calls,
         [
-            "build --workspace",
-            "build --manifest-path repos/aura-gateway/Cargo.toml --workspace"
+            "build --lib --bins --tests --examples --workspace",
+            "build --lib --bins --tests --examples --manifest-path repos/aura-gateway/Cargo.toml --workspace"
         ]
     );
 }
@@ -410,7 +410,10 @@ fn a_crate_change_tests_that_crate_and_what_depends_on_it() {
     }
     let repo = harness();
     repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
-    assert_eq!(repo.check("build").1, ["build -p app -p aura"]);
+    assert_eq!(
+        repo.check("build").1,
+        ["build --lib --bins --tests --examples -p app -p aura"]
+    );
 }
 
 #[test]
@@ -486,7 +489,11 @@ fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
     );
     assert_eq!(calls, ["test -p app -p aura"]);
     let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
-    assert_eq!(calls, ["build -p app -p aura"]);
+    assert_eq!(
+        calls,
+        ["build --lib --bins --tests --examples -p app -p aura"]
+    );
 }
 
+mod build;
 mod projects;
