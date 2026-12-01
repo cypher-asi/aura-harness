@@ -92,10 +92,6 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
             render_chat_scroll(frame, app, (area, padded), (&rows, is_focused), theme);
         }
     }
-    // The terminal pane has no chat text to sit beside.
-    if !app.terminal_pane() {
-        super::context_indicator::place(frame, app, theme, body, padded);
-    }
 }
 
 /// The chat bar's expand button in `cell`.

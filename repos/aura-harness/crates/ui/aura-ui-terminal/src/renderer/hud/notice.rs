@@ -2,12 +2,13 @@
 
 use super::super::text::{display_width, wrap_words};
 use crate::app::NotificationType;
+use crate::components::popup_block;
 use crate::{App, Theme};
 use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::{Clear, Padding, Paragraph},
     Frame,
 };
 use std::time::Duration;
@@ -23,10 +24,10 @@ const NOTICE_SPEED: f32 = 16.0;
 
 /// Render the notification on one row of `area`, the bottom-right of the
 /// screen that no panel covers. Text that fits sits at the right. Longer
-/// text wraps over the bottom third of `panel`, the lowest panel of the
-/// right column, when there is one; otherwise it waits, then scrolls left
-/// until its end shows. Returns how long the text takes to scroll to its
-/// end, zero when it fits.
+/// text wraps in a box over the bottom third of `panel`, the lowest panel
+/// of the right column, when there is one; otherwise it waits, then
+/// scrolls left until its end shows. Returns how long the text takes to
+/// scroll to its end, zero when it fits.
 pub(in crate::renderer) fn render_notice(
     frame: &mut Frame,
     (area, panel): (Rect, Option<Rect>),
@@ -77,11 +78,17 @@ pub(in crate::renderer) fn render_notice(
 /// Narrowest a notice is wrapped to over a panel.
 const MIN_RAISED_WIDTH: usize = 16;
 
-/// Render `text` wrapped over the bottom third of `panel`, inside its
-/// borders under a rule across it, with `lead` before the top row shown.
-/// Text with more rows than the third holds waits, then scrolls up a row
-/// at a time, as fast as a row reads at [`NOTICE_SPEED`]. Returns how long
-/// it takes to scroll to its end, or `None` when the third has no room.
+/// Columns a raised notice's text keeps from each side of its panel: the
+/// panel's border, a blank column, the box's border and its padding.
+const RAISED_INSET: usize = 4;
+
+/// Render `text` wrapped in a box over the bottom third of `panel`, a
+/// menu's border on a `surface` fill, a blank column in from the panel's
+/// sides and standing on its bottom border, with `lead` before the top
+/// row shown. Text with more rows than the box holds waits, then scrolls
+/// up a row at a time, as fast as a row reads at [`NOTICE_SPEED`].
+/// Returns how long it takes to scroll to its end, or `None` when the
+/// third has no room.
 fn render_raised_notice(
     frame: &mut Frame,
     panel: Rect,
@@ -90,9 +97,9 @@ fn render_raised_notice(
     theme: &Theme,
 ) -> Option<Duration> {
     let lead_width = display_width(&lead.content);
-    let rows = usize::from(panel.height / 3).saturating_sub(1);
-    // A column clear of each border.
-    let width = usize::from(panel.width).saturating_sub(4 + lead_width);
+    // The box's top and bottom borders take two rows of the third.
+    let rows = usize::from(panel.height / 3).saturating_sub(2);
+    let width = usize::from(panel.width).saturating_sub(2 * RAISED_INSET + lead_width);
     if rows == 0 || width < MIN_RAISED_WIDTH {
         return None;
     }
@@ -105,37 +112,29 @@ fn render_raised_notice(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let first = ((scrolled / row_read) as usize).min(overflow);
 
-    let shown_rows = u16::try_from(shown).unwrap_or(u16::MAX);
-    let body = Rect {
+    let height = u16::try_from(shown + 2).unwrap_or(u16::MAX);
+    let inside = Rect {
         x: panel.x + 1,
-        y: panel.bottom() - 1 - shown_rows,
+        y: panel.bottom() - 1 - height,
         width: panel.width - 2,
-        height: shown_rows,
+        height,
     };
-    let rule = Rect {
-        x: panel.x,
-        y: body.y - 1,
-        width: panel.width,
-        height: 1,
+    let card = Rect {
+        x: inside.x + 1,
+        width: inside.width - 2,
+        ..inside
     };
-    draw_rule(frame, panel, rule);
+    // The desktop paints the box over a list drawn taller than the grid's
+    // rows; only a fill hides that list's text under it.
+    let block = popup_block(None, None, theme)
+        .style(Style::default().bg(theme.colors.surface))
+        .padding(Padding::horizontal(1));
     let body_lines = raised_lines(lines, &lead, (first, shown), theme);
-    frame.render_widget(Clear, body);
-    frame.render_widget(Paragraph::new(body_lines), body);
+    frame.render_widget(Clear, inside);
+    frame.render_widget(Paragraph::new(body_lines).block(block), card);
     #[allow(clippy::cast_precision_loss)]
     let read = NOTICE_LEAD + Duration::from_secs_f32(overflow as f32 * row_read);
     Some(if overflow == 0 { Duration::ZERO } else { read })
-}
-
-/// A rule across `panel` at `rule`, in the color of the panel's border.
-fn draw_rule(frame: &mut Frame, panel: Rect, rule: Rect) {
-    // The rule takes the color of the panel's border, focused or not.
-    let border = frame.buffer_mut()[(panel.x, rule.y)].style();
-    let rule_line = format!(
-        "├{}┤",
-        "─".repeat(usize::from(panel.width.saturating_sub(2)))
-    );
-    frame.render_widget(Paragraph::new(Span::styled(rule_line, border)), rule);
 }
 
 /// The `shown` rows of `lines` from `first`, `lead` before the top one
@@ -159,7 +158,7 @@ fn raised_lines<'a>(
             } else {
                 Span::raw(indent.clone())
             };
-            Line::from(vec![Span::raw(" "), lead, Span::styled(line, text_style)])
+            Line::from(vec![lead, Span::styled(line, text_style)])
         })
         .collect()
 }

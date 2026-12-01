@@ -119,7 +119,7 @@ fn test_overflowing_panels_show_a_scrollbar() {
 }
 
 #[test]
-fn test_status_line_shows_cache_and_cost_and_the_input_box_the_context() {
+fn test_status_line_shows_cache_cost_and_the_context_ring() {
     use crate::events::{CallStats, UiCommand};
 
     let mut app = crate::App::new();
@@ -146,8 +146,9 @@ fn test_status_line_shows_cache_and_cost_and_the_input_box_the_context() {
     assert!(status.contains("$3.42"), "{status:?}");
     assert!(status.contains("1 call"), "{status:?}");
     assert!(status.contains("1 queued"), "{status:?}");
+    assert!(status.contains("⌂ local  ◑ 62%"), "{status:?}");
     let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
-    assert!(input.contains("◑ 62%  │"), "{input:?}");
+    assert!(!input.contains('◑'), "{input:?}");
 }
 
 #[test]
@@ -161,8 +162,9 @@ fn test_status_line_drops_trailing_parts_when_narrow() {
         cost_usd: Some(0.5),
         ..CallStats::default()
     }));
-    let rows = render_rows(&mut app, 90);
+    let rows = render_rows(&mut app, 100);
     let status = &rows[rows.len() - 1];
     assert!(status.contains("$0.500"), "{status:?}");
     assert!(!status.contains("call"), "{status:?}");
+    assert!(status.contains("○ 5%"), "the ring stays: {status:?}");
 }

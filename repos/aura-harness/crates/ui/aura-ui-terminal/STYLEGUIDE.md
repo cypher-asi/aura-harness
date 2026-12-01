@@ -230,6 +230,11 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 - **Every panel**: `faint` border, focused or not, and the input box's
   the same way. The accent is not a panel border
 - **Menus**: `muted` border
+- **Notices**: one too long for the row under the right column wraps in
+  a box over the bottom third of that column's lowest panel: a menu's
+  border on a `surface` fill, a blank column in from the panel's sides
+  and standing on its bottom border. The fill hides the list under it,
+  in the desktop too, where the list's rows are drawn taller
 - **The to-do drawer, queue and benchmark panels**: the Chat panel's
   border, focused or not, joined to it by `├`/`┤`
 - **Approval dialog**: `warning` border
@@ -676,30 +681,31 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │ ▸ Finished to-dos  1                         │
 ├──────────────────────────────────────────────┤
-│  →  Add a follow-up                   ◔ 23%  │
+│  →  Add a follow-up                          │
 └──────────────────────────────────────────────┘
- qwen3:4b · 96% cached · 2 calls  ● Ready
+ qwen3:4b · 2 calls     ● Ready  ⌂ local  ◔ 23%
 ```
 
-- **Context ring**: how full the agent's context window is sits at the
-  right end of the input box's first row, two columns left of `■ Stop`
-  while a turn runs: a ring that fills clockwise by quarters (`○` up to
-  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`) and the share,
-  `◔ 25%`. With no window known it is the tokens alone (`50.0k`); under
-  `gate` it is left out. It takes the share's colour: `muted`, `warning`
-  from 75%, `error` from 90%, on `surface_hover` while the pointer is on
-  it. The typed text wraps before it, and a box too narrow to leave
-  eight columns for typing drops the ring before the stop button.
-- **Context card**: the pointer on the ring opens a card above the input
-  box, right-aligned with it and standing on its divider. Like the `/`
-  menu it has a `CONTEXT` title and a hint, `click for details`, in its
-  bottom border. Inside are `25% full`, in `text` until the share
-  warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
-  an estimate), then the stacked bar and a row per part with tokens,
-  the part's glyph in its colour beside its name, its tokens at the
-  right. Free space has no row; the bar shows it. A short chat drops
-  part rows from the end, and with no room for the share and the bar
-  there is no card. The menus and modals draw over it.
+- **Context ring**: how full the agent's context window is ends the
+  footer, two columns past the placement switch: a ring that fills
+  clockwise by quarters (`○` up to 12%, `◔` to 37%, `◑` to 62%, `◕` to
+  87%, then `●`) and the share, `◔ 25%`. With no window known it is the
+  tokens alone (`50.0k`); under `gate` it is left out. It takes the
+  share's colour: `muted`, `warning` from 75%, `error` from 90%, on
+  `surface_hover` while the pointer is on it. It stays there whichever
+  chat tab is shown. A footer too narrow to keep eight columns beside it
+  goes without it; the placement switch gives way first.
+- **Context card**: the pointer on the ring opens a card above it,
+  right-aligned with it and standing on the row above the footer, over
+  the input box. Like the `/` menu it has a `CONTEXT` title and a hint,
+  `click for details`, in its bottom border. Inside are `25% full`, in
+  `text` until the share warns, with `50.0k / 200k tokens` in `muted`
+  at the right (`~` before an estimate), then the stacked bar and a row
+  per part with tokens, the part's glyph in its colour beside its name,
+  its tokens at the right. Free space has no row; the bar shows it. A
+  short Chat column drops part rows from the end, and with no room for
+  the share and the bar there is no card. The menus and modals draw
+  over it.
 
 ```text
          ┌ CONTEXT ───────────────────────────────┐
@@ -709,8 +715,7 @@ under a fold arrow, then the timeline, newest first.
          │ █ Tools                           8.0k │
          │ █ Messages                       37.5k │
          └───────────────────── click for details ┘
-├─────────────────────────────────────────────────┤
-│  →  Add a follow-up                      ◔ 25%  │
+                            ● Ready  ⌂ local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -963,11 +968,13 @@ under a fold arrow, then the timeline, newest first.
   2,000 characters; a bigger one is refused whole and says so.
 - **Footer**: the mode outside agent mode, the approval level, the model
   and what the agent has used in `muted`, separated by `faint` dots,
-  with the status at the right, on the screen's last row. Parts that
-  don't fit drop from the right.
-- **Placement switch**: the footer's right end, `⌂ local` in `muted` or
-  `☁  cloud` in `primary`, with the machine's state when it isn't ready
-  and the owner for another user's agent. Under the pointer it lights
+  with the status, the placement switch and the context ring at the
+  right, on the screen's last row. Parts that don't fit drop from the
+  right.
+- **Placement switch**: the footer's right end, two columns before the
+  context ring, `⌂ local` in `muted` or `☁  cloud` in `primary`, with
+  the machine's state when it isn't ready and the owner for another
+  user's agent. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
   move or on another user's agent. A click shows the move at once: a
@@ -1208,9 +1215,9 @@ and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
 
-The context ring sits at the bottom right of the chat text, in the
-margin beside it. On the desktop (`App::set_host_rings`) those cells
-stay blank and the window draws the ring and its card itself: Cursor's
+The context ring ends the footer, past the placement switch. On the
+desktop (`App::set_host_rings`) those cells stay blank and the window
+draws the ring and its card itself: Cursor's
 progress ring, a faint track in the ring's colour with the arc in full
 colour over it, clockwise from the top, as tall as the text's capitals,
 and above it a panel of how full the window is. A terminal shows the
