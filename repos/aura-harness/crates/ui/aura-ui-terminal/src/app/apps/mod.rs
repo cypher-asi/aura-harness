@@ -61,7 +61,7 @@ pub(super) use channels::ChannelState;
 pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
     entry_actions, ChannelWelcome, HistoryItem, HistoryKind, QueueLink, CHANNEL_MEMBER_ROWS,
-    HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
@@ -289,6 +289,7 @@ impl App {
         self.pending.delete = None;
         self.pending.remove_project = None;
         self.pending.archive_channel = None;
+        self.pending.clear_queue_history = None;
     }
 
     /// Note what `app`, being left, has on screen, to show it again.

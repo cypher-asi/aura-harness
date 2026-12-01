@@ -22,10 +22,13 @@ impl QueueState {
     /// this queue lacks joins the end under a new id of this queue (a
     /// running one queued again, as recovery would); one both have keeps
     /// the record changed last, so a finish on either side wins over a
-    /// wait. Entries never change order.
+    /// wait. Entries never change order. A finished entry this queue
+    /// lacks that finished before its last clear stays out
+    /// ([`QueueState::cleared_away`]).
     pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> Imported {
         let mut imported = Imported::default();
         for incoming in entries {
+            let away = self.cleared_away(&incoming);
             let known = self
                 .entries
                 .iter_mut()
@@ -42,6 +45,7 @@ impl QueueState {
                         imported.changed += 1;
                     }
                 }
+                None if away => {}
                 None => {
                     let mut entry = incoming;
                     entry.id = EntryId::from_seq(self.next_seq);

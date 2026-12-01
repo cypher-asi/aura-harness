@@ -175,6 +175,23 @@ fn queue_action(action: &str, id: Option<&str>) -> Option<QueueAction> {
             reason: "held from the QUEUE tab".to_string(),
         },
         "resume" => QueueAction::Resume,
+        "clear_history" => QueueAction::ClearHistory,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_tab_links_name_their_actions() {
+        assert_eq!(
+            queue_action("clear_history", None),
+            Some(QueueAction::ClearHistory)
+        );
+        assert_eq!(queue_action("resume", None), Some(QueueAction::Resume));
+        assert_eq!(queue_action("cancel", None), None, "an entry's needs an id");
+        assert_eq!(queue_action("empty", None), None);
+    }
 }

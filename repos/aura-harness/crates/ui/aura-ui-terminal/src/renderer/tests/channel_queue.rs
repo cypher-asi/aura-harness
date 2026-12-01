@@ -73,6 +73,7 @@ pub(super) fn zode_queue() -> MergeQueueView {
         broken: None,
         web: None,
         paused: None,
+        cleared: None,
     }
 }
 
