@@ -38,7 +38,6 @@
 //! The drawer records where it drew its header, its history row, each
 //! item and the rows the wheel scrolls on the [`App`] for the mouse.
 
-mod plan_row;
 mod rows;
 
 use super::chrome::{border_color, PAD_SIDE};
@@ -187,7 +186,6 @@ fn draw_rows(
         let entry = entries[index];
         let lit = match entry {
             rows::Entry::Open(_) | rows::Entry::Closed(_) => hovered == Some(drawn.hits.len()),
-            rows::Entry::Plan(_) => app.todo_plan_hovered(),
             rows::Entry::History { .. } => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
@@ -219,7 +217,6 @@ fn draw_rows(
     app.note_todo_window((window_first, open, shown.len()), None);
     app.set_todo_item_hits(drawn.hits);
     app.set_todo_history_row(drawn.history);
-    app.set_todo_plan_row(drawn.plan);
     load_while_maximized(app, at_end);
 }
 
@@ -243,8 +240,6 @@ struct Drawn {
     /// The next row to draw on
     y: u16,
     history: Option<Rect>,
-    /// The plan row and the plan's path
-    plan: Option<(Rect, String)>,
     hits: Vec<(Rect, Option<String>)>,
 }
 
@@ -254,7 +249,6 @@ impl Drawn {
             header,
             y: header.y + 1,
             history: None,
-            plan: None,
             hits: Vec::new(),
         }
     }
@@ -271,7 +265,6 @@ impl Drawn {
                     ..area
                 });
             }
-            rows::Entry::Plan(plan) => self.plan = area.map(|area| (area, plan.path.clone())),
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {
                     self.hits.push((area, todo.assignee.clone()));
