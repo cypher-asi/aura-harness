@@ -5,9 +5,14 @@
 
 use super::inbox::{assign_footer_asking, channel_with_member, code};
 use super::*;
-use crate::event_loop::coordinator_view::notify::GATHER;
-use crate::event_loop::coordinator_view::troubles;
+use crate::cloud::hub::PlacedAgent;
+use crate::cloud::CloudHub;
+use crate::event_loop::coordinator_view::troubles::{self, GATHER};
 use crate::event_loop::recover::{self, Trouble};
+use aura_core_auth::{LinkStatus, LinkedAccount, OAuthTokens, Owner, ProviderKind};
+use aura_engine_cloud::hub::test_support as hooks;
+use chrono::Utc;
+use std::path::Path;
 use std::time::Instant;
 
 const LIMIT: &str =
@@ -35,6 +40,99 @@ fn posts(state: &LoopState<'_>, member: AgentId) -> Vec<String> {
 /// Flush what waited a whole gather window.
 async fn flush(state: &LoopState<'_>) {
     troubles::flush_at(state, Instant::now() + GATHER).await;
+}
+
+/// A cloud hub that places `member` on a machine of its own, as moving it
+/// to the cloud does, outside any cloud channel.
+fn hub_placing(member: AgentId, dir: &Path) -> Arc<CloudHub> {
+    let store: Arc<dyn aura_store_db::Store> =
+        Arc::new(RocksStore::open(dir.join("db"), false).unwrap());
+    let hub = CloudHub::new(
+        aura_config::CloudConfig::defaults(),
+        store,
+        dir.join("cloud"),
+        Arc::new(aura_engine_cloud::FakeProvider::new()),
+        aura_engine_cloud::snapshots::AuraBinary::Installed,
+    )
+    .unwrap();
+    let placed = PlacedAgent {
+        zns: "0://member".into(),
+        name: "eng".into(),
+        code: None,
+        project: "p1".into(),
+        project_dir: dir.join("project"),
+        machine: "aura-eng9-1efc".into(),
+        owner: None,
+        owner_name: None,
+        branch: None,
+        repo: None,
+        fetched_tip: None,
+        children: Vec::new(),
+        turn: None,
+        slept_ms: None,
+    };
+    hooks::insert_placement(&hub, member.to_hex(), placed);
+    hub
+}
+
+/// Link two Claude accounts of `owner` in the vault at `dir`.
+fn link_two_claude_accounts(dir: &Path, owner: &Owner) {
+    let vault = Vault::files_at(dir);
+    for subject in ["spent", "room"] {
+        let link = LinkedAccount {
+            id: format!("held-members-{subject}"),
+            provider: ProviderKind::Claude,
+            owner: owner.clone(),
+            subject: subject.into(),
+            label: format!("{subject}@x.com"),
+            client_id: "client".into(),
+            plan_enabled: true,
+            expires_at: Utc::now(),
+            created_at: Utc::now(),
+            status: LinkStatus::Active,
+            plan: None,
+        };
+        let tokens = OAuthTokens {
+            access_token: "t".into(),
+            refresh_token: None,
+            id_token: None,
+            scope: String::new(),
+            expires_at: Utc::now(),
+            issued_at: None,
+        };
+        vault.put_link(&link, &tokens).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_member_on_a_machine_of_its_own_held_while_an_account_has_room_is_its_coordinators() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    link_two_claude_accounts(b._auth_dir.path(), &b.auth.owner());
+    let cloud_dir = TempDir::new().unwrap();
+    let mut state = loop_state(&fixture, &mut b);
+    state.cloud = cloud::CloudState::with_hub(hub_placing(member, cloud_dir.path()));
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    let _assignment = notices.try_recv().unwrap();
+
+    let spent = Trouble::PlanLimit(LIMIT.to_string());
+    assert!(recover::hold_turn(&state, member, &spent).await);
+    flush(&state).await;
+
+    let notice = notices.try_recv().expect("its coordinator hears of it");
+    assert_eq!(notice.to, coordinator);
+    let prompt = &notice.prompt;
+    assert!(
+        prompt.contains("Retry them with `manage_members`"),
+        "{prompt}"
+    );
+    assert!(
+        posts(&state, member).is_empty(),
+        "nothing waits on the user"
+    );
 }
 
 #[tokio::test]

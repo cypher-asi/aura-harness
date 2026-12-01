@@ -332,11 +332,13 @@ impl CloudHub {
     ///
     /// A node from before the merge queue is updated to the hub's aura
     /// first, while nothing runs on it ([`Self::update_outdated_node`]).
+    /// Its plan routes are its owner's as they stand ([`Self::renew_plans`]).
     pub(super) async fn current_node(
         &self,
         agent: &str,
         boot: &BootReporter,
     ) -> CloudResult<NodeClient> {
+        self.renew_plans(agent).await;
         self.awake_node(agent, boot).await?;
         let updated = self.update_outdated_node(agent, boot).await;
         // The node another call updated meanwhile answers on new tokens.
@@ -358,6 +360,27 @@ impl CloudHub {
             }
         }
         Ok(node)
+    }
+
+    /// Route the plan calls of `agent`'s node by its owner's linked
+    /// accounts as they stand. When they changed since it got its routes
+    /// (an account linked or removed), the owner's plan secrets are pushed
+    /// first, so each route holds the account it names once the node takes
+    /// it ([`VmFleet::set_plans`]).
+    async fn renew_plans(&self, agent: &str) {
+        let Some(sync) = self.plan_sync() else {
+            return;
+        };
+        let owner = (self.placements.lock().agents.get(agent)).map(PlacedAgent::owner);
+        let Some(owner) = owner else {
+            return;
+        };
+        let plans = sync.templates(&owner);
+        if self.fleet.plans(agent).is_none_or(|held| held == plans) {
+            return;
+        }
+        sync.tick(std::slice::from_ref(&owner)).await;
+        self.fleet.set_plans(agent, plans);
     }
 
     /// Whether `agent`'s node offered `tool` at its last claim: a node

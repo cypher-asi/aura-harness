@@ -18,6 +18,12 @@
 //! - Node tokens are minted here, held in memory only, and sent to the
 //!   node over boxd's authenticated `Exec` (`aura node claim --stdin`).
 //!   After a hub restart the machine is claimed again with fresh tokens.
+//! - Claims of one agent's node go one at a time, through its claim gate:
+//!   two at once would leave the node holding a token other than the one
+//!   kept here.
+//! - A node gets its owner's plan routes as they stand before its next
+//!   work, and its machine lists every plan secret they name (see
+//!   `routes`).
 //!
 //! ## Failure modes
 //!
@@ -30,6 +36,7 @@ mod claim;
 mod machine_claim;
 mod provision;
 mod revive;
+mod routes;
 mod teardown;
 mod update;
 mod usage;
@@ -226,6 +233,12 @@ pub struct ProvisionRequest {
 struct Entry {
     owner: String,
     plans: Vec<PlanTemplate>,
+    /// Whether its node holds `plans`: not until a claim sends them, and
+    /// not again once they change ([`VmFleet::set_plans`]).
+    plans_sent: bool,
+    /// The secrets the machine lists, as boxd last said; empty until
+    /// looked up at its first claim that names plan secrets.
+    attached: Vec<String>,
     git: Option<GitClaim>,
     project: String,
     ledger: String,
@@ -367,6 +380,11 @@ impl VmFleet {
             .clone()
     }
 
+    /// The gate `agent`'s wakes and claims go through, one at a time.
+    fn claim_gate(&self, agent: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.wakes.lock().entry(agent.to_string()).or_default())
+    }
+
     /// The node token the hub calls `agent`'s node with.
     #[must_use]
     pub fn node_token(&self, agent: &str) -> Option<BoxdToken> {
@@ -392,13 +410,6 @@ impl VmFleet {
             .into_iter()
             .filter(|view| view.owner == owner)
             .collect()
-    }
-
-    /// Replace the plan templates `agent`'s next claims send.
-    pub fn set_plans(&self, agent: &str, plans: Vec<PlanTemplate>) {
-        if let Some(entry) = self.machines.lock().get_mut(agent) {
-            entry.plans = plans;
-        }
     }
 
     /// `agent`'s machine as it stands.

@@ -35,6 +35,8 @@ enum Arrived {
     SaveDue,
     /// A window gathering a coordinator's messages is over
     GatherDue,
+    /// Lines of held members waited their window
+    HeldDue,
     /// Time for startup's next step: nothing else waited
     Startup,
 }
@@ -58,6 +60,7 @@ impl Arrived {
             Self::ListsDue => "agent lists",
             Self::SaveDue => "inbox save",
             Self::GatherDue => "gathered messages",
+            Self::HeldDue => "held members",
             Self::Startup => "startup step",
         }
     }
@@ -102,6 +105,7 @@ async fn next_arrival(
         () = hub.loop_work.lists.due() => Arrived::ListsDue,
         () = hub.loop_work.saves.due() => Arrived::SaveDue,
         () = hub.loop_work.gather.due() => Arrived::GatherDue,
+        () = hub.coordinated.troubles.due() => Arrived::HeldDue,
         () = inbox.quit.cancelled() => return None,
         event = state.events.recv() => Arrived::Ui(event?),
         () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
@@ -172,7 +176,6 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
         Arrived::Sweep => {
             stalls::sweep(state).await;
             recover::tick(state).await;
-            coordinator_view::troubles::flush_due(state).await;
         }
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
@@ -200,6 +203,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
         }
         Arrived::SaveDue => inbox::save_due(state),
         Arrived::GatherDue => gather::start_due(state).await,
+        Arrived::HeldDue => coordinator_view::troubles::flush_due(state).await,
         // Run by the loop itself, with its own `startup`.
         Arrived::Startup => {}
         Arrived::Ui(event) => {

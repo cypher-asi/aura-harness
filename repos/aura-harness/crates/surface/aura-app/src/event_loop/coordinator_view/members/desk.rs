@@ -123,4 +123,10 @@ impl MemberDesk {
     pub(crate) fn note_retried(&self, member: AgentId, now: Instant) {
         lock(&self.retried).insert(member, now);
     }
+
+    /// Whether `member` was retried within the [`RETRY_EVERY`] before
+    /// `now`: a hold now came back after that retry.
+    pub(crate) fn retried_lately(&self, member: AgentId, now: Instant) -> bool {
+        self.may_retry(member, now).is_err()
+    }
 }

@@ -1,0 +1,76 @@
+//! The secrets a machine lists, in its spec: patched while it runs, so a
+//! machine made before one of its owner's plan secrets existed can still
+//! be given it.
+
+use super::{BoxdProvider, CALL_TIMEOUT};
+use crate::error::{CloudError, CloudResult};
+use crate::proto;
+
+/// The `UpdateMachineSpec` request making `machine` list `secrets`: the
+/// whole list, since a list a patch sets replaces the machine's. It never
+/// reboots: boxd hands new secrets to the machine's next exec sessions.
+pub(super) fn secrets_request(
+    machine: &str,
+    secrets: &[String],
+) -> proto::UpdateMachineSpecRequest {
+    proto::UpdateMachineSpecRequest {
+        vm: machine.to_string(),
+        patch: serde_json::json!({ "secrets": secrets }).to_string(),
+        ..Default::default()
+    }
+}
+
+impl BoxdProvider {
+    /// [`crate::VmProvider::attach_secrets`]: read the machine's spec, and
+    /// patch its secrets when `names` adds any.
+    pub(super) async fn attach(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        let endpoint = self.endpoint_of(machine);
+        let request = proto::GetVmRequest {
+            vm_id: machine.to_string(),
+        };
+        let vm = self
+            .unary(
+                "GetVm",
+                &endpoint,
+                request,
+                CALL_TIMEOUT,
+                |mut c, r| async move { c.get_vm(r).await },
+            )
+            .await?;
+        let Some(spec) = vm.spec else {
+            return Err(CloudError::InvalidResponse {
+                op: "GetVm",
+                message: format!("{machine} has no machine spec to list secrets in"),
+            });
+        };
+        let mut listed = spec.secrets;
+        let before = listed.len();
+        for name in names {
+            if !listed.contains(name) {
+                listed.push(name.clone());
+            }
+        }
+        if listed.len() == before {
+            return Ok(listed);
+        }
+        let request = secrets_request(machine, &listed);
+        let answer = self
+            .unary(
+                "UpdateMachineSpec",
+                &endpoint,
+                request,
+                CALL_TIMEOUT,
+                |mut c, r| async move { c.update_machine_spec(r).await },
+            )
+            .await?;
+        if !answer.applied {
+            return Err(CloudError::InvalidResponse {
+                op: "UpdateMachineSpec",
+                message: format!("boxd didn't apply {machine}'s new secrets"),
+            });
+        }
+        let added = listed.len() - before;
+        tracing::info!(%machine, added, "the machine lists its owner's new plan secrets");
+        Ok(answer.spec.map_or(listed, |spec| spec.secrets))
+    }
+}

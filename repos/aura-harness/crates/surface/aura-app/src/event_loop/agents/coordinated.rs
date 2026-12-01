@@ -155,7 +155,10 @@ async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result
     Ok("stopped; your work for it was taken back: assign again to go on".to_string())
 }
 
-/// Let `member`'s hold go now, at most once per [`RETRY_EVERY`].
+/// Let `member`'s hold go now, at most once per [`RETRY_EVERY`]. A cloud
+/// member's node gets its plan routes again first, its machine's secrets
+/// read again, so the turn runs with every account linked. A hold after
+/// it is news to the coordinator.
 async fn retry(state: &mut LoopState<'_>, member: AgentId) -> Result<String, String> {
     let now = Instant::now();
     if let Err(wait) = state.hub.coordinated.members.may_retry(member, now) {
@@ -165,11 +168,15 @@ async fn retry(state: &mut LoopState<'_>, member: AgentId) -> Result<String, Str
             wait.as_secs().div_ceil(60)
         ));
     }
+    if let Some(hub) = state.cloud.hub() {
+        hub.fleet().refresh_plans(&member.to_hex());
+    }
     if !recover::retry_now(state, member).await {
         return Err("it isn't held, so nothing waits to be retried".to_string());
     }
     state.hub.coordinated.members.note_retried(member, now);
-    Ok("retried now".to_string())
+    state.hub.coordinated.troubles.cleared(member);
+    Ok("retried now; you'll hear if it is held again".to_string())
 }
 
 /// Make `fallback` `member`'s own. With zOS, a member held on a plan
