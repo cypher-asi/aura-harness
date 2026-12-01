@@ -146,11 +146,10 @@ impl Shell {
         })
     }
 
-    /// The cells of grid row `row`, as last drawn.
-    fn row_cells(&self, row: u16) -> &[Cell] {
-        let cols = usize::from(self.cols);
-        let start = usize::from(row) * cols;
-        self.cells.get(start..start + cols).unwrap_or_default()
+    /// The cells of grid row `row`, as last shown: a hosted panel's arrows
+    /// are in its view, not in the grid it left blank.
+    fn row_cells(&self, row: u16) -> std::borrow::Cow<'_, [Cell]> {
+        self.shown_row(row)
     }
 
     /// Whether cell `at` is drawn on its own, and not set in the
