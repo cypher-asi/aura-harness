@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// Record entries read to find a member's recent turns.
 const SCANNED: usize = 600;
 /// Bytes read from the end of this app's log.
-const APP_LOG_BYTES: u64 = 2 * 1024 * 1024;
+pub(super) const APP_LOG_BYTES: u64 = 2 * 1024 * 1024;
 /// Most characters kept of one line of this app's log.
 const LINE_CHARS: usize = 300;
 /// How many hex digits of an agent id a log line shows.
@@ -101,7 +101,7 @@ pub(super) async fn app(member: AgentId, code: &str) -> Result<String, String> {
 }
 
 /// The last `bytes` of the file at `path`, from a line's start.
-fn tail_of(path: &Path, bytes: u64) -> std::io::Result<String> {
+pub(super) fn tail_of(path: &Path, bytes: u64) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let from = file.metadata()?.len().saturating_sub(bytes);
     file.seek(SeekFrom::Start(from))?;

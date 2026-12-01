@@ -48,18 +48,16 @@ const NOT_COORDINATOR: &str = "only a channel's coordinator acts on its members"
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MANAGE_MEMBERS_TOOL_NAME,
-        "Act on members of your channel: `archive` finished ones (not while they work or have \
-         work queued), `unarchive` archived ones, `stop` one's turn (your work for it is taken \
-         back), `retry` one held on a sign-in, plan limit or error now, `fallback_zos` let one \
-         go on with zOS credits at its Claude plan's limit (costs the user money: only with \
-         `user_approved`, after the user said yes), `fallback_off` end that. Their chats are \
-         told.",
+        "Act on members of your channel: `archive` finished ones, `unarchive`, `stop` a turn \
+         (your work for it is taken back), `retry` a held one now, `fallback_zos` let one go on \
+         with zOS credits at its Claude plan's limit (costs money: only with `user_approved` \
+         once the user said yes), `fallback_off`. Their chats are told.",
         json!({
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": MemberAction::NAMES},
-                "members": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_MEMBERS, "description": "Their codes."},
-                "reason": {"type": "string", "description": "Why, for their chats."},
+                "members": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_MEMBERS},
+                "reason": {"type": "string"},
                 "user_approved": {"type": "boolean"}
             },
             "required": ["action", "members"]

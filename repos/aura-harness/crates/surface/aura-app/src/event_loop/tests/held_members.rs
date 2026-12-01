@@ -47,6 +47,8 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     let mut state = loop_state(&fixture, &mut b);
     assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
     let _assignment = notices.try_recv().unwrap();
+    let before = channels::members_now(&state.hub, coordinator).unwrap();
+    assert!(before.contains(": free"), "{before}");
 
     spend_plan(&mut state, member).await;
     assert!(state.hub.recovery.plan_wait(member).is_some());
@@ -54,7 +56,8 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     let view = crate::event_loop::standing::state_of(&state.hub, member);
     assert_eq!(view.state, "waiting on a plan limit");
     let now = channels::members_now(&state.hub, coordinator).unwrap();
-    assert!(now.contains(": held: plan limit"), "{now}");
+    assert_eq!(now.replace(": held: plan limit", ": free"), before);
+    assert_eq!(now.len() - before.len(), 12, "only its state word grows");
     let said =
         assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "and this").await;
     assert!(said.contains("held on a plan limit"), "{said}");

@@ -427,3 +427,24 @@ impl AgentReadHook for PeerHooks {
         Ok(serde_json::Value::Array(agents))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_loop::subagents::tests::fixture;
+
+    #[test]
+    fn a_healthy_members_row_gains_nothing_and_a_troubled_ones_says_why() {
+        let fixture = fixture("unused");
+        let agent = AgentId::generate();
+        let healthy = serde_json::json!({"code": "RUS200", "state": "free"});
+        let mut row = healthy.clone();
+        add_troubles(&fixture.hub, agent, &mut row);
+        assert_eq!(row, healthy);
+        let free = Some("3 GB free".to_string());
+        fixture.hub.status.set_low_disk(agent, free);
+        add_troubles(&fixture.hub, agent, &mut row);
+        assert_eq!(row["low_disk"], "3 GB free");
+        assert_eq!(row.as_object().map(serde_json::Map::len), Some(3));
+    }
+}

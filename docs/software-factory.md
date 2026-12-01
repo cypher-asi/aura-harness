@@ -1116,7 +1116,7 @@ archives or stops is taken back first, so nobody tells it what it did.
 Others the member owed hear it was archived or stopped. Each member's
 chat says what was done to it, and why when `reason` is given.
 
-The two tools' definitions are at most 1,200 characters each. Like the
+The two tools' definitions are at most 1,200 characters together. Like the
 other coordinator tools they are registered when the app starts.
 
 ## Defaults chosen

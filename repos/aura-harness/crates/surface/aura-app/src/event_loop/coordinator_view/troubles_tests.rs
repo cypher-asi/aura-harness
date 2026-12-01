@@ -133,6 +133,25 @@ fn lines_gather_per_hearer_and_a_cleared_members_line_is_dropped() {
 }
 
 #[test]
+fn five_members_held_with_every_account_out_make_one_post_and_no_notice() {
+    let troubles = Troubles::default();
+    let coordinator = AgentId::new([9; 32]);
+    let (fixable, text) = held(&plan_limit(), true, false).unwrap();
+    assert!(!fixable, "only the user can fix it");
+    let channel = Hearer::Channel("site".to_string(), coordinator);
+    let now = Instant::now();
+    for n in 0..5u8 {
+        let member = line(AgentId::new([n; 32]), &format!("RUS20{n}"), &text);
+        assert!(troubles.tell(channel.clone(), member.clone(), now));
+        assert!(!troubles.tell(channel.clone(), member, now), "held again");
+    }
+    let due = troubles.take_due(now + GATHER);
+    assert_eq!(due.len(), 1, "{due:?}");
+    assert_eq!(due[0].0, channel);
+    assert_eq!(grouped(&due[0].1).len(), 1, "one line for all five");
+}
+
+#[test]
 fn members_held_alike_share_a_line_and_the_notice_stays_short() {
     let coordinator = AgentId::new([9; 32]);
     let trouble = plan_limit();

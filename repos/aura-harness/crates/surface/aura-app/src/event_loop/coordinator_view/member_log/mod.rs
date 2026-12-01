@@ -48,17 +48,16 @@ const WAIT: Duration = Duration::from_secs(90);
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MEMBER_LOG_TOOL_NAME,
-        "Read what a member of your channel did, to find out why it is stuck: `turns` (default) \
-         a recent turn from its record (prompt, tool calls and results, errors, reply; `turn` 1 \
-         is the latest), `app` this app's log lines about it, `machine` its cloud machine's node \
-         log. Redacted, newest part kept. Read-only.",
+        "Why a member of your channel is stuck: `turns` (default) a recent turn from its record \
+         (`turn` 1 is the latest), `app` this app's log about it, `machine` its cloud machine's \
+         node log. Redacted, newest part kept.",
         json!({
             "type": "object",
             "properties": {
-                "member": {"type": "string", "description": "Its code."},
+                "member": {"type": "string"},
                 "source": {"type": "string", "enum": ["turns", "app", "machine"]},
                 "turn": {"type": "integer", "minimum": 1, "maximum": MAX_TURN},
-                "max_chars": {"type": "integer", "minimum": MIN_CHARS, "maximum": MAX_CHARS, "description": "Default 2000."}
+                "max_chars": {"type": "integer", "minimum": MIN_CHARS, "maximum": MAX_CHARS}
             },
             "required": ["member"]
         }),
