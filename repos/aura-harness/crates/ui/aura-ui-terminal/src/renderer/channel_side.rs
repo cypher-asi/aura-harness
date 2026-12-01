@@ -1,10 +1,8 @@
 //! The right column's panel while a channel is open: its MEMBERS and its
-//! INFO. Its QUEUE (see `channel_queue`) and TASKS are drawn elsewhere,
-//! and none of the agent app's other tabs is listed.
+//! INFO. QUEUE and TASKS are drawn elsewhere.
 //!
 //! MEMBERS is the coordinator, then the agents it started, each with the
-//! subagents it spawned in a tree below it, drawn as nested agents are
-//! under PROJECTS. Each takes two rows: the permanent agent it is an
+//! subagents it spawned in a tree below it. Each takes two rows: the permanent agent it is an
 //! instance of (`subagent` for a subagent of none), with its code at the
 //! right, then what it is doing. While it works that line follows the
 //! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
@@ -15,19 +13,8 @@
 //! it works. A member that runs in the cloud has the `☁` PROJECTS shows
 //! after its name, with its owner's name when it is another user's; one
 //! in plan mode, such as a member planning its task, has PROJECTS' `(P)`
-//! there instead. Below them all, ARCHIVE lists the members archived
-//! once their task was done (see `channel_archive`):
-//!
-//! ```text
-//!  @  coordinator               CO
-//!     Idle
-//!  @  rust-engineer ☁         REN3
-//!     Fix parser escapes
-//!     └── subagent            SB12
-//!         Write the escape tests
-//!  @  engineer (P)             EN4
-//!     Collapse members' subagents
-//! ```
+//! there instead. ACTIVE heads them and ARCHIVED lists the members
+//! archived once their task was done; a click on either chevron folds that section (see `channel_archive`).
 //!
 //! INFO is what the channel is, as an info document: its slug, title
 //! and description, who coordinates it, how many members it has, the
@@ -130,16 +117,46 @@ pub(super) fn render_channel_members(
     let width = body.width();
     let code_width = channel_archive::code_width(app, &channel);
     let shown = app.shown_channel_members();
-    let origin = body.rows();
+    let lines = member_lines(
+        app,
+        (&channel, (width, code_width)),
+        (&shown, (first, visible)),
+        (body.rows(), theme),
+    );
+    let view = ScrollView {
+        total: shown.len() * CHANNEL_MEMBER_ROWS,
+        visible,
+        first: first * CHANNEL_MEMBER_ROWS,
+    };
+    body.draw(frame, lines, view, theme);
+}
+
+/// The rows of MEMBERS on screen, from shown index `first`, at most
+/// `visible` of them.
+fn member_lines<'a>(
+    app: &mut App,
+    (channel, (width, code_width)): (&ChannelSummary, (usize, usize)),
+    (shown, (first, visible)): (&[usize], (usize, usize)),
+    (origin, theme): (Rect, &Theme),
+) -> Vec<Line<'a>> {
     let mut y = origin.y;
     let mut lines = Vec::new();
     for &index in shown.iter().skip(first) {
         if lines.len() >= visible {
             break;
         }
-        let archived = channel_archive::rows(app, &channel, (width, code_width), index, theme);
+        if index == app.channel_active_header() {
+            y = channel_archive::push_section(
+                &mut lines,
+                channel_archive::active_rows(app, theme),
+                visible,
+                y,
+            );
+            continue;
+        }
+        let archived = channel_archive::rows(app, channel, (width, code_width), index, theme);
         if let Some(rows) = archived {
-            lines.extend(rows.into_iter().take(visible - lines.len()));
+            y = channel_archive::push_section(&mut lines, rows, visible, y);
             continue;
         }
         let drawn = member_rows(app, (width, code_width), &channel.members, index, theme);
@@ -157,12 +174,7 @@ pub(super) fn render_channel_members(
         lines.push(drawn.lines[1].clone());
         y = y.saturating_add(1);
     }
-    let view = ScrollView {
-        total: shown.len() * CHANNEL_MEMBER_ROWS,
-        visible,
-        first: first * CHANNEL_MEMBER_ROWS,
-    };
-    body.draw(frame, lines, view, theme);
+    lines
 }
 
 /// One member's two rows, who it is, and what its second row says and

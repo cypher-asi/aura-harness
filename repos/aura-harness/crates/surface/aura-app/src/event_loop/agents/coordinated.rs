@@ -216,7 +216,7 @@ async fn fallback(
 fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
     let done = match action {
         MemberAction::Archive => {
-            "archived this member; it is under ARCHIVE in the channel's MEMBERS"
+            "archived this member; it is under ARCHIVED in the channel's MEMBERS"
         }
         MemberAction::Unarchive => "brought this member back from the Archive",
         MemberAction::Stop => "stopped this member's turn",

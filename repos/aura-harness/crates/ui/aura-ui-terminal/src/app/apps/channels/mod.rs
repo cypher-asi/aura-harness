@@ -99,6 +99,10 @@ pub(crate) struct ChannelState {
     /// Members unfolded over their subagents, by id; every other member
     /// with subagents is folded (see `fold`)
     unfolded_members: HashSet<String>,
+    /// Channels whose ACTIVE section is folded, by id. It starts open.
+    active_folded: HashSet<String>,
+    /// Channels whose ARCHIVED section is open, by id. It starts folded.
+    archive_open: HashSet<String>,
     /// Where the MEMBERS side tab's rows were drawn this frame
     member_rows_area: Option<Rect>,
     /// How far the INFO side tab is scrolled
@@ -162,12 +166,24 @@ impl ChannelState {
             .map_or(&[], |channel| channel.members.as_slice())
     }
 
-    /// The open channel's members shown on MEMBERS, as indices into them,
-    /// then its ARCHIVE rows (see `archive`).
+    /// The open channel's MEMBERS rows: the ACTIVE header, then the
+    /// members shown while that section is open, then its ARCHIVED rows
+    /// (see `archive`).
     fn shown_members(&self) -> Vec<usize> {
-        let mut shown = fold::shown_members(self.members(), &self.unfolded_members);
+        let mut shown = vec![archive::ACTIVE_HEADER];
+        if self.active_open() {
+            shown.extend(fold::shown_members(self.members(), &self.unfolded_members));
+        }
         shown.extend(self.archive_rows());
         shown
+    }
+
+    /// Whether the open channel's ACTIVE section is open. It is, with no
+    /// channel open.
+    pub(super) fn active_open(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_none_or(|id| !self.active_folded.contains(id))
     }
 
     fn set_selected(&mut self, row: usize) {
@@ -176,12 +192,16 @@ impl ChannelState {
 
     /// Highlight member `index` (clamped), or the folded member it is
     /// hidden under; past the members, an archived one, the first for
-    /// the ARCHIVE header.
+    /// the ARCHIVED header. The header of ACTIVE is not a member.
     fn set_member_selected(&mut self, index: usize) {
+        if index == archive::ACTIVE_HEADER {
+            return;
+        }
         let members = self.members();
-        let archive = self.archive_rows();
-        self.member_selected = if index >= members.len() && !archive.is_empty() {
-            index.clamp(archive.start + 1, archive.end - 1)
+        let archived = self.archived_members().len();
+        self.member_selected = if index >= members.len() && archived > 0 {
+            let first = members.len() + 1;
+            index.clamp(first, first + archived - 1)
         } else {
             let index = index.min(members.len().saturating_sub(1));
             fold::shown_member_of(members, &self.unfolded_members, index)
