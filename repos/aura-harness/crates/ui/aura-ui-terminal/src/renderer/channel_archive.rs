@@ -16,14 +16,11 @@
 
 use super::channel_side::{member_code, member_name};
 use super::text::display_width;
-use crate::app::{AgentRowEnd, HoverTarget, CHANNEL_MEMBER_ROWS};
-use crate::components::{
-    cell_style, content_text, detail_row, tree_row, CellState, StatusIcon, ROW_INSET,
-};
+use crate::app::HoverTarget;
+use crate::components::{CellState, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
+use crate::view::{ListItem, ListRow, RowEnd, SecondRow};
 use crate::{App, Theme};
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
 
 /// What an archived member's second row says when it has no title.
 const DONE: &str = "Done";
@@ -39,23 +36,19 @@ pub(super) fn code_width(app: &App, channel: &ChannelSummary) -> usize {
         .unwrap_or(0)
 }
 
-/// The two rows of MEMBERS row `index` when it is in ARCHIVE, `width`
-/// columns wide, with codes in a column `code_width` wide: the header
-/// under a blank row, or an archived member. `None` above ARCHIVE.
-pub(super) fn rows<'a>(
+/// MEMBERS row `index` when it is in ARCHIVE, with codes in a column
+/// `code_width` wide: the header under a blank row, or an archived
+/// member. `None` above ARCHIVE.
+pub(super) fn row(
     app: &App,
     channel: &ChannelSummary,
-    (width, code_width): (usize, usize),
+    code_width: usize,
     index: usize,
     theme: &Theme,
-) -> Option<[Line<'a>; CHANNEL_MEMBER_ROWS]> {
+) -> Option<ListRow> {
     let header = app.channel_archive_header()?;
     if index == header {
-        let title = format!("{:ROW_INSET$}ARCHIVE", "");
-        return Some([
-            Line::default(),
-            Line::from(Span::styled(title, content_text(theme))),
-        ]);
+        return Some(ListRow::Section("ARCHIVE".to_owned()));
     }
     let member = channel
         .archived_members
@@ -64,20 +57,24 @@ pub(super) fn rows<'a>(
     let selected = member.id == app.active_agent_id();
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
-    let gray = Style::default().fg(theme.colors.muted);
-    let end = AgentRowEnd::definition(width, (member_code(app, member), code_width));
-    let name = tree_row(
-        width,
-        ("", theme.colors.muted),
-        StatusIcon::new("", theme.colors.muted),
-        (member_name(member), None),
-        cell_style(theme, state, gray),
-        (&end, None),
-        &[],
-    );
-    let task = cell_style(theme, state, gray);
-    let task = detail_row(width, "", task_of(member), (task.bg, task.text), theme);
-    Some([name, task])
+    Some(ListRow::Item(ListItem {
+        guides: Some(String::new()),
+        guides_color: Some(theme.colors.muted),
+        end: Some(RowEnd::Code {
+            code: member_code(app, member).map(str::to_owned),
+            column: code_width,
+        }),
+        second: Some(SecondRow {
+            guides: String::new(),
+            text: task_of(member).to_owned(),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(
+            state,
+            StatusIcon::new("", theme.colors.muted),
+            member_name(member),
+        )
+    }))
 }
 
 /// What an archived member did: its title, else [`DONE`].

@@ -14,18 +14,15 @@
 //! `Ok`. Only the visible workflows' rows are built, so a long list costs
 //! no more to draw than a short one.
 
-use super::{draw_list, split_pinned_items};
-use crate::app::{HoverTarget, MenuTarget, WORKFLOW_ROWS};
-use crate::components::{
-    cell_style, detail_row, list_row, list_row_with_detail, relative_time, CellState, StatusDot,
-    StatusIcon,
-};
+use super::split_pinned_items;
+use crate::app::{AgentsTab, HoverTarget, MenuTarget, WORKFLOW_ROWS};
+use crate::components::{cell_style, relative_time, CellState, StatusDot, StatusIcon};
 use crate::events::{WorkflowRunStatus, WorkflowView};
-use crate::renderer::chrome::ScrollView;
-use crate::renderer::side_list::empty_line;
-use crate::{App, Theme};
+use crate::renderer::chrome::{Body, ScrollView};
+use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
+use crate::{App, PaneTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{layout::Rect, style::Style, Frame};
 
 /// Draw the WORKFLOWS tab into `body`, the inside of the panel bordered
 /// by `area`.
@@ -44,41 +41,48 @@ pub(super) fn render_workflows(
     app.sync_workflows_scroll(visible);
     let first = app.workflows_scroll();
     let now = Local::now();
-    let width = usize::from(body.width);
-    let lines: Vec<Line<'static>> = if app.workflows().is_empty() {
-        let text = if app.workflows_loaded() {
-            "No workflows yet."
-        } else {
-            "Loading…"
-        };
-        vec![empty_line(text, body.width, theme)]
+    let rows = if app.workflows().is_empty() {
+        Vec::new()
     } else {
         app.workflows()
             .iter()
             .enumerate()
             .skip(first)
             .take(visible)
-            .flat_map(|(index, row)| {
-                let state = row_state(app, index);
-                workflow_rows(row, (width, state), &now, theme)
+            .map(|(index, row)| {
+                ListRow::Item(workflow_item(row, row_state(app, index), &now, theme))
             })
             .collect()
     };
+    let text = if app.workflows_loaded() {
+        "No workflows yet."
+    } else {
+        "Loading…"
+    };
     let new_index = app.workflows().len();
-    let cell = cell_style(
-        theme,
-        row_state(app, new_index),
-        Style::default().fg(theme.colors.muted),
-    );
-    let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
-    let new_row = list_row(width, 0, icon, "New workflow", cell, None);
-    let view = ScrollView {
+    let list = ListView {
+        rows,
+        first,
+        total: app.workflows().len(),
+        empty: app.workflows().is_empty().then(|| text.to_owned()),
+        pinned: Some(new_row(row_state(app, new_index), theme)),
+        ..ListView::default()
+    };
+    let scroll = ScrollView {
         total: app.workflows().len(),
         visible,
         first,
     };
-    let pinned = Some((pinned_row, new_row));
-    draw_list(frame, (area, rows_area), lines, pinned, view, theme);
+    let body = Body::new(area, rows_area).with_pinned(pinned_row);
+    let tab = PaneTab::Agents(AgentsTab::Workflows);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
+}
+
+/// `+  New workflow`, pinned under the list.
+fn new_row(state: CellState, theme: &Theme) -> ListItem {
+    let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
+    let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
+    ListItem::new(state, icon, "New workflow")
 }
 
 /// Whether row `index` is lit: open in the main area; or under the
@@ -106,36 +110,26 @@ pub(crate) fn workflow_dot(row: &WorkflowView) -> StatusDot {
     }
 }
 
-/// A workflow's two rows: its dot, name, what starts it and when it runs
-/// next; then, muted, how its last run went and how many steps it has.
-fn workflow_rows(
+/// A workflow: its dot, name, what starts it and when it runs next; then,
+/// muted, how its last run went and how many steps it has.
+fn workflow_item(
     row: &WorkflowView,
-    (width, state): (usize, CellState),
+    state: CellState,
     now: &DateTime<Local>,
     theme: &Theme,
-) -> [Line<'static>; 2] {
+) -> ListItem {
     let dot = workflow_dot(row);
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
-    let cell = cell_style(theme, state, crate::components::list_primary(theme));
-    let ignition = ignition_text(row);
-    let next = next_run_text(row, now);
-    let name_row = list_row_with_detail(
-        width,
-        0,
-        icon,
-        (&row.name, Some(&ignition)),
-        cell,
-        Some(&next),
-    );
-    let muted = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let detail = detail_row(
-        width,
-        "",
-        &last_run_text(row, now),
-        (muted.bg, muted.text),
-        theme,
-    );
-    [name_row, detail]
+    ListItem {
+        detail: Some(ignition_text(row)),
+        end: Some(RowEnd::Text(next_run_text(row, now))),
+        second: Some(SecondRow {
+            guides: String::new(),
+            text: last_run_text(row, now),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(state, icon, row.name.clone())
+    }
 }
 
 /// `schedule · every 1h`, or the kind alone with no label.

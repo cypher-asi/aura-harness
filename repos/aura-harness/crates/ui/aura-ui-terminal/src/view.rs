@@ -17,8 +17,7 @@
 
 use crate::app::content_runs_in;
 use crate::components::{
-    cell_style, content_text, list_row_ending, mark_drop, tree_row, truncate_record_info,
-    AgentRowEnd, CellState, DropLine, InfoDoc, StatusIcon, ROW_INSET,
+    content_text, mark_drop, truncate_record_info, CellState, DropLine, InfoDoc, ROW_INSET,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
@@ -27,6 +26,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
+
+mod item;
+pub use item::{ItemBadge, ItemCloud, ListItem, RowEnd, SecondRow};
 
 /// One side panel's body as it is on screen this frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +146,9 @@ pub enum ListRow {
     Heading(String),
     /// A kernel record, in KERNEL's columns
     Record(RecordRow),
+    /// A header on two rows, a blank one then its name, as MEMBERS heads
+    /// its ARCHIVE. The name is written as it is given.
+    Section(String),
 }
 
 /// A kernel record as KERNEL lists it: its number, status and kind, what
@@ -164,98 +169,35 @@ pub struct RecordRow {
     pub detail: String,
 }
 
-/// One item of a list: its icon, its name and what is said about it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ListItem {
-    pub state: CellState,
-    /// Levels it is indented, under the item that started it
-    pub depth: usize,
-    /// In a list drawn as a tree, its lines up to the item: a column for
-    /// each level above it, `│` where that level goes on, then the branch
-    /// to it, `├` or `└`, which runs on to its name; empty at the top
-    /// level. A tree's items have no detail.
-    pub guides: Option<String>,
-    pub icon: StatusIcon,
-    /// What the item is: the list's first tier
-    pub name: String,
-    /// What is said about it, muted after its name
-    pub detail: Option<String>,
-    /// At the row's right end
-    pub end: Option<RowEnd>,
-}
-
-/// What an item's row ends in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RowEnd {
-    /// A time, a step number
-    Text(String),
-    /// A code in a column `column` wide, the width of the list's widest,
-    /// as the roster's rows end in their abbreviations; left out of a row
-    /// too narrow to keep the name readable beside it
-    Code { code: Option<String>, column: usize },
-}
-
-impl ListItem {
-    /// The item `name` with `icon` and nothing more.
-    #[must_use]
-    pub fn new(state: CellState, icon: StatusIcon, name: impl Into<String>) -> Self {
-        Self {
-            state,
-            depth: 0,
-            guides: None,
-            icon,
-            name: name.into(),
-            detail: None,
-            end: None,
-        }
-    }
-
-    /// The item as a row `width` columns wide.
-    #[must_use]
-    pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
-        let cell = cell_style(theme, self.state, content_text(theme));
-        let end = match &self.end {
-            None => AgentRowEnd::time(None),
-            Some(RowEnd::Text(text)) => AgentRowEnd::time(Some(text)),
-            Some(RowEnd::Code { code, column }) => {
-                AgentRowEnd::definition(width, (code.as_deref(), *column))
-            }
-        };
-        let icon = self.icon.clone();
-        match &self.guides {
-            Some(guides) => tree_row(
-                width,
-                (guides, theme.colors.faint),
-                icon,
-                (&self.name, None),
-                cell,
-                (&end, None),
-                &[],
-            ),
-            None => list_row_ending(
-                width,
-                self.depth,
-                icon,
-                (&self.name, self.detail.as_deref()),
-                cell,
-                &end,
-            ),
-        }
-    }
-}
-
 impl ListRow {
-    /// The item on the row, unless it is a heading or a record.
+    /// The item on the row, unless it is a heading, a record or a section.
     #[must_use]
     pub const fn item(&self) -> Option<&ListItem> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Heading(_) | Self::Record(_) => None,
+            Self::Heading(_) | Self::Record(_) | Self::Section(_) => None,
         }
     }
 
-    /// The row `width` columns wide; a heading is in capitals from the
-    /// icon column on, in the names' gray.
+    /// The row's lines `width` columns wide. An item with a row under its
+    /// name, and a section, take two.
+    #[must_use]
+    pub fn lines(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+        match self {
+            Self::Item(item) => item.lines(width, theme),
+            Self::Section(label) => vec![
+                Line::default(),
+                Line::from(Span::styled(
+                    format!("{:ROW_INSET$}{label}", ""),
+                    content_text(theme),
+                )),
+            ],
+            Self::Record(_) | Self::Heading(_) => vec![self.line(width, theme)],
+        }
+    }
+
+    /// The row's first line `width` columns wide; a heading is in capitals
+    /// from the icon column on, in the names' gray.
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
         match self {
@@ -269,30 +211,33 @@ impl ListRow {
                     content_text(theme),
                 ))
             }
+            Self::Section(_) => self
+                .lines(width, theme)
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
         }
     }
 }
 
 impl ListView {
-    /// The list's rows `width` columns wide: a row each, the edge a
-    /// dragged item would land on underlined in the accent, then the
-    /// note. With nothing to list, the line saying so.
+    /// The list's rows `width` columns wide: a row's lines each, the edge
+    /// a dragged item would land on underlined in the accent on its last
+    /// line, then the note. With nothing to list, the line saying so.
     #[must_use]
     pub fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
         if let (true, Some(empty)) = (self.rows.is_empty(), &self.empty) {
             return vec![empty_line(empty, width, theme)];
         }
         let columns = usize::from(width);
-        let mut lines: Vec<Line<'static>> = self
-            .rows
-            .iter()
-            .zip(self.first..)
-            .map(|(row, index)| {
-                let mut line = row.line(columns, theme);
-                mark_drop(&mut line, self.drop, index, columns, theme.colors.success);
-                line
-            })
-            .collect();
+        let mut lines = Vec::new();
+        for (row, index) in self.rows.iter().zip(self.first..) {
+            let mut row_lines = row.lines(columns, theme);
+            if let Some(last) = row_lines.last_mut() {
+                mark_drop(last, self.drop, index, columns, theme.colors.success);
+            }
+            lines.extend(row_lines);
+        }
         if let Some(note) = &self.note {
             lines.push(Line::from(""));
             lines.push(empty_line(note, width, theme));

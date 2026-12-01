@@ -181,9 +181,9 @@ impl Body {
         render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 
-    /// Draw `list`, what `tab` shows, a row each, then the scrollbar and
-    /// the pinned item on its row, and hand the list to a front end that
-    /// draws the panels' lists.
+    /// Draw `list`, what `tab` shows, then the scrollbar and the pinned
+    /// item on its row, and hand the list to a front end that draws the
+    /// panels' lists. The scrollbar counts the list's rows.
     pub(super) fn draw_list(
         &self,
         frame: &mut Frame,
@@ -191,12 +191,25 @@ impl Body {
         (tab, list): (PaneTab, ListView),
         theme: &Theme,
     ) {
-        let view = ScrollView {
+        let scroll = ScrollView {
             total: list.total,
             visible: self.visible(),
             first: list.first,
         };
-        self.draw(frame, list.lines(self.rows.width, theme), view, theme);
+        self.draw_rows(frame, app, (tab, list), scroll, theme);
+    }
+
+    /// [`Self::draw_list`] with the scrollbar counting `scroll`, for a
+    /// list whose rows take more than one line, or that scrolls by item.
+    pub(super) fn draw_rows(
+        &self,
+        frame: &mut Frame,
+        app: &mut App,
+        (tab, list): (PaneTab, ListView),
+        scroll: ScrollView,
+        theme: &Theme,
+    ) {
+        self.draw(frame, list.lines(self.rows.width, theme), scroll, theme);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);

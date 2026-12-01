@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::StatusIcon;
 use ratatui::style::Modifier;
 
 fn item(name: &str, state: CellState) -> ListItem {

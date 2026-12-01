@@ -14,6 +14,7 @@ mod fixtures;
 mod flows;
 mod graph;
 mod panel_docs;
+mod panel_items;
 mod panel_lists;
 mod panels;
 mod plan_badge;
