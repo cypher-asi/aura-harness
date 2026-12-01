@@ -1,6 +1,7 @@
 //! The glyphs the title bars draw themselves, as quads: the icons of the
-//! tabs drawn as icons, the hamburger and the expand box's corners. Each
-//! is laid out from its box's edges so it sits in the middle of it.
+//! tabs drawn as icons and the expand box's corners, and the hamburger of
+//! the tab bar. Each is laid out from its box's edges so it sits in the
+//! middle of it.
 
 use crate::geom::{Color, Point, Rectangle};
 use crate::scene::{fill, Quad};
@@ -157,7 +158,7 @@ pub(super) fn archive_box(out: &mut Vec<Quad>, rect: Rectangle, size: (f32, f32)
 /// box's edges rather than from a rounded middle, which lands half a
 /// pixel off and then rounds a whole pixel right and down in a box of
 /// odd size; its width takes the box's parity so the margins match.
-pub(super) fn hamburger(out: &mut Vec<Quad>, rect: Rectangle, size: (f32, f32), ink: Color) {
+pub fn hamburger(out: &mut Vec<Quad>, rect: Rectangle, size: (f32, f32), ink: Color) {
     let (arm, line) = size;
     let mut width = 2.0 * arm + line;
     if (rect.width - width).rem_euclid(2.0) != 0.0 {

@@ -9,9 +9,10 @@ use winit::event::MouseButton;
 
 impl Shell {
     /// A button went down on the tab bar: left picks a tab and starts
-    /// dragging it along the bar, opens a tab or works a window box,
-    /// middle closes the tab under the pointer, and left on empty space
-    /// moves the window, or maximizes it when pressed twice.
+    /// dragging it along the bar, opens a tab, hides or shows the right
+    /// column or works a window box, middle closes the tab under the
+    /// pointer, and left on empty space moves the window, or maximizes it
+    /// when pressed twice.
     pub(super) fn bar_press(&mut self, button: MouseButton, now: Instant) {
         match (self.bar.hover(), button) {
             (Some(Hit::Tab(index)), MouseButton::Left) => {
@@ -23,6 +24,9 @@ impl Shell {
                 self.tabs.close(index);
             }
             (Some(Hit::New), MouseButton::Left) => self.tabs.new_tab(),
+            (Some(Hit::SideToggle), MouseButton::Left) => {
+                self.tabs.front_mut().tui.toggle_side_column();
+            }
             (Some(Hit::Minimize), MouseButton::Left) => self.effects.push(Effect::Minimize),
             (Some(Hit::Maximize), MouseButton::Left) => self.effects.push(Effect::ToggleMaximize),
             (Some(Hit::Close), MouseButton::Left) => self.effects.push(Effect::Exit),
@@ -42,11 +46,10 @@ impl Shell {
         }
     }
 
-    /// A button went down on a panel's title bar, a divider or the
-    /// hamburger box: left picks the tab, closes what covers the panel,
-    /// expands or restores it, switches its lists between the agent's and
-    /// the project's, focuses the panel, starts dragging the divider, or
-    /// hides or shows the right column.
+    /// A button went down on a panel's title bar or a divider: left picks
+    /// the tab, closes what covers the panel, expands or restores it,
+    /// switches its lists between the agent's and the project's, focuses
+    /// the panel, or starts dragging the divider.
     pub(super) fn chrome_press(&mut self, hit: chrome::Hit, button: MouseButton) {
         if button != MouseButton::Left {
             return;
@@ -59,7 +62,6 @@ impl Shell {
             chrome::Hit::Scope(pane) => tui.toggle_pane_scope(pane),
             chrome::Hit::Bar(pane) => tui.focus_pane(pane),
             chrome::Hit::Divider(divider) => self.pointer.dragging = Some(divider),
-            chrome::Hit::SideToggle => tui.toggle_side_column(),
         }
     }
 }

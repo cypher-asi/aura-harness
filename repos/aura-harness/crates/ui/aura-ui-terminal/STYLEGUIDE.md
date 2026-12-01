@@ -1181,11 +1181,24 @@ let (icon, color) = match status {
 `aura-desktop` paints the same cell grid, so it follows this guide. Panel
 item lines marked as content are drawn in the proportional face at the
 grid size, in the columns they already occupy; prose keeps its own size.
-Its
-own title bars and window tabs take their colors from `grid::Palette`:
-the focused active box is filled with `selection`, boxes at rest are
-outlined in `faint`, hovered ones in `muted`, and the busy bar under a
-window tab is the status accent. It draws `⬢ ☐ ☒ ▣` itself, since Geist
+
+The window's top bar is its title bar, and it outlines nothing: `AURA`
+in `foreground`, the window tabs (the front one filled with `selection`)
+and `+`, the name of what the front tab shows in the middle, and at the
+right end the sign-in status the header row shows in a terminal, the
+hamburger that hides or shows the right column, and the minimize,
+maximize and close boxes. The box under the pointer fills with
+`surface_hover`, and a window tab whose agent works has a bar of the
+status accent along its bottom. The grid has no header row then
+(`App::set_host_chrome`) and sits centered down the room under the bar:
+the panels' tops are as far from the bar as the side columns' bottoms,
+which run down beside the footer, are from the window's bottom edge. A
+notice takes the footer's free cells, as there is no row under the
+right column.
+
+The panels' title bars outline their boxes in `faint`, and a shown
+tab's in the accent; the box under the pointer lights up. The window
+draws `⬢ ☐ ☒ ▣` itself, since Geist
 Mono has no glyphs for them, and HOST's `🖥` as a square box left of the
 `*` box with a screen on a stand centered in it, across and down, and
 BENCH's `🔧` as a square box at the agents bar's end with an upright

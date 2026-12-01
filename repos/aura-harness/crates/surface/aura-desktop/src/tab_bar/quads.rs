@@ -1,11 +1,13 @@
 //! The tab bar as quads.
 
-use super::{label_size, unit, Bar, Hit, Title, CONTROLS};
+use super::{label_size, unit, Bar, Hit, Status, Title, BRAND, CONTROLS};
+use crate::chrome::glyphs::hamburger;
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
 use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{Align, Face, Label, ShapeKey, Shaping, TextSystem, LABEL_LINE_EM};
+use unicode_width::UnicodeWidthStr;
 
 /// The close box's cross among the shapes in the atlas: past the last
 /// character.
@@ -16,6 +18,8 @@ struct Pen {
     palette: Palette,
     /// Stroke thickness
     line: f32,
+    /// Advance of one label character
+    unit: f32,
     /// How far the glyphs in the boxes reach from their middles
     arm: f32,
     plain: Label<'static>,
@@ -33,10 +37,12 @@ impl Bar {
             return;
         };
         let size = label_size(&model.metrics);
+        let unit = unit(&model.metrics);
         let pen = Pen {
             palette: model.palette,
             line: (model.metrics.font_size / 14.0).round().max(1.0),
-            arm: (unit(&model.metrics) * 0.55).round(),
+            unit,
+            arm: (unit * 0.55).round(),
             plain: Label {
                 text: "",
                 face: Face::mono(false),
@@ -49,23 +55,34 @@ impl Bar {
                 on_row: false,
             },
         };
+        let brand = Label {
+            text: BRAND,
+            align: Align::Left,
+            color: rgba(pen.palette.fg),
+            ..pen.plain
+        };
+        text.write(&mut out.over, &brand, self.layout.brand);
         self.tabs_quads(&pen, text, out);
         self.plus_quads(&pen, out);
         if let Some(title) = &self.layout.title {
             title_quads(&pen, title, text, out);
         }
+        if let Some(status) = &self.layout.status {
+            status_quads(&pen, status, text, out);
+        }
+        self.side_toggle_quads(&pen, out);
         self.controls_quads(&pen, text, out);
     }
 
-    /// The tabs' boxes and labels.
+    /// The tabs' boxes and labels: the one in front filled, and a line
+    /// along the bottom of a tab while an agent of it works.
     fn tabs_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let Some(model) = &self.model else {
             return;
         };
-        let (palette, line) = (pen.palette, pen.line);
+        let palette = pen.palette;
         for (index, (rect, item)) in self.layout.tabs.iter().zip(&model.items).enumerate() {
-            let front = index == model.front;
-            let ink = if front {
+            let ink = if index == model.front {
                 fill(
                     &mut out.under,
                     rect.x,
@@ -75,12 +92,8 @@ impl Bar {
                     palette.selection,
                 );
                 palette.fg
-            } else if self.hover == Some(Hit::Tab(index)) {
-                outline(&mut out.under, *rect, palette.muted, line);
-                palette.fg
             } else {
-                outline(&mut out.under, *rect, palette.faint, line);
-                palette.muted
+                self.hover_fill(pen, Hit::Tab(index), *rect, out)
             };
             let label = Label {
                 text: &item.label,
@@ -89,28 +102,41 @@ impl Bar {
             };
             text.write(&mut out.over, &label, middle(rect));
             if item.busy {
-                // A green border around the whole box while an agent of
-                // the tab works; drawn last so it wins over the edge above.
-                outline(&mut out.under, *rect, palette.accent, line);
+                let thick = 2.0 * pen.line;
+                let bottom = rect.y + rect.height - thick;
+                fill(
+                    &mut out.under,
+                    rect.x,
+                    bottom,
+                    rect.width,
+                    thick,
+                    palette.accent,
+                );
             }
         }
     }
 
-    /// The edge and ink of a box, brighter while `hit` is under the
-    /// pointer.
-    fn box_colors(&self, pen: &Pen, hit: Hit) -> (Color, Color) {
-        if self.hover == Some(hit) {
-            (pen.palette.muted, pen.palette.fg)
-        } else {
-            (pen.palette.faint, pen.palette.muted)
+    /// Fill `rect` while `hit` is under the pointer, and give the ink of
+    /// what is drawn in it: brighter then.
+    fn hover_fill(&self, pen: &Pen, hit: Hit, rect: Rectangle, out: &mut Layers) -> Color {
+        if self.hover != Some(hit) {
+            return pen.palette.muted;
         }
+        fill(
+            &mut out.under,
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            pen.palette.hover,
+        );
+        pen.palette.fg
     }
 
     /// The `+` box that opens a tab.
     fn plus_quads(&self, pen: &Pen, out: &mut Layers) {
         let (line, arm, plus) = (pen.line, pen.arm, self.layout.plus);
-        let (edge, ink) = self.box_colors(pen, Hit::New);
-        outline(&mut out.under, plus, edge, line);
+        let ink = self.hover_fill(pen, Hit::New, plus, out);
         let (cx, cy) = (plus.center_x().round(), plus.center_y().round());
         let half = (line / 2.0).floor();
         fill(
@@ -131,12 +157,19 @@ impl Bar {
         );
     }
 
+    /// The hamburger box that hides or shows the right column, its bars
+    /// as wide as the window boxes' glyphs.
+    fn side_toggle_quads(&self, pen: &Pen, out: &mut Layers) {
+        let rect = self.layout.side_toggle;
+        let ink = self.hover_fill(pen, Hit::SideToggle, rect, out);
+        hamburger(&mut out.under, rect, (pen.arm, pen.line), ink);
+    }
+
     /// The window's minimize, maximize and close boxes.
     fn controls_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let (line, arm) = (pen.line, pen.arm);
         for (rect, control) in self.layout.controls.iter().zip(CONTROLS) {
-            let (edge, ink) = self.box_colors(pen, control);
-            outline(&mut out.under, *rect, edge, line);
+            let ink = self.hover_fill(pen, control, *rect, out);
             let (cx, cy) = (rect.center_x().round(), rect.center_y().round());
             match control {
                 Hit::Minimize => fill(
@@ -163,10 +196,9 @@ impl Bar {
     }
 }
 
-/// The title's box and text.
+/// The title's text, with no box around it.
 fn title_quads(pen: &Pen, title: &Title, text: &mut TextSystem, out: &mut Layers) {
     let palette = pen.palette;
-    outline(&mut out.under, title.rect, palette.faint, pen.line);
     if !title.text.is_empty() {
         let ink = palette.fg.mix(palette.muted, 0.4);
         let at = Point::new(title.center, title.rect.center_y());
@@ -176,6 +208,21 @@ fn title_quads(pen: &Pen, title: &Title, text: &mut TextSystem, out: &mut Layers
             ..pen.plain
         };
         text.write(&mut out.over, &label, at);
+    }
+}
+
+/// The status's runs, each in its color, one after another.
+fn status_quads(pen: &Pen, status: &Status, text: &mut TextSystem, out: &mut Layers) {
+    let mut at = status.at;
+    for (run, color) in &status.runs {
+        let label = Label {
+            text: run,
+            align: Align::Left,
+            color: rgba(*color),
+            ..pen.plain
+        };
+        text.write(&mut out.over, &label, at);
+        at.x += run.width() as f32 * pen.unit;
     }
 }
 

@@ -4,7 +4,7 @@
 use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Kind, Layout, Model, SIDE};
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid;
-use crate::tab_bar::{self, unit};
+use crate::tab_bar::unit;
 use aura_ui_terminal::{Pane, PaneChrome, PaneTab, SideScope};
 use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
@@ -111,14 +111,10 @@ impl Layout {
             .filter(|pane| pane.bar.height >= 2)
             .map(|pane| bar_layout(model, pane))
             .collect();
-        let side_toggle = model
-            .side_toggle
-            .map(|(left, right)| side_toggle_box(model, left, right));
         Self {
             bars,
             bands: bands(model),
             span: span(model),
-            side_toggle,
         }
     }
 
@@ -126,9 +122,6 @@ impl Layout {
     pub fn hit(&self, at: Point) -> Option<Hit> {
         if let Some(band) = self.bands.iter().find(|band| band.rect.contains(at)) {
             return Some(Hit::Divider(band.divider));
-        }
-        if self.side_toggle.is_some_and(|rect| rect.contains(at)) {
-            return Some(Hit::SideToggle);
         }
         let bar = self.bars.iter().find(|bar| bar.rect.contains(at))?;
         if bar.close.is_some_and(|close| close.contains(at)) {
@@ -149,23 +142,6 @@ impl Layout {
         });
         Some(tab.map_or(Hit::Bar(bar.pane), Hit::Tab))
     }
-}
-
-/// The hamburger box: as big as the window's close box and right under
-/// it, its right edge on the close box's (see the tab bar's model in
-/// `shell.rs`, which lines its boxes up with the panels' outer borders
-/// from column `left` to `right`), and centered on the header row, in
-/// the half cell above it and the half below that the border of the
-/// panels' tops leaves.
-fn side_toggle_box(model: &Model, left: u16, right: u16) -> Rectangle {
-    let cell = model.metrics.cell;
-    let side = tab_bar::box_height(&model.metrics);
-    let bar_x = (model.origin.x + (f32::from(left) + 0.5) * cell.width).round();
-    let end =
-        (bar_x + f32::from(right.saturating_sub(left).saturating_sub(1)) * cell.width).round();
-    let x = (end - side).round();
-    let top = (model.origin.y + (cell.height - side) / 2.0).round();
-    Rectangle::new(Point::new(x, top), Size::new(end - x, side))
 }
 
 /// The sizes one bar's boxes are laid out with.

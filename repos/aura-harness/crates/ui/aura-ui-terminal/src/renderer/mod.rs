@@ -64,6 +64,7 @@ mod bench;
 mod tests;
 
 pub(crate) use crate::components::format_ago;
+pub use app_header::header_status_spans;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 
@@ -147,11 +148,15 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.drew_plain_code(plain.then_some(colored));
 }
 
-/// Lay out the header row, the side columns and the Chat column's rows.
+/// Lay out the header row, the side columns and the Chat column's rows. A
+/// front end that draws the chrome shows the header's contents in its own
+/// top bar, so the header gets no row then, and the side columns run down
+/// beside the footer to the bottom.
 fn frame_layout(area: Rect, app: &App) -> FrameLayout {
+    let hosted = app.host_chrome();
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(3)])
+        .constraints([Constraint::Length(u16::from(!hosted)), Constraint::Min(3)])
         .split(area);
     let content = inset_edges(rows[1]);
 
@@ -159,11 +164,12 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     // height comes from where the columns fall.
     let (swarm, column, right) = columns(content, app);
     let chat_column = chat_column_rows(content, column, app);
+    let footer_rows = if hosted { 0 } else { hud::FOOTER_ROWS };
     let above_footer = |side: Rect| Rect {
-        height: side.height.saturating_sub(hud::FOOTER_ROWS),
+        height: side.height.saturating_sub(footer_rows),
         ..side
     };
-    let under_right = right.map(|side| Rect {
+    let under_right = right.filter(|_| !hosted).map(|side| Rect {
         y: side.bottom().saturating_sub(hud::FOOTER_ROWS),
         height: hud::FOOTER_ROWS.min(side.height),
         ..side

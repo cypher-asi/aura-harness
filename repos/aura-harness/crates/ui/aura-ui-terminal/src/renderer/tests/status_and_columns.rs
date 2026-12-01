@@ -205,6 +205,46 @@ fn test_showing_the_right_column_keeps_the_agents_column_in_place() {
 }
 
 #[test]
+fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_reach_the_bottom() {
+    use crate::app::Pane;
+    let mut app = crate::App::new();
+    app.set_host_chrome(true);
+    let rows = render_rows(&mut app, 150);
+    let screen = rows.join("\n");
+    assert!(
+        !screen.contains("AURA CLI"),
+        "the front end has it:\n{screen}"
+    );
+    assert_eq!(app.side_toggle_area(), None);
+    let last = u16::try_from(rows.len()).unwrap();
+    for chrome in app.pane_chrome() {
+        let area = chrome.area;
+        if chrome.pane != Pane::Side {
+            assert_eq!(area.y, 0, "{:?} starts at the top:\n{screen}", chrome.pane);
+        }
+        if matches!(chrome.pane, Pane::Agents | Pane::Side) {
+            assert_eq!(area.bottom(), last, "{:?}:\n{screen}", chrome.pane);
+        }
+    }
+    let bottom = &rows[rows.len() - 1];
+    assert_eq!(
+        bottom.matches('└').count(),
+        2,
+        "beside the footer: {bottom:?}"
+    );
+
+    app.notify_copied(4, &Ok(()));
+    let rows = render_rows(&mut app, 150);
+    let bottom = &rows[rows.len() - 1];
+    assert!(bottom.contains("✓ Copied 4 characters"), "{bottom:?}");
+    assert_eq!(bottom.matches('└').count(), 2, "in the footer: {bottom:?}");
+
+    let mut app = crate::App::new();
+    let rows = render_rows(&mut app, 150);
+    assert!(rows[0].contains("AURA CLI"), "on its own: {:?}", rows[0]);
+}
+
+#[test]
 fn test_side_panels_end_level_with_the_input_box() {
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 120);

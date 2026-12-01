@@ -126,7 +126,8 @@ impl Backend for GridBackend {
 pub struct Metrics {
     pub font_size: f32,
     pub cell: Size,
-    /// Space kept clear beside and below the grid and above the tab bar
+    /// Space kept clear around the grid at the least, and above the tab
+    /// bar's boxes
     pub pad: f32,
 }
 
@@ -146,22 +147,27 @@ impl Metrics {
         }
     }
 
-    /// Columns and rows that fit in a window of this size.
+    /// Columns and rows that fit in a window of this size, [`Self::pad`]
+    /// kept clear all around.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn grid(&self, window: Size) -> (u16, u16) {
         let fit =
             |space: f32, cell: f32| (space / cell).floor().clamp(1.0, f32::from(u16::MAX)) as u16;
         (
             fit(window.width - 2.0 * self.pad, self.cell.width),
-            fit(window.height - self.top() - self.pad, self.cell.height),
+            fit(window.height - 2.0 * self.pad, self.cell.height),
         )
     }
 
-    /// Space above the grid: half a row, so the middle of the first row
-    /// is as far from the tab bar as from the panels' top borders, drawn
-    /// through the middle of the second.
-    fn top(&self) -> f32 {
-        (self.cell.height / 2.0).round()
+    /// Space above the grid: half of what its rows leave of the window's
+    /// height, so the panels' top borders, drawn through the middle of
+    /// the first row, are as far from the tab bar as the side columns'
+    /// bottom borders, through the middle of the last, are from the
+    /// window's bottom edge.
+    fn top(&self, window: Size) -> f32 {
+        let (_, rows) = self.grid(window);
+        let rows = f32::from(rows) * self.cell.height;
+        ((window.height - rows) / 2.0).max(0.0).floor()
     }
 
     /// How tall a cell is and how much more each list item gets, for the
@@ -179,7 +185,10 @@ impl Metrics {
     /// window and [`Self::top`] down it, on a whole pixel.
     pub fn origin(&self, window: Size, cols: u16) -> Point {
         let w = f32::from(cols) * self.cell.width;
-        Point::new(((window.width - w) / 2.0).max(0.0).floor(), self.top())
+        Point::new(
+            ((window.width - w) / 2.0).max(0.0).floor(),
+            self.top(window),
+        )
     }
 
     /// The cell under a window position, clamped into the grid so drags
@@ -339,12 +348,16 @@ mod tests {
         assert!((m.cell.height - 18.0).abs() < f32::EPSILON);
         let window = Size::new(1012.0, 732.0);
         let (cols, rows) = m.grid(window);
-        assert_eq!((cols, rows), (119, 39));
+        assert_eq!((cols, rows), (119, 40));
         let origin = m.origin(window, cols);
         assert!(origin.x >= PAD);
-        assert!((origin.y - 9.0).abs() < f32::EPSILON, "half a row down");
         let below = window.height - origin.y - f32::from(rows) * m.cell.height;
-        assert!(below >= PAD, "{below}");
+        assert!(origin.y >= PAD && below >= PAD, "{} {below}", origin.y);
+        assert!((origin.y - below).abs() <= 1.0, "as far above as below");
+        let window = Size::new(1012.0, 741.0);
+        let origin = m.origin(window, cols);
+        let below = window.height - origin.y - f32::from(rows) * m.cell.height;
+        assert!(below - origin.y <= 1.0, "{} {below}", origin.y);
         let inside = Point::new(origin.x + 8.4 * 3.5, origin.y + 18.0 * 2.5);
         assert_eq!(m.cell_at(window, cols, rows, inside), Position::new(3, 2));
         assert_eq!(

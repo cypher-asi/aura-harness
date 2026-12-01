@@ -31,9 +31,9 @@ impl Stage {
 
     fn view(&self) -> View<'_> {
         View {
-            // Exactly the grid, half a row under the bar: the origin is
-            // (0, 9).
-            size: Size::new(168.0, 29.0 + 9.0 + 72.0),
+            // The grid with half a row above and below it under the bar:
+            // the origin is (0, 9).
+            size: Size::new(168.0, 29.0 + 9.0 + 72.0 + 9.0),
             cells: &self.buffer.content,
             cols: COLS,
             rows: ROWS,
@@ -98,7 +98,7 @@ fn a_row_is_its_backgrounds_then_its_text() {
     stage.buffer.set_string(6, 1, "│", Style::default());
     let mut painter = Painter::default();
     let scene = painter.paint_with(&stage.view(), &mut text);
-    assert_eq!((scene.width, scene.height), (168, 110));
+    assert_eq!((scene.width, scene.height), (168, 119));
     assert_eq!(scene.background, rgba(stage.palette.bg));
 
     let [back, line, below, h, i] = scene.quads[..] else {

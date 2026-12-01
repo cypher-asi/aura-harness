@@ -96,7 +96,7 @@ fn the_first_frame_fills_the_window_with_the_ui() {
     assert!(scene.quads.len() > 500, "{} quads", scene.quads.len());
     let text = stage.shell.text();
     assert_eq!(text.lines().count(), 45);
-    assert!(text.contains("AURA"), "{text}");
+    assert!(text.contains("No messages yet"), "{text}");
 }
 
 #[test]

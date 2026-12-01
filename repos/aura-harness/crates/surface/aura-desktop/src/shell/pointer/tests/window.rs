@@ -44,9 +44,9 @@ fn the_edges_resize_the_window_and_show_it() {
 fn the_tab_bar_moves_and_maximizes_the_window() {
     let mut stage = stage();
     stage.draw();
-    // Between the title and the window boxes.
-    let boxes = stage.shell.bar.spot(Hit::Minimize).expect("the boxes");
-    let empty = Point::new(boxes.x - 60.0, boxes.y);
+    // Between the `+` box and the title.
+    let plus = stage.shell.bar.spot(Hit::New).expect("the boxes");
+    let empty = Point::new(plus.x + 40.0, plus.y);
     stage.shell.pointer_moved(empty);
     assert_eq!(stage.shell.bar.hover(), None, "nothing is there");
     stage.shell.button(MouseButton::Left, true, stage.now);
@@ -90,38 +90,51 @@ fn hovering_a_box_lights_it_and_asks_for_a_frame() {
 }
 
 #[test]
-fn the_hamburger_box_under_the_close_box_hides_and_shows_the_right_column() {
+fn the_hamburger_box_left_of_the_window_boxes_hides_and_shows_the_right_column() {
     let mut stage = stage();
     stage.draw();
-    let close = stage.shell.bar.spot(Hit::Close).expect("the close box");
-    let rect = stage
+    let minimize = stage
         .shell
-        .chrome
-        .side_toggle_box()
+        .bar
+        .spot(Hit::Minimize)
+        .expect("the window boxes");
+    let toggle = stage
+        .shell
+        .bar
+        .spot(Hit::SideToggle)
         .expect("the hamburger box");
-    let bar = tab_bar::height(&stage.shell.metrics);
-    let middle = Point::new(rect.center_x(), rect.center_y() + bar);
-    assert!((middle.x - close.x).abs() <= 1.0, "{middle:?} {close:?}");
-    assert!(rect.y + bar > close.y, "below it");
+    assert!(toggle.x < minimize.x, "{toggle:?} {minimize:?}");
+    assert!((toggle.y - minimize.y).abs() < f32::EPSILON, "on the bar");
 
-    stage.shell.pointer_moved(middle);
-    assert_eq!(stage.shell.chrome.hover(), Some(chrome::Hit::SideToggle));
-    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
+    stage.shell.pointer_moved(toggle);
+    assert_eq!(stage.shell.bar.hover(), Some(Hit::SideToggle));
     assert!(stage.shell.tabs.front().tui.side_column_shown());
-    stage.shell.button(MouseButton::Left, true, stage.now);
-    stage.shell.button(MouseButton::Left, false, stage.now);
-    stage.draw();
+    stage.click(Hit::SideToggle, MouseButton::Left);
     assert!(!stage.shell.tabs.front().tui.side_column_shown());
     assert_eq!(
-        stage.shell.chrome.side_toggle_box(),
-        Some(rect),
+        stage.shell.bar.spot(Hit::SideToggle),
+        Some(toggle),
         "it stays put"
     );
 
-    stage.shell.pointer_moved(middle);
-    stage.shell.button(MouseButton::Left, true, stage.now);
-    stage.shell.button(MouseButton::Left, false, stage.now);
+    stage.click(Hit::SideToggle, MouseButton::Left);
     assert!(stage.shell.tabs.front().tui.side_column_shown());
+}
+
+#[test]
+fn the_bar_shows_aura_and_the_sign_in_status_and_the_grid_has_no_header_row() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.draw();
+    let status = stage.shell.bar.status().expect("room for the status");
+    assert!(
+        status.starts_with("● ") || status.starts_with("○ "),
+        "{status:?}"
+    );
+    let screen = stage.shell.text();
+    assert!(!screen.contains("AURA CLI"), "{screen}");
+    let first = screen.lines().next().unwrap_or_default();
+    assert!(first.trim_start().starts_with('┌'), "{first:?}");
 }
 
 #[test]

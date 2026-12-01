@@ -303,7 +303,7 @@ fn grid_buffer() -> Buffer {
 fn grid_window(metrics: &Metrics) -> Size {
     Size::new(
         (f32::from(COLS) * metrics.cell.width).ceil() + 13.0,
-        tab_bar::height(metrics) + f32::from(ROWS) * metrics.cell.height + 9.0,
+        tab_bar::height(metrics) + f32::from(ROWS) * metrics.cell.height + 2.0 * metrics.pad,
     )
 }
 

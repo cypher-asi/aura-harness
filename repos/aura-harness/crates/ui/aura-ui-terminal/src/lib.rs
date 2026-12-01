@@ -80,6 +80,9 @@ pub use pace::{AnimationPace, Load};
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;
+/// The sign-in status the header row shows at its right end, for a
+/// frontend that draws the chrome and so the header itself.
+pub use renderer::header_status_spans;
 #[doc(hidden)]
 pub use terminal::frames;
 pub use terminal::Terminal;

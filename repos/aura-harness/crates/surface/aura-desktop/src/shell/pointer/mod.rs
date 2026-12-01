@@ -367,7 +367,6 @@ impl Shell {
                     | chrome::Hit::Close(_)
                     | chrome::Hit::Expand(_)
                     | chrome::Hit::Scope(_)
-                    | chrome::Hit::SideToggle
             )
         ) || self.tabs.front().tui.hovers_link()
         {
