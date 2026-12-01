@@ -1,6 +1,7 @@
 //! A side panel's list drawn from its view and from the grid.
 
 use super::{report, stage, Stage};
+use crate::geom::Point;
 use crate::shell::snapshot::{on_row, on_trace};
 use aura_ui::events::{TraceNode, UiCommand};
 use aura_ui_terminal::{PaneTab, SidePanelTab};
@@ -10,11 +11,10 @@ use winit::event::MouseScrollDelta;
 /// The most steps TRACE keeps.
 const FULL: usize = 300;
 
-/// A notch of the wheel over TRACE and its frame, up its length and
-/// back down.
-fn wheel_frames(stage: &mut Stage) -> Vec<Duration> {
-    let trace = PaneTab::Side(SidePanelTab::Trace);
-    stage.shell.pointer_moved(on_row(stage, trace, 2));
+/// A notch of the wheel at `over`, on TRACE, and its frame, up its
+/// length and back down.
+fn wheel_frames(stage: &mut Stage, over: Point) -> Vec<Duration> {
+    stage.shell.pointer_moved(over);
     let mut frames = Vec::new();
     for notches in [1.0, -1.0] {
         for _ in 0..FULL / 3 {
@@ -63,9 +63,14 @@ fn step_frames(stage: &mut Stage, count: usize) -> Vec<Duration> {
 fn side_panel_timings() {
     for (way, views) in [("from its view", true), ("from the grid", false)] {
         let mut stage = stage();
-        stage.shell.tabs.front_mut().tui.set_host_panels(views);
         on_trace(&mut stage, FULL);
-        let mut wheel = wheel_frames(&mut stage);
+        // Its rows are where its view put them, either way it is drawn.
+        stage.shell.tabs.front_mut().tui.set_host_panels(true);
+        stage.shell.frame(stage.now);
+        let over = on_row(&stage, PaneTab::Side(SidePanelTab::Trace), 2);
+        stage.shell.tabs.front_mut().tui.set_host_panels(views);
+        let mut wheel = wheel_frames(&mut stage, over);
+        assert_eq!(!stage.shell.lists.is_empty(), views, "TRACE drawn {way}");
         report(
             &format!("TRACE {way}: a notch of the wheel and its frame"),
             &mut wheel,
