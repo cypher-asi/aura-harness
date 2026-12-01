@@ -10,11 +10,16 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 /// Source lines message `mail` takes in a thread view: its header, plus
 /// its body when `unfolded`. The renderer lays messages out the same way,
-/// with one blank line between them.
+/// with one blank line between them. `width` is the view's text columns;
+/// `0` leaves the body unwrapped, for a view that has not been drawn.
 #[must_use]
-pub(super) fn thread_message_lines(mail: &MailView, unfolded: bool) -> usize {
+pub(super) fn thread_message_lines(mail: &MailView, unfolded: bool, width: u16) -> usize {
     if unfolded {
-        1 + mail.text.lines().count()
+        1 + crate::renderer::thread_body_line_count(
+            &mail.text,
+            usize::from(width),
+            &crate::Theme::cyber(),
+        )
     } else {
         1
     }
@@ -87,12 +92,13 @@ impl App {
     pub(super) fn selected_thread_line(&self) -> Option<usize> {
         let view = self.thread_view()?;
         let selected = view.selected?;
+        let width = self.areas.chat_rows.map_or(0, |rows| rows.width);
         let mut line = 0;
         for mail in self.thread_messages(&view.thread_id) {
             if mail.id == selected {
                 return Some(line);
             }
-            line += thread_message_lines(mail, view.unfolded.contains(&mail.id)) + 1;
+            line += thread_message_lines(mail, view.unfolded.contains(&mail.id), width) + 1;
         }
         None
     }

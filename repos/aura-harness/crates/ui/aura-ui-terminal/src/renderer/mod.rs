@@ -69,6 +69,7 @@ pub use app_header::header_status_spans;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;
+pub(crate) use inbox::thread_body_line_count;
 pub(crate) use record_panel::record_line;
 pub(crate) use side_list::empty_line;
 
