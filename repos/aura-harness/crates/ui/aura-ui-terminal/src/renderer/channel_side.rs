@@ -15,18 +15,15 @@
 //! it works. A member that runs in the cloud has the `☁` PROJECTS shows
 //! after its name, with its owner's name when it is another user's; one
 //! in plan mode, such as a member planning its task, has PROJECTS' `(P)`
-//! there instead. Below them all, ARCHIVE lists the members archived
-//! once their task was done (see `channel_archive`):
+//! there instead. ACTIVE heads them and ARCHIVED lists the members
+//! archived once their task was done; a click on either chevron folds
+//! that section (see `channel_archive`):
 //!
 //! ```text
+//!  ▾  ACTIVE
 //!  @  coordinator               CO
 //!     Idle
-//!  @  rust-engineer ☁         REN3
-//!     Fix parser escapes
-//!     └── subagent            SB12
-//!         Write the escape tests
-//!  @  engineer (P)             EN4
-//!     Collapse members' subagents
+//!  ▸  ARCHIVED
 //! ```
 
 use super::agents::projects::{spawn_guides, status_guides};
@@ -128,7 +125,11 @@ fn rows_on_screen(
             break;
         }
         if let Some(row) = channel_archive::row(app, channel, code_width, index, theme) {
-            drawn += CHANNEL_MEMBER_ROWS.min(visible - drawn);
+            // ACTIVE sits above the members, so the status line below it
+            // starts after the section's two rows.
+            let take = CHANNEL_MEMBER_ROWS.min(visible - drawn);
+            drawn += take;
+            y = y.saturating_add(u16::try_from(take).unwrap_or(0));
             lines.push(row);
             continue;
         }

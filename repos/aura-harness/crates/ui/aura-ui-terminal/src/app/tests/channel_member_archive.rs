@@ -19,8 +19,9 @@ fn archived(id: &str, code: &str) -> AgentSummary {
 }
 
 /// [`app_in_channel_with_events`] on the coordinator, with `old` then
-/// `new` archived: MEMBERS is `co`, `re` and its subagent `sb`, the
-/// ARCHIVE header at index 3, then `old` (4) and `new` (5).
+/// `new` archived: MEMBERS is the ACTIVE header, `co`, `re` and its
+/// subagent `sb`, then the ARCHIVED header at index 3. `old` (4) and
+/// `new` (5) show once that section is opened.
 fn app_with_archive() -> (tempfile::TempDir, App, mpsc::Receiver<UiEvent>) {
     let (dir, mut app, mut rx) = app_in_channel_with_events("co");
     let mut channels = app.channels().to_vec();
@@ -33,7 +34,9 @@ fn app_with_archive() -> (tempfile::TempDir, App, mpsc::Receiver<UiEvent>) {
 #[test]
 fn test_archived_members_come_after_the_members_under_their_header() {
     let (_dir, app, _rx) = app_with_archive();
-    assert_eq!(app.shown_channel_members(), [0, 1, 2, 3, 4, 5]);
+    let active = app.channel_active_header();
+    assert_eq!(app.shown_channel_members(), [active, 0, 1, 2, 3]);
+    assert!(!app.channel_archive_open(), "ARCHIVED starts folded");
     assert_eq!(app.channel_archive_header(), Some(3));
     assert!(
         app.channel_member_at(3).is_none(),
@@ -57,18 +60,25 @@ fn test_an_archived_members_chat_keeps_the_channel_and_it_has_nothing_to_fold() 
     assert!(app.channel_open(), "its chat keeps the channel open");
     app.toggle_channel_member(5);
     assert_eq!(app.selected_channel_member(), 5);
-    assert_eq!(app.shown_channel_members(), [0, 1, 2, 3, 4, 5]);
+    app.toggle_members_section(true);
+    let active = app.channel_active_header();
+    assert_eq!(app.shown_channel_members(), [active, 0, 1, 2, 3, 4, 5]);
 }
 
 #[test]
-fn test_clicking_an_archived_member_opens_its_chat_and_the_header_does_nothing() {
+fn test_clicking_a_header_folds_its_section_and_an_archived_member_opens() {
     let (_dir, mut app, mut rx) = app_with_archive();
-    // From row 5 down, two rows each: `co`, `re`, `sb`, then the header
-    // on rows 11 and 12, `old` on 13 and 14 and `new` on 15 and 16.
-    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 12));
-    app.click_channel_member(85, 12);
-    assert_eq!(switch_request(&mut rx), None, "the header is no member");
-    app.click_channel_member(85, 13);
+    // From row 5: ACTIVE, `co`, `re`, `sb`, then the ARCHIVED header on
+    // rows 13 and 14. Opening it puts `old` on rows 15 and 16.
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 14));
+    app.click_channel_member(85, 5);
+    assert!(!app.channel_active_open());
+    assert_eq!(switch_request(&mut rx), None, "a header is no member");
+    app.click_channel_member(85, 5);
+    assert!(app.channel_active_open());
+    app.click_channel_member(85, 14);
+    assert!(app.channel_archive_open());
+    app.click_channel_member(85, 15);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("old"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("old"));
     assert_eq!(app.selected_channel_member(), 4);

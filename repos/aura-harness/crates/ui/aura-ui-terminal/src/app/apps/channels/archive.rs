@@ -1,16 +1,22 @@
-//! The ARCHIVE section at the bottom of MEMBERS: the open channel's
-//! members archived once their task was done, the newest last.
+//! The ACTIVE and ARCHIVED sections of MEMBERS. ACTIVE heads the members
+//! at work and starts open. ARCHIVED, below them, lists the members
+//! archived once their task was done, the newest last, and starts folded.
+//! Each channel remembers which of its sections is open.
 //!
-//! MEMBERS' rows are indices: the members shown, by their index into the
-//! channel's members (see `fold`), then, once a member is archived, the
-//! ARCHIVE header at the index just past the members, and each archived
-//! member after it. The header is drawn but never highlighted, and an
-//! archived member has no subagents to fold.
+//! MEMBERS' rows are indices: [`ACTIVE_HEADER`], then the members shown
+//! while ACTIVE is open, by their index into the channel's members (see
+//! `fold`), then, once a member is archived, the ARCHIVED header at the
+//! index just past the members, and, while that section is open, each
+//! archived member after it. A header is no member, and an archived
+//! member has no subagents to fold.
 
 use super::ChannelState;
 use crate::app::App;
 use crate::events::AgentSummary;
-use std::ops::Range;
+
+/// Index of the ACTIVE header on MEMBERS. Not a member, and past every
+/// member index.
+pub(super) const ACTIVE_HEADER: usize = usize::MAX;
 
 impl ChannelState {
     /// Archived members of the open channel: none with no channel open.
@@ -19,42 +25,106 @@ impl ChannelState {
             .map_or(&[], |channel| channel.archived_members.as_slice())
     }
 
-    /// Index of the ARCHIVE header, `None` with no member archived.
+    /// Index of the ARCHIVED header, `None` with no member archived.
     pub(super) fn archive_header(&self) -> Option<usize> {
         (!self.archived_members().is_empty()).then(|| self.members().len())
     }
 
-    /// The indices of the ARCHIVE header and the archived members after
-    /// it; empty with no member archived.
-    pub(super) fn archive_rows(&self) -> Range<usize> {
-        self.archive_header().map_or(0..0, |header| {
-            header..header + 1 + self.archived_members().len()
-        })
+    /// Whether the open channel's ARCHIVED section is open.
+    fn archive_open(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|id| self.archive_open.contains(id))
+    }
+
+    /// The ARCHIVED header, and the archived members after it while the
+    /// section is open; empty with no member archived.
+    pub(super) fn archive_rows(&self) -> std::ops::Range<usize> {
+        let Some(header) = self.archive_header() else {
+            return 0..0;
+        };
+        let past = self.archive_open().then_some(self.archived_members().len());
+        header..header + 1 + past.unwrap_or(0)
     }
 
     /// The member at index `index` of MEMBERS: one of the channel's
-    /// members, else one archived; `None` for the header.
+    /// members, else one archived; `None` for either header.
     pub(super) fn member_at(&self, index: usize) -> Option<&AgentSummary> {
+        if index == ACTIVE_HEADER {
+            return None;
+        }
         let members = self.members();
         members.get(index).or_else(|| {
             let archived = index.checked_sub(members.len() + 1)?;
             self.archived_members().get(archived)
         })
     }
+
+    /// Whether `index` is the ACTIVE or ARCHIVED header.
+    pub(super) fn section_header(&self, index: usize) -> bool {
+        index == ACTIVE_HEADER || self.archive_header() == Some(index)
+    }
+
+    /// Fold or open the section whose header is `index`, for the open
+    /// channel.
+    pub(super) fn toggle_section(&mut self, index: usize) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+        let set = if index == ACTIVE_HEADER {
+            &mut self.active_folded
+        } else if self.archive_header() == Some(index) {
+            &mut self.archive_open
+        } else {
+            return;
+        };
+        if !set.remove(&id) {
+            set.insert(id);
+        }
+    }
 }
 
 impl App {
-    /// Index of the ARCHIVE header on MEMBERS, `None` with no member
+    /// Index of the ACTIVE header on MEMBERS.
+    #[must_use]
+    pub(crate) const fn channel_active_header(&self) -> usize {
+        ACTIVE_HEADER
+    }
+
+    /// Index of the ARCHIVED header on MEMBERS, `None` with no member
     /// archived.
     #[must_use]
     pub(crate) fn channel_archive_header(&self) -> Option<usize> {
         self.channels.archive_header()
     }
 
+    /// Whether the open channel's ACTIVE section is open.
+    #[must_use]
+    pub(crate) fn channel_active_open(&self) -> bool {
+        self.channels.active_open()
+    }
+
+    /// Whether the open channel's ARCHIVED section is open.
+    #[must_use]
+    pub(crate) fn channel_archive_open(&self) -> bool {
+        self.channels.archive_open()
+    }
+
     /// The open channel's member at index `index` of MEMBERS, archived
-    /// or not; `None` for the ARCHIVE header.
+    /// or not; `None` for either header.
     #[must_use]
     pub(crate) fn channel_member_at(&self, index: usize) -> Option<&AgentSummary> {
         self.channels.member_at(index)
+    }
+
+    /// Fold or open the ACTIVE section (`archived` false) or ARCHIVED.
+    #[cfg(test)]
+    pub(crate) fn toggle_members_section(&mut self, archived: bool) {
+        let index = if archived {
+            self.channels.archive_header().unwrap_or(ACTIVE_HEADER)
+        } else {
+            ACTIVE_HEADER
+        };
+        self.channels.toggle_section(index);
     }
 }

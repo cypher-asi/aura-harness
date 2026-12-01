@@ -74,6 +74,8 @@ pub enum InfoBlock {
     Buttons(Vec<(String, bool)>),
     /// Lines drawn elsewhere, laid out for [`Info::indented_width`]
     Indented(Vec<Line<'static>>),
+    /// Lines already laid out, kept as they are
+    Lines(Vec<Line<'static>>),
     Blank,
 }
 

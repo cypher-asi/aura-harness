@@ -85,8 +85,5 @@ fn test_the_last_clear_shows_who_made_it() {
     queue.entries.clear();
     let (mut app, _rx) = app_with(queue);
     let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(
-        screen.contains("No merges since"),
-        "{screen}"
-    );
+    assert!(screen.contains("No merges since"), "{screen}");
 }

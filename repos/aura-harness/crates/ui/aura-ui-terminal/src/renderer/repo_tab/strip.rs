@@ -5,7 +5,9 @@
 use crate::app::repo_tab::RepoFilter;
 use crate::app::HoverTarget;
 use crate::renderer::header::tab_style;
-use crate::{App, Theme};
+use crate::view::{BodyView, ListRow, ListView, PaneView};
+use crate::{App, PaneTab, SidePanelTab, Theme};
+use ratatui::text::{Line, Span};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
 
@@ -76,7 +78,13 @@ struct Lit {
 
 /// Draw the strip of filters into the one-row `strip`, the picked one lit
 /// as a shown tab is, and record where each filter went.
-pub(super) fn render_strip(frame: &mut Frame, strip: Rect, app: &mut App, theme: &Theme) {
+pub(super) fn render_strip(
+    frame: &mut Frame,
+    area: Rect,
+    strip: Rect,
+    app: &mut App,
+    theme: &Theme,
+) {
     if strip.height == 0 {
         app.set_repo_strip(Vec::new(), (None, None));
         return;
@@ -112,6 +120,35 @@ pub(super) fn render_strip(frame: &mut Frame, strip: Rect, app: &mut App, theme:
         }
     }
     app.set_repo_strip(chips, (back, on));
+    show_strip(frame, area, strip, app);
+}
+
+/// Hand the strip to the desktop as the one row just drawn, at the
+/// grid's own row height.
+fn show_strip(frame: &mut Frame, area: Rect, strip: Rect, app: &mut App) {
+    let line = row_of(frame.buffer_mut(), strip);
+    app.document_band(area, strip);
+    app.show_pane_view(PaneView {
+        tab: PaneTab::Side(SidePanelTab::Repo),
+        panel: area,
+        rows: strip,
+        pinned: None,
+        body: BodyView::List(Box::new(ListView {
+            rows: vec![ListRow::Lines(vec![line])],
+            ..ListView::default()
+        })),
+    });
+}
+
+/// The strip's row as it was just drawn, one span per cell.
+fn row_of(buf: &Buffer, strip: Rect) -> Line<'static> {
+    let spans = (strip.x..strip.right())
+        .map(|x| {
+            let cell = &buf[(x, strip.y)];
+            Span::styled(cell.symbol().to_string(), cell.style())
+        })
+        .collect::<Vec<_>>();
+    Line::from(spans)
 }
 
 /// Draw `pieces`, as many columns wide as their `widths`, on row `y` from

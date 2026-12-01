@@ -33,24 +33,16 @@
 
 use super::agents::aura_icon;
 use super::chrome::{Body, ScrollView};
-use super::plans::todo_style;
-use super::side_list::{name_style, render_empty, render_hidden, Lit, Tone};
+use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{
-    cell_style, content_text, format_ago, list_row, truncate_record_info, wrapped_list_row,
-    CellState, StatusIcon, ROW_INSET,
-};
-use crate::events::{PlanView, TaskState, TaskView, TodoView};
-use crate::{App, Theme};
-use chrono::{Local, NaiveDate};
-use ratatui::{
-    layout::Rect,
-    style::Modifier,
-    text::{Line, Span},
-    Frame,
-};
+use crate::components::{format_ago, CellState, StatusIcon};
+use crate::events::{PlanView, TaskState, TaskView};
+use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
+use crate::{App, PaneTab, SidePanelTab, Theme};
+use chrono::Local;
+use ratatui::{layout::Rect, Frame};
 
 /// Label of the header of the tasks that work on no listed plan.
 const NO_PLAN: &str = "No Plan";
@@ -108,8 +100,15 @@ pub(super) fn render_tasks(
         first: scroll,
         lit: Lit::new(hovered, (app.task_list().selected(), menu_open)),
     };
-    let (lines, scroll) = task_tree_lines(app.task_list(), view, &body, app, theme);
-    body.draw(frame, lines, scroll, theme);
+    let (rows, scroll) = task_rows(app.task_list(), view, &body, app, theme);
+    let list = ListView {
+        rows,
+        first: view.first,
+        total: app.task_list().rows().len(),
+        ..ListView::default()
+    };
+    let tab = PaneTab::Side(SidePanelTab::Tasks);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
 /// How a task tree is drawn: where it starts and which rows are lit.
@@ -121,86 +120,65 @@ struct TreeView {
 }
 
 /// The rows of `list` from `view.first` that fit in `body`, and how much
-/// of the list they show.
-fn task_tree_lines(
+/// of the list they show. A row that starts on screen is kept whole; the
+/// body clips it where the panel ends.
+fn task_rows(
     list: &TaskList,
     view: TreeView,
     body: &Body,
     app: &App,
     theme: &Theme,
-) -> (Vec<Line<'static>>, ScrollView) {
+) -> (Vec<ListRow>, ScrollView) {
     let visible = body.visible();
-    let width = body.width();
-    let mut lines = Vec::with_capacity(visible);
-    // Only the rows on screen are laid out: a heading on one screen row,
-    // an item on its title's rows, then its detail.
+    let mut used = 0;
+    let mut rows = Vec::new();
     for (i, &row) in list.rows().iter().enumerate().skip(view.first) {
-        if lines.len() >= visible {
+        if used >= visible {
             break;
         }
         let state = view.lit.state(i, false);
-        lines.extend(row_lines(list, row, (width, state), app, theme));
-        if row.is_item() {
-            lines.push(detail::detail_line(list, row, (width, state), app, theme));
-        }
+        rows.push(row_item(list, row, state, app, theme));
+        used += list.lines_of(row);
     }
-    lines.truncate(visible);
     let scroll = ScrollView {
         total: list.total_lines(),
         visible,
         first: list.line_of(view.first),
     };
-    (lines, scroll)
+    (rows, scroll)
 }
 
-/// The lines of one row's name, `width` columns wide: a heading's one, or
-/// an item's title wrapped over as many as it takes.
-fn row_lines(
-    list: &TaskList,
-    row: TaskRow,
-    (width, state): (usize, CellState),
-    app: &App,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
+/// `row` as the list shows it.
+fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &Theme) -> ListRow {
     let depth = row.depth();
-    let titles = list.title_rows(row);
     match row {
-        TaskRow::Task { task, stale, .. } => list.tasks().get(task).map_or_else(Vec::new, |task| {
-            task_lines(task, (&titles, stale), depth, (width, state), app, theme)
-        }),
-        TaskRow::Todo { plan, todo, .. } => list
-            .plans()
-            .get(plan)
-            .and_then(|plan| plan.todos.get(todo))
-            .map_or_else(Vec::new, |todo| {
-                todo_lines(todo, &titles, depth, (width, state), theme)
-            }),
-        TaskRow::Item { task, item, .. } => list.item(task, item).map_or_else(Vec::new, |item| {
-            todo_lines(item, &titles, depth, (width, state), theme)
-        }),
-        TaskRow::Day { day } => vec![day_line(day, width, theme)],
+        TaskRow::Day { day } => ListRow::Heading(day_name(day, Local::now().date_naive())),
         TaskRow::Plan { plan, open, .. } => {
             let fold = fold_icon(open, theme);
-            vec![match plan.and_then(|plan| list.plans().get(plan)) {
-                Some(plan) => plan_line(plan, fold, (width, state), theme),
-                None => list_row(
-                    width,
-                    depth,
-                    fold,
-                    NO_PLAN,
-                    cell_style(theme, state, name_style(Tone::Settled, theme)),
-                    None,
-                ),
-            }]
+            ListRow::Item(match plan.and_then(|plan| list.plans().get(plan)) {
+                Some(plan) => plan_item(plan, fold, state, theme),
+                None => ListItem::new(state, fold, NO_PLAN),
+            })
         }
         TaskRow::Round {
             first,
             open,
             progress,
-        } => list.tasks().get(first).map_or_else(Vec::new, |first| {
-            let fold = fold_icon(open, theme);
-            vec![round_line(first, fold, progress, (width, state), theme)]
-        }),
+        } => list.tasks().get(first).map_or_else(
+            || ListRow::Blank,
+            |first| {
+                ListRow::Item(round_item(
+                    first,
+                    fold_icon(open, theme),
+                    progress,
+                    state,
+                    theme,
+                ))
+            },
+        ),
+        TaskRow::Task { .. } | TaskRow::Todo { .. } | TaskRow::Item { .. } => {
+            ListRow::Item(task_item(list, row, depth, state, app, theme))
+        }
     }
 }
 
@@ -209,110 +187,104 @@ fn fold_icon(open: bool, theme: &Theme) -> StatusIcon {
     StatusIcon::new(if open { "▾" } else { "▸" }, theme.colors.muted)
 }
 
-/// The header of `day`, from the icon column on, in first-tier capitals
-/// as the Archive draws its days. It is named as of now, so `TODAY` turns
-/// `YESTERDAY` at midnight with nothing else changing.
-fn day_line(day: Option<NaiveDate>, width: usize, theme: &Theme) -> Line<'static> {
-    let label = day_name(day, Local::now().date_naive()).to_uppercase();
-    let label = truncate_record_info(&label, width.saturating_sub(2 * ROW_INSET));
-    Line::from(Span::styled(
-        format!("{:ROW_INSET$}{label}", ""),
-        content_text(theme),
-    ))
-}
-
 /// A plan's header: its fold glyph, its name and its todo progress.
-fn plan_line(
-    plan: &PlanView,
-    fold: StatusIcon,
-    (width, state): (usize, CellState),
-    theme: &Theme,
-) -> Line<'static> {
+fn plan_item(plan: &PlanView, fold: StatusIcon, state: CellState, _theme: &Theme) -> ListItem {
     let (closed, total) = plan.progress();
-    // A plan with nothing left to do settles like its todos, marked done;
-    // one with no todos yet is still open.
     let open = total == 0 || plan.has_open_todos();
-    let tone = Tone::active_if(open);
     let progress = if open {
         format!("{closed}/{total}")
     } else {
         format!("✓ {closed}/{total}")
     };
-    list_row(
-        width,
-        0,
-        fold,
-        &plan.name,
-        cell_style(theme, state, name_style(tone, theme)),
-        Some(&progress),
-    )
+    let mut item = ListItem::new(state, fold, &plan.name);
+    item.end = Some(RowEnd::Text(progress));
+    item
 }
 
-/// An earlier round's header: its fold glyph, what its first request
-/// asked and its items' progress.
-fn round_line(
+/// An earlier round's header.
+fn round_item(
     first: &TaskView,
     fold: StatusIcon,
     (closed, total): (usize, usize),
-    (width, state): (usize, CellState),
-    theme: &Theme,
-) -> Line<'static> {
-    let tone = Tone::active_if(closed < total);
-    list_row(
-        width,
-        0,
-        fold,
-        first.title.lines().next().unwrap_or(""),
-        cell_style(theme, state, name_style(tone, theme)),
-        Some(&format!("{closed}/{total}")),
-    )
+    state: CellState,
+    _theme: &Theme,
+) -> ListItem {
+    let title = first.title.lines().next().unwrap_or("");
+    let mut item = ListItem::new(state, fold, title);
+    item.end = Some(RowEnd::Text(format!("{closed}/{total}")));
+    item
 }
 
-/// A handed-out task's rows: its icon and its title, wrapped onto
-/// `titles`, with the time it last moved on at the right. Its agent's
-/// own checklist is not listed, so no progress either. `stale` when a
-/// newer task does its todo instead.
-fn task_lines(
-    task: &TaskView,
-    (titles, stale): (&[String], bool),
+/// A task, to-do or item: its title wrapped over as many rows as it
+/// takes, then who does it and how it stands.
+fn task_item(
+    list: &TaskList,
+    row: TaskRow,
     depth: usize,
-    (width, state): (usize, CellState),
+    state: CellState,
     app: &App,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut name = name_style(Tone::active_if(!task.state.is_closed()), theme);
-    if task.state == TaskState::Cancelled {
-        name = name.add_modifier(Modifier::CROSSED_OUT);
-    }
-    // Who does it is on the row under it; the time sits at the right.
-    let ago = (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
-    wrapped_list_row(
-        width,
-        depth,
-        task_icon(task, stale, app, theme),
-        titles,
-        cell_style(theme, state, name),
-        ago.as_deref(),
-    )
+) -> ListItem {
+    let titles = list.title_rows(row);
+    let name = titles.first().cloned().unwrap_or_default();
+    let (icon, struck, end) = item_mark(list, row, app, theme);
+    let mut item = ListItem::new(state, icon, name);
+    item.depth = depth;
+    item.titles = titles;
+    item.struck = struck;
+    item.end = end.map(RowEnd::Text);
+    item.plain_second = true;
+    item.second = detail::detail_text(list, row).map(|text| SecondRow {
+        guides: "  ".repeat(depth),
+        text,
+        color: theme.colors.muted,
+    });
+    item
 }
 
-/// A plan's todo or a task's item: its status dot and its first line,
-/// wrapped onto `titles`; who does it is on the row under them.
-fn todo_lines(
-    todo: &TodoView,
-    titles: &[String],
-    depth: usize,
-    (width, state): (usize, CellState),
+/// The icon, whether the name is struck through, and the time at the
+/// right.
+fn item_mark(
+    list: &TaskList,
+    row: TaskRow,
+    app: &App,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    wrapped_list_row(
-        width,
-        depth,
-        TaskMark::of_todo(todo).icon(theme),
-        titles,
-        cell_style(theme, state, todo_style(todo.state, theme)),
-        None,
-    )
+) -> (StatusIcon, bool, Option<String>) {
+    match row {
+        TaskRow::Task { task, stale, .. } => list.tasks().get(task).map_or_else(
+            || (StatusIcon::new("", theme.colors.muted), false, None),
+            |task| {
+                let ago =
+                    (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
+                (
+                    task_icon(task, stale, app, theme),
+                    task.state == TaskState::Cancelled,
+                    ago,
+                )
+            },
+        ),
+        TaskRow::Todo { plan, todo, .. } => {
+            let icon = list
+                .plans()
+                .get(plan)
+                .and_then(|plan| plan.todos.get(todo))
+                .map_or_else(
+                    || StatusIcon::new("", theme.colors.muted),
+                    |todo| TaskMark::of_todo(todo).icon(theme),
+                );
+            (icon, false, None)
+        }
+        TaskRow::Item { task, item, .. } => {
+            let icon = list.item(task, item).map_or_else(
+                || StatusIcon::new("", theme.colors.muted),
+                |item| TaskMark::of_todo(item).icon(theme),
+            );
+            (icon, false, None)
+        }
+        TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => {
+            (StatusIcon::new("", theme.colors.muted), false, None)
+        }
+    }
 }
 
 mod detail;

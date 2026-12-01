@@ -6,10 +6,10 @@
 
 use super::Theme;
 use crate::components::{
-    cell_style, content_text, detail_row, list_row_ending, tree_row, AgentButton, AgentRowEnd,
-    CellState, RowBadge, RowCloud, StatusIcon,
+    cell_style, content_text, detail_row, list_row_ending, tree_row, wrapped_list_row, AgentButton,
+    AgentRowEnd, CellState, RowBadge, RowCloud, StatusIcon,
 };
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
 /// One item of a list: its icon, its name and what is said about it.
@@ -29,6 +29,11 @@ pub struct ListItem {
     pub icon: StatusIcon,
     /// What the item is: the list's first tier
     pub name: String,
+    /// The name wrapped over these rows, when it takes more than one, as
+    /// a task's title does. Empty for a name that stays on its row.
+    pub titles: Vec<String>,
+    /// The name is struck through, as a cancelled task's is
+    pub struck: bool,
     /// The name's color when it is a failure or the accent, which a row
     /// keeps; anything else is drawn in the list's first tier
     pub name_color: Option<Color>,
@@ -49,6 +54,9 @@ pub struct ListItem {
     pub cloud: Option<ItemCloud>,
     /// The row under the name, what a two-row item says about itself
     pub second: Option<SecondRow>,
+    /// The row under the name is drawn in the color it was given, as
+    /// TASKS' detail is, rather than in the list's second tier
+    pub plain_second: bool,
 }
 
 /// A marker drawn right after an item's name, in its own color.
@@ -143,6 +151,8 @@ impl ListItem {
             guides_color: None,
             icon,
             name: name.into(),
+            titles: Vec::new(),
+            struck: false,
             name_color: None,
             detail: None,
             badge: None,
@@ -151,6 +161,7 @@ impl ListItem {
             buttons: Vec::new(),
             cloud: None,
             second: None,
+            plain_second: false,
         }
     }
 
@@ -158,16 +169,13 @@ impl ListItem {
     /// it when it has one.
     #[must_use]
     pub fn lines(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-        let mut lines = vec![self.name_line(width, theme)];
+        let mut lines = if self.titles.is_empty() {
+            vec![self.name_line(width, theme)]
+        } else {
+            self.wrapped(width, theme)
+        };
         if let Some(second) = &self.second {
-            let status = cell_style(theme, self.state, Style::default().fg(second.color));
-            lines.push(detail_row(
-                width,
-                &second.guides,
-                &second.text,
-                (status.bg, status.text),
-                theme,
-            ));
+            lines.push(self.second_line(second, width, theme));
         }
         lines
     }
@@ -178,13 +186,55 @@ impl ListItem {
         self.name_line(width, theme)
     }
 
-    /// The name row.
-    fn name_line(&self, width: usize, theme: &Theme) -> Line<'static> {
-        let text = match self.name_color {
+    /// The name's style: the list's first tier, a failure's or the
+    /// accent's color when it has one, struck through when it is.
+    fn name_style(&self, theme: &Theme) -> Style {
+        let mut text = match self.name_color {
             Some(color) => Style::default().fg(color),
             None => content_text(theme),
         };
-        let mut cell = cell_style(theme, self.state, text);
+        if self.struck {
+            text = text.add_modifier(Modifier::CROSSED_OUT);
+        }
+        text
+    }
+
+    /// The name wrapped over [`Self::titles`].
+    fn wrapped(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+        let end = match &self.end {
+            Some(RowEnd::Text(text)) => Some(text.as_str()),
+            _ => None,
+        };
+        wrapped_list_row(
+            width,
+            self.depth,
+            self.icon.clone(),
+            &self.titles,
+            cell_style(theme, self.state, self.name_style(theme)),
+            end,
+        )
+    }
+
+    /// The row under the name.
+    fn second_line(&self, second: &SecondRow, width: usize, theme: &Theme) -> Line<'static> {
+        let (bg, text) = if self.plain_second {
+            let cell = cell_style(theme, self.state, Style::default());
+            let fg = if self.state == CellState::Selected {
+                theme.colors.on_selection
+            } else {
+                second.color
+            };
+            (cell.bg, Style::default().fg(fg))
+        } else {
+            let status = cell_style(theme, self.state, Style::default().fg(second.color));
+            (status.bg, status.text)
+        };
+        detail_row(width, &second.guides, &second.text, (bg, text), theme)
+    }
+
+    /// The name row.
+    fn name_line(&self, width: usize, theme: &Theme) -> Line<'static> {
+        let mut cell = cell_style(theme, self.state, self.name_style(theme));
         if let Some(color) = self.end_color {
             cell.time = color;
         }

@@ -47,15 +47,17 @@ async fn summaries_with(
     };
     let reads = read_channels(store).await?;
     let registry = lock(&hub.registry);
+    let store = &hub.factory.store;
     Ok(reads
         .into_iter()
-        .map(|read| summarize(&registry, read, &mut rows))
+        .map(|read| summarize(&registry, store.as_ref(), read, &mut rows))
         .collect())
 }
 
 /// The summary of one channel ([`split_archived`]).
 fn summarize(
     registry: &AgentRegistry,
+    store: &dyn aura_store_db::ReadStore,
     read: ChannelRead,
     rows: &mut HashMap<AgentId, AgentSummary>,
 ) -> ChannelSummary {
@@ -64,7 +66,7 @@ fn summarize(
         .project_id
         .as_deref()
         .map(|project_id| project_view(registry, project_id));
-    let (members, archived_members) = split_archived(channel.coordinator, members, rows);
+    let (members, archived_members) = split_archived(store, channel.coordinator, members, rows);
     let coordinator_id = channel.coordinator.to_hex();
     ChannelSummary {
         members: nest_members(&coordinator_id, members),
@@ -82,12 +84,13 @@ fn summarize(
 
 /// The rows of a channel's `members`, in the order they joined, split in
 /// two: those listed, each with the member that brought it in, and its
-/// archived members, which go flat into its ARCHIVE, the newest last. The
+/// archived members, which go flat into its ARCHIVED, the newest last. The
 /// coordinator is listed whether or not it is archived: the channel's
 /// chat is its chat. An archived member's subagents go with it, and only
-/// a full member shows in ARCHIVE. Each row is used once, as an agent is
+/// a full member shows in ARCHIVED. Each row is used once, as an agent is
 /// in one channel.
 fn split_archived(
+    store: &dyn aura_store_db::ReadStore,
     coordinator: AgentId,
     members: Vec<MemberRecord>,
     rows: &mut HashMap<AgentId, AgentSummary>,
@@ -103,13 +106,25 @@ fn split_archived(
         if under_gone || (row.archived_at_ms.is_some() && member.agent_id != coordinator) {
             gone.insert(member.agent_id);
             if !under_gone && member.role != MemberRole::Subagent {
-                archived.push(AgentSummary { depth: 0, ..row });
+                let cloud_machine = had_machine(store, &row.zns_id);
+                archived.push(AgentSummary {
+                    depth: 0,
+                    cloud_machine,
+                    ..row
+                });
             }
         } else {
             listed.push((row, member.parent.map(|parent| parent.to_hex())));
         }
     }
     (listed, archived)
+}
+
+/// Whether `zns` ever had a cloud machine: its machine ledger holds a row.
+fn had_machine(store: &dyn aura_store_db::ReadStore, zns: &str) -> bool {
+    let ledger = aura_engine_cloud::names::machine_ledger(zns);
+    let agent = aura_engine_cloud::hub::store::agent_id_of(&ledger);
+    store.get_head_seq(agent).unwrap_or(0) > 0
 }
 
 /// What INFO calls a channel's project that the registry doesn't list.

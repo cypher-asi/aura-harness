@@ -2,8 +2,8 @@
 //! records a band whose rows are painted taller, a single-line row (KERNEL's
 //! records too) at 1.5 grid rows, each line of a two-line item at 1.25 and
 //! of a four-line QUEUE entry at 1.125, so every item has the same half row
-//! more. The lines above QUEUE's list keep the grid's rows, and a terminal
-//! keeps every list as it was.
+//! more. QUEUE's document, the empty tab and the lines above the list, stays
+//! at the grid's own row height, and a terminal keeps every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -120,8 +120,8 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelQueue));
     assert_eq!(
         band_over(&mut app, "No merges yet."),
-        None,
-        "an empty QUEUE is a document on grid rows"
+        Some(DESKTOP.cell),
+        "an empty QUEUE is a document at the grid's row height"
     );
     app.process_command(UiCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
@@ -131,8 +131,8 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
     assert_eq!(
         band_over(&mut app, "MERGES INTO"),
-        None,
-        "the header keeps grid rows"
+        Some(DESKTOP.cell),
+        "the header is a document at the grid's row height"
     );
 }
 
