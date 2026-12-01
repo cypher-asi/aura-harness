@@ -291,8 +291,6 @@ fn test_active_plan_shows_in_the_side_panel_not_above_the_input() {
         changed_ms: None,
         stage: None,
     })));
-    // A plan no longer pulls the side panel onto TASKS: open it.
-    app.select_pane_tab(crate::app::PaneTab::Side(crate::app::SidePanelTab::Tasks));
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
     assert!(
