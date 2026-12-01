@@ -1,0 +1,197 @@
+//! A fold chevron turning on a click. When a click on a grid row flips
+//! the arrow on it between `▸` and `▾`, the window draws the chevron
+//! turning from the one to the other over [`TURN`], easing out, instead
+//! of switching at once. Rows folded with keys switch at once.
+
+use crate::shapes;
+use crate::shell::Shell;
+use ratatui::buffer::Cell;
+use ratatui::layout::Position;
+use std::time::{Duration, Instant};
+
+/// How long a chevron takes to turn.
+const TURN: Duration = Duration::from_millis(150);
+/// How long after a press its row is watched for an arrow that flips: a
+/// click may fold a row only once the button comes up.
+const WATCH: Duration = Duration::from_millis(500);
+
+/// A press on a grid row, and the arrows the row held then.
+#[derive(Debug)]
+struct Press {
+    row: u16,
+    /// The arrows' columns, and whether each pointed down
+    arrows: Vec<(u16, bool)>,
+    at: Instant,
+}
+
+/// A chevron turning in its cell, in degrees from pointing right.
+#[derive(Debug, Clone, Copy)]
+struct Turn {
+    cell: Position,
+    from: f32,
+    to: f32,
+    started: Instant,
+}
+
+impl Turn {
+    /// How far round it is at `now`.
+    fn degrees(&self, now: Instant) -> f32 {
+        let t = now.saturating_duration_since(self.started).as_secs_f32() / TURN.as_secs_f32();
+        let eased = 1.0 - (1.0 - t.min(1.0)).powi(3);
+        self.from + (self.to - self.from) * eased
+    }
+
+    /// Whether it ends pointing down.
+    fn opens(&self) -> bool {
+        self.to > 45.0
+    }
+}
+
+/// The press watched for an arrow it flips, and the chevron turning.
+#[derive(Debug, Default)]
+pub(in crate::shell) struct Turning {
+    press: Option<Press>,
+    turn: Option<Turn>,
+}
+
+impl Turning {
+    /// Whether a chevron is turning, so frames are to keep coming.
+    pub(in crate::shell) const fn active(&self) -> bool {
+        self.turn.is_some()
+    }
+}
+
+/// Whether `symbol` is a fold arrow, and whether it points down.
+fn arrow(symbol: &str) -> Option<bool> {
+    match symbol {
+        "▸" => Some(false),
+        "▾" => Some(true),
+        _ => None,
+    }
+}
+
+impl Shell {
+    /// The left button went down on grid row `row` at `now`: watch the
+    /// arrows on it for one the press flips.
+    pub(super) fn watch_folds(&mut self, row: u16, now: Instant) {
+        let turning = self.pointer.turning.turn;
+        let arrows = self
+            .row_cells(row)
+            .iter()
+            .zip(0..)
+            .filter_map(|(cell, col)| {
+                // A chevron still turning is where it is turning to.
+                match turning.filter(|turn| turn.cell == Position::new(col, row)) {
+                    Some(turn) => Some((col, turn.opens())),
+                    None => Some((col, arrow(cell.symbol())?)),
+                }
+            })
+            .collect();
+        self.pointer.turning.press = Some(Press {
+            row,
+            arrows,
+            at: now,
+        });
+    }
+
+    /// The grid was drawn at `now`: an arrow the watched press flipped
+    /// starts turning, and a chevron turning is drawn part way round in
+    /// its cell until it is done.
+    pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant) {
+        if let Some(press) = self.pointer.turning.press.take() {
+            if let Some((col, opens)) = self.flipped(&press) {
+                let cell = Position::new(col, press.row);
+                let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
+                let from =
+                    under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
+                self.pointer.turning.turn = Some(Turn {
+                    cell,
+                    from,
+                    to: if opens { 90.0 } else { 0.0 },
+                    started: now,
+                });
+            } else if now.saturating_duration_since(press.at) < WATCH {
+                self.pointer.turning.press = Some(press);
+            }
+        }
+        let turning = &mut self.pointer.turning.turn;
+        *turning = turning.filter(|turn| now.saturating_duration_since(turn.started) < TURN);
+        let Some(turn) = *turning else {
+            return;
+        };
+        if !self.drawn_alone(turn.cell) {
+            return;
+        }
+        let at = usize::from(turn.cell.y) * usize::from(self.cols) + usize::from(turn.cell.x);
+        let shown = self.cells.get_mut(at);
+        if let Some(cell) = shown.filter(|cell| arrow(cell.symbol()) == Some(turn.opens())) {
+            cell.set_char(shapes::chevron(turn.degrees(now)));
+        }
+    }
+
+    /// The first arrow on the row of `press` that points the other way
+    /// now: its column, and whether it points down.
+    fn flipped(&self, press: &Press) -> Option<(u16, bool)> {
+        let cells = self.row_cells(press.row);
+        press.arrows.iter().find_map(|&(col, down)| {
+            let now_down = arrow(cells.get(usize::from(col))?.symbol())?;
+            (now_down != down).then_some((col, now_down))
+        })
+    }
+
+    /// The cells of grid row `row`, as last drawn.
+    fn row_cells(&self, row: u16) -> &[Cell] {
+        let cols = usize::from(self.cols);
+        let start = usize::from(row) * cols;
+        self.cells.get(start..start + cols).unwrap_or_default()
+    }
+
+    /// Whether cell `at` is drawn on its own, and not set in the
+    /// proportional face with the text around it.
+    fn drawn_alone(&self, at: Position) -> bool {
+        let covers =
+            |y: u16, x: u16, width: u16| y == at.y && (x..x.saturating_add(width)).contains(&at.x);
+        let prose = |row: &aura_ui_terminal::ProseRow| {
+            let indent = row.indent.min(row.width);
+            covers(row.y, row.x + indent, row.width - indent)
+        };
+        !self
+            .content
+            .iter()
+            .any(|run| covers(run.y, run.x, run.width))
+            && !self.prose.iter().any(prose)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_eases_out_from_where_it_starts_to_where_it_ends() {
+        let started = Instant::now();
+        let turn = Turn {
+            cell: Position::new(0, 0),
+            from: 0.0,
+            to: 90.0,
+            started,
+        };
+        let at = |ms: u64| turn.degrees(started + Duration::from_millis(ms));
+        assert!(at(0).abs() < f32::EPSILON);
+        assert!(
+            at(50) > 45.0,
+            "most of the way a third of the time in: {}",
+            at(50)
+        );
+        assert!(at(100) < 90.0 && at(100) > at(50));
+        assert!((at(150) - 90.0).abs() < f32::EPSILON);
+        assert!((at(400) - 90.0).abs() < f32::EPSILON, "it stays");
+        let back = Turn {
+            from: 60.0,
+            to: 0.0,
+            ..turn
+        };
+        assert!((back.degrees(started) - 60.0).abs() < f32::EPSILON);
+        assert!(back.degrees(started + TURN).abs() < f32::EPSILON);
+    }
+}

@@ -6,9 +6,17 @@ use super::{center, light, LineCap, LineJoin};
 use crate::geom::{Point, Rectangle};
 use std::f32::consts::PI;
 
+/// Half a fold chevron's length, in cell widths, which follow the font
+/// size where a list's rows may be drawn taller: the whole is about as
+/// long as the text's capitals are tall.
+const CHEVRON_ARM: f32 = 0.55;
+
 pub(super) fn sketch(pen: &mut Pen, c: char, cell: Rectangle) {
     if let Some(percent) = aura_ui_terminal::context_ring_percent(c) {
         return progress_ring(pen, percent, cell);
+    }
+    if let Some(degrees) = super::chevron_degrees(c) {
+        return chevron(pen, degrees, cell);
     }
     match c {
         '╭' | '╮' | '╯' | '╰' => rounded_corner(pen, c, cell),
@@ -189,6 +197,21 @@ fn stroke(pen: &mut Pen, path: Outline, width: f32) {
     pen.stroke(path, width, LineCap::Round, LineJoin::Round);
 }
 
+/// The fold chevron: two thin strokes meeting in a point, pointing right
+/// at 0 degrees and turned clockwise by `degrees` about the cell's middle,
+/// so down at 90.
+fn chevron(pen: &mut Pen, degrees: f32, cell: Rectangle) {
+    let arm = cell.width * CHEVRON_ARM;
+    let (cx, cy) = (cell.x + cell.width / 2.0, cell.y + cell.height / 2.0);
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let turned = |x: f32, y: f32| Point::new(cx + x * cos - y * sin, cy + x * sin + y * cos);
+    let mut path = Outline::new();
+    path.move_to(turned(-arm / 2.0, -arm));
+    path.line_to(turned(arm / 2.0, 0.0));
+    path.line_to(turned(-arm / 2.0, arm));
+    stroke(pen, path, (cell.width * 0.11).max(1.0) * 1.4);
+}
+
 fn symbol(pen: &mut Pen, c: char, cell: Rectangle) {
     let w = cell.width;
     let g = Grid {
@@ -199,9 +222,7 @@ fn symbol(pen: &mut Pen, c: char, cell: Rectangle) {
     let thin = (w * 0.11).max(1.0);
     match c {
         '✓' | '✔' | '✗' | '✘' | '✕' | '✖' => mark(pen, c, g, thin),
-        '▸' | '►' | '▶' | '◂' | '◄' | '◀' | '▾' | '▼' | '▴' | '▲' => {
-            triangle(pen, c, g);
-        }
+        '►' | '▶' | '◂' | '◄' | '◀' | '▼' | '▴' | '▲' => triangle(pen, c, g),
         '◦' | '◐' | '◑' | '◒' | '◓' | '⊘' | '⏱' => round(pen, c, g, thin),
         '○' | '◔' | '◕' | '●' => ring(pen, c, g, thin),
         '◇' | '◆' | '◈' | '■' | '□' | '▪' | '▫' => diamond_or_square(pen, c, g, thin),
@@ -254,11 +275,10 @@ fn mark(pen: &mut Pen, c: char, g: Grid, thin: f32) {
 fn triangle(pen: &mut Pen, c: char, g: Grid) {
     let p = |dx: f32, dy: f32| g.p(dx, dy);
     let corners = match c {
-        '▸' | '►' => [p(-0.22, -0.3), p(0.3, 0.0), p(-0.22, 0.3)],
+        '►' => [p(-0.22, -0.3), p(0.3, 0.0), p(-0.22, 0.3)],
         '▶' => [p(-0.32, -0.42), p(0.4, 0.0), p(-0.32, 0.42)],
         '◂' | '◄' => [p(0.22, -0.3), p(-0.3, 0.0), p(0.22, 0.3)],
         '◀' => [p(0.32, -0.42), p(-0.4, 0.0), p(0.32, 0.42)],
-        '▾' => [p(-0.3, -0.18), p(0.3, -0.18), p(0.0, 0.3)],
         '▼' => [p(-0.42, -0.3), p(0.42, -0.3), p(0.0, 0.42)],
         '▴' => [p(-0.3, 0.18), p(0.3, 0.18), p(0.0, -0.3)],
         _ => [p(-0.42, 0.3), p(0.42, 0.3), p(0.0, -0.42)],

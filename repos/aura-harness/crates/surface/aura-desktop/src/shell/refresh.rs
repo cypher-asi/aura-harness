@@ -19,6 +19,7 @@ impl Shell {
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
         self.render_front(area, cols, rows);
+        self.turn_chevrons(now);
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();

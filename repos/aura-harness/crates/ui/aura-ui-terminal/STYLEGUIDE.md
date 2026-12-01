@@ -1245,3 +1245,11 @@ single-line row would halve the lists (a channel of 200 agents shows
 half as many), and either would move every row a click, a page key or a
 drag lands on, in panels already tight at 80×24. Only the desktop
 draws the extra room, exactly.
+
+A fold arrow is one thin chevron on the desktop, stroked as `✓` is and
+as long as the text's capitals are tall: it points right over a folded
+row (`▸`) and down over an open one (`▾`), in the lists, the chat's
+steps, the drawers, TIME and the GRAPH canvas. A click that folds or
+unfolds a row turns its chevron from the one to the other over 150 ms,
+easing out; a row folded with keys switches at once. A terminal keeps
+the `▸` and `▾` glyphs.

@@ -457,7 +457,7 @@ impl Shell {
         }
         let rendered = started.elapsed();
 
-        self.dirty = false;
+        self.dirty = self.pointer.turning.active();
         self.motion = false;
         self.glide.moved = self.easing();
         let animation = self.tabs.front().tui.animation_frame();
