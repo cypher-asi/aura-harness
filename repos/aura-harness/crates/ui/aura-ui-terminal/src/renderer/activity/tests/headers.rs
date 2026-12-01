@@ -119,6 +119,47 @@ fn group_header_counts_what_the_steps_did() {
 }
 
 #[test]
+fn what_a_step_or_group_is_reads_in_the_first_tier_and_its_progress_in_the_second() {
+    let theme = Theme::default();
+    let fg = |line: &Line<'_>, needle: &str| {
+        line.spans
+            .iter()
+            .find(|span| span.content.contains(needle))
+            .and_then(|span| span.style.fg)
+    };
+    let read = tool_step("read_file", r#"{"path":"a.rs"}"#, ToolStatus::Success, None);
+    let live = group_header(
+        &[&read],
+        GroupView::Full,
+        true,
+        " · step 2 · 9s",
+        "⠹",
+        80,
+        &theme,
+    );
+    assert_eq!(fg(&live, "Exploring a.rs"), Some(theme.colors.list_primary));
+    assert_eq!(fg(&live, "step 2"), Some(theme.colors.list_secondary));
+    let steps = collapsed_steps(5, &theme);
+    assert_eq!(fg(&steps, "5 steps"), Some(theme.colors.list_secondary));
+
+    let mut wrote = tool_step(
+        "write_file",
+        r#"{"path":"src/types.ts","content":"x"}"#,
+        ToolStatus::Success,
+        None,
+    );
+    if let Activity::Tool(tool) = &mut wrote {
+        tool.duration_ms = Some(28_400);
+    }
+    let lines = activity_lines(&wrote, false, None, "⠋", 80, &theme);
+    assert_eq!(
+        fg(&lines[0], "Wrote types.ts"),
+        Some(theme.colors.list_primary)
+    );
+    assert_eq!(fg(&lines[0], "28s"), Some(theme.colors.list_secondary));
+}
+
+#[test]
 fn collapsed_steps_counts_the_steps() {
     let theme = Theme::default();
     assert_eq!(text(&collapsed_steps(5, &theme)), "    5 steps");

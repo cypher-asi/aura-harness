@@ -88,8 +88,8 @@ pub fn cyber_theme() -> Theme {
             foreground: WHITE, // #ffffff - white text
             text: LIGHT_GRAY,  // #f2f2f2 - content
 
-            // Neutral emphasis. `secondary` is meta gray: silver is not a
-            // text step.
+            // Neutral emphasis. `secondary` is meta gray, as `muted` is;
+            // silver is the lists' first tier (`list_primary`).
             primary: WHITE,  // #ffffff - the user's words, text on a fill
             secondary: GRAY, // #808080 - meta, same job as `muted`
 

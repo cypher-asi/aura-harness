@@ -259,7 +259,8 @@ fn push_result(
 }
 
 /// `▸ Read main.rs L1-80`, `▸ ✗ Ran cargo test · exit 101`, cut to fit on
-/// one line.
+/// one line: the label in the list's first tier, what is said about the
+/// call (its size, how it ended, how long it took) in the second.
 fn tool_header(
     step: &ToolStep,
     parts: &ToolParts,
@@ -286,9 +287,15 @@ fn tool_header(
         marker,
         Span::styled(icon.to_string(), Style::default().fg(icon_color)),
     ];
-    spans.push(Span::styled(label, Style::default().fg(theme.colors.muted)));
+    spans.push(Span::styled(
+        label,
+        Style::default().fg(theme.colors.list_primary),
+    ));
     spans.extend(parts.stat.iter().cloned());
-    spans.push(Span::styled(meta, Style::default().fg(theme.colors.muted)));
+    spans.push(Span::styled(
+        meta,
+        Style::default().fg(theme.colors.list_secondary),
+    ));
     if !quiet.is_empty() {
         spans.push(Span::styled(
             quiet,

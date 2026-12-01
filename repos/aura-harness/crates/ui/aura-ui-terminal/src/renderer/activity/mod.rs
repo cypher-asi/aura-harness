@@ -216,7 +216,8 @@ pub(super) fn records_link(
     )
 }
 
-/// `5 steps` under a collapsed group's summary line.
+/// `5 steps` under a collapsed group's summary line, in the list's second
+/// tier.
 pub(super) fn collapsed_steps(steps: usize, theme: &Theme) -> Line<'static> {
     Line::from(Span::styled(
         format!(
@@ -224,7 +225,7 @@ pub(super) fn collapsed_steps(steps: usize, theme: &Theme) -> Line<'static> {
             " ".repeat(LABEL_COLUMN),
             count(steps, "step", "steps")
         ),
-        Style::default().fg(theme.colors.muted),
+        Style::default().fg(theme.colors.list_secondary),
     ))
 }
 
@@ -288,7 +289,8 @@ fn thinking_lines(
     } else {
         thought_label(step.duration_ms)
     };
-    let mut lines = vec![Line::from(vec![marker, Span::styled(label, muted)])];
+    let label_style = Style::default().fg(theme.colors.list_primary);
+    let mut lines = vec![Line::from(vec![marker, Span::styled(label, label_style)])];
     if !shown.expanded {
         return lines;
     }

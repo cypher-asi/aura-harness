@@ -102,6 +102,21 @@ without it. If not, it is tier 1; if you could, it is tier 2.
   `muted`.
 - What opens over the chat or in its place (a thread, a plan, the
   RECORD and PROCESS views, a modal) is read like the chat, in `text`.
+  A dialog's lead line, such as an approval's `run_command wants to:`,
+  is `text` too.
+- Menus and pickers are lists: the slash menu's command, an `@`
+  member's code and name, a model, a folder and a context menu's label
+  are tier 1; a command's description, a member's role, what a model
+  still needs (`not pulled`, `/login openai`) and what a submenu entry
+  adds (a workspace's title, an integration setting's value) are tier
+  2. An argument hint stays `muted`. They stay on the terminal face.
+- Steps in the chat are listed too: a group's summary (`Explored 4
+  files, 2 searches`), a step's label (`Wrote types.ts`, `Thought 11s`)
+  and the LOG tab's run title, turn prompt and step label are tier 1;
+  progress (` · step 7 · 42s`), how a call went (` · 28s`, `exit 101`),
+  `5 steps` and a LOG row's summary are tier 2, a failure keeping
+  `error` and a warning `warning`. LOG's tokens, cost and time are
+  `muted` meta.
 - TASKS and the to-do drawer show a title whole. It wraps at spaces
   under its own first letter for up to four rows (`MAX_NAME_ROWS`), the
   last cut with `…`, then the detail row follows. On TASKS every row of
@@ -798,9 +813,11 @@ under a fold arrow, then the timeline, newest first.
   has the label `muted`; blank lines between two such items are not
   drawn, and where the first label of a run of them comes back, a blank
   row sets the next record apart
-- **Steps**: markers `faint`, the whole line `muted`
+- **Steps**: markers `faint`, the label `list_primary`, how the call
+  went after it `list_secondary` (**Two Tiers**)
 - **Step groups**: a run of steps folds under one summary line. A
-  finished group shows its summary and a `muted` `N steps` row. A
+  finished group shows its summary in `list_primary` and an `N steps`
+  row in `list_secondary`. A
   running group shows its summary alone, with the spinner, the latest
   step's number and the time (`⠏ Running 28 commands · step 46 · 3m
   19s`): no numbered steps and no previews of what they thought or

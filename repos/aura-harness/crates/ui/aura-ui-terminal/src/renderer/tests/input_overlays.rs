@@ -30,6 +30,27 @@ fn test_slash_menu_spans_chat_width_above_input() {
 }
 
 #[test]
+fn test_slash_menu_reads_a_command_then_its_description_in_two_tiers() {
+    let mut app = app_with_model(None);
+    type_text(&mut app, "/log");
+    let buffer = render_buffer(&mut app, 120);
+    let colors = test_theme().colors;
+    let fg = |row: &str, needle: &str| {
+        find_cell(&buffer, row_of(&buffer, row), needle).and_then(|(_, style)| style.fg)
+    };
+    assert_eq!(fg("  /login", "/login"), Some(colors.list_primary));
+    assert_eq!(
+        fg("  /login", "Login for cloud models"),
+        Some(colors.list_secondary)
+    );
+    assert_eq!(
+        fg("› /log ", "/log "),
+        Some(colors.on_selection),
+        "the highlighted row stays white"
+    );
+}
+
+#[test]
 fn test_mention_picker_lists_files_above_the_input() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();

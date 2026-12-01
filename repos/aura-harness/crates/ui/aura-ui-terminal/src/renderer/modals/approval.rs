@@ -34,7 +34,7 @@ fn approval_lines(approval: &PendingApproval, width: usize, theme: &Theme) -> Ve
     let muted = Style::default().fg(theme.colors.muted);
     let mut lines = vec![Line::from(Span::styled(
         format!("{} wants to:", approval.tool),
-        Style::default().fg(theme.colors.foreground),
+        Style::default().fg(theme.colors.text),
     ))];
     let description = wrap_words(&approval.description, width.max(1));
     let cut = description.len() > MAX_DESCRIPTION_LINES;
