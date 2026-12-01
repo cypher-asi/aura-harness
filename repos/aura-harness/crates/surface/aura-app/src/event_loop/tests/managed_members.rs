@@ -95,11 +95,16 @@ async fn a_held_member_is_retried_once_in_a_while_and_a_working_one_is_stopped_n
     let _assignment = notices.try_recv().unwrap();
     let spent = Trouble::PlanLimit(LIMIT.to_string());
     assert!(recover::hold_turn(&state, member, &spent).await);
+    let troubles = &state.hub.coordinated.troubles;
+    assert!(troubles.told(member));
 
     let retried = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
-    assert_eq!(retried, [Ok("retried now".to_string())]);
+    let answer = "retried now; you'll hear if it is held again";
+    assert_eq!(retried, [Ok(answer.to_string())]);
     assert!(state.hub.recovery.plan_wait(member).is_none());
     assert!(state.hub.is_running(member), "it carries on");
+    let troubles = &state.hub.coordinated.troubles;
+    assert!(!troubles.told(member), "a hold after the retry is news");
     let again = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
     let soon = again[0].as_ref().unwrap_err();
     assert!(soon.contains("try again in 10 min"), "{soon}");

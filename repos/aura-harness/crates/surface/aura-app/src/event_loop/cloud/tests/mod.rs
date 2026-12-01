@@ -12,3 +12,12 @@ mod copy_note_tests;
 mod forward_tests;
 mod machine_tests;
 mod owner_tests;
+
+impl CloudState {
+    /// Cloud state over `hub`, as a started hub leaves it.
+    pub(in crate::event_loop) fn with_hub(hub: Arc<CloudHub>) -> Self {
+        let state = Self::default();
+        *state.shared.hub.lock() = Some(hub);
+        state
+    }
+}

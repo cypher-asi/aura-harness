@@ -1084,14 +1084,17 @@ member that owes work is diagnosed when it starts:
 
 | Hold | Who hears | What it says |
 |---|---|---|
-| plan limit, on a cloud machine, while another account of that plan has room | the coordinator, as a notice | its machine predates the account: `cloud_replace` it |
+| plan limit, on a cloud machine (through a cloud channel or moved there on its own), while another account of that plan has room | the coordinator, as a notice | its turn ran without that account: `retry` it; held again after a retry, `cloud_replace` it |
 | plan limit otherwise | the channel, as a post | it waits; to go on sooner, link another account, or let it use zOS credits |
 | sign-in | the channel, as a post | it waits for the user to sign in again |
 
 A post runs no model; the coordinator sees it as one line on its next
-turn. Lines gather for 2 minutes, members whose lines read the same
-share one, and a member is told of once until a model call of its own
-works, so holds that come and go don't wake anyone again.
+turn. Lines gather for 15 seconds, since a restart or an update holds
+many members within seconds, and go out as soon as that is over.
+Members whose lines read the same share one, and a member is told of
+once until a model call of its own works or its coordinator retries it:
+holds that come and go don't wake anyone again, but a hold after a
+retry does.
 
 **`member_log { member, source?, turn?, max_chars? }`** reads what a
 member of the caller's channel did, without reading its work: `turns`
@@ -1111,7 +1114,7 @@ per outcome naming its members:
 | `archive` | moves a finished member to the Archive, as `/archive` does | it or its subagents work, start, move or have work queued; another user's machine holds it |
 | `unarchive` | brings an archived member back, with its worktree | it isn't archived |
 | `stop` | stops its turn, here or on its machine | it isn't in a turn |
-| `retry` | lets its sign-in, plan-limit, retry or start hold go now | it isn't held; it was retried less than 10 minutes ago |
+| `retry` | lets its sign-in, plan-limit, retry or start hold go now; a cloud member's node first gets its plan routes again, its machine given every secret they name | it isn't held; it was retried less than 10 minutes ago |
 | `fallback_zos` | at its Claude plan's limit it goes on with zOS credits; one held on that limit goes on at once | no `user_approved: true`; zOS isn't signed in |
 | `fallback_off` | a plan limit stops it again | |
 

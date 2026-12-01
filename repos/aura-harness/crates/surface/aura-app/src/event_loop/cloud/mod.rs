@@ -319,7 +319,7 @@ impl CloudState {
         }
     }
 
-    fn hub(&self) -> Option<Arc<CloudHub>> {
+    pub(super) fn hub(&self) -> Option<Arc<CloudHub>> {
         self.shared.hub.lock().clone()
     }
 }

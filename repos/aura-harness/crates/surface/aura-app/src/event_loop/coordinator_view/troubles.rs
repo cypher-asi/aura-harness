@@ -6,25 +6,27 @@
 //! Each hold is read once ([`diagnose`]). The coordinator hears of what
 //! it can fix: a cloud member held on a plan's limit while another
 //! account of that plan has room here. Limits are per account, so its
-//! machine can't reach that account, most likely made before the account
-//! was linked: `cloud_replace` gives it one that can. What only the user
-//! can fix (every account spent, credits, a sign-in) is posted in the
-//! channel instead, which runs no model.
+//! turn ran without that account: it started before the account was
+//! linked, or its machine couldn't be given it. A retry starts a turn
+//! with every account linked, its machine's secrets read again; held
+//! again after one, `cloud_replace` gives it a machine that can reach
+//! them. What only the user can fix (every account spent, credits, a
+//! sign-in) is posted in the channel instead, which runs no model.
 //!
 //! ## Invariants
 //!
-//! - A member is told of once until a model call of its own works again
-//!   ([`Troubles::cleared`]). A plan-limit hold comes back each time
-//!   another agent's call lets it go; that tells nothing new, so a
-//!   coordinator's own calls can't wake it again through its members.
+//! - A member is told of once until it goes on: a model call of its own
+//!   works, or its coordinator retries it ([`Troubles::cleared`]). A
+//!   plan-limit hold comes back each time another agent's call lets it
+//!   go; that tells nothing new, so a coordinator's own calls can't wake
+//!   it again through its members.
 //! - Only a member that owes a report is told of: nothing else waits on
 //!   one that doesn't.
-//! - Lines wait per coordinator and per channel, and go out together on
-//!   the stall sweep's tick once the first waited [`GATHER`]
-//!   ([`flush_due`]).
+//! - Lines wait per coordinator and per channel, and go out together
+//!   once the first waited [`GATHER`]: the loop wakes for them
+//!   ([`Troubles::due`]).
 //! - The coordinator's notice is the one thing here that starts a turn.
 
-use super::notify::GATHER;
 use crate::event_loop::channels::post_note;
 use crate::event_loop::notices::Notice;
 use crate::event_loop::recover::Trouble;
@@ -34,9 +36,13 @@ use aura_core_auth::{PlanAccount, ProviderKind};
 use aura_core_types::AgentId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tracing::{info, warn};
 
+/// How long a held member's line waits for others: a restart or an
+/// update holds many members within seconds, and they make one notice.
+pub(crate) const GATHER: Duration = Duration::from_secs(15);
 /// Most characters of a hold's reason a line quotes.
 const WHY_CHARS: usize = 160;
 /// Most members a notice's chat line names.
@@ -66,18 +72,20 @@ pub(crate) struct Line {
 #[derive(Debug, Default)]
 pub(crate) struct Troubles {
     inner: Mutex<Inner>,
+    /// Wakes [`Self::due`] when a hearer's first line waits
+    wake: Notify,
 }
 
 #[derive(Debug, Default)]
 struct Inner {
-    /// Members told of since a model call of their own last worked
+    /// Members told of since they last went on
     told: HashSet<AgentId>,
     /// The lines waiting for each hearer, since the first of them
     waiting: HashMap<Hearer, (Instant, Vec<Line>)>,
 }
 
 impl Troubles {
-    /// Whether `member` was told of since a model call of its own worked.
+    /// Whether `member` was told of since it last went on.
     pub(crate) fn told(&self, member: AgentId) -> bool {
         lock(&self.inner).told.contains(&member)
     }
@@ -89,15 +97,35 @@ impl Troubles {
         if !inner.told.insert(line.member) {
             return false;
         }
-        let (_, lines) = (inner.waiting)
-            .entry(hearer)
-            .or_insert_with(|| (now, Vec::new()));
+        let (_, lines) = (inner.waiting).entry(hearer).or_insert_with(|| {
+            self.wake.notify_one();
+            (now, Vec::new())
+        });
         lines.push(line);
         true
     }
 
-    /// A model call of `member` worked: its next hold is news, and a line
-    /// of it not sent yet is moot.
+    /// Resolves once a hearer's lines waited [`GATHER`]. The loop then
+    /// sends them ([`flush_due`]).
+    pub(crate) async fn due(&self) {
+        loop {
+            let first = (lock(&self.inner).waiting.values())
+                .map(|(since, _)| *since)
+                .min();
+            let Some(since) = first else {
+                self.wake.notified().await;
+                continue;
+            };
+            tokio::select! {
+                () = tokio::time::sleep_until((since + GATHER).into()) => return,
+                () = self.wake.notified() => {}
+            }
+        }
+    }
+
+    /// `member` went on: a model call of its own worked, or its
+    /// coordinator retried it. Its next hold is news, and a line of it not
+    /// sent yet is moot.
     pub(crate) fn cleared(&self, member: AgentId) {
         let mut inner = lock(&self.inner);
         if !inner.told.remove(&member) {
@@ -135,6 +163,9 @@ pub(crate) struct Held<'a> {
     /// The plan its hold names, and whether another account of that plan
     /// has room here
     pub(crate) plan: Option<(ProviderKind, bool)>,
+    /// Its coordinator retried it within the last
+    /// [`super::members::RETRY_EVERY`]
+    pub(crate) retried: bool,
 }
 
 /// Whether the coordinator of a member held as `held` can fix the hold,
@@ -158,12 +189,21 @@ pub(crate) fn diagnose(held: &Held<'_>) -> Option<(bool, String)> {
 /// [`diagnose`] for a plan or credit limit, quoted as `why`.
 fn plan_line(why: &str, held: &Held<'_>) -> (bool, String) {
     match held.plan {
+        Some((plan, true)) if held.cloud && held.retried => (
+            true,
+            format!(
+                "held on a plan limit ({why}) again after a retry, while another {} account has \
+                 room here: their machine can't reach it. `cloud_replace` them for a machine with \
+                 every account.",
+                plan.label()
+            ),
+        ),
         Some((plan, true)) if held.cloud => (
             true,
             format!(
                 "held on a plan limit ({why}) while another {} account has room here: their \
-                 machine can't reach it, likely made before it was linked. `cloud_replace` them \
-                 for a machine with every account.",
+                 turn ran without it. Retry them with `manage_members`, and their next turn gets \
+                 every account; if the limit stops them again, `cloud_replace` them.",
                 plan.label()
             ),
         ),
@@ -233,11 +273,13 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
         Trouble::PlanLimit(why) => plan_named(why).map(|plan| (plan, has_room(state, plan))),
         _ => None,
     };
-    let cloud = lock(&hub.cloud_members).contains(&member);
+    let cloud = state.cloud.is_cloud(member) || lock(&hub.cloud_members).contains(&member);
+    let retried = (hub.coordinated.members).retried_lately(member, Instant::now());
     let Some((fixable, text)) = diagnose(&Held {
         trouble,
         cloud,
         plan,
+        retried,
     }) else {
         return;
     };

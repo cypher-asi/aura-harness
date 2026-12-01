@@ -1,6 +1,7 @@
 //! Reading a held member's trouble, and telling it once.
 
 use super::*;
+use std::sync::Arc;
 use std::time::Duration;
 
 const LIMIT: &str =
@@ -19,6 +20,7 @@ fn held(trouble: &Trouble, cloud: bool, room: bool) -> Option<(bool, String)> {
         trouble,
         cloud,
         plan,
+        retried: false,
     })
 }
 
@@ -36,6 +38,7 @@ fn only_a_cloud_member_whose_plan_has_room_elsewhere_is_the_coordinators_to_fix(
     let (fixable, text) = held(&trouble, true, true).unwrap();
     assert!(fixable);
     assert!(text.contains("another Claude account has room"), "{text}");
+    assert!(text.contains("Retry them with `manage_members`"), "{text}");
     assert!(text.contains("`cloud_replace`"), "{text}");
     assert!(
         !text.contains("node n1"),
@@ -48,6 +51,57 @@ fn only_a_cloud_member_whose_plan_has_room_elsewhere_is_the_coordinators_to_fix(
         assert!(text.contains("link another Claude account"), "{text}");
         assert!(text.contains("zOS credits"), "{text}");
     }
+}
+
+#[test]
+fn held_again_after_a_retry_its_machine_is_replaced() {
+    let trouble = plan_limit();
+    let held = Held {
+        trouble: &trouble,
+        cloud: true,
+        plan: Some((ProviderKind::Claude, true)),
+        retried: true,
+    };
+    let (fixable, text) = diagnose(&held).unwrap();
+    assert!(fixable);
+    assert!(text.contains("again after a retry"), "{text}");
+    assert!(text.contains("`cloud_replace` them"), "{text}");
+    assert!(!text.contains("Retry them"), "{text}");
+}
+
+#[tokio::test]
+async fn the_loop_wakes_for_lines_that_waited_and_not_before() {
+    let troubles = Arc::new(Troubles::default());
+    let coordinator = AgentId::new([2; 32]);
+    let quiet = tokio::time::timeout(Duration::from_millis(30), troubles.due()).await;
+    assert!(quiet.is_err(), "nothing waits");
+    let now = Instant::now();
+    let to_coordinator = Hearer::Coordinator(coordinator);
+    troubles.tell(
+        to_coordinator,
+        line(AgentId::new([1; 32]), "RUS200", "a"),
+        now,
+    );
+    let early = tokio::time::timeout(Duration::from_millis(30), troubles.due()).await;
+    assert!(early.is_err(), "not before its window is over");
+
+    let waiting = tokio::spawn({
+        let troubles = Arc::clone(&troubles);
+        async move { troubles.due().await }
+    });
+    tokio::task::yield_now().await;
+    let earlier = now.checked_sub(GATHER).expect("an earlier instant");
+    let to_channel = Hearer::Channel("site".to_string(), coordinator);
+    troubles.tell(
+        to_channel.clone(),
+        line(AgentId::new([3; 32]), "ENG9", "b"),
+        earlier,
+    );
+    let woke = tokio::time::timeout(Duration::from_secs(5), waiting).await;
+    woke.expect("a line that waited wakes it").expect("joined");
+    let due = troubles.take_due(Instant::now());
+    assert_eq!(due.len(), 1, "{due:?}");
+    assert_eq!(due[0].0, to_channel);
 }
 
 #[test]
