@@ -69,8 +69,10 @@ fn paint_quad(quad: &Quad, scene: &Scene, atlas: &Atlas, out: &mut [u8], rows: R
     let stride = scene.width as usize * 4;
     for y in clip.top..clip.bottom {
         let row = clip.row(out, stride, rows.start, y);
-        if quad.fill == Fill::Solid {
+        if quad.fill == Fill::Solid && quad.radius == 0 {
             paint_solid(row, quad.color);
+        } else if quad.fill == Fill::Solid {
+            paint_round(row, quad, y, clip.left);
         } else {
             clip.paint_texels(row, quad, atlas, y);
         }
@@ -155,6 +157,51 @@ impl Clip {
             }
         }
     }
+}
+
+/// One row of a rounded solid, pixel `y` of the frame, the row starting
+/// at column `left`. The corner fades over about one pixel, as the shader
+/// does.
+fn paint_round(row: &mut [u8], quad: &Quad, y: i32, left: i32) {
+    for (index, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = left + i32::try_from(index).unwrap_or(i32::MAX);
+        let cover = round_cover(quad, x, y);
+        if cover == 0 {
+            continue;
+        }
+        let [red, green, blue, alpha] = quad.color;
+        let strength = cover * u32::from(alpha) / 255;
+        if strength >= OPAQUE {
+            pixel[..3].copy_from_slice(&[red, green, blue]);
+        } else {
+            blend(pixel, [red, green, blue], strength);
+        }
+    }
+}
+
+/// How much of pixel (`x`, `y`) is inside `quad` when its corners are
+/// rounded, [`OPAQUE`] when the pixel is inside. A square quad is opaque.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+fn round_cover(quad: &Quad, x: i32, y: i32) -> u32 {
+    let radius = f32::from(quad.radius);
+    if radius <= 0.0 {
+        return OPAQUE;
+    }
+    let (w, h) = (quad.w as f32, quad.h as f32);
+    let r = radius.min(w * 0.5).min(h * 0.5);
+    let local_x = (x - quad.x) as f32 + 0.5;
+    let local_y = (y - quad.y) as f32 + 0.5;
+    let (half_w, half_h) = (w * 0.5, h * 0.5);
+    let qx = (local_x - half_w).abs() - (half_w - r);
+    let qy = (local_y - half_h).abs() - (half_h - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let inside = qx.max(qy).min(0.0);
+    let cover = (0.5 - (outside + inside - r)).clamp(0.0, 1.0);
+    (cover * OPAQUE as f32).round() as u32
 }
 
 /// One row of a solid quad in `color`.
@@ -309,6 +356,7 @@ mod tests {
             fill: Fill::Mask,
             u: slot.u,
             v: slot.v,
+            radius: 0,
             motion: Motion::Still,
         });
         let mut pixels = Vec::new();
@@ -360,6 +408,26 @@ mod tests {
         paint_band(&scene, text.atlas(), &mut whole, 0);
         assert_eq!(banded.len(), 50 * 300 * 4);
         assert!(banded == whole, "the bands meet without a seam");
+    }
+
+    #[test]
+    fn a_rounded_fill_keeps_its_center_and_gives_up_its_corner() {
+        let mut scene = Scene::default();
+        scene.begin(28, 28, [0, 0, 0, 255]);
+        scene.quads.extend(
+            Quad::solid(4.0, 4.0, 24.0, 24.0, [0, 200, 0, 255]).map(|quad| quad.rounded(6)),
+        );
+        let mut pixels = Vec::new();
+        let text = TextSystem::new();
+        paint(&scene, text.atlas(), &mut pixels);
+        assert_eq!(pixel(&pixels, 28, 14, 14)[1], 200, "the middle is the fill");
+        assert_eq!(
+            pixel(&pixels, 28, 4, 4),
+            [0, 0, 0, 255],
+            "the corner is outside"
+        );
+        let edge = pixel(&pixels, 28, 5, 5);
+        assert!(edge[1] > 0 && edge[1] < 200, "the curve fades: {edge:?}");
     }
 
     #[test]

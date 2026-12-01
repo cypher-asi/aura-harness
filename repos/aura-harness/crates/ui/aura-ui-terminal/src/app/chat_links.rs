@@ -6,7 +6,7 @@
 //! readily open a file, run a program or hand an odd scheme to whatever
 //! handles it, so any other link is drawn as one but is not clickable.
 
-use super::{contains, App, HoverTarget, LinkHit, NotificationType, Pane};
+use super::{contains, App, HoverTarget, LinkHit, NotificationType};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 
@@ -155,15 +155,7 @@ impl App {
         if self.copy_link_at(column, row) {
             return true;
         }
-        match self.panel_at(column, row) {
-            Some(Pane::Agents) => self.open_context_menu(column, row),
-            Some(Pane::Side) => {
-                self.open_channel_side_menu(column, row)
-                    || self.open_row_menu(Pane::Side, column, row)
-            }
-            Some(Pane::Records) => self.open_row_menu(Pane::Records, column, row),
-            Some(Pane::Chat) | None => false,
-        }
+        self.panel_menu(column, row)
     }
 
     /// Copy the full address of the web link at a screen cell, as it is

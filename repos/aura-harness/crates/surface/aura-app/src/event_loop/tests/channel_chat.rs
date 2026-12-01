@@ -135,16 +135,18 @@ async fn the_coordinators_next_turn_starts_with_the_channel_activity_once() {
     assert_eq!(finished.agent_id, member);
     handle_work_done(&mut state, finished).await;
 
+    let mut seen = Vec::new();
     for text in ["what is the status?", "and now?"] {
         handle_ui_event(&mut state, message(coordinator, text, true), &links).await;
         let finished = next_done(&mut done).await;
         assert_eq!(finished.agent_id, coordinator);
         handle_work_done(&mut state, finished).await;
+        seen.push(user_texts(&state, coordinator));
     }
 
-    let prompts = user_texts(&state, coordinator);
-    assert_eq!(prompts.len(), 2, "{prompts:?}");
-    let digest = &prompts[0];
+    let first = &seen[0];
+    assert_eq!(first.len(), 1, "{first:?}");
+    let digest = &first[0];
     assert!(digest.starts_with("<members_now>\n"), "{digest}");
     assert!(
         digest.contains("</members_now>\nChannel activity since your last turn:\n"),
@@ -154,9 +156,14 @@ async fn the_coordinators_next_turn_starts_with_the_channel_activity_once() {
     assert!(digest.contains(&format!("{code} ")), "{digest}");
     assert!(digest.contains(": Done."), "{digest}");
     assert!(digest.ends_with("\n\nwhat is the status?"), "{digest}");
-    let again = &prompts[1];
+    // The next turn drops that snapshot. The chat still has the question;
+    // the model copy keeps the question without the old digest.
+    let later = &seen[1];
+    assert_eq!(later.len(), 2, "{later:?}");
+    assert_eq!(later[0], "what is the status?", "{later:?}");
+    let again = &later[1];
     assert!(again.starts_with("<members_now>\n"), "{again}");
-    assert!(again.ends_with("</members_now>\n\nand now?"), "{again}");
+    assert!(again.ends_with("\n\nand now?"), "{again}");
     assert!(
         !again.contains("Channel activity"),
         "nothing new since the last turn: {again}"

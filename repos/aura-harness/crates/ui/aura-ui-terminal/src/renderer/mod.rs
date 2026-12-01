@@ -71,6 +71,7 @@ pub use app_header::header_status_spans;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;
+pub(crate) use inbox::thread_body_line_count;
 pub(crate) use record_panel::record_line;
 pub(crate) use side_list::empty_line;
 
@@ -132,6 +133,7 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 /// the input at the bottom of the Chat panel and the footer under it. The
 /// side columns end level with the input.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    app.note_theme(theme);
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);

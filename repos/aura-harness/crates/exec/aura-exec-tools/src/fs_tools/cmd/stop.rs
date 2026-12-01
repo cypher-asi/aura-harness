@@ -24,7 +24,24 @@ struct Running {
     agent_id: String,
     /// Leader of the command's process group.
     pid: u32,
+    /// When the command's own timeout is up. A command still here after
+    /// this is wedged: its wait did not return.
+    deadline: Instant,
     stopped_at: Option<Instant>,
+}
+
+/// A foreground command still registered after its timeout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverdueCommand {
+    /// Hex id of the agent that ran it.
+    pub agent_id: String,
+    /// Identity of this run, stable until the command ends.
+    pub key: u64,
+}
+
+fn next_key() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 fn running() -> MutexGuard<'static, HashMap<u64, Running>> {
@@ -40,18 +57,19 @@ pub(super) struct Registration(Option<u64>);
 
 impl Registration {
     /// Register the command whose process group `pid` leads, run by the
-    /// call `tags` describes. A command with no agent can't be stopped.
-    pub(super) fn new(tags: &ProcessTags, pid: Option<u32>) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
+    /// call `tags` describes, due by `timeout` from now. A command with
+    /// no agent can't be stopped.
+    pub(super) fn new(tags: &ProcessTags, pid: Option<u32>, timeout: Duration) -> Self {
         let (Some(agent_id), Some(pid)) = (&tags.agent_id, pid) else {
             return Self(None);
         };
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let key = next_key();
         running().insert(
             key,
             Running {
                 agent_id: agent_id.clone(),
                 pid,
+                deadline: Instant::now() + timeout,
                 stopped_at: None,
             },
         );
@@ -93,6 +111,60 @@ impl Drop for Registration {
             running().remove(&key);
         }
     }
+}
+
+/// Foreground commands still registered after the timeout they were
+/// started with. The stall sweep stops one, and stops the turn if it is
+/// still here next time: the wait that should have returned did not.
+pub fn commands_past_deadline() -> Vec<OverdueCommand> {
+    let now = Instant::now();
+    running()
+        .iter()
+        .filter(|(_, command)| now > command.deadline)
+        .map(|(key, command)| OverdueCommand {
+            agent_id: command.agent_id.clone(),
+            key: *key,
+        })
+        .collect()
+}
+
+/// Whether a stop has been asked for a foreground command of `agent_id`.
+#[doc(hidden)]
+pub fn command_was_stopped(agent_id: &str) -> bool {
+    running()
+        .values()
+        .any(|command| command.agent_id == agent_id && command.stopped_at.is_some())
+}
+
+/// A foreground command registered already past its deadline, so a sweep
+/// can see it. Dropping it is the command ending.
+#[doc(hidden)]
+pub struct PastDeadline(u64);
+
+impl Drop for PastDeadline {
+    fn drop(&mut self) {
+        running().remove(&self.0);
+    }
+}
+
+/// Register a foreground command of `agent_id` that is already past its
+/// deadline. For tests of the stall sweep.
+#[doc(hidden)]
+pub fn register_past_deadline(agent_id: &str) -> PastDeadline {
+    let key = next_key();
+    running().insert(
+        key,
+        Running {
+            agent_id: agent_id.to_string(),
+            // Not a process. `stop_commands` signals it and ignores the miss.
+            pid: u32::MAX,
+            deadline: Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .unwrap_or_else(Instant::now),
+            stopped_at: None,
+        },
+    );
+    PastDeadline(key)
 }
 
 /// Stop the foreground commands of the agent with hex id `agent_id`:
@@ -245,8 +317,33 @@ mod tests {
 
     #[test]
     fn commands_without_an_agent_are_not_registered() {
-        assert!(Registration::new(&ProcessTags::default(), Some(1))
-            .0
-            .is_none());
+        assert!(
+            Registration::new(&ProcessTags::default(), Some(1), Duration::from_secs(1))
+                .0
+                .is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    #[test]
+    fn a_command_past_its_deadline_is_listed_until_it_ends() {
+        let agent = "agent-past-deadline-listed";
+        let listed = |agent: &str| {
+            commands_past_deadline()
+                .into_iter()
+                .any(|command| command.agent_id == agent)
+        };
+        assert!(!listed(agent));
+        let held = register_past_deadline(agent);
+        assert!(listed(agent));
+        assert_eq!(stop_commands(agent), 1);
+        assert!(command_was_stopped(agent));
+        drop(held);
+        assert!(!listed(agent));
+        assert!(!command_was_stopped(agent));
     }
 }

@@ -49,6 +49,7 @@ mod model_picker;
 mod mouse;
 mod notifications;
 mod now_line;
+mod panel_input;
 mod panel_layout;
 mod panes;
 pub(crate) mod paste;

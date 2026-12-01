@@ -1,7 +1,7 @@
 //! A coordinator's messages from agents and the harness, gathered into
 //! one turn.
 //!
-//! Each turn of a coordinator reads its whole conversation again, so a
+//! Each turn of a coordinator reads its working set again, so a
 //! burst of replies and notices (members finishing about the same time,
 //! the merge queue ending a batch) cost a turn each. Instead a message
 //! for an idle coordinator waits in its queue for [`GATHER`], and what

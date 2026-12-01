@@ -74,7 +74,7 @@ fn row_cell(app: &mut App, index: usize) -> (u16, u16) {
 /// Click INBOX row `index`.
 fn click(app: &mut App, index: usize) {
     let (column, row) = row_cell(app, index);
-    app.click_records_panel(column, row);
+    app.panel_press_at(Pane::Records, column, row);
 }
 
 /// Fold or unfold the thread of INBOX row `index` from its menu.

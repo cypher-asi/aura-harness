@@ -25,7 +25,12 @@ struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) texel: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
+    // Low byte is the fill; the high byte is a solid's corner radius.
     @location(2) @interpolate(flat) fill: u32,
+    // Pixel position inside the quad, and the quad's size. A pixel's
+    // center is where this interpolates to.
+    @location(3) local: vec2<f32>,
+    @location(4) @interpolate(flat) extent: vec2<f32>,
 }
 
 @vertex
@@ -42,20 +47,38 @@ fn vertex(@builtin(vertex_index) index: u32, quad: Quad) -> Corner {
     corner.texel = vec2<f32>(quad.texel) + across;
     corner.color = quad.color;
     corner.fill = quad.fill;
+    corner.local = across;
+    corner.extent = vec2<f32>(quad.size);
     return corner;
 }
 
 // Colors are not premultiplied; the target blends them by their alpha.
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
-    if corner.fill == 0u {
-        return corner.color;
+    let kind = corner.fill & 0xffu;
+    if kind == 0u {
+        let radius = f32(corner.fill >> 8u);
+        if radius == 0.0 {
+            return corner.color;
+        }
+        let cover = round_cover(corner.local, corner.extent, radius);
+        return vec4<f32>(corner.color.rgb, corner.color.a * cover);
     }
     // A pixel's center is half a texel in, so this rounds down to it.
     let texel = textureLoad(atlas, vec2<i32>(corner.texel), 0);
     let alpha = corner.color.a * texel.a;
-    if corner.fill == 1u {
+    if kind == 1u {
         return vec4<f32>(corner.color.rgb, alpha);
     }
     return vec4<f32>(texel.rgb, alpha);
+}
+
+// How much of the pixel at `local` (its center) is inside a rectangle of
+// `extent` with corners rounded to `radius`, about one pixel of edge.
+fn round_cover(local: vec2<f32>, extent: vec2<f32>, radius: f32) -> f32 {
+    let half = extent * 0.5;
+    let r = min(radius, min(half.x, half.y));
+    let q = abs(local - half) - (half - vec2<f32>(r));
+    let dist = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    return clamp(0.5 - dist, 0.0, 1.0);
 }

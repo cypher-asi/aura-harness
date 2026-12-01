@@ -175,6 +175,8 @@ pub(super) struct Brush<'a> {
     pub(super) palette: Palette,
     /// Left edge of the grid, in pixels
     pub(super) origin: f32,
+    /// Corner radius of a row's background, in pixels. `0` is square.
+    pub(super) corner: u8,
 }
 
 impl Brush<'_> {
@@ -319,13 +321,14 @@ impl Brush<'_> {
 
     pub(super) fn background(&self, out: &mut Layers, bg: Color, x0: f32, x1: f32) {
         if bg != self.palette.bg && x1 > x0 {
-            fill(
+            crate::scene::fill_round(
                 &mut out.under,
                 x0,
                 0.0,
                 x1 - x0,
                 self.metrics.cell.height,
                 bg,
+                self.corner,
             );
         }
     }

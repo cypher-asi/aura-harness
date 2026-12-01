@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use crate::app::ThreadView;
 use crate::events::{AgentSummary, MailView, UiCommand};
 use crate::{App, Theme};
 use crate::{PaneTab, RecordsTab};
@@ -193,4 +196,55 @@ fn thread_view_folds_older_messages_and_unfolds_the_newest() {
     let screen = render_rows(&mut app).join("\n");
     assert!(screen.contains("▾ Lead → Scout"), "{screen}");
     assert!(screen.contains("  Please check the tokenizer"), "{screen}");
+}
+
+#[test]
+fn an_unfolded_message_wraps_on_words_and_draws_markdown() {
+    let mut app = App::new();
+    app.process_command(UiCommand::AddMail(mail(
+        1,
+        "Lead",
+        "Scout",
+        "See **where** it lives: `repos/wilder` on GitHub and the toolchain files are still missing from the empty repository",
+    )));
+    let view = ThreadView {
+        thread_id: "t1".into(),
+        subject: "Tokenizer review".into(),
+        unfolded: HashSet::from([1]),
+        selected: Some(1),
+    };
+    let (lines, _) = super::thread_lines(&app, &view, 40, &Theme::cyber());
+    let body: Vec<String> = lines
+        .iter()
+        .skip(1)
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let joined = body.join("\n");
+    assert!(!joined.contains("**"), "{joined}");
+    assert!(!joined.contains('`'), "{joined}");
+    for word in ["where", "repos/wilder", "GitHub", "toolchain", "repository"] {
+        assert!(
+            body.iter().any(|row| row.contains(word)),
+            "{word} was split across rows:\n{joined}"
+        );
+    }
+    assert!(body.len() > 1, "the long line should wrap:\n{joined}");
+    for row in &body {
+        assert!(
+            super::display_width(row) <= 40,
+            "row wider than the view: {row:?}"
+        );
+    }
+    let code = lines.iter().skip(1).any(|line| {
+        line.spans.iter().any(|span| {
+            span.content.contains("repos/wilder")
+                && span.style.bg == Some(Theme::cyber().colors.surface)
+        })
+    });
+    assert!(code, "inline code keeps its shaded face:\n{joined}");
 }

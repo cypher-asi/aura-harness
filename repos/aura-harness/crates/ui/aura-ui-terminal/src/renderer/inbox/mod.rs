@@ -15,17 +15,21 @@
 //! `from → to`, a preview and the time each was sent.
 
 use super::chrome::Body;
+use super::markdown::{parse_content_segments, render_markdown, ContentSegment};
 use super::side_list::{render_empty, Lit};
 use super::text::display_width;
 use crate::app::ThreadView;
 use crate::app::{DetailView, HoverTarget, InboxRow, MenuTarget};
-use crate::components::{truncate_record_info, CellState};
+use crate::components::{truncate_record_info, CellState, CodeBlock};
 use crate::events::MailView;
 use crate::view::{ListRow, ListView, MailRow};
 use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{layout::Rect, text::Line, Frame};
+
+/// Columns before an unfolded message's text.
+const BODY_INDENT: usize = 2;
 
 /// Draw the inbox rows into `inner`, the body below the tab bar of the
 /// panel bordered by `area`.
@@ -125,9 +129,9 @@ fn mail_row(row: &InboxRow, state: CellState) -> MailRow {
 /// ```
 ///
 /// A folded message is its header and a preview on one line cut to
-/// `width`; an unfolded one is its header and its text indented two
-/// columns. One blank line parts messages, the layout
-/// `App::open_thread` scrolls by.
+/// `width`; an unfolded one is its header and its text as markdown,
+/// word-wrapped and indented two columns. One blank line parts messages,
+/// the layout `App::open_thread` scrolls by.
 pub(super) fn thread_lines(
     app: &App,
     view: &ThreadView,
@@ -146,16 +150,49 @@ pub(super) fn thread_lines(
         let selected = view.selected == Some(mail.id);
         lines.push(message_header(mail, unfolded, selected, width, theme));
         if unfolded {
-            let body = crate::components::chat_content(theme);
-            lines.extend(mail.text.lines().map(|line| {
-                Line::from(Span::styled(
-                    format!("  {}", line.replace('\t', "    ")),
-                    body,
-                ))
-            }));
+            lines.extend(message_body(&mail.text, width, theme));
         }
     }
     (lines, headers)
+}
+
+/// How many rows [`message_body`] takes at `width` columns. A `width` of
+/// 0 leaves the body unwrapped, for a view that has not been drawn yet.
+/// Line breaks do not depend on `theme`; it only styles the spans.
+pub(crate) fn thread_body_line_count(text: &str, width: usize, theme: &Theme) -> usize {
+    message_body(text, width, theme).len()
+}
+
+/// Columns a fenced block may take when the view's width is not known yet,
+/// so its frame follows the code instead of wrapping to one column.
+const UNWRAPPED_CODE: usize = 10_000;
+
+/// `text` as markdown that fits `width`, each row indented [`BODY_INDENT`]
+/// columns. Bold, code and lists are drawn the way a chat reply is, and
+/// long lines break on words, so the detail view's hard wrap leaves them
+/// whole.
+fn message_body(text: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    // No columns to spare, or the width is not known yet: `render_markdown`
+    // treats 0 as unbounded and leaves each line whole.
+    let room = width.saturating_sub(BODY_INDENT);
+    let base = crate::components::chat_content(theme);
+    let mut lines = Vec::new();
+    for segment in parse_content_segments(text) {
+        match segment {
+            ContentSegment::Text(text) => {
+                lines.extend(render_markdown(&text, room, base, theme));
+            }
+            ContentSegment::CodeBlock { language, code } => {
+                let code_width = if room == 0 { UNWRAPPED_CODE } else { room };
+                lines.extend(CodeBlock::new(language, code).render(theme, code_width));
+            }
+        }
+    }
+    let indent = " ".repeat(BODY_INDENT);
+    for line in &mut lines {
+        line.spans.insert(0, Span::raw(indent.clone()));
+    }
+    lines
 }
 
 /// `▾ from → to · HH:MM · reply`, highlighted when `selected`, and a

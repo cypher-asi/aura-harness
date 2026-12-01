@@ -253,7 +253,8 @@ impl App {
     }
 
     /// Clicking a tab shows it; clicking a row acts on the open list.
-    pub(super) fn click_records_panel(&mut self, column: u16, row: u16) {
+    /// What a press on the records panel does, once the hit is known.
+    pub(super) fn act_records(&mut self, column: u16, row: u16) {
         if contains(self.areas.record_tabs, column, row) {
             if let Some(tab) = tab_at(self.areas.record_tabs, column, row, RecordsTab::layout) {
                 self.show_records_tab(tab);

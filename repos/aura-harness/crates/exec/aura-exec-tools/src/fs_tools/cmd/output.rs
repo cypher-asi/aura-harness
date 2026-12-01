@@ -7,7 +7,7 @@ use aura_core_types::ToolResult;
 /// Truncation limits for command output.
 pub(super) const STDOUT_TRUNCATE_LIMIT: usize = 8_000;
 /// Truncation limit for stderr.
-const STDERR_TRUNCATE_LIMIT: usize = 4_000;
+pub(super) const STDERR_TRUNCATE_LIMIT: usize = 4_000;
 
 /// Truncate a string to about `limit` bytes on char boundaries, keeping
 /// its start and, with the larger share, its end: errors, failing tests

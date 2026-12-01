@@ -110,7 +110,12 @@ impl App {
             return None;
         }
         self.select.copy_label = None;
-        let text = self.select.selection.as_ref()?.text(buffer);
+        let selection = self.select.selection.as_ref()?;
+        let text = if self.host.panels {
+            selection.text(&self.overlay_views(buffer))
+        } else {
+            selection.text(buffer)
+        };
         let text = crate::animation::unhold(text, self.ticks.animation_frame);
         (!text.is_empty()).then_some(text)
     }

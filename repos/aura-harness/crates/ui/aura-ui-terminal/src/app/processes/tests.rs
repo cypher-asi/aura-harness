@@ -65,7 +65,7 @@ fn keys_leave_the_side_panel_to_the_pointer() {
 #[test]
 fn selection_follows_the_process_across_updates() {
     let (mut app, _rx) = app();
-    app.click_side_panel(82, row_of(1));
+    app.panel_press_at(Pane::Side, 82, row_of(1));
     assert_eq!(app.selected_process_data().unwrap().id, "b");
     assert!(matches!(app.detail_view(), Some(DetailView::Process(p)) if p.id == "b"));
 
@@ -171,6 +171,6 @@ fn trace_rows_hover_and_open_on_one_click() {
         app.hovered_side_panel(82, 13),
         Some(HoverTarget::TraceRow(0))
     );
-    app.click_side_panel(82, 13);
+    app.panel_press_at(Pane::Side, 82, 13);
     assert!(matches!(app.detail_view(), Some(DetailView::File(_))));
 }
