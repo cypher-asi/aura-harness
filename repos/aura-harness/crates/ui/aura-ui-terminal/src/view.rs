@@ -28,7 +28,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 mod item;
-pub use item::{ItemBadge, ItemCloud, ListItem, RowEnd, SecondRow};
+pub use item::{ItemBadge, ItemButton, ItemCloud, ListItem, RowEnd, SecondRow};
 
 /// One side panel's body as it is on screen this frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,7 +138,10 @@ pub struct ListView {
     pub drop: Option<DropLine>,
 }
 
-/// One row of a list.
+/// One row of a list. An item carries the row's guides, buttons and
+/// second line, so it is far larger than a heading or a blank row, and
+/// a list holds only the rows on screen.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ListRow {
     Item(ListItem),
@@ -149,6 +152,8 @@ pub enum ListRow {
     /// A header on two rows, a blank one then its name, as MEMBERS heads
     /// its ARCHIVE. The name is written as it is given.
     Section(String),
+    /// A blank row, as PROJECTS leaves between one project and the next.
+    Blank,
 }
 
 /// A kernel record as KERNEL lists it: its number, status and kind, what
@@ -170,12 +175,13 @@ pub struct RecordRow {
 }
 
 impl ListRow {
-    /// The item on the row, unless it is a heading, a record or a section.
+    /// The item on the row, unless it is a heading, a record, a section
+    /// or a blank row.
     #[must_use]
     pub const fn item(&self) -> Option<&ListItem> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Heading(_) | Self::Record(_) | Self::Section(_) => None,
+            Self::Heading(_) | Self::Record(_) | Self::Section(_) | Self::Blank => None,
         }
     }
 
@@ -192,6 +198,7 @@ impl ListRow {
                     content_text(theme),
                 )),
             ],
+            Self::Blank => vec![Line::default()],
             Self::Record(_) | Self::Heading(_) => vec![self.line(width, theme)],
         }
     }
@@ -216,6 +223,7 @@ impl ListRow {
                 .into_iter()
                 .next()
                 .unwrap_or_default(),
+            Self::Blank => Line::default(),
         }
     }
 }

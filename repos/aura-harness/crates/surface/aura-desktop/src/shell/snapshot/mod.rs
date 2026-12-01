@@ -16,6 +16,7 @@ mod graph;
 mod panel_docs;
 mod panel_items;
 mod panel_lists;
+mod panel_projects;
 mod panels;
 mod plan_badge;
 mod screens;

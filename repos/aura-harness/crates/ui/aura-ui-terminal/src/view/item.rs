@@ -6,8 +6,8 @@
 
 use super::Theme;
 use crate::components::{
-    cell_style, content_text, detail_row, list_row_ending, tree_row, AgentRowEnd, CellState,
-    RowBadge, RowCloud, StatusIcon,
+    cell_style, content_text, detail_row, list_row_ending, tree_row, AgentButton, AgentRowEnd,
+    CellState, RowBadge, RowCloud, StatusIcon,
 };
 use ratatui::style::{Color, Style};
 use ratatui::text::Line;
@@ -29,6 +29,9 @@ pub struct ListItem {
     pub icon: StatusIcon,
     /// What the item is: the list's first tier
     pub name: String,
+    /// The name's color when it is a failure or the accent, which a row
+    /// keeps; anything else is drawn in the list's first tier
+    pub name_color: Option<Color>,
     /// What is said about it, muted after its name
     pub detail: Option<String>,
     /// A marker drawn right after the name, as plan mode's `(P)` or a
@@ -36,6 +39,12 @@ pub struct ListItem {
     pub badge: Option<ItemBadge>,
     /// At the row's right end
     pub end: Option<RowEnd>,
+    /// The end's color when it is not the row's muted time, as a
+    /// project's "+" under the pointer
+    pub end_color: Option<Color>,
+    /// Buttons drawn left of the end while the pointer is on the row,
+    /// as PROJECTS' archive button
+    pub buttons: Vec<ItemButton>,
     /// Its cloud, in the end's cloud column, when it runs in the cloud
     pub cloud: Option<ItemCloud>,
     /// The row under the name, what a two-row item says about itself
@@ -51,6 +60,13 @@ pub struct ItemBadge {
     pub then: Option<(String, Color)>,
     /// Words, set in the name's face; a shape keeps to its cells
     pub words: bool,
+}
+
+/// A button drawn on an item's row while the pointer is on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ItemButton {
+    pub kind: AgentButton,
+    pub color: Color,
 }
 
 /// A cloud agent's cloud, drawn in its row's cloud column.
@@ -127,9 +143,12 @@ impl ListItem {
             guides_color: None,
             icon,
             name: name.into(),
+            name_color: None,
             detail: None,
             badge: None,
             end: None,
+            end_color: None,
+            buttons: Vec::new(),
             cloud: None,
             second: None,
         }
@@ -161,7 +180,14 @@ impl ListItem {
 
     /// The name row.
     fn name_line(&self, width: usize, theme: &Theme) -> Line<'static> {
-        let cell = cell_style(theme, self.state, content_text(theme));
+        let text = match self.name_color {
+            Some(color) => Style::default().fg(color),
+            None => content_text(theme),
+        };
+        let mut cell = cell_style(theme, self.state, text);
+        if let Some(color) = self.end_color {
+            cell.time = color;
+        }
         let mut end = match &self.end {
             None => AgentRowEnd::time(None),
             Some(RowEnd::Text(text)) => AgentRowEnd::time(Some(text)),
@@ -171,6 +197,11 @@ impl ListItem {
         };
         end = end.with_cloud(self.cloud.is_some());
         let icon = self.icon.clone();
+        let buttons: Vec<_> = self
+            .buttons
+            .iter()
+            .map(|button| (button.kind, button.color))
+            .collect();
         match &self.guides {
             Some(guides) => {
                 let color = self.guides_color.unwrap_or(theme.colors.faint);
@@ -181,7 +212,7 @@ impl ListItem {
                     (&self.name, self.badge.as_ref().map(ItemBadge::row)),
                     cell,
                     (&end, self.cloud.as_ref().map(ItemCloud::row)),
-                    &[],
+                    &buttons,
                 )
             }
             None => list_row_ending(

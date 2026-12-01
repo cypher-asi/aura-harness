@@ -1203,19 +1203,21 @@ than as cells: the tab builds a `view::ListView` of the rows on screen
 and draws it through `Body::draw_list` (or `Body::draw_rows`, when a
 row takes two lines or the list scrolls by item). A row is an item (its
 icon, name, detail, a marker after its name, what ends the row, a time,
-a step number or a code, its cloud, the row under its name, its tree
-lines in a list drawn as a tree, as ARCHIVE's is, and whether it is
+a step number or a code, its cloud, a button left of that end while the
+pointer is on the row, the row under its name, its tree lines in a list
+drawn as a tree, as ARCHIVE's and PROJECTS' are, and whether it is
 selected or hovered), a heading, as ARCHIVE heads each day, a section,
-a blank row then its name, as a channel's MEMBERS heads its ARCHIVE, or
-a kernel record in KERNEL's columns. The view also says what the list
-says while it has nothing to list, the item pinned under it ("+ New
-channel") and where a dragged item would land. The terminal draws the
-view with the list widgets; the desktop (`App::set_host_panels`) gets
-the same views from `App::pane_views` and paints them itself, pixel for
-pixel as it painted the grid's cells: CHANNELS, AGENTS, ARCHIVE,
-INTEGRATIONS, WORKFLOWS and BENCH on the left, KERNEL and MEMBERS in
-the Kernel panel, a channel's MEMBERS and HISTORY and MEMORY, and
-SANDBOX, PROCESSES and TRACE below it.
+a blank row then its name, as a channel's MEMBERS heads its ARCHIVE, a
+blank row, as PROJECTS leaves between projects, or a kernel record in
+KERNEL's columns. The view also says what the list says while it has
+nothing to list, the item pinned under it ("+ New channel") and where
+a dragged item would land. The terminal draws the view with the list
+widgets; the desktop (`App::set_host_panels`) gets the same views from
+`App::pane_views` and paints them itself, pixel for pixel as it painted
+the grid's cells: CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS,
+WORKFLOWS and BENCH on the left, KERNEL and MEMBERS in the Kernel
+panel, a channel's MEMBERS and HISTORY and MEMORY, and SANDBOX,
+PROCESSES and TRACE below it.
 The grid still holds the list, for the pointer and text selection; the
 pinned row and what is drawn over the list, a menu or a notice, still
 come from the grid, and a fold chevron turning after a click turns in
