@@ -220,7 +220,7 @@ fn difficulty_arm() -> ArmSpec {
     ArmSpec::ByDifficulty {
         easy: "claude/claude-sonnet-4-6".to_string(),
         medium: DEEPSEEK.to_string(),
-        hard: "chatgpt/gpt-5.4".to_string(),
+        hard: "chatgpt/gpt-6.2-astra".to_string(),
     }
 }
 
@@ -229,7 +229,7 @@ fn a_difficulty_arm_resolves_each_of_its_models() {
     let (all, routed) = plans_and_openrouter();
     assert_eq!(
         resolve_arm(
-            "Difficulty:hard=chatgpt/gpt-5.4, easy=sonnet, medium=deepseek-v3.2",
+            "Difficulty:hard=chatgpt/gpt-6.2-astra, easy=sonnet, medium=deepseek-v3.2",
             &all,
             &routed,
             true
@@ -269,7 +269,7 @@ fn a_difficulty_arm_sends_work_to_the_model_of_its_difficulty() {
     for (difficulty, id) in [
         (Some(Difficulty::Easy), "claude/claude-sonnet-4-6"),
         (Some(Difficulty::Medium), DEEPSEEK),
-        (Some(Difficulty::Hard), "chatgpt/gpt-5.4"),
+        (Some(Difficulty::Hard), "chatgpt/gpt-6.2-astra"),
         (None, DEEPSEEK),
     ] {
         let work = work.of(difficulty);
