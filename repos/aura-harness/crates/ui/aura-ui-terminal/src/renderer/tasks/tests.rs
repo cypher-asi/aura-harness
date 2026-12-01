@@ -359,7 +359,6 @@ fn task_line(task: &TaskView, app: &App, theme: &Theme) -> Line<'static> {
     let icon = task_icon(task, false, app, theme);
     let mut item = ListItem::new(CellState::Normal, icon, "t");
     item.titles = vec!["t".to_string()];
-    item.struck = task.state == TaskState::Cancelled;
     item.lines(40, theme).into_iter().next().unwrap()
 }
 
@@ -380,10 +379,10 @@ fn first_mark(line: &Line<'_>) -> (String, Option<ratatui::style::Color>) {
         .unwrap_or_default()
 }
 
-/// Done work gets the filled success dot. Closed work gets a muted dash
-/// and dropped work a muted barred circle, so neither reads as done.
+/// Done work gets the filled success dot. Closed work gets a green check
+/// and reads as done. Dropped work gets a muted barred circle.
 #[test]
-fn a_closed_task_shows_a_muted_dash_not_the_done_dot() {
+fn a_closed_task_shows_a_green_check_and_reads_as_done() {
     let app = App::new();
     let theme = Theme::default();
     let row = |state| {
@@ -399,18 +398,24 @@ fn a_closed_task_shows_a_muted_dash_not_the_done_dot() {
         (done.glyph().to_string(), Some(done.color(&theme)))
     );
     assert_eq!(done.color(&theme), theme.colors.success, "it reads as done");
-    let muted = Some(theme.colors.muted);
-    assert_eq!(row(TaskState::Closed), (CLOSED_MARK.to_string(), muted));
+    assert_eq!(
+        row(TaskState::Closed),
+        ("✓".to_string(), Some(theme.colors.success))
+    );
+    assert_eq!(
+        mark::TaskMark::of_task(TaskState::Closed, false).word(),
+        "done"
+    );
     assert_eq!(
         row(TaskState::Cancelled),
-        (mark::CANCELLED_MARK.to_string(), muted)
+        (mark::CANCELLED_MARK.to_string(), Some(theme.colors.muted))
     );
 }
 
-/// A to-do is done only with a verified proof; one marked completed
-/// without it is only closed, and each says so on its detail row.
+/// A proved to-do keeps the success dot. One closed, or completed without
+/// proof, shows a green check and says done. A dropped one stays cancelled.
 #[test]
-fn a_todo_is_done_only_with_proof_and_says_how_it_stands() {
+fn a_closed_todo_says_done_with_a_green_check() {
     let theme = Theme::default();
     let todo = |state, proved: bool| TodoView {
         content: "Write the lexer".to_string(),
@@ -429,15 +434,15 @@ fn a_todo_is_done_only_with_proof_and_says_how_it_stands() {
         ),
         (
             todo(TodoState::Completed, false),
-            CLOSED_MARK,
-            theme.colors.muted,
-            "closed",
+            "✓",
+            theme.colors.success,
+            "done",
         ),
         (
             todo(TodoState::Closed, false),
-            CLOSED_MARK,
-            theme.colors.muted,
-            "closed",
+            "✓",
+            theme.colors.success,
+            "done",
         ),
         (
             todo(TodoState::Cancelled, false),

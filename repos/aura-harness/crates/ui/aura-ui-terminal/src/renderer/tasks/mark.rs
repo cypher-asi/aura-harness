@@ -1,16 +1,18 @@
 //! The mark at the head of each TASKS row, and the word its detail row
 //! says for it. Live and ended work shows the shared status dots, as on
-//! MEMBERS. Only work proved done gets the filled success dot. Work
-//! closed without proof gets a muted dash, and dropped work a muted
-//! barred circle, so neither reads as done.
+//! MEMBERS. Work proved done gets the filled success dot. Work closed
+//! without proof gets a green check and reads as done. Dropped work gets
+//! a muted barred circle.
 
-use super::CLOSED_MARK;
 use crate::components::{StatusDot, StatusIcon};
 use crate::events::{TaskState, TodoState, TodoView};
 use crate::Theme;
 
 /// The mark of a dropped task or to-do, as the plans show it.
 pub(super) const CANCELLED_MARK: &str = "⊘";
+
+/// The mark of work the list calls done though it was only closed.
+const DONE_MARK: &str = "✓";
 
 /// How a task or to-do stands, as its row marks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +41,9 @@ impl TaskMark {
         }
     }
 
-    /// A to-do's mark: done only with a verified proof
-    /// ([`TodoView::is_done`]), else a completed one is only closed.
+    /// A to-do's mark: the success dot with a verified proof
+    /// ([`TodoView::is_done`]). A completed or closed one still reads as
+    /// done, with a green check.
     pub(super) fn of_todo(todo: &TodoView) -> Self {
         if todo.is_done() {
             return Self::Dot(StatusDot::Ok);
@@ -58,7 +61,7 @@ impl TaskMark {
         match self {
             Self::Dot(dot) => StatusIcon::new(dot.glyph(), dot.color(theme)),
             Self::Cancelled => StatusIcon::new(CANCELLED_MARK, theme.colors.muted),
-            Self::Closed => StatusIcon::new(CLOSED_MARK, theme.colors.muted),
+            Self::Closed => StatusIcon::new(DONE_MARK, theme.colors.success),
         }
     }
 
@@ -67,9 +70,9 @@ impl TaskMark {
         match self {
             Self::Dot(StatusDot::Waiting) => "pending",
             Self::Dot(StatusDot::Busy) => "working",
-            Self::Dot(StatusDot::Ok) => "done",
+            Self::Dot(StatusDot::Ok) | Self::Closed => "done",
             Self::Dot(StatusDot::Failed) => "failed",
-            Self::Dot(StatusDot::Off) | Self::Closed => "closed",
+            Self::Dot(StatusDot::Off) => "closed",
             Self::Cancelled => "cancelled",
         }
     }

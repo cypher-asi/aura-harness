@@ -32,7 +32,7 @@ pub struct ListItem {
     /// The name wrapped over these rows, when it takes more than one, as
     /// a task's title does. Empty for a name that stays on its row.
     pub titles: Vec<String>,
-    /// The name is struck through, as a cancelled task's is
+    /// The name is struck through
     pub struck: bool,
     /// The name's color when it is a failure or the accent, which a row
     /// keeps; anything else is drawn in the list's first tier

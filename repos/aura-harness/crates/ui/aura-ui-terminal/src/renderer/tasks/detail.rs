@@ -50,7 +50,7 @@ fn task_detail(task: &TaskView, stale: bool) -> String {
     with_agent(task.assignee.as_deref(), &state)
 }
 
-/// `FEN6 · working`, `pending`, `done`, `closed` or `cancelled`.
+/// `FEN6 · working`, `pending`, `done` or `cancelled`.
 fn todo_detail(todo: &TodoView) -> String {
     with_agent(todo.assignee.as_deref(), TaskMark::of_todo(todo).word())
 }

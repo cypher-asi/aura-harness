@@ -227,11 +227,10 @@ fn task_item(
 ) -> ListItem {
     let titles = list.title_rows(row);
     let name = titles.first().cloned().unwrap_or_default();
-    let (icon, struck, end) = item_mark(list, row, app, theme);
+    let (icon, end) = item_mark(list, row, app, theme);
     let mut item = ListItem::new(state, icon, name);
     item.depth = depth;
     item.titles = titles;
-    item.struck = struck;
     item.end = end.map(RowEnd::Text);
     item.plain_second = true;
     item.second = detail::detail_text(list, row).map(|text| SecondRow {
@@ -242,25 +241,20 @@ fn task_item(
     item
 }
 
-/// The icon, whether the name is struck through, and the time at the
-/// right.
+/// The icon and the time at the right.
 fn item_mark(
     list: &TaskList,
     row: TaskRow,
     app: &App,
     theme: &Theme,
-) -> (StatusIcon, bool, Option<String>) {
+) -> (StatusIcon, Option<String>) {
     match row {
         TaskRow::Task { task, stale, .. } => list.tasks().get(task).map_or_else(
-            || (StatusIcon::new("", theme.colors.muted), false, None),
+            || (StatusIcon::new("", theme.colors.muted), None),
             |task| {
                 let ago =
                     (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
-                (
-                    task_icon(task, stale, app, theme),
-                    task.state == TaskState::Cancelled,
-                    ago,
-                )
+                (task_icon(task, stale, app, theme), ago)
             },
         ),
         TaskRow::Todo { plan, todo, .. } => {
@@ -272,17 +266,17 @@ fn item_mark(
                     || StatusIcon::new("", theme.colors.muted),
                     |todo| TaskMark::of_todo(todo).icon(theme),
                 );
-            (icon, false, None)
+            (icon, None)
         }
         TaskRow::Item { task, item, .. } => {
             let icon = list.item(task, item).map_or_else(
                 || StatusIcon::new("", theme.colors.muted),
                 |item| TaskMark::of_todo(item).icon(theme),
             );
-            (icon, false, None)
+            (icon, None)
         }
         TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => {
-            (StatusIcon::new("", theme.colors.muted), false, None)
+            (StatusIcon::new("", theme.colors.muted), None)
         }
     }
 }
