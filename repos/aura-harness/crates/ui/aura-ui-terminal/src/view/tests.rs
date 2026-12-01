@@ -122,6 +122,35 @@ fn a_code_ends_its_row_and_a_tree_item_hangs_from_its_guides() {
 }
 
 #[test]
+fn a_record_keeps_kernels_columns_and_fills_its_row_when_hovered() {
+    let theme = Theme::cyber();
+    let record = |state, what: Option<(&str, &str)>| {
+        ListRow::Record(RecordRow {
+            state,
+            seq: 7,
+            status: RecordStatus::Error,
+            kind: "ToolCall".into(),
+            what: what.map(|(what, group)| (what.into(), group.into())),
+            detail: "src/lib.rs".into(),
+        })
+    };
+    let hovered = record(CellState::Hovered, Some(("failed", "fs"))).line(60, &theme);
+    assert_eq!(
+        text(&hovered).trim_end(),
+        " #7   ✗ TOOLCALL FAILED      FS      src/lib.rs"
+    );
+    assert_eq!(text(&hovered).chars().count(), 60, "filled to its end");
+    let hover = Some(theme.colors.surface_hover);
+    assert!(hovered.spans.iter().all(|span| span.style.bg == hover));
+
+    let shown = record(CellState::Selected, None).line(60, &theme);
+    assert_eq!(text(&shown), " #7   ✗ TOOLCALL src/lib.rs");
+    assert_eq!(shown.spans[1].style.fg, Some(theme.colors.primary));
+    assert!(shown.spans.iter().all(|span| span.style.bg.is_none()));
+    assert_eq!(record(CellState::Normal, None).item(), None);
+}
+
+#[test]
 fn the_pinned_item_is_drawn_apart_from_the_rows() {
     let theme = Theme::cyber();
     let list = ListView {

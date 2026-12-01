@@ -1,9 +1,9 @@
 //! Room between list items: at a front end's taller pitch every list
-//! records a band whose rows are painted taller, a single-line row at 1.5
-//! grid rows, each line of a two-line item at 1.25 and of a four-line
-//! QUEUE entry at 1.125, so every item has the same half row more. The
-//! lines above QUEUE's list keep the grid's rows, and a terminal keeps
-//! every list as it was.
+//! records a band whose rows are painted taller, a single-line row (KERNEL's
+//! records too) at 1.5 grid rows, each line of a two-line item at 1.25 and
+//! of a four-line QUEUE entry at 1.125, so every item has the same half row
+//! more. The lines above QUEUE's list keep the grid's rows, and a terminal
+//! keeps every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -134,6 +134,41 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
         None,
         "the header keeps grid rows"
     );
+}
+
+fn reply_record(seq: u64) -> crate::events::RecordSummary {
+    crate::events::RecordSummary {
+        seq,
+        timestamp: String::new(),
+        full_hash: String::new(),
+        hash_suffix: String::new(),
+        tx_kind: "Reply".to_string(),
+        sender: String::new(),
+        message: String::new(),
+        action_count: 0,
+        effect_status: String::new(),
+        status: crate::events::RecordStatus::Ok,
+        info: String::new(),
+        what: String::new(),
+        group: String::new(),
+        detail: String::new(),
+        error_details: String::new(),
+        tx_id: String::new(),
+        agent_id: String::new(),
+        ts_ms: 0,
+        policy: None,
+    }
+}
+
+#[test]
+fn kernels_records_are_a_single_line_list_at_the_taller_pitch_only() {
+    let mut app = crate::App::new();
+    app.process_command(UiCommand::SetRecords((1..=40).map(reply_record).collect()));
+    app.select_pane_tab(PaneTab::Records(crate::app::RecordsTab::Kernel));
+    render_rows_sized(&mut app, 160, 40);
+    assert!(app.list_bands().is_empty(), "a terminal records no band");
+    app.set_list_pitch(DESKTOP);
+    assert_eq!(band_over(&mut app, "#40  ✓ REPLY"), Some(ONE_LINE));
 }
 
 #[test]

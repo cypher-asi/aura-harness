@@ -1,24 +1,26 @@
-//! The side panels' single-line lists, CHANNELS, AGENTS, ARCHIVE,
-//! INTEGRATIONS, SANDBOX and PROCESSES, paint from their views exactly as
-//! from the grid: as they come, under the pointer, under an open menu,
-//! dragged, scrolled and with nothing to list.
+//! The single-line lists of the side and Kernel panels, CHANNELS, AGENTS,
+//! ARCHIVE, INTEGRATIONS, KERNEL, SANDBOX and PROCESSES, paint from their
+//! views exactly as from the grid: as they come, under the pointer, under
+//! an open menu, dragged, shown over the chat, scrolled and with nothing
+//! to list.
 
 use super::fixtures::{agent, seed, session};
 use super::panels::{on_row, same_both_ways, view_of};
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
     AgentDefinitionSummary, AgentSummary, ChannelSummary, IntegrationState, IntegrationView,
-    ProcessKind, ProcessStatus, ProcessSummary, UiCommand,
+    ProcessKind, ProcessStatus, ProcessSummary, RecordStatus, RecordSummary, UiCommand,
 };
 use aura_ui_terminal::components::CellState;
 use aura_ui_terminal::view::ListRow;
-use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
+use aura_ui_terminal::{AgentsTab, PaneTab, RecordsTab, SidePanelTab};
 use winit::event::{MouseButton, MouseScrollDelta};
 
 const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
 const AGENTS: PaneTab = PaneTab::Agents(AgentsTab::Roster);
 const ARCHIVE: PaneTab = PaneTab::Agents(AgentsTab::Archive);
 const INTEGRATIONS: PaneTab = PaneTab::Agents(AgentsTab::Integrations);
+const KERNEL: PaneTab = PaneTab::Records(RecordsTab::Kernel);
 const SANDBOX: PaneTab = PaneTab::Side(SidePanelTab::Sandbox);
 const PROCESSES: PaneTab = PaneTab::Side(SidePanelTab::Processes);
 
@@ -62,11 +64,20 @@ fn click(h: &mut Stage, button: MouseButton) {
     h.shell.frame(h.now);
 }
 
-fn wheel_down(h: &mut Stage, notches: usize) {
+fn wheel(h: &mut Stage, notches: usize, lines: f32) {
     for _ in 0..notches {
-        h.shell.wheel(MouseScrollDelta::LineDelta(0.0, -1.0), h.now);
+        h.shell
+            .wheel(MouseScrollDelta::LineDelta(0.0, lines), h.now);
         h.shell.frame(h.now);
     }
+}
+
+fn wheel_down(h: &mut Stage, notches: usize) {
+    wheel(h, notches, -1.0);
+}
+
+fn wheel_up(h: &mut Stage, notches: usize) {
+    wheel(h, notches, 1.0);
 }
 
 fn channel(n: usize) -> ChannelSummary {
@@ -275,6 +286,75 @@ fn processes_paint_from_their_view_as_they_scroll() {
         "the wheel scrolled it"
     );
     same_both_ways("lists-processes-scrolled", &mut h);
+}
+
+fn record(seq: u64) -> RecordSummary {
+    let n = usize::try_from(seq).unwrap_or_default();
+    let kinds = ["Prompt", "LLM", "ToolCall", "ToolRes", "Reply", "Policy"];
+    let statuses = [
+        RecordStatus::Ok,
+        RecordStatus::Error,
+        RecordStatus::Pending,
+        RecordStatus::None,
+    ];
+    let kind = kinds[n % kinds.len()];
+    let tool = matches!(kind, "ToolCall" | "ToolRes");
+    let column = |text: &str| if tool { text.into() } else { String::new() };
+    RecordSummary {
+        seq,
+        timestamp: String::new(),
+        full_hash: format!("{seq:064x}"),
+        hash_suffix: String::new(),
+        tx_kind: kind.into(),
+        sender: String::new(),
+        message: String::new(),
+        action_count: 0,
+        effect_status: String::new(),
+        status: statuses[n % statuses.len()],
+        info: format!("step {seq} of the turn"),
+        what: column(if n % 4 == 3 { "failed" } else { "read_file" }),
+        group: column("fs"),
+        detail: column("src/lib.rs and what it found there"),
+        error_details: String::new(),
+        tx_id: String::new(),
+        agent_id: String::new(),
+        ts_ms: 0,
+        policy: None,
+    }
+}
+
+/// The states KERNEL's records are drawn in.
+fn record_states(h: &Stage) -> Vec<CellState> {
+    let view = view_of(h, KERNEL);
+    let records = view.list.rows.iter().filter_map(|row| match row {
+        ListRow::Record(record) => Some(record.state),
+        _ => None,
+    });
+    records.collect()
+}
+
+#[test]
+fn kernel_paints_its_records_from_its_view_hovered_shown_and_scrolled() {
+    let mut h = stage();
+    seed(&mut h);
+    h.apply([UiCommand::SetRecords((1..=60).map(record).collect())]);
+    open(&mut h, KERNEL);
+    same_both_ways("lists-kernel", &mut h);
+
+    hover(&mut h, KERNEL, 2);
+    assert_eq!(record_states(&h)[2], CellState::Hovered);
+    same_both_ways("lists-kernel-hovered", &mut h);
+
+    click(&mut h, MouseButton::Left);
+    let shown = record_states(&h)[2];
+    assert_eq!(shown, CellState::Selected, "the record is over the chat");
+    same_both_ways("lists-kernel-shown", &mut h);
+
+    let newest = view_of(&h, KERNEL).list.first;
+    wheel_up(&mut h, 3);
+    let first = view_of(&h, KERNEL).list.first;
+    assert!(first < newest, "the wheel scrolled it: {first} of {newest}");
+    same_both_ways("lists-kernel-scrolled", &mut h);
 }
 
 #[test]

@@ -18,7 +18,8 @@ use crate::components::{
     cell_style, content_text, list_row_ending, mark_drop, tree_row, truncate_record_info,
     AgentRowEnd, CellState, DropLine, StatusIcon, ROW_INSET,
 };
-use crate::renderer::empty_line;
+use crate::events::RecordStatus;
+use crate::renderer::{empty_line, record_line};
 use crate::{ContentRun, PaneTab, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -83,6 +84,26 @@ pub enum ListRow {
     Item(ListItem),
     /// A header over the items under it, as ARCHIVE heads each day
     Heading(String),
+    /// A kernel record, in KERNEL's columns
+    Record(RecordRow),
+}
+
+/// A kernel record as KERNEL lists it: its number, status and kind, what
+/// it is about and its group when it has those columns, then the rest of
+/// what it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordRow {
+    /// Selected while the record is shown over the chat
+    pub state: CellState,
+    pub seq: u64,
+    pub status: RecordStatus,
+    /// Its transaction's kind, such as `ToolCall`
+    pub kind: String,
+    /// What it is about and its group, such as a tool and the tool's
+    /// group, for a record with those columns
+    pub what: Option<(String, String)>,
+    /// The rest of what it says, after the columns
+    pub detail: String,
 }
 
 /// One item of a list: its icon, its name and what is said about it.
@@ -166,12 +187,12 @@ impl ListItem {
 }
 
 impl ListRow {
-    /// The item on the row, unless it is a heading.
+    /// The item on the row, unless it is a heading or a record.
     #[must_use]
     pub const fn item(&self) -> Option<&ListItem> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Heading(_) => None,
+            Self::Heading(_) | Self::Record(_) => None,
         }
     }
 
@@ -181,6 +202,7 @@ impl ListRow {
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
         match self {
             Self::Item(item) => item.line(width, theme),
+            Self::Record(record) => record_line(record, width, theme),
             Self::Heading(label) => {
                 let room = width.saturating_sub(2 * ROW_INSET);
                 let label = truncate_record_info(&label.to_uppercase(), room);
