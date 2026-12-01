@@ -1,6 +1,7 @@
 //! Tests of channels, split by topic; [`support`] holds the shared helpers.
 
 mod create;
+mod member_repo;
 mod membership;
 mod mentions;
 mod project_moves;

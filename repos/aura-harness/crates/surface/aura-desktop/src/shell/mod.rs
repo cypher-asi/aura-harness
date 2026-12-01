@@ -423,12 +423,22 @@ impl Shell {
         }
     }
 
-    /// The grid as text, a line per row.
+    /// Grid row `y` as the window shows it: a hosted panel's rows, which
+    /// the grid leaves blank, from the panel's view.
+    fn shown_row(&self, y: u16) -> std::borrow::Cow<'_, [ratatui::buffer::Cell]> {
+        let cols = usize::from(self.cols);
+        let start = usize::from(y) * cols;
+        let cells = self.cells.get(start..start + cols).unwrap_or_default();
+        crate::paint::panels::shown_row(&self.lists, y, cells)
+    }
+
+    /// The grid as text, a line per row, as the window shows it.
     #[cfg(test)]
     pub fn text(&self) -> String {
         let mut out = String::new();
-        for row in self.cells.chunks(usize::from(self.cols.max(1))) {
-            for cell in row {
+        let drawn = self.cells.len() / usize::from(self.cols.max(1));
+        for y in (0..self.rows).take(drawn) {
+            for cell in self.shown_row(y).iter() {
                 out.push_str(cell.symbol());
             }
             out.push('\n');

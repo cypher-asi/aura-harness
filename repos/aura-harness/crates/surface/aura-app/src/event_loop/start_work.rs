@@ -159,20 +159,7 @@ async fn turn_task(
     // What it owes waits on this turn now, not on the user.
     state.hub.inbox.unpark(agent_id);
     state.hub.standing.started(agent_id);
-    // In the prompt rather than the system prompt, which stays the
-    // same between turns so the provider's prompt cache covers it.
-    // Member status, open todos and the channel digest change every
-    // turn, so they ride here. The next turn strips the stored copy.
-    let status = channels::members_now(&state.hub, agent_id);
-    let digest = if prompt.mentions {
-        channels::take_digest(&state.hub, agent_id).await
-    } else {
-        None
-    };
-    let todos = channels::is_coordinator(session.definition.as_deref())
-        .then(|| channels::open_todos_block(&session.todos))
-        .flatten();
-    prompt.preamble = channels::join_preamble([status, todos, digest]);
+    prompt.preamble = turn_preamble(state, session, &prompt).await;
     ui.send(UiCommand::TurnStarted {
         prompt: (!shown).then(|| prompt.text.clone()),
     })
@@ -207,6 +194,29 @@ async fn turn_task(
         steering,
         row,
     })
+}
+
+/// The preamble of `session`'s turn for `prompt`: member status, open
+/// todos and the channel digest. They ride in the prompt rather than the
+/// system prompt, which stays the same between turns so the provider's
+/// prompt cache covers it; they change every turn. The next turn strips
+/// the stored copy.
+async fn turn_preamble(
+    state: &LoopState<'_>,
+    session: &AgentSession,
+    prompt: &Prompt,
+) -> Option<String> {
+    let agent_id = session.agent_id();
+    let status = channels::members_now(&state.hub, agent_id);
+    let digest = if prompt.mentions {
+        channels::take_digest(&state.hub, agent_id).await
+    } else {
+        None
+    };
+    let todos = channels::is_coordinator(session.definition.as_deref())
+        .then(|| channels::open_todos_block(&session.todos))
+        .flatten();
+    channels::join_preamble([status, todos, digest])
 }
 
 /// Why a turn of `agent_id` can't start, after telling `ui`: its local

@@ -31,16 +31,26 @@ fn badge_in_names_run(h: &Stage, name: &str) -> bool {
         let symbols = cells.iter().map(Cell::symbol);
         symbols.eq(text.iter().map(String::as_str))
     };
-    let rows = shell.cells.chunks(usize::from(shell.cols).max(1));
-    let at = rows.enumerate().find_map(|(y, row)| {
-        let x = row.windows(text.len()).position(spells)?;
-        Some((y, x))
+    let at = (0..shell.rows).find_map(|y| {
+        let x = shell.shown_row(y).windows(text.len()).position(spells)?;
+        Some((usize::from(y), x))
     });
     let (y, x) = at.unwrap_or_else(|| panic!("no {name}{PLAN_BADGE}"));
-    shell.content.iter().any(|run| {
-        let (start, end) = (usize::from(run.x), usize::from(run.x + run.width));
-        usize::from(run.y) == y && start <= x && x + text.len() <= end
-    })
+    let span = x..x + text.len();
+    // A hosted panel's words are set from its view, so its runs are the
+    // list's; anything else is set from the grid's runs.
+    let in_list = shell.lists.iter().any(|list| {
+        let row = u16::try_from(y).unwrap_or(u16::MAX);
+        let content = list.content(row);
+        content
+            .iter()
+            .any(|run| run.start <= span.start && span.end <= run.end)
+    });
+    in_list
+        || shell.content.iter().any(|run| {
+            let (start, end) = (usize::from(run.x), usize::from(run.x + run.width));
+            usize::from(run.y) == y && start <= span.start && span.end <= end
+        })
 }
 
 #[test]
