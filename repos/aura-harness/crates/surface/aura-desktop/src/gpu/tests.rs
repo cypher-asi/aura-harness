@@ -329,6 +329,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             content: &[],
             panes: &[],
             bands: &[],
+            lists: &[],
             cursor: Some(ratatui::layout::Position::new(3, 2)),
             metrics,
             palette,

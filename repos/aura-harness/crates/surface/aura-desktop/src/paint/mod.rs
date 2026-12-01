@@ -13,6 +13,9 @@
 //! text: text is never covered by the background of the row below it.
 //! What is drawn over a list band comes after all of it, so it covers the
 //! text under it.
+//!
+//! The side panels' lists the terminal UI hands over as views are painted
+//! from those ([`panels`]), not from the grid's cells.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -20,8 +23,10 @@
 mod bands;
 mod brush;
 mod motion;
+pub mod panels;
 
 pub use bands::cell_in_bands;
+pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::Canvas;
@@ -54,6 +59,9 @@ pub struct View<'a> {
     pub panes: &'a [Rect],
     /// The single-line lists drawn at their taller pitch
     pub bands: &'a [ListBand],
+    /// The side panels' lists drawn from their views, which their bands
+    /// paint instead of the grid's cells
+    pub lists: &'a [PanelList],
     /// The cell the cursor is on, while it shows
     pub cursor: Option<Position>,
     pub metrics: Metrics,
@@ -262,6 +270,7 @@ impl Painter {
                 top: row_top,
                 y,
                 bands: view.bands,
+                lists: view.lists,
                 slides: view.slides,
             };
             self.paint_row(brush, &row, view.panes, (body, false));
@@ -276,6 +285,7 @@ impl Painter {
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
+                    lists: &[],
                     slides: &[],
                 };
                 self.paint_row(brush, &row, &[], (Some(sliding), true));
@@ -429,6 +439,8 @@ struct Painted<'a> {
     y: u16,
     /// The lists drawn at their taller pitch
     bands: &'a [ListBand],
+    /// The lists drawn from their views
+    lists: &'a [PanelList],
     /// Status lines sliding through this frame
     slides: &'a [TextSlide],
 }

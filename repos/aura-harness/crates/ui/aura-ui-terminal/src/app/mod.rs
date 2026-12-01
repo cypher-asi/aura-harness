@@ -183,6 +183,7 @@ use pending::Pending;
 pub(crate) use plan_doc::{Fact, FactTone, PlanDoc, PlanFacts};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
+pub(crate) use prose::content_runs_in;
 pub use prose::{ContentRun, ProseMeasure, ProseRow};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;

@@ -12,6 +12,10 @@
 //! else, and the stretched rows come from the band's own copy of its
 //! cells, so the menu is not stretched under itself. The pointer is
 //! mapped back the same way ([`cell_in_bands`]).
+//!
+//! A side panel's list the desktop draws from its view
+//! ([`super::panels`]) gives the band its rows and their content-face
+//! columns instead of the grid.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -24,6 +28,7 @@ use crate::scene::{Layers, RowCache};
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -71,6 +76,31 @@ fn as_drawn(cells: &[Cell], band: &ListBand, y: u16) -> Vec<Cell> {
         }
     }
     row
+}
+
+/// The cells the piece `columns` of `row`, inside `band`, is painted
+/// from, and the row's content-face columns: the list's own row where the
+/// desktop draws the list from its view, else the grid's, with the band's
+/// copy of what the panels drew where something was drawn over it.
+fn source<'r>(
+    row: &'r Painted<'_>,
+    band: &ListBand,
+    columns: &Range<usize>,
+) -> (Cow<'r, [Cell]>, &'r [Range<usize>]) {
+    let drawn = row
+        .lists
+        .iter()
+        .filter(|list| list.holds(band, columns))
+        .find_map(|list| Some((list.row(row.y, row.cells.len())?, list.content(row.y))));
+    if let Some((cells, content)) = drawn {
+        return (Cow::Borrowed(cells), content);
+    }
+    let cells = if band.covered(row.y).next().is_some() {
+        Cow::Owned(as_drawn(row.cells, band, row.y))
+    } else {
+        Cow::Borrowed(row.cells)
+    };
+    (cells, &row.content[..])
 }
 
 /// Where a band's lines go, the one place every part of a list row is
@@ -172,9 +202,8 @@ impl Painter {
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
         let rows = band.rows.end - band.rows.start;
         let clip = band_top..band_top + pixels(f32::from(rows) * pitch.grid);
-        let covered = band.covered(row.y).next().is_some();
-        let drawn = covered.then(|| as_drawn(row.cells, band, row.y));
-        let cells = drawn.as_deref().unwrap_or(row.cells);
+        let (drawn, content) = source(row, band, columns);
+        let cells: &[Cell] = &drawn;
         let at = band_top + pixels(pitch.top(k));
         if k < band.shown {
             let mut stretched = Brush {
@@ -187,13 +216,13 @@ impl Painter {
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
-            let quads = piece_quads(cache, &mut stretched, painted, columns, &row.content);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, content);
             self.frame.extend_clipped(quads, at, clip);
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns, &row.content);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, content);
             self.frame.extend_clipped(quads, at, clip);
         }
         if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {

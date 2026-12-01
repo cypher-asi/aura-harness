@@ -1,4 +1,5 @@
 use super::*;
+use crate::paint::View;
 use crate::raster;
 use aura_ui::events::AgentSummary;
 use aura_ui_terminal::{AnimationPace, Load};
@@ -154,15 +155,22 @@ fn commands_for_a_chat_off_screen_ask_for_no_frame() {
 
 /// What `shell` last drew, painted again with nothing kept.
 pub(super) fn afresh(shell: &Shell) -> Vec<u8> {
+    afresh_from(shell, (&shell.cells, &shell.lists))
+}
+
+/// [`afresh`], from `cells` for the grid's and with the side panels'
+/// `lists` drawn from their views.
+pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])) -> Vec<u8> {
     let view = View {
         size: shell.window,
-        cells: &shell.cells,
+        cells,
         cols: shell.cols,
         rows: shell.rows,
         prose: &shell.prose,
         content: &shell.content,
         panes: &shell.panes,
         bands: shell.tabs.front().tui.list_bands(),
+        lists,
         cursor: shell.cursor.filter(|_| shell.cursor_shown),
         metrics: shell.metrics,
         palette: shell.palette,

@@ -1,12 +1,15 @@
 //! Panels for a front end that draws their title bars itself: what each
-//! bar shows, and the calls its tabs and dividers make.
+//! bar shows, and the calls its tabs and dividers make; and the lists it
+//! draws itself.
 //!
 //! The grid keeps a framed, empty row where each title goes (see
 //! [`App::set_host_chrome`]); the front end draws the title, the tabs and
 //! the info over it, and maps clicks on them back here instead of passing
-//! them to [`App::handle_mouse`].
+//! them to [`App::handle_mouse`]. A list with a view is handed over as
+//! it is drawn ([`App::set_host_panels`]), and stays in the grid too.
 
 use super::{AgentsTab, App, ChatTab, PanelFocus, RecordsTab, SidePanelTab};
+use crate::view::PaneView;
 use ratatui::{layout::Rect, style::Color};
 
 /// The panels a front end can draw title bars for.
@@ -144,6 +147,37 @@ impl App {
 
     pub(crate) fn push_pane_chrome(&mut self, chrome: PaneChrome) {
         self.host.pane_chrome.push(chrome);
+    }
+
+    /// Hand the lists of the side panels that have views to the front end
+    /// as they are drawn ([`Self::pane_views`]), for it to draw them
+    /// itself. The grid still holds them, for the pointer and selection.
+    pub fn set_host_panels(&mut self, on: bool) {
+        self.host.panels = on;
+    }
+
+    #[must_use]
+    pub const fn host_panels(&self) -> bool {
+        self.host.panels
+    }
+
+    /// The lists the panels drew in the last frame, while the front end
+    /// draws them ([`Self::set_host_panels`]).
+    #[must_use]
+    pub fn pane_views(&self) -> &[PaneView] {
+        &self.host.pane_views
+    }
+
+    pub(crate) fn clear_pane_views(&mut self) {
+        self.host.pane_views.clear();
+    }
+
+    /// Keep `view`, the list a panel just drew, for a front end that
+    /// draws the lists.
+    pub(crate) fn show_pane_view(&mut self, view: PaneView) {
+        if self.host.panels {
+            self.host.pane_views.push(view);
+        }
     }
 
     /// Move the dividers between panels; the next frame lays them out so.

@@ -1182,6 +1182,18 @@ let (icon, color) = match status {
 item lines marked as content are drawn in the proportional face at the
 grid size, in the columns they already occupy; prose keeps its own size.
 
+A side panel's list can be handed to the window as what it shows rather
+than as cells: the tab builds a `view::ListView` of the items on screen
+(icon, name, detail, the time or step at the row's end, and whether the
+row is selected or hovered) and draws it through `Body::draw_list`. The
+terminal draws the view with the list widgets; the desktop
+(`App::set_host_panels`) gets the same views from `App::pane_views` and
+paints them itself, pixel for pixel as it painted the grid's cells
+(MEMBERS and TRACE so far). The grid still holds the list, for the
+pointer and text selection, and what is drawn over the list, a menu or a
+notice, still comes from the grid. A new list tab builds a view the same
+way, so both front ends show one list.
+
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
 and `+`, the name of what the front tab shows in the middle, and at the

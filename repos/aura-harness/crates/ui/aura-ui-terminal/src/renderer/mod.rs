@@ -67,6 +67,7 @@ pub(crate) use crate::components::format_ago;
 pub use app_header::header_status_spans;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
+pub(crate) use side_list::empty_line;
 
 use columns::{columns, split_right_column};
 
@@ -309,6 +310,7 @@ fn render_content_panels(
     theme: &Theme,
 ) -> Rect {
     app.clear_pane_chrome();
+    app.clear_pane_views();
     app.flow_mut().set_view(None, false);
     if app.open_workflow_state().is_some() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);

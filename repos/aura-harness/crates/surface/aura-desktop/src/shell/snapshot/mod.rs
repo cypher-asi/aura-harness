@@ -13,10 +13,12 @@
 mod fixtures;
 mod flows;
 mod graph;
+mod panels;
 mod screens;
 mod support;
 mod tabs;
 
 pub use fixtures::{agent, seed, steps};
 pub use flows::flow;
+pub use panels::{on_row, on_trace};
 pub use support::report;

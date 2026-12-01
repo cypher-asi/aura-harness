@@ -26,7 +26,8 @@ cargo check -p aura-core-types -p aura-core-modes -p aura-core-protocol -p aura-
 AURA_DESKTOP_SNAPSHOTS=target/snapshots cargo test -p aura-desktop snapshot
 
 # Desktop timings: boot, frames while streaming and typing, a swarm's second,
-# a 2,000-message conversation and a long reply streaming after it
+# a 2,000-message conversation and a long reply streaming after it, and a
+# full TRACE scrolled and growing, its list drawn from its view and from the grid
 cargo test --release -p aura-desktop -- --ignored --nocapture timings
 
 # The same conversation and reply in the terminal UI alone
@@ -75,6 +76,8 @@ cargo flamegraph --test many_agents_load -p aura-agent -- --ignored --nocapture
 `RUST_LOG=aura=debug` shows the kernel's and the loop's spans in the same run.
 
 The desktop snapshot tests run the terminal UI in the window's shell, without a window, and draw whole screens (conversation, a working agent, the slash menu, dialogs) with the CPU rasterizer, so they run without a display or GPU. With `AURA_DESKTOP_SNAPSHOTS` set, each screen is saved as a PNG next to a `.txt` dump of its cells; without it they only check that something was drawn. With `AURA_DESKTOP_GPU=1`, on a machine with a graphics adapter, each screen is also drawn by the GPU and compared with the CPU's picture.
+
+The side-panel screens (`shell/snapshot/panels.rs`: MEMBERS selected, hovered and unfocused, TRACE scrolled, a narrow window) are each painted twice, with the lists drawn from their views and from the grid's cells, and must match pixel for pixel; then once more from a grid blanked under the lists, which must not change a pixel either. A screen that differs is saved, with `AURA_DESKTOP_SNAPSHOTS` set, as `<name>-views.png`, `<name>-grid.png` and `<name>-diff.png`, the pixels that differ in magenta.
 
 ## CI gates
 

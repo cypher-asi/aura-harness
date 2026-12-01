@@ -9,7 +9,8 @@
 //! ([`ROW_INSET`](crate::components::ROW_INSET)), as do the heads over
 //! the columns of a list.
 
-use crate::{App, Theme};
+use crate::view::{ListView, PaneView};
+use crate::{App, PaneTab, Theme};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -172,6 +173,29 @@ impl Body {
     ) {
         frame.render_widget(Paragraph::new(lines), self.rows);
         render_scrollbar(frame, self.panel, self.rows, view, self.focused, theme);
+    }
+
+    /// Draw `list`, what `tab` shows, a row an item, then the scrollbar,
+    /// and hand the list to a front end that draws the panels' lists.
+    pub(super) fn draw_list(
+        &self,
+        frame: &mut Frame,
+        app: &mut App,
+        (tab, list): (PaneTab, ListView),
+        theme: &Theme,
+    ) {
+        let view = ScrollView {
+            total: list.total,
+            visible: self.visible(),
+            first: list.first,
+        };
+        self.draw(frame, list.lines(self.rows.width, theme), view, theme);
+        app.show_pane_view(PaneView {
+            tab,
+            panel: self.panel,
+            rows: self.rows,
+            list,
+        });
     }
 
     /// Draw a whole info document, `lines` [`Body::text_width`] columns

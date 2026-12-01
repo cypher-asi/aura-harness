@@ -23,6 +23,7 @@ const INSET: &str = " ";
 pub const ROW_INSET: usize = INSET.len();
 
 /// What sits in the icon column of a projects-list row.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusIcon {
     glyph: String,
     color: Color,

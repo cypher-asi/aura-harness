@@ -61,7 +61,7 @@ pub(super) const EMPTY_INDENT: usize = 2;
 /// A tab's empty state: one muted line, indented two columns, cut to
 /// `width` with an ellipsis rather than wrapped. Lists that build their
 /// own lines use this too, so every empty state reads the same way.
-pub(super) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static> {
+pub(crate) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static> {
     let room = usize::from(width).saturating_sub(EMPTY_INDENT);
     let text = truncate_record_info(text, room);
     Line::from(Span::styled(
