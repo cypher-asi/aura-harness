@@ -130,6 +130,10 @@ pub struct AgentSummary {
     /// plan resets: what its row says of it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_fallback: Option<String>,
+    /// Whether it ever had a cloud machine of its own. An archived
+    /// member's machine is gone, and its row still shows the cloud.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud_machine: bool,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

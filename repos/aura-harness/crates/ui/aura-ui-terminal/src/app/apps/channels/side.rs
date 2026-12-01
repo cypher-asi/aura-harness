@@ -25,9 +25,9 @@ impl App {
         self.channels.member_selected
     }
 
-    /// The open channel's members shown on MEMBERS, as indices into them:
-    /// none folded under a member. Then the ARCHIVE header and the
-    /// archived members, past them (see `archive`).
+    /// The open channel's MEMBERS rows: the ACTIVE header, the members
+    /// shown while it is open, then the ARCHIVED header and, while that
+    /// section is open, the archived members (see `archive`).
     #[must_use]
     pub(crate) fn shown_channel_members(&self) -> Vec<usize> {
         self.channels.shown_members()
@@ -122,15 +122,14 @@ impl App {
     }
 
     /// Member of the MEMBERS side tab drawn at a screen cell, on either of
-    /// its rows; none on the ARCHIVE header's.
+    /// its rows, or a section header.
     pub(in crate::app) fn channel_member_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.channels;
         let rows = state
             .member_rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
         let at = state.member_scroll + usize::from(row - rows.y) / CHANNEL_MEMBER_ROWS;
-        let index = state.shown_members().get(at).copied()?;
-        (state.archive_header() != Some(index)).then_some(index)
+        state.shown_members().get(at).copied()
     }
 
     /// Member whose fold marker is at a screen cell: the `▸` or `▾` of a
@@ -151,12 +150,11 @@ impl App {
 
     /// Highlight member `index`, unfolding the members above it so it
     /// shows. An index past the members highlights that archived member,
-    /// or the last one shown past them all.
+    /// the last one past them all.
     /// Opening a member's chat is [`Self::open_channel_member`]'s.
     pub(in crate::app) fn select_channel_member(&mut self, index: usize) {
         if index >= self.channels.members().len() {
-            let last = self.channels.shown_members().last().copied().unwrap_or(0);
-            self.channels.set_member_selected(index.min(last));
+            self.channels.set_member_selected(index);
             return;
         }
         let above = fold::ids_above(self.channels.members(), index);
@@ -197,7 +195,11 @@ impl App {
         if let Some(index) = self.channel_fold_marker_at(column, row) {
             self.toggle_channel_member(index);
         } else if let Some(index) = self.channel_member_row_at(column, row) {
-            self.open_channel_member(index);
+            if self.channels.section_header(index) {
+                self.channels.toggle_section(index);
+            } else {
+                self.open_channel_member(index);
+            }
         }
     }
 

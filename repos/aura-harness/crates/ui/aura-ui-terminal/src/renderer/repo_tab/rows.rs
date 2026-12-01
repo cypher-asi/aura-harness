@@ -2,19 +2,19 @@
 //! the timeline's events and the repo's branches, tags and worktrees.
 
 use crate::app::repo_tab::RepoRow;
-use crate::components::{cell_style, format_ago, list_row_with_detail, CellState, StatusIcon};
-use crate::renderer::side_list::{name_style, Tone};
+use crate::components::{format_ago, CellState, StatusIcon};
+use crate::renderer::side_list::Tone;
 use crate::repo::{
     ChangeKind, EventKind, EventState, PrState, RepoBranch, RepoChange, RepoEvent, RepoView,
     RepoWorktree,
 };
+use crate::view::{ListItem, ListRow, RowEnd};
 use crate::Theme;
-use ratatui::{style::Color, text::Line};
+use ratatui::style::Color;
 
 /// What every row is drawn with.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Look {
-    pub(super) width: usize,
     /// Now, in ms since the epoch, for each event's age
     pub(super) now: u64,
     /// Whether the changes are folded under their header
@@ -32,19 +32,22 @@ struct Pen<'a> {
 }
 
 impl Pen<'_> {
-    /// A row `depth` levels in: its icon, its name and detail in `tone`,
-    /// and `end` on the right.
-    fn line(
+    /// A row `depth` levels in: its icon, its name and detail, and `end`
+    /// on the right. `tone` is the name's; a row draws it in the list's
+    /// first tier.
+    fn item(
         &self,
         depth: usize,
         (glyph, color): (&str, Color),
         label: (&str, Option<&str>),
-        tone: Tone,
+        _tone: Tone,
         end: Option<&str>,
-    ) -> Line<'static> {
-        let cell = cell_style(self.theme, self.state, name_style(tone, self.theme));
-        let icon = StatusIcon::new(glyph, color);
-        list_row_with_detail(self.look.width, depth, icon, label, cell, end)
+    ) -> ListItem {
+        let mut item = ListItem::new(self.state, StatusIcon::new(glyph, color), label.0);
+        item.depth = depth;
+        item.detail = label.1.map(str::to_owned);
+        item.end = end.map(|end| RowEnd::Text(end.to_owned()));
+        item
     }
 
     /// How long ago `at`, in seconds since the epoch, was; `None` when it
@@ -60,77 +63,71 @@ impl Pen<'_> {
     }
 }
 
-pub(super) fn row_line(
+pub(super) fn row_item(
     view: &RepoView,
     row: RepoRow,
     state: CellState,
     look: Look,
     theme: &Theme,
-) -> Line<'static> {
+) -> ListRow {
     let pen = Pen { look, state, theme };
     let muted = theme.colors.muted;
     match row {
-        RepoRow::Summary => summary_line(view, &pen),
-        RepoRow::Changes => changes_line(view, &pen),
-        RepoRow::Change(i) => view
-            .changes
-            .get(i)
-            .map_or_else(Line::default, |change| change_line(change, &pen)),
+        RepoRow::Summary => ListRow::Item(summary_line(view, &pen)),
+        RepoRow::Changes => ListRow::Item(changes_line(view, &pen)),
+        RepoRow::Change(i) => view.changes.get(i).map_or(ListRow::Blank, |change| {
+            ListRow::Item(change_line(change, &pen))
+        }),
         RepoRow::MoreChanges => {
             let name = format!("{} more", view.changes_more);
             let label = (name.as_str(), None);
-            pen.line(pen.depth(), ("", muted), label, Tone::Settled, None)
+            ListRow::Item(pen.item(pen.depth(), ("", muted), label, Tone::Settled, None))
         }
         RepoRow::PrNote => match &view.prs {
             PrState::Note(note) => {
                 let label = (note.as_str(), None);
-                pen.line(0, ("○", muted), label, Tone::Settled, None)
+                ListRow::Item(pen.item(0, ("○", muted), label, Tone::Settled, None))
             }
-            _ => Line::default(),
+            _ => ListRow::Blank,
         },
-        RepoRow::Event(i) => view
-            .events
-            .get(i)
-            .map_or_else(Line::default, |event| event_line(event, &pen)),
-        RepoRow::Branch(i) => view
-            .branches
-            .get(i)
-            .map_or_else(Line::default, |branch| branch_line(branch, &pen)),
-        RepoRow::Tag(i) => view.tags.get(i).map_or_else(Line::default, |tag| {
+        RepoRow::Event(i) => view.events.get(i).map_or(ListRow::Blank, |event| {
+            ListRow::Item(event_line(event, &pen))
+        }),
+        RepoRow::Branch(i) => view.branches.get(i).map_or(ListRow::Blank, |branch| {
+            ListRow::Item(branch_line(branch, &pen))
+        }),
+        RepoRow::Tag(i) => view.tags.get(i).map_or(ListRow::Blank, |tag| {
             let label = (tag.name.as_str(), Some(tag.subject.as_str()));
-            pen.line(
+            ListRow::Item(pen.item(
                 0,
                 ("#", muted),
                 label,
                 Tone::Active,
                 pen.ago(tag.at).as_deref(),
-            )
+            ))
         }),
-        RepoRow::Worktree(i) => view
-            .worktrees
-            .get(i)
-            .map_or_else(Line::default, |worktree| {
-                worktree_line(view, worktree, &pen)
-            }),
+        RepoRow::Worktree(i) => view.worktrees.get(i).map_or(ListRow::Blank, |worktree| {
+            ListRow::Item(worktree_line(view, worktree, &pen))
+        }),
     }
 }
 
 /// The branch, how it stands with its upstream, and its head.
-fn summary_line(view: &RepoView, pen: &Pen<'_>) -> Line<'static> {
+fn summary_line(view: &RepoView, pen: &Pen<'_>) -> ListItem {
     let name = view.branch.as_deref().unwrap_or("HEAD");
     let detail = sync_text(view);
     let end = Some(view.head.as_str()).filter(|head| !head.is_empty());
     let label = (name, Some(detail.as_str()));
-    pen.line(0, sync_icon(view, pen.theme), label, Tone::Active, end)
+    pen.item(0, sync_icon(view, pen.theme), label, Tone::Active, end)
 }
 
 /// The header the changes fold under, and how many files they are.
-fn changes_line(view: &RepoView, pen: &Pen<'_>) -> Line<'static> {
+fn changes_line(view: &RepoView, pen: &Pen<'_>) -> ListItem {
     let fold = if pen.look.folded { "▸" } else { "▾" };
     let count = view.changes.len() + view.changes_more;
     let end = format!("{count} file{}", if count == 1 { "" } else { "s" });
     let name = ("Uncommitted changes", None);
-    pen.line(
+    pen.item(
         0,
         (fold, pen.theme.colors.muted),
         name,
@@ -140,7 +137,7 @@ fn changes_line(view: &RepoView, pen: &Pen<'_>) -> Line<'static> {
 }
 
 /// An uncommitted change, and how much of it is staged.
-fn change_line(change: &RepoChange, pen: &Pen<'_>) -> Line<'static> {
+fn change_line(change: &RepoChange, pen: &Pen<'_>) -> ListItem {
     let name = change.from.as_ref().map_or_else(
         || change.path.clone(),
         |from| format!("{from} → {}", change.path),
@@ -152,16 +149,16 @@ fn change_line(change: &RepoChange, pen: &Pen<'_>) -> Line<'static> {
     };
     let label = (name.as_str(), None);
     let icon = change_icon(change, pen.theme);
-    pen.line(pen.depth(), icon, label, Tone::Active, end)
+    pen.item(pen.depth(), icon, label, Tone::Active, end)
 }
 
 /// An event of the timeline and its age; merged and closed PRs read as
 /// settled.
-fn event_line(event: &RepoEvent, pen: &Pen<'_>) -> Line<'static> {
+fn event_line(event: &RepoEvent, pen: &Pen<'_>) -> ListItem {
     let finished = matches!(event.state, EventState::Merged | EventState::Closed);
     let icon = event_icon(event.kind, event.state, pen.theme);
     let label = (event.title.as_str(), Some(event.detail.as_str()));
-    pen.line(
+    pen.item(
         0,
         icon,
         label,
@@ -172,7 +169,7 @@ fn event_line(event: &RepoEvent, pen: &Pen<'_>) -> Line<'static> {
 
 /// A local branch: how far it is from its upstream, or that the upstream
 /// is gone, and its last commit's age.
-fn branch_line(branch: &RepoBranch, pen: &Pen<'_>) -> Line<'static> {
+fn branch_line(branch: &RepoBranch, pen: &Pen<'_>) -> ListItem {
     let colors = &pen.theme.colors;
     let icon = if branch.current {
         ("●", colors.success)
@@ -193,7 +190,7 @@ fn branch_line(branch: &RepoBranch, pen: &Pen<'_>) -> Line<'static> {
         .collect::<Vec<_>>()
         .join("  ");
     let label = (branch.name.as_str(), Some(branch.subject.as_str()));
-    pen.line(
+    pen.item(
         0,
         icon,
         label,
@@ -204,7 +201,7 @@ fn branch_line(branch: &RepoBranch, pen: &Pen<'_>) -> Line<'static> {
 
 /// A worktree: its folder, its branch or detached head, and whether it is
 /// locked or prunable.
-fn worktree_line(view: &RepoView, worktree: &RepoWorktree, pen: &Pen<'_>) -> Line<'static> {
+fn worktree_line(view: &RepoView, worktree: &RepoWorktree, pen: &Pen<'_>) -> ListItem {
     let colors = &pen.theme.colors;
     let icon = if worktree.current {
         ("●", colors.success)
@@ -234,7 +231,7 @@ fn worktree_line(view: &RepoView, worktree: &RepoWorktree, pen: &Pen<'_>) -> Lin
         None
     };
     let tone = Tone::active_if(!worktree.prunable);
-    pen.line(0, icon, (path.as_str(), Some(detail.as_str())), tone, end)
+    pen.item(0, icon, (path.as_str(), Some(detail.as_str())), tone, end)
 }
 
 /// `↑2 ↓1`, `↑2`, `↓1`, or nothing when in sync.
