@@ -427,7 +427,7 @@ pub enum UiEvent {
 
     /// User changed the channel's merge queue from its QUEUE tab:
     /// `requeue`, `cancel`, `prioritize`, `unpark` (each with an entry
-    /// id), `hold` or `resume`
+    /// id), `hold`, `resume` or `clear_history` (asked to confirm first)
     QueueAction {
         /// Channel id
         channel_id: String,

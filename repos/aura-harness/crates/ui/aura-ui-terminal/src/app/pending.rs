@@ -31,6 +31,9 @@ pub(crate) struct Pending {
     pub(crate) remove_project: Option<String>,
     /// Id of the channel waiting for `y` to be archived
     pub(crate) archive_channel: Option<String>,
+    /// Id of the channel whose merge queue history waits for `y` to be
+    /// cleared
+    pub(crate) clear_queue_history: Option<String>,
     /// A move to another workspace the menu asked for, until the host
     /// takes it
     pub(crate) workspace_move: Option<WorkspaceMove>,

@@ -60,6 +60,11 @@ pub struct QueueState {
     /// it is resumed
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<Paused>,
+    /// The last clear of the finished history by hand
+    /// ([`QueueAction::ClearHistory`]): who, when, and where the history
+    /// shown starts
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared: Option<Cleared>,
 }
 
 /// How far the history file is committed: entries and bytes.
@@ -81,6 +86,7 @@ impl Default for QueueState {
             hold: None,
             broken: None,
             paused: None,
+            cleared: None,
         }
     }
 }
@@ -439,9 +445,11 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
 
 mod actions;
 mod batch;
+mod clear;
 mod import;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
+pub use clear::Cleared;
 pub use import::Imported;
 pub use throttle::{RETRY_BASE, RETRY_CAP};
 #[cfg(test)]

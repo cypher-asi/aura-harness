@@ -22,7 +22,8 @@
 //! merges land on with the repo's folder under it, then why the target is
 //! broken when the queue found it so (`BROKEN`, with a failed dot), and
 //! the queue's hold: who held it and the link that resumes it, else the
-//! link that holds it. They keep the grid's rows on the desktop; the list
+//! link that holds it; then when the history was last cleared and the
+//! link that clears it (see `history`). They keep the grid's rows on the desktop; the list
 //! goes through `App::list_items`, so its items are drawn taller there.
 //! Under the list, `N older merges` says how many the session has not
 //! sent yet; the last entry coming on screen asks for the next page.
@@ -52,6 +53,7 @@ use std::time::{Duration, Instant};
 
 mod agents;
 mod detail;
+mod history;
 mod rows;
 mod timing;
 
@@ -275,11 +277,20 @@ fn empty_doc(
     if let Some(queue) = queue {
         target_section(&mut info, queue);
         hold_lines(&mut info, queue, &mut marks);
+        history::history_lines(&mut info, queue, &mut marks);
         if !queue.target.trim().is_empty() {
             info.blank();
         }
     }
-    info.note(&no_merges(queue.map(|queue| queue.target.as_str())));
+    let target = queue.map(|queue| queue.target.as_str());
+    match queue.filter(|queue| queue.cleared.is_some()) {
+        Some(_) => info.note(&no_merges(target).replacen(
+            "No merges yet",
+            "No merges since the history was cleared",
+            1,
+        )),
+        None => info.note(&no_merges(target)),
+    }
     marks.into_doc(info.into_lines())
 }
 
@@ -290,6 +301,7 @@ fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook
     let mut info = Info::new(width, theme).side_panel().wrap_values();
     target_section(&mut info, queue);
     hold_lines(&mut info, queue, &mut marks);
+    history::history_lines(&mut info, queue, &mut marks);
     if info.line_count() > 0 {
         info.blank();
     }
@@ -373,6 +385,7 @@ fn render_list(
         ..inner
     };
     let mut links = doc_links(&head, pad_sides(head_area), 0);
+    let head_due = head.due;
     let shown: Vec<Line> = head.lines.into_iter().take(head_rows.into()).collect();
     frame.render_widget(Paragraph::new(shown), pad_sides(head_area));
     let (entry_links, due, used) =
@@ -387,6 +400,7 @@ fn render_list(
         let text = Line::styled(older_merges(queue.older), style);
         frame.render_widget(Paragraph::new(text), pad_sides(note));
     }
+    let due = due.into_iter().chain(head_due).min();
     app.set_channel_queue_marks(links, Vec::new(), due.map(|due| Instant::now() + due));
 }
 
