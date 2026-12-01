@@ -108,10 +108,48 @@ fn an_answer_is_redacted_and_says_only_what_applies() {
 }
 
 #[test]
-fn the_definition_stays_small() {
-    let def = definition();
-    let size = def.description.len() + def.input_schema.to_string().len();
-    assert!(size <= 1_200, "{size} chars");
+fn a_long_turn_and_a_large_log_stay_within_the_caps() {
+    let agent = AgentId::generate();
+    let mut txs = vec![Transaction::user_prompt(agent, "fix the build")];
+    for n in 0..200 {
+        let step = format!(
+            "step {n}: cargo test failed on a long line of output {}",
+            "x".repeat(60)
+        );
+        txs.push(text(agent, TransactionType::AgentMsg, &step));
+    }
+    let entries: Vec<RecordEntry> = (1..)
+        .zip(txs)
+        .map(|(seq, tx)| RecordEntry::builder(seq, tx).build())
+        .collect();
+    let turn = turn_text(&entries, 1).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("aura.log");
+    let id = "0123456789abcdef";
+    let line = format!(
+        "05:01 WARN agent={id} plan limit reached {}\n",
+        "y".repeat(100)
+    );
+    std::fs::write(&path, line.repeat(10 * 1024 * 1024 / line.len())).unwrap();
+    let tail = read::tail_of(&path, read::APP_LOG_BYTES).unwrap();
+    assert!(tail.len() as u64 <= read::APP_LOG_BYTES);
+    let app = app_lines(&tail, id, "RUS200");
+    let machine = line.repeat(MACHINE_LINES);
+    for (source, said) in [
+        (Source::Turns, &turn),
+        (Source::App, &app),
+        (Source::Machine, &machine),
+    ] {
+        for max in [DEFAULT_CHARS, MAX_CHARS] {
+            let body = answer("RUS200", source, said, max);
+            let kept = body["text"].as_str().unwrap().chars().count();
+            assert!(kept <= max, "{source:?}: {kept} > {max}");
+            assert!(
+                body["cut_chars"].as_u64().unwrap_or_default() > 0,
+                "{source:?}"
+            );
+        }
+    }
 }
 
 fn channel(slug: &str) -> NewChannel {

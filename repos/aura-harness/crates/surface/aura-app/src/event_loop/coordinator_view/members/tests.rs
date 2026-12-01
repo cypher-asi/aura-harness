@@ -8,9 +8,11 @@ use aura_exec_tools::{Sandbox, ToolConfig};
 use aura_store_db::NewChannel;
 
 #[test]
-fn the_definition_stays_small() {
-    let def = definition();
-    let size = def.description.len() + def.input_schema.to_string().len();
+fn the_two_new_definitions_stay_within_1200_chars_together() {
+    let size: usize = [definition(), super::super::member_log::definition()]
+        .iter()
+        .map(|def| def.description.len() + def.input_schema.to_string().len())
+        .sum();
     assert!(size <= 1_200, "{size} chars");
 }
 
