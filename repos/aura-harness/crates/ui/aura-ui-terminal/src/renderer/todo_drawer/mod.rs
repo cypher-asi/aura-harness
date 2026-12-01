@@ -188,7 +188,7 @@ fn draw_rows(
         let lit = match entry {
             rows::Entry::Open(_) | rows::Entry::Closed(_) => hovered == Some(drawn.hits.len()),
             rows::Entry::Plan(_) => app.todo_plan_hovered(),
-            rows::Entry::History(_) => false,
+            rows::Entry::History { .. } => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
         let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
@@ -259,10 +259,18 @@ impl Drawn {
         }
     }
 
-    /// Note where `entry` went: the history row or an item.
+    /// Note where `entry` went: the history row, on its own line under any
+    /// blank row above it, or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
-            rows::Entry::History(_) => self.history = area,
+            rows::Entry::History { gap, .. } => {
+                let skip = u16::from(gap);
+                self.history = area.filter(|area| area.height > skip).map(|area| Rect {
+                    y: area.y + skip,
+                    height: 1,
+                    ..area
+                });
+            }
             rows::Entry::Plan(plan) => self.plan = area.map(|area| (area, plan.path.clone())),
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {

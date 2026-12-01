@@ -651,8 +651,10 @@ under a fold arrow, then the timeline, newest first.
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
 │  ⬢ Working on 1 active · 1 closed         —  │
-│ ◐ Fix the redirect     → FEN6 · working 4m   │
-│ ▸ Finished to-dos  1                            │
+│ ◐ Fix the redirect                           │
+│   FEN6 · working 4m                          │
+│                                              │
+│ ▸ Finished to-dos  1                         │
 ├──────────────────────────────────────────────┤
 │  →  Add a follow-up                   ◔ 23%  │
 └──────────────────────────────────────────────┘
@@ -872,12 +874,14 @@ under a fold arrow, then the timeline, newest first.
   there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
-  items still open (pending and in progress), one row each, each with
-  `→ CODE · working 4m` (or `idle`) in `faint` for the agent it was given
-  to: its code, whether it works, and how long the item has been in
-  progress. The item's text is cut before the agent is; a narrow row
-  keeps `→ CODE`. Finished items sit under a `muted`
-  `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
+  items still open (pending and in progress), each its text wrapped
+  whole (**Two Tiers**), then in `list_secondary` under it the agent it
+  was given to and how it does, `FEN6 · working 4m` (or `idle`): its
+  code, whether it works, and how long the item has been in progress.
+  An item given to no agent says its state. Finished items sit under a
+  `muted` `▸ Finished to-dos  N` row, a blank row under the items (or
+  the plan) so the finished read apart from the open, folded by
+  default; a click on it, `Alt+H` or
   `/todos history` opens it (`▾`), listing each with its agent and how
   it ended. There are two end states, never mixed up: **done**, `✓` in
   `success` and `done` (`Done` with no agent), only for an item with
@@ -894,7 +898,7 @@ under a fold arrow, then the timeline, newest first.
   still open (`TODO_PAGE`): the drawer then lists them in order from
   where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
   counts the rest until nothing is left. The item under the pointer
-  fills both its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
+  fills all its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so
   scrolling never moves its top edge; it changes height only when it is

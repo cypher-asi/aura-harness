@@ -169,18 +169,21 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
     let current = todo(TodoState::InProgress);
     let mut entries: Vec<Entry<'_>> = vec![Entry::Open(&pending); 6];
     entries[3] = Entry::Open(&current);
-    entries.push(Entry::History(false));
-    // Six items of two rows, and the history row.
-    assert_eq!(fit(&entries, 13, None, 60), ((0..7).collect(), false));
+    entries.push(Entry::History {
+        open: false,
+        gap: true,
+    });
+    // Six items of two rows, and the history row a blank row under them.
+    assert_eq!(fit(&entries, 14, None, 60), ((0..7).collect(), false));
     assert_eq!(
-        fit(&entries, 5, None, 60),
+        fit(&entries, 6, None, 60),
         (vec![3, 4, 6], true),
         "from the current item, with the history row"
     );
     assert_eq!(
-        fit(&entries, 4, None, 60),
+        fit(&entries, 5, None, 60),
         (vec![3, 6], true),
-        "the history row takes the place of an item"
+        "the history row and its blank row take the place of an item"
     );
     assert_eq!(
         fit(&entries, 1, None, 60),
@@ -190,9 +193,12 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
 
     let mut late: Vec<Entry<'_>> = vec![Entry::Open(&pending); 6];
     late[5] = Entry::Open(&current);
-    late.push(Entry::History(false));
+    late.push(Entry::History {
+        open: false,
+        gap: true,
+    });
     assert_eq!(
-        fit(&late, 5, None, 60),
+        fit(&late, 6, None, 60),
         (vec![4, 5, 6], true),
         "rows left at the end go to the items before"
     );
@@ -204,7 +210,10 @@ fn an_open_history_fits_from_where_the_wheel_left_it() {
     let done = todo(TodoState::Completed);
     // Two open items, the history row at 2, then five closed items.
     let mut entries: Vec<Entry<'_>> = vec![Entry::Open(&open); 2];
-    entries.push(Entry::History(true));
+    entries.push(Entry::History {
+        open: true,
+        gap: true,
+    });
     entries.extend([Entry::Closed(&done); 5]);
     // Six rows for entries: the header counts what is left out.
     assert_eq!(fit(&entries, 6, Some(2), 60), (vec![2, 3, 4], true));

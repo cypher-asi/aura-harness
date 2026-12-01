@@ -1,5 +1,6 @@
 //! The rows of the to-do drawer: its count, the items still open with the
-//! agent on each, the "Finished to-dos" row and, opened, the closed items.
+//! agent on each, the "Finished to-dos" row a blank row under them and,
+//! opened, the closed items.
 //!
 //! An item is its marker and its text, wrapped over as many rows as it
 //! takes (up to [`MAX_NAME_ROWS`]) in the list's first tier, then, under
@@ -13,6 +14,7 @@
 //!   FEN6 · working 4m
 //! ☐ Run the tests
 //!   Pending
+//!
 //! ▸ Finished to-dos  5
 //! ```
 //!
@@ -57,8 +59,9 @@ pub(super) enum Entry<'a> {
     Plan(&'a PlanView),
     /// An item still open
     Open(&'a TodoView),
-    /// The history row, and whether it is open
-    History(bool),
+    /// The history row, whether it is open, and whether a blank row sets
+    /// it apart from the items or the plan above it
+    History { open: bool, gap: bool },
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
 }
@@ -70,15 +73,15 @@ impl Entry<'_> {
         match self {
             Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
             Self::Plan(_) => PLAN_ROWS,
-            Self::History(_) => 1,
+            Self::History { gap, .. } => 1 + usize::from(gap),
         }
     }
 }
 
 /// Every entry the drawer has for `app`'s list, before it is fitted to
 /// the screen: the items still open, then the history row when an item is
-/// closed, then the closed items when the history is open (always, for a
-/// list with nothing left open).
+/// closed, a blank row under anything above it, then the closed items
+/// when the history is open (always, for a list with nothing left open).
 pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     let todos = &app.hud().todos;
     let mut rows: Vec<Entry<'_>> = todos
@@ -95,7 +98,8 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     // A finished list `/todos` brought back has only its history to show.
     let open = app.todo_history_open() || rows.is_empty();
     if !closed.is_empty() {
-        rows.push(Entry::History(open));
+        let gap = !rows.is_empty() || plan.is_some();
+        rows.push(Entry::History { open, gap });
         if open {
             rows.extend(closed.into_iter().map(Entry::Closed));
         }
@@ -235,13 +239,16 @@ pub(super) fn fit(
         return (vec![current], true);
     }
     let mut shown: Vec<usize> = (first..end).collect();
-    let history = entries.iter().position(|e| matches!(e, Entry::History(_)));
+    let history = entries
+        .iter()
+        .position(|e| matches!(e, Entry::History { .. }));
     if let Some(history) = history.filter(|&at| at >= end) {
         // The last items give their rows to the history row.
-        while shown.len() > 1 && rows_of(entries, &shown, columns) >= room {
+        let needs = entries[history].rows(columns);
+        while shown.len() > 1 && rows_of(entries, &shown, columns) + needs > room {
             shown.pop();
         }
-        if rows_of(entries, &shown, columns) < room {
+        if rows_of(entries, &shown, columns) + needs <= room {
             shown.push(history);
         }
     }
@@ -273,7 +280,8 @@ fn scrolled(entries: &[Entry<'_>], start: usize, (room, columns): (usize, usize)
 /// entry the wheel left first. `None` while the history is folded.
 pub(super) fn history_start(app: &App, entries: &[Entry<'_>]) -> Option<usize> {
     entries
-        .contains(&Entry::History(true))
+        .iter()
+        .any(|e| matches!(e, Entry::History { open: true, .. }))
         .then(|| app.todo_history_scroll())
 }
 
@@ -364,7 +372,11 @@ pub(super) fn entry_lines(
         Entry::Open(todo) | Entry::Closed(todo) => {
             item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
         }
-        Entry::History(open) => vec![history_line(app, open, theme)],
+        Entry::History { open, gap } => {
+            let mut lines = vec![Line::default(); usize::from(gap)];
+            lines.push(history_line(app, open, theme));
+            lines
+        }
         Entry::Plan(plan) => super::plan_row::plan_lines(plan, room, theme).into(),
     }
 }
