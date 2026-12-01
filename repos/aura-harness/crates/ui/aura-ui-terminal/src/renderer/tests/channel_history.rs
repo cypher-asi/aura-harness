@@ -4,6 +4,7 @@
 use super::channels::channels_app;
 use super::*;
 use crate::app::{PaneTab, SidePanelTab};
+use crate::events::ChannelCommand;
 use crate::events::{ChannelPostAuthor, ChannelPostView, MessageData, UiCommand};
 use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::backend::TestBackend;
@@ -47,10 +48,10 @@ fn history_app(posts: Vec<ChannelPostView>) -> crate::App {
         })
         .collect();
     app.process_command(UiCommand::LoadConversation(filler));
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts,
-    });
+    }));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelHistory));
     app
 }
@@ -182,10 +183,10 @@ fn test_a_long_message_is_cut_at_a_word_until_its_summary_comes() {
     assert!(row.contains('…'), "{row}");
     assert!(!row.contains("policy page as well"), "{row}");
 
-    app.process_command(UiCommand::SetPostSummaries {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPostSummaries {
         channel_id: "c1".to_string(),
         summaries: vec![(3, "Footer links open in new tabs".to_string())],
-    });
+    }));
     let rows = panel(&render_rows_sized(&mut app, 160, 50));
     row_with(&rows, "Footer links open in new tabs");
     // A short one shows whole, and a summary of it would be ignored.

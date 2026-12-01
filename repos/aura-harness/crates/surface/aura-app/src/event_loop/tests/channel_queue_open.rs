@@ -8,6 +8,7 @@ use aura_exec_merge_queue::{
     Integrator, Limits, MergeEntry, MergeQueue, MergeRequest, Origin, QueuedPush, RepoPaths,
     RunOutcome,
 };
+use aura_ui::events::ChannelCommand;
 
 /// Never asked to land anything: the queue is only written to here.
 struct Unused;
@@ -67,10 +68,10 @@ async fn next_queue(
             .await
             .expect("the queue was sent")
             .expect("the service is running");
-        if let UiCommand::SetMergeQueue {
+        if let UiCommand::Channel(ChannelCommand::SetMergeQueue {
             channel_id: id,
             queue,
-        } = command
+        }) = command
         {
             if id == channel_id {
                 return queue;

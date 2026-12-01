@@ -1,4 +1,5 @@
 use super::*;
+use crate::events::ChannelCommand;
 
 #[test]
 fn test_at_in_a_coordinator_chat_lists_members_before_files() {
@@ -65,7 +66,7 @@ fn test_coordinator_chat_shows_the_channel_posts() {
     use crate::events::{ChannelPostAuthor, ChannelPostView};
     let (_dir, mut app) = app_in_channel("co");
     assert!(app.pane_is_empty());
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![ChannelPostView {
             seq: 1,
@@ -74,7 +75,7 @@ fn test_coordinator_chat_shows_the_channel_posts() {
             at_ms: 1,
             ..ChannelPostView::default()
         }],
-    });
+    }));
     assert_eq!(app.channel_posts("c1").len(), 1);
     assert!(!app.pane_is_empty(), "the posts fill the chat");
     let ((_, posts), _, _) = app.chat_line_cache();

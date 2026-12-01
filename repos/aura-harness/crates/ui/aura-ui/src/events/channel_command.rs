@@ -1,0 +1,32 @@
+//! Commands about one channel's chat and queue, sent to the UI as
+//! [`UiCommand::Channel`](super::UiCommand::Channel).
+
+use super::{ChannelPostView, MergeQueueView};
+
+/// Something for one channel's tabs: its posts, their summaries, or the
+/// merge queue of its repo.
+#[derive(Debug, Clone)]
+pub enum ChannelCommand {
+    /// A new post in a channel
+    Post {
+        /// Channel id
+        channel_id: String,
+        post: ChannelPostView,
+    },
+    /// Every post of a channel, oldest first
+    SetPosts {
+        /// Channel id
+        channel_id: String,
+        posts: Vec<ChannelPostView>,
+    },
+    /// Summaries of a channel's long posts by `seq`, for its HISTORY tab
+    SetPostSummaries {
+        channel_id: String,
+        summaries: Vec<(u64, String)>,
+    },
+    /// The merge queue of a channel's repo, for its QUEUE tab
+    SetMergeQueue {
+        channel_id: String,
+        queue: MergeQueueView,
+    },
+}

@@ -7,6 +7,7 @@ use super::*;
 use crate::event_loop::factory::flow::Stage;
 use crate::event_loop::factory::hooks::{PLANNING_FIRST, SHIP_PROMPT};
 use aura_context_prompts::system::sections::plan_mode::{render, Build};
+use aura_ui::events::ChannelCommand;
 use aura_ui::events::{ChannelSummary, MessageRole};
 use aura_ui::host::PlacementView;
 
@@ -306,7 +307,7 @@ async fn a_plan_request_is_kept_for_history_but_left_out_of_the_digest() {
     let hex = planner.to_hex();
     let sent = drain(&mut commands).into_iter().any(|(to, command)| {
         to == Some(coordinator.to_hex())
-            && matches!(command, UiCommand::ChannelPost { post, .. }
+            && matches!(command, UiCommand::Channel(ChannelCommand::Post { post, .. })
                 if post.planner.as_deref() == Some(hex.as_str()) && post.text == asked)
     });
     assert!(sent, "the coordinator's UI gets it, naming its planner");

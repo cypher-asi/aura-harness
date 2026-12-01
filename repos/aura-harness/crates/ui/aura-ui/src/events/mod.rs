@@ -4,6 +4,7 @@
 //! - `UiEvent`: Events from the UI to the kernel (user actions)
 //! - `UiCommand`: Commands from the kernel to the UI (state updates)
 
+mod channel_command;
 mod command;
 mod event;
 mod notice;
@@ -23,6 +24,7 @@ pub use crate::flow::{FlowBench, FlowKind, FlowLane, FlowNode, FlowUsage};
 pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
+pub use channel_command::ChannelCommand;
 pub use command::UiCommand;
 pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};

@@ -1,5 +1,6 @@
 use super::*;
 use aura_model::{ModelRequest, ModelResponse, ReasonerError};
+use aura_ui::events::ChannelCommand;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -76,10 +77,10 @@ async fn sent(rx: &mut mpsc::Receiver<UiCommand>) -> Vec<(String, u64, String)> 
     tokio::time::sleep(Duration::from_millis(50)).await;
     let mut out = Vec::new();
     while let Ok(command) = rx.try_recv() {
-        if let UiCommand::SetPostSummaries {
+        if let UiCommand::Channel(ChannelCommand::SetPostSummaries {
             channel_id,
             summaries,
-        } = command
+        }) = command
         {
             out.extend(
                 summaries

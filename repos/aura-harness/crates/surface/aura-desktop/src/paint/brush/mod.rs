@@ -1,18 +1,20 @@
 //! Painting rows of cells: their looks, backgrounds, glyphs and prose.
 
-use crate::geom::{rgba, Color, Point, Rectangle, Size};
+mod glyphs;
+mod prose;
+
+use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};
-use crate::scene::{fill, CellPx, GlyphKind, Layers, Motion, Quad};
-use crate::shapes;
+use crate::scene::{fill, Layers};
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
-use aura_ui_terminal::animation::{HELD_AURA, HELD_SPINNER, SHIMMER_MARK};
+use aura_ui_terminal::animation::SHIMMER_MARK;
 use aura_ui_terminal::{ContentRun, ProseRow};
+use glyphs::{sweep_span, tag_shimmer};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use std::ops::Range;
-use unicode_width::UnicodeWidthStr;
 
 /// How one cell is painted, after modifiers are applied.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -226,204 +228,6 @@ impl Brush<'_> {
         }
     }
 
-    /// A content-face run, left-aligned in the cells it already occupies,
-    /// at the grid's font size: one piece of text per look, each with its
-    /// own color and decorations. Proportional glyphs are mostly narrower
-    /// than the cells, so the line does not reflow and the columns beside
-    /// it stay; text that measures wider, such as capitals, runs on up to
-    /// column `room` and is cut there with `…`.
-    fn content_run(&mut self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>, room: usize) {
-        let (cells, looks) = (row.cells, row.looks);
-        let size = self.metrics.font_size;
-        let right = self.x_at(room);
-        let mut x = self.x_at(columns.start);
-        let mut col = columns.start;
-        while col < columns.end {
-            if cells[col].skip {
-                col += 1;
-                continue;
-            }
-            let look = looks[col];
-            let mut text = String::new();
-            let mut end = col;
-            while end < columns.end && looks[end] == look && !cells[end].skip {
-                let symbol = cells[end].symbol();
-                text.push_str(symbol);
-                // The cells a wide glyph covers hold blanks of their own.
-                end += symbol.width().max(1);
-            }
-            let look = look.at_sweep(looks, col);
-            let face = look.face(Family::Sans);
-            let mut width = self.text.run_width(&text, face, size);
-            let cut = width > right - x;
-            if cut {
-                (text, width) = self.ellipsized(&text, face, size, right - x);
-                if width > right - x {
-                    return;
-                }
-            }
-            if !look.hidden {
-                let at = Point::new(x, 0.0);
-                self.run(out, &text, at, &look, (face, size, Shaping::Advanced));
-            }
-            self.decorate(out, &look, x, x + width);
-            if cut {
-                return;
-            }
-            x += width;
-            col = end;
-        }
-    }
-
-    /// The longest start of `text` that is no wider than `room` with `…`
-    /// after it, and how wide it measures.
-    fn ellipsized(&mut self, text: &str, face: Face, size: f32, room: f32) -> (String, f32) {
-        let chars: Vec<char> = text.chars().collect();
-        let mut measure = |keep: usize| {
-            let mut cut: String = chars[..keep].iter().collect();
-            cut.truncate(cut.trim_end().len());
-            cut.push('…');
-            let width = self.text.run_width(&cut, face, size);
-            (cut, width)
-        };
-        let (mut fits, mut over) = (0, chars.len());
-        while fits < over {
-            let keep = (fits + over).div_ceil(2);
-            if measure(keep).1 <= room {
-                fits = keep;
-            } else {
-                over = keep - 1;
-            }
-        }
-        measure(fits)
-    }
-
-    /// A prose row's `columns` after its indent, laid out in flow: runs
-    /// of text in the proportional face, as wide as they measure; inline
-    /// `code` a cell per column, in the monospace face, on the text's
-    /// baseline and on a background that hugs it (see [`Self::chip`]).
-    pub(super) fn prose(
-        &mut self,
-        out: &mut Layers,
-        row: &Row<'_>,
-        columns: Range<usize>,
-        code: &[Range<u16>],
-    ) {
-        let (cells, looks) = (row.cells, row.looks);
-        let sans = Face {
-            family: Family::Sans,
-            bold: false,
-            italic: false,
-        };
-        let baseline = self.baseline("x", sans, theme::prose_size(self.metrics.font_size));
-        let is_code =
-            |i: usize| u16::try_from(i).is_ok_and(|i| code.iter().any(|r| r.contains(&i)));
-        let mut x = self.x_at(columns.start);
-        let mut col = columns.start;
-        while col < columns.end {
-            let look = looks[col];
-            if cells[col].skip {
-                col += 1;
-                continue;
-            }
-            let code = is_code(col);
-            let end = (col..columns.end)
-                .find(|&i| looks[i] != look || cells[i].skip || is_code(i) != code)
-                .unwrap_or(columns.end);
-            let look = look.at_sweep(looks, col);
-            let run: String = cells[col..end].iter().map(Cell::symbol).collect();
-            let reversed = cells[col].modifier.contains(Modifier::REVERSED);
-            let code_run = (code, end - col, reversed);
-            let width = self.prose_run(out, &run, x, &look, code_run, baseline);
-            x += width;
-            col = end;
-        }
-    }
-
-    /// One run of a prose row from `x`, `cells` wide if it is `code`:
-    /// its background, its text and its decorations. How wide it is.
-    pub(super) fn prose_run(
-        &mut self,
-        out: &mut Layers,
-        run: &str,
-        x: f32,
-        look: &Look,
-        (code, cells, reversed): (bool, usize, bool),
-        baseline: f32,
-    ) -> f32 {
-        let (face, size, width) = if code {
-            let size = self.metrics.font_size;
-            (
-                look.face(Family::Mono),
-                size,
-                cells as f32 * self.metrics.cell.width,
-            )
-        } else {
-            let (face, size) = (
-                look.face(Family::Sans),
-                theme::prose_size(self.metrics.font_size),
-            );
-            (face, size, self.text.run_width(run, face, size))
-        };
-        let (x0, x1) = (x.round(), (x + width).round());
-        // Selected code is highlighted across the row like the text
-        // around it.
-        if code && !reversed {
-            self.chip(out, look.bg, (x0, x1), baseline);
-        } else {
-            self.background(out, look.bg, x0, x1);
-        }
-        let shown = run.trim_end();
-        if !look.hidden && !shown.is_empty() {
-            // Monospace glyphs sit higher in the row than the prose
-            // face's: lowered onto its baseline.
-            let y = if code {
-                baseline - self.baseline(shown, face, size)
-            } else {
-                0.0
-            };
-            self.run(
-                out,
-                shown,
-                Point::new(x, y),
-                look,
-                (face, size, Shaping::Advanced),
-            );
-        }
-        self.decorate(out, look, x, x + width);
-        width
-    }
-
-    /// A block over the cell in column `column`, the character `under`
-    /// it cut out of the block in the cell's background color.
-    pub(super) fn cursor(&mut self, out: &mut Layers, column: u16, under: Option<&Cell>) {
-        let cell = self.metrics.cell;
-        let x = (self.origin + f32::from(column) * cell.width).round();
-        let next = (self.origin + f32::from(column + 1) * cell.width).round();
-        fill(
-            &mut out.under,
-            x,
-            0.0,
-            next - x,
-            cell.height,
-            self.palette.fg,
-        );
-        let Some(under) = under else {
-            return;
-        };
-        let look = Look::of(under, self.palette);
-        let cut = Look {
-            fg: look.bg,
-            bg: self.palette.fg,
-            underline: None,
-            strike: false,
-            ..look
-        };
-        if !under.skip {
-            self.symbol(out, under.symbol(), x, &cut);
-        }
-    }
-
     /// Backgrounds of `columns`, one rectangle per run of the same color.
     pub(super) fn backgrounds(&self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
         let edge = |col: usize| self.x_at(col).round();
@@ -485,43 +289,6 @@ impl Brush<'_> {
         }
     }
 
-    /// One symbol that is not plain ASCII, in the cells from `x`.
-    pub(super) fn symbol(&mut self, out: &mut Layers, symbol: &str, x: f32, look: &Look) {
-        let cell = self.metrics.cell;
-        let width = symbol.width().max(1);
-        let area = Rectangle::new(
-            Point::new(x, 0.0),
-            Size::new(cell.width * width as f32, cell.height),
-        );
-        if !look.hidden {
-            if let Some(kind) = held_kind(symbol) {
-                if let Some(quad) = held_quad(area, rgba(look.fg), kind) {
-                    out.under.push(quad);
-                }
-                self.decorate(out, look, area.x, area.x + area.width);
-                return;
-            }
-            let mut chars = symbol.chars();
-            let built_in = match (chars.next(), chars.next()) {
-                (Some(c), None) if width == 1 => {
-                    let atlas = self.text.atlas_mut();
-                    shapes::draw(&mut out.under, atlas, c, area, rgba(look.fg))
-                }
-                _ => false,
-            };
-            if !built_in && !symbol.trim().is_empty() {
-                let face = (
-                    look.face(Family::Mono),
-                    self.metrics.font_size,
-                    Shaping::Advanced,
-                );
-                let at = Point::new(area.center_x(), 0.0);
-                self.write(out, symbol, at, look, face, Align::Center);
-            }
-        }
-        self.decorate(out, look, area.x, area.x + area.width);
-    }
-
     pub(super) fn x_at(&self, col: usize) -> f32 {
         self.origin + col as f32 * self.metrics.cell.width
     }
@@ -561,42 +328,6 @@ impl Brush<'_> {
                 bg,
             );
         }
-    }
-
-    /// The two lines of a status swipe, in the row's own coordinates:
-    /// `from` leaving through the top, `to` coming in from the bottom.
-    /// The caller clips them to the row.
-    pub(super) fn slide_line(
-        &mut self,
-        out: &mut Layers,
-        cells: &[Cell],
-        slide: &aura_ui_terminal::TextSlide,
-    ) {
-        let Some(cell) = cells.get(usize::from(slide.x)) else {
-            return;
-        };
-        let look = Look::of(cell, self.palette);
-        let x = self.x_at(usize::from(slide.x));
-        let height = self.metrics.cell.height;
-        let face = (
-            look.face(Family::Sans),
-            self.metrics.font_size,
-            Shaping::Advanced,
-        );
-        self.run(
-            out,
-            &slide.from,
-            Point::new(x, -height * slide.t),
-            &look,
-            face,
-        );
-        self.run(
-            out,
-            &slide.to,
-            Point::new(x, height * (1.0 - slide.t)),
-            &look,
-            face,
-        );
     }
 
     /// A run of text from `at`, unless it is only spaces.
@@ -652,78 +383,4 @@ impl Brush<'_> {
             fill(&mut out.under, x0, mid, x1 - x0, t, look.fg);
         }
     }
-}
-
-/// Where `col` sits in a run of held-shimmer cells: its index and the
-/// run's length. Column offsets stand for character indexes; the labels
-/// that shimmer are one column wide per character.
-fn sweep_span(looks: &[Look], col: usize) -> Option<(u16, u16)> {
-    if !looks.get(col)?.sweep {
-        return None;
-    }
-    let mut start = col;
-    while start > 0 && looks[start - 1].sweep {
-        start -= 1;
-    }
-    let mut end = col + 1;
-    while end < looks.len() && looks[end].sweep {
-        end += 1;
-    }
-    Some((
-        u16::try_from(col - start).unwrap_or(u16::MAX),
-        u16::try_from(end - start).unwrap_or(u16::MAX),
-    ))
-}
-
-/// Mark the glyphs of `text` as one shimmer. A space has no quad.
-fn tag_shimmer(quads: &mut [Quad], text: &str, index: u16, len: u16, look: &Look) {
-    let base = rgba(look.fg);
-    let hi = rgba(look.hi);
-    let mut n = 0;
-    for (i, ch) in text.chars().enumerate() {
-        if ch.is_whitespace() {
-            continue;
-        }
-        let Some(quad) = quads.get_mut(n) else {
-            break;
-        };
-        quad.motion = Motion::Shimmer {
-            index: index.saturating_add(u16::try_from(i).unwrap_or(u16::MAX)),
-            len,
-            base,
-            hi,
-        };
-        n += 1;
-    }
-}
-
-/// The animated glyph `symbol` stands for, when the desktop retouches it.
-fn held_kind(symbol: &str) -> Option<GlyphKind> {
-    let mut chars = symbol.chars();
-    match (chars.next(), chars.next()) {
-        (Some(HELD_SPINNER), None) => Some(GlyphKind::Spinner),
-        (Some(c), None) if c == HELD_AURA[0] => Some(GlyphKind::Aura(0)),
-        (Some(c), None) if c == HELD_AURA[1] => Some(GlyphKind::Aura(1)),
-        _ => None,
-    }
-}
-
-/// A cell-sized stand-in for an animated glyph. Invisible until the frame
-/// stamps the current frame into it. The ink is kept on the motion.
-fn held_quad(area: Rectangle, color: [u8; 4], kind: GlyphKind) -> Option<Quad> {
-    let mut quad = Quad::solid(
-        area.x,
-        area.y,
-        area.x + area.width,
-        area.y + area.height,
-        [color[0], color[1], color[2], 255],
-    )?;
-    quad.color = [0, 0, 0, 0];
-    quad.motion = Motion::Glyph {
-        kind,
-        cell: CellPx::of(area),
-        color,
-        clip: None,
-    };
-    Some(quad)
 }

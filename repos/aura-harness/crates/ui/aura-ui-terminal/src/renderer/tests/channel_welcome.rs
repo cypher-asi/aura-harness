@@ -3,6 +3,7 @@
 
 use super::channels::channels_app;
 use super::*;
+use crate::events::ChannelCommand;
 use crate::events::{ChannelPostAuthor, ChannelPostView, UiCommand};
 
 /// The channels app with `#zode` open on its coordinator's chat.
@@ -90,7 +91,7 @@ fn the_welcome_is_prose_and_its_banner_stays_on_the_grid() {
 #[test]
 fn a_channel_with_a_post_shows_its_chat_instead() {
     let mut app = empty_channel();
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![ChannelPostView {
             seq: 1,
@@ -99,7 +100,7 @@ fn a_channel_with_a_post_shows_its_chat_instead() {
             at_ms: 1000,
             ..ChannelPostView::default()
         }],
-    });
+    }));
     let rows = render_rows_sized(&mut app, 140, 40);
     let screen = rows.join("\n");
     assert!(screen.contains("first message here"), "{screen}");

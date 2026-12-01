@@ -7,8 +7,8 @@ use super::fixtures::{agent, seed};
 use super::panels::{on_row, same_both_ways};
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
-    ChannelSummary, MailView, MergeEntryView, MergeQueueView, PlanView, TaskState, TaskView,
-    TodoState, TodoView, UiCommand,
+    ChannelCommand, ChannelSummary, MailView, MergeEntryView, MergeQueueView, PlanView, TaskState,
+    TaskView, TodoState, TodoView, UiCommand,
 };
 use aura_ui::repo::{ChangeKind, RepoChange, RepoView};
 use aura_ui_terminal::{PaneTab, RecordsTab, SidePanelTab};
@@ -142,7 +142,7 @@ fn queue_paints_from_its_view() {
     let mut h = stage();
     seed(&mut h);
     open_channel(&mut h);
-    h.apply([UiCommand::SetMergeQueue {
+    h.apply([UiCommand::Channel(ChannelCommand::SetMergeQueue {
         channel_id: "c1".into(),
         queue: MergeQueueView {
             target: "main".into(),
@@ -160,7 +160,7 @@ fn queue_paints_from_its_view() {
             older: 3,
             ..MergeQueueView::default()
         },
-    }]);
+    })]);
     open(&mut h, QUEUE);
     same_both_ways("rest-queue", &mut h);
 }

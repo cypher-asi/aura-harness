@@ -36,6 +36,7 @@ use aura_agent::AgentLoopConfig;
 use aura_core_types::AgentId;
 use aura_model::ModelProvider;
 use aura_store_db::ChannelStore;
+use aura_ui::events::ChannelCommand;
 use aura_ui::events::{is_typed_prompt, prompt_key, wants_summary, MessageData, MessageRole};
 use aura_ui::UiCommand;
 use serde::Deserialize;
@@ -393,10 +394,10 @@ impl Summarize {
 /// Send `summaries` of channel `channel_id` to the UI, for the whole app:
 /// a channel's HISTORY tab is not one agent's.
 async fn send(commands: &mpsc::Sender<UiCommand>, channel_id: &str, summaries: Vec<(u64, String)>) {
-    let command = UiCommand::SetPostSummaries {
+    let command = UiCommand::Channel(ChannelCommand::SetPostSummaries {
         channel_id: channel_id.to_string(),
         summaries,
-    };
+    });
     // A closed channel means the UI is gone; nobody is left to show it.
     let _ = commands.send(command).await;
 }

@@ -92,6 +92,7 @@ ModelRequest {
     prompt_cache_retention: None,
     cache_salt: None,
     plan_limit_fallback: None,
+    plan_affinity: None,
     metadata: ModelRequestMetadata {
         kind: Some(
             Auxiliary,

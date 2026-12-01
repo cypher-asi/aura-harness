@@ -6,8 +6,8 @@ use super::panels::{on_row, same_both_ways};
 use crate::shell::tests::{stage, Stage};
 use aura_core_types::memory::{MemoryAuthor, MemoryChange, MemoryPayload};
 use aura_ui::events::{
-    BenchStatus, BenchView, ChannelPostAuthor, ChannelPostView, ChannelSummary, MemoryLog,
-    UiCommand, WorkflowIgnition, WorkflowView,
+    BenchStatus, BenchView, ChannelCommand, ChannelPostAuthor, ChannelPostView, ChannelSummary,
+    MemoryLog, UiCommand, WorkflowIgnition, WorkflowView,
 };
 use aura_ui_terminal::{AgentsTab, PaneTab, RecordsTab, SidePanelTab};
 use winit::event::MouseButton;
@@ -85,7 +85,7 @@ fn a_channels_history_paints_from_its_view_under_the_pointer() {
     let mut h = stage();
     seed(&mut h);
     open_channel(&mut h);
-    h.apply([UiCommand::SetChannelPosts {
+    h.apply([UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".into(),
         posts: vec![ChannelPostView {
             seq: 1,
@@ -94,7 +94,7 @@ fn a_channels_history_paints_from_its_view_under_the_pointer() {
             at_ms: 1_704_200_000_000,
             ..ChannelPostView::default()
         }],
-    }]);
+    })]);
     open(&mut h, HISTORY);
     same_both_ways("items-history", &mut h);
     hover(&mut h, HISTORY, 0);

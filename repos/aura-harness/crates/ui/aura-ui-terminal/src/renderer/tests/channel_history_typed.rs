@@ -5,6 +5,7 @@ use super::channels::channels_app;
 use super::*;
 use crate::app::{HistoryKind, PaneTab, SidePanelTab};
 use crate::components::MessageRole;
+use crate::events::ChannelCommand;
 use crate::events::{prompt_key, ChannelPostAuthor, ChannelPostView, MessageData, UiCommand};
 use crossterm::event::{MouseButton, MouseEventKind};
 
@@ -40,7 +41,7 @@ fn typed_app() -> crate::App {
     ];
     history.extend((0..80).map(|n| at(MessageRole::Assistant, &format!("note {n}"), 10_000 + n)));
     app.process_command(UiCommand::LoadConversation(history));
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![ChannelPostView {
             seq: 1,
@@ -49,7 +50,7 @@ fn typed_app() -> crate::App {
             at_ms: DAY + 3_500,
             ..ChannelPostView::default()
         }],
-    });
+    }));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelHistory));
     app
 }
@@ -78,13 +79,13 @@ fn test_history_lists_what_the_user_typed_to_the_coordinator_among_the_posts() {
 #[test]
 fn test_a_long_typed_message_shows_its_summary_by_its_prompt_key() {
     let mut app = typed_app();
-    app.process_command(UiCommand::SetPostSummaries {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPostSummaries {
         channel_id: "c1".to_string(),
         summaries: vec![(
             prompt_key(LONG),
             "Footer links open in new tabs".to_string(),
         )],
-    });
+    }));
     let summary = app.channel_history()[2].summary.clone();
     assert_eq!(summary.as_deref(), Some("Footer links open in new tabs"));
     let rows = render_rows_sized(&mut app, 160, 40).join("\n");
