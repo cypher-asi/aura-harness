@@ -343,6 +343,9 @@ async fn run_prompt(
     mut turn: TurnParts<'_>,
 ) -> Outcome {
     drain_stale_inbox(session).await;
+    // Before either path pushes this turn's message. The chat and the
+    // record keep the full transcript; only the model copy is reduced.
+    super::channels::prepare_model_context(session.definition.as_deref(), &mut session.messages);
     begin_task(session, &prompt, planning).await;
     let started = Instant::now();
     let model = turn.agent_loop.config().model.clone();
