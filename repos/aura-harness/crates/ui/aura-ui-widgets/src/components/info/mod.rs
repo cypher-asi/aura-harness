@@ -24,14 +24,25 @@
 //! Its words (title, sections, plain values) are the chat's `text` in a
 //! view over the chat or a dialog, and a step under it, `list_primary`,
 //! in a side panel ([`Info::side_panel`]).
+//!
+//! It keeps what it was asked to show as well as its lines
+//! ([`Info::into_doc`]), for a front end that sets documents out itself.
+
+mod doc;
+mod layout;
+mod text;
+
+pub use doc::{ButtonSpot, InfoBlock, InfoDoc};
+pub use text::truncate_line;
+pub(crate) use text::wrap;
 
 use super::StatusDot;
 use crate::themes::Theme;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 /// Columns of a fact's label, unless [`Info::label_width`] sets others.
 const LABEL_WIDTH: usize = 10;
@@ -41,6 +52,8 @@ const BAR_WIDTH: usize = 10;
 const INDENT: &str = "  ";
 /// The fewest columns an item's detail is drawn in; fewer drop it.
 const MIN_DETAIL: usize = 4;
+/// Between two buttons on a line.
+const BUTTON_GAP: &str = "  ";
 
 /// How a fact's value is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,10 +94,12 @@ pub struct Info<'t> {
     width: usize,
     label_width: usize,
     wrap_values: bool,
+    side_panel: bool,
     theme: &'t Theme,
     /// The gray of its words: its title, sections and plain values
     plain: Color,
     lines: Vec<Line<'static>>,
+    blocks: Vec<InfoBlock>,
 }
 
 impl<'t> Info<'t> {
@@ -93,9 +108,11 @@ impl<'t> Info<'t> {
             width,
             label_width: LABEL_WIDTH,
             wrap_values: false,
+            side_panel: false,
             theme,
             plain: theme.colors.text,
             lines: Vec::new(),
+            blocks: Vec::new(),
         }
     }
 
@@ -103,6 +120,7 @@ impl<'t> Info<'t> {
     /// chat's `text`, as the lists beside it read.
     #[must_use]
     pub const fn side_panel(mut self) -> Self {
+        self.side_panel = true;
         self.plain = self.theme.colors.list_primary;
         self
     }
@@ -124,38 +142,26 @@ impl<'t> Info<'t> {
 
     /// What the document describes, at its top, in its gray.
     pub fn title(&mut self, text: &str) {
-        self.flush(text, self.plain());
+        self.add(InfoBlock::Title(text.to_owned()));
     }
 
     /// How the thing is doing, under its title: the accent.
     pub fn status(&mut self, text: &str) {
-        self.flush(text, Style::default().fg(self.theme.colors.success));
+        self.add(InfoBlock::Status(text.to_owned()));
     }
 
     /// A muted remark at the left edge, wrapped.
     pub fn note(&mut self, text: &str) {
-        let style = self.muted();
-        for line in wrap(text, self.width) {
-            self.lines.push(Line::from(Span::styled(line, style)));
-        }
+        self.add(InfoBlock::Note(text.to_owned()));
     }
 
     /// A section's title, after a blank row unless it opens the document,
     /// then its muted `note`.
     pub fn section(&mut self, title: &str, note: Option<&str>) {
-        if !self.lines.is_empty() {
-            self.blank();
-        }
-        let title = truncate_line(title, self.width);
-        let room = self.width.saturating_sub(title.width() + 2);
-        let mut spans = vec![Span::styled(title, self.plain())];
-        if let Some(note) = note.filter(|_| room > 0) {
-            spans.push(Span::styled(
-                format!("  {}", truncate_line(note, room)),
-                self.muted(),
-            ));
-        }
-        self.lines.push(Line::from(spans));
+        self.add(InfoBlock::Section {
+            title: title.to_owned(),
+            note: note.map(str::to_owned),
+        });
     }
 
     /// A section's title led by a status dot, after a blank row unless it
@@ -163,24 +169,11 @@ impl<'t> Info<'t> {
     /// The dot is the one colored cell; the title is a list item's first
     /// line, in `list_primary` as every list's are, and is never bold.
     pub fn marked_section(&mut self, dot: StatusDot, title: &str, note: Option<&str>) {
-        if !self.lines.is_empty() {
-            self.blank();
-        }
-        let lead = dot.glyph().width() + 1;
-        let title = truncate_line(title, self.width.saturating_sub(lead));
-        let room = self.width.saturating_sub(lead + title.width() + 2);
-        let mut spans = vec![
-            dot.span(self.theme),
-            Span::raw(" "),
-            Span::styled(title, Style::default().fg(self.theme.colors.list_primary)),
-        ];
-        if let Some(note) = note.filter(|note| room > 0 && !note.trim().is_empty()) {
-            spans.push(Span::styled(
-                format!("  {}", truncate_line(note, room)),
-                self.muted(),
-            ));
-        }
-        self.lines.push(Line::from(spans));
+        self.add(InfoBlock::MarkedSection {
+            dot,
+            title: title.to_owned(),
+            note: note.map(str::to_owned),
+        });
     }
 
     /// `  text`, indented like an item, in `foreground`: a line the
@@ -188,16 +181,10 @@ impl<'t> Info<'t> {
     /// links are. Returns its index among the document's lines, for the
     /// caller to find it under the pointer.
     pub fn link(&mut self, text: &str, hovered: bool) -> usize {
-        let text = truncate_line(text, self.width.saturating_sub(INDENT.len()));
-        let style = if hovered {
-            self.plain().add_modifier(Modifier::UNDERLINED)
-        } else {
-            self.plain()
-        };
-        self.lines.push(Line::from(vec![
-            Span::raw(INDENT),
-            Span::styled(text, style),
-        ]));
+        self.add(InfoBlock::Link {
+            text: text.to_owned(),
+            hovered,
+        });
         self.lines.len() - 1
     }
 
@@ -206,31 +193,23 @@ impl<'t> Info<'t> {
     /// document wraps values (cut to fit). Returns its index among the
     /// document's lines, as [`Self::link`] does.
     pub fn link_fact(&mut self, label: &str, value: &str, hovered: bool) -> usize {
-        let hover = self.plain().add_modifier(Modifier::UNDERLINED);
-        self.styled_link_fact(label, value, hovered.then_some(hover))
+        self.add_link_fact(label, value, (hovered, false))
     }
 
     /// [`Self::link_fact`] for a link to an agent: plain at rest, and in
     /// the accent and underlined while `hovered`, as the chat's agent codes
     /// light. Returns the line's index.
     pub fn agent_link_fact(&mut self, label: &str, value: &str, hovered: bool) -> usize {
-        let hover = self
-            .plain()
-            .fg(self.theme.colors.success)
-            .add_modifier(Modifier::UNDERLINED);
-        self.styled_link_fact(label, value, hovered.then_some(hover))
+        self.add_link_fact(label, value, (hovered, true))
     }
 
-    /// A fact line whose value is drawn in `hover` when given, else plain.
-    fn styled_link_fact(&mut self, label: &str, value: &str, hover: Option<Style>) -> usize {
-        let room = self.width.saturating_sub(INDENT.len() + self.label_width);
-        let style = hover.unwrap_or_else(|| self.plain());
-        let label = self.label(label);
-        self.lines.push(Line::from(vec![
-            Span::raw(INDENT),
-            label,
-            Span::styled(truncate_line(value, room), style),
-        ]));
+    fn add_link_fact(&mut self, label: &str, value: &str, (hovered, agent): (bool, bool)) -> usize {
+        self.add(InfoBlock::LinkFact {
+            label: label.to_owned(),
+            value: value.to_owned(),
+            hovered,
+            agent,
+        });
         self.lines.len() - 1
     }
 
@@ -244,77 +223,30 @@ impl<'t> Info<'t> {
     /// cut to fit (or wrapped under itself, see [`Self::wrap_values`]). A
     /// fact without a value shows a muted `—`.
     pub fn fact(&mut self, label: &str, value: &str, kind: Value) {
-        let (value, kind) = if value.trim().is_empty() {
-            ("—", Value::Quiet)
-        } else {
-            (value, kind)
-        };
-        let lead = INDENT.len() + self.label_width;
-        let room = self.width.saturating_sub(lead);
-        let style = kind.style(self.theme, self.plain);
-        let label = self.label(label);
-        if !self.wrap_values {
-            self.lines.push(Line::from(vec![
-                Span::raw(INDENT),
-                label,
-                Span::styled(truncate_line(value, room), style),
-            ]));
-            return;
-        }
-        let mut first = Some(label);
-        for chunk in wrap(value, room) {
-            let lead = match first.take() {
-                Some(label) => vec![Span::raw(INDENT), label],
-                None => vec![Span::raw(" ".repeat(lead))],
-            };
-            let mut spans = lead;
-            spans.push(Span::styled(chunk, style));
-            self.lines.push(Line::from(spans));
-        }
+        self.add(InfoBlock::Fact {
+            label: label.to_owned(),
+            value: value.to_owned(),
+            kind,
+        });
     }
 
     /// A [`Self::fact`] about a use: a bar `percent` full before the value.
     pub fn bar(&mut self, label: &str, percent: u8, value: &str, kind: Value) {
-        let filled = (usize::from(percent) * BAR_WIDTH)
-            .div_ceil(100)
-            .min(BAR_WIDTH);
-        let room = self
-            .width
-            .saturating_sub(INDENT.len() + self.label_width + BAR_WIDTH + 1);
-        let label = self.label(label);
-        self.lines.push(Line::from(vec![
-            Span::raw(INDENT),
-            label,
-            Span::styled(
-                "█".repeat(filled),
-                Style::default().fg(self.theme.colors.success),
-            ),
-            Span::styled(
-                "░".repeat(BAR_WIDTH - filled),
-                Style::default().fg(self.theme.colors.faint),
-            ),
-            Span::raw(" "),
-            Span::styled(
-                truncate_line(value, room),
-                kind.style(self.theme, self.plain),
-            ),
-        ]));
+        self.add(InfoBlock::Bar {
+            label: label.to_owned(),
+            percent,
+            value: value.to_owned(),
+            kind,
+        });
     }
 
     /// `  text  detail`: one thing a section lists, then an optional muted
     /// detail, which is cut first and dropped when there is no room.
     pub fn item(&mut self, text: &str, detail: Option<&str>) {
-        let room = self.width.saturating_sub(INDENT.len());
-        let text = truncate_line(text, room);
-        let left = room.saturating_sub(text.width() + 2);
-        let mut spans = vec![Span::raw(INDENT), Span::styled(text, self.plain())];
-        if let Some(detail) = detail.filter(|detail| !detail.is_empty() && left >= MIN_DETAIL) {
-            spans.push(Span::styled(
-                format!("  {}", truncate_line(detail, left)),
-                self.muted(),
-            ));
-        }
-        self.lines.push(Line::from(spans));
+        self.add(InfoBlock::Item {
+            text: text.to_owned(),
+            detail: detail.map(str::to_owned),
+        });
     }
 
     /// Each of `items` as an [`Self::item`], or `none`.
@@ -335,20 +267,10 @@ impl<'t> Info<'t> {
     /// Prose in a section, indented like its facts and wrapped. Blank
     /// lines in `text` are kept.
     pub fn text(&mut self, text: &str, kind: Value) {
-        let room = self.width.saturating_sub(INDENT.len());
-        let style = kind.style(self.theme, self.plain);
-        for paragraph in text.lines() {
-            if paragraph.trim().is_empty() {
-                self.blank();
-                continue;
-            }
-            for line in wrap(paragraph, room) {
-                self.lines.push(Line::from(vec![
-                    Span::raw(INDENT),
-                    Span::styled(line, style),
-                ]));
-            }
-        }
+        self.add(InfoBlock::Text {
+            text: text.to_owned(),
+            kind,
+        });
     }
 
     /// `  ✓ name      detail`: an item marked by a glyph in `color`, the
@@ -360,18 +282,13 @@ impl<'t> Info<'t> {
         (name, name_width): (&str, usize),
         detail: &str,
     ) {
-        let name = truncate_line(name, name_width);
-        let pad = " ".repeat(name_width.saturating_sub(name.width()));
-        let used = INDENT.len() + glyph.width() + 1 + name_width + 2;
-        let detail = truncate_line(detail, self.width.saturating_sub(used));
-        self.lines.push(Line::from(vec![
-            Span::raw(INDENT),
-            Span::styled(glyph.to_string(), Style::default().fg(color)),
-            Span::raw(" "),
-            Span::styled(format!("{name}{pad}"), self.plain()),
-            Span::raw("  "),
-            Span::styled(detail, self.muted()),
-        ]));
+        self.add(InfoBlock::Marked {
+            glyph: glyph.to_owned(),
+            color,
+            name: name.to_owned(),
+            name_width,
+            detail: detail.to_owned(),
+        });
     }
 
     /// `[p] pull changes  [s] sleep`: the keys that work the thing, after
@@ -380,30 +297,33 @@ impl<'t> Info<'t> {
         if actions.is_empty() {
             return;
         }
-        if !self.lines.is_empty() {
-            self.blank();
+        let actions = actions
+            .iter()
+            .map(|(key, label)| (*key, (*label).to_owned()));
+        self.add(InfoBlock::Actions(actions.collect()));
+    }
+
+    /// `[ pull changes ]  [ sleep ]`: buttons that work the thing, after a
+    /// blank row, as many to a line as fit, each in `text` and the one the
+    /// pointer is over shaded. Returns where each is drawn, for the caller
+    /// to find them under the pointer.
+    pub fn buttons(&mut self, buttons: &[(&str, bool)]) -> Vec<ButtonSpot> {
+        if buttons.is_empty() {
+            return Vec::new();
         }
-        let mut spans = Vec::new();
-        for (index, (key, label)) in actions.iter().enumerate() {
-            if index > 0 {
-                spans.push(Span::raw("  "));
-            }
-            spans.push(Span::styled(
-                format!("[{key}]"),
-                Style::default().fg(self.theme.colors.primary),
-            ));
-            spans.push(Span::styled(format!(" {label}"), self.muted()));
-        }
-        self.lines.push(Line::from(spans));
+        let buttons: Vec<_> = buttons
+            .iter()
+            .map(|(label, hovered)| ((*label).to_owned(), *hovered))
+            .collect();
+        let spots = self.lay_out_buttons(&buttons);
+        self.blocks.push(InfoBlock::Buttons(buttons));
+        spots
     }
 
     /// Lines drawn elsewhere, indented like a section's facts; they were
     /// laid out [`INDENT`] narrower than the document.
     pub fn indented(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
-        for mut line in lines {
-            line.spans.insert(0, Span::raw(INDENT));
-            self.lines.push(line);
-        }
+        self.add(InfoBlock::Indented(lines.into_iter().collect()));
     }
 
     /// Columns left for lines passed to [`Self::indented`].
@@ -412,16 +332,35 @@ impl<'t> Info<'t> {
     }
 
     pub fn blank(&mut self) {
-        self.lines.push(Line::default());
+        self.add(InfoBlock::Blank);
     }
 
     pub fn into_lines(self) -> Vec<Line<'static>> {
         self.lines
     }
 
-    fn flush(&mut self, text: &str, style: Style) {
-        let text = truncate_line(text, self.width);
-        self.lines.push(Line::from(Span::styled(text, style)));
+    /// What the document was asked to show and how it sets it, which lays
+    /// out again into its lines ([`InfoDoc::lines`]).
+    #[must_use]
+    pub fn into_doc(self) -> InfoDoc {
+        self.into_parts().1
+    }
+
+    /// The document's lines, and what it was asked to show.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<Line<'static>>, InfoDoc) {
+        let doc = InfoDoc {
+            label_width: self.label_width,
+            wrap_values: self.wrap_values,
+            side_panel: self.side_panel,
+            blocks: self.blocks,
+        };
+        (self.lines, doc)
+    }
+
+    fn add(&mut self, block: InfoBlock) {
+        self.lay_out(&block);
+        self.blocks.push(block);
     }
 
     /// `label` padded to the label column, with a space kept after it.
@@ -438,68 +377,6 @@ impl<'t> Info<'t> {
     fn muted(&self) -> Style {
         Style::default().fg(self.theme.colors.muted)
     }
-}
-
-/// `text` on one line, cut to `width` columns and ending in `…` when cut.
-/// Line breaks and other control characters turn into spaces, but unlike
-/// [`super::truncate_record_info`] runs of spaces are kept, so text spaced
-/// into columns stays in them.
-pub fn truncate_line(text: &str, width: usize) -> String {
-    let line: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let line = line.trim_end();
-    if line.width() <= width {
-        return line.to_string();
-    }
-    if width == 0 {
-        return String::new();
-    }
-    let mut cut = String::new();
-    let mut used = 1;
-    for c in line.chars() {
-        let char_width = c.width().unwrap_or(0);
-        if used + char_width > width {
-            break;
-        }
-        used += char_width;
-        cut.push(c);
-    }
-    cut.push('…');
-    cut
-}
-
-/// `text` broken at spaces into lines at most `width` columns wide; a
-/// word longer than a line is broken where it reaches the edge.
-pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    let mut used = 0;
-    for word in text.split_whitespace() {
-        if used > 0 && used + 1 + word.width() > width {
-            lines.push(std::mem::take(&mut line));
-            used = 0;
-        }
-        if used > 0 {
-            line.push(' ');
-            used += 1;
-        }
-        for c in word.chars() {
-            let char_width = c.width().unwrap_or(0);
-            if used > 0 && used + char_width > width {
-                lines.push(std::mem::take(&mut line));
-                used = 0;
-            }
-            line.push(c);
-            used += char_width;
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
 }
 
 #[cfg(test)]

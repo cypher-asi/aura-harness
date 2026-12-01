@@ -2,15 +2,16 @@
 //! the inbox and the memories, under a KERNEL | MEMBERS | POLICIES | INBOX
 //! | MEMORY header bar.
 
-use super::chrome::{render_body_block, Body, ScrollView};
+use super::chrome::{render_body_block, Body};
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
 use super::text::display_width;
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, CellState};
 use crate::events::{RecordStatus, RecordSummary};
+use crate::view::{ListRow, ListView, RecordRow};
 use crate::{
     app::{DetailView, HoverTarget, Pane, RecordsTab},
-    App, Theme,
+    App, PaneTab, Theme,
 };
 use ratatui::{
     layout::Rect,
@@ -107,66 +108,75 @@ fn header_info(app: &App, tab: RecordsTab, theme: &Theme) -> Option<HeaderInfo> 
 /// Draw the kernel's records into `inner`, the body below the tab bar of
 /// the panel bordered by `area`.
 fn render_records(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme: &Theme) {
-    let records = app.records();
-    if records.is_empty() {
+    if app.records().is_empty() {
         render_empty_records(frame, inner, theme);
         return;
     }
 
-    let body = Body::new(area, inner);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_records_scroll(visible);
     app.set_record_rows_area(body.rows());
-    let lines = build_record_lines(app, body.width(), scroll, visible, theme);
-    let view = ScrollView {
-        total: app.records().len(),
-        visible,
-        first: scroll,
-    };
-    body.draw(frame, lines, view, theme);
+    let list = records_list(app, (scroll, visible));
+    let tab = PaneTab::Records(RecordsTab::Kernel);
+    body.draw_list(frame, app, (tab, list), theme);
 }
 
 fn render_empty_records(frame: &mut Frame, inner: Rect, theme: &Theme) {
     render_empty(frame, inner, "No records yet.", theme);
 }
 
-/// Lines `width` columns wide for the `rows` records starting at index
-/// `first`. The record shown over the chat is highlighted.
-fn build_record_lines<'a>(
-    app: &App,
-    width: usize,
-    first: usize,
-    rows: usize,
-    theme: &Theme,
-) -> Vec<Line<'a>> {
+/// The `visible` records on screen from index `first`, the one shown over
+/// the chat selected.
+fn records_list(app: &App, (first, visible): (usize, usize)) -> ListView {
     let shown =
         matches!(app.detail_view(), Some(DetailView::Record)).then(|| app.selected_record());
     let hovered = match app.hover() {
         Some(HoverTarget::RecordRow(index)) => Some(index),
         _ => None,
     };
-    let mut lines: Vec<Line> = Vec::new();
-
-    for (i, record) in app.records().iter().enumerate().skip(first).take(rows) {
-        let highlighted = shown == Some(i);
-        lines.push(record_line(
-            record,
-            (highlighted, hovered == Some(i)),
-            width,
-            theme,
-        ));
+    let rows = app
+        .records()
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+        .map(|(i, record)| {
+            let state = CellState::of(shown == Some(i), hovered == Some(i));
+            ListRow::Record(record_row(record, state))
+        })
+        .collect();
+    ListView {
+        rows,
+        first,
+        total: app.records().len(),
+        ..ListView::default()
     }
-    lines
 }
 
-/// One record row `width` columns wide; `(highlighted, hovered)` say
-/// whether it is shown over the chat and whether the mouse is over it.
-fn record_line<'a>(
-    record: &RecordSummary,
-    (highlighted, hovered): (bool, bool),
-    width: usize,
-    theme: &Theme,
-) -> Line<'a> {
+/// What `record`'s row shows, in `state`. A record without the what and
+/// group columns shows its one-line summary after the kind.
+fn record_row(record: &RecordSummary, state: CellState) -> RecordRow {
+    let (what, detail) = if record.what.is_empty() {
+        (None, &record.info)
+    } else {
+        let columns = (record.what.clone(), record.group.clone());
+        (Some(columns), &record.detail)
+    };
+    RecordRow {
+        state,
+        seq: record.seq,
+        status: record.status,
+        kind: record.tx_kind.clone(),
+        what,
+        detail: detail.clone(),
+    }
+}
+
+/// A record's row `width` columns wide: in the accent while the record is
+/// shown over the chat, filled while the pointer is over it.
+pub(crate) fn record_line(record: &RecordRow, width: usize, theme: &Theme) -> Line<'static> {
+    let highlighted = record.state == CellState::Selected;
     let line_style = if highlighted {
         Style::default().fg(theme.colors.primary)
     } else {
@@ -179,17 +189,17 @@ fn record_line<'a>(
         Style::default().fg(theme.colors.muted)
     };
 
-    let (fixed_spans, detail) = record_spans(record, highlighted, line_style, theme);
+    let fixed_spans = record_spans(record, highlighted, line_style, theme);
     let used: usize = fixed_spans.iter().map(|s| display_width(&s.content)).sum();
     // One column for the separator space before the detail text.
     let available = width.saturating_sub(used + 1);
-    let info_display = truncate_record_info(detail, available);
+    let info_display = truncate_record_info(&record.detail, available);
 
     let mut spans = fixed_spans;
     if !info_display.is_empty() {
         spans.push(Span::styled(format!(" {info_display}"), hash_style));
     }
-    if hovered && !highlighted {
+    if record.state == CellState::Hovered {
         let bg = theme.colors.surface_hover;
         let filled: usize = spans.iter().map(|s| display_width(&s.content)).sum();
         spans.push(Span::raw(" ".repeat(width.saturating_sub(filled))));
@@ -201,31 +211,28 @@ fn record_line<'a>(
 }
 
 /// The prefix, sequence, status and kind columns, plus the what and group
-/// columns of records that have them, and the detail text to show after.
-fn record_spans<'a, 'r>(
-    record: &'r RecordSummary,
+/// columns of records that have them.
+fn record_spans(
+    record: &RecordRow,
     highlighted: bool,
     line_style: Style,
     theme: &Theme,
-) -> (Vec<Span<'a>>, &'r str) {
+) -> Vec<Span<'static>> {
     let prefix = " ";
     let kind_style = if highlighted {
         line_style
     } else {
-        Style::default().fg(record_kind_color(&record.tx_kind, theme))
+        Style::default().fg(record_kind_color(&record.kind, theme))
     };
 
     let mut fixed_spans = vec![
         Span::styled(prefix, line_style),
         Span::styled(format!("#{:<3}", record.seq), line_style),
         status_span(record.status, theme),
-        Span::styled(fit_column(&record.tx_kind, KIND_WIDTH), kind_style),
+        Span::styled(fit_column(&record.kind, KIND_WIDTH), kind_style),
     ];
-    // Records without columns show their one-line summary after the kind.
-    let detail = if record.what.is_empty() {
-        &record.info
-    } else {
-        let is_failure = matches!(record.what.as_str(), "error" | "failed");
+    if let Some((what, group)) = &record.what {
+        let is_failure = matches!(what.as_str(), "error" | "failed");
         let what_style = if highlighted {
             line_style
         } else if is_failure {
@@ -234,16 +241,15 @@ fn record_spans<'a, 'r>(
             Style::default().fg(theme.colors.list_primary)
         };
         fixed_spans.push(Span::styled(
-            format!(" {}", fit_column(&record.what, WHAT_WIDTH)),
+            format!(" {}", fit_column(what, WHAT_WIDTH)),
             what_style,
         ));
         fixed_spans.push(Span::styled(
-            format!(" {}", fit_column(&record.group, GROUP_WIDTH)),
+            format!(" {}", fit_column(group, GROUP_WIDTH)),
             Style::default().fg(theme.colors.muted),
         ));
-        &record.detail
-    };
-    (fixed_spans, detail)
+    }
+    fixed_spans
 }
 
 /// The status column: a glyph in the status's color.

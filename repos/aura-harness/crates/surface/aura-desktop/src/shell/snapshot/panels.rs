@@ -1,7 +1,7 @@
-//! The side panels' lists drawn from their views paint exactly what the
-//! grid's cells did. Each screen is painted both ways, nothing kept, and
-//! compared pixel for pixel; then from a grid with nothing under the
-//! lists, which must not change a pixel either. With
+//! The side panels' lists and documents drawn from their views paint
+//! exactly what the grid's cells did. Each screen is painted both ways,
+//! nothing kept, and compared pixel for pixel; then from a grid with
+//! nothing under the panels, which must not change a pixel either. With
 //! `AURA_DESKTOP_SNAPSHOTS` set, a screen that differs is saved both
 //! ways, with a picture of the pixels that differ.
 
@@ -16,20 +16,23 @@ use aura_ui::events::{
     ProcessKind, ProcessStatus, ProcessSummary, TraceNode, TraceNodeStatus, UiCommand,
 };
 use aura_ui_terminal::components::CellState;
-use aura_ui_terminal::view::{ListRow, PaneView};
-use aura_ui_terminal::{PaneTab, RecordsTab, SidePanelTab};
+use aura_ui_terminal::view::{ListRow, ListView, PaneView};
+use aura_ui_terminal::{ListBand, PaneTab, RecordsTab, SidePanelTab};
 use ratatui::buffer::Cell;
 use winit::event::{MouseButton, MouseScrollDelta};
 
 const MEMBERS: PaneTab = PaneTab::Records(RecordsTab::Members);
 const TRACE: PaneTab = PaneTab::Side(SidePanelTab::Trace);
 
-/// Draw the screen, then check it paints the same from the lists' views
-/// as from the grid, and that the lists are painted from their views.
+/// Draw the screen, then check it paints the same from the panels' views
+/// as from the grid, and that the panels are painted from their views.
 pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
     h.shell.frame(h.now);
     let shell = &h.shell;
-    assert!(!shell.lists.is_empty(), "{name}: no list drawn from a view");
+    assert!(
+        !shell.lists.is_empty(),
+        "{name}: no panel drawn from a view"
+    );
     let native = afresh_from(shell, (&shell.cells, &shell.lists));
     let grid = afresh_from(shell, (&shell.cells, &[]));
     if native != grid {
@@ -40,22 +43,27 @@ pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
     let blank = blank_lists(shell);
     assert!(
         afresh_from(shell, (&blank, &shell.lists)) == native,
-        "{name}: a list is painted from the grid's cells"
+        "{name}: a panel is painted from the grid's cells"
     );
     snapshot(name, h);
 }
 
-/// The grid with nothing in the rows of the lists drawn from their views,
-/// but for rows something was drawn over.
+/// The band `view` is drawn in, among `bands`: panels side by side may
+/// start their bands on the same row.
+pub(super) fn band_of<'a>(bands: &'a [ListBand], view: &PaneView) -> Option<&'a ListBand> {
+    bands
+        .iter()
+        .find(|b| b.rows.start == view.rows.y && b.columns.contains(&view.rows.x))
+}
+
+/// The grid with nothing in the rows of the panels drawn from their
+/// views, but for rows something was drawn over.
 fn blank_lists(shell: &Shell) -> Vec<Cell> {
     let mut cells = shell.cells.clone();
     let cols = usize::from(shell.cols);
     let tui = &shell.tabs.front().tui;
     for view in tui.pane_views() {
-        let band = tui
-            .list_bands()
-            .iter()
-            .find(|b| b.rows.start == view.rows.y);
+        let band = band_of(tui.list_bands(), view);
         let rows = view.rows.y..view.rows.bottom();
         for y in rows.filter(|&y| band.is_none_or(|b| b.covered(y).next().is_none())) {
             for x in view.rows.x..view.rows.right() {
@@ -94,22 +102,24 @@ fn save_diff(name: &str, shell: &Shell, native: &[u8], grid: &[u8]) {
     }
 }
 
-/// The view of the list `tab` shows.
+/// The view of what `tab` shows.
 pub(super) fn view_of(h: &Stage, tab: PaneTab) -> PaneView {
     let views = h.shell.tabs.front().tui.pane_views();
     let view = views.iter().find(|view| view.tab == tab);
-    view.expect("the list is drawn from its view").clone()
+    view.expect("the panel is drawn from its view").clone()
+}
+
+/// The list `tab` shows.
+pub(super) fn list_of(h: &Stage, tab: PaneTab) -> ListView {
+    let view = view_of(h, tab);
+    view.list().expect("the tab shows a list").clone()
 }
 
 /// The window point in the middle of the `k`th row drawn of the list
 /// `tab` shows, at the list's taller pitch.
 pub fn on_row(h: &Stage, tab: PaneTab, k: u16) -> Point {
     let view = view_of(h, tab);
-    let tui = &h.shell.tabs.front().tui;
-    let band = tui
-        .list_bands()
-        .iter()
-        .find(|b| b.rows.start == view.rows.y);
+    let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
     let tall = f32::from(band.expect("the list is drawn taller").tall);
     let (cell, area) = (h.shell.metrics.cell, h.shell.grid_area());
     let origin = h.shell.metrics.origin(area, h.shell.cols);
@@ -194,8 +204,8 @@ fn members_paint_from_their_view_as_from_the_grid() {
 
 /// The states MEMBERS' rows are drawn in.
 fn member_states(h: &Stage) -> Vec<CellState> {
-    let view = view_of(h, MEMBERS);
-    let items = view.list.rows.iter().filter_map(ListRow::item);
+    let list = list_of(h, MEMBERS);
+    let items = list.rows.iter().filter_map(ListRow::item);
     items.map(|item| item.state).collect()
 }
 
@@ -204,7 +214,7 @@ fn trace_paints_from_its_view_as_from_the_grid_as_it_scrolls() {
     let mut h = stage();
     on_trace(&mut h, 40);
     same_both_ways("panels-trace", &mut h);
-    let first = view_of(&h, TRACE).list.first;
+    let first = list_of(&h, TRACE).first;
 
     h.shell.pointer_moved(on_row(&h, TRACE, 2));
     // Up from the newest steps, or down from the oldest.
@@ -214,11 +224,7 @@ fn trace_paints_from_its_view_as_from_the_grid_as_it_scrolls() {
         h.shell.wheel(delta, h.now);
         h.shell.frame(h.now);
     }
-    assert_ne!(
-        view_of(&h, TRACE).list.first,
-        first,
-        "the wheel scrolled it"
-    );
+    assert_ne!(list_of(&h, TRACE).first, first, "the wheel scrolled it");
     same_both_ways("panels-trace-scrolled", &mut h);
 }
 
@@ -230,11 +236,7 @@ fn a_notice_over_trace_still_comes_from_the_grid() {
     h.shell.copied(0, Err(words.join(" ")));
     h.shell.frame(h.now);
     let view = view_of(&h, TRACE);
-    let tui = &h.shell.tabs.front().tui;
-    let band = tui
-        .list_bands()
-        .iter()
-        .find(|b| b.rows.start == view.rows.y);
+    let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
     let band = band.expect("TRACE is drawn taller");
     assert!(
         band.rows.clone().any(|y| band.covered(y).next().is_some()),

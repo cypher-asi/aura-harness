@@ -9,7 +9,8 @@
 //! ([`ROW_INSET`](crate::components::ROW_INSET)), as do the heads over
 //! the columns of a list.
 
-use crate::view::{ListView, PaneView};
+use crate::components::InfoDoc;
+use crate::view::{BodyView, DocView, ListView, PaneView};
 use crate::{App, PaneTab, Theme};
 use ratatui::{
     layout::Rect,
@@ -42,7 +43,7 @@ pub(super) const fn pad_top(inner: Rect) -> Rect {
 
 /// `area` inside its blank side columns, where headings and text go. An
 /// area too narrow for them keeps its columns.
-pub(super) const fn pad_sides(area: Rect) -> Rect {
+pub(crate) const fn pad_sides(area: Rect) -> Rect {
     if area.width <= 2 * PAD_SIDE {
         return area;
     }
@@ -206,7 +207,31 @@ impl Body {
             panel: self.panel,
             rows: self.rows,
             pinned: self.pinned,
-            list,
+            body: BodyView::List(Box::new(list)),
+        });
+    }
+
+    /// Draw `lines`, the info document `doc` that `tab` shows laid out
+    /// [`Body::text_width`] columns wide, from line `first` (which the tab
+    /// keeps inside it), inside the side padding, then the scrollbar, and
+    /// hand the document to a front end that draws the panels (see
+    /// [`App::document_band`]).
+    pub(super) fn draw_doc(
+        &self,
+        frame: &mut Frame,
+        app: &mut App,
+        (tab, first): (PaneTab, usize),
+        (lines, doc): (Vec<Line<'_>>, InfoDoc),
+        theme: &Theme,
+    ) {
+        self.draw_document(frame, lines, first, theme);
+        app.document_band(self.panel, self.rows);
+        app.show_pane_view(PaneView {
+            tab,
+            panel: self.panel,
+            rows: self.rows,
+            pinned: None,
+            body: BodyView::Document(DocView { doc, first }),
         });
     }
 

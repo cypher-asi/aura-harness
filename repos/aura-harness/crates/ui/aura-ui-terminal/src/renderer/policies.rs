@@ -7,10 +7,10 @@ use super::header::HeaderInfo;
 use super::processes::format_elapsed;
 use super::side_list::render_empty;
 use crate::app::Pane;
-use crate::components::{Info, Value};
+use crate::components::{Info, InfoDoc, Value};
 use crate::events::{PolicyView, ToolPolicyState};
 use crate::mode_command::ApprovalLevel;
-use crate::{App, Theme};
+use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 use unicode_width::UnicodeWidthStr;
 
@@ -38,14 +38,16 @@ pub(super) fn render_policies(
         return;
     };
     let body = Body::new(area, inner);
-    let lines = policy_lines(view, body.text_width(), theme);
+    let (lines, doc) = policy_doc(view, body.text_width(), theme);
     let first = app.sync_policies_scroll(lines.len(), body.visible());
     app.set_document_rows(Pane::Records, body.rows(), first);
-    body.draw_document(frame, lines, first, theme);
+    let tab = PaneTab::Records(RecordsTab::Policies);
+    body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
 
-/// Every line of the document for a body `width` columns wide.
-fn policy_lines(view: &PolicyView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+/// Every line of the document for a body `width` columns wide, and the
+/// document they are.
+fn policy_doc(view: &PolicyView, width: usize, theme: &Theme) -> (Vec<Line<'static>>, InfoDoc) {
     let mut info = Info::new(width, theme).side_panel();
 
     push_status(&mut info, view);
@@ -53,7 +55,7 @@ fn policy_lines(view: &PolicyView, width: usize, theme: &Theme) -> Vec<Line<'sta
     push_capabilities(&mut info, view);
     push_tools(&mut info, view, width, theme);
     push_lists(&mut info, view);
-    info.into_lines()
+    info.into_parts()
 }
 
 /// STATUS, first half: mode, approval, commands and prompts.

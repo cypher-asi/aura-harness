@@ -1,4 +1,5 @@
 use super::*;
+use ratatui::style::Modifier;
 
 fn text(line: &Line<'_>) -> String {
     line.spans
@@ -303,4 +304,83 @@ fn an_agent_link_fact_lights_in_the_accent_only_on_hover() {
     assert_eq!(value(lit).fg, Some(theme.colors.success));
     assert!(value(lit).add_modifier.contains(Modifier::UNDERLINED));
     assert!(!value(lit).add_modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn buttons_follow_a_blank_row_as_many_to_a_line_as_fit() {
+    let theme = Theme::cyber();
+    let mut info = Info::new(30, &theme);
+    info.title("boxd");
+    let spots = info.buttons(&[("pull changes", false), ("sleep", true), ("restart", false)]);
+    let lines = info.into_lines();
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    assert_eq!(
+        rows,
+        ["boxd", "", "[ pull changes ]  [ sleep ]", "[ restart ]"]
+    );
+    assert_eq!(spots, [(2, 0, 16), (2, 18, 9), (3, 0, 11)]);
+    let (rest, lit) = (
+        span(&lines[2], "[ pull changes ]"),
+        span(&lines[2], "[ sleep ]"),
+    );
+    assert_eq!(
+        (rest.style.fg, rest.style.bg),
+        (Some(theme.colors.text), None)
+    );
+    assert_eq!(lit.style.fg, Some(theme.colors.foreground));
+    assert_eq!(lit.style.bg, Some(theme.colors.surface_hover));
+}
+
+fn every_block(info: &mut Info<'_>) {
+    info.title("boxd · aura-re36-3f9c");
+    info.status("● ready");
+    info.note("a muted remark long enough that it wraps onto a second line");
+    info.section("MACHINE", Some("fra"));
+    info.fact("Region", "", Value::Plain);
+    info.fact(
+        "Image",
+        "a value long enough to wrap under itself twice over",
+        Value::Flag,
+    );
+    info.bar("Disk", 91, "91%", Value::Flag);
+    info.marked_section(StatusDot::Ok, "MERGED", Some("a1b2c3d"));
+    info.link("open the channel", true);
+    info.link_fact("Project", "aura", false);
+    info.agent_link_fact("Agent", "RUS201", true);
+    info.items(&[]);
+    info.item("`cargo test`", Some("commands"));
+    info.text("one paragraph\n\nand another", Value::Quiet);
+    info.marked(("✓", Color::Green), ("read_file", 12), "per tool");
+    info.indented([Line::from("drawn elsewhere")]);
+    info.blank();
+    info.actions(&[('p', "pull changes"), ('s', "sleep")]);
+    info.buttons(&[("pull changes", true)]);
+}
+
+#[test]
+fn a_document_laid_out_again_makes_the_same_lines() {
+    let theme = Theme::cyber();
+    let made = |width: usize| {
+        let info = || {
+            Info::new(width, &theme)
+                .side_panel()
+                .label_width(12)
+                .wrap_values()
+        };
+        let (mut lines, mut doc) = (info(), info());
+        every_block(&mut lines);
+        every_block(&mut doc);
+        (lines.into_lines(), doc.into_doc())
+    };
+    for width in [24, 40, 80] {
+        let (lines, doc) = made(width);
+        assert_eq!(doc.lines(width, &theme), lines, "{width} columns");
+    }
+    let (_, doc) = made(40);
+    let blanks = doc
+        .blocks
+        .iter()
+        .filter(|block| **block == InfoBlock::Blank);
+    assert_eq!(blanks.count(), 1, "only the blank asked for is a block");
+    assert!((doc.side_panel, doc.wrap_values, doc.label_width) == (true, true, 12));
 }

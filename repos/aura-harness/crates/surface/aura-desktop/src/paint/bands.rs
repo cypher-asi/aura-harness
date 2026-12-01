@@ -16,6 +16,11 @@
 //! A side panel's list the desktop draws from its view
 //! ([`super::panels`]) gives the band its rows and their content-face
 //! columns instead of the grid.
+//!
+//! A flat band, a document's, has rows a grid row tall: nothing in it is
+//! stretched, so it is painted as the grid's rows are, from its view's
+//! cells where nothing was drawn over them, and from the grid's where
+//! something was.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -220,14 +225,69 @@ impl TallRows {
     }
 }
 
+/// Whether `band`'s rows are painted a grid row tall, as a document's
+/// are, so nothing in it is stretched.
+fn is_flat(band: &ListBand, metrics: Metrics) -> bool {
+    (f32::from(band.tall) - metrics.cell.height).abs() < 0.5
+}
+
+/// The cells and content-face columns of `row` that the piece `columns`,
+/// inside the flat `band`, is painted from when a view holds it and
+/// nothing was drawn over it: the grid's row with the view's own cells in
+/// the view's columns, so the fills beside them run on to the borders as
+/// the grid's do.
+fn viewed(
+    row: &Painted<'_>,
+    band: &ListBand,
+    columns: &Range<usize>,
+) -> Option<(Vec<Cell>, Vec<Range<usize>>)> {
+    let x = u16::try_from(columns.start).ok()?;
+    if band.is_covered(x, row.y) {
+        return None;
+    }
+    let list = row.lists.iter().find(|list| list.holds(band, columns))?;
+    let cells = list.over(row.y, row.cells)?;
+    Some((
+        cells,
+        uncovered(list.content(row.y), band, row.y).into_owned(),
+    ))
+}
+
 impl Painter {
+    /// Paint the piece `columns` of `row`, inside `band`, unless the band
+    /// is flat and the piece is not drawn from a view (none holds it, or
+    /// something was drawn over it): that is painted as any piece of the
+    /// grid is. Returns whether it was painted.
+    pub(super) fn paint_in_band(
+        &mut self,
+        brush: &mut Brush<'_>,
+        row: &Painted<'_>,
+        band: &ListBand,
+        (columns, borders): (&Range<usize>, Borders),
+    ) -> bool {
+        if !is_flat(band, brush.metrics) {
+            self.paint_band_piece(brush, row, band, (columns, borders));
+            return true;
+        }
+        let Some((cells, content)) = viewed(row, band, columns) else {
+            return false;
+        };
+        let viewed = Painted {
+            cells: &cells,
+            content,
+            ..*row
+        };
+        self.paint_piece(brush, (&viewed, &mut None), (columns, borders), None, None);
+        true
+    }
+
     /// Paint the piece `columns` of `row`, inside `band`: stretched when
     /// the list drew in its row, else under the stretched rows, cut at
     /// the band's bottom, its fills run on to the lines of the `borders`
     /// beside it; then, where something was drawn over the band, that,
     /// unstretched, on top.
     #[allow(clippy::cast_possible_truncation)]
-    pub(super) fn paint_band_piece(
+    fn paint_band_piece(
         &mut self,
         brush: &mut Brush<'_>,
         row: &Painted<'_>,

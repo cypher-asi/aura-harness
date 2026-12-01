@@ -42,7 +42,7 @@ pub use detail_row::detail_row;
 pub use diff::{DiffLine, DiffLineType, DiffView};
 pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};
 pub use header::HeaderBar;
-pub use info::{truncate_line, Info, Value};
+pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, list_primary,

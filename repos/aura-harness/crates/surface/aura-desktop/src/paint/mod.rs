@@ -14,8 +14,8 @@
 //! What is drawn over a list band comes after all of it, so it covers the
 //! text under it.
 //!
-//! The side panels' lists the terminal UI hands over as views are painted
-//! from those ([`panels`]), not from the grid's cells.
+//! The side panels' lists and documents the terminal UI hands over as
+//! views are painted from those ([`panels`]), not from the grid's cells.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -326,8 +326,8 @@ impl Painter {
         for piece in cuts.windows(2) {
             let columns = piece[0]..piece[1];
             let borders = Borders::of(panes, row.y, &columns);
-            if let Some(band) = bands::band_at(row.bands, row.y, &columns) {
-                self.paint_band_piece(brush, row, band, (&columns, borders));
+            let band = bands::band_at(row.bands, row.y, &columns);
+            if band.is_some_and(|band| self.paint_in_band(brush, row, band, (&columns, borders))) {
                 continue;
             }
             let inside = body.as_ref().filter(|(body, ..)| {

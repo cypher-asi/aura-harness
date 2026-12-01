@@ -122,6 +122,35 @@ fn a_code_ends_its_row_and_a_tree_item_hangs_from_its_guides() {
 }
 
 #[test]
+fn a_record_keeps_kernels_columns_and_fills_its_row_when_hovered() {
+    let theme = Theme::cyber();
+    let record = |state, what: Option<(&str, &str)>| {
+        ListRow::Record(RecordRow {
+            state,
+            seq: 7,
+            status: RecordStatus::Error,
+            kind: "ToolCall".into(),
+            what: what.map(|(what, group)| (what.into(), group.into())),
+            detail: "src/lib.rs".into(),
+        })
+    };
+    let hovered = record(CellState::Hovered, Some(("failed", "fs"))).line(60, &theme);
+    assert_eq!(
+        text(&hovered).trim_end(),
+        " #7   ✗ TOOLCALL FAILED      FS      src/lib.rs"
+    );
+    assert_eq!(text(&hovered).chars().count(), 60, "filled to its end");
+    let hover = Some(theme.colors.surface_hover);
+    assert!(hovered.spans.iter().all(|span| span.style.bg == hover));
+
+    let shown = record(CellState::Selected, None).line(60, &theme);
+    assert_eq!(text(&shown), " #7   ✗ TOOLCALL src/lib.rs");
+    assert_eq!(shown.spans[1].style.fg, Some(theme.colors.primary));
+    assert!(shown.spans.iter().all(|span| span.style.bg.is_none()));
+    assert_eq!(record(CellState::Normal, None).item(), None);
+}
+
+#[test]
 fn the_pinned_item_is_drawn_apart_from_the_rows() {
     let theme = Theme::cyber();
     let list = ListView {
@@ -146,11 +175,11 @@ fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
         panel: Rect::new(4, 2, 32, 8),
         rows: Rect::new(5, 3, 30, 3),
         pinned: None,
-        list: ListView {
+        body: BodyView::List(Box::new(ListView {
             rows: vec![ListRow::Item(item("Read the file", CellState::Normal))],
             total: 1,
             ..ListView::default()
-        },
+        })),
     };
     let (buffer, runs) = view.draw(40, &theme);
     assert_eq!(buffer.area, Rect::new(0, 0, 40, 3));
@@ -160,4 +189,31 @@ fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
     let name = runs.first().expect("the name is in the content face");
     assert_eq!((name.y, name.x), (0, 11));
     assert!((0..40).all(|x| buffer[(x, 0)].underline_color != crate::components::CONTENT_MARK));
+}
+
+#[test]
+fn a_drawn_document_starts_at_its_first_line_inside_the_side_padding() {
+    use crate::components::{Info, Value};
+
+    let theme = Theme::cyber();
+    let mut info = Info::new(26, &theme).side_panel();
+    info.section("MACHINE", None);
+    info.fact("Region", "fra", Value::Plain);
+    info.fact("Size", "4 vCPU", Value::Plain);
+    let view = PaneView {
+        tab: PaneTab::Side(crate::SidePanelTab::Host),
+        panel: Rect::new(4, 2, 32, 8),
+        rows: Rect::new(5, 3, 30, 2),
+        pinned: None,
+        body: BodyView::Document(DocView {
+            doc: info.into_doc(),
+            first: 1,
+        }),
+    };
+    let (buffer, _) = view.draw(40, &theme);
+    let row = |y| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+    assert_eq!(row(0), format!("{:7}{:33}", "", "  Region    fra"));
+    assert_eq!(row(1).trim(), "Size      4 vCPU");
+    assert!(view.list().is_none());
+    assert_eq!(view.document().map(|doc| doc.first), Some(1));
 }

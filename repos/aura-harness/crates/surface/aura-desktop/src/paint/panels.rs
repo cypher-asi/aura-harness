@@ -1,14 +1,14 @@
-//! Side-panel lists painted from what they show rather than from the
-//! grid's cells.
+//! Side-panel lists and documents painted from what they show rather
+//! than from the grid's cells.
 //!
-//! The terminal UI hands over a view of each list it draws in a side
-//! panel ([`aura_ui_terminal::App::pane_views`]) and still lays the list
-//! out in the grid, where the pointer and text selection find it. A
-//! [`PanelList`] is that list drawn from its view, as the terminal draws
-//! it ([`PaneView::draw`]), and the list's band ([`super::bands`]) paints
-//! these rows in place of the grid's: what a panel shows no longer
-//! depends on the cells under it. What was drawn over the list
-//! afterwards, a menu or a notice, still comes from the grid, on top.
+//! The terminal UI hands over a view of each list or info document it
+//! draws in a side panel ([`aura_ui_terminal::App::pane_views`]) and still
+//! lays it out in the grid, where the pointer and text selection find it.
+//! A [`PanelList`] is that body drawn from its view, as the terminal draws
+//! it ([`PaneView::draw`]), and its band ([`super::bands`]) paints these
+//! rows in place of the grid's: what a panel shows no longer depends on
+//! the cells under it. What was drawn over it afterwards, a menu or a
+//! notice, still comes from the grid.
 //!
 //! `AURA_DESKTOP_NATIVE_PANELS=0` paints every list from the grid.
 
@@ -18,8 +18,8 @@ use ratatui::buffer::Cell;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-/// A side panel's list drawn from its view: rows as wide as the grid,
-/// blank but for the list's columns.
+/// A side panel's list or document drawn from its view: rows as wide as
+/// the grid, blank but for the body's columns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelList {
     /// The columns of its rows, inside its panel's borders
@@ -66,6 +66,17 @@ impl PanelList {
             return None;
         }
         self.cells.get(k * width..(k + 1) * width)
+    }
+
+    /// The grid's screen row `y`, `cells`, with this list's columns drawn
+    /// from its view, when it is one of the list's rows.
+    pub(super) fn over(&self, y: u16, cells: &[Cell]) -> Option<Vec<Cell>> {
+        let drawn = self.row(y, cells.len())?;
+        let mut row = cells.to_vec();
+        let columns = self.columns.clone();
+        row.get_mut(columns.clone())?
+            .clone_from_slice(drawn.get(columns)?);
+        Some(row)
     }
 
     /// The content-face columns of screen row `y`.

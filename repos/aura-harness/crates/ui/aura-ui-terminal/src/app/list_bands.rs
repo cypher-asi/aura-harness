@@ -11,12 +11,15 @@
 //! those rows as it always does; it simply has fewer of them. The area is
 //! recorded as a [`ListBand`] for the front end, which paints the band's
 //! rows [`ListBand::tall`] pixels each and maps the pointer back through
-//! them.
+//! them. A side panel's info document is recorded as a flat band, its
+//! rows a cell tall ([`App::document_band`]): nothing in it is stretched,
+//! but a front end that paints the document from its view knows what was
+//! drawn over it, as it does over a list.
 //!
 //! Invariants:
 //! - With the default pitch (no gap), `list_rows` and `list_items` return
-//!   their area unchanged and record nothing, so a terminal draws exactly
-//!   as before.
+//!   their area unchanged and record nothing, nor does `document_band`, so
+//!   a terminal draws exactly as before.
 //! - A band's rows below [`ListBand::shown`] are left blank by the list
 //!   (apart from its borders); the front end paints the first of them in
 //!   the pixels the taller rows leave at the band's bottom.
@@ -84,7 +87,8 @@ impl ListPitch {
     }
 }
 
-/// A list drawn at the taller pitch this frame.
+/// A list drawn at the taller pitch this frame, or a document at the
+/// grid's own (a flat band, its rows [`ListPitch::cell`] tall).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListBand {
     /// The grid columns the band covers: its panel's, borders included,
@@ -214,7 +218,27 @@ impl App {
             return rows;
         }
         let shown = pitch.fit(rows.height, item_rows);
-        let tall = pitch.tall(item_rows);
+        self.push_band(panel, rows, (shown, pitch.tall(item_rows)));
+        Rect {
+            height: shown,
+            ..rows
+        }
+    }
+
+    /// At a taller pitch, record the `rows` an info document in `panel`
+    /// draws in as a flat band, each row [`ListPitch::cell`] pixels as the
+    /// grid's are, so a front end that paints the document from its view
+    /// knows what is drawn over it.
+    pub(crate) fn document_band(&mut self, panel: Rect, rows: Rect) {
+        let pitch = self.panels.list_bands.pitch;
+        if pitch.is_tall() && rows.height > 0 {
+            self.push_band(panel, rows, (rows.height, pitch.cell));
+        }
+    }
+
+    /// Record a band over `panel`'s columns and `rows`, the first `shown`
+    /// of them drawn in, each `tall` pixels.
+    fn push_band(&mut self, panel: Rect, rows: Rect, (shown, tall): (u16, u16)) {
         let left = panel.x.min(rows.x);
         let right = panel.right().max(rows.right());
         self.panels.list_bands.bands.push(ListBand::new(
@@ -222,10 +246,6 @@ impl App {
             rows.y..rows.bottom(),
             (shown, tall),
         ));
-        Rect {
-            height: shown,
-            ..rows
-        }
     }
 
     /// Forget last frame's bands, before the panels draw.
