@@ -1,99 +1,24 @@
-//! The lines the to-do drawer draws: its count, each item with its
-//! marker and detail, and the "Finished to-dos" row.
+//! One item of the to-do drawer on its rows: its marker and text,
+//! wrapped, then the agent it was given to and how that agent is doing,
+//! else the item's state.
 
 use super::super::super::hud::truncate;
 use super::super::super::plans::{marker, marker_color};
 use super::super::super::side_list::{name_style, Tone};
 use super::super::super::tasks::CLOSED_MARK;
 use super::super::super::text::display_width;
-use super::*;
 use crate::app::TodoAgent;
 use crate::components::{list_secondary, wrap_title, MAX_NAME_ROWS};
 use crate::events::{TodoState, TodoView};
-use crate::{App, Theme};
+use crate::Theme;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::time::Duration;
 
-/// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
-/// during a turn: `done` counts the items proved done, `dropped` those
-/// cancelled on purpose, `closed` the other finished ones, each when there
-/// are any.
-pub(in crate::renderer::todo_drawer) fn count_spans(
-    app: &App,
-    theme: &Theme,
-    working: bool,
-    frame: Option<usize>,
-) -> Vec<Span<'static>> {
-    let todos = &app.hud().todos;
-    let active = todos.iter().filter(|t| !t.state.is_closed()).count();
-    let done = todos.iter().filter(|t| t.is_done()).count();
-    let dropped = todos
-        .iter()
-        .filter(|t| t.state == TodoState::Cancelled)
-        .count();
-    let closed = todos
-        .iter()
-        .filter(|t| t.state.is_closed() && !t.is_done())
-        .count()
-        - dropped;
-    let lit = Style::default().fg(theme.colors.list_primary);
-    let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
-    let count = format!("{active} active");
-    if working {
-        match frame {
-            Some(frame) => spans.extend(crate::animation::shimmer_spans(
-                "Working",
-                frame,
-                Style::default(),
-                (theme.colors.muted, theme.colors.foreground),
-            )),
-            None => spans.push(Span::styled("Working", lit)),
-        }
-        spans.push(Span::styled(
-            format!(" on {count}"),
-            Style::default().fg(theme.colors.muted),
-        ));
-    } else {
-        spans.push(Span::styled(count, lit));
-    }
-    let muted = Style::default().fg(theme.colors.muted);
-    if done > 0 {
-        spans.push(Span::styled(format!(" · {done} done"), muted));
-    }
-    if closed > 0 {
-        spans.push(Span::styled(format!(" · {closed} closed"), muted));
-    }
-    if dropped > 0 {
-        spans.push(Span::styled(format!(" · {dropped} dropped"), muted));
-    }
-    spans
-}
-
-/// The rows of `entry`, each at most `room` columns wide.
-pub(in crate::renderer::todo_drawer) fn entry_lines(
-    app: &App,
-    entry: Entry<'_>,
-    room: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    match entry {
-        Entry::Open(todo) | Entry::Closed(todo) => {
-            item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
-        }
-        Entry::History { open, gap } => {
-            let mut lines = vec![Line::default(); usize::from(gap)];
-            lines.push(history_line(app, open, theme));
-            lines
-        }
-        Entry::Plan(plan) => super::super::plan_row::plan_lines(plan, room, theme).into(),
-    }
-}
-
 /// An item's rows, each at most `room` columns wide: `◐ Fix the
 /// redirect`, its text wrapped under itself, then under its text and in
 /// the second tier, [`detail`]: `FEN6 · working 4m`.
-pub(in crate::renderer::todo_drawer) fn item_lines(
+pub(super) fn item_lines(
     todo: &TodoView,
     agent: Option<&TodoAgent>,
     room: usize,
@@ -134,7 +59,7 @@ pub(super) fn item_text(todo: &TodoView, room: usize) -> Vec<String> {
 
 /// An item's marker: the state's while it is open or dropped, `✓` when
 /// done and `–` when only closed.
-pub(super) fn item_mark(todo: &TodoView) -> &'static str {
+fn item_mark(todo: &TodoView) -> &'static str {
     if todo.is_done() {
         marker(TodoState::Completed)
     } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
@@ -146,7 +71,7 @@ pub(super) fn item_mark(todo: &TodoView) -> &'static str {
 
 /// An item's marker and its color: the state's while it is open or
 /// dropped, `success` when done and `muted` when only closed.
-pub(super) fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, ratatui::style::Color) {
+fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, ratatui::style::Color) {
     let color = if todo.is_done() {
         theme.colors.success
     } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
@@ -161,7 +86,7 @@ pub(super) fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, rata
 /// agent is doing, `FEN6 · working 4m`, or how the item ended,
 /// `FEN6 · done` or `FEN6 · closed`; for an item given to no agent, its
 /// state alone.
-pub(super) fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
+fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
     let Some(agent) = agent else {
         return state_name(todo).to_string();
     };
@@ -184,7 +109,7 @@ pub(super) fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
 /// An item's state, said on its own row: `Done` only when proved,
 /// `Cancelled` when dropped on purpose, `Closed` for any other finished
 /// item.
-pub(super) fn state_name(todo: &TodoView) -> &'static str {
+fn state_name(todo: &TodoView) -> &'static str {
     match todo.state {
         TodoState::Pending => "Pending",
         TodoState::InProgress => "In progress",
@@ -196,7 +121,7 @@ pub(super) fn state_name(todo: &TodoView) -> &'static str {
 
 /// What an agent's row says after its code: `working 4m`, `idle`, or
 /// only the time for an agent not listed here.
-pub(super) fn agent_status(agent: &TodoAgent, state: TodoState) -> String {
+fn agent_status(agent: &TodoAgent, state: TodoState) -> String {
     let time = agent
         .running_for
         .filter(|_| state == TodoState::InProgress)
@@ -213,32 +138,11 @@ pub(super) fn agent_status(agent: &TodoAgent, state: TodoState) -> String {
 }
 
 /// `12s`, `4m` or `1h 5m`.
-pub(in crate::renderer::todo_drawer) fn short_duration(elapsed: Duration) -> String {
+pub(super) fn short_duration(elapsed: Duration) -> String {
     let secs = elapsed.as_secs();
     match secs {
         0..=59 => format!("{secs}s"),
         60..=3_599 => format!("{}m", secs / 60),
         _ => format!("{}h {}m", secs / 3_600, secs % 3_600 / 60),
     }
-}
-
-/// `▸ Finished to-dos  5` folded, `▾ Finished to-dos` `open`, in `muted`.
-pub(super) fn history_line(app: &App, open: bool, theme: &Theme) -> Line<'static> {
-    let closed = app
-        .hud()
-        .todos
-        .iter()
-        .filter(|t| t.state.is_closed())
-        .count();
-    let muted = Style::default().fg(theme.colors.muted);
-    let (arrow, count) = if open {
-        ("▾", String::new())
-    } else {
-        ("▸", format!("  {closed}"))
-    };
-    Line::from(vec![
-        Span::styled(format!("{arrow} "), muted),
-        Span::styled(HISTORY, muted),
-        Span::styled(count, Style::default().fg(theme.colors.faint)),
-    ])
 }

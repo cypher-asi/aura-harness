@@ -30,13 +30,15 @@
 //!
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
-use crate::events::{PlanView, TodoState, TodoView};
-use crate::App;
-use lines::*;
-pub(super) use lines::{count_spans, entry_lines};
+mod item;
 
-/// Rows the plan takes: its name, then where the factory stands with it.
-const PLAN_ROWS: usize = 2;
+use crate::events::{TodoState, TodoView};
+use crate::{App, Theme};
+use item::item_lines;
+use item::item_text;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+
 /// Most rows the drawer takes once more to-dos were loaded than its
 /// default view shows: ten of them, so the chat stays usable.
 pub(super) const MAX_LOADED_ROWS: usize = 20;
@@ -47,12 +49,10 @@ pub(super) const HISTORY: &str = "Finished to-dos";
 /// or the history row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry<'a> {
-    /// The plan the agent works to, above its items: a click opens it
-    Plan(&'a PlanView),
     /// An item still open
     Open(&'a TodoView),
     /// The history row, whether it is open, and whether a blank row sets
-    /// it apart from the items or the plan above it
+    /// it apart from the items above it
     History { open: bool, gap: bool },
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
@@ -64,7 +64,6 @@ impl Entry<'_> {
     pub(super) fn rows(self, columns: usize) -> usize {
         match self {
             Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
-            Self::Plan(_) => PLAN_ROWS,
             Self::History { gap, .. } => 1 + usize::from(gap),
         }
     }
@@ -81,7 +80,6 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         .filter(|todo| !todo.state.is_closed())
         .map(Entry::Open)
         .collect();
-    let plan = app.active_plan().filter(|plan| !plan.name.is_empty());
     // Those past the pages loaded are counted in the header instead.
     if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
@@ -90,15 +88,13 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     // A finished list `/todos` brought back has only its history to show.
     let open = app.todo_history_open() || rows.is_empty();
     if !closed.is_empty() {
-        let gap = !rows.is_empty() || plan.is_some();
-        rows.push(Entry::History { open, gap });
+        rows.push(Entry::History {
+            open,
+            gap: !rows.is_empty(),
+        });
         if open {
             rows.extend(closed.into_iter().map(Entry::Closed));
         }
-    }
-    // The plan heads its items, whichever of them are shown.
-    if let Some(plan) = plan {
-        rows.insert(0, Entry::Plan(plan));
     }
     rows
 }
@@ -298,6 +294,100 @@ fn window(
     (first, end)
 }
 
-mod lines;
+/// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
+/// during a turn: `done` counts the items proved done, `dropped` those
+/// cancelled on purpose, `closed` the other finished ones, each when there
+/// are any.
+pub(super) fn count_spans(
+    app: &App,
+    theme: &Theme,
+    working: bool,
+    frame: Option<usize>,
+) -> Vec<Span<'static>> {
+    let todos = &app.hud().todos;
+    let active = todos.iter().filter(|t| !t.state.is_closed()).count();
+    let done = todos.iter().filter(|t| t.is_done()).count();
+    let dropped = todos
+        .iter()
+        .filter(|t| t.state == TodoState::Cancelled)
+        .count();
+    let closed = todos
+        .iter()
+        .filter(|t| t.state.is_closed() && !t.is_done())
+        .count()
+        - dropped;
+    let lit = Style::default().fg(theme.colors.list_primary);
+    let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
+    let count = format!("{active} active");
+    if working {
+        match frame {
+            Some(frame) => spans.extend(crate::animation::shimmer_spans(
+                "Working",
+                frame,
+                Style::default(),
+                (theme.colors.muted, theme.colors.foreground),
+            )),
+            None => spans.push(Span::styled("Working", lit)),
+        }
+        spans.push(Span::styled(
+            format!(" on {count}"),
+            Style::default().fg(theme.colors.muted),
+        ));
+    } else {
+        spans.push(Span::styled(count, lit));
+    }
+    let muted = Style::default().fg(theme.colors.muted);
+    if done > 0 {
+        spans.push(Span::styled(format!(" · {done} done"), muted));
+    }
+    if closed > 0 {
+        spans.push(Span::styled(format!(" · {closed} closed"), muted));
+    }
+    if dropped > 0 {
+        spans.push(Span::styled(format!(" · {dropped} dropped"), muted));
+    }
+    spans
+}
+
+/// The rows of `entry`, each at most `room` columns wide.
+pub(super) fn entry_lines(
+    app: &App,
+    entry: Entry<'_>,
+    room: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    match entry {
+        Entry::Open(todo) | Entry::Closed(todo) => {
+            item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
+        }
+        Entry::History { open, gap } => {
+            let mut lines = vec![Line::default(); usize::from(gap)];
+            lines.push(history_line(app, open, theme));
+            lines
+        }
+    }
+}
+
+/// `▸ Finished to-dos  5` folded, `▾ Finished to-dos` `open`, in `muted`.
+fn history_line(app: &App, open: bool, theme: &Theme) -> Line<'static> {
+    let closed = app
+        .hud()
+        .todos
+        .iter()
+        .filter(|t| t.state.is_closed())
+        .count();
+    let muted = Style::default().fg(theme.colors.muted);
+    let (arrow, count) = if open {
+        ("▾", String::new())
+    } else {
+        ("▸", format!("  {closed}"))
+    };
+    Line::from(vec![
+        Span::styled(format!("{arrow} "), muted),
+        Span::styled(HISTORY, muted),
+        Span::styled(count, Style::default().fg(theme.colors.faint)),
+    ])
+}
+
 #[cfg(test)]
 mod tests;
