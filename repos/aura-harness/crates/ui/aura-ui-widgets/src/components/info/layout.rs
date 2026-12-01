@@ -51,6 +51,7 @@ impl Info<'_> {
                 self.lay_out_buttons(buttons);
             }
             InfoBlock::Indented(lines) => self.lay_out_indented(lines),
+            InfoBlock::Lines(lines) => self.lines.extend(lines.iter().cloned()),
             InfoBlock::Blank => self.push_blank(),
         }
     }

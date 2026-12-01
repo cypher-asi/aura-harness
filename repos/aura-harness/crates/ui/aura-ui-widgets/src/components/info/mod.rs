@@ -320,6 +320,12 @@ impl<'t> Info<'t> {
         spots
     }
 
+    /// `lines` already laid out, kept as they are: a row the document's
+    /// blocks do not draw, such as QUEUE's `← QUEUE`.
+    pub fn verbatim(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
+        self.add(InfoBlock::Lines(lines.into_iter().collect()));
+    }
+
     /// Lines drawn elsewhere, indented like a section's facts; they were
     /// laid out [`INDENT`] narrower than the document.
     pub fn indented(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {

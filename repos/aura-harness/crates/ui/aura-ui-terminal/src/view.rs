@@ -28,7 +28,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 mod item;
+mod mail;
 pub use item::{ItemBadge, ItemButton, ItemCloud, ListItem, RowEnd, SecondRow};
+pub use mail::MailRow;
 
 /// One side panel's body as it is on screen this frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -154,6 +156,11 @@ pub enum ListRow {
     Section(String),
     /// A blank row, as PROJECTS leaves between one project and the next.
     Blank,
+    /// A thread or a message of INBOX.
+    Mail(MailRow),
+    /// Rows already laid out, as QUEUE's entries are, each the lines the
+    /// terminal draws for that row.
+    Lines(Vec<Line<'static>>),
 }
 
 /// A kernel record as KERNEL lists it: its number, status and kind, what
@@ -181,7 +188,12 @@ impl ListRow {
     pub const fn item(&self) -> Option<&ListItem> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Heading(_) | Self::Record(_) | Self::Section(_) | Self::Blank => None,
+            Self::Heading(_)
+            | Self::Record(_)
+            | Self::Section(_)
+            | Self::Blank
+            | Self::Mail(_)
+            | Self::Lines(_) => None,
         }
     }
 
@@ -199,6 +211,8 @@ impl ListRow {
                 )),
             ],
             Self::Blank => vec![Line::default()],
+            Self::Mail(row) => vec![row.line(width, theme)],
+            Self::Lines(lines) => lines.clone(),
             Self::Record(_) | Self::Heading(_) => vec![self.line(width, theme)],
         }
     }
@@ -224,6 +238,8 @@ impl ListRow {
                 .next()
                 .unwrap_or_default(),
             Self::Blank => Line::default(),
+            Self::Mail(row) => row.line(width, theme),
+            Self::Lines(lines) => lines.first().cloned().unwrap_or_default(),
         }
     }
 }
