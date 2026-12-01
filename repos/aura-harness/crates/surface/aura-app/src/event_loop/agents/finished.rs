@@ -5,7 +5,7 @@
 //! its chat leaves it a member. Its report has gone back to the
 //! coordinator by then. Archiving it is `/archive`'s: its cloud
 //! machine is destroyed with its record kept, and its worktree is let go
-//! of when clean; it moves to the channel's ARCHIVE and to the Archive
+//! of when clean; it moves to the channel's ARCHIVED and to the Archive
 //! tab. Unlike `/archive`, the agent on screen stays on screen, so the
 //! user reading the member's chat keeps reading it.
 
@@ -15,7 +15,7 @@ use crate::event_loop::handlers::system_message;
 
 /// What the chat of a member archived once its task was done says.
 pub(crate) const ARCHIVED_DONE: &str =
-    "Task done, so this member is archived: it is under ARCHIVE in the channel's MEMBERS.";
+    "Task done, so this member is archived: it is under ARCHIVED in the channel's MEMBERS.";
 
 /// After a turn of `agent` settled: archive it when that turn finished
 /// its task and nothing else waits on it or its subagents (no work queued

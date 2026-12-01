@@ -57,23 +57,17 @@ pub(super) fn detail_doc(
     let back_hovered = marks.next_hovered();
     marks.links.push((0, QUEUE_BACK_LINK.to_string()));
     let mut info = Info::new(width, theme).side_panel().wrap_values();
+    let style = Style::default().fg(theme.colors.list_primary);
+    let back = Line::styled(BACK, underlined(style, back_hovered));
+    // `← QUEUE` leads. The section under it keeps a blank line before
+    // itself, which is the blank the row used to be followed by, and
+    // every line the rest of the document numbers already includes both.
+    info.verbatim([back]);
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
-    // `← QUEUE` sits at the left edge, above the document Info built:
-    // every line Info numbered moves down by the two put before it.
-    let style = Style::default().fg(theme.colors.list_primary);
-    let back = Line::styled(BACK, underlined(style, back_hovered));
-    let mut lines = vec![back, Line::default()];
-    lines.extend(info.into_lines());
-    for (line, _) in marks.links.iter_mut().skip(1) {
-        *line += 2;
-    }
-    for line in &mut marks.times {
-        *line += 2;
-    }
-    marks.into_doc(lines)
+    marks.into_doc(info.into_parts())
 }
 
 /// `style`, underlined while `hovered`.

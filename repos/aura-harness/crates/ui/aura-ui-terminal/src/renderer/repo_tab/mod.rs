@@ -20,14 +20,15 @@ mod strip;
 #[cfg(test)]
 mod tests;
 
-use super::chrome::{Body, ScrollView};
+use super::chrome::Body;
 use super::side_list::{render_empty, Lit};
 use crate::app::repo_tab::RepoFilter;
 use crate::app::{HoverTarget, MenuTarget};
-use crate::{App, Theme};
+use crate::view::ListView;
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use aura_core_types::time::now_ms;
-use ratatui::{layout::Rect, text::Line, Frame};
-use rows::{row_line, Look};
+use ratatui::{layout::Rect, Frame};
+use rows::{row_item, Look};
 
 /// What the tab says until the first view of the agent on screen comes.
 const READING: &str = "Reading the repo…";
@@ -55,7 +56,7 @@ pub(super) fn render_repo(
         height: inner.height.min(1),
         ..inner
     };
-    strip::render_strip(frame, strip, app, theme);
+    strip::render_strip(frame, area, strip, app, theme);
 
     let list = Rect {
         y: inner.y + strip.height,
@@ -81,7 +82,6 @@ fn render_list(frame: &mut Frame, area: Rect, list: Rect, app: &mut App, theme: 
     );
     let lit = Lit::new(hovered, (app.repo_selected(), menu_open));
     let look = Look {
-        width: body.width(),
         now: now_ms(),
         folded: app.repo_changes_folded(),
         nested: app.repo_filter() == RepoFilter::All,
@@ -90,18 +90,20 @@ fn render_list(frame: &mut Frame, area: Rect, list: Rect, app: &mut App, theme: 
         return;
     };
     let rows = app.repo_rows();
-    let lines: Vec<Line<'static>> = rows
+    let shown: Vec<_> = rows
         .iter()
         .enumerate()
         .skip(scroll)
         .take(visible)
-        .map(|(i, &row)| row_line(view, row, lit.state(i, false), look, theme))
+        .map(|(i, &row)| row_item(view, row, lit.state(i, false), look, theme))
         .collect();
-    let shown = ScrollView {
-        total: rows.len(),
-        visible,
+    let list = ListView {
+        rows: shown,
         first: scroll,
+        total: rows.len(),
+        ..ListView::default()
     };
     app.set_repo_rows_area(Some(body.rows()), scroll);
-    body.draw(frame, lines, shown, theme);
+    let tab = PaneTab::Side(SidePanelTab::Repo);
+    body.draw_list(frame, app, (tab, list), theme);
 }

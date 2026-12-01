@@ -1,17 +1,20 @@
-//! The ARCHIVE section at the bottom of a channel's MEMBERS: below a blank
-//! row, its header, then each member archived once its task was done, the
-//! newest last. Each takes two rows as a member does, in gray: the
+//! The ACTIVE and ARCHIVED sections of a channel's MEMBERS. ACTIVE is one
+//! header row and a blank row under it, and starts open. ARCHIVED, once a
+//! member is archived, is a blank row then its header, and starts folded;
+//! opened, each archived member takes two rows as a member does, in gray:
+//! the `@` of a member, the cloud when it had a cloud machine, the
 //! permanent agent it was an instance of, with its code at the right in
-//! the members' code column, then the task it did. A click or Enter on
-//! one shows its chat, and it stays archived.
+//! the members' code column, then the task it did. A click on a header
+//! folds or opens its section. A click on an archived member shows its
+//! chat, and it stays archived.
 //!
 //! ```text
+//!  ▾  ACTIVE
+//!
 //!  @  rust-engineer             REN4
 //!     Working…
 //!
-//!  ARCHIVE
-//!     rust-engineer             REN3
-//!     Fix parser escapes
+//!  ▸  ARCHIVED
 //! ```
 
 use super::channel_side::{member_code, member_name};
@@ -19,14 +22,15 @@ use super::text::display_width;
 use crate::app::HoverTarget;
 use crate::components::{CellState, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
-use crate::view::{ListItem, ListRow, RowEnd, SecondRow};
+use crate::host::PlacementView;
+use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow, SectionRow};
 use crate::{App, Theme};
 
 /// What an archived member's second row says when it has no title.
 const DONE: &str = "Done";
 
 /// How wide the code column at the right of MEMBERS is: the widest code
-/// of `channel`'s members, those in ARCHIVE too, so the codes line up.
+/// of `channel`'s members, those in ARCHIVED too, so the codes line up.
 pub(super) fn code_width(app: &App, channel: &ChannelSummary) -> usize {
     (channel.members.iter())
         .chain(&channel.archived_members)
@@ -36,9 +40,8 @@ pub(super) fn code_width(app: &App, channel: &ChannelSummary) -> usize {
         .unwrap_or(0)
 }
 
-/// MEMBERS row `index` when it is in ARCHIVE, with codes in a column
-/// `code_width` wide: the header under a blank row, or an archived
-/// member. `None` above ARCHIVE.
+/// MEMBERS row `index` when it is a section header or an archived member,
+/// with codes in a column `code_width` wide. `None` for a member at work.
 pub(super) fn row(
     app: &App,
     channel: &ChannelSummary,
@@ -46,35 +49,75 @@ pub(super) fn row(
     index: usize,
     theme: &Theme,
 ) -> Option<ListRow> {
+    if index == app.channel_active_header() {
+        return Some(section(
+            app,
+            index,
+            "ACTIVE",
+            app.channel_active_open(),
+            true,
+        ));
+    }
     let header = app.channel_archive_header()?;
     if index == header {
-        return Some(ListRow::Section("ARCHIVE".to_owned()));
+        return Some(section(
+            app,
+            index,
+            "ARCHIVED",
+            app.channel_archive_open(),
+            false,
+        ));
     }
     let member = channel
         .archived_members
         .get(index.checked_sub(header + 1)?)?;
-    // Lit while its chat is on screen.
+    Some(ListRow::Item(archived_item(
+        app, member, code_width, index, theme,
+    )))
+}
+
+/// A section header: its chevron, lit while the pointer is on it.
+fn section(app: &App, index: usize, label: &str, open: bool, name_first: bool) -> ListRow {
+    ListRow::Section(SectionRow {
+        label: label.to_owned(),
+        open,
+        name_first,
+        hovered: app.hover() == Some(HoverTarget::ChannelMemberRow(index)),
+    })
+}
+
+/// An archived member, in gray, with the `@` of a member and the cloud
+/// when it had a machine of its own. Lit while its chat is on screen.
+fn archived_item(
+    app: &App,
+    member: &AgentSummary,
+    code_width: usize,
+    index: usize,
+    theme: &Theme,
+) -> ListItem {
     let selected = member.id == app.active_agent_id();
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
-    Some(ListRow::Item(ListItem {
+    let muted = theme.colors.muted;
+    ListItem {
         guides: Some(String::new()),
-        guides_color: Some(theme.colors.muted),
+        guides_color: Some(muted),
+        name_color: Some(muted),
         end: Some(RowEnd::Code {
             code: member_code(app, member).map(str::to_owned),
             column: code_width,
         }),
+        cloud: member.cloud_machine.then(|| ItemCloud {
+            text: PlacementView::Cloud.mark().to_string(),
+            color: muted,
+        }),
         second: Some(SecondRow {
             guides: String::new(),
             text: task_of(member).to_owned(),
-            color: theme.colors.muted,
+            color: muted,
         }),
-        ..ListItem::new(
-            state,
-            StatusIcon::new("", theme.colors.muted),
-            member_name(member),
-        )
-    }))
+        ..ListItem::new(state, StatusIcon::new("@", muted), member_name(member))
+    }
 }
 
 /// What an archived member did: its title, else [`DONE`].

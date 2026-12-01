@@ -54,6 +54,7 @@ mod side_list;
 mod slash_menu;
 mod tasks;
 mod text;
+pub(crate) use text::display_width;
 mod todo_drawer;
 mod trace_feed;
 mod workflow;
