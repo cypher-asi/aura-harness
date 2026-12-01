@@ -1,0 +1,203 @@
+//! The side panels' info documents, POLICIES, HOST and a channel's INFO,
+//! paint from their views exactly as from the grid: as they come,
+//! scrolled, with a button under the pointer and under an open menu.
+
+use super::fixtures::{agent, seed};
+use super::panels::{band_of, on_row, same_both_ways, view_of};
+use crate::geom::Point;
+use crate::shell::tests::{stage, Stage};
+use crate::tab_bar;
+use aura_ui::events::{ChannelSummary, PolicyView, ToolPolicyState, ToolPolicyView, UiCommand};
+use aura_ui::host::{HostAction, HostFact, HostSection, HostView, PlacementView};
+use aura_ui::{ApprovalLevel, PermissionMode};
+use aura_ui_terminal::components::InfoBlock;
+use aura_ui_terminal::view::DocView;
+use aura_ui_terminal::{AgentsTab, PaneTab, RecordsTab, SidePanelTab};
+use winit::event::{MouseButton, MouseScrollDelta};
+
+const POLICIES: PaneTab = PaneTab::Records(RecordsTab::Policies);
+const HOST: PaneTab = PaneTab::Side(SidePanelTab::Host);
+const INFO: PaneTab = PaneTab::Side(SidePanelTab::ChannelInfo);
+const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
+
+fn open(h: &mut Stage, tab: PaneTab) {
+    h.shell.tabs.front_mut().tui.select_pane_tab(tab);
+    h.shell.frame(h.now);
+}
+
+/// The document `tab` shows.
+fn document(h: &Stage, tab: PaneTab) -> DocView {
+    let view = view_of(h, tab);
+    view.document().expect("the tab shows a document").clone()
+}
+
+/// Turn the wheel down `notches` over the document `tab` shows.
+fn wheel_down(h: &mut Stage, tab: PaneTab, notches: usize) {
+    h.shell.pointer_moved(on_row(h, tab, 1));
+    for _ in 0..notches {
+        h.shell.wheel(MouseScrollDelta::LineDelta(0.0, -1.0), h.now);
+        h.shell.frame(h.now);
+    }
+}
+
+/// The window point in the middle of the second cell of `text` on screen.
+fn point_of(h: &Stage, text: &str) -> Point {
+    let cols = usize::from(h.shell.cols);
+    let mut rows = h.shell.cells.chunks_exact(cols).enumerate();
+    let (x, y) = rows
+        .find_map(|(y, row)| {
+            let line: String = row.iter().map(|cell| cell.symbol()).collect();
+            let at = line.find(text)?;
+            Some((line[..at].chars().count(), y))
+        })
+        .unwrap_or_else(|| panic!("no {text:?} on screen"));
+    let (cell, area) = (h.shell.metrics.cell, h.shell.grid_area());
+    let origin = h.shell.metrics.origin(area, h.shell.cols);
+    let top = origin.y + tab_bar::height(&h.shell.metrics);
+    #[allow(clippy::cast_precision_loss)]
+    Point::new(
+        origin.x + (x as f32 + 1.5) * cell.width,
+        top + (y as f32 + 0.5) * cell.height,
+    )
+}
+
+fn tool(name: &str, state: ToolPolicyState, rule: &str) -> ToolPolicyView {
+    ToolPolicyView {
+        name: name.into(),
+        state,
+        decided_by: rule.into(),
+    }
+}
+
+fn policies() -> PolicyView {
+    PolicyView {
+        mode: PermissionMode::Agent,
+        approval: ApprovalLevel::Yolo,
+        policy_hash: "0123456789abcdef".into(),
+        action_kinds: vec!["delegate".into(), "reason".into()],
+        max_proposals: 8,
+        capabilities: vec!["SpawnAgent".into(), "InvokeProcess".into()],
+        capability_total: 12,
+        scope: "all orgs, projects and agents".into(),
+        tools: vec![
+            tool(
+                "read_file",
+                ToolPolicyState::On,
+                "user_default.per_tool[read_file]=on",
+            ),
+            tool(
+                "write_file",
+                ToolPolicyState::Ask,
+                "user_default.fallback=ask",
+            ),
+            tool("git_push", ToolPolicyState::Off, "mode.plan"),
+        ],
+        always_allow: vec!["`cargo test` commands".into()],
+        session_grants: vec!["read src/".into()],
+        commands_confined: true,
+        live_prompts: true,
+        prompt_timeout_secs: 600,
+        ..PolicyView::default()
+    }
+}
+
+#[test]
+fn policies_paint_from_their_view_as_from_the_grid_as_they_scroll() {
+    let mut h = stage();
+    seed(&mut h);
+    h.apply([UiCommand::SetPolicies(policies())]);
+    open(&mut h, POLICIES);
+    same_both_ways("docs-policies", &mut h);
+
+    wheel_down(&mut h, POLICIES, 3);
+    assert_ne!(document(&h, POLICIES).first, 0, "the wheel scrolled it");
+    same_both_ways("docs-policies-scrolled", &mut h);
+}
+
+fn host() -> HostView {
+    let section = |n: usize| HostSection {
+        title: format!("RESOURCES {n}"),
+        facts: vec![
+            HostFact::new("Memory", "6.0 GiB of 16.0 GiB").with_percent(37.5),
+            HostFact::new("Disk", "91 GiB of 100 GiB").with_percent(91.0),
+            HostFact::new("Region", "fra"),
+        ],
+    };
+    HostView {
+        agent_id: "a1".into(),
+        placement: PlacementView::Cloud,
+        title: "boxd · aura-re36-3f9c".into(),
+        status: "● ready · up 2h 14m".into(),
+        sections: (0..6).map(section).collect(),
+        actions: vec![HostAction::Pull, HostAction::Sleep],
+        project: Vec::new(),
+        runners: Vec::new(),
+        project_total: None,
+        as_of: None,
+    }
+}
+
+/// Whether a button of the document `tab` shows is under the pointer.
+fn button_lit(h: &Stage, tab: PaneTab) -> bool {
+    document(h, tab).doc.blocks.iter().any(|block| match block {
+        InfoBlock::Buttons(buttons) => buttons.iter().any(|(_, hovered)| *hovered),
+        _ => false,
+    })
+}
+
+#[test]
+fn host_paints_from_its_view_scrolled_to_its_buttons_and_under_the_pointer() {
+    let mut h = stage();
+    seed(&mut h);
+    h.apply([UiCommand::SetHost(Box::new(host()))]);
+    open(&mut h, HOST);
+    same_both_ways("docs-host", &mut h);
+
+    wheel_down(&mut h, HOST, 40);
+    assert_ne!(document(&h, HOST).first, 0, "the wheel scrolled it");
+    same_both_ways("docs-host-scrolled", &mut h);
+
+    h.shell.pointer_moved(point_of(&h, "[ sleep ]"));
+    h.shell.frame(h.now);
+    assert!(button_lit(&h, HOST), "the button under the pointer is lit");
+    same_both_ways("docs-host-hovered", &mut h);
+}
+
+#[test]
+fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
+    let mut h = stage();
+    seed(&mut h);
+    h.apply([UiCommand::SetChannels(vec![ChannelSummary {
+        id: "c1".into(),
+        slug: "zode".into(),
+        title: "Zode release".into(),
+        description: "Ship the zode crate and its docs.".into(),
+        coordinator_id: "a1".into(),
+        members: vec![
+            agent("a1", "Agent01", 0, None),
+            agent("a2", "Reviewer", 1, None),
+        ],
+        ..ChannelSummary::default()
+    }])]);
+    open(&mut h, CHANNELS);
+    h.shell.pointer_moved(on_row(&h, CHANNELS, 0));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    open(&mut h, INFO);
+    same_both_ways("docs-channel-info", &mut h);
+
+    h.shell.pointer_moved(on_row(&h, INFO, 2));
+    h.shell.frame(h.now);
+    h.shell.button(MouseButton::Right, true, h.now);
+    h.shell.button(MouseButton::Right, false, h.now);
+    h.shell.frame(h.now);
+    let view = view_of(&h, INFO);
+    let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
+    let band = band.expect("INFO is recorded as a band");
+    assert_eq!(f32::from(band.tall), h.shell.metrics.cell.height, "flat");
+    assert!(
+        band.rows.clone().any(|y| band.covered(y).next().is_some()),
+        "the channel's menu is over INFO"
+    );
+    same_both_ways("docs-channel-info-menu", &mut h);
+}

@@ -1,6 +1,6 @@
 use super::*;
-use aura_ui_terminal::components::{CellState, StatusIcon};
-use aura_ui_terminal::view::{ListItem, ListRow, ListView, RowEnd};
+use aura_ui_terminal::components::{CellState, Info, StatusIcon};
+use aura_ui_terminal::view::{BodyView, DocView, ListItem, ListRow, ListView, RowEnd};
 use aura_ui_terminal::{PaneTab, SidePanelTab};
 use ratatui::layout::Rect;
 
@@ -13,14 +13,14 @@ fn view(theme: &Theme) -> PaneView {
         panel: Rect::new(4, 2, 32, 8),
         rows: Rect::new(5, 3, 30, 2),
         pinned: None,
-        list: ListView {
+        body: BodyView::List(Box::new(ListView {
             rows: vec![ListRow::Item(ListItem {
                 end: Some(RowEnd::Text("#3".into())),
                 ..ListItem::new(CellState::Normal, icon, "Read the file")
             })],
             total: 1,
             ..ListView::default()
-        },
+        })),
     }
 }
 
@@ -54,4 +54,31 @@ fn a_list_holds_the_pieces_of_its_band_inside_its_borders() {
     assert!(!list.holds(&band, &(35..36)), "its right border");
     let other = ListBand::new(4..36, 2..9, (2, 27));
     assert!(!list.holds(&other, &(5..35)), "another list's band");
+}
+
+#[test]
+fn a_document_is_drawn_inside_its_padding_into_the_grids_row() {
+    let theme = Theme::by_name("cyber");
+    let mut info = Info::new(26, &theme).side_panel();
+    info.section("MACHINE", None);
+    let view = PaneView {
+        body: BodyView::Document(DocView {
+            doc: info.into_doc(),
+            first: 0,
+        }),
+        ..view(&theme)
+    };
+    let list = PanelList::new(&view, 40, &theme);
+    let grid: Vec<Cell> = (0..40).map(|_| Cell::new("x")).collect();
+    let row = list.over(3, &grid).expect("its first row");
+    let text: String = row.iter().map(Cell::symbol).collect();
+    assert_eq!(text, format!("xxxxx{:30}xxxxx", "  MACHINE"));
+    assert!(
+        list.over(5, &grid).is_none(),
+        "under the rows it was drawn in"
+    );
+    assert!(
+        list.over(3, &grid[..39]).is_none(),
+        "in a grid of another width"
+    );
 }

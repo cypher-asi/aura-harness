@@ -5,7 +5,7 @@
 //! to list.
 
 use super::fixtures::{agent, seed, session};
-use super::panels::{on_row, same_both_ways, view_of};
+use super::panels::{list_of, on_row, same_both_ways};
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
     AgentDefinitionSummary, AgentSummary, ChannelSummary, IntegrationState, IntegrationView,
@@ -37,16 +37,14 @@ fn open(h: &mut Stage, tab: PaneTab) {
 
 /// The states the items of the list `tab` shows are drawn in.
 fn states(h: &Stage, tab: PaneTab) -> Vec<CellState> {
-    let view = view_of(h, tab);
-    let items = view.list.rows.iter().filter_map(ListRow::item);
+    let list = list_of(h, tab);
+    let items = list.rows.iter().filter_map(ListRow::item);
     items.map(|item| item.state).collect()
 }
 
 /// The row of the list `tab` shows that holds the item `name`.
 fn row_named(h: &Stage, tab: PaneTab, name: &str) -> u16 {
-    let view = view_of(h, tab);
-    let row = view
-        .list
+    let row = list_of(h, tab)
         .rows
         .iter()
         .position(|row| row.item().is_some_and(|item| item.name == name));
@@ -105,13 +103,13 @@ fn channels_paint_from_their_view_hovered_dragged_and_scrolled() {
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.pointer_moved(on_row(&h, CHANNELS, 3));
     h.shell.frame(h.now);
-    assert!(view_of(&h, CHANNELS).list.drop.is_some(), "it is dragged");
+    assert!(list_of(&h, CHANNELS).drop.is_some(), "it is dragged");
     same_both_ways("lists-channels-dragged", &mut h);
     h.shell.button(MouseButton::Left, false, h.now);
     h.shell.frame(h.now);
 
     wheel_down(&mut h, 4);
-    assert_ne!(view_of(&h, CHANNELS).list.first, 0, "the wheel scrolled it");
+    assert_ne!(list_of(&h, CHANNELS).first, 0, "the wheel scrolled it");
     same_both_ways("lists-channels-scrolled", &mut h);
 }
 
@@ -163,7 +161,7 @@ fn the_archive_paints_its_days_and_trees_from_its_view() {
         archived("x5", "Agent02", 0, 100),
     ])]);
     open(&mut h, ARCHIVE);
-    let rows = view_of(&h, ARCHIVE).list.rows;
+    let rows = list_of(&h, ARCHIVE).rows;
     assert!(
         matches!(rows.first(), Some(ListRow::Heading(_))),
         "{rows:?}"
@@ -175,7 +173,7 @@ fn the_archive_paints_its_days_and_trees_from_its_view() {
     fold.x -= 6.5 * h.shell.metrics.cell.width;
     h.shell.pointer_moved(fold);
     click(&mut h, MouseButton::Left);
-    let rows = view_of(&h, ARCHIVE).list.rows;
+    let rows = list_of(&h, ARCHIVE).rows;
     let guided = rows.iter().filter_map(ListRow::item);
     assert!(
         guided
@@ -235,7 +233,7 @@ fn the_sandbox_paints_its_tree_from_its_view_opened_and_shown() {
 
     // Opened, `src` lists what is in it under it, its chevron turning.
     click(&mut h, MouseButton::Left);
-    let rows = view_of(&h, SANDBOX).list.rows;
+    let rows = list_of(&h, SANDBOX).rows;
     let under = rows.get(usize::from(src) + 1).and_then(ListRow::item);
     assert_eq!(under.map(|item| item.depth), Some(1), "src opened");
     same_both_ways("lists-sandbox-open", &mut h);
@@ -280,11 +278,7 @@ fn processes_paint_from_their_view_as_they_scroll() {
     same_both_ways("lists-processes-hovered", &mut h);
 
     wheel_down(&mut h, 3);
-    assert_ne!(
-        view_of(&h, PROCESSES).list.first,
-        0,
-        "the wheel scrolled it"
-    );
+    assert_ne!(list_of(&h, PROCESSES).first, 0, "the wheel scrolled it");
     same_both_ways("lists-processes-scrolled", &mut h);
 }
 
@@ -325,8 +319,8 @@ fn record(seq: u64) -> RecordSummary {
 
 /// The states KERNEL's records are drawn in.
 fn record_states(h: &Stage) -> Vec<CellState> {
-    let view = view_of(h, KERNEL);
-    let records = view.list.rows.iter().filter_map(|row| match row {
+    let list = list_of(h, KERNEL);
+    let records = list.rows.iter().filter_map(|row| match row {
         ListRow::Record(record) => Some(record.state),
         _ => None,
     });
@@ -350,9 +344,9 @@ fn kernel_paints_its_records_from_its_view_hovered_shown_and_scrolled() {
     assert_eq!(shown, CellState::Selected, "the record is over the chat");
     same_both_ways("lists-kernel-shown", &mut h);
 
-    let newest = view_of(&h, KERNEL).list.first;
+    let newest = list_of(&h, KERNEL).first;
     wheel_up(&mut h, 3);
-    let first = view_of(&h, KERNEL).list.first;
+    let first = list_of(&h, KERNEL).first;
     assert!(first < newest, "the wheel scrolled it: {first} of {newest}");
     same_both_ways("lists-kernel-scrolled", &mut h);
 }
@@ -367,7 +361,7 @@ fn a_list_with_nothing_in_it_paints_what_it_says_from_its_view() {
         ("lists-integrations-loading", INTEGRATIONS),
     ] {
         open(&mut h, tab);
-        assert!(view_of(&h, tab).list.empty.is_some(), "{name}");
+        assert!(list_of(&h, tab).empty.is_some(), "{name}");
         same_both_ways(name, &mut h);
     }
 }

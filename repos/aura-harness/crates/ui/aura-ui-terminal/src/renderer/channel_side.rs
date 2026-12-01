@@ -72,11 +72,11 @@ use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::{AgentRowEnd, HoverTarget, MemberLine, Pane, CHANNEL_MEMBER_ROWS};
 use crate::components::{
-    cell_style, detail_row, tree_row, CellState, Info, StatusIcon, Value, ROW_INSET,
+    cell_style, detail_row, tree_row, CellState, Info, InfoDoc, StatusIcon, Value, ROW_INSET,
 };
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
-use crate::{App, Theme};
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -413,19 +413,20 @@ pub(super) fn render_channel_info(
         return;
     };
     let body = Body::new(area, inner);
-    let lines = info_lines(app, channel, body.text_width(), theme);
+    let (lines, doc) = info_doc(app, channel, body.text_width(), theme);
     let first = app.sync_channel_info_scroll(lines.len(), body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
-    body.draw_document(frame, lines, first, theme);
+    let tab = PaneTab::Side(SidePanelTab::ChannelInfo);
+    body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
 
-/// The INFO tab's lines, `width` columns wide.
-fn info_lines(
+/// The INFO tab's lines, `width` columns wide, and the document they are.
+fn info_doc(
     app: &App,
     channel: &ChannelSummary,
     width: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, InfoDoc) {
     let mut info = Info::new(width, theme).side_panel();
     // The top reads like every section under it: a header, then the
     // details indented under it.
@@ -462,7 +463,7 @@ fn info_lines(
         None => info.text(NO_PROJECT, Value::Quiet),
     }
     placement_section(&mut info, channel);
-    info.into_lines()
+    info.into_parts()
 }
 
 /// The AGENTS RUN section: where the members the channel starts run. A

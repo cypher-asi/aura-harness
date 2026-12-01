@@ -4,7 +4,7 @@
 
 use super::*;
 use aura_ui_terminal::components::{CellState, StatusIcon};
-use aura_ui_terminal::view::{ListItem, ListRow, ListView, PaneView, RowEnd};
+use aura_ui_terminal::view::{BodyView, ListItem, ListRow, ListView, PaneView, RowEnd};
 use aura_ui_terminal::{PaneTab, SidePanelTab, Theme};
 
 /// Two steps of TRACE in a panel over the whole grid, the second
@@ -22,14 +22,14 @@ fn steps(theme: &Theme) -> PaneView {
         panel: Rect::new(0, 0, COLS, ROWS),
         rows: Rect::new(1, 0, COLS - 2, 2),
         pinned: None,
-        list: ListView {
+        body: BodyView::List(Box::new(ListView {
             rows: vec![
                 step("Read", CellState::Normal),
                 step("Edit", CellState::Selected),
             ],
             total: 2,
             ..ListView::default()
-        },
+        })),
     }
 }
 

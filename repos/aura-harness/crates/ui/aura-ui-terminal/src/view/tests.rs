@@ -175,11 +175,11 @@ fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
         panel: Rect::new(4, 2, 32, 8),
         rows: Rect::new(5, 3, 30, 3),
         pinned: None,
-        list: ListView {
+        body: BodyView::List(Box::new(ListView {
             rows: vec![ListRow::Item(item("Read the file", CellState::Normal))],
             total: 1,
             ..ListView::default()
-        },
+        })),
     };
     let (buffer, runs) = view.draw(40, &theme);
     assert_eq!(buffer.area, Rect::new(0, 0, 40, 3));
@@ -189,4 +189,31 @@ fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
     let name = runs.first().expect("the name is in the content face");
     assert_eq!((name.y, name.x), (0, 11));
     assert!((0..40).all(|x| buffer[(x, 0)].underline_color != crate::components::CONTENT_MARK));
+}
+
+#[test]
+fn a_drawn_document_starts_at_its_first_line_inside_the_side_padding() {
+    use crate::components::{Info, Value};
+
+    let theme = Theme::cyber();
+    let mut info = Info::new(26, &theme).side_panel();
+    info.section("MACHINE", None);
+    info.fact("Region", "fra", Value::Plain);
+    info.fact("Size", "4 vCPU", Value::Plain);
+    let view = PaneView {
+        tab: PaneTab::Side(crate::SidePanelTab::Host),
+        panel: Rect::new(4, 2, 32, 8),
+        rows: Rect::new(5, 3, 30, 2),
+        pinned: None,
+        body: BodyView::Document(DocView {
+            doc: info.into_doc(),
+            first: 1,
+        }),
+    };
+    let (buffer, _) = view.draw(40, &theme);
+    let row = |y| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+    assert_eq!(row(0), format!("{:7}{:33}", "", "  Region    fra"));
+    assert_eq!(row(1).trim(), "Size      4 vCPU");
+    assert!(view.list().is_none());
+    assert_eq!(view.document().map(|doc| doc.first), Some(1));
 }

@@ -1,50 +1,71 @@
-//! What a side panel's list shows, for a front end that draws the panels
-//! itself.
+//! What a side panel shows, for a front end that draws the panels itself.
 //!
 //! A list tab builds a [`ListView`] of the rows on screen as it renders:
-//! what each item is and how it stands, not cells. The terminal draws the
-//! view through the list widgets ([`ListView::lines`]). A front end that
-//! hosts the panels ([`App::set_host_panels`](crate::App::set_host_panels))
-//! gets the same views ([`App::pane_views`](crate::App::pane_views)) and
-//! draws them itself, so the two front ends show one list. Until it sets
-//! them out its own way, [`PaneView::draw`] gives it the rows as the
-//! terminal draws them.
+//! what each item is and how it stands, not cells. A tab that describes
+//! one thing (POLICIES, HOST, a channel's INFO) keeps its info document
+//! as what it was asked to show ([`DocView`]). The terminal draws a view
+//! through the widgets ([`ListView::lines`], [`InfoDoc::lines`]). A
+//! front end that hosts the panels
+//! ([`App::set_host_panels`](crate::App::set_host_panels)) gets the same
+//! views ([`App::pane_views`](crate::App::pane_views)) and draws them
+//! itself, so the two front ends show one panel. Until it sets them out
+//! its own way, [`PaneView::draw`] gives it the rows as the terminal draws
+//! them.
 //!
-//! The terminal UI still lays a hosted list out in the grid, so clicks,
+//! The terminal UI still lays a hosted panel out in the grid, so clicks,
 //! the wheel and text selection keep working on its cells.
 
 use crate::app::content_runs_in;
 use crate::components::{
     cell_style, content_text, list_row_ending, mark_drop, tree_row, truncate_record_info,
-    AgentRowEnd, CellState, DropLine, StatusIcon, ROW_INSET,
+    AgentRowEnd, CellState, DropLine, InfoDoc, StatusIcon, ROW_INSET,
 };
 use crate::events::RecordStatus;
-use crate::renderer::{empty_line, record_line};
+use crate::renderer::{empty_line, pad_sides, record_line};
 use crate::{ContentRun, PaneTab, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
-/// One panel's list as it is on screen this frame.
+/// One side panel's body as it is on screen this frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaneView {
     /// The tab showing
     pub tab: PaneTab,
     /// The panel's body, its borders included, below its title bar
     pub panel: Rect,
-    /// Where the list's rows are: inside the borders, below the blank row
-    /// on top, cut to the rows that fit at the list pitch
+    /// Where the body's rows are: inside the borders, below the blank row
+    /// on top, for a list cut to the rows that fit at the list pitch
     pub rows: Rect,
     /// The panel's bottom row, under the rows, when the list pins an item
     /// there ([`ListView::pinned`])
     pub pinned: Option<Rect>,
-    pub list: ListView,
+    pub body: BodyView,
+}
+
+/// What a side panel's body shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BodyView {
+    /// Things to pick from, a row each
+    List(Box<ListView>),
+    /// One thing described, line after line
+    Document(DocView),
+}
+
+/// An info document on screen from line `first` on, inside the side
+/// padding of its body's rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocView {
+    /// The document, as its tab built it for the padded rows' width
+    pub doc: InfoDoc,
+    /// The index of the first line on screen
+    pub first: usize,
 }
 
 impl PaneView {
-    /// The list's rows as the terminal draws them, in a buffer `width`
-    /// columns wide, the grid's, and as tall as the rows: the list's row
+    /// The body's rows as the terminal draws them, in a buffer `width`
+    /// columns wide, the grid's, and as tall as the rows: the body's row
     /// `k` is the buffer's row `k`, its columns where the grid has them.
     /// Its words in the content face come out of the cells as runs on
     /// those rows.
@@ -52,9 +73,46 @@ impl PaneView {
     pub fn draw(&self, width: u16, theme: &Theme) -> (Buffer, Vec<ContentRun>) {
         let mut buffer = Buffer::empty(Rect::new(0, 0, width, self.rows.height));
         let rows = Rect { y: 0, ..self.rows }.intersection(buffer.area);
-        Paragraph::new(self.list.lines(self.rows.width, theme)).render(rows, &mut buffer);
+        match &self.body {
+            BodyView::List(list) => {
+                Paragraph::new(list.lines(self.rows.width, theme)).render(rows, &mut buffer);
+            }
+            BodyView::Document(doc) => {
+                let text = pad_sides(rows);
+                Paragraph::new(doc.lines(text, theme)).render(text, &mut buffer);
+            }
+        }
         let runs = content_runs_in(&mut buffer);
         (buffer, runs)
+    }
+
+    /// The list the panel shows, unless it shows a document.
+    #[must_use]
+    pub fn list(&self) -> Option<&ListView> {
+        match &self.body {
+            BodyView::List(list) => Some(list),
+            BodyView::Document(_) => None,
+        }
+    }
+
+    /// The document the panel shows, unless it shows a list.
+    #[must_use]
+    pub const fn document(&self) -> Option<&DocView> {
+        match &self.body {
+            BodyView::Document(doc) => Some(doc),
+            BodyView::List(_) => None,
+        }
+    }
+}
+
+impl DocView {
+    /// The document's lines that fit in `text`, the padded rows, from
+    /// [`Self::first`] on.
+    #[must_use]
+    pub fn lines(&self, text: Rect, theme: &Theme) -> Vec<Line<'static>> {
+        let lines = self.doc.lines(usize::from(text.width), theme);
+        let shown = lines.into_iter().skip(self.first);
+        shown.take(usize::from(text.height)).collect()
     }
 }
 

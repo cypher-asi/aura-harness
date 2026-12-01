@@ -31,7 +31,7 @@ use crate::app::{
 };
 use crate::components::{Info, Value};
 use crate::host::{HostAction, HostView, PlacementState, PlacementView};
-use crate::{App, Theme};
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -108,9 +108,10 @@ fn switch_spans(
     }
 }
 
-/// Every line of `view`, the agent's host or (in project scope) every
-/// host of the project, for a body `width` columns wide.
-fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+/// The document of `view`, the agent's host or (in project scope) every
+/// host of the project, for a body `width` columns wide, up to its
+/// buttons.
+fn host_info<'t>(view: &HostView, project: bool, width: usize, theme: &'t Theme) -> Info<'t> {
     let mut info = Info::new(width, theme).side_panel();
     info.title(&view.title);
     info.status(&view.status);
@@ -148,56 +149,15 @@ fn host_lines(view: &HostView, project: bool, width: usize, theme: &Theme) -> Ve
             }
         }
     }
-    info.into_lines()
+    info
 }
 
-/// Columns between two HOST buttons.
-const BUTTON_GAP: &str = "  ";
-
-/// Where a HOST button is drawn: its line among the button lines, then
-/// its first column and width on that line.
-type ButtonSpot = (usize, u16, u16);
-
-/// The HOST buttons, `[ pull changes ]  [ sleep ]`, as many to a line as
-/// fit in `width` columns, the one under the pointer shaded as a hovered
-/// button. Returns the lines and where each button is on them.
-fn button_lines(
-    actions: &[HostAction],
-    hovered: Option<usize>,
-    width: usize,
-    theme: &Theme,
-) -> (Vec<Line<'static>>, Vec<ButtonSpot>) {
-    let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
-    let mut spots = Vec::new();
-    let mut column = 0;
-    for (index, action) in actions.iter().enumerate() {
-        let label = format!("[ {} ]", action.label());
-        let label_width = label.chars().count();
-        match lines.last_mut() {
-            Some(spans) if column + BUTTON_GAP.len() + label_width <= width => {
-                spans.push(Span::raw(BUTTON_GAP));
-                column += BUTTON_GAP.len();
-            }
-            _ => {
-                lines.push(Vec::new());
-                column = 0;
-            }
-        }
-        let style = if hovered == Some(index) {
-            Style::default()
-                .fg(theme.colors.foreground)
-                .bg(theme.colors.surface_hover)
-        } else {
-            Style::default().fg(theme.colors.text)
-        };
-        let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-        spots.push((lines.len() - 1, at(column), at(label_width)));
-        if let Some(spans) = lines.last_mut() {
-            spans.push(Span::styled(label, style));
-        }
-        column += label_width;
-    }
-    (lines.into_iter().map(Line::from).collect(), spots)
+/// The HOST buttons, `[ pull changes ]  [ sleep ]`, by label, the one
+/// under the pointer `hovered`.
+fn buttons(actions: &[HostAction], hovered: Option<usize>) -> Vec<(&'static str, bool)> {
+    let buttons = actions.iter().enumerate();
+    let buttons = buttons.map(|(index, action)| (action.label(), hovered == Some(index)));
+    buttons.collect()
 }
 
 /// The merge queue runners' rows, under their own heading, in the list
@@ -239,17 +199,13 @@ pub(super) fn render_host(
     let body = Body::new(area, inner);
     let project = app.side_scope() == SideScope::Project;
     let actions = view.actions.clone();
-    let mut lines = host_lines(view, project, body.text_width(), theme);
+    let mut info = host_info(view, project, body.text_width(), theme);
     let hovered = match app.hover() {
         Some(HoverTarget::HostButton(index)) => Some(index),
         _ => None,
     };
-    let (buttons, spots) = button_lines(&actions, hovered, body.text_width(), theme);
-    let top = lines.len() + 1;
-    if !buttons.is_empty() {
-        lines.push(Line::default());
-        lines.extend(buttons);
-    }
+    let spots = info.buttons(&buttons(&actions, hovered));
+    let (lines, doc) = info.into_parts();
     let first = app.sync_host_scroll(lines.len(), body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
     let text = pad_sides(body.rows());
@@ -257,7 +213,7 @@ pub(super) fn render_host(
         .into_iter()
         .zip(actions)
         .filter_map(|((line, x, width), action)| {
-            let row = (top + line)
+            let row = line
                 .checked_sub(first)
                 .filter(|&row| row < body.visible())?;
             let y = text.y + u16::try_from(row).ok()?;
@@ -269,12 +225,14 @@ pub(super) fn render_host(
             })
         });
     app.set_host_buttons(areas.collect());
-    body.draw_document(frame, lines, first, theme);
+    let tab = PaneTab::Side(SidePanelTab::Host);
+    body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::ButtonSpot;
     use crate::host::{HostAction, HostFact, HostRow, HostSection};
     use ratatui::style::Modifier;
 
@@ -283,6 +241,28 @@ mod tests {
             .iter()
             .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect()
+    }
+
+    fn host_lines(
+        view: &HostView,
+        project: bool,
+        width: usize,
+        theme: &Theme,
+    ) -> Vec<Line<'static>> {
+        host_info(view, project, width, theme).into_lines()
+    }
+
+    /// The HOST buttons on their own, `width` columns wide, and where each
+    /// is.
+    fn button_lines(
+        actions: &[HostAction],
+        hovered: Option<usize>,
+        width: usize,
+        theme: &Theme,
+    ) -> (Vec<Line<'static>>, Vec<ButtonSpot>) {
+        let mut info = Info::new(width, theme);
+        let spots = info.buttons(&buttons(actions, hovered));
+        (info.into_lines(), spots)
     }
 
     fn view() -> HostView {

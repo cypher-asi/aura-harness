@@ -1211,11 +1211,22 @@ draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and
 paints them itself, pixel for pixel as it painted the grid's cells:
 CHANNELS, AGENTS, ARCHIVE and INTEGRATIONS on the left, KERNEL and
-MEMBERS in the Kernel panel, and SANDBOX, PROCESSES and TRACE below it. The grid still holds the list, for the pointer and text
-selection; the pinned row and what is drawn over the list, a menu or a
-notice, still come from the grid, and a fold chevron turning after a
-click turns in the list's own row as in the grid's. A new list tab
-builds a view the same way, so both front ends show one list.
+MEMBERS in the Kernel panel, and SANDBOX, PROCESSES and TRACE below it.
+The grid still holds the list, for the pointer and text selection; the
+pinned row and what is drawn over the list, a menu or a notice, still
+come from the grid, and a fold chevron turning after a click turns in
+the list's own row as in the grid's. A new list tab builds a view the
+same way, so both front ends show one list.
+
+A tab that describes one thing hands over its info document the same
+way: POLICIES in the Kernel panel, HOST and a channel's INFO keep what
+they asked `Info` to show, block by block (`components::InfoDoc`: a
+section, a fact and how its value reads, a bar, a link, the buttons and
+which one is under the pointer), and draw it through `Body::draw_doc`.
+The terminal draws the document's lines; the desktop paints the same
+document from its view (`view::DocView`) at the grid's own row height,
+and what is drawn over it, such as the channel's menu, still comes from
+the grid.
 
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
