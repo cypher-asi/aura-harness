@@ -270,6 +270,7 @@ async fn a_clean_member_gets_a_fresh_machine_and_keeps_who_it_is() {
         world
             .fixture
             .hub
+            .coordinated
             .machines
             .may_replace(world.member, Instant::now())
             .is_err(),
@@ -296,6 +297,7 @@ async fn unsaved_work_refuses_the_replace_and_comes_back_listed() {
         world
             .fixture
             .hub
+            .coordinated
             .machines
             .may_replace(world.member, Instant::now())
             .is_ok(),

@@ -154,7 +154,7 @@ fn two_days() -> App {
 }
 
 #[test]
-fn the_highlight_passes_over_a_days_header() {
+fn a_day_picked_lights_the_row_under_it() {
     let mut app = two_days();
     assert_eq!(
         shape(app.task_list()),
@@ -168,40 +168,33 @@ fn the_highlight_passes_over_a_days_header() {
         ]
     );
     assert_eq!(app.task_list().selected(), 1, "the first header under it");
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.task_list().selected(), 4, "past the day going down");
-    press(&mut app, KeyCode::Up);
-    assert_eq!(app.task_list().selected(), 2, "and going up");
-    press(&mut app, KeyCode::PageUp);
-    assert_eq!(app.task_list().selected(), 1);
-    press(&mut app, KeyCode::End);
-    assert_eq!(app.task_list().selected(), 5);
-    press(&mut app, KeyCode::Home);
-    assert_eq!(app.task_list().selected(), 1);
     app.task_list.select(3);
-    assert_eq!(
-        app.task_list().selected(),
-        4,
-        "a day picked lights the row under it"
-    );
+    assert_eq!(app.task_list().selected(), 4);
+    app.task_list.select(usize::MAX);
+    assert_eq!(app.task_list().selected(), 5, "the last row");
+    app.task_list.select(0);
+    assert_eq!(app.task_list().selected(), 1);
 }
 
 #[test]
 fn a_days_header_scrolls_in_with_the_first_row_under_it() {
     let mut app = two_days();
-    // Four screen rows: two rows of TASKS, each item taking two.
-    press(&mut app, KeyCode::End);
-    assert_eq!(app.sync_tasks_scroll(4), 4, "the last two rows");
-    press(&mut app, KeyCode::Up);
+    // Four screen rows: an item takes two, a heading one.
+    app.task_list.select(5);
+    assert_eq!(
+        app.sync_tasks_scroll(4),
+        3,
+        "the last rows that fit whole: the day, its No Plan and its item"
+    );
+    app.task_list.select(4);
     assert_eq!(
         app.sync_tasks_scroll(4),
         3,
         "the day comes in with its No Plan"
     );
-    press(&mut app, KeyCode::Up);
+    app.task_list.select(2);
     assert_eq!(app.sync_tasks_scroll(4), 2);
-    press(&mut app, KeyCode::Up);
+    app.task_list.select(1);
     assert_eq!(app.sync_tasks_scroll(4), 0, "so does the first day");
 }
 

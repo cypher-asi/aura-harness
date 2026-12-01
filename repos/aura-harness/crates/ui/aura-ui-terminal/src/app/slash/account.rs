@@ -40,12 +40,15 @@ impl App {
         }
     }
 
-    /// `/logout` (zOS), `/logout zos`, or `/logout <plan>`.
+    /// `/logout` (zOS), `/logout zos`, or `/logout <plan> [account]`: the
+    /// account by email or place, when the plan has several.
     fn logout_command(&mut self, arg: &str) {
-        let event = match plan_provider(arg) {
-            Some(provider) => UiEvent::Unlink(provider.to_string()),
-            None if arg.is_empty() || arg.eq_ignore_ascii_case("zos") => UiEvent::Logout,
-            None => {
+        let (target, account) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+        let event = match (plan_provider(target), account.trim()) {
+            (Some(provider), "") => UiEvent::Unlink(provider.to_string()),
+            (Some(provider), account) => UiEvent::Unlink(format!("{provider} {account}")),
+            (None, _) if arg.is_empty() || arg.eq_ignore_ascii_case("zos") => UiEvent::Logout,
+            (None, _) => {
                 self.notifications.current = Some((
                     format!("Unknown provider: {arg}. Use zos, claude, chatgpt or openrouter."),
                     NotificationType::Warning,

@@ -21,13 +21,18 @@ fn render_rows(app: &mut App) -> Vec<String> {
 
 /// Left-click the first cell of `text` on screen.
 fn click(app: &mut App, rows: &[String], text: &str) {
+    press(app, rows, text, MouseButton::Left);
+}
+
+/// Press `button` on the first cell of `text` on screen.
+fn press(app: &mut App, rows: &[String], text: &str, button: MouseButton) {
     let (column, row) = rows
         .iter()
         .enumerate()
         .find_map(|(y, row)| row.find(text).map(|x| (row[..x].chars().count(), y)))
         .unwrap_or_else(|| panic!("{text} not on screen"));
     app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
+        kind: MouseEventKind::Down(button),
         column: u16::try_from(column).unwrap(),
         row: u16::try_from(row).unwrap(),
         modifiers: KeyModifiers::NONE,
@@ -82,7 +87,10 @@ fn thread_rows_show_their_dot_arrow_subject_count_and_participants() {
 fn unfolding_a_thread_lists_its_messages_under_it() {
     let mut app = app_with_two_threads();
     app.select_pane_tab(PaneTab::Records(RecordsTab::Inbox));
-    app.handle_key(KeyEvent::from(KeyCode::Right));
+    let rows = render_rows(&mut app);
+    // Its row's menu has the one item, which Enter picks.
+    press(&mut app, &rows, "Tokenizer review", MouseButton::Right);
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
     let rows = render_rows(&mut app);
     let screen = rows.join("\n");
     assert!(screen.contains("▾ Tokenizer review (2)"), "{screen}");
@@ -166,7 +174,7 @@ fn thread_view_folds_older_messages_and_unfolds_the_newest() {
 
     let rows = render_rows(&mut app);
     let screen = rows.join("\n");
-    assert!(screen.contains("THREAD Tokenizer review"), "{screen}");
+    assert!(screen.contains("THREAD TOKENIZER REVIEW"), "{screen}");
     assert!(screen.contains("2 MESSAGES"), "{screen}");
     assert!(
         rows.iter()

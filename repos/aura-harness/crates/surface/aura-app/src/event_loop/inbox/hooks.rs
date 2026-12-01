@@ -34,7 +34,29 @@ pub(super) fn peer_row(hub: &AgentHub, peer: &Peer) -> serde_json::Value {
     if let Some((finished, text)) = report {
         row["last_report"] = serde_json::json!({ "finished": finished, "text": text });
     }
+    add_troubles(hub, peer.agent.agent_id, &mut row);
     row
+}
+
+/// Most characters of a failed node update's reason a row quotes.
+const UPDATE_WHY_CHARS: usize = 200;
+
+/// Add to `row` what keeps `agent` from working as it should, when
+/// anything does: its machine's node failed to update, its machine's disk
+/// is low, or its calls run on zOS credits past a plan limit.
+fn add_troubles(hub: &AgentHub, agent: AgentId, row: &mut serde_json::Value) {
+    let status = &hub.status;
+    if let Some(why) = status.update_failed(agent) {
+        let why: String = why.chars().take(UPDATE_WHY_CHARS).collect();
+        row["update_failed"] = serde_json::json!(why);
+    }
+    if let Some(free) = status.low_disk(agent) {
+        row["low_disk"] = serde_json::json!(free);
+    }
+    let now = aura_core_types::time::now_ms() / 1000;
+    if let Some(text) = status.plan_fallbacks.row_text(agent, now) {
+        row["plan_fallback"] = serde_json::json!(text);
+    }
 }
 
 fn unknown_agent(target: &str) -> String {
@@ -403,5 +425,26 @@ impl AgentReadHook for PeerHooks {
             }
         }
         Ok(serde_json::Value::Array(agents))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_loop::subagents::tests::fixture;
+
+    #[test]
+    fn a_healthy_members_row_gains_nothing_and_a_troubled_ones_says_why() {
+        let fixture = fixture("unused");
+        let agent = AgentId::generate();
+        let healthy = serde_json::json!({"code": "RUS200", "state": "free"});
+        let mut row = healthy.clone();
+        add_troubles(&fixture.hub, agent, &mut row);
+        assert_eq!(row, healthy);
+        let free = Some("3 GB free".to_string());
+        fixture.hub.status.set_low_disk(agent, free);
+        add_troubles(&fixture.hub, agent, &mut row);
+        assert_eq!(row["low_disk"], "3 GB free");
+        assert_eq!(row.as_object().map(serde_json::Map::len), Some(3));
     }
 }

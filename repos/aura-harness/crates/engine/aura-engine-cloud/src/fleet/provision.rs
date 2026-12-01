@@ -374,6 +374,8 @@ impl VmFleet {
             Entry {
                 owner: request.owner.clone(),
                 plans: request.plans.clone(),
+                plans_sent: false,
+                attached: Vec::new(),
                 git: request.git.clone(),
                 project: request.project.clone(),
                 ledger: ledger.to_string(),

@@ -1,4 +1,6 @@
 use super::*;
+use crate::app::context_menu::MenuItem;
+use crate::app::Pane;
 use crate::events::{AgentSummary, BenchArm, BenchRun, UiCommand};
 use tokio::sync::mpsc;
 
@@ -133,26 +135,24 @@ fn going_between_channels_and_bench_keeps_the_agent_s_tab() {
     assert_eq!(app.chat_tab(), ChatTab::Graph);
 }
 
-#[test]
-fn enter_shows_a_benchmark_and_bench_comes_back_on_it() {
-    let (mut app, _rx) = app_with_benches();
-    app.focus = PanelFocus::Swarm;
+/// BENCH in front, its two benchmarks laid out on screen rows 2 to 5,
+/// two rows each, and "+ New bench" on row 7.
+fn lay_out_list(app: &mut App) {
     app.show_agents_tab(AgentsTab::Bench);
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.selected_bench(), 1);
-    assert_eq!(
-        app.bench.mode,
-        Some(detail("2")),
-        "the highlight alone shows nothing"
-    );
+    app.set_bench_rows_area(Rect::new(1, 2, 30, 5));
+    app.set_new_bench_area(Rect::new(1, 7, 30, 1));
+}
 
-    app.handle_key(key(KeyCode::Enter));
+#[test]
+fn a_click_shows_a_benchmark_and_bench_comes_back_on_it() {
+    let (mut app, _rx) = app_with_benches();
+    lay_out_list(&mut app);
+    app.click_bench_row(5, 4);
     assert_eq!(app.bench.mode, Some(detail("1")));
-    assert_eq!(app.focus(), PanelFocus::Chat, "its keys come first");
+    assert_eq!(app.selected_bench(), 1);
     app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.bench.scroll, 1);
+    assert_eq!(app.bench.scroll, 1, "its keys with nothing typed");
     app.handle_key(key(KeyCode::Esc));
-    assert_eq!(app.focus(), PanelFocus::Swarm, "the list has them back");
     assert_eq!(app.bench.mode, Some(detail("1")), "still shown");
 
     app.show_agents_tab(AgentsTab::Projects);
@@ -169,12 +169,9 @@ fn enter_shows_a_benchmark_and_bench_comes_back_on_it() {
 }
 
 #[test]
-fn a_click_shows_a_benchmark_and_keeps_the_keys_on_the_list() {
+fn a_click_shows_a_benchmark_or_the_form() {
     let (mut app, _rx) = app_with_benches();
-    app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Swarm;
-    app.set_bench_rows_area(Rect::new(1, 2, 30, 5));
-    app.set_new_bench_area(Rect::new(1, 7, 30, 1));
+    lay_out_list(&mut app);
     // Two rows an item: the first on rows 2 and 3, the second on 4 and 5.
     assert_eq!(app.bench_row_at(5, 3), Some(0));
     assert_eq!(app.bench_row_at(5, 4), Some(1));
@@ -184,24 +181,20 @@ fn a_click_shows_a_benchmark_and_keeps_the_keys_on_the_list() {
 
     app.click_bench_row(5, 5);
     assert_eq!(app.bench.mode, Some(detail("1")));
-    assert_eq!(app.focus(), PanelFocus::Swarm);
     app.click_bench_row(5, 7);
     assert_eq!(app.bench.mode, Some(BenchMode::Form));
-    assert_eq!(app.focus(), PanelFocus::Chat, "the form takes the keys");
 }
 
 #[test]
 fn the_form_opens_from_the_list_and_esc_shows_the_benchmark_before_it() {
     let (mut app, mut rx) = app_with_benches();
-    app.focus = PanelFocus::Swarm;
-    app.show_agents_tab(AgentsTab::Bench);
+    lay_out_list(&mut app);
     bench_requests(&mut rx);
 
-    app.handle_key(key(KeyCode::Char('n')));
+    app.click_bench_row(5, 7);
     assert_eq!(app.bench.mode, Some(BenchMode::Form));
     assert_eq!(app.selected_bench(), 2, "+ New bench");
     assert_eq!(app.shown_bench_row(), Some(2));
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert_eq!(bench_requests(&mut rx), ["root Sessions"]);
     assert_eq!(
         app.app_chat_title(),
@@ -211,7 +204,35 @@ fn the_form_opens_from_the_list_and_esc_shows_the_benchmark_before_it() {
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.bench.mode, Some(detail("2")));
     assert_eq!(app.selected_bench(), 0);
-    assert_eq!(app.focus(), PanelFocus::Swarm);
+}
+
+#[test]
+fn the_lists_menu_reads_it_again_and_stops_the_running_benchmark() {
+    let (mut app, mut rx) = app_with_benches();
+    let done = |id| BenchView {
+        status: BenchStatus::Done,
+        ..view(id)
+    };
+    app.process_command(UiCommand::BenchList {
+        benches: vec![done("1"), done("2")],
+    });
+    lay_out_list(&mut app);
+    bench_requests(&mut rx);
+    assert!(app.open_row_menu(Pane::Agents, 5, 2));
+    assert_eq!(
+        app.context_menu().map(|menu| menu.items.clone()),
+        Some(vec![MenuItem::Reload]),
+        "nothing runs to stop"
+    );
+    app.pick_menu_item(MenuItem::Reload);
+    assert_eq!(bench_requests(&mut rx), ["root List"]);
+
+    let mut running = view("1");
+    running.status = BenchStatus::Running;
+    app.process_command(UiCommand::BenchUpsert(Box::new(running)));
+    assert!(app.open_row_menu(Pane::Agents, 5, 4));
+    app.pick_menu_item(MenuItem::StopBench);
+    assert_eq!(bench_requests(&mut rx), ["root Cancel"]);
 }
 
 #[test]
@@ -219,7 +240,6 @@ fn a_benchmark_the_form_starts_shows_once_the_session_reports_it() {
     let (mut app, mut rx) = app_with_benches();
     app.show_agents_tab(AgentsTab::Bench);
     app.show_bench(BenchMode::Form);
-    app.focus = PanelFocus::Chat;
     app.bench.form.estimate = Some(Ok("about $1".to_string()));
     app.bench.form.field = FormField::Go;
     bench_requests(&mut rx);
@@ -245,7 +265,6 @@ fn a_benchmark_the_form_starts_shows_once_the_session_reports_it() {
 fn bench_sends_no_message_but_fills_the_form_and_runs_commands() {
     let (mut app, mut rx) = app_with_benches();
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Chat;
     app.input.text = "hello".to_string();
     app.input.cursor_pos = 5;
     app.handle_key(key(KeyCode::Enter));
@@ -255,10 +274,9 @@ fn bench_sends_no_message_but_fills_the_form_and_runs_commands() {
     assert!(std::iter::from_fn(|| rx.try_recv().ok())
         .all(|event| !matches!(event, UiEvent::UserMessage { .. })));
 
-    // From the list too, Enter puts the text on the form's row.
+    // On the form, Enter puts the text on the form's row.
     app.show_bench(BenchMode::Form);
     app.bench.form.field = FormField::Prompt;
-    app.focus = PanelFocus::Swarm;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.bench.form.prompt, "hello");
     assert_eq!(app.input(), "");
@@ -303,7 +321,6 @@ fn a_diff_goes_to_projects_and_a_run_s_log_shows_here() {
     app.process_command(UiCommand::SetActiveAgent("kid".to_string()));
     app.show_chat_tab(ChatTab::Graph);
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Chat;
     bench_requests(&mut rx);
 
     // The diff shows in the chat of the agent it was run from.
@@ -324,7 +341,6 @@ fn a_diff_goes_to_projects_and_a_run_s_log_shows_here() {
     // benchmark.
     app.process_command(UiCommand::SetActiveAgent("root".to_string()));
     app.show_agents_tab(AgentsTab::Bench);
-    app.focus = PanelFocus::Chat;
     app.handle_key(key(KeyCode::Right));
     app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
     assert_eq!(app.agents_tab(), AgentsTab::Bench);

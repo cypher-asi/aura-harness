@@ -214,6 +214,7 @@ async fn a_real_overlap_is_still_reported_after_merging_main() {
             work("aura/b", "b", &["src/a.rs"]),
             work("aura/c", "c", &["m.rs"]),
         ],
+        &aura_exec_merge_queue::UnionFiles::none(),
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].with.branch, "aura/b");

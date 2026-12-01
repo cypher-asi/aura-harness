@@ -2,10 +2,9 @@
 //! keeping each list's scroll on its highlight and each info tab's inside
 //! its document.
 
-use super::processes::SIDE_PAGE;
-use super::{App, PanelFocus, RecordsTab, SidePanelTab};
+use super::App;
 use crate::app::wheel_views::WheelList;
-use crossterm::event::{KeyCode, KeyModifiers, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseEventKind};
 use std::mem;
 
 /// Where a chat off screen was left scrolled, to scroll it back there when
@@ -21,8 +20,8 @@ pub(crate) struct ChatPlace {
 }
 
 /// How far an info tab (POLICIES, HOST, a channel's INFO), a read-only
-/// document, is scrolled. The wheel and the navigation keys move it; the
-/// renderer keeps it inside the document with [`Self::sync`].
+/// document, is scrolled. The wheel moves it; the renderer keeps it inside
+/// the document with [`Self::sync`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct InfoScroll {
     /// First line on screen
@@ -33,21 +32,6 @@ impl InfoScroll {
     /// Move `delta` lines, as the wheel does.
     pub(crate) fn by(&mut self, delta: isize) {
         self.first = self.first.saturating_add_signed(delta);
-    }
-
-    /// Move for a navigation key: ↑↓ a line, PgUp/PgDn a page, Home/End
-    /// to either end. Returns whether `code` is one.
-    pub(crate) fn key(&mut self, code: KeyCode) -> bool {
-        match code {
-            KeyCode::Up => self.by(-1),
-            KeyCode::Down => self.by(1),
-            KeyCode::PageUp => self.by(-SIDE_PAGE),
-            KeyCode::PageDown => self.by(SIDE_PAGE),
-            KeyCode::Home => self.first = 0,
-            KeyCode::End => self.first = usize::MAX,
-            _ => return false,
-        }
-        true
     }
 
     /// Keep the scroll inside a document `total` lines long shown
@@ -116,113 +100,32 @@ impl App {
         self.scroll_offset = 0;
     }
 
-    /// Scroll up by the given number of lines (panel-aware).
+    /// Scroll the view in the chat panel up `lines`, as PageUp and the
+    /// wheel over it do: the flow, a benchmark, the LOG tab, or the chat.
     pub fn scroll_up(&mut self, lines: usize) {
-        self.scroll_panel_up(self.focus, lines);
+        let delta = -isize::try_from(lines).unwrap_or(isize::MAX);
+        if self.flow.is_open() {
+            self.scroll_flow(MouseEventKind::ScrollUp, KeyModifiers::NONE, lines);
+        } else if self.bench_draws_center() {
+            self.bench.scroll_by(delta);
+        } else if self.log.is_open() && self.detail.view.is_none() {
+            self.log.scroll_by(delta);
+        } else {
+            self.scroll_offset = self.scroll_offset.saturating_add(lines);
+        }
     }
 
-    /// Scroll down by the given number of lines (panel-aware).
+    /// [`Self::scroll_up`], down.
     pub fn scroll_down(&mut self, lines: usize) {
-        self.scroll_panel_down(self.focus, lines);
-    }
-
-    /// Move `panel` `lines` up as the keys do: the chat scrolls, and a
-    /// list's highlight moves. Never for the wheel, which scrolls a list's
-    /// rows and leaves its highlight alone (`App::wheel_panel_rows`).
-    pub(super) fn scroll_panel_up(&mut self, panel: PanelFocus, lines: usize) {
-        match panel {
-            PanelFocus::Chat if self.flow.is_open() => {
-                self.scroll_flow(MouseEventKind::ScrollUp, KeyModifiers::NONE, lines);
-            }
-            PanelFocus::Chat if self.bench_draws_center() => {
-                self.bench
-                    .scroll_by(-isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Chat if self.log.is_open() && self.detail.view.is_none() => {
-                self.log
-                    .scroll_by(-isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Chat => {
-                self.scroll_offset = self.scroll_offset.saturating_add(lines);
-            }
-            PanelFocus::Records => {
-                self.scroll_records(-isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Swarm => {
-                self.scroll_agents_panel(-isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Sandbox => {
-                let delta = -isize::try_from(lines).unwrap_or(isize::MAX);
-                match self.side.tab {
-                    SidePanelTab::Sandbox => self.sandbox.move_by(delta),
-                    SidePanelTab::Repo => self.scroll_repo(delta),
-                    SidePanelTab::Processes => self.scroll_processes(delta),
-                    SidePanelTab::Host => self.scroll_host(delta),
-                    SidePanelTab::Trace => self.trace_feed.move_by(delta),
-                    SidePanelTab::Tasks => self.task_list.move_by(delta),
-                    SidePanelTab::ChannelMembers => self.move_channel_member(delta),
-                    SidePanelTab::ChannelInfo => self.scroll_channel_info(delta),
-                    SidePanelTab::ChannelQueue => self.move_channel_queue(delta),
-                    SidePanelTab::ChannelHistory => self.move_channel_history(delta),
-                }
-            }
-        }
-    }
-
-    /// [`Self::scroll_panel_up`], down. Not for the wheel either.
-    pub(super) fn scroll_panel_down(&mut self, panel: PanelFocus, lines: usize) {
-        match panel {
-            PanelFocus::Chat if self.flow.is_open() => {
-                self.scroll_flow(MouseEventKind::ScrollDown, KeyModifiers::NONE, lines);
-            }
-            PanelFocus::Chat if self.bench_draws_center() => {
-                self.bench
-                    .scroll_by(isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Chat if self.log.is_open() && self.detail.view.is_none() => {
-                self.log
-                    .scroll_by(isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Chat => {
-                self.scroll_offset = self.scroll_offset.saturating_sub(lines);
-            }
-            PanelFocus::Records => {
-                self.scroll_records(isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Swarm => {
-                self.scroll_agents_panel(isize::try_from(lines).unwrap_or(isize::MAX));
-            }
-            PanelFocus::Sandbox => {
-                let delta = isize::try_from(lines).unwrap_or(isize::MAX);
-                match self.side.tab {
-                    SidePanelTab::Sandbox => self.sandbox.move_by(delta),
-                    SidePanelTab::Repo => self.scroll_repo(delta),
-                    SidePanelTab::Processes => self.scroll_processes(delta),
-                    SidePanelTab::Host => self.scroll_host(delta),
-                    SidePanelTab::Trace => self.trace_feed.move_by(delta),
-                    SidePanelTab::Tasks => self.task_list.move_by(delta),
-                    SidePanelTab::ChannelMembers => self.move_channel_member(delta),
-                    SidePanelTab::ChannelInfo => self.scroll_channel_info(delta),
-                    SidePanelTab::ChannelQueue => self.move_channel_queue(delta),
-                    SidePanelTab::ChannelHistory => self.move_channel_history(delta),
-                }
-            }
-        }
-    }
-
-    /// Move the Record panel's open tab `delta` rows: the Kernel's
-    /// selected record, or the tab's own list.
-    fn scroll_records(&mut self, delta: isize) {
-        match self.records.tab {
-            RecordsTab::Kernel => {
-                let last = self.records.items.len().saturating_sub(1);
-                let selected = self.records.selected.saturating_add_signed(delta);
-                self.records.selected = selected.min(last);
-            }
-            RecordsTab::Members => self.scroll_members(delta),
-            RecordsTab::Policies => self.scroll_policies(delta),
-            RecordsTab::Inbox => self.scroll_inbox(delta),
-            RecordsTab::Memory => self.wheel_memory(delta),
+        let delta = isize::try_from(lines).unwrap_or(isize::MAX);
+        if self.flow.is_open() {
+            self.scroll_flow(MouseEventKind::ScrollDown, KeyModifiers::NONE, lines);
+        } else if self.bench_draws_center() {
+            self.bench.scroll_by(delta);
+        } else if self.log.is_open() && self.detail.view.is_none() {
+            self.log.scroll_by(delta);
+        } else {
+            self.scroll_offset = self.scroll_offset.saturating_sub(lines);
         }
     }
 
@@ -263,21 +166,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_info_scroll_moves_by_key_and_stays_inside_its_document() {
+    fn an_info_scroll_stays_inside_its_document() {
         let mut scroll = InfoScroll::default();
-        assert!(scroll.key(KeyCode::Down));
-        assert!(scroll.key(KeyCode::PageDown));
-        assert_eq!(scroll.sync(30, 10), 1 + 10);
-        assert!(scroll.key(KeyCode::End));
-        assert_eq!(scroll.sync(30, 10), 20, "End stops at the last page");
-        assert!(scroll.key(KeyCode::Up));
+        scroll.by(11);
+        assert_eq!(scroll.sync(30, 10), 11);
+        scroll.by(50);
+        assert_eq!(scroll.sync(30, 10), 20, "it stops at the last page");
+        scroll.by(-1);
         assert_eq!(scroll.sync(30, 10), 19);
-        assert!(scroll.key(KeyCode::PageUp));
-        assert_eq!(scroll.sync(30, 10), 9);
-        assert!(scroll.key(KeyCode::Home));
-        assert_eq!(scroll.sync(30, 10), 0);
-        assert!(!scroll.key(KeyCode::Char('p')), "other keys are the tab's");
-        scroll.by(-3);
+        scroll.by(-30);
         assert_eq!(scroll.sync(30, 10), 0, "never above the top");
         scroll.by(50);
         assert_eq!(scroll.sync(5, 10), 0, "a document that fits");

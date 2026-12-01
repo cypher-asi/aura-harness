@@ -345,11 +345,12 @@ fn channel_chat_header_names_the_channel_and_has_no_tabs() {
     let mut app = channel_chat_app("co");
     let rows = render_rows(&mut app, 140);
     let screen = rows.join("\n");
-    // The chat bar: `#zode` with its title at the bar's far end. The list's
-    // row on the left shows only the slug.
+    // The chat bar: `#ZODE`, in capitals as the tab labels are, with its
+    // title at the bar's far end. The list's row on the left shows only
+    // the slug.
     let bar = rows
         .iter()
-        .find(|row| row.contains("#zode") && row.contains("Zode release"))
+        .find(|row| row.contains("│ #ZODE ") && row.contains("Zode release"))
         .unwrap_or_else(|| panic!("no #zode in the chat bar:\n{screen}"));
     for tab in ["CHAT", "CHT", "TERMINAL", "TRM", "LOG"] {
         assert!(!bar.contains(tab), "{tab}: {bar}");

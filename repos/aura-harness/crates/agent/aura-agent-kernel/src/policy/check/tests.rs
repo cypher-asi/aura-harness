@@ -449,10 +449,15 @@ fn configured_tool_classes_reach_the_mode_gate_but_never_override_the_table() {
 }
 
 #[test]
-fn a_coordinators_machine_tools_read_and_act_as_its_queue_tools_do() {
+fn a_coordinators_machine_and_member_tools_read_and_act_as_its_queue_tools_do() {
     use super::mode_gate::{tool_mode_class, ToolModeClass};
     assert_eq!(tool_mode_class("cloud_status"), Some(ToolModeClass::Read));
     assert_eq!(tool_mode_class("cloud_replace"), Some(ToolModeClass::Spawn));
+    assert_eq!(tool_mode_class("member_log"), Some(ToolModeClass::Read));
+    assert_eq!(
+        tool_mode_class("manage_members"),
+        Some(ToolModeClass::Spawn)
+    );
     assert_eq!(
         tool_mode_class("cloud_replace"),
         tool_mode_class("queue_requeue")

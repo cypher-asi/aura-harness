@@ -160,8 +160,5 @@ fn init_tracing(verbose: bool) {
         "aura=info,aura_desktop=info,wgpu=warn"
     };
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    aura_app::app_log::start_desktop(filter);
 }

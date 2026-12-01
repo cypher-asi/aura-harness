@@ -1,17 +1,16 @@
-//! What the REPO tab's keys and clicks do: picking a filter, moving the
-//! highlight, folding the changes and opening rows.
+//! What the REPO tab's clicks and menu do: picking a filter, folding the
+//! changes, opening rows and a PR's page.
 
 use super::rows::{opened, Opened, RowKey};
 use super::{RepoFilter, RepoRow};
-use crate::app::image_preview::open_with_system;
-use crate::app::processes::{on_row_icon, SIDE_PAGE};
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::processes::on_row_icon;
 use crate::app::{contains, App, ChatTab, HoverTarget, NotificationType};
 use crate::events::UiEvent;
 use crate::repo::RepoRequest;
-use crossterm::event::{KeyCode, KeyEvent};
 
-/// What `o` may open: pages on github.com, nothing the system's opener
-/// would read from disk or run.
+/// What "Open PR page" may open: pages on github.com, nothing the
+/// system's opener would read from disk or run.
 const GITHUB_PAGES: &str = "https://github.com/";
 
 impl App {
@@ -23,7 +22,7 @@ impl App {
         self.relist_repo(None);
     }
 
-    /// The next filter of the strip (`]`), or the one before (`[`),
+    /// The next filter of the strip (`›`), or the one before (`‹`),
     /// wrapping around.
     pub(in crate::app) fn step_repo_filter(&mut self, forward: bool) {
         let filters = self.repo_filters();
@@ -46,22 +45,6 @@ impl App {
         self.repo.selected = index.min(self.repo_rows().len().saturating_sub(1));
     }
 
-    fn move_repo_selection(&mut self, delta: isize) {
-        self.select_repo_row(self.repo.selected.saturating_add_signed(delta));
-    }
-
-    pub(in crate::app) fn scroll_repo(&mut self, delta: isize) {
-        self.move_repo_selection(delta);
-    }
-
-    /// Whether the highlight is on the changes' header or one of them.
-    fn on_repo_changes(&self) -> bool {
-        matches!(
-            self.repo_rows().get(self.repo.selected),
-            Some(RepoRow::Changes | RepoRow::Change(_) | RepoRow::MoreChanges)
-        )
-    }
-
     /// Fold the changes under their header, the highlight going to it,
     /// or open them.
     fn fold_repo_changes(&mut self, folded: bool) {
@@ -70,34 +53,6 @@ impl App {
         }
         self.repo.changes_folded = folded;
         self.relist_repo(Some(RowKey::Changes));
-    }
-
-    /// Space: fold or open the changes, from their header or one of them.
-    pub(in crate::app) fn toggle_repo_changes(&mut self) {
-        if self.on_repo_changes() {
-            self.fold_repo_changes(!self.repo.changes_folded);
-        }
-    }
-
-    /// Keys of the REPO tab: the arrows move and fold, Enter opens the
-    /// row. `[`, `]`, `o`, `r` and Space are side-list shortcuts.
-    pub(in crate::app) fn handle_repo_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.move_repo_selection(-1),
-            KeyCode::Down => self.move_repo_selection(1),
-            KeyCode::PageUp => self.move_repo_selection(-SIDE_PAGE),
-            KeyCode::PageDown => self.move_repo_selection(SIDE_PAGE),
-            KeyCode::Home => self.select_repo_row(0),
-            KeyCode::End => self.select_repo_row(usize::MAX),
-            KeyCode::Enter => self.open_selected_repo_row(),
-            KeyCode::Left if self.on_repo_changes() => self.fold_repo_changes(true),
-            KeyCode::Right
-                if self.repo_rows().get(self.repo.selected) == Some(&RepoRow::Changes) =>
-            {
-                self.fold_repo_changes(false);
-            }
-            _ => {}
-        }
     }
 
     /// Open the highlighted row: post its diff in the chat, which comes
@@ -129,8 +84,9 @@ impl App {
         }
     }
 
-    /// The page `o` opens for the highlighted row: a PR's, on github.com.
-    pub(super) fn selected_repo_page(&self) -> Option<String> {
+    /// The page of the highlighted row, when it has one: a PR's, on
+    /// github.com.
+    pub(in crate::app) fn selected_repo_page(&self) -> Option<String> {
         let Some(&RepoRow::Event(i)) = self.repo_rows().get(self.repo.selected) else {
             return None;
         };
@@ -138,21 +94,15 @@ impl App {
         url.starts_with(GITHUB_PAGES).then_some(url)
     }
 
-    /// `o`: open the highlighted PR's page on GitHub.
-    pub(in crate::app) fn open_selected_repo_page(&mut self) {
-        let Some(url) = self.selected_repo_page() else {
-            self.notifications.current = Some((
-                "Only a PR has a page to open".to_string(),
-                NotificationType::Warning,
-            ));
-            return;
-        };
-        if let Err(e) = open_with_system(&url) {
-            self.notifications.current = Some((
-                format!("Could not open {url}: {e}"),
-                NotificationType::Error,
-            ));
-        }
+    /// The menu of the REPO row at a screen cell, highlighting it: open
+    /// its PR's page when it is a PR's row, and read the repo again.
+    pub(in crate::app) fn repo_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.repo_row_at(column, row)?;
+        self.select_repo_row(index);
+        let page = self.selected_repo_page();
+        let open = page.is_some().then_some(MenuItem::OpenPage);
+        let items = open.into_iter().chain([MenuItem::Reload]).collect();
+        Some((MenuTarget::Repo(page), items))
     }
 
     /// Clicking a filter shows it, and `‹`/`›` step through them.

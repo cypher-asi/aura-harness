@@ -1,6 +1,6 @@
-//! The right column's panel while a channel is open: its MEMBERS and its
-//! INFO. Its QUEUE (see `channel_queue`) and TASKS are drawn elsewhere,
-//! and none of the agent app's other tabs is listed.
+//! The right column's MEMBERS while a channel is open. Its INFO (see
+//! `channel_info`), QUEUE (see `channel_queue`) and TASKS are drawn
+//! elsewhere, and none of the agent app's other tabs is listed.
 //!
 //! MEMBERS is the coordinator, then the agents it started, each with the
 //! subagents it spawned in a tree below it, drawn as nested agents are
@@ -28,61 +28,20 @@
 //!  @  engineer (P)             EN4
 //!     Collapse members' subagents
 //! ```
-//!
-//! INFO is what the channel is, as an info document: its slug, title
-//! and description, who coordinates it, how many members it has, the
-//! project its agents work in and where the members it starts run. Every
-//! part, the channel itself included, is a section header with its
-//! details on indented lines under it, and nothing is bold. A right click
-//! anywhere in it opens the channel's menu, whose "Edit channel…"
-//! changes the project and where agents run.
-//!
-//! ```text
-//! CHANNEL
-//!   #zode
-//!   Zode release
-//!   Ship the zode crate and its docs.
-//!
-//! COORDINATOR
-//!   Coordinator  CO
-//!
-//! MEMBERS  2 agents
-//!
-//! PROJECT
-//!   Zode  ~/code/zode
-//!
-//! AGENTS RUN
-//!   In the cloud
-//! ```
-//!
-//! Without a project, PROJECT says so, wrapped to the column:
-//!
-//! ```text
-//! PROJECT
-//!   No project — agents work in the channel's folder
-//! ```
 
 use super::agents::projects::{spawn_guides, status_guides};
-use super::agents::{agent_badge, working_icon, FAILED_ICON};
+use super::agents::{agent_badge, agent_cloud, working_icon, FAILED_ICON};
 use super::channel_archive;
 use super::chrome::{Body, ScrollView};
-use super::modals::placement_name;
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{AgentRowEnd, HoverTarget, MemberLine, PanelFocus, CHANNEL_MEMBER_ROWS};
-use crate::components::{
-    cell_style, detail_row, tree_row, CellState, Info, StatusIcon, Value, ROW_INSET,
-};
+use crate::app::{HoverTarget, MemberLine, CHANNEL_MEMBER_ROWS};
+use crate::components::{CellState, StatusIcon, ROW_INSET};
 use crate::events::{AgentSummary, ChannelSummary};
-use crate::host::PlacementView;
-use crate::{App, Theme};
-use ratatui::{
-    layout::Rect,
-    style::{Color, Style},
-    text::Line,
-    Frame,
-};
+use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
+use crate::{App, PaneTab, SidePanelTab, Theme};
+use ratatui::{layout::Rect, style::Color, Frame};
 /// What a member's second row says while it works with no title.
 const WORKING: &str = "Working…";
 /// What a member's second row says while it waits with no title.
@@ -122,8 +81,7 @@ pub(super) fn render_channel_members(
         render_empty(frame, inner, "No members yet.", theme);
         return;
     }
-    let focused = app.focus() == PanelFocus::Sandbox;
-    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS, focused);
+    let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS);
     let visible = body.visible();
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.
@@ -131,45 +89,70 @@ pub(super) fn render_channel_members(
     let width = body.width();
     let code_width = channel_archive::code_width(app, &channel);
     let shown = app.shown_channel_members();
-    let origin = body.rows();
-    let mut y = origin.y;
-    let mut lines = Vec::new();
-    for &index in shown.iter().skip(first) {
-        if lines.len() >= visible {
-            break;
-        }
-        let archived = channel_archive::rows(app, &channel, (width, code_width), index, theme);
-        if let Some(rows) = archived {
-            lines.extend(rows.into_iter().take(visible - lines.len()));
-            continue;
-        }
-        let drawn = member_rows(app, (width, code_width), &channel.members, index, theme);
-        lines.push(drawn.lines[0].clone());
-        y = y.saturating_add(1);
-        if lines.len() >= visible {
-            break;
-        }
-        app.note_member_status(
-            &drawn.agent,
-            &drawn.said,
-            theme.animate_spinners,
-            (y, usize::from(origin.x) + drawn.lead, drawn.room),
-        );
-        lines.push(drawn.lines[1].clone());
-        y = y.saturating_add(1);
-    }
-    let view = ScrollView {
+    let rows = rows_on_screen(
+        app,
+        &channel,
+        (width, code_width),
+        (&shown, first, visible),
+        (body.rows(), theme),
+    );
+    let list = ListView {
+        rows,
+        first,
+        total: shown.len(),
+        ..ListView::default()
+    };
+    let scroll = ScrollView {
         total: shown.len() * CHANNEL_MEMBER_ROWS,
         visible,
         first: first * CHANNEL_MEMBER_ROWS,
     };
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Side(SidePanelTab::ChannelMembers);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// One member's two rows, who it is, and what its second row says and
-/// where.
-struct MemberDrawn<'a> {
-    lines: [Line<'a>; CHANNEL_MEMBER_ROWS],
+/// The members on screen from `first`, and where a member's status slides
+/// in. `rows` is where they are drawn, `visible` how many lines fit.
+fn rows_on_screen(
+    app: &mut App,
+    channel: &ChannelSummary,
+    (width, code_width): (usize, usize),
+    (shown, first, visible): (&[usize], usize, usize),
+    (rows, theme): (Rect, &Theme),
+) -> Vec<ListRow> {
+    let mut y = rows.y;
+    let mut drawn = 0;
+    let mut lines = Vec::new();
+    for &index in shown.iter().skip(first) {
+        if drawn >= visible {
+            break;
+        }
+        if let Some(row) = channel_archive::row(app, channel, code_width, index, theme) {
+            drawn += CHANNEL_MEMBER_ROWS.min(visible - drawn);
+            lines.push(row);
+            continue;
+        }
+        let (item, note) = member_item(app, (width, code_width), &channel.members, index, theme);
+        drawn += 1;
+        y = y.saturating_add(1);
+        if drawn < visible {
+            app.note_member_status(
+                &note.agent,
+                &note.said,
+                theme.animate_spinners,
+                (y, usize::from(rows.x) + note.lead, note.room),
+            );
+            drawn += 1;
+            y = y.saturating_add(1);
+        }
+        lines.push(ListRow::Item(item));
+    }
+    lines
+}
+
+/// What a member's second row says, and where on the row it is drawn, for
+/// the line that slides in when it changes.
+struct MemberNote {
     agent: String,
     said: MemberLine,
     /// Columns from the row's left to the status text
@@ -178,68 +161,62 @@ struct MemberDrawn<'a> {
     room: usize,
 }
 
-/// Member `index` of `members`, on two rows: the permanent agent it is an
-/// instance of, under the guides from the agent that spawned it, after
-/// its icon ([`member_icon`]), and its plan mode or its cloud
-/// ([`member_badge`]), with its code at the right, in a column
-/// `code_width` wide; then, in gray, what it works on. Lit by the keyboard
-/// while the panel is focused, else when it is the agent in the chat, or
-/// the folded member that agent is hidden under.
-fn member_rows<'a>(
+/// Member `index` of `members`: the permanent agent it is an instance of,
+/// under the guides from the agent that spawned it, after its icon
+/// ([`member_icon`]) and its plan mode ([`agent_badge`]), with its cloud
+/// ([`agent_cloud`]) and its code at the right, the code in a column
+/// `code_width` wide; then, under the name, what it works on. Lit when it
+/// is the agent in the chat, or the folded member that agent is hidden
+/// under. `width` places the sliding status line.
+fn member_item(
     app: &App,
     (width, code_width): (usize, usize),
     members: &[AgentSummary],
     index: usize,
     theme: &Theme,
-) -> MemberDrawn<'a> {
+) -> (ListItem, MemberNote) {
     let member = &members[index];
-    let selected = if app.focus() == PanelFocus::Sandbox {
-        app.selected_channel_member() == index
-    } else {
-        members
-            .iter()
-            .position(|member| member.id == app.active_agent_id())
-            .is_some_and(|active| app.shown_channel_member_of(active) == index)
-    };
+    let selected = members
+        .iter()
+        .position(|member| member.id == app.active_agent_id())
+        .is_some_and(|active| app.shown_channel_member_of(active) == index);
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
-    let name = if member.depth == 0 {
-        theme.colors.list_primary
-    } else {
-        theme.colors.muted
-    };
-    let cell = cell_style(theme, state, Style::default().fg(name));
-    let end = AgentRowEnd::definition(width, (member_code(app, member), code_width));
     let guides = spawn_guides(members, index);
-    let cloud = super::agents::cloud_mark(app, member);
-    let name_row = tree_row(
-        width,
-        (&guides, theme.colors.faint),
-        member_icon(app, (member, index), theme),
-        (
-            member_name(member),
-            agent_badge(
-                theme,
-                (member.plan_mode, app.cloud_agent_active(member)),
-                cloud.as_ref(),
-            ),
-        ),
-        cell,
-        &end,
-        &[],
-    );
+    let mark = super::agents::cloud_mark(app, member);
+    let cloud = agent_cloud(theme, app.cloud_agent_active(member), mark.as_ref());
     let (said, color) = member_status(app, member, theme);
     let detail = status_guides(&guides);
     let (lead, room) = status_room(&detail, width);
-    let status = cell_style(theme, state, Style::default().fg(color));
-    let status_row = detail_row(width, &detail, &said.text, (status.bg, status.text), theme);
-    MemberDrawn {
-        lines: [name_row, status_row],
+    let item = ListItem {
+        guides: Some(guides),
+        badge: agent_badge(theme, member.plan_mode, mark.as_ref()).map(ItemBadge::from_row),
+        end: Some(RowEnd::Code {
+            code: member_code(app, member).map(str::to_owned),
+            column: code_width,
+        }),
+        cloud: cloud.map(|cloud| ItemCloud {
+            text: cloud.text.to_owned(),
+            color: cloud.color,
+        }),
+        second: Some(SecondRow {
+            guides: detail,
+            text: said.text.clone(),
+            color,
+        }),
+        ..ListItem::new(
+            state,
+            member_icon(app, (member, index), theme),
+            member_name(member),
+        )
+    };
+    let note = MemberNote {
         agent: member.id.clone(),
         said,
         lead,
         room,
-    }
+    };
+    (item, note)
 }
 
 /// Columns from a detail row's left to its text, and how wide that text
@@ -405,90 +382,3 @@ pub(super) fn member_code<'a>(app: &'a App, member: &'a AgentSummary) -> Option<
         .find(|known| known.name == definition)
         .and_then(|known| known.abbreviation.as_deref())
 }
-
-/// Draw what the open channel is into `inner`, the body below the tab bar
-/// of the panel bordered by `area`. Without an open channel there is
-/// nothing to draw.
-pub(super) fn render_channel_info(
-    frame: &mut Frame,
-    area: Rect,
-    inner: Rect,
-    app: &mut App,
-    theme: &Theme,
-) {
-    let Some(channel) = app.open_channel() else {
-        return;
-    };
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
-    let lines = info_lines(app, channel, body.text_width(), theme);
-    let first = app.sync_channel_info_scroll(lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
-    body.draw_document(frame, lines, first, theme);
-}
-
-/// The INFO tab's lines, `width` columns wide.
-fn info_lines(
-    app: &App,
-    channel: &ChannelSummary,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut info = Info::new(width, theme);
-    // The top reads like every section under it: a header, then the
-    // details indented under it.
-    info.section("CHANNEL", None);
-    info.item(&format!("#{}", channel.slug), None);
-    if !channel.title.trim().is_empty() {
-        info.text(&channel.title, Value::Plain);
-    }
-    if !channel.description.trim().is_empty() {
-        info.text(&channel.description, Value::Quiet);
-    }
-
-    info.section("COORDINATOR", None);
-    match channel
-        .members
-        .iter()
-        .find(|member| member.id == channel.coordinator_id)
-    {
-        Some(coordinator) => info.item(&coordinator.name, member_code(app, coordinator)),
-        None => info.text("Not listed", Value::Quiet),
-    }
-
-    let count = channel.members.len();
-    let unit = if count == 1 { "agent" } else { "agents" };
-    info.section("MEMBERS", Some(&format!("{count} {unit}")));
-
-    info.section("PROJECT", None);
-    match &channel.project {
-        // A project the app no longer lists comes without a folder.
-        Some(project) => info.item(
-            &project.name,
-            Some(project.folder.as_str()).filter(|folder| !folder.is_empty()),
-        ),
-        None => info.text(NO_PROJECT, Value::Quiet),
-    }
-    placement_section(&mut info, channel);
-    info.into_lines()
-}
-
-/// The AGENTS RUN section: where the members the channel starts run. A
-/// cloud channel without a project it can use (none, or one the app no
-/// longer lists, which comes without a folder) starts them locally.
-fn placement_section(info: &mut Info<'_>, channel: &ChannelSummary) {
-    info.section("AGENTS RUN", None);
-    info.item(placement_name(channel.placement), None);
-    let usable_project = channel
-        .project
-        .as_ref()
-        .is_some_and(|project| !project.folder.is_empty());
-    if channel.placement == PlacementView::Cloud && !usable_project {
-        info.text(CLOUD_WITHOUT_PROJECT, Value::Quiet);
-    }
-}
-
-/// What INFO says of a cloud channel without a project it can use.
-const CLOUD_WITHOUT_PROJECT: &str = "Without a project new members run locally";
-
-/// What INFO says of a channel without a project.
-const NO_PROJECT: &str = "No project — agents work in the channel's folder";

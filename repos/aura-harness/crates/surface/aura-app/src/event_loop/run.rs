@@ -27,12 +27,16 @@ enum Arrived {
     Ui(UiEvent),
     /// A coordinator's ask of a member's cloud machine
     Machine(coordinator_view::machines::MachineAsk),
+    /// A coordinator's ask of its members
+    Member(coordinator_view::members::MemberAsk),
     /// The agent lists asked for within their interval are due
     ListsDue,
     /// The loop's paced inbox save is due
     SaveDue,
     /// A window gathering a coordinator's messages is over
     GatherDue,
+    /// Lines of held members waited their window
+    HeldDue,
     /// Time for startup's next step: nothing else waited
     Startup,
 }
@@ -52,9 +56,11 @@ impl Arrived {
             Self::Link(_) => "sign-in link",
             Self::Ui(_) => "ui event",
             Self::Machine(_) => "machine ask",
+            Self::Member(_) => "member ask",
             Self::ListsDue => "agent lists",
             Self::SaveDue => "inbox save",
             Self::GatherDue => "gathered messages",
+            Self::HeldDue => "held members",
             Self::Startup => "startup step",
         }
     }
@@ -65,6 +71,7 @@ struct Waits {
     hub: Arc<AgentHub>,
     cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
+    member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sweeps: tokio::time::Interval,
 }
 
@@ -89,6 +96,7 @@ async fn next_arrival(
         Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
+        Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
         Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
         Some(notice) = inbox.notice_rx.recv() => Arrived::Notice(notice),
@@ -97,6 +105,7 @@ async fn next_arrival(
         () = hub.loop_work.lists.due() => Arrived::ListsDue,
         () = hub.loop_work.saves.due() => Arrived::SaveDue,
         () = hub.loop_work.gather.due() => Arrived::GatherDue,
+        () = hub.coordinated.troubles.due() => Arrived::HeldDue,
         () = inbox.quit.cancelled() => return None,
         event = state.events.recv() => Arrived::Ui(event?),
         () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
@@ -118,7 +127,13 @@ pub(super) async fn run_loop(
         cloud_ended: state.cloud.take_ended(),
         // Taken once; a loop run again hears none (none runs twice).
         machine_asks: hub
+            .coordinated
             .machines
+            .take_asks()
+            .unwrap_or_else(|| mpsc::unbounded_channel().1),
+        member_asks: hub
+            .coordinated
+            .members
             .take_asks()
             .unwrap_or_else(|| mpsc::unbounded_channel().1),
         sweeps: sweep_timer(),
@@ -165,6 +180,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
         Arrived::Machine(ask) => cloud::handle_machine_ask(state, ask).await,
+        Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
         Arrived::SpawnFinished => {
             state.park_finished_spawns().await;
             agents::send_agent_list(state).await;
@@ -187,6 +203,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
         }
         Arrived::SaveDue => inbox::save_due(state),
         Arrived::GatherDue => gather::start_due(state).await,
+        Arrived::HeldDue => coordinator_view::troubles::flush_due(state).await,
         // Run by the loop itself, with its own `startup`.
         Arrived::Startup => {}
         Arrived::Ui(event) => {

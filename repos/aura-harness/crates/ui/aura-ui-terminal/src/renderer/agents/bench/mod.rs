@@ -25,11 +25,10 @@
 //! letter at the right), a run (its name there, the spinner while it
 //! works) and the agents a run spawned, muted. Nothing is bold.
 //!
-//! The whole two-row item is one row of the list: the keys, the wheel,
-//! the pointer and the highlight move by item (`BENCH_ROWS`). What an
-//! item shows, a benchmark's numbers, an agent's chat or the form, is in
-//! the chat panel. While the panel is focused the keyboard's item is
-//! lit; otherwise the item of what the chat panel shows is.
+//! The whole two-row item is one row of the list: the wheel, the pointer
+//! and the highlight move by item (`BENCH_ROWS`). What an item shows, a
+//! benchmark's numbers, an agent's chat or the form, is in the chat
+//! panel, and the item of what it shows is lit.
 
 mod detail;
 mod label;
@@ -37,16 +36,14 @@ mod label;
 mod tests;
 
 use super::projects::{spawn_guides_below, status_guides};
-use super::{draw_list, split_pinned_items, working_icon};
-use crate::app::{AgentRowEnd, BenchAgent, BenchRow, HoverTarget, PanelFocus, BENCH_ROWS};
-use crate::components::{
-    cell_style, detail_row, list_row, tree_row, CellState, RowBadge, StatusIcon,
-};
-use crate::renderer::chrome::ScrollView;
-use crate::renderer::side_list::empty_line;
-use crate::{App, Theme};
+use super::{split_pinned_items, working_icon};
+use crate::app::{AgentsTab, BenchAgent, BenchRow, HoverTarget, BENCH_ROWS};
+use crate::components::{cell_style, CellState, RowBadge, StatusIcon};
+use crate::renderer::chrome::{Body, ScrollView};
+use crate::view::{ItemBadge, ListItem, ListRow, ListView, RowEnd, SecondRow};
+use crate::{App, PaneTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{layout::Rect, style::Style, Frame};
 
 /// Columns kept for the short id at a row's right end.
 const CODE_WIDTH: usize = 4;
@@ -60,7 +57,6 @@ pub(super) fn render_bench(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Swarm;
     let (rows_area, bottom_row) = split_pinned_items(app, area, body, BENCH_ROWS);
     let visible = usize::from(rows_area.height);
     app.set_bench_rows_area(rows_area);
@@ -68,99 +64,85 @@ pub(super) fn render_bench(
     // A panel too short for an item's two rows still shows its name.
     app.sync_bench_list_scroll((visible / BENCH_ROWS).max(1));
 
-    let width = usize::from(body.width);
-    let lit = if is_focused {
-        Some(app.selected_bench())
-    } else {
-        app.shown_bench_row()
-    };
+    let lit = app.shown_bench_row();
     let first = app.bench_list_scroll();
     let now = Local::now();
     let rows = app.bench_rows();
     let new_bench = rows.len() - 1;
-    let lines_of = |index: usize| {
+    let mut used = 0;
+    let mut shown = Vec::new();
+    let items = rows.iter().enumerate().take(new_bench).skip(first);
+    for (index, row) in items {
+        if used >= visible {
+            break;
+        }
         let state = row_state(app, index, lit == Some(index));
-        item_lines(app, width, rows[index], (state, &now), theme)
-    };
-    let lines: Vec<Line> = if new_bench == 0 {
-        let text = if app.bench().loaded() {
-            "No benchmarks yet."
-        } else {
-            "Loading…"
-        };
-        vec![empty_line(text, body.width, theme)]
+        shown.push(ListRow::Item(bench_item(app, *row, (state, &now), theme)));
+        used += BENCH_ROWS;
+    }
+    let text = if app.bench().loaded() {
+        "No benchmarks yet."
     } else {
-        (first..new_bench)
-            .flat_map(lines_of)
-            .take(visible)
-            .collect()
+        "Loading…"
     };
     let new_state = row_state(app, new_bench, lit == Some(new_bench));
-    let pinned = Some((bottom_row, new_bench_line(width, new_state, theme)));
-
-    let view = ScrollView {
+    let list = ListView {
+        rows: shown,
+        first,
+        total: new_bench,
+        empty: (new_bench == 0).then(|| text.to_owned()),
+        pinned: Some(new_bench_item(new_state, theme)),
+        ..ListView::default()
+    };
+    let scroll = ScrollView {
         total: new_bench * BENCH_ROWS,
         visible,
         first: first * BENCH_ROWS,
     };
-    draw_list(
-        frame,
-        (area, rows_area),
-        lines,
-        pinned,
-        view,
-        theme,
-        is_focused,
-    );
+    let body = Body::new(area, rows_area).with_pinned(bottom_row);
+    let tab = PaneTab::Agents(AgentsTab::Bench);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// Whether row `index` is lit, by the keyboard or as what the chat panel
-/// shows, or under the pointer.
+/// Whether row `index` is lit, as what the chat panel shows, or under the
+/// pointer.
 fn row_state(app: &App, index: usize, selected: bool) -> CellState {
     let hovered = app.hover() == Some(HoverTarget::BenchRow(index));
     CellState::of(selected, hovered)
 }
 
 /// `+  New bench`, the one item on a single row.
-fn new_bench_line<'a>(width: usize, state: CellState, theme: &Theme) -> Line<'a> {
+fn new_bench_item(state: CellState, theme: &Theme) -> ListItem {
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
     let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
-    list_row(width, 0, icon, "New bench", cell, None)
+    ListItem::new(state, icon, "New bench")
 }
 
-/// An item's two rows.
-fn item_lines<'a>(
+/// An item of the list.
+fn bench_item(
     app: &App,
-    width: usize,
     row: BenchRow,
     (state, now): (CellState, &DateTime<Local>),
     theme: &Theme,
-) -> Vec<Line<'a>> {
+) -> ListItem {
     match row {
-        BenchRow::Bench(index) => bench_lines(app, width, index, (state, now), theme).into(),
-        BenchRow::Agent(agent) => agent_lines(app, width, agent, (state, now), theme).into(),
-        BenchRow::New => vec![new_bench_line(width, state, theme)],
+        BenchRow::Bench(index) => bench_item_at(app, index, (state, now), theme),
+        BenchRow::Agent(agent) => agent_item(app, agent, (state, now), theme),
+        BenchRow::New => new_bench_item(state, theme),
     }
 }
 
 /// `●  fix the parser ▾   #3`, then `gate vs opus-5-5 · A 3–1 B · 2 h
 /// ago` muted under the name. A benchmark the user stopped is muted.
-fn bench_lines<'a>(
+fn bench_item_at(
     app: &App,
-    width: usize,
     index: usize,
     (state, now): (CellState, &DateTime<Local>),
     theme: &Theme,
-) -> [Line<'a>; BENCH_ROWS] {
+) -> ListItem {
     let view = &app.bench().benches[index];
     let dot = detail::bench_dot(view);
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
-    let color = if dot == crate::components::StatusDot::Off {
-        theme.colors.muted
-    } else {
-        theme.colors.list_primary
-    };
-    let cell = cell_style(theme, state, Style::default().fg(color));
     let fold = if !app.bench_has_agents(index) {
         None
     } else if app.bench_unfolded(index) {
@@ -174,41 +156,33 @@ fn bench_lines<'a>(
     } else {
         work
     };
-    let end = AgentRowEnd::definition(width, (Some(label::number(view)), CODE_WIDTH));
-    let first = tree_row(
-        width,
-        ("", theme.colors.muted),
-        icon,
-        (
-            &name,
-            fold.map(|fold| RowBadge::new(fold, theme.colors.muted)),
-        ),
-        cell,
-        &end,
-        &[],
-    );
-    let muted = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let second = detail_row(
-        width,
-        "",
-        &detail::bench_detail(view, now),
-        (muted.bg, muted.text),
-        theme,
-    );
-    [first, second]
+    ListItem {
+        guides: Some(String::new()),
+        guides_color: Some(theme.colors.muted),
+        badge: fold.map(|fold| ItemBadge::from_row(RowBadge::shape(fold, theme.colors.muted))),
+        end: Some(RowEnd::Code {
+            code: Some(label::number(view).to_owned()),
+            column: CODE_WIDTH,
+        }),
+        second: Some(SecondRow {
+            guides: String::new(),
+            text: detail::bench_detail(view, now),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(state, icon, name)
+    }
 }
 
 /// An agent of an unfolded benchmark, on the tree hanging from the
 /// benchmark's name, the spinner on it while it works: an arm's, muted,
 /// with its letter at the right; a run, with its name there; or, muted,
 /// an agent a run spawned. Under it, its detail, the guides running on.
-fn agent_lines<'a>(
+fn agent_item(
     app: &App,
-    width: usize,
     at: BenchAgent,
     (state, now): (CellState, &DateTime<Local>),
     theme: &Theme,
-) -> [Line<'a>; BENCH_ROWS] {
+) -> ListItem {
     let view = &app.bench().benches[at.bench];
     let list = app.bench_agent_list(at.archived);
     let agent = &list[at.index];
@@ -218,30 +192,18 @@ fn agent_lines<'a>(
     } else {
         StatusIcon::new("", theme.colors.muted)
     };
-    let color = if at.arm || agent.depth > at.top + 2 {
-        theme.colors.muted
-    } else {
-        theme.colors.list_primary
-    };
-    let cell = cell_style(theme, state, Style::default().fg(color));
     let code = detail::agent_code(view, agent, at.arm);
-    let end = AgentRowEnd::definition(width, (code, CODE_WIDTH));
-    let first = tree_row(
-        width,
-        (&guides, theme.colors.faint),
-        icon,
-        (&agent.name, None),
-        cell,
-        &end,
-        &[],
-    );
-    let muted = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let second = detail_row(
-        width,
-        &status_guides(&guides),
-        &detail::agent_detail(view, agent, at.arm, now),
-        (muted.bg, muted.text),
-        theme,
-    );
-    [first, second]
+    ListItem {
+        guides: Some(guides.clone()),
+        end: Some(RowEnd::Code {
+            code: code.map(str::to_owned),
+            column: CODE_WIDTH,
+        }),
+        second: Some(SecondRow {
+            guides: status_guides(&guides),
+            text: detail::agent_detail(view, agent, at.arm, now),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(state, icon, agent.name.clone())
+    }
 }

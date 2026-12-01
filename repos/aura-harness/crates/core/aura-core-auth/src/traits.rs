@@ -2,7 +2,7 @@
 
 use crate::{
     AuthError, AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant,
-    LinkedAccount, OAuthTokens, ProviderKind, RedirectStrategy, StoredSession,
+    LinkedAccount, OAuthTokens, PlanAccount, ProviderKind, RedirectStrategy, StoredSession,
 };
 use async_trait::async_trait;
 
@@ -106,12 +106,38 @@ pub trait SubscriptionProvider: Send + Sync {
 }
 
 /// Supplies fresh subscription credentials to the model layer.
+///
+/// A provider may have several linked accounts. [`Self::accounts`] lists
+/// them and [`Self::account_credential`] signs for one; a resolver that
+/// does not tell accounts apart lists none, and the model layer then uses
+/// [`Self::inference_credential`] alone.
 #[async_trait]
 pub trait CredentialResolver: Send + Sync {
     /// Credentials for the active identity's link to `provider`,
-    /// refreshed when close to expiry.
+    /// refreshed when close to expiry. With several linked, the first
+    /// usable one.
     async fn inference_credential(
         &self,
         provider: ProviderKind,
     ) -> Result<InferenceCredential, AuthError>;
+
+    /// The active identity's usable accounts of `provider`, in the
+    /// user's order; empty when this resolver does not tell them apart.
+    async fn accounts(&self, _provider: ProviderKind) -> Vec<PlanAccount> {
+        Vec::new()
+    }
+
+    /// Credentials for `account`, a [`PlanAccount::id`] of `provider`,
+    /// refreshed when close to expiry.
+    async fn account_credential(
+        &self,
+        provider: ProviderKind,
+        _account: &str,
+    ) -> Result<InferenceCredential, AuthError> {
+        self.inference_credential(provider).await
+    }
+
+    /// The provider refused `account`'s access token as revoked or
+    /// invalid: refresh it before it is sent again.
+    fn refused(&self, _account: &str) {}
 }

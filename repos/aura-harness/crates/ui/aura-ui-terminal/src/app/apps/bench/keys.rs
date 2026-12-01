@@ -1,5 +1,5 @@
-//! Keys in BENCH's chat panel: the benchmark's detail view's, the form's,
-//! and Esc on an agent's chat.
+//! Keys in BENCH's chat panel: the benchmark's detail view's and the
+//! form's.
 
 use super::BenchMode;
 use crate::app::{AgentsTab, App, ChatTab, NotificationType};
@@ -25,8 +25,8 @@ struct DetailTarget {
 
 impl App {
     /// A key in BENCH's chat panel with nothing typed: the benchmark's,
-    /// or the form's. An agent's chat keeps its keys but Esc on CHAT,
-    /// which hands them back to the list. Returns whether it used the key.
+    /// or the form's. An agent's chat keeps its keys. Returns whether it
+    /// used the key.
     pub(in crate::app) fn handle_bench_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers
@@ -37,12 +37,6 @@ impl App {
         match self.bench.mode.clone() {
             Some(BenchMode::Detail(id)) => self.bench_detail_key(key, &id),
             Some(BenchMode::Form) => self.bench_form_key(key),
-            Some(BenchMode::Agent { .. }) | None
-                if key.code == KeyCode::Esc && self.chat_tab() == ChatTab::Chat =>
-            {
-                self.focus_bench_list();
-                true
-            }
             Some(BenchMode::Agent { .. }) | None => false,
         }
     }
@@ -85,7 +79,6 @@ impl App {
             return false;
         };
         match key.code {
-            KeyCode::Esc | KeyCode::Backspace => self.focus_bench_list(),
             KeyCode::Up | KeyCode::Char('k') => self.bench.scroll_by(-1),
             KeyCode::Down | KeyCode::Char('j') => self.bench.scroll_by(1),
             KeyCode::PageUp => self.bench.scroll_by(-10),

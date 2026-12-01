@@ -23,7 +23,6 @@ use super::chrome::{border_color, pad_sides, PAD_SIDE};
 use super::input::join_divider;
 use super::text::display_width;
 use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
-use crate::app::PanelFocus;
 use crate::events::{BenchCost, BenchLiveRun, BenchPhase, BenchView};
 use crate::{App, Theme};
 use ratatui::{
@@ -78,7 +77,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .then(|| app.animation_frame())
         .filter(|_| progress.phase.under_way());
 
-    let inner = draw_border(frame, area, app.focus() == PanelFocus::Chat, theme);
+    let inner = draw_border(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
     let (line, tab_areas, toggle) =
@@ -102,10 +101,10 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 
 /// Clear `area` and draw its border, joined to the Chat body's above;
 /// returns what is inside.
-fn draw_border(frame: &mut Frame, area: Rect, focused: bool, theme: &Theme) -> Rect {
+fn draw_border(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(focused, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -283,7 +282,7 @@ fn fact_lines(view: &BenchView, width: usize, theme: &Theme) -> Vec<Line<'static
                 ),
                 Span::styled(
                     format!("{label:<LABEL_WIDTH$} "),
-                    Style::default().fg(theme.colors.text),
+                    Style::default().fg(theme.colors.list_primary),
                 ),
                 Span::styled(fit(&value, room), Style::default().fg(theme.colors.success)),
             ])
@@ -357,17 +356,10 @@ fn bar_line(view: &BenchView, width: usize, theme: &Theme) -> Line<'static> {
             None => Cell::Left,
         }
     };
-    let look = |cell: Cell| match cell {
-        Cell::Passed => ('█', theme.colors.success),
-        Cell::Failed => ('▓', theme.colors.success),
-        Cell::Errored => ('█', theme.colors.error),
-        Cell::Working => ('▒', theme.colors.pending),
-        Cell::Left => ('░', theme.colors.faint),
-    };
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut run: Option<(Cell, usize)> = None;
     let flush = |spans: &mut Vec<Span<'static>>, (cell, n): (Cell, usize)| {
-        let (glyph, color) = look(cell);
+        let (glyph, color) = cell_look(cell, theme);
         spans.push(Span::styled(
             glyph.to_string().repeat(n),
             Style::default().fg(color),
@@ -387,8 +379,22 @@ fn bar_line(view: &BenchView, width: usize, theme: &Theme) -> Line<'static> {
     if let Some(last) = run {
         flush(&mut spans, last);
     }
-    spans.push(Span::styled(label, Style::default().fg(theme.colors.text)));
+    spans.push(Span::styled(
+        label,
+        Style::default().fg(theme.colors.list_primary),
+    ));
     Line::from(spans)
+}
+
+/// A cell of the bar: its glyph and its color.
+fn cell_look(cell: Cell, theme: &Theme) -> (char, ratatui::style::Color) {
+    match cell {
+        Cell::Passed => ('█', theme.colors.success),
+        Cell::Failed => ('▓', theme.colors.success),
+        Cell::Errored => ('█', theme.colors.error),
+        Cell::Working => ('▒', theme.colors.pending),
+        Cell::Left => ('░', theme.colors.faint),
+    }
 }
 
 #[cfg(test)]

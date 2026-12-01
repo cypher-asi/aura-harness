@@ -279,13 +279,34 @@ impl HeaderInfo {
     }
 }
 
+/// A header bar's title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Title<'a> {
+    /// What the panel shows, in capitals as the tab labels are:
+    /// `#ZODE`, `REVIEWER`, `RECORD #60`
+    Name(&'a str),
+    /// A file's or an image's path, as it is, since case matters in a
+    /// path: `src/main.rs`
+    Path(&'a str),
+}
+
+impl Title<'_> {
+    /// The title as the bar shows it.
+    pub(super) fn shown(self) -> String {
+        match self {
+            Self::Name(name) => name.to_uppercase(),
+            Self::Path(path) => path.to_string(),
+        }
+    }
+}
+
 /// What a panel shows in its header bar.
 pub(super) struct PanelHeader<'a, T> {
     pub layout: TabLayout<T>,
     pub active: Option<T>,
     pub hovered: Option<T>,
     /// Drawn on the left of the info cell, for panels without tabs
-    pub title: Option<&'a str>,
+    pub title: Option<Title<'a>>,
     pub info: Option<HeaderInfo>,
     /// A close button at the right end, `Some(true)` while the pointer is
     /// over it
@@ -302,7 +323,6 @@ pub(super) struct PanelHeader<'a, T> {
     /// More tabs drawn as their icons, left of `icon_tab`, from left to
     /// right
     pub lead_icons: Vec<IconTab<T>>,
-    pub focused: bool,
     /// Whether the front end draws the bar: the grid keeps only its frame
     pub hosted: bool,
 }
@@ -369,14 +389,13 @@ impl<T: HostTab> PanelHeader<'_, T> {
                 .filter_map(|icon| icon.tab.pane_tab())
                 .collect(),
             active: self.active.and_then(HostTab::pane_tab),
-            title: self.title.map(str::to_string),
+            title: self.title.map(Title::shown),
             info: self.info.as_ref().map(|info| info.text.clone()),
             info_short: self.info.as_ref().map(|info| info.short.clone()),
             info_color: self.info.as_ref().map_or(Color::Reset, |info| info.color),
             closable: self.close.is_some(),
             expand: self.expand.map(|button| button.expanded),
             scope: self.scope.map(|button| button.on),
-            focused: self.focused,
         }
     }
 }

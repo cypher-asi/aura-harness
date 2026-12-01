@@ -8,8 +8,9 @@
 //! | Purple      | #cb01f4  | (203, 1, 244)  | Code block keywords only                |
 //! | Red         | #e06c75  | (224, 108, 117)| Failures                                |
 //! | White       | #ffffff  | (255, 255, 255)| The user's words, text on a selection   |
-//! | Light gray  | #f2f2f2  | (242, 242, 242)| Content: item lines, replies, titles    |
-//! | Gray        | #808080  | (128, 128, 128)| Meta: times, counts, ids, prompts       |
+//! | Light gray  | #f2f2f2  | (242, 242, 242)| The chat: replies, titles over it       |
+//! | Silver      | #b3b3b3  | (179, 179, 179)| Lists and side panels: what an item is  |
+//! | Gray        | #808080  | (128, 128, 128)| What is said about it, and meta         |
 //! | Dim gray    | #5a5a5a  | (90, 90, 90)   | Chrome: borders, rules, guides          |
 //! | Graphite    | #191919  | (25, 25, 25)   | Background, around a dialog too         |
 //! | Dark gray   | #242424  | (36, 36, 36)   | List cell, the user's messages, code    |
@@ -35,10 +36,14 @@ pub const RED: Color = Color::Rgb(224, 108, 117);
 /// White - Titles and emphasized text (#ffffff)
 pub const WHITE: Color = Color::White;
 
-/// Light gray - Content text: item lines, replies, titles (#f2f2f2)
+/// Light gray - The chat's text: replies and the titles over it (#f2f2f2)
 pub const LIGHT_GRAY: Color = Color::Rgb(242, 242, 242);
 
-/// Gray - Meta text: times, counts, ids, prompts (#808080)
+/// Silver - A list item's name or title, and side panels' text (#b3b3b3)
+pub const SILVER: Color = Color::Rgb(179, 179, 179);
+
+/// Gray - What is said about an item, and meta: times, counts, ids
+/// (#808080)
 pub const GRAY: Color = Color::Rgb(128, 128, 128);
 
 /// Dim gray - Borders, markers and the footer (#5a5a5a)
@@ -62,15 +67,17 @@ pub const SLATE: Color = Color::Rgb(56, 56, 56);
 
 /// Create the default cyber theme.
 ///
-/// Text and chrome are four grays. Content gray is what you read: both
-/// lines of a panel item, replies and titles. White is only the user's
-/// own words and text on a selection fill. Meta gray is information
-/// about a thing (a time, a count, an id, a prompt), in the terminal
-/// face. Dim gray is chrome: borders, rules and guides, not sentences.
-/// Nothing is bold. The green accent marks status, the selected tab's
-/// border and a value that needs the eye. Waiting and ready share it;
-/// the glyph tells them apart. Purple is syntax keywords only, red is
-/// failure only.
+/// Text and chrome are five grays. Light gray is the chat, what you read
+/// most. A list item has two tiers: silver for what it is (its name or
+/// title), gray for what is said about it (its status, its task, who and
+/// when). Side panels read in silver, a step under the chat. White is
+/// only the user's own words and text on a selection fill. Gray is meta
+/// too (a time, a count, an id, a prompt), in the terminal face. Dim
+/// gray is chrome: borders, rules and guides, not sentences. Nothing is
+/// bold. The green accent marks
+/// status, the selected tab's border and a value that needs the eye.
+/// Waiting and ready share it; the glyph tells them apart. Purple is
+/// syntax keywords only, red is failure only.
 #[must_use]
 pub fn cyber_theme() -> Theme {
     Theme {
@@ -81,8 +88,8 @@ pub fn cyber_theme() -> Theme {
             foreground: WHITE, // #ffffff - white text
             text: LIGHT_GRAY,  // #f2f2f2 - content
 
-            // Neutral emphasis. `secondary` is meta gray: silver is not a
-            // text step.
+            // Neutral emphasis. `secondary` is meta gray, as `muted` is;
+            // silver is the lists' first tier (`list_primary`).
             primary: WHITE,  // #ffffff - the user's words, text on a fill
             secondary: GRAY, // #808080 - meta, same job as `muted`
 
@@ -102,8 +109,9 @@ pub fn cyber_theme() -> Theme {
             selection: SLATE,        // #383838 - slate
             on_selection: WHITE,     // #ffffff - white
 
-            // Lists
-            list_primary: LIGHT_GRAY, // #f2f2f2 - the content gray
+            // Lists: what an item is, then what is said about it
+            list_primary: SILVER, // #b3b3b3 - silver
+            list_secondary: GRAY, // #808080 - gray
         },
         border_style: BorderStyle::Rounded,
         show_icons: true,
@@ -125,7 +133,8 @@ mod tests {
         assert_eq!(theme.colors.error, RED);
         assert_eq!(theme.colors.secondary, GRAY);
         assert_eq!(theme.colors.warning, CYAN);
-        assert_eq!(theme.colors.list_primary, LIGHT_GRAY);
+        assert_eq!(theme.colors.list_primary, SILVER);
+        assert_eq!(theme.colors.list_secondary, GRAY);
         assert_eq!(theme.colors.pending, WHITE);
         assert_eq!(theme.colors.selection, SLATE);
         assert_eq!(theme.colors.on_selection, WHITE);

@@ -32,17 +32,11 @@ fn lay_out_member_rows(app: &mut App) {
 }
 
 #[test]
-fn test_members_side_tab_moves_its_highlight_and_enter_opens_the_members_chat() {
+fn test_the_coordinators_row_asks_nothing_while_its_chat_is_on_screen() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
-    app.focus = PanelFocus::Sandbox;
+    lay_out_member_rows(&mut app);
     assert_eq!(app.selected_channel_member(), 0);
-    for _ in 0..3 {
-        app.handle_key(key(KeyCode::Down));
-    }
-    assert_eq!(app.selected_channel_member(), 2, "clamped to the members");
-    app.handle_key(key(KeyCode::Home));
-    assert_eq!(app.selected_channel_member(), 0);
-    app.handle_key(key(KeyCode::Enter));
+    app.click_channel_member(82, 6);
     assert_eq!(
         app.active_agent_id(),
         "co",
@@ -51,8 +45,7 @@ fn test_members_side_tab_moves_its_highlight_and_enter_opens_the_members_chat() 
     assert_eq!(switch_request(&mut rx), None, "it is on screen already");
     assert!(app.member_chat().is_none());
 
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    app.click_channel_member(88, 7);
     assert_eq!(app.active_agent_id(), "re");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert!(app.channel_open(), "the channel stays open");

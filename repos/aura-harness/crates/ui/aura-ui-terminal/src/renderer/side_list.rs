@@ -4,12 +4,18 @@
 //!
 //! List tabs follow the same rules: rows are drawn with
 //! [`crate::components::list_row`], a status color only ever sits on a
-//! row's icon, and the name is `foreground` (or `muted` once the item is
-//! finished). Info tabs are [`crate::components::Info`] documents. No tab
-//! spells out its keys.
+//! row's icon, and every row reads in the list's two tiers: its name in
+//! `list_primary` whatever its state, what is said about it in
+//! `list_secondary`. Info tabs are [`crate::components::Info`] documents.
+//! No tab spells out its keys.
+//!
+//! A list's rows are lit by the pointer, not by a keyboard cursor: the
+//! row under it and the row whose menu is open are shaded ([`Lit`]), and
+//! the row whose view is open over the chat is highlighted.
 
-use crate::components::truncate_record_info;
-use crate::{SideScope, Theme};
+use crate::app::DetailView;
+use crate::components::{truncate_record_info, CellState};
+use crate::{App, SideScope, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -18,10 +24,11 @@ use ratatui::{
     Frame,
 };
 
-/// Whether a side-panel row is still in play. This alone decides white
-/// versus gray text in every tab, so the tabs read the same way:
+/// Whether a side-panel row is still in play. Its name reads the same
+/// either way ([`name_style`]); the row's marker and its second tier say
+/// how it stands:
 ///
-/// | tab       | `Active` (foreground)                    | `Settled` (muted)                            |
+/// | tab       | `Active`                                 | `Settled`                                    |
 /// |-----------|------------------------------------------|----------------------------------------------|
 /// | SANDBOX   | files and folders                        | dot entries, "more" rows                     |
 /// | REPO      | changes, commits, open PRs, branches     | merged and closed PRs, gone branches, notes  |
@@ -59,7 +66,7 @@ pub(super) const EMPTY_INDENT: usize = 2;
 /// A tab's empty state: one muted line, indented two columns, cut to
 /// `width` with an ellipsis rather than wrapped. Lists that build their
 /// own lines use this too, so every empty state reads the same way.
-pub(super) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static> {
+pub(crate) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static> {
     let room = usize::from(width).saturating_sub(EMPTY_INDENT);
     let text = truncate_record_info(text, room);
     Line::from(Span::styled(
@@ -71,6 +78,39 @@ pub(super) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static>
 /// Draw a tab's empty state: a single line, never wrapped.
 pub(super) fn render_empty(frame: &mut Frame, inner: Rect, text: &str, theme: &Theme) {
     frame.render_widget(Paragraph::new(empty_line(text, inner.width, theme)), inner);
+}
+
+/// The rows of a list the pointer lights: the row under it, and the row
+/// whose menu is open, which opening the menu highlighted.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Lit {
+    hovered: Option<usize>,
+    menu: Option<usize>,
+}
+
+impl Lit {
+    /// `hovered` under the pointer, and `selected` while `menu_open`, the
+    /// list's menu being open.
+    pub(super) fn new(hovered: Option<usize>, (selected, menu_open): (usize, bool)) -> Self {
+        let menu = menu_open.then_some(selected);
+        Self { hovered, menu }
+    }
+
+    /// Row `index`'s state, highlighted when what it opens is `shown`
+    /// over the chat.
+    pub(super) fn state(self, index: usize, shown: bool) -> CellState {
+        let shaded = self.hovered == Some(index) || self.menu == Some(index);
+        CellState::of(shown, shaded)
+    }
+}
+
+/// The id of the process shown over the chat, which lights its row in
+/// PROCESSES and MEMBERS.
+pub(super) fn shown_process(app: &App) -> Option<&str> {
+    match app.detail_view() {
+        Some(DetailView::Process(process)) => Some(&process.id),
+        _ => None,
+    }
 }
 
 /// Draw the empty state of a tab whose `hidden` items, `what` it lists,

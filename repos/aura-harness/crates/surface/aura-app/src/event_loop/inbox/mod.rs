@@ -108,7 +108,7 @@ pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;
 use messages::{mail_view, new_id, send, shown};
-pub(crate) use peers::channel_member;
+pub(crate) use peers::{archived_member, channel_member, coordinates, member_channel};
 use peers::{circle, circles_of, Circle, Named, Peer, Relation};
 #[cfg(test)]
 pub(super) use saved::save_now;
@@ -121,7 +121,7 @@ pub(super) use saved::{
     flush_saved, restore_saved, resume_prompt_for, resume_saved, save_due, save_paced,
 };
 pub(super) use starts::give_up_unstarted;
-pub(super) use withdraw::take_withdrawn;
+pub(super) use withdraw::{take_back, take_withdrawn, withdraw};
 
 /// Requests one thread between two agents carries; then they have to
 /// settle it some other way.

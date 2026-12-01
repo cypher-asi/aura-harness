@@ -2,13 +2,14 @@
 //! and the detail view of one of them.
 
 use super::agents::aura_icon;
-use super::chrome::{Body, ScrollView};
+use super::chrome::Body;
 use super::overlays::DETAIL_LABEL_WIDTH;
-use super::side_list::{name_style, render_empty, render_hidden, Tone};
-use crate::app::{HoverTarget, PanelFocus};
-use crate::components::{cell_style, list_row, CellState, Info, StatusIcon, Value};
+use super::side_list::{render_empty, render_hidden, shown_process, Lit};
+use crate::app::{HoverTarget, MenuTarget};
+use crate::components::{CellState, Info, StatusIcon, Value};
 use crate::events::{ProcessKind, ProcessStatus, ProcessSummary};
-use crate::{App, Theme};
+use crate::view::{ListItem, ListRow, ListView, RowEnd};
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use aura_core_types::time::now_ms;
 use ratatui::{layout::Rect, style::Color, text::Line, Frame};
 
@@ -21,7 +22,6 @@ pub(super) fn render_processes(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Sandbox;
     if app.processes().is_empty() && app.hidden_processes() > 0 {
         render_hidden(frame, inner, ("processes", app.hidden_processes()), theme);
         return;
@@ -31,64 +31,65 @@ pub(super) fn render_processes(
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_processes_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::ProcessRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.selected_process();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Process(_))
+    );
+    let lit = Lit::new(hovered, (app.selected_process(), menu_open));
+    let shown = shown_process(app);
     let now = now_ms();
-    let width = body.width();
-    let lines: Vec<Line> = app
+    let rows = app
         .processes()
         .iter()
         .enumerate()
         .skip(scroll)
         .take(visible)
         .map(|(i, process)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
-            process_line(app, process, (state, width, now), theme)
+            let state = lit.state(i, shown == Some(process.id.as_str()));
+            ListRow::Item(process_item(app, process, (state, now), theme))
         })
         .collect();
-    let view = ScrollView {
-        total: app.processes().len(),
-        visible,
+    let list = ListView {
+        rows,
         first: scroll,
+        total: app.processes().len(),
+        ..ListView::default()
     };
     app.set_process_rows_area(body.rows(), scroll);
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Side(SidePanelTab::Processes);
+    body.draw_list(frame, app, (tab, list), theme);
 }
 
-/// One list row: the status icon, the label, then the kind and elapsed
-/// time; `(state, width, now)` are the row's cell state, the body width and
-/// the current time in ms.
-fn process_line<'a>(
+/// One list item: the status icon, the label, then the kind and elapsed
+/// time; `(state, now)` are the row's cell state and the current time in
+/// ms.
+fn process_item(
     app: &App,
     process: &ProcessSummary,
-    (state, width, now): (CellState, usize, u64),
+    (state, now): (CellState, u64),
     theme: &Theme,
-) -> Line<'a> {
-    let cell = cell_style(
-        theme,
-        state,
-        name_style(Tone::active_if(process.status.is_live()), theme),
-    );
-    let icon = status_icon(app, process.status, theme);
+) -> ListItem {
     let time = format!(
         "{} {}",
         process.kind.label(),
         format_elapsed(process_elapsed_ms(process, now))
     );
-    list_row(
-        width,
-        process.depth,
-        icon,
-        &process.label,
-        cell,
-        Some(&time),
-    )
+    ListItem {
+        depth: process.depth,
+        end: Some(RowEnd::Text(time)),
+        ..ListItem::new(
+            state,
+            status_icon(app, process.status, theme),
+            process.label.clone(),
+        )
+    }
 }
 
 /// Spinning ring while running; a glyph for every other state.

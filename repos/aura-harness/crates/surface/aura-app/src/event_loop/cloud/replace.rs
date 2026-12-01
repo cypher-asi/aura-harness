@@ -1,5 +1,6 @@
-//! A coordinator's `cloud_replace` and `cloud_status`, on the event
-//! loop's side ([`crate::event_loop::coordinator_view::machines`]).
+//! A coordinator's `cloud_replace`, `cloud_status` and `member_log` of a
+//! machine, on the event loop's side
+//! ([`crate::event_loop::coordinator_view::machines`]).
 //!
 //! A replace is `/cloud destroy` confirmed, then a member's start on a
 //! fresh machine, in one step: the same [`destroy_reported`] and
@@ -41,7 +42,29 @@ pub(in crate::event_loop) async fn handle_machine_ask(state: &mut LoopState<'_>,
     match ask {
         MachineAsk::Replace(ask) => begin_replace(state, ask),
         MachineAsk::Status { member, reply } => begin_status(state, member, reply),
+        MachineAsk::Log {
+            member,
+            lines,
+            reply,
+        } => begin_log(state, member, lines, reply),
     }
+}
+
+/// Read the end of `member`'s node log on a task of its own.
+fn begin_log(
+    state: &LoopState<'_>,
+    member: AgentId,
+    lines: usize,
+    reply: oneshot::Sender<Result<String, String>>,
+) {
+    let Some(hub) = state.cloud.hub() else {
+        let _ = reply.send(Err(NO_CLOUD.to_string()));
+        return;
+    };
+    tokio::spawn(async move {
+        let read = hub.node_log(member, lines, PROBE).await;
+        let _ = reply.send(read.map(|log| format!("Node log of its machine, last lines:\n{log}")));
+    });
 }
 
 /// Check what the loop owns for `ask`, then replace on a task of its own.
@@ -85,7 +108,12 @@ fn facts_of(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> ReplaceFa
         busy: state.hub.is_working(member) || state.cloud.is_running(member),
         moving: state.cloud.is_moving(member),
         starting: state.hub.status.is_starting(member),
-        wait: state.hub.machines.may_replace(member, Instant::now()).err(),
+        wait: state
+            .hub
+            .coordinated
+            .machines
+            .may_replace(member, Instant::now())
+            .err(),
     }
 }
 
@@ -187,7 +215,10 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         let _ = reply.send(refused);
         return None;
     }
-    agents.machines.note_replaced(member, Instant::now());
+    agents
+        .coordinated
+        .machines
+        .note_replaced(member, Instant::now());
     let machine = unsaved.machine.clone();
     info!(%member, %machine, by = %by.1, %reason, "A coordinator replaces a member's cloud machine");
     let _ = reply.send(ReplaceAnswer::Started {
@@ -295,7 +326,11 @@ fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde
             "sampled_ms": stats.sampled_ms,
         })
     });
-    let replaced = state.hub.machines.replaced_ago(member, Instant::now());
+    let replaced = state
+        .hub
+        .coordinated
+        .machines
+        .replaced_ago(member, Instant::now());
     serde_json::json!({
         "machine": view.as_ref().map(|view| view.machine.name.clone()),
         "state": view.as_ref().map(|view| view.state.label().to_string()),

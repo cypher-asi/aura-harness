@@ -1,5 +1,6 @@
 use super::*;
-use crate::app::{DetailView, PanelFocus, SidePanelTab};
+use crate::app::context_menu::MenuItem;
+use crate::app::{DetailView, SidePanelTab};
 use crate::events::{TaskState, TodoState, TodoView, UiCommand, UiEvent};
 use tokio::sync::mpsc;
 

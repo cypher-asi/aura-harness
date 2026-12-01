@@ -303,7 +303,7 @@ fn grid_buffer() -> Buffer {
 fn grid_window(metrics: &Metrics) -> Size {
     Size::new(
         (f32::from(COLS) * metrics.cell.width).ceil() + 13.0,
-        tab_bar::height(metrics) + f32::from(ROWS) * metrics.cell.height + 9.0,
+        tab_bar::height(metrics) + f32::from(ROWS) * metrics.cell.height + 2.0 * metrics.pad,
     )
 }
 
@@ -329,6 +329,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
             content: &[],
             panes: &[],
             bands: &[],
+            lists: &[],
             cursor: Some(ratatui::layout::Position::new(3, 2)),
             metrics,
             palette,

@@ -41,7 +41,7 @@
 //! where merges come from.
 
 use super::chrome::{pad_sides, Body, ScrollView};
-use crate::app::{HoverTarget, PanelFocus, QueueLink, QUEUE_ROWS};
+use crate::app::{HoverTarget, Pane, QueueLink, QUEUE_ROWS};
 use crate::components::{CellState, Info, StatusDot, Value};
 use crate::events::{queue_action_url, MergeQueueView, MergeStateView};
 use crate::{App, Theme};
@@ -224,7 +224,7 @@ fn doc_links(doc: &QueueDoc, rows: Rect, first: usize) -> ScreenLinks {
         .collect()
 }
 
-/// Draw `doc` as the whole tab, scrolled by the keys and the wheel.
+/// Draw `doc` as the whole tab, scrolled by the wheel.
 fn draw_doc(
     frame: &mut Frame,
     (area, inner): (Rect, Rect),
@@ -232,9 +232,9 @@ fn draw_doc(
     theme: &Theme,
     doc: QueueDoc,
 ) {
-    let body = Body::new(area, inner, app.focus() == PanelFocus::Sandbox);
+    let body = Body::new(area, inner);
     let first = app.sync_channel_queue_scroll(doc.lines.len(), body.visible());
-    app.set_document_rows(PanelFocus::Sandbox, body.rows(), first);
+    app.set_document_rows(Pane::Side, body.rows(), first);
     let rows = pad_sides(body.rows());
     let links = doc_links(&doc, rows, first);
     let times = doc
@@ -271,7 +271,7 @@ fn empty_doc(
     look: QueueLook<'_>,
 ) -> QueueDoc {
     let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut info = Info::new(width, theme).side_panel().wrap_values();
     if let Some(queue) = queue {
         target_section(&mut info, queue);
         hold_lines(&mut info, queue, &mut marks);
@@ -287,7 +287,7 @@ fn empty_doc(
 /// blank line before the first entry.
 fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook<'_>) -> QueueDoc {
     let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut info = Info::new(width, theme).side_panel().wrap_values();
     target_section(&mut info, queue);
     hold_lines(&mut info, queue, &mut marks);
     if info.line_count() > 0 {
@@ -390,17 +390,15 @@ fn render_list(
     app.set_channel_queue_marks(links, Vec::new(), due.map(|due| Instant::now() + due));
 }
 
-/// How entry `index` is lit: highlighted while the panel has the focus,
-/// hovered while the pointer is on it or one of its links.
+/// How entry `index` is lit: hovered while the pointer is on it or one of
+/// its links.
 fn entry_state(app: &App, index: usize) -> CellState {
-    let selected =
-        app.focus() == PanelFocus::Sandbox && app.selected_channel_queue_entry() == index;
     let hovered = match app.hover() {
         Some(HoverTarget::ChannelQueueRow(at)) => at == index,
         Some(HoverTarget::ChannelQueueLink(QueueLink::Entry(at, _))) => at == index,
         _ => false,
     };
-    CellState::of(selected, hovered)
+    CellState::of(false, hovered)
 }
 
 /// Draw the entries in `rows` of the panel bordered by `area`, from the
@@ -414,8 +412,7 @@ fn draw_entries(
     theme: &Theme,
     (queue, look): (&MergeQueueView, QueueLook<'_>),
 ) -> (ScreenLinks, Option<Duration>, u16) {
-    let focused = app.focus() == PanelFocus::Sandbox;
-    let body = Body::items(app, (area, rows), QUEUE_ROWS, focused);
+    let body = Body::items(app, (area, rows), QUEUE_ROWS);
     app.set_channel_queue_rows(Some(body.rows()));
     let len = queue.entries.len();
     // A panel too short for an entry's four rows still shows its title.

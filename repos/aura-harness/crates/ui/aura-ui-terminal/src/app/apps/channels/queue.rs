@@ -2,29 +2,22 @@
 //! newest first, each a list item of [`QUEUE_ROWS`] rows, as MEMBERS
 //! lists its members (see `renderer::channel_queue`).
 //!
-//! The keys move the highlight by entry: ↑↓ one, PgUp/PgDn a page,
-//! Home/End to either end, and the list follows it. The wheel scrolls
-//! the list and leaves the highlight where it is. Enter, or a click on
-//! an entry off its links, opens the entry's full detail, a document
-//! that scrolls by lines; Esc or a click on its `← QUEUE` row goes back
-//! to the list. An entry that leaves the queue while shown gives the
-//! list back.
+//! The wheel scrolls the list. A click on an entry off its links opens
+//! the entry's full detail, a document that scrolls by lines; a click on
+//! its `← QUEUE` row goes back to the list. An entry that leaves the
+//! queue while shown gives the list back.
 //!
 //! What can be done to an entry by hand ([`entry_actions`]) is a link on
-//! its first row while it is lit, and a key on the highlighted entry (or
-//! the one whose detail is open): `r` requeues a failed merge, `p`
-//! prioritizes a waiting one (runs it next), `x` cancels a waiting one
-//! and `u` unparks a parked one. A key the entry has no action for does
-//! nothing. Each sends the one `QueueAction` its link does, with the
-//! same action string; the tab keeps no state of its own about it, and
-//! what came of it arrives as chat lines and a new `MergeQueueView`.
+//! its first row while the pointer is on it, and in its detail: requeue
+//! a failed merge, prioritize a waiting one (run it next), cancel a
+//! waiting one and unpark a parked one. Each sends one `QueueAction`
+//! with its action string; the tab keeps no state of its own about it,
+//! and what came of it arrives as chat lines and a new `MergeQueueView`.
 
-use crate::app::processes::SIDE_PAGE;
 use crate::app::scroll::InfoScroll;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, HoverTarget};
 use crate::events::{parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use std::time::Instant;
 
@@ -165,6 +158,7 @@ impl App {
     }
 
     /// Highlighted entry of QUEUE, counted from the newest.
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn selected_channel_queue_entry(&self) -> usize {
         self.channels.queue.selected
@@ -181,15 +175,6 @@ impl App {
             .find(|entry| entry.id == id)
     }
 
-    /// The entry QUEUE's keys act on: the one whose detail shows, else
-    /// the highlighted one.
-    fn channel_queue_target(&self) -> Option<&MergeEntryView> {
-        self.channel_queue_detail().or_else(|| {
-            let entries = &self.open_channel_queue()?.entries;
-            entries.get(self.channels.queue.selected)
-        })
-    }
-
     /// Keep QUEUE's document (an entry's detail, or what an empty queue
     /// says) inside its `total` lines shown `visible` at a time,
     /// returning the first line to show.
@@ -198,7 +183,7 @@ impl App {
     }
 
     /// Keep QUEUE's first entry inside its `len` entries, `visible` of
-    /// them fitting, following the highlight after a key; returns it.
+    /// them fitting; returns it.
     pub(crate) fn sync_channel_queue_rows(&mut self, len: usize, visible: usize) -> usize {
         let state = &mut self.channels.queue;
         state.selected = state.selected.min(len.saturating_sub(1));
@@ -245,18 +230,6 @@ impl App {
         if self.try_send_event(UiEvent::LoadOlderMerges { channel_id }) {
             self.channels.queue.older_asked = Some(asked);
         }
-    }
-
-    /// Move QUEUE `delta` as the keys do: the highlight by entries, the
-    /// list following it, or the open detail by lines.
-    pub(in crate::app) fn move_channel_queue(&mut self, delta: isize) {
-        if self.channel_queue_detail().is_some() {
-            self.channels.queue.doc_scroll.by(delta);
-            return;
-        }
-        self.panels.wheel.release(WheelList::ChannelQueue);
-        let state = &mut self.channels.queue;
-        state.selected = state.selected.saturating_add_signed(delta);
     }
 
     /// Scroll QUEUE `delta` as the wheel does: the list an entry a notch,
@@ -423,51 +396,5 @@ impl App {
             action,
             id,
         });
-    }
-
-    /// The letter keys of QUEUE: `r`, `p`, `x` and `u` run the action of
-    /// that key on the entry they act on, when it has one, and do nothing
-    /// when it has not. Returns whether the key is one of them, so the
-    /// input does not take it.
-    pub(in crate::app) fn channel_queue_letter(&mut self, letter: char) -> bool {
-        if !matches!(letter, 'r' | 'x' | 'u' | 'p') {
-            return false;
-        }
-        let Some(entry) = self.channel_queue_target() else {
-            return true;
-        };
-        let id = entry.id.clone();
-        let action = entry_actions(entry)
-            .iter()
-            .find(|action| action.key == letter);
-        if let Some(action) = action {
-            let action = action.action.to_string();
-            self.send_queue_action(action, Some(id));
-        }
-        true
-    }
-
-    /// Keys of QUEUE: on the list the arrows, page and end keys move the
-    /// highlight and Enter opens its detail; on a detail they scroll it,
-    /// and Esc goes back.
-    pub(in crate::app) fn handle_channel_queue_key(&mut self, key: KeyEvent) {
-        if self.channel_queue_detail().is_some() {
-            if key.code == KeyCode::Esc {
-                self.close_channel_queue_entry();
-            } else {
-                self.channels.queue.doc_scroll.key(key.code);
-            }
-            return;
-        }
-        match key.code {
-            KeyCode::Up => self.move_channel_queue(-1),
-            KeyCode::Down => self.move_channel_queue(1),
-            KeyCode::PageUp => self.move_channel_queue(-SIDE_PAGE),
-            KeyCode::PageDown => self.move_channel_queue(SIDE_PAGE),
-            KeyCode::Home => self.select_channel_queue(0),
-            KeyCode::End => self.select_channel_queue(usize::MAX),
-            KeyCode::Enter => self.open_channel_queue_entry(self.channels.queue.selected),
-            _ => {}
-        }
     }
 }

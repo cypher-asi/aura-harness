@@ -8,7 +8,8 @@ use aura_model::model_catalog::ModelTier;
 use super::start_tier;
 use crate::fixtures::{
     all, chosen, chosen_at, claude, easy, new_sonnet_failing, no_exploring, no_fast_tier,
-    priced_turn, signed_in, turns, versions, with_local, HAIKU, LOCAL, NEW_OPUS, OPUS, SONNET,
+    priced_turn, signed_in, turns, versions, with_local, ASTRA, HAIKU, LOCAL, LUNA, NEW_OPUS, OPUS,
+    SOL, SONNET,
 };
 use crate::stats::GateStats;
 use crate::{candidates, pick, Candidate, SplitMix64, Work};
@@ -50,7 +51,7 @@ fn planning_starts_on_the_standard_tier() {
         chosen(&empty, PromptCategory::Planning, &claude()),
         (SONNET.to_string(), RouteReason::Default)
     );
-    assert_eq!(chosen(&empty, PromptCategory::Planning, &all()).0, SONNET);
+    assert_eq!(chosen(&empty, PromptCategory::Planning, &all()).0, SOL);
 }
 
 #[test]
@@ -59,7 +60,7 @@ fn only_easy_work_starts_on_the_cheapest_fast_model() {
     let small = easy(PromptCategory::SmallChange);
     assert_eq!(
         chosen_at(&empty, &small, &all()),
-        (HAIKU.to_string(), RouteReason::Default)
+        (LUNA.to_string(), RouteReason::Default)
     );
     assert_eq!(
         chosen_at(&empty, &small, &no_fast_tier(&claude())).0,
@@ -69,7 +70,7 @@ fn only_easy_work_starts_on_the_cheapest_fast_model() {
     for difficulty in [None, Some(Difficulty::Medium), Some(Difficulty::Hard)] {
         assert_eq!(
             chosen_at(&empty, &small.of(difficulty), &all()),
-            (SONNET.to_string(), RouteReason::Default),
+            (SOL.to_string(), RouteReason::Default),
             "{difficulty:?}"
         );
     }
@@ -157,7 +158,7 @@ fn unrated_work_starts_on_the_cheapest_standard_model() {
     ] {
         assert_eq!(
             chosen(&empty, category, &all()),
-            (SONNET.to_string(), RouteReason::Default),
+            (SOL.to_string(), RouteReason::Default),
             "{category}"
         );
     }
@@ -165,12 +166,16 @@ fn unrated_work_starts_on_the_cheapest_standard_model() {
 
 #[test]
 fn without_a_standard_model_every_category_gets_the_strongest() {
-    let chatgpt = candidates(&with_local(), signed_in(&[ProviderKind::Chatgpt]), |_| {
-        false
-    });
+    let chatgpt: Vec<Candidate> =
+        candidates(&with_local(), signed_in(&[ProviderKind::Chatgpt]), |_| {
+            false
+        })
+        .into_iter()
+        .filter(|c| c.tier != ModelTier::Standard)
+        .collect();
     let empty = GateStats::default();
     for category in [PromptCategory::Question, PromptCategory::Debugging] {
-        assert_eq!(chosen(&empty, category, &chatgpt).0, "chatgpt/gpt-5.4");
+        assert_eq!(chosen(&empty, category, &chatgpt).0, ASTRA);
     }
     let local = candidates(&with_local(), signed_in(&[]), |_| false);
     assert_eq!(chosen(&empty, PromptCategory::Planning, &local).0, LOCAL);

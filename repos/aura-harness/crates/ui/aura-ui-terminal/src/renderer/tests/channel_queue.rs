@@ -21,29 +21,14 @@ pub(super) fn queue_app() -> crate::App {
     app
 }
 
-/// Give `panel` the focus, as Tab does.
-pub(super) fn focus(app: &mut crate::App, panel: crate::app::PanelFocus) {
-    use crossterm::event::{KeyCode, KeyEvent};
-    for _ in 0..8 {
-        if app.focus() == panel {
-            return;
-        }
-        let _ = app.handle_key(KeyEvent::from(KeyCode::Tab));
-    }
-    assert_eq!(app.focus(), panel);
-}
-
-/// Give the side panel, which QUEUE is on, the focus: its highlight
-/// lights.
-pub(super) fn focus_side(app: &mut crate::App) {
-    focus(app, crate::app::PanelFocus::Sandbox);
-}
-
-/// [`queue_app`] with the focus on the chat, so no entry is lit.
-pub(super) fn resting_queue_app() -> crate::App {
-    let mut app = queue_app();
-    focus(&mut app, crate::app::PanelFocus::Chat);
-    app
+/// Click the entry titled `title` on its third row, which has no links:
+/// its detail opens.
+pub(super) fn open_entry(app: &mut crate::App, title: &str) {
+    let buffer = queue_buffer(app, &test_theme());
+    let y = row_of(&buffer, title);
+    let x = dot_x(&buffer, y, title);
+    let click = crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left);
+    mouse_at(app, click, (x + 3, y + 2));
 }
 
 /// Press `code` with nothing typed.
@@ -144,7 +129,7 @@ fn test_an_open_channel_lists_queue_right_after_info() {
 
 #[test]
 fn test_queue_lists_every_merge_newest_first_four_rows_each() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     send_queue(&mut app, zode_queue());
     let rows = render_rows_sized(&mut app, 140, TALL);
     let header = line_with(&rows, "MERGES INTO  main");
@@ -216,7 +201,7 @@ fn every_state() -> MergeQueueView {
 
 #[test]
 fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     send_queue(&mut app, every_state());
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
@@ -240,7 +225,7 @@ fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
         for below in 1..4 {
             let text = buffer[(x + 3, y + below)].clone();
             if !text.symbol().trim().is_empty() {
-                assert_eq!(text.fg, c.text, "{title} row {below}");
+                assert_eq!(text.fg, c.list_secondary, "{title} row {below}");
             }
         }
     }
@@ -311,7 +296,7 @@ fn test_long_titles_and_reasons_end_in_an_ellipsis() {
 #[test]
 fn test_queue_tab_has_no_bold_and_only_its_dots_colored() {
     use ratatui::style::Modifier;
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     send_queue(&mut app, every_state());
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
@@ -400,22 +385,9 @@ fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No merges yet."), "{screen}");
 
-    focus_side(&mut app);
-    let mut shown = Vec::new();
-    for _ in 0..5 {
-        let _ = app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-        shown.push(app.side_tab());
-    }
-    assert_eq!(
-        shown,
-        [
-            SidePanelTab::Tasks,
-            SidePanelTab::ChannelHistory,
-            SidePanelTab::ChannelMembers,
-            SidePanelTab::ChannelInfo,
-            SidePanelTab::ChannelQueue
-        ]
-    );
+    // Shift+→ with nothing typed moves the chat's tabs, not these.
+    let _ = app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(app.side_tab(), SidePanelTab::ChannelQueue);
 }
 
 /// [`queue_app`] sending its events to the receiver returned.

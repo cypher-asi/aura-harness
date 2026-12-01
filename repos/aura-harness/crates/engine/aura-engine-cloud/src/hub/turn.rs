@@ -448,6 +448,19 @@ pub fn map_outbound(message: OutboundMessage) -> Option<RemoteEvent> {
         {
             RemoteEvent::PlanFallback(serde_json::from_str(&progress.message?).ok()?)
         }
+        // A call another of the plan's accounts served.
+        OutboundMessage::Progress(progress)
+            if progress.stage == aura_agent::PROGRESS_PLAN_SWITCH =>
+        {
+            let notice: aura_agent::PlanSwitchNotice =
+                serde_json::from_str(&progress.message?).ok()?;
+            let text = notice.chat_text(aura_core_types::time::now_ms() / 1000);
+            if notice.warns() {
+                RemoteEvent::Warning(text)
+            } else {
+                RemoteEvent::Status(text)
+            }
+        }
         _ => return None,
     })
 }

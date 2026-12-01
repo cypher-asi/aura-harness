@@ -17,28 +17,28 @@
 //!
 //! [`SELECTION_SCROLL_EVERY`]: super::SELECTION_SCROLL_EVERY
 
-use super::{App, PanelFocus, RecordsTab, Selection, SidePanelTab, SELECTION_SCROLL_MOST};
+use super::{App, Pane, RecordsTab, Selection, SidePanelTab, SELECTION_SCROLL_MOST};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 
 impl App {
     /// The rows of `panel` that scroll, as drawn last frame, each with the
     /// row of its content shown on its top row.
-    fn scroll_views(&self, panel: PanelFocus) -> Vec<(Rect, usize)> {
+    fn scroll_views(&self, panel: Pane) -> Vec<(Rect, usize)> {
         let areas = &self.areas;
         let views = match panel {
             // The conversation, the terminal, a benchmark, the log or a
             // view over them: whatever the chat's body scrolls through.
-            PanelFocus::Chat => vec![(areas.chat_rows, areas.chat_rows_top)],
-            PanelFocus::Swarm => Vec::new(),
-            PanelFocus::Records => match self.records.tab {
+            Pane::Chat => vec![(areas.chat_rows, areas.chat_rows_top)],
+            Pane::Agents => Vec::new(),
+            Pane::Records => match self.records.tab {
                 RecordsTab::Kernel => vec![(areas.record_rows, self.records_scroll())],
                 RecordsTab::Members => vec![(areas.member_rows, areas.members_scroll)],
                 RecordsTab::Inbox => vec![(areas.inbox_rows, areas.inbox_scroll)],
                 RecordsTab::Memory => vec![self.memory_view()],
                 RecordsTab::Policies => vec![document(areas.records_document)],
             },
-            PanelFocus::Sandbox => match self.side.tab {
+            Pane::Side => match self.side.tab {
                 SidePanelTab::Sandbox => vec![(areas.sandbox_rows, areas.sandbox_scroll)],
                 SidePanelTab::Repo => vec![(areas.repo_rows, areas.repo_scroll)],
                 SidePanelTab::Processes => vec![(areas.process_rows, areas.processes_scroll)],
@@ -64,18 +64,18 @@ impl App {
 
     /// Note where `panel`'s document tab drew its `rows`, `first` line
     /// on top, for a selection dragged past them to scroll it.
-    pub(crate) fn set_document_rows(&mut self, panel: PanelFocus, rows: Rect, first: usize) {
+    pub(crate) fn set_document_rows(&mut self, panel: Pane, rows: Rect, first: usize) {
         match panel {
-            PanelFocus::Records => self.areas.records_document = Some((rows, first)),
-            PanelFocus::Sandbox => self.areas.side_document = Some((rows, first)),
-            PanelFocus::Chat | PanelFocus::Swarm => {}
+            Pane::Records => self.areas.records_document = Some((rows, first)),
+            Pane::Side => self.areas.side_document = Some((rows, first)),
+            Pane::Chat | Pane::Agents => {}
         }
     }
 
     /// A selection started in `panel` at `at`. In the rows a panel
     /// scrolls, it follows them as they scroll; anywhere else it is the
     /// panel's text as it stands.
-    pub(super) fn new_selection(&mut self, panel: PanelFocus, at: Position) -> Option<Selection> {
+    pub(super) fn new_selection(&mut self, panel: Pane, at: Position) -> Option<Selection> {
         self.select.scroll_step = None;
         self.select.scroll_stuck = None;
         let view = self.scroll_view_at(panel, at);
@@ -89,7 +89,7 @@ impl App {
     }
 
     /// The scroll view of `panel` holding screen cell `at`.
-    pub(super) fn scroll_view_at(&self, panel: PanelFocus, at: Position) -> Option<(Rect, usize)> {
+    pub(super) fn scroll_view_at(&self, panel: Pane, at: Position) -> Option<(Rect, usize)> {
         self.scroll_views(panel)
             .into_iter()
             .find(|(area, _)| area.contains(at))
@@ -108,7 +108,7 @@ impl App {
 
     /// Whether the wheel over `panel` scrolls a selection along with its
     /// rows rather than dropping it.
-    pub(super) fn wheel_keeps_selection(&self, panel: PanelFocus) -> bool {
+    pub(super) fn wheel_keeps_selection(&self, panel: Pane) -> bool {
         self.select.scroll_panel == Some(panel) && self.selection_view_top().is_some()
     }
 
@@ -174,8 +174,8 @@ impl App {
         };
         self.select.scroll_step = Some((up, top));
         match (panel, up) {
-            (PanelFocus::Chat, true) if self.detail.view.is_some() => self.scroll_detail_up(rows),
-            (PanelFocus::Chat, false) if self.detail.view.is_some() => {
+            (Pane::Chat, true) if self.detail.view.is_some() => self.scroll_detail_up(rows),
+            (Pane::Chat, false) if self.detail.view.is_some() => {
                 self.scroll_detail_down(rows);
             }
             _ => {

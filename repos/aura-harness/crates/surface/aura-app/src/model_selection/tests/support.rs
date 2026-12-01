@@ -29,6 +29,7 @@ pub(super) fn selection_on(auth: AuthSummary, model: &str) -> (ModelSelection, A
         },
         thinking: None,
         prefs_path: None,
+        plan_book: None,
     };
     selection.apply(&mut config, model);
     (selection, config)

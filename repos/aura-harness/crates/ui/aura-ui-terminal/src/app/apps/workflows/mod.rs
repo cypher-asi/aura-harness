@@ -7,19 +7,19 @@
 //! `UiEvent::WorkflowRequest`; names are asked for on the input line
 //! ([`prompt`]), and a delete goes only once the user answers `y` there.
 //!
-//! Picking a workflow opens it in the main area
+//! A click on a workflow opens it in the main area
 //! ([`App::workflow_draws_center`]), where its canvas is drawn
-//! (`renderer::workflow_canvas`).
+//! (`renderer::workflow_canvas`); its menu (a right click) does the rest.
 
 mod prompt;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use super::super::{contains, App, NotificationType};
+use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::wheel_views::WheelList;
 use crate::events::{UiEvent, WorkflowRequest, WorkflowSummary, WorkflowView};
 use aura_core_workflows::WorkflowId;
-use crossterm::event::{KeyCode, KeyEvent};
 use prompt::Asking;
 use ratatui::layout::Rect;
 
@@ -205,45 +205,14 @@ impl App {
         (index < state.rows.len()).then_some(index)
     }
 
-    /// A click highlights the row and acts on it, as Enter does.
+    /// A click highlights the row and opens its workflow, or makes one on
+    /// "+ New workflow".
     pub(in crate::app) fn click_workflow_row(&mut self, column: u16, row: u16) {
-        if let Some(index) = self.workflow_row_at(column, row) {
-            self.workflows.selected = index;
-            self.activate_workflow_row();
-        }
-    }
-
-    /// Move the highlight `delta` rows, "+ New workflow" being the last.
-    pub(in crate::app) fn move_workflow_highlight(&mut self, delta: isize) {
-        let last = self.workflows.rows.len();
-        self.workflows.selected = self
-            .workflows
-            .selected
-            .saturating_add_signed(delta)
-            .min(last);
-    }
-
-    /// The panel's keys: Up / Down pick a row, Enter opens it; `n` makes a
-    /// workflow, `r` renames, `c` duplicates, `x` or Delete deletes after
-    /// asking, `e` turns it on or off and `g` runs it now. Returns whether
-    /// it took `key`.
-    pub(super) fn handle_workflows_key(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Up => self.move_workflow_highlight(-1),
-            KeyCode::Down => self.move_workflow_highlight(1),
-            KeyCode::Enter => self.activate_workflow_row(),
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            KeyCode::Char('n') => self.ask_workflow_name(None),
-            KeyCode::Delete | KeyCode::Char('x') => self.ask_delete_workflow(),
-            KeyCode::Char(c @ ('r' | 'c' | 'e' | 'g')) => self.act_on_workflow(c),
-            _ => return false,
-        }
-        true
-    }
-
-    /// Enter on the highlighted row: open it, or make one on "+ New".
-    fn activate_workflow_row(&mut self) {
-        match self.workflows.rows.get(self.workflows.selected) {
+        let Some(index) = self.workflow_row_at(column, row) else {
+            return;
+        };
+        self.workflows.selected = index;
+        match self.workflows.rows.get(index) {
             Some(row) => {
                 let id = row.id.clone();
                 self.open_workflow(&id);
@@ -252,27 +221,47 @@ impl App {
         }
     }
 
-    /// `r`, `c`, `e` or `g` on the highlighted workflow.
-    fn act_on_workflow(&mut self, key: char) {
-        let Some(row) = self.workflows.rows.get(self.workflows.selected).cloned() else {
-            self.notify_workflow("Pick a workflow first, or press n to make one");
+    /// The menu of the workflow at a screen cell, highlighting it: open,
+    /// rename, duplicate, turn on or off, run now and delete.
+    pub(in crate::app) fn workflow_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
+        let index = self.workflow_row_at(column, row)?;
+        let id = self.workflows.rows.get(index)?.id.clone();
+        self.workflows.selected = index;
+        let items = vec![
+            MenuItem::Open,
+            MenuItem::Rename,
+            MenuItem::Duplicate,
+            MenuItem::Enable,
+            MenuItem::RunNow,
+            MenuItem::Delete,
+        ];
+        Some((MenuTarget::Workflow(id), items))
+    }
+
+    /// Run `item` of workflow `id`'s menu.
+    pub(in crate::app) fn run_workflow_item(&mut self, item: MenuItem, id: &str) {
+        let Some(row) = self.workflow(id).cloned() else {
             return;
         };
-        if key == 'r' {
-            return self.ask_workflow_name(Some(&row));
-        }
-        let Some(id) = workflow_id(&row.id) else {
-            return;
-        };
-        let request = match key {
-            'c' => WorkflowRequest::Duplicate(id),
-            'e' => WorkflowRequest::SetEnabled {
+        let request = |id| match item {
+            MenuItem::Duplicate => Some(WorkflowRequest::Duplicate(id)),
+            MenuItem::Enable => Some(WorkflowRequest::SetEnabled {
                 id,
                 enabled: !row.enabled,
-            },
-            _ => WorkflowRequest::RunNow { id, payload: None },
+            }),
+            MenuItem::RunNow => Some(WorkflowRequest::RunNow { id, payload: None }),
+            _ => None,
         };
-        self.send_workflow_request(request);
+        match item {
+            MenuItem::Open => self.open_workflow(id),
+            MenuItem::Rename => self.ask_workflow_name(Some(&row)),
+            MenuItem::Delete => self.ask_delete_workflow(&row),
+            _ => {
+                if let Some(request) = workflow_id(id).and_then(request) {
+                    self.send_workflow_request(request);
+                }
+            }
+        }
     }
 
     fn notify_workflow(&mut self, text: &str) {

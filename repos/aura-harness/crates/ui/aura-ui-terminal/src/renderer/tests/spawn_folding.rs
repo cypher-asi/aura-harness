@@ -108,11 +108,10 @@ fn a_folded_agent_shows_the_aura_while_a_hidden_spawn_thinks() {
 }
 
 #[test]
-fn unfocused_the_folded_agent_over_the_active_one_is_lit() {
+fn the_folded_agent_over_the_active_one_is_lit() {
     let mut app = spawn_tree_app(false);
     app.process_command(crate::events::UiCommand::SetActiveAgent("cc".to_string()));
     app.toggle_agent(1);
-    assert_ne!(app.focus(), crate::app::PanelFocus::Swarm);
     let buffer = render_buffer(&mut app, 120);
     let selection = Some(test_theme().colors.selection);
     let bg = |name: &str| {

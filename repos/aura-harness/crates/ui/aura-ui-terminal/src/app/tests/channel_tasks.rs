@@ -75,16 +75,14 @@ fn test_the_channels_tasks_list_every_agents_work_in_its_folder() {
     assert_eq!(app.task_list().hidden_plans(), 0);
 
     // Back among the agents, TASKS lists the side panel's scope again.
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Right));
+    app.show_agents_tab(AgentsTab::Projects);
     assert!(!app.channel_open());
     assert_eq!(app.task_list().hidden(), 2);
 }
 
 #[test]
-fn test_the_channels_tasks_take_the_keys_and_the_wheel() {
+fn test_keys_leave_the_channels_tasks_to_the_pointer() {
     let (mut app, _rx) = channel_with_tasks();
-    app.focus = PanelFocus::Sandbox;
     assert_eq!(
         app.task_list().rows().len(),
         4,
@@ -92,29 +90,18 @@ fn test_the_channels_tasks_take_the_keys_and_the_wheel() {
     );
     assert_eq!(app.task_list().selected(), 1, "the plan, past the day");
 
-    app.handle_key(key(KeyCode::Down));
-    assert_eq!(app.task_list().selected(), 2);
-    app.handle_key(key(KeyCode::End));
-    assert_eq!(app.task_list().selected(), 3);
-    app.handle_key(key(KeyCode::Home));
-    assert_eq!(app.task_list().selected(), 1);
-    app.handle_key(key(KeyCode::Char(' ')));
-    assert_eq!(app.task_list().rows().len(), 2, "Space folds the plan");
-    app.handle_key(key(KeyCode::Right));
-    assert_eq!(app.task_list().rows().len(), 4, "Right opens it");
-    assert!(app.input().is_empty(), "no key was typed");
-
-    app.scroll_panel_down(PanelFocus::Sandbox, 2);
-    assert_eq!(app.task_list().selected(), 3);
-    app.scroll_panel_up(PanelFocus::Sandbox, 1);
-    assert_eq!(app.task_list().selected(), 2);
-
-    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    assert_eq!(
-        app.side_tab(),
-        SidePanelTab::ChannelHistory,
-        "HISTORY is after it"
-    );
+    for code in [
+        KeyCode::Down,
+        KeyCode::End,
+        KeyCode::Char(' '),
+        KeyCode::Right,
+    ] {
+        app.handle_key(key(code));
+    }
+    assert_eq!(app.task_list().selected(), 1, "no key moves the highlight");
+    assert_eq!(app.task_list().rows().len(), 4, "nor folds the plan");
+    assert_eq!(app.input(), " ", "the input took them");
+    assert_eq!(app.side_tab(), SidePanelTab::Tasks);
 }
 
 #[test]
@@ -127,7 +114,6 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     app.handle_mouse(mouse(MouseEventKind::Moved, todo.0, todo.1));
     assert_eq!(app.hover(), Some(HoverTarget::TaskRow(2)));
     click_at(&mut app, todo);
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
     assert_eq!(app.task_list().selected(), 2);
 
     // The day's header above the plan is neither lit nor clicked.
@@ -144,7 +130,7 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
 }
 
 #[test]
-fn test_enter_on_a_plan_opens_it_over_the_channels_chat() {
+fn test_clicking_a_plan_opens_it_over_the_channels_chat() {
     let (mut app, _rx) = channel_with_tasks();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -153,8 +139,9 @@ fn test_enter_on_a_plan_opens_it_over_the_channels_chat() {
     )
     .unwrap();
     app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(key(KeyCode::Enter));
+    drawn_text(&mut app);
+    let rows = app.areas.task_rows.expect("the tree is drawn");
+    click_at(&mut app, (rows.x + 8, rows.y + 1));
     assert!(
         matches!(app.detail_view(), Some(DetailView::Plan(_))),
         "{:?}",
@@ -163,7 +150,7 @@ fn test_enter_on_a_plan_opens_it_over_the_channels_chat() {
 }
 
 #[test]
-fn test_enter_on_a_members_task_opens_its_chat_in_the_channel() {
+fn test_opening_a_members_task_opens_its_chat_in_the_channel() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     let spawned = |id: &str, agent: &str| TaskView {
         parent: Some("rq".to_string()),
@@ -175,9 +162,7 @@ fn test_enter_on_a_members_task_opens_its_chat_in_the_channel() {
         spawned("tx", "xx"),
     ]));
     app.show_side_tab(SidePanelTab::Tasks);
-    app.focus = PanelFocus::Sandbox;
-    select_task(&mut app, "tr");
-    app.handle_key(key(KeyCode::Enter));
+    open_task(&mut app, "tr");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert!(app.channel_open());
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
@@ -185,14 +170,12 @@ fn test_enter_on_a_members_task_opens_its_chat_in_the_channel() {
     assert_eq!(app.side_tab(), SidePanelTab::Tasks, "TASKS stays open");
 
     // An agent of no channel is the agent app's to show.
-    app.focus = PanelFocus::Sandbox;
-    select_task(&mut app, "tx");
-    app.handle_key(key(KeyCode::Enter));
+    open_task(&mut app, "tx");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("xx"));
 }
 
-/// Highlight the row of task `id`.
-fn select_task(app: &mut App, id: &str) {
+/// Open the row of task `id`, as a click on it does.
+fn open_task(app: &mut App, id: &str) {
     let rows = app.task_list().rows().len();
     let found = (0..rows).any(|row| {
         app.task_list.select(row);
@@ -201,6 +184,7 @@ fn select_task(app: &mut App, id: &str) {
             .is_some_and(|task| task.id == id)
     });
     assert!(found, "no row for {id}");
+    app.open_selected_task_row();
 }
 
 #[test]

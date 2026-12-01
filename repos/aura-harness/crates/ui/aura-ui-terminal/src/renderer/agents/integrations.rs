@@ -11,17 +11,16 @@
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
 //! connected `Ok` (success), not connected `Off` (a hollow `○`, muted), failed
-//! `Failed` (error), a Connect or Test running `Busy` (warning). Like any
-//! list's icon, it takes the selection's text color on the selected row.
+//! `Failed` (error), a Connect or Test running `Busy` (warning). The row
+//! under the pointer, and the row whose menu is open, are lit.
 
-use super::draw_list;
-use crate::app::{HoverTarget, MenuTarget, PanelFocus};
-use crate::components::{cell_style, list_row, CellState, StatusDot, StatusIcon};
+use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
+use crate::components::{CellState, StatusDot, StatusIcon};
 use crate::events::{IntegrationState, IntegrationView};
-use crate::renderer::chrome::ScrollView;
-use crate::renderer::side_list::empty_line;
+use crate::renderer::chrome::Body;
+use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Theme};
-use ratatui::{layout::Rect, text::Line, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// The shared dot for `state`, as MEMBERS and QUEUE draw theirs.
 pub(crate) const fn state_dot(state: IntegrationState) -> StatusDot {
@@ -46,54 +45,45 @@ pub(super) fn render_integrations(
     let visible = usize::from(rows.height);
     app.set_integration_rows_area(rows);
     let first = app.sync_integrations_scroll(visible);
-    let focused = app.focus() == PanelFocus::Swarm;
-    let total = app.integrations().len();
-    let lines = if total == 0 {
-        let text = if app.integrations_loaded() {
-            "No integrations."
-        } else {
-            "Loading…"
-        };
-        vec![empty_line(text, rows.width, theme)]
-    } else {
-        let menu_target = app.context_menu().map(|menu| &menu.target);
-        app.integrations()
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take(visible)
-            .map(|(index, view)| {
-                let selected = focused && index == app.selected_integration();
-                let hovered = app.hover() == Some(HoverTarget::IntegrationRow(index))
-                    || matches!(menu_target, Some(MenuTarget::Integration(id)) if *id == view.id);
-                let state = CellState::of(selected, hovered);
-                row_line(view, state, usize::from(rows.width), theme)
-            })
-            .collect()
-    };
-    let view = ScrollView {
-        total: total.max(1),
-        visible,
-        first,
-    };
-    draw_list(frame, (area, rows), lines, None, view, theme, focused);
+    let list = integrations_list(app, (first, visible), theme);
+    let tab = PaneTab::Agents(AgentsTab::Integrations);
+    Body::new(area, rows).draw_list(frame, app, (tab, list), theme);
 }
 
-/// An integration's row: its state's dot, then its name.
-fn row_line(
-    view: &IntegrationView,
-    state: CellState,
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
+/// The integrations from `first`, `visible` of them; with none, whether
+/// they are still loading.
+fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
+    let menu_target = app.context_menu().map(|menu| &menu.target);
+    let rows = app
+        .integrations()
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+        .map(|(index, view)| {
+            let hovered = app.hover() == Some(HoverTarget::IntegrationRow(index))
+                || matches!(menu_target, Some(MenuTarget::Integration(id)) if *id == view.id);
+            ListRow::Item(row_item(view, CellState::of(false, hovered), theme))
+        })
+        .collect();
+    let total = app.integrations().len();
+    let empty = if app.integrations_loaded() {
+        "No integrations."
+    } else {
+        "Loading…"
+    };
+    ListView {
+        rows,
+        first,
+        total: total.max(1),
+        empty: (total == 0).then(|| empty.to_owned()),
+        ..ListView::default()
+    }
+}
+
+/// An integration's item: its state's dot, then its name.
+fn row_item(view: &IntegrationView, state: CellState, theme: &Theme) -> ListItem {
     let dot = state_dot(view.state);
-    let cell = cell_style(theme, state, crate::components::list_primary(theme));
-    list_row(
-        width,
-        0,
-        StatusIcon::new(dot.glyph(), dot.color(theme)),
-        &view.name,
-        cell,
-        None,
-    )
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    ListItem::new(state, icon, view.name.clone())
 }

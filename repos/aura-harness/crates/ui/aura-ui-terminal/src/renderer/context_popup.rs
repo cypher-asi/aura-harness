@@ -1,8 +1,8 @@
-//! The card of what fills the context, above the ring at the bottom right
-//! of the chat text while the pointer is on it: how full the window is,
-//! the CONTEXT panel's stacked bar and a row per part. A click on the
-//! ring opens the panel itself. A front end that draws the ring itself
-//! draws this card too, so none of it is written into the grid.
+//! The card of what fills the context, above the ring at the right end
+//! of the footer while the pointer is on it: how full the window is, the
+//! CONTEXT panel's stacked bar and a row per part. A click on the ring
+//! opens the panel itself. A front end that draws the ring itself draws
+//! this card too, so none of it is written into the grid.
 //!
 //! ```text
 //!           ┌ CONTEXT ───────────────────────────────┐
@@ -12,12 +12,12 @@
 //!           │ █ Tools                           8.0k │
 //!           │ █ Messages                       37.5k │
 //!           └───────────────────── click for details ┘
-//!                                              ◔ 25%
+//!                              ● Ready  ⌂ local  ◔ 25%
 //! ```
 //!
-//! Free space has no row; the bar shows it. On a short chat the part rows
-//! go from the end, and without room for the share and the bar there is
-//! no card.
+//! Free space has no row; the bar shows it. On a short Chat column the
+//! part rows go from the end, and without room for the share and the bar
+//! there is no card.
 
 use super::input::alarm_color;
 use super::modals::{bar, cell};
@@ -44,8 +44,9 @@ const BASE_ROWS: u16 = 4;
 /// Columns the borders and the blank column inside each take.
 const FRAME_COLUMNS: u16 = 4;
 
-/// Draw the card over the bottom of `chat`, the Chat column's body, while
-/// the pointer is on the ring and no modal hides it.
+/// Draw the card over the bottom of the Chat column, above the ring and
+/// within the columns of `chat`, the column's body, while the pointer is
+/// on the ring and no modal hides it.
 pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
     if app.host_rings() || app.hover() != Some(HoverTarget::ContextRing) || app.modal().is_some() {
         return;
@@ -71,9 +72,9 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
 }
 
 /// Where the card goes: its bottom border on the row above `ring`, its
-/// right edge on the ring's, kept inside `chat`, with `parts` rows under
-/// the bar and fewer when the chat above the ring is short. `None`
-/// without room for the share and the bar.
+/// right edge on the ring's, kept within `chat`'s columns and below its
+/// top, with `parts` rows under the bar and fewer when the column above
+/// the ring is short. `None` without room for the share and the bar.
 fn card_area(chat: Rect, ring: Rect, parts: usize) -> Option<Rect> {
     let floor = ring.y;
     let height = u16::try_from(parts)

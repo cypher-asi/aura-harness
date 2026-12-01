@@ -1,6 +1,6 @@
 //! The CONTEXT panel: what fills the context window of the agent on
-//! screen, opened by `/context` or a click on the ring at the bottom
-//! right of the chat text ([`crate::app::hud::context_usage`]). The
+//! screen, opened by `/context` or a click on the ring at the right end
+//! of the footer ([`crate::app::hud::context_usage`]). The
 //! pointer over the ring shows the same in a card above it. A front end
 //! that draws the ring itself reads [`ContextIndicator`] and paints it
 //! over the cells the terminal UI leaves blank.
@@ -24,8 +24,8 @@ pub struct ContextShare {
     pub row: bool,
 }
 
-/// The context ring at the bottom right of the chat text this frame, for
-/// a front end that draws the ring and its card itself.
+/// The context ring at the right end of the footer this frame, for a
+/// front end that draws the ring and its card itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextIndicator {
     /// Cells the ring and its share occupy
@@ -73,13 +73,13 @@ impl App {
         self.host.rings
     }
 
-    /// Record where the chat text drew the context ring and its share
-    /// this frame, `None` when it drew none.
+    /// Record where the footer drew the context ring and its share this
+    /// frame, `None` when it drew none.
     pub(crate) fn set_context_ring_area(&mut self, area: Option<Rect>) {
         self.areas.context_ring = area;
     }
 
-    /// Where the chat text last drew the context ring.
+    /// Where the footer last drew the context ring.
     #[must_use]
     pub(crate) const fn context_ring_area(&self) -> Option<Rect> {
         self.areas.context_ring
@@ -90,8 +90,8 @@ impl App {
         self.context_indicator = indicator;
     }
 
-    /// The ring a front end draws itself this frame, `None` when the chat
-    /// shows none.
+    /// The ring a front end draws itself this frame, `None` when the
+    /// footer shows none.
     #[must_use]
     pub fn context_indicator(&self) -> Option<&ContextIndicator> {
         self.context_indicator.as_ref()

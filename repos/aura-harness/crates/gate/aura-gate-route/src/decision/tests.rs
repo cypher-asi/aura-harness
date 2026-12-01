@@ -33,9 +33,9 @@ const PINNED: [(&str, &str); 5] = [
         "claude-opus-4-7 (claude plan) at max effort",
     ),
     (
-        "Route { level: Subtask, model: \"claude/claude-sonnet-4-6\", reason: Escalate, \
+        "Route { level: Subtask, model: \"chatgpt/gpt-6.2-sol\", reason: Escalate, \
          explored: false, propensity: 1.0, effort: Some(\"medium\") }",
-        "claude-sonnet-4-6 (claude plan) at medium effort",
+        "gpt-6.2-sol (chatgpt plan) at medium effort",
     ),
 ];
 

@@ -67,9 +67,9 @@ fn another_users_cloud_agent_is_marked_and_not_moved() {
             ..PlacementState::default()
         },
     });
-    assert_eq!(app.cloud_badge("aa"), Some((" ☁  Alice".into(), true)));
-    assert_eq!(app.cloud_badge("bb"), Some((" ☁ ".into(), false)));
-    assert_eq!(app.cloud_badge("cc"), None);
+    assert_eq!(app.cloud_owner("aa"), Some(Some("Alice")));
+    assert_eq!(app.cloud_owner("bb"), Some(None));
+    assert_eq!(app.cloud_owner("cc"), None);
     app.handle_command("/local");
     assert!(rx.try_recv().is_err(), "only Alice can bring it back");
     assert!(app
@@ -215,8 +215,32 @@ fn a_move_that_lands_sweeps_the_new_label_once() {
     assert_eq!(app.switch_sweep(), None);
 }
 
+/// Draw the app and return the cell where `text` starts.
+fn drawn_at(app: &mut App, text: &str) -> (u16, u16) {
+    let backend = ratatui::backend::TestBackend::new(120, 30);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    terminal
+        .draw(|frame| crate::render(frame, app, &crate::Theme::cyber()))
+        .expect("draw");
+    let buffer = terminal.backend().buffer();
+    let rows: Vec<String> = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect();
+    rows.iter()
+        .zip(0..)
+        .find_map(|(row, y)| {
+            let at = row.find(text)?;
+            Some((u16::try_from(row[..at].chars().count()).ok()?, y))
+        })
+        .unwrap_or_else(|| panic!("{text} is not drawn:\n{}", rows.join("\n")))
+}
+
 #[test]
-fn host_buttons_work_by_key() {
+fn a_click_on_a_host_button_works_it() {
     let (mut app, mut rx) = app();
     app.process_command(UiCommand::SetHost(Box::new(HostView {
         agent_id: "aa".into(),
@@ -224,16 +248,25 @@ fn host_buttons_work_by_key() {
         actions: vec![HostAction::Pull, HostAction::Sleep],
         ..HostView::default()
     })));
-    assert!(app.host_view().is_some());
-    assert!(app.host_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE)));
+    app.show_side_tab(SidePanelTab::Host);
+    let (column, row) = drawn_at(&mut app, "[ sleep ]");
+    app.handle_mouse(mouse(MouseEventKind::Moved, column + 2, row));
+    assert_eq!(app.hover(), Some(HoverTarget::HostButton(1)));
+    app.handle_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column + 2,
+        row,
+    ));
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::HostAction {
-            action: HostAction::Pull,
+            action: HostAction::Sleep,
             ..
         })
     ));
-    assert!(!app.host_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE)));
+    let past = column + u16::try_from("[ sleep ]".len()).expect("short") + 1;
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), past, row));
+    assert!(rx.try_recv().is_err(), "off the buttons nothing runs");
 }
 
 #[test]

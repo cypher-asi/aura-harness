@@ -39,8 +39,9 @@ pub(super) const fn marker_color(state: TodoState, theme: &Theme) -> Color {
     }
 }
 
-/// How a todo's text is drawn, everywhere a todo shows: content gray,
-/// struck through when cancelled. The marker carries the state color.
+/// How a todo's text is drawn, everywhere a todo shows: `text` (a list
+/// sets it in its first tier), struck through when cancelled. The marker
+/// carries the state color.
 pub(super) fn todo_style(state: TodoState, theme: &Theme) -> Style {
     let style = Style::default().fg(theme.colors.text);
     match state {

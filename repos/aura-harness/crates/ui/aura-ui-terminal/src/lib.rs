@@ -45,6 +45,7 @@ pub mod layout;
 pub use aura_ui::mode_command;
 pub mod pace;
 pub use aura_ui::sandbox;
+pub mod view;
 
 mod app;
 mod input_wrap;
@@ -66,9 +67,9 @@ pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, ContextIndicator,
     ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
-    OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelFocus, PanelLink, ProjectPick,
-    ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret,
-    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink, ProjectPick, ProseMeasure,
+    ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide, WebhookSecret, WorkflowGraph,
+    WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
@@ -77,6 +78,9 @@ pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashMod
 /// How fast the loading animation goes, for a front end with a frame
 /// loop of its own ([`App::set_animation_pace`]).
 pub use pace::{AnimationPace, Load};
+/// The sign-in status the header row shows at its right end, for a
+/// frontend that draws the chrome and so the header itself.
+pub use renderer::header_status_spans;
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;

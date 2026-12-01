@@ -262,7 +262,7 @@ pub(super) struct DrawnPlan {
 /// chat's own text column (its side padding, width cap and centering),
 /// so the text does not move sideways when a plan opens over the chat.
 fn text_column(panel: Rect, rows: Rect, hosted: bool, theme: &Theme) -> Rect {
-    let inner = body_block((true, hosted), theme).inner(panel);
+    let inner = body_block(hosted, theme).inner(panel);
     let column = terminal_text_area(inner, false);
     Rect {
         x: column.x,
@@ -306,7 +306,7 @@ pub(super) fn draw_plan(
 
     let footer = footer_line((first, shown, total), theme);
     frame.render_widget(Clear, area);
-    frame.render_widget(body_block((true, hosted), theme).title_bottom(footer), area);
+    frame.render_widget(body_block(hosted, theme).title_bottom(footer), area);
 
     let prose_rows = draw_rows(
         frame.buffer_mut(),
@@ -322,7 +322,7 @@ pub(super) fn draw_plan(
         visible: shown,
         first,
     };
-    render_scrollbar(frame, area, rows, view, true, theme);
+    render_scrollbar(frame, area, rows, view, theme);
     Some(DrawnPlan {
         max_scroll,
         shown,

@@ -91,7 +91,7 @@ fn view() -> LogView {
 fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
     terminal
-        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default(), true))
+        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default()))
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -190,6 +190,45 @@ fn steps_read_as_calls_and_results_with_their_columns_lined_up() {
     let heads = row(&text, "tokens");
     assert_eq!(end(heads, "time"), end(turn, "4m 02s"), "{text}");
     assert_eq!(end(heads, "cost"), end(turn, "$1.45"), "{text}");
+}
+
+/// The color the first cell of `needle` is drawn in, on the LOG tab of
+/// `app`.
+fn color_of(app: &mut App, needle: &str) -> ratatui::style::Color {
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal
+        .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default()))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .find_map(|y| {
+            let row: String = (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            let x = row[..row.find(needle)?].chars().count();
+            Some(buffer[(u16::try_from(x).ok()?, y)].fg)
+        })
+        .unwrap_or_else(|| panic!("{needle:?} not on screen"))
+}
+
+#[test]
+fn a_step_reads_its_label_in_the_first_tier_and_its_summary_in_the_second() {
+    let mut app = App::new();
+    app.process_command(UiCommand::LogView(Box::new(view())));
+    app.run_log_mut().revealed_at = Instant::now().checked_sub(crate::app::run_log::FADE_IN);
+    let colors = Theme::default().colors;
+    assert_eq!(color_of(&mut app, "↳ read_file"), colors.faint);
+    assert_eq!(
+        color_of(&mut app, "read_file src/parser.rs  340"),
+        colors.list_primary
+    );
+    assert_eq!(color_of(&mut app, "340 lines"), colors.list_secondary);
+    assert_eq!(color_of(&mut app, "19ms"), colors.muted, "its time is meta");
+    assert_eq!(
+        color_of(&mut app, "exit 101"),
+        colors.error,
+        "a failure keeps its red"
+    );
 }
 
 #[test]

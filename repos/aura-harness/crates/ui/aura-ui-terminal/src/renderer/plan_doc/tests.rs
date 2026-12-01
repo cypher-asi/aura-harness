@@ -97,7 +97,7 @@ fn an_open_plan_reads_as_a_document_with_prose_rows() {
     let (mut app, _dir) = app_with(PLAN);
     app.open_plan_at(".aura/plans/a.plan.md", None);
     let text = screen(&mut app);
-    assert!(text.contains("PLAN Read plans"), "{text}");
+    assert!(text.contains("PLAN READ PLANS"), "{text}");
     assert!(text.contains("1/2 TODOS"), "{text}");
     assert!(text.contains("✓ first"), "{text}");
     assert!(text.contains("Plans read like a diff"), "{text}");

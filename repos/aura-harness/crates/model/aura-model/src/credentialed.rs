@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use aura_core_auth::{AuthError, CredentialResolver, ProviderKind};
+use aura_core_auth::{AuthError, CredentialResolver, InferenceCredential, ProviderKind};
 
 use crate::model_catalog::upstream_model_name;
 use crate::{
@@ -33,28 +33,32 @@ impl CredentialedProvider {
         }
     }
 
-    async fn prepare(&self, mut request: ModelRequest) -> Result<ModelRequest, ReasonerError> {
+    async fn prepare(&self, request: ModelRequest) -> Result<ModelRequest, ReasonerError> {
         let credential = self
             .resolver
             .inference_credential(self.kind)
             .await
             .map_err(auth_to_reasoner)?;
-
-        request.model = ModelName::from(upstream_model_name(request.model.as_str()));
-        request.system_preamble = credential.system_preamble;
-        request.auth_token = Some(credential.bearer);
-        request.extra_headers = credential.headers;
-        // Aura billing and routing metadata must not leak to a third party.
-        request.upstream_provider_family = None;
-        request.aura_project_id = None;
-        request.aura_agent_id = None;
-        request.aura_session_id = None;
-        request.aura_org_id = None;
-        Ok(request)
+        Ok(sign(request, credential))
     }
 }
 
-fn auth_to_reasoner(err: AuthError) -> ReasonerError {
+/// `request` as the plan's own API takes it, signed with `credential`.
+pub(crate) fn sign(mut request: ModelRequest, credential: InferenceCredential) -> ModelRequest {
+    request.model = ModelName::from(upstream_model_name(request.model.as_str()));
+    request.system_preamble = credential.system_preamble;
+    request.auth_token = Some(credential.bearer);
+    request.extra_headers = credential.headers;
+    // Aura billing and routing metadata must not leak to a third party.
+    request.upstream_provider_family = None;
+    request.aura_project_id = None;
+    request.aura_agent_id = None;
+    request.aura_session_id = None;
+    request.aura_org_id = None;
+    request
+}
+
+pub(crate) fn auth_to_reasoner(err: AuthError) -> ReasonerError {
     match err {
         AuthError::NotLinked(_)
         | AuthError::ReauthRequired(_)
@@ -107,7 +111,6 @@ impl ModelProvider for CredentialedProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aura_core_auth::InferenceCredential;
     use std::sync::Mutex;
 
     use crate::{Message, ModelRequestKind};

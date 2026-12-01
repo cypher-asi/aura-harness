@@ -1,16 +1,17 @@
-//! Rendering the tab in front into the grid and bringing the panels'
-//! title bars and the tab bar up to date with it.
+//! Rendering the tab in front into the grid, bringing the panels' title
+//! bars and the tab bar up to date with it, and painting the frame.
 
 use super::{editor, Effect, Shell};
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas};
 use crate::chrome;
 use crate::geom::{Point, Size};
-use crate::grid::Palette;
+use crate::grid::{self, Palette};
+use crate::paint::{self, View};
 use crate::router;
 use crate::tab::Tab;
 use crate::tab_bar;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 impl Shell {
     /// Render the UI of the tab in front into the grid, then act on what
@@ -19,6 +20,7 @@ impl Shell {
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
         self.render_front(area, cols, rows);
+        self.turn_chevrons(now);
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();
@@ -60,14 +62,61 @@ impl Shell {
         self.panes.clear();
         self.panes
             .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));
+        self.lists = paint::panels::lists(tui.pane_views(), cols, tui_theme);
         self.context = tui
             .host_rings()
             .then(|| tui.context_indicator().cloned())
             .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
-        let model = chrome::Model::new(tui.pane_chrome(), tui.side_toggle_area(), frame.buffer, at);
+        let model = chrome::Model::new(tui.pane_chrome(), frame.buffer, at);
         self.chrome.update(model, self.pointer.on_grid);
         self.cursor = tab.terminal.backend().cursor();
+    }
+
+    /// Paint the grid as last drawn, the tab bar and the panels' title
+    /// bars as quads at `now`, with the loading animation at its step
+    /// `animation`. The frame `started` then, and rendering the UI took
+    /// `rendered` of it.
+    pub(super) fn paint_frame(
+        &mut self,
+        now: Instant,
+        animation: usize,
+        (started, rendered): (Instant, Duration),
+    ) {
+        self.cursor_shown = self.cursor_on(now);
+        self.drawn = now;
+        let front = self.tabs.front();
+        let view = View {
+            size: self.window,
+            cells: &self.cells,
+            cols: self.cols,
+            rows: self.rows,
+            prose: &self.prose,
+            content: &self.content,
+            panes: &self.panes,
+            bands: front.tui.list_bands(),
+            lists: &self.lists,
+            cursor: self.cursor.filter(|_| self.cursor_shown),
+            metrics: self.metrics,
+            palette: self.palette,
+            bar: &self.bar,
+            chrome: &self.chrome,
+            slide: self.glide.slide(&front.tui),
+            slides: front.tui.text_slides(),
+            canvas: canvas_of(front, &self.tui_theme, self.palette),
+            workflow: workflow_of(
+                front,
+                (&self.tui_theme, self.palette),
+                self.pointer.on_grid,
+                &self.metrics,
+            ),
+            context: self.context.as_ref(),
+        };
+        // After the UI is rendered: it measures prose with these fonts.
+        self.painter.paint(&view);
+        self.painter.apply_motion(animation);
+        let painted = started.elapsed().saturating_sub(rendered);
+        self.stats.frame(rendered, painted, self.painter.built());
     }
 
     /// Open the editors the tabs asked for.
@@ -95,6 +144,14 @@ impl Shell {
             .max()
             .unwrap_or_else(|| cols.saturating_sub(1))
             .max(left + 1);
+        let muted = self.palette.muted;
+        let status = aura_ui_terminal::header_status_spans(&self.tabs.front().tui, &self.tui_theme)
+            .into_iter()
+            .map(|span| {
+                let ink = span.style.fg.map_or(muted, |fg| grid::color(fg, muted));
+                (span.content.into_owned(), ink)
+            })
+            .collect();
         let model = tab_bar::Model {
             items: self
                 .tabs
@@ -107,6 +164,7 @@ impl Shell {
                 .collect(),
             front: self.tabs.front_index(),
             title: self.tabs.front().title(),
+            status,
             x: (origin.x + (f32::from(left) + 0.5) * cell.width).round(),
             width: f32::from(right - left - 1) * cell.width,
             metrics: self.metrics,

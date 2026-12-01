@@ -3,7 +3,7 @@
 //! each as wide as its label and always outlined, then the panel's info
 //! at the right end. A panel without tabs shows its title in a box with a
 //! faint edge; a panel with tabs outlines the box of the one it shows in
-//! the accent, whether or not the panel has focus. Labels are never bold:
+//! the accent. Labels are never bold:
 //! the shown tab's and the title in the content gray, the others muted. A
 //! bar over a view that closes, such as a file shown over the chat, ends
 //! in a close box; a panel that expands to fill the window has an expand
@@ -21,7 +21,7 @@
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
-mod glyphs;
+pub(crate) mod glyphs;
 mod layout;
 mod quads;
 
@@ -64,9 +64,6 @@ pub enum Hit {
     /// The rest of a title bar
     Bar(Pane),
     Divider(Divider),
-    /// The hamburger box under the window's close box, which hides or
-    /// shows the right column
-    SideToggle,
 }
 
 /// What the bars show, and where the grid sits.
@@ -76,10 +73,6 @@ pub struct Model {
     /// Whether an overlay covers any bar, which then leaves the dividers
     /// alone too
     pub covered: bool,
-    /// When the header row keeps the hamburger button's cells blank for
-    /// the front end to draw, and nothing covers them: the columns left
-    /// and right of every panel, which the window's boxes line up with
-    pub side_toggle: Option<(u16, u16)>,
     /// Top-left corner of the grid
     pub origin: Point,
     pub metrics: Metrics,
@@ -88,45 +81,22 @@ pub struct Model {
 
 impl Model {
     /// The bars in `panes` that `buffer` still shows empty: an overlay
-    /// drawn over a bar keeps it. `side_toggle` is where the header keeps
-    /// the hamburger button's cells, if it does.
-    pub fn new(
-        panes: &[PaneChrome],
-        side_toggle: Option<Rect>,
-        buffer: &Buffer,
-        at: (Point, Metrics, Palette),
-    ) -> Self {
+    /// drawn over a bar keeps it.
+    pub fn new(panes: &[PaneChrome], buffer: &Buffer, at: (Point, Metrics, Palette)) -> Self {
         let (origin, metrics, palette) = at;
         let shown: Vec<PaneChrome> = panes
             .iter()
             .filter(|pane| is_empty(pane.bar, buffer))
             .cloned()
             .collect();
-        let edges = panes
-            .iter()
-            .map(|pane| pane.area.x)
-            .min()
-            .zip(panes.iter().map(|pane| pane.area.right()).max());
-        let side_toggle =
-            edges.filter(|_| side_toggle.is_some_and(|cells| is_blank(cells, buffer)));
         Self {
             covered: shown.len() < panes.len(),
             panes: shown,
-            side_toggle,
             origin,
             metrics,
             palette,
         }
     }
-}
-
-/// Whether every cell of `area` is blank and unpainted.
-fn is_blank(area: Rect, buffer: &Buffer) -> bool {
-    area.positions().all(|at| {
-        buffer
-            .cell(at)
-            .is_some_and(|cell| cell.symbol() == " " && unpainted(cell))
-    })
 }
 
 /// Whether a bar's rows hold only its frame, unpainted.
@@ -214,8 +184,6 @@ pub struct Layout {
     /// Where the panels are, in cells: left, right, and the right
     /// column's top and bottom
     span: (u16, u16, u16, u16),
-    /// The hamburger box, when the header has the button
-    side_toggle: Option<Rectangle>,
 }
 
 /// The bars as they are shown, and what the pointer is over.
@@ -318,12 +286,6 @@ impl Chrome {
     pub fn scope_box(&self, pane: Pane) -> Option<Rectangle> {
         let bar = self.layout.bars.iter().find(|bar| bar.pane == pane)?;
         bar.scope.map(|(rect, _)| rect)
-    }
-
-    /// The hamburger box under the window's close box, if it is drawn.
-    #[cfg(test)]
-    pub const fn side_toggle_box(&self) -> Option<Rectangle> {
-        self.layout.side_toggle
     }
 
     /// The middle of the band of `divider`, if there is one.

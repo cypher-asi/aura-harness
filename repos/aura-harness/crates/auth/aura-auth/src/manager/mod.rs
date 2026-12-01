@@ -6,7 +6,7 @@ use crate::vault::Vault;
 use aura_auth_kit::LoopbackListener;
 use aura_core_auth::{
     AuthError as ProviderError, AuthorizationRequest, DeviceLogin, IdentityProvider, LinkedAccount,
-    Owner, ProviderKind, StoredSession, SubscriptionProvider,
+    Owner, PlanAccount, ProviderKind, StoredSession, SubscriptionProvider,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -77,10 +77,14 @@ pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
 pub struct AuthSummary {
     /// zOS display name when signed in.
     pub zos_user: Option<String>,
-    /// Subscription providers with a usable link.
+    /// Subscription providers with a usable link, each once.
     pub subscriptions: Vec<ProviderKind>,
-    /// Display names of those links' plans, e.g. `Claude Max 20x`.
+    /// Display names of those providers' plans, e.g. `Claude Max 20x`,
+    /// or `Claude ×2` for two accounts.
     pub plan_names: Vec<String>,
+    /// The usable accounts of the plans that may have several (Claude
+    /// and ChatGPT), in link order.
+    pub accounts: Vec<PlanAccount>,
 }
 
 impl AuthSummary {
@@ -95,14 +99,26 @@ impl AuthSummary {
     }
 }
 
-/// Short plan label for the UI badge. OpenRouter's tier (`free`,
-/// `credits`, `$N left`) is billing detail rather than a plan, so the
-/// badge shows just the provider name.
-fn badge_name(link: &LinkedAccount) -> String {
-    match link.provider {
+/// Short plan label for the UI badge of one provider's usable `links`.
+/// OpenRouter's tier (`free`, `credits`, `$N left`) is billing detail
+/// rather than a plan, so the badge shows just the provider name. Several
+/// accounts show their count, with the tier when they share one.
+fn badge_name(links: &[&LinkedAccount]) -> String {
+    let name = |link: &LinkedAccount| match link.provider {
         ProviderKind::OpenRouter => link.provider.label().to_string(),
         _ => link.plan_name(),
+    };
+    let first = name(links[0]);
+    if links.len() == 1 {
+        return first;
     }
+    let shared = links.iter().all(|l| name(l) == first);
+    let base = if shared {
+        first
+    } else {
+        links[0].provider.label().to_string()
+    };
+    format!("{base} ×{}", links.len())
 }
 
 /// Registry of auth providers plus persistent state.
@@ -231,10 +247,18 @@ impl AuthManager {
         self.vault.links_for(&self.owner())
     }
 
-    /// The active identity's link to `provider`.
+    /// The active identity's first usable link to `provider`, else its
+    /// first link.
     #[must_use]
     pub fn link(&self, provider: ProviderKind) -> Option<LinkedAccount> {
         self.vault.link(&self.owner(), provider)
+    }
+
+    /// The active identity's links to `provider`, in the order they were
+    /// linked.
+    #[must_use]
+    pub fn links_of(&self, provider: ProviderKind) -> Vec<LinkedAccount> {
+        self.vault.links_of(&self.owner(), provider)
     }
 
     /// What the active identity can use right now.
@@ -247,10 +271,30 @@ impl AuthManager {
             .into_iter()
             .filter(LinkedAccount::usable)
             .collect();
+        let mut subscriptions: Vec<ProviderKind> = Vec::new();
+        for link in &usable {
+            if !subscriptions.contains(&link.provider) {
+                subscriptions.push(link.provider);
+            }
+        }
+        let plan_names = subscriptions
+            .iter()
+            .map(|provider| {
+                let links: Vec<&LinkedAccount> =
+                    usable.iter().filter(|l| l.provider == *provider).collect();
+                badge_name(&links)
+            })
+            .collect();
+        let accounts = usable
+            .iter()
+            .filter(|link| link.provider.allows_several())
+            .map(PlanAccount::from)
+            .collect();
         AuthSummary {
             zos_user: identity.display_name().map(str::to_owned),
-            subscriptions: usable.iter().map(|l| l.provider).collect(),
-            plan_names: usable.iter().map(badge_name).collect(),
+            subscriptions,
+            plan_names,
+            accounts,
         }
     }
 }

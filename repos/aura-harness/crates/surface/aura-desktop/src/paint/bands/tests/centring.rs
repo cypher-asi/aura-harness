@@ -55,7 +55,7 @@ fn paint_on(
     let (bar, chrome) = (Bar::default(), Chrome::default());
     let metrics = metrics();
     let view = View {
-        size: Size::new(168.0, 29.0 + 9.0 + 72.0),
+        size: Size::new(168.0, 29.0 + 9.0 + 72.0 + 9.0),
         cells: &buffer.content,
         cols: COLS,
         rows: ROWS,
@@ -63,6 +63,7 @@ fn paint_on(
         content: &[],
         panes: &[],
         bands,
+        lists: &[],
         cursor: None,
         metrics,
         palette,
@@ -75,7 +76,9 @@ fn paint_on(
         context: None,
     };
     let quads = painter.paint_with(&view, text).quads.clone();
-    let top = (tab_bar::height(&metrics) + metrics.origin(view.size, COLS).y) as i32;
+    let bar = tab_bar::height(&metrics);
+    let area = Size::new(view.size.width, view.size.height - bar);
+    let top = (bar + metrics.origin(area, COLS).y) as i32;
     (quads, top)
 }
 

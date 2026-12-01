@@ -7,8 +7,8 @@
 //!   endpoint (Ollama >= 0.14); no login.
 //! - [`CLAUDE_PREFIX`] (`claude/claude-sonnet-4-6`): Anthropic API billed
 //!   to the user's linked Claude plan.
-//! - [`CHATGPT_PREFIX`] (`chatgpt/gpt-5.4`): OpenAI Responses API billed
-//!   to the user's linked ChatGPT plan.
+//! - [`CHATGPT_PREFIX`] (`chatgpt/gpt-6.2-astra`): OpenAI Responses API
+//!   billed to the user's linked ChatGPT plan.
 //! - [`OPENROUTER_PREFIX`] (`openrouter/anthropic/claude-sonnet-4.6`):
 //!   OpenRouter, billed to the user's OpenRouter key. The rest of the id
 //!   is OpenRouter's own `vendor/model[:variant]` slug.
@@ -21,8 +21,9 @@
 //!
 //! The curated tables here (prices, output limits, tiers) only know the
 //! models aura ships with. Providers that list their models with limits
-//! and prices (OpenRouter's `/models`) can fill the gaps through a
-//! process-wide table, [`replace_live_models`] / [`live_model_info`].
+//! or prices (OpenRouter's `/models`, the ChatGPT plan's Codex
+//! `/models`) can fill the gaps through a process-wide table,
+//! [`replace_live_models`] / [`live_model_info`].
 //!
 //! Invariants:
 //!
@@ -31,7 +32,9 @@
 //!   from the latest [`replace_live_models`] call for that backend.
 //! - It is read only as a fallback: a curated price always wins, and a
 //!   curated output limit wins except on OpenRouter ids, whose listing is
-//!   the authority for what that route accepts.
+//!   the authority for what that route accepts. The context window is
+//!   the exception: the listing is the authority on OpenRouter and on
+//!   the ChatGPT plan, whose window depends on how Codex serves it.
 //! - Its values only stand in for defaults the catalog would otherwise
 //!   guess; entries that are not finite and positive are dropped on write,
 //!   so a bad listing can never produce a zero limit or a negative price.
@@ -185,6 +188,9 @@ pub fn infer_tier(model: &str) -> ModelTier {
         return ModelTier::Local;
     }
     let key = model_key(model);
+    if let Some(tier) = gpt_line_tier(&key) {
+        return tier;
+    }
     let has = |words: &[&str]| words.iter().any(|w| key.contains(w));
     if has(&["haiku", "mini", "nano", "luna"]) {
         ModelTier::Fast
@@ -195,6 +201,27 @@ pub fn infer_tier(model: &str) -> ModelTier {
     } else {
         ModelTier::Standard
     }
+}
+
+/// Tier of a GPT-6 or later model (`key` being its [`model_key`]) from
+/// the line its name gives: Astra is the strongest, Sol the everyday
+/// model, Terra and Luna the fast ones. `None` for any other model, and
+/// for GPT-5.6, whose lines started at Sol.
+fn gpt_line_tier(key: &str) -> Option<ModelTier> {
+    let mut segments = key.split('-');
+    if segments.next() != Some("gpt") {
+        return None;
+    }
+    let major: u32 = segments.next()?.parse().ok()?;
+    if major < 6 {
+        return None;
+    }
+    segments.find_map(|segment| match segment {
+        "astra" => Some(ModelTier::Frontier),
+        "sol" => Some(ModelTier::Standard),
+        "terra" | "luna" => Some(ModelTier::Fast),
+        _ => None,
+    })
 }
 
 /// One selectable model.

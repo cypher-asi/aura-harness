@@ -29,6 +29,15 @@ use decode::Decoder;
 /// Requests are `POST {base}/responses`.
 pub const DEFAULT_API_BASE: &str = "https://chatgpt.com/backend-api/codex";
 
+/// Codex API base: `AURA_CHATGPT_API_URL`, else [`DEFAULT_API_BASE`].
+#[must_use]
+pub fn chatgpt_api_base() -> String {
+    std::env::var("AURA_CHATGPT_API_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
+}
+
 const REASONING_PREFIX: &str = "openai-responses:";
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -76,17 +85,13 @@ impl OpenAiResponsesProvider {
         })
     }
 
-    /// Base URL from `AURA_CHATGPT_API_URL`, else [`DEFAULT_API_BASE`].
+    /// Base URL from [`chatgpt_api_base`].
     ///
     /// # Errors
     ///
     /// Returns an error if the HTTP client cannot be built.
     pub fn from_env() -> Result<Self, ReasonerError> {
-        let base = std::env::var("AURA_CHATGPT_API_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_API_BASE.to_string());
-        Self::new(base)
+        Self::new(chatgpt_api_base())
     }
 
     async fn open(&self, request: &ModelRequest) -> Result<reqwest::Response, ReasonerError> {

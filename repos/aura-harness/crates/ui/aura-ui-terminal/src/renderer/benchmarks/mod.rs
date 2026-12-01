@@ -24,14 +24,8 @@ use table::muted_line;
 pub(super) use format::{fit, money, setup_counts, short_model, task_prefix, under_way};
 
 /// Draw what BENCH shows in `area`, the chat panel below its header bar.
-pub(super) fn render_benchmarks(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    theme: &Theme,
-    is_focused: bool,
-) {
-    let block = body_block((is_focused, app.host_chrome()), theme);
+pub(super) fn render_benchmarks(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     // Nothing of the conversation is on screen to click or select.

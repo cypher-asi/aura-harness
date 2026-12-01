@@ -20,9 +20,14 @@ pub struct PlanReading {
 /// resets computed from a relative `reset-after-seconds`.
 const RESET_SLACK_SECS: u64 = 60;
 
-/// A plan window: the plan and the window's name. Maps keyed by it list
+/// A plan window: the plan, its account and the window's name. Each
+/// account of a plan has windows of its own. Maps keyed by it list
 /// windows in the order shares are shown in.
-type Window<'a> = (Plan, &'a str);
+type Window<'a> = (Plan, Option<&'a str>, &'a str);
+
+fn window_of(usage: &PlanUsage) -> Window<'_> {
+    (usage.plan, usage.account.as_deref(), usage.window.as_str())
+}
 
 /// The share of each plan window each run used, from the plan readings
 /// of every run's model calls (`readings[i]` for run `i`).
@@ -82,7 +87,7 @@ impl<'a> Tops<'a> {
     /// far, which it then becomes: nothing for the window's first reading
     /// or a late one, and all of it when the window restarted.
     fn rise(&mut self, usage: &'a PlanUsage) -> f64 {
-        let (top, reset) = match self.0.entry((usage.plan, usage.window.as_str())) {
+        let (top, reset) = match self.0.entry(window_of(usage)) {
             Entry::Vacant(slot) => {
                 slot.insert((usage.used, usage.resets_at));
                 return 0.0;
@@ -111,7 +116,7 @@ fn restarted(old: Option<u64>, new: Option<u64>) -> bool {
 /// Count `usage`, a reading that raised its window by `added`, in its
 /// run's shares.
 fn count<'a>(shares: &mut BTreeMap<Window<'a>, PlanShare>, usage: &'a PlanUsage, added: f64) {
-    match shares.entry((usage.plan, usage.window.as_str())) {
+    match shares.entry(window_of(usage)) {
         Entry::Occupied(share) => {
             let share = share.into_mut();
             share.last = usage.used;
@@ -120,6 +125,7 @@ fn count<'a>(shares: &mut BTreeMap<Window<'a>, PlanShare>, usage: &'a PlanUsage,
         Entry::Vacant(slot) => {
             slot.insert(PlanShare {
                 plan: usage.plan,
+                account: usage.account.clone(),
                 window: usage.window.clone(),
                 first: usage.used,
                 last: usage.used,
@@ -136,7 +142,7 @@ pub(crate) fn merge_plan_shares<'a>(
 ) -> Vec<PlanShare> {
     let mut merged: BTreeMap<Window, PlanShare> = BTreeMap::new();
     for row in rows {
-        match merged.entry((row.plan, row.window.as_str())) {
+        match merged.entry((row.plan, row.account.as_deref(), row.window.as_str())) {
             Entry::Occupied(sum) => {
                 let sum = sum.into_mut();
                 sum.last = row.last;

@@ -1,5 +1,4 @@
 use super::*;
-use crate::app::PanelFocus;
 use crate::canvas::{AgentStep, Edge, NodeKind, Placement, RunStatus, RunStep, Trigger};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
@@ -143,7 +142,7 @@ fn the_canvas_shows_the_ignition_and_each_agent_and_the_runs_beside_it() {
 }
 
 #[test]
-fn the_selected_run_is_lit_on_the_fill_and_the_others_read_in_the_content_gray() {
+fn the_selected_run_is_lit_on_the_fill_and_the_others_read_in_the_first_tier() {
     let (mut app, _rx) = opened();
     let buffer = draw(&mut app);
     let screen = text(&buffer);
@@ -162,7 +161,7 @@ fn the_selected_run_is_lit_on_the_fill_and_the_others_read_in_the_content_gray()
     assert_eq!(selected.fg, theme.colors.on_selection);
     let other = cell("webhook /deploy");
     assert_ne!(other.bg, theme.colors.selection);
-    assert_eq!(other.fg, theme.colors.text);
+    assert_eq!(other.fg, theme.colors.list_primary);
 }
 
 #[test]
@@ -241,7 +240,6 @@ fn nodes_are_dragged_connected_and_deleted_from_the_app() {
         .unwrap()
         .at;
     assert_eq!(moved, (66, 12));
-    app.focus = PanelFocus::Chat;
     app.handle_key(KeyEvent::from(KeyCode::Delete));
     let graph = app.open_workflow_state().unwrap().editor.graph();
     assert!(graph.node("write").is_none());

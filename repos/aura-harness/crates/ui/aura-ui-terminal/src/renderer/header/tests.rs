@@ -20,7 +20,7 @@ fn row(buffer: &Buffer, y: u16) -> String {
         .collect()
 }
 
-fn chat_header(width: u16, focused: bool, hovered: Option<usize>) -> PanelHeader<'static, usize> {
+fn chat_header(width: u16, hovered: Option<usize>) -> PanelHeader<'static, usize> {
     PanelHeader {
         layout: TabLayout::new([0, 1], |i| TABS[i], |i| TABS[i], width),
         active: Some(0),
@@ -32,14 +32,13 @@ fn chat_header(width: u16, focused: bool, hovered: Option<usize>) -> PanelHeader
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused,
         hosted: false,
     }
 }
 
 #[test]
 fn tabs_sit_between_dividers_that_join_the_frame() {
-    let buffer = draw(40, 10, &chat_header(40, true, None));
+    let buffer = draw(40, 10, &chat_header(40, None));
     assert_eq!(row(&buffer, 0), "┌───────────────────┬──────────────────┐");
     assert_eq!(row(&buffer, 1), "│       CHAT        │     TERMINAL     │");
     assert_eq!(row(&buffer, 2), "└───────────────────┴──────────────────┘");
@@ -48,34 +47,28 @@ fn tabs_sit_between_dividers_that_join_the_frame() {
 #[test]
 fn the_selected_tab_is_outlined_in_the_accent() {
     let colors = Theme::cyber().colors;
-    let focused = draw(40, 10, &chat_header(40, true, Some(1)));
-    let active = focused[(1, 1)].style();
+    let pointed = draw(40, 10, &chat_header(40, Some(1)));
+    let active = pointed[(1, 1)].style();
     assert_eq!(active.bg, Some(Color::Reset));
     assert_eq!(active.fg, Some(colors.text));
     assert!(!active.add_modifier.contains(Modifier::BOLD));
-    // The first tab's frame, focused or not. The panel's far corner stays faint.
-    assert_eq!(focused[(0, 0)].style().fg, Some(colors.success));
-    assert_eq!(focused[(0, 1)].style().fg, Some(colors.success));
-    assert_eq!(focused[(20, 1)].style().fg, Some(colors.success));
-    assert_eq!(focused[(39, 0)].style().fg, Some(colors.faint));
-    let hovered = focused[(25, 1)].style();
+    // The first tab's frame. The panel's far corner stays faint.
+    assert_eq!(pointed[(0, 0)].style().fg, Some(colors.success));
+    assert_eq!(pointed[(0, 1)].style().fg, Some(colors.success));
+    assert_eq!(pointed[(20, 1)].style().fg, Some(colors.success));
+    assert_eq!(pointed[(39, 0)].style().fg, Some(colors.faint));
+    let hovered = pointed[(25, 1)].style();
     assert_eq!(hovered.bg, Some(colors.surface_hover));
     assert_eq!(hovered.fg, Some(colors.muted));
 
-    let unfocused = draw(40, 10, &chat_header(40, false, None));
-    let active = unfocused[(1, 1)].style();
-    assert_eq!(active.bg, Some(Color::Reset));
-    assert_eq!(active.fg, Some(colors.text));
-    assert!(!active.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(unfocused[(0, 0)].style().fg, Some(colors.success));
-    let idle = unfocused[(25, 1)].style();
+    let idle = draw(40, 10, &chat_header(40, None))[(25, 1)].style();
     assert_eq!(idle.bg, Some(Color::Reset));
     assert_eq!(idle.fg, Some(colors.muted));
 }
 
 #[test]
 fn short_panels_get_the_tab_row_only() {
-    let buffer = draw(40, 5, &chat_header(40, true, None));
+    let buffer = draw(40, 5, &chat_header(40, None));
     assert_eq!(row(&buffer, 0), "│       CHAT        │     TERMINAL     │");
     assert_eq!(split(Rect::new(0, 0, 40, 5), false).1.y, 1);
 }
@@ -84,7 +77,7 @@ fn short_panels_get_the_tab_row_only() {
 fn hosted_bars_keep_only_their_frame_for_the_front_end() {
     let header = PanelHeader {
         hosted: true,
-        ..chat_header(20, true, None)
+        ..chat_header(20, None)
     };
     let buffer = draw(20, 10, &header);
     assert_eq!(row(&buffer, 0), "┌──────────────────┐");
@@ -108,7 +101,6 @@ fn hosted_tabbed_bars_tell_the_front_end_their_tabs() {
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: true,
         hosted: true,
     };
     let chrome = tabs.chrome(Pane::Chat, area, bar);
@@ -124,7 +116,6 @@ fn hosted_tabbed_bars_tell_the_front_end_their_tabs() {
     );
     assert_eq!(chrome.active, Some(PaneTab::Chat(ChatTab::Terminal)));
     assert_eq!((chrome.area, chrome.bar), (area, bar));
-    assert!(chrome.focused);
 }
 
 #[test]
@@ -135,14 +126,13 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("KERNEL"),
+        title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: false,
         hosted: true,
     };
     let chrome = titled.chrome(Pane::Records, area, bar);
@@ -163,19 +153,46 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
 }
 
 #[test]
+fn titles_are_in_capitals_like_the_tab_labels_and_paths_keep_their_case() {
+    let header = |title| PanelHeader::<()> {
+        layout: TabLayout::untabbed(30),
+        active: None,
+        hovered: None,
+        title: Some(title),
+        info: None,
+        close: None,
+        expand: None,
+        scope: None,
+        icon_tab: None,
+        lead_icons: Vec::new(),
+        hosted: false,
+    };
+    let (area, bar) = (Rect::new(0, 0, 30, 10), Rect::new(0, 0, 30, 2));
+    for (title, shown) in [
+        (Title::Name("Reviewer · #zode"), "REVIEWER · #ZODE"),
+        (Title::Path("src/Main.rs"), "src/Main.rs"),
+    ] {
+        let header = header(title);
+        let drawn = draw(30, 10, &header);
+        assert_eq!(row(&drawn, 1), format!("│ {shown:<27}│"));
+        let chrome = header.chrome(Pane::Chat, area, bar);
+        assert_eq!(chrome.title.as_deref(), Some(shown), "the desktop's");
+    }
+}
+
+#[test]
 fn untabbed_bars_show_the_title_and_shorten_the_info() {
     let header = |width| PanelHeader::<()> {
         layout: TabLayout::untabbed(width),
         active: None,
         hovered: None,
-        title: Some("KERNEL"),
+        title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: false,
         hosted: false,
     };
     let wide = draw(30, 10, &header(30));
@@ -202,7 +219,6 @@ fn tabs_with_an_info_cell_keep_the_count_on_the_right() {
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: false,
         hosted: false,
     };
     let wide = draw(40, 10, &header(40));
@@ -225,14 +241,13 @@ fn closable_bars_end_in_a_close_button_lit_under_the_pointer() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("RECORD #60"),
+        title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(hovered),
         expand: None,
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: true,
         hosted: false,
     };
     let idle = draw(30, 10, &header(false));
@@ -258,7 +273,7 @@ fn tabbed_bars_end_in_an_expand_button_of_their_own() {
             hovered,
             cell: expand_cell(bar, false),
         }),
-        ..chat_header(tabs, true, None)
+        ..chat_header(tabs, None)
     };
     let idle = draw(40, 10, &header(false, false));
     assert_eq!(row(&idle, 0), "┌─────────────────┬────────────────┬───┐");
@@ -316,7 +331,6 @@ fn side_header(
             icon: SidePanelTab::Host.icon().unwrap(),
             cell: end.icon,
         }),
-        focused: false,
         hosted: false,
     }
 }
@@ -454,7 +468,7 @@ fn the_expand_button_sits_left_of_a_close_button() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("RECORD #60"),
+        title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(false),
         expand: Some(ExpandButton {
@@ -465,7 +479,6 @@ fn the_expand_button_sits_left_of_a_close_button() {
         scope: None,
         icon_tab: None,
         lead_icons: Vec::new(),
-        focused: true,
         hosted: false,
     };
     let buffer = draw(30, 10, &header);

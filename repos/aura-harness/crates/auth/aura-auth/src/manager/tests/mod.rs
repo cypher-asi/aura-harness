@@ -56,6 +56,9 @@ struct FakeSub {
     spent: Mutex<std::collections::HashSet<String>>,
     /// How many refreshes sent a spent refresh token
     reuses: AtomicUsize,
+    /// The account (subject, email) the next code exchange signs in to,
+    /// instead of `subject-1`.
+    next_account: Mutex<Option<(String, String)>>,
 }
 
 fn grant(access: &str, expires_in: i64, issued_ago: i64) -> LinkGrant {
@@ -129,7 +132,15 @@ impl SubscriptionProvider for FakeSub {
         callback: &CallbackParams,
     ) -> Result<LinkGrant, ProviderError> {
         match callback.code.as_deref() {
-            Some("good") => Ok(grant("access-0", self.expires_in, self.issued_ago)),
+            Some("good") => {
+                let mut grant = grant("access-0", self.expires_in, self.issued_ago);
+                if let Some((subject, label)) = self.next_account.lock().unwrap().take() {
+                    grant.tokens.access_token = format!("access-{label}");
+                    grant.subject = Some(subject);
+                    grant.label = Some(label);
+                }
+                Ok(grant)
+            }
             _ => Err(ProviderError::Rejected {
                 status: 400,
                 code: "bad".into(),
@@ -315,6 +326,7 @@ impl SubscriptionProvider for CountingOpenRouter {
     }
 }
 
+mod accounts;
 mod linking;
 mod margins;
 mod openrouter;

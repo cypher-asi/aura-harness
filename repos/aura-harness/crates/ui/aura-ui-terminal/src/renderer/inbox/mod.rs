@@ -15,10 +15,10 @@
 //! `from → to`, a preview and the time each was sent.
 
 use super::chrome::{Body, ScrollView};
-use super::side_list::{name_style, render_empty, Tone};
+use super::side_list::{name_style, render_empty, Lit, Tone};
 use super::text::display_width;
 use crate::app::ThreadView;
-use crate::app::{HoverTarget, InboxRow, PanelFocus};
+use crate::app::{DetailView, HoverTarget, InboxRow, MenuTarget};
 use crate::components::{cell_style, truncate_record_info, CellState};
 use crate::events::MailView;
 use crate::{App, Theme};
@@ -49,20 +49,27 @@ pub(super) fn render_inbox(
     app: &mut App,
     theme: &Theme,
 ) {
-    let is_focused = app.focus() == PanelFocus::Records;
     if app.inbox_rows().is_empty() {
         render_empty(frame, inner, "No messages between agents yet.", theme);
         return;
     }
 
-    let body = Body::list(app, area, inner, is_focused);
+    let body = Body::list(app, area, inner);
     let visible = body.visible();
     let scroll = app.sync_inbox_scroll(visible);
     let hovered = match app.hover() {
         Some(HoverTarget::InboxRow(index)) => Some(index),
         _ => None,
     };
-    let selected = app.selected_inbox_row();
+    let menu_open = matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Thread(_))
+    );
+    let lit = Lit::new(hovered, (app.selected_inbox_row(), menu_open));
+    let shown = match app.detail_view() {
+        Some(DetailView::Thread(view)) => Some(view.thread_id.as_str()),
+        _ => None,
+    };
     let width = body.width();
     let lines: Vec<Line> = app
         .inbox_rows()
@@ -71,8 +78,8 @@ pub(super) fn render_inbox(
         .skip(scroll)
         .take(visible)
         .map(|(i, row)| {
-            let state = CellState::of(is_focused && i == selected, hovered == Some(i));
-            inbox_line(row, width, state, theme)
+            let open = matches!(row, InboxRow::Thread { .. }) && shown == Some(row.thread_id());
+            inbox_line(row, width, lit.state(i, open), theme)
         })
         .collect();
     let view = ScrollView {
@@ -265,7 +272,7 @@ pub(super) fn thread_lines(
         let selected = view.selected == Some(mail.id);
         lines.push(message_header(mail, unfolded, selected, width, theme));
         if unfolded {
-            let body = crate::components::content_text(theme);
+            let body = crate::components::chat_content(theme);
             lines.extend(mail.text.lines().map(|line| {
                 Line::from(Span::styled(
                     format!("  {}", line.replace('\t', "    ")),
@@ -295,16 +302,16 @@ fn message_header(
         clock(mail.sent_ms)
     );
     let header = truncate_record_info(&header, width);
-    let style = crate::components::as_content(
-        theme,
-        if selected {
+    let style = if selected {
+        crate::components::as_content(
+            theme,
             Style::default()
                 .fg(theme.colors.on_selection)
-                .bg(theme.colors.selection)
-        } else {
-            Style::default().fg(theme.colors.text)
-        },
-    );
+                .bg(theme.colors.selection),
+        )
+    } else {
+        crate::components::chat_content(theme)
+    };
     let room = width.saturating_sub(display_width(&header) + 3);
     let mut spans = vec![Span::styled(header, style)];
     if !unfolded && room > 0 {
@@ -313,7 +320,7 @@ fn message_header(
             spans.push(Span::raw("   "));
             spans.push(Span::styled(
                 preview,
-                crate::components::content_text(theme),
+                crate::components::list_secondary(theme),
             ));
         }
     }

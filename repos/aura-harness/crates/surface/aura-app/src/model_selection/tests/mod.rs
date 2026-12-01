@@ -1,6 +1,7 @@
 use super::*;
 
 mod aliases;
+mod chatgpt_list;
 mod options;
 mod saved_lists;
 mod selection;

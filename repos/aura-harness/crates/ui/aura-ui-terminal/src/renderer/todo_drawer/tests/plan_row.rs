@@ -1,5 +1,5 @@
 //! The plan row at the top of the drawer: the plan the agent works to,
-//! two rows like its items, opening the plan on a click.
+//! two rows, as its items are, opening the plan on a click.
 
 use super::*;
 use crate::events::PlanView;

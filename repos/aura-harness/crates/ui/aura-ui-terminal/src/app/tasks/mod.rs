@@ -75,12 +75,10 @@
 use crate::app::wheel_views::WheelList;
 use std::collections::HashMap;
 
-use super::processes::SIDE_PAGE;
 use super::side_scope::AgentFilter;
 use super::App;
 use crate::events::{PlanView, TaskView, TodoView};
 use chrono::NaiveDate;
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 mod actions;
@@ -89,7 +87,6 @@ mod group_body;
 mod grouping;
 mod items;
 mod lines;
-pub(crate) use lines::TASK_ITEM_ROWS;
 mod selection;
 
 /// One row of the tab. `fold` is whether what is under the row shows,
@@ -251,6 +248,9 @@ pub struct TaskList {
     reveal: bool,
     rows: Vec<TaskRow>,
     selected: usize,
+    /// Columns of the body the rows were last drawn in, which titles wrap
+    /// to; 0 before the first
+    width: usize,
 }
 
 impl TaskList {
@@ -440,9 +440,9 @@ impl App {
     pub fn sync_tasks_scroll(&mut self, visible_lines: usize) -> usize {
         let list = &self.task_list;
         let selected = list.selected;
-        // Rows that fit, most taking two screen rows: enough that the
+        // Rows that fit, each as tall as its title wraps: enough that the
         // selected one, and the rows above it, stay whole on screen.
-        let visible = (visible_lines / TASK_ITEM_ROWS).max(1);
+        let visible = list.rows_fitting_above(selected, visible_lines);
         let scroll = self.panels.wheel.place(
             WheelList::Tasks,
             (self.side.tasks_scroll, selected),
@@ -463,28 +463,15 @@ impl App {
         self.side.tasks_scroll
     }
 
+    /// Wrap TASKS' titles to a body `width` columns wide, as it is drawn.
+    pub const fn set_tasks_width(&mut self, width: usize) {
+        self.task_list.set_width(width);
+    }
+
     /// Where the task rows were drawn, for mouse clicks.
     pub fn set_task_rows_area(&mut self, area: Rect, scroll: usize) {
         self.areas.task_rows = Some(area);
         self.areas.tasks_scroll = scroll;
-    }
-
-    /// Keys of the TASKS tab: Enter opens the row, Right unfolds what is
-    /// under it and Left folds it. `p`, `t` and Space are side-list
-    /// shortcuts.
-    pub(super) fn handle_tasks_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.task_list.move_by(-1),
-            KeyCode::Down => self.task_list.move_by(1),
-            KeyCode::PageUp => self.task_list.move_by(-SIDE_PAGE),
-            KeyCode::PageDown => self.task_list.move_by(SIDE_PAGE),
-            KeyCode::Home => self.task_list.select(0),
-            KeyCode::End => self.task_list.select(usize::MAX),
-            KeyCode::Enter => self.open_selected_task_row(),
-            KeyCode::Right => self.task_list.set_selected_open(true),
-            KeyCode::Left => self.task_list.set_selected_open(false),
-            _ => {}
-        }
     }
 }
 

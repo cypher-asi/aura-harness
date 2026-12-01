@@ -58,13 +58,12 @@ fn test_slash_menu_arrows_move_and_wrap() {
 }
 
 #[test]
-fn test_slash_menu_tab_completes_without_switching_panel() {
+fn test_slash_menu_tab_completes() {
     let mut app = App::new();
     type_chars(&mut app, "/ker");
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(app.input(), "/kernel");
     assert_eq!(app.cursor_pos(), "/kernel".len());
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert!(app.record_panel_visible());
 }
 
@@ -102,7 +101,8 @@ fn test_slash_menu_esc_dismisses_until_next_edit() {
     assert_eq!(app.input(), "/m");
 
     app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus(), PanelFocus::Records);
+    assert_eq!(app.input(), "/m", "no menu to complete from");
+    assert!(app.slash_matches().is_empty());
     app.handle_key(key(KeyCode::Char('o')));
     assert_eq!(slash_names(&app), ["model", "mode", "remove-project"]);
 }
@@ -114,7 +114,6 @@ fn agent_pick_names(app: &App) -> Vec<&str> {
 #[test]
 fn test_agent_space_lists_permanent_agents_and_enter_adds_one() {
     let (mut app, mut rx) = app_with_definitions();
-    app.focus = PanelFocus::Chat;
     type_chars(&mut app, "/ag");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.input(), "/agent ");
@@ -136,7 +135,6 @@ fn test_agent_space_lists_permanent_agents_and_enter_adds_one() {
 #[test]
 fn test_agent_picker_filters_and_tab_completes() {
     let (mut app, _rx) = app_with_definitions();
-    app.focus = PanelFocus::Chat;
     type_chars(&mut app, "/agent E");
     assert_eq!(agent_pick_names(&app), ["explorer", "reviewer"]);
     type_chars(&mut app, "x");
@@ -144,14 +142,12 @@ fn test_agent_picker_filters_and_tab_completes() {
 
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(app.input(), "/agent explorer");
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert_eq!(agent_pick_names(&app), ["explorer"]);
 }
 
 #[test]
 fn test_agent_picker_stays_out_of_agent_new_and_esc() {
     let (mut app, mut rx) = app_with_definitions();
-    app.focus = PanelFocus::Chat;
     type_chars(&mut app, "/agent new");
     assert!(app.agent_picks().is_empty());
     app.handle_key(key(KeyCode::Enter));
@@ -168,7 +164,6 @@ fn test_agent_picker_stays_out_of_agent_new_and_esc() {
 #[test]
 fn test_agent_picker_adds_while_busy() {
     let (mut app, mut rx) = app_with_definitions();
-    app.focus = PanelFocus::Chat;
     app.chat_state = AppState::Processing;
     type_chars(&mut app, "/agent ");
     app.handle_key(key(KeyCode::Enter));

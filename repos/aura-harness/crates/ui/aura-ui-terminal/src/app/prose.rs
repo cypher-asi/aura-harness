@@ -72,7 +72,7 @@ impl ProseRow {
 /// out: a proportional space is narrower than a cell, so words after them
 /// would start left of their column. Blanks at its end stay, as room for
 /// words that set wider than their cells, such as capitals.
-fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
+pub(crate) fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
     let mut runs = Vec::new();
     let (width, height) = (buffer.area.width, buffer.area.height);
     for y in 0..height {

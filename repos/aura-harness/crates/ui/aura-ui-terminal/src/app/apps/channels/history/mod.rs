@@ -8,20 +8,16 @@
 //! [`POST_SUMMARY_MIN_CHARS`] shows the one-line summary the session
 //! sends for it ([`App::set_post_summaries`]), else it is cut at a word.
 //!
-//! Each item takes [`HISTORY_ROWS`] rows. The keys move the highlight and
-//! the list follows it. The wheel scrolls the list and leaves the
-//! highlight where it is. Enter, or a click on an item, jumps the chat to
-//! the message ([`App::request_chat_jump`]), going back from a member's
-//! chat to the channel's first, or for a `/plan` request opening its
-//! planner's chat; the focus stays on the list.
+//! Each item takes [`HISTORY_ROWS`] rows. The wheel scrolls the list. A
+//! click on an item jumps the chat to the message
+//! ([`App::request_chat_jump`]), going back from a member's chat to the
+//! channel's first, or for a `/plan` request opening its planner's chat.
 //!
 //! [`POST_SUMMARY_MIN_CHARS`]: crate::events::POST_SUMMARY_MIN_CHARS
 
-use crate::app::processes::SIDE_PAGE;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use crate::events::{ChannelPostAuthor, ChannelPostView};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use std::collections::HashMap;
 use typed::{merge_newest_first, typed_items};
@@ -115,13 +111,14 @@ impl App {
     }
 
     /// Highlighted item of the HISTORY tab.
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn selected_history_item(&self) -> usize {
         self.channels.history.selected
     }
 
     /// Keep the HISTORY tab's first item inside its `len` items, `visible`
-    /// of them fitting, following the highlight after a key; returns it.
+    /// of them fitting; returns it.
     pub(crate) fn sync_channel_history_scroll(&mut self, len: usize, visible: usize) -> usize {
         let state = &mut self.channels.history;
         state.selected = state.selected.min(len.saturating_sub(1));
@@ -176,40 +173,12 @@ impl App {
         self.channels.history.scroll = self.wheel_list(WheelList::ChannelHistory, scroll, delta);
     }
 
-    /// Move the HISTORY highlight `delta` items, the list following it.
-    pub(in crate::app) fn move_channel_history(&mut self, delta: isize) {
-        self.panels.wheel.release(WheelList::ChannelHistory);
-        let state = &mut self.channels.history;
-        state.selected = state.selected.saturating_add_signed(delta);
-    }
-
     /// Clicking an item highlights it and jumps the chat to its message.
     pub(in crate::app) fn click_channel_history(&mut self, column: u16, row: u16) {
         if let Some(index) = self.channel_history_row_at(column, row) {
             self.channels.history.selected = index;
             self.jump_to_history_item(index);
         }
-    }
-
-    /// Keys of the HISTORY tab: the arrows, page and end keys move its
-    /// highlight, Enter jumps the chat to the highlighted message.
-    pub(in crate::app) fn handle_channel_history_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up => self.move_channel_history(-1),
-            KeyCode::Down => self.move_channel_history(1),
-            KeyCode::PageUp => self.move_channel_history(-SIDE_PAGE),
-            KeyCode::PageDown => self.move_channel_history(SIDE_PAGE),
-            KeyCode::Home => self.select_channel_history(0),
-            KeyCode::End => self.select_channel_history(usize::MAX),
-            KeyCode::Enter => self.jump_to_history_item(self.channels.history.selected),
-            _ => {}
-        }
-    }
-
-    /// Highlight item `index` (kept inside the list when drawn).
-    pub(in crate::app) fn select_channel_history(&mut self, index: usize) {
-        self.panels.wheel.release(WheelList::ChannelHistory);
-        self.channels.history.selected = index;
     }
 
     /// Jump the channel's chat to item `index`'s message, from a member's

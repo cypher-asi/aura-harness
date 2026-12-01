@@ -1,0 +1,236 @@
+//! A coordinator's `manage_members`, on the event loop's side
+//! ([`crate::event_loop::coordinator_view::members`]): archive and
+//! unarchive, stop, retry and plan-limit fallbacks of its channel's
+//! members. Each member's chat says what was done to it; the coordinator
+//! hears only the tool's answer.
+
+use super::*;
+use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk, RETRY_EVERY};
+use crate::event_loop::handlers::{system_message, zos_signed_in};
+use crate::event_loop::{cloud, inbox, recover};
+use aura_model::PlanLimitFallback;
+
+/// Do what `ask` asks to each of its members in turn, then answer.
+pub(crate) async fn handle_member_ask(state: &mut LoopState<'_>, ask: MemberAsk) {
+    let MemberAsk {
+        action,
+        by,
+        members,
+        reason,
+        reply,
+    } = ask;
+    let mut outcomes = Vec::with_capacity(members.len());
+    for member in members {
+        let outcome = act(state, action, by, member).await;
+        if outcome.is_ok() {
+            let line = chat_line(action, reason.as_deref());
+            AgentUi::new(state.commands.clone(), member)
+                .send(system_message(line))
+                .await;
+        }
+        outcomes.push(outcome);
+    }
+    let listed = matches!(action, MemberAction::Archive | MemberAction::Unarchive);
+    if listed && outcomes.iter().any(Result::is_ok) {
+        send_agent_list(state).await;
+    }
+    let _ = reply.send(outcomes);
+}
+
+/// Do `action` to `member` for its coordinator `by`. Returns what was
+/// done, or why not.
+async fn act(
+    state: &mut LoopState<'_>,
+    action: MemberAction,
+    by: AgentId,
+    member: AgentId,
+) -> Result<String, String> {
+    match action {
+        MemberAction::Archive => archive(state, by, member).await,
+        MemberAction::Unarchive => unarchive(state, member).await,
+        MemberAction::Stop => stop(state, by, member).await,
+        MemberAction::Retry => retry(state, member).await,
+        MemberAction::FallbackZos => fallback(state, member, PlanLimitFallback::Zos).await,
+        MemberAction::FallbackOff => fallback(state, member, PlanLimitFallback::Off).await,
+    }
+}
+
+/// Archive `member`, its task done. What it owes `by` is taken back
+/// first, so its giving up tells `by` nothing; others it owes hear it
+/// was archived.
+async fn archive(
+    state: &mut LoopState<'_>,
+    by: AgentId,
+    member: AgentId,
+) -> Result<String, String> {
+    let subtree = lock(&state.hub.registry).subtree(member);
+    if let Some(why) = archive_refusal(state, member, &subtree) {
+        return Err(why);
+    }
+    inbox::withdraw(&state.hub, by, member);
+    for &id in &subtree {
+        state.hub.inbox.take_interrupted(id);
+        if state.hub.recovery.release(id).is_some() {
+            state.hub.inbox.unpark(id);
+        }
+        state.hub.coordinated.troubles.cleared(id);
+        inbox::give_up_all(&state.hub, id, inbox::ARCHIVED);
+    }
+    super::archive::archive_subtree(state, member, &subtree)
+        .await
+        .map_err(|e| format!("it couldn't be archived: {e}"))?;
+    super::super::idle_sessions::release_sessions(state, &subtree).await;
+    info!(%member, coordinator = %by, "A coordinator archived a member");
+    Ok("archived".to_string())
+}
+
+/// Why `member`, `subtree` being it and the agents under it, may not be
+/// archived now: it isn't idle, or isn't this app's to archive.
+fn archive_refusal(state: &LoopState<'_>, member: AgentId, subtree: &[AgentId]) -> Option<String> {
+    match lock(&state.hub.registry).find(member).map(|a| a.archived) {
+        Some(false) => {}
+        Some(true) => return Some("it is archived already".to_string()),
+        None => return Some("it isn't an agent here".to_string()),
+    }
+    let hub = &state.hub;
+    if subtree
+        .iter()
+        .any(|&id| hub.is_working(id) || state.cloud.is_running(id))
+    {
+        return Some("it is working: `stop` it first, or wait until its turn ends".to_string());
+    }
+    if subtree
+        .iter()
+        .any(|&id| hub.status.is_starting(id) || state.cloud.is_moving(id))
+    {
+        return Some(
+            "it is starting or moving on a cloud machine; wait until it is done".to_string(),
+        );
+    }
+    if subtree.iter().any(|&id| state.queued.len(id) > 0) {
+        return Some("work is queued for it: cancel that first, or let it run".to_string());
+    }
+    cloud::archive_refusal(state, subtree)
+}
+
+/// Bring `member` back from the Archive, with its worktrees.
+async fn unarchive(state: &mut LoopState<'_>, member: AgentId) -> Result<String, String> {
+    let restored = {
+        let mut registry = lock(&state.hub.registry);
+        match registry.find(member).map(|a| a.archived) {
+            Some(true) => registry
+                .restore(member)
+                .map(|()| registry.subtree(member))
+                .map_err(|e| format!("it couldn't be brought back: {e}")),
+            Some(false) => Err("it isn't archived".to_string()),
+            None => Err("it isn't an agent here".to_string()),
+        }
+    };
+    let subtree = restored?;
+    super::worktrees::restore(&state.hub, &subtree).await;
+    info!(%member, "A coordinator brought a member back from the Archive");
+    Ok("back from the archive, free for work".to_string())
+}
+
+/// Stop `member`'s turn, here or on its machine. What `by` asked of it is
+/// taken back first ([`inbox::take_back`]), so the stopped turn's giving
+/// up tells `by` nothing; others it owes hear it stopped.
+async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result<String, String> {
+    if !state.hub.is_running(member) && !state.cloud.is_running(member) {
+        let why = if state.hub.is_working(member) {
+            "its machine is busy outside a turn, which can't be stopped from here"
+        } else {
+            "it isn't working"
+        };
+        return Err(why.to_string());
+    }
+    inbox::take_back(&state.hub, by, member);
+    // A call waiting for an answer holds the turn; deny it so the turn
+    // sees the cancellation.
+    state.approvals.cancel_agent(member).await;
+    if !state.cloud.cancel(member) {
+        state.hub.cancel(member);
+    }
+    info!(%member, coordinator = %by, "A coordinator stopped a member's turn");
+    Ok("stopped; your work for it was taken back: assign again to go on".to_string())
+}
+
+/// Let `member`'s hold go now, at most once per [`RETRY_EVERY`]. A cloud
+/// member's node gets its plan routes again first, its machine's secrets
+/// read again, so the turn runs with every account linked. A hold after
+/// it is news to the coordinator.
+async fn retry(state: &mut LoopState<'_>, member: AgentId) -> Result<String, String> {
+    let now = Instant::now();
+    if let Err(wait) = state.hub.coordinated.members.may_retry(member, now) {
+        return Err(format!(
+            "it was retried less than {} min ago; try again in {} min",
+            RETRY_EVERY.as_secs() / 60,
+            wait.as_secs().div_ceil(60)
+        ));
+    }
+    if let Some(hub) = state.cloud.hub() {
+        hub.fleet().refresh_plans(&member.to_hex());
+    }
+    if !recover::retry_now(state, member).await {
+        return Err("it isn't held, so nothing waits to be retried".to_string());
+    }
+    state.hub.coordinated.members.note_retried(member, now);
+    state.hub.coordinated.troubles.cleared(member);
+    Ok("retried now; you'll hear if it is held again".to_string())
+}
+
+/// Make `fallback` `member`'s own. With zOS, a member held on a plan
+/// limit goes on at once.
+async fn fallback(
+    state: &mut LoopState<'_>,
+    member: AgentId,
+    fallback: PlanLimitFallback,
+) -> Result<String, String> {
+    let zos = fallback == PlanLimitFallback::Zos;
+    if zos && !zos_signed_in(state) {
+        return Err(
+            "zOS isn't signed in here, so a plan limit would still stop it: ask the user to \
+             sign in with /login"
+                .to_string(),
+        );
+    }
+    if let Err(error) = state.hub.choose_plan_fallback(member, fallback) {
+        warn!(%member, %error, "Could not keep a member's plan-limit fallback");
+    }
+    info!(%member, fallback = fallback.as_str(), "A coordinator set a member's plan-limit fallback");
+    if !zos {
+        return Ok("stops at its Claude plan's limit again".to_string());
+    }
+    if state.hub.recovery.plan_wait(member).is_some() && recover::retry_now(state, member).await {
+        state
+            .hub
+            .coordinated
+            .members
+            .note_retried(member, Instant::now());
+        return Ok("goes on with zOS credits until its plan resets; retried now".to_string());
+    }
+    Ok("goes on with zOS credits at its Claude plan's limit, until the plan resets".to_string())
+}
+
+/// What a member's chat says its coordinator did, `reason` saying why.
+fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
+    let done = match action {
+        MemberAction::Archive => {
+            "archived this member; it is under ARCHIVE in the channel's MEMBERS"
+        }
+        MemberAction::Unarchive => "brought this member back from the Archive",
+        MemberAction::Stop => "stopped this member's turn",
+        MemberAction::Retry => "had this member try again now",
+        MemberAction::FallbackZos => {
+            "let this member go on with zOS credits at its Claude plan's limit, with the \
+             user's approval"
+        }
+        MemberAction::FallbackOff => {
+            "ended this member's zOS fallback: a Claude plan limit stops it again"
+        }
+    };
+    match reason {
+        Some(reason) => format!("The channel's coordinator {done}. Why: {reason}"),
+        None => format!("The channel's coordinator {done}."),
+    }
+}

@@ -145,7 +145,12 @@ mod tests {
     use super::*;
     use crate::app::DetailView;
     use crate::events::{PlanView, TodoState, TodoView, UiCommand};
-    use crossterm::event::{KeyCode, KeyEvent};
+
+    /// Open row `row` of TASKS, as a click on it does.
+    fn open_task_row(app: &mut App, row: usize) {
+        app.task_list.select(row);
+        app.open_selected_task_row();
+    }
 
     fn plan(path: &str, states: &[TodoState]) -> PlanView {
         PlanView {
@@ -187,12 +192,9 @@ mod tests {
         let mut app = App::new();
         app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
         app.process_command(UiCommand::SetPlans(vec![plan("a", &[P, P])]));
-        app.focus = super::super::PanelFocus::Sandbox;
         app.show_side_tab(super::super::SidePanelTab::Tasks);
 
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        open_task_row(&mut app, 3);
         assert_eq!(focus(&app), Some(1), "the plan opens at the todo");
 
         for (id, index) in [("x", 0), ("y", 1)] {
@@ -262,7 +264,6 @@ mod tests {
         let mut app = App::new();
         app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
         app.process_command(UiCommand::SetPlans(vec![view]));
-        app.focus = super::super::PanelFocus::Sandbox;
         app.show_side_tab(super::super::SidePanelTab::Tasks);
         (app, dir)
     }
@@ -285,9 +286,7 @@ mod tests {
              {PLAN_HEADER_END}\n"
         );
         let (mut app, _dir) = app_with_plan(&text, &["same", "same"]);
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        open_task_row(&mut app, 3);
         assert_eq!(focus(&app), Some(1), "the second todo");
 
         for (id, index) in [("1", 0), ("2", 1)] {
@@ -308,8 +307,7 @@ mod tests {
              ## Todos\n\n- [ ] second\n\n{PLAN_HEADER_END}\n"
         );
         let (mut app, _dir) = app_with_plan(&text, &["first", "second"]);
-        app.handle_key(KeyEvent::from(KeyCode::Down));
-        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        open_task_row(&mut app, 2);
         assert_eq!(focus(&app), Some(0), "first is in the frontmatter");
 
         for (id, index) in [("x", 0), ("y", 1)] {

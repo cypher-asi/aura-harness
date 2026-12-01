@@ -4,7 +4,7 @@ use super::{refresh_lock, AuthManager, REFRESH_MARGIN_SECS};
 use async_trait::async_trait;
 use aura_core_auth::{
     AuthError as ProviderError, CredentialResolver, InferenceCredential, LinkGrant, LinkStatus,
-    LinkedAccount, OAuthTokens, Owner, ProviderKind, SubscriptionProvider,
+    LinkedAccount, OAuthTokens, Owner, PlanAccount, ProviderKind, SubscriptionProvider,
 };
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
@@ -70,24 +70,44 @@ impl AuthManager {
     }
 
     /// The plans `owner` has linked and can use (not waiting for a new
-    /// sign-in, plan usage enabled).
+    /// sign-in, plan usage enabled), each once.
     #[must_use]
     pub fn linked_plans(&self, owner: &Owner) -> Vec<ProviderKind> {
+        let mut plans: Vec<ProviderKind> = Vec::new();
+        for link in self.plan_links(owner) {
+            if !plans.contains(&link.provider) {
+                plans.push(link.provider);
+            }
+        }
+        plans
+    }
+
+    /// `owner`'s accounts of `provider` that [`Self::linked_plans`]
+    /// counts, in the order they were linked.
+    #[must_use]
+    pub fn plan_accounts(&self, owner: &Owner, provider: ProviderKind) -> Vec<PlanAccount> {
+        self.plan_links(owner)
+            .iter()
+            .filter(|link| link.provider == provider)
+            .map(PlanAccount::from)
+            .collect()
+    }
+
+    fn plan_links(&self, owner: &Owner) -> Vec<LinkedAccount> {
         self.vault
             .links_for(owner)
             .into_iter()
             .filter(|link| self.subscriptions.contains_key(&link.provider))
             .filter(|link| link.plan_enabled)
             .filter(|link| !matches!(link.status, LinkStatus::ReauthRequired { .. }))
-            .map(|link| link.provider)
             .collect()
     }
 
-    /// `owner`'s credential for `provider`, refreshed when it expires
-    /// within `margin_secs`. Any owner in the vault, not only the one
-    /// signed in: the cloud hub keeps every placing user's tokens fresh.
-    /// Refreshes run under the link's lock, so one refresh token is never
-    /// spent twice.
+    /// `owner`'s credential for `provider` (its first usable account),
+    /// refreshed when it expires within `margin_secs`. Any owner in the
+    /// vault, not only the one signed in: the cloud hub keeps every
+    /// placing user's tokens fresh. Refreshes run under the link's lock,
+    /// so one refresh token is never spent twice.
     ///
     /// # Errors
     ///
@@ -99,7 +119,8 @@ impl AuthManager {
         provider: ProviderKind,
         margin_secs: i64,
     ) -> Result<InferenceCredential, ProviderError> {
-        self.credential_when(owner, provider, margin_secs, false)
+        let id = self.first_link(owner, provider)?;
+        self.credential_when(owner, provider, &id, margin_secs, false)
             .await
     }
 
@@ -118,27 +139,49 @@ impl AuthManager {
         provider: ProviderKind,
         margin_secs: i64,
     ) -> Result<InferenceCredential, ProviderError> {
-        self.credential_when(owner, provider, margin_secs, true)
+        let id = self.first_link(owner, provider)?;
+        self.credential_when(owner, provider, &id, margin_secs, true)
             .await
     }
 
-    async fn credential_when(
+    /// [`Self::inference_credential_ahead`] for one account: the link
+    /// `link_id` of `owner`'s to `provider`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::inference_credential_for`].
+    pub async fn account_credential_ahead(
         &self,
         owner: &Owner,
         provider: ProviderKind,
+        link_id: &str,
+        margin_secs: i64,
+    ) -> Result<InferenceCredential, ProviderError> {
+        self.credential_when(owner, provider, link_id, margin_secs, true)
+            .await
+    }
+
+    fn first_link(&self, owner: &Owner, provider: ProviderKind) -> Result<String, ProviderError> {
+        self.vault
+            .link(owner, provider)
+            .map(|link| link.id)
+            .ok_or(ProviderError::NotLinked(provider))
+    }
+
+    pub(super) async fn credential_when(
+        &self,
+        owner: &Owner,
+        provider: ProviderKind,
+        link_id: &str,
         margin_secs: i64,
         early: bool,
     ) -> Result<InferenceCredential, ProviderError> {
         let adapter = self.subscription(provider)?;
-        let link = self
-            .vault
-            .link(owner, provider)
-            .ok_or(ProviderError::NotLinked(provider))?;
-        let lock = self.refresh_lock(&link.id);
+        let lock = self.refresh_lock(link_id);
         let _guard = lock.lock().await;
 
         // Re-read under the lock: another task may have just refreshed.
-        let link = self.usable_link(owner, provider)?;
+        let link = self.usable_link(owner, provider, link_id)?;
         let tokens = self.stored_tokens(&link)?;
         let now = Utc::now();
         let early = early && self.may_refresh_early(&link.id);
@@ -163,7 +206,7 @@ impl AuthManager {
             Err(why) => return Err(ProviderError::Unavailable(why)),
         };
         self.vault.forget_tokens(&link);
-        let link = self.usable_link(owner, provider)?;
+        let link = self.usable_link(owner, provider, link_id)?;
         let tokens = self.stored_tokens(&link)?;
         if !due(&tokens) {
             return Ok(adapter.credential(&tokens));
@@ -181,28 +224,31 @@ impl AuthManager {
     /// use instead of sending it again. A refresh that fails for good
     /// marks the link for a new sign-in, so the user is told plainly.
     pub fn reject_access_token(&self, owner: &Owner, provider: ProviderKind) {
-        let Some(link) = self.vault.link(owner, provider) else {
-            return;
-        };
-        let Ok(tokens) = self.stored_tokens(&link) else {
-            return;
-        };
-        warn!(provider = %provider, "The provider refused the access token; it is refreshed on its next use");
-        self.rejected
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(link.id, token_hash(&tokens));
+        if let Some(link) = self.vault.link(owner, provider) {
+            self.reject_link_token(&link);
+        }
     }
 
     /// [`Self::reject_access_token`] for this manager's own user, on every
-    /// plan they have linked: for a refusal that doesn't say whose plan.
+    /// plan account they have linked: for a refusal that doesn't say
+    /// whose plan.
     pub fn reject_access_tokens(&self) {
-        let owner = self.owner();
-        for provider in [ProviderKind::Claude, ProviderKind::Chatgpt] {
-            if self.vault.link(&owner, provider).is_some() {
-                self.reject_access_token(&owner, provider);
+        for link in self.links() {
+            if link.provider.allows_several() {
+                self.reject_link_token(&link);
             }
         }
+    }
+
+    fn reject_link_token(&self, link: &LinkedAccount) {
+        let Ok(tokens) = self.stored_tokens(link) else {
+            return;
+        };
+        warn!(provider = %link.provider, account = %link.label, "The provider refused the access token; it is refreshed on its next use");
+        self.rejected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(link.id.clone(), token_hash(&tokens));
     }
 
     /// Whether `tokens` hold the access token refused for `link_id`.
@@ -243,16 +289,18 @@ impl AuthManager {
         }
     }
 
-    /// `owner`'s link to `provider`, unless it needs a new sign-in or its
-    /// plan does not allow usage here.
+    /// `owner`'s link `link_id` to `provider`, unless it needs a new
+    /// sign-in or its plan does not allow usage here.
     fn usable_link(
         &self,
         owner: &Owner,
         provider: ProviderKind,
+        link_id: &str,
     ) -> Result<LinkedAccount, ProviderError> {
         let link = self
             .vault
-            .link(owner, provider)
+            .link_by_id(owner, link_id)
+            .filter(|link| link.provider == provider)
             .ok_or(ProviderError::NotLinked(provider))?;
         if let LinkStatus::ReauthRequired { reason } = &link.status {
             return Err(ProviderError::ReauthRequired(reason.clone()));
@@ -326,6 +374,28 @@ impl CredentialResolver for AuthManager {
         provider: ProviderKind,
     ) -> Result<InferenceCredential, ProviderError> {
         self.credential_for(provider).await
+    }
+
+    async fn accounts(&self, provider: ProviderKind) -> Vec<PlanAccount> {
+        if !provider.allows_several() {
+            return Vec::new();
+        }
+        self.plan_accounts(&self.owner(), provider)
+    }
+
+    async fn account_credential(
+        &self,
+        provider: ProviderKind,
+        account: &str,
+    ) -> Result<InferenceCredential, ProviderError> {
+        self.credential_when(&self.owner(), provider, account, REFRESH_MARGIN_SECS, false)
+            .await
+    }
+
+    fn refused(&self, account: &str) {
+        if let Some(link) = self.vault.link_by_id(&self.owner(), account) {
+            self.reject_link_token(&link);
+        }
     }
 }
 

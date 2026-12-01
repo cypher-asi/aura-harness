@@ -12,11 +12,11 @@ fn app_with_channel_form() -> (App, mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
-/// Choose "+ New channel" on the CHANNELS list.
+/// Click "+ New channel" on the CHANNELS list.
 fn open_new_channel_form(app: &mut App) {
-    app.handle_key(key(KeyCode::Down));
+    app.set_new_channel_area(Rect::new(1, 20, 18, 1));
+    app.click_channel_row(5, 20);
     assert_eq!(app.selected_channel(), app.channels().len());
-    app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::ChannelForm);
 }
 
@@ -322,9 +322,7 @@ fn test_a_new_channel_starts_on_the_project_of_the_agent_on_screen_before_channe
     ]));
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
     app.process_command(UiCommand::SetChannels(vec![zode("aa")]));
-    app.focus = PanelFocus::Swarm;
-    app.handle_key(key(KeyCode::Left));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    app.show_agents_tab(AgentsTab::Channels);
     open_new_channel_form(&mut app);
     assert_eq!(form_project(&app), Some("p2".to_string()));
     let text = drawn_text(&mut app);
@@ -395,9 +393,7 @@ fn test_a_kernel_record_jump_in_a_channel_only_says_the_panel_is_away() {
     app.process_command(UiCommand::SetRecords(vec![
         crate::app::detail_tests::record(1),
     ]));
-    app.focus = PanelFocus::Chat;
     app.show_turn_records(0);
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert!(app
         .notification()
         .is_some_and(|(text, _)| text.contains("PROJECTS")));

@@ -7,6 +7,11 @@ use std::str::FromStr;
 /// Header the Codex backend requires to select the ChatGPT account.
 pub const CHATGPT_ACCOUNT_HEADER: &str = "ChatGPT-Account-ID";
 
+/// Codex release that ChatGPT plan calls identify as. The Codex backend
+/// lists and serves only the models this release supports, so an older
+/// one hides the newest models.
+pub const CODEX_CLIENT_VERSION: &str = "0.172.0";
+
 /// Every auth method Aura understands.
 ///
 /// `Local` and `Zos` are identities (who owns this machine's
@@ -60,6 +65,15 @@ impl ProviderKind {
     #[must_use]
     pub const fn is_subscription(self) -> bool {
         matches!(self, Self::Chatgpt | Self::Claude | Self::OpenRouter)
+    }
+
+    /// Whether one identity may link several accounts of this provider,
+    /// which the model layer then routes between: the plans with usage
+    /// windows (Claude, ChatGPT). OpenRouter bills one credit balance,
+    /// so a new link replaces the old one.
+    #[must_use]
+    pub const fn allows_several(self) -> bool {
+        matches!(self, Self::Chatgpt | Self::Claude)
     }
 }
 

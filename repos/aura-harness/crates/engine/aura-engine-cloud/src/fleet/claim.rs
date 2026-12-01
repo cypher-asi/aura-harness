@@ -59,13 +59,13 @@ fn claim_waits_on(machine: &str) -> String {
 }
 
 /// What a claim needs from an agent's machine entry.
-struct ClaimTarget {
-    machine: MachineInfo,
-    project: String,
-    ledger: String,
-    owner: String,
-    plans: Vec<PlanTemplate>,
-    git: Option<GitClaim>,
+pub(super) struct ClaimTarget {
+    pub(super) machine: MachineInfo,
+    pub(super) project: String,
+    pub(super) ledger: String,
+    pub(super) owner: String,
+    pub(super) plans: Vec<PlanTemplate>,
+    pub(super) git: Option<GitClaim>,
 }
 
 impl VmFleet {
@@ -76,22 +76,12 @@ impl VmFleet {
     /// When the command fails or answers something unreadable.
     pub async fn claim(&self, agent: &str, seal: &[String]) -> CloudResult<NodeClaimed> {
         let target = self.claim_target(agent)?;
+        self.attach_plan_secrets(agent, &target).await;
         let node_token = random_token();
-        let claim = NodeClaim {
-            node_id: target.machine.name.clone(),
-            node_token: node_token.expose().to_string(),
-            mesh_token: self
-                .mesh_token(&target.owner, &target.project)
-                .expose()
-                .to_string(),
-            seal: seal.to_vec(),
-            owner: (!target.owner.is_empty()).then(|| target.owner.clone()),
-            plans: target.plans,
-            git: target.git,
-            public_url: Some(target.machine.url()),
-        };
+        let claim = self.node_claim(&target, &node_token, seal);
         let claimed = self.send_claim(&target.machine, &claim).await?;
         self.mark_claimed(agent, node_token, &claimed);
+        self.note_plans_sent(agent, &claim.plans);
         self.ensure_run_alone(agent, &target.machine.name).await;
         self.row(
             &target.ledger,
@@ -167,7 +157,29 @@ impl VmFleet {
         check_protocol(&machine, protocol)
     }
 
-    fn claim_target(&self, agent: &str) -> CloudResult<ClaimTarget> {
+    /// The claim giving `target`'s node `node_token`, sealing `seal`.
+    pub(super) fn node_claim(
+        &self,
+        target: &ClaimTarget,
+        node_token: &BoxdToken,
+        seal: &[String],
+    ) -> NodeClaim {
+        NodeClaim {
+            node_id: target.machine.name.clone(),
+            node_token: node_token.expose().to_string(),
+            mesh_token: self
+                .mesh_token(&target.owner, &target.project)
+                .expose()
+                .to_string(),
+            seal: seal.to_vec(),
+            owner: (!target.owner.is_empty()).then(|| target.owner.clone()),
+            plans: target.plans.clone(),
+            git: target.git.clone(),
+            public_url: Some(target.machine.url()),
+        }
+    }
+
+    pub(super) fn claim_target(&self, agent: &str) -> CloudResult<ClaimTarget> {
         let machines = self.machines.lock();
         let entry = machines.get(agent).ok_or_else(|| CloudError::NotFound {
             what: "machine",
@@ -321,6 +333,8 @@ impl VmFleet {
             Entry {
                 owner,
                 plans,
+                plans_sent: false,
+                attached: Vec::new(),
                 git,
                 project: project.to_string(),
                 ledger: names::machine_ledger(agent_zns),

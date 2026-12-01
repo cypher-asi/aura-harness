@@ -16,7 +16,8 @@
 //! The header gives the count, from agents and commands after it, and at
 //! the right `+N more` while entries are off screen and the toggle, `—`
 //! to fold the panel to the header, `+` to open it. Each entry takes two
-//! rows ([`rows`]): its headline, then what it is and who sent it. The
+//! rows ([`rows`]): its headline in the list's first tier, then in the
+//! second what it is and who sent it. The
 //! entry under the pointer, or the one the keyboard is on, fills both
 //! rows and shows its actions on the first. Only messages have `✎`. Past
 //! [`MAX_VISIBLE_ROWS`] entries the rows on screen follow the keyboard.
@@ -35,7 +36,6 @@ use super::input::join_divider;
 use super::list_drawer::{self, ITEM_ROWS};
 use super::text::display_width;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
-use crate::app::PanelFocus;
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -99,7 +99,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     }
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(app.focus() == PanelFocus::Chat, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -175,7 +175,7 @@ fn header_line(
         Span::styled("⏵ ", Style::default().fg(colors.faint)),
         Span::styled(
             format!("{} queued", app.queue().len()),
-            Style::default().fg(colors.text),
+            Style::default().fg(colors.list_primary),
         ),
     ];
     for count in rows::counts(app.queue()) {
@@ -270,8 +270,9 @@ fn render_entry(
     Some(drawn)
 }
 
-/// An entry's second row: what it is and who sent it, indented under its
-/// headline, after the same `lead` (the drop rail or a space) on `base`.
+/// An entry's second row: what it is and who sent it, in the list's
+/// second tier, indented under its headline, after the same `lead` (the
+/// drop rail or a space) on `base`.
 fn detail_line(
     item: &crate::events::QueuedItemView,
     look: RowLook,
@@ -282,7 +283,7 @@ fn detail_line(
     let fg = if look.selected {
         theme.colors.on_selection
     } else {
-        theme.colors.text
+        theme.colors.list_secondary
     };
     let indent = display_width(rows::MARK);
     let room = usize::from(width).saturating_sub(1 + indent + 1);
@@ -302,9 +303,9 @@ fn row_colors(look: RowLook, _editable: bool, theme: &Theme) -> (Option<Color>, 
     if look.selected {
         (Some(colors.selection), colors.on_selection)
     } else if look.lit {
-        (Some(colors.surface_hover), colors.text)
+        (Some(colors.surface_hover), colors.list_primary)
     } else {
-        (None, colors.text)
+        (None, colors.list_primary)
     }
 }
 

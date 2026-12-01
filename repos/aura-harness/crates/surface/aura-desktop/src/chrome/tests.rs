@@ -18,7 +18,6 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         closable: false,
         expand: None,
         scope: None,
-        focused: false,
     }
 }
 
@@ -33,7 +32,6 @@ fn model(panes: Vec<PaneChrome>) -> Model {
     Model {
         panes,
         covered: false,
-        side_toggle: None,
         origin: Point::new(6.0, 6.0),
         metrics: Metrics::new(14.0),
         palette: Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber")),
@@ -372,13 +370,13 @@ fn covered_bars_are_left_to_what_covers_them() {
     let Model { panes, palette, .. } = four_panes();
     let at = (Point::default(), Metrics::new(14.0), palette);
     let mut buffer = Buffer::empty(Rect::new(0, 0, 140, 40));
-    let model = Model::new(&panes, None, &buffer, at);
+    let model = Model::new(&panes, &buffer, at);
     assert_eq!(model.panes.len(), 4);
     assert!(!model.covered);
     assert_eq!(Layout::of(&model).bands.len(), 3);
 
     buffer.set_string(50, 1, "Approve?", ratatui::style::Style::default());
-    let model = Model::new(&panes, None, &buffer, at);
+    let model = Model::new(&panes, &buffer, at);
     let left: Vec<Pane> = model.panes.iter().map(|p| p.pane).collect();
     assert_eq!(left, [Pane::Agents, Pane::Records, Pane::Side]);
     assert!(model.covered);
@@ -386,22 +384,18 @@ fn covered_bars_are_left_to_what_covers_them() {
 }
 
 #[test]
-fn a_dialogs_backdrop_covers_the_bars_and_the_hamburger() {
+fn a_dialogs_backdrop_covers_the_bars() {
     let Model { panes, palette, .. } = four_panes();
     let at = (Point::default(), Metrics::new(14.0), palette);
     let mut buffer = Buffer::empty(Rect::new(0, 0, 140, 40));
-    let toggle = Some(Rect::new(138, 0, 2, 1));
-    assert!(Model::new(&panes, toggle, &buffer, at)
-        .side_toggle
-        .is_some());
+    assert_eq!(Model::new(&panes, &buffer, at).panes.len(), 4);
 
     // The backdrop leaves every cell blank, but painted the background.
     let area = buffer.area;
     aura_ui_terminal::components::backdrop(&mut buffer, area, &aura_ui_terminal::Theme::cyber());
-    let model = Model::new(&panes, toggle, &buffer, at);
+    let model = Model::new(&panes, &buffer, at);
     assert!(model.panes.is_empty(), "{:?}", model.panes);
     assert!(model.covered);
-    assert!(model.side_toggle.is_none());
     assert!(Layout::of(&model).bands.is_empty());
 }
 

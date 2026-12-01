@@ -205,6 +205,56 @@ fn test_showing_the_right_column_keeps_the_agents_column_in_place() {
 }
 
 #[test]
+fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_end_with_the_chat() {
+    use crate::app::Pane;
+    let mut app = crate::App::new();
+    app.set_host_chrome(true);
+    let rows = render_rows(&mut app, 150);
+    let screen = rows.join("\n");
+    assert!(
+        !screen.contains("AURA CLI"),
+        "the front end has it:\n{screen}"
+    );
+    assert_eq!(app.side_toggle_area(), None);
+    let chrome = app.pane_chrome();
+    let chat = chrome.iter().find(|c| c.pane == Pane::Chat).expect("chat");
+    let chat = chat.area;
+    let footer_row = u16::try_from(rows.len() - 1).unwrap();
+    for pane in chrome {
+        let area = pane.area;
+        if pane.pane != Pane::Side {
+            assert_eq!(area.y, 0, "{:?} starts at the top:\n{screen}", pane.pane);
+        }
+        if matches!(pane.pane, Pane::Agents | Pane::Side) {
+            let bottom = area.bottom();
+            assert_eq!(bottom, footer_row, "{:?}:\n{screen}", pane.pane);
+        }
+    }
+    let input_bottom = &rows[rows.len() - 2];
+    assert_eq!(
+        input_bottom.matches('└').count(),
+        3,
+        "level with the input box:\n{screen}"
+    );
+    let footer = &rows[rows.len() - 1];
+    assert!(
+        !footer.contains('└') && !footer.contains('│'),
+        "the footer is the chat's: {footer:?}"
+    );
+
+    app.notify_copied(4, &Ok(()));
+    let rows = render_rows(&mut app, 150);
+    let footer: Vec<char> = rows[rows.len() - 1].chars().collect();
+    let notice: String = footer[usize::from(chat.right())..].iter().collect();
+    let notice = notice.trim_end();
+    assert!(notice.ends_with("✓ Copied 4 characters"), "{notice:?}");
+
+    let mut app = crate::App::new();
+    let rows = render_rows(&mut app, 150);
+    assert!(rows[0].contains("AURA CLI"), "on its own: {:?}", rows[0]);
+}
+
+#[test]
 fn test_side_panels_end_level_with_the_input_box() {
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 120);

@@ -31,15 +31,6 @@ impl App {
         workflow.notice = None;
     }
 
-    /// `c` copies the webhook's secret on its settings, `g` makes a new one.
-    pub(super) fn secret_key(&mut self, key: char) {
-        if key == 'c' {
-            self.copy_webhook_secret();
-        } else {
-            self.regenerate_webhook_secret();
-        }
-    }
-
     /// Do what panel link `link` does.
     pub(super) fn follow_panel_link(&mut self, link: PanelLink) {
         match link {

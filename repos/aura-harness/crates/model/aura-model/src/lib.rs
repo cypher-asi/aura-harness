@@ -36,6 +36,7 @@ pub mod model_catalog;
 pub mod openai_responses;
 pub mod plan_fallback;
 pub mod plan_models;
+pub mod plan_pool;
 pub mod plan_usage;
 pub mod provider_factory;
 pub mod response_stream;
@@ -45,7 +46,7 @@ pub mod types;
 pub use credentialed::CredentialedProvider;
 pub use provider_factory::{
     default_provider as default_provider_from_env, mock_provider, routed_provider,
-    with_session_overrides, ProviderSelection, SessionOverrides,
+    routed_provider_with, with_session_overrides, ProviderSelection, SessionOverrides,
 };
 pub use routed::RoutedProvider;
 
@@ -66,6 +67,7 @@ pub use error::ReasonerError;
 pub use error_report::{ErrorKind, ErrorReport};
 pub use limit::{window_label, ExtraUsageRefusal, LimitReached};
 pub use plan_fallback::{PlanFallbackNotice, PlanLimitFallback};
+pub use plan_pool::{PlanBook, PlanPool, PlanSwitchNotice};
 pub use response_stream::{
     response_stream_from_event_stream, response_stream_from_response, OutputItem, ResponseEvent,
     ResponseEventStream, StreamError, StreamPhase,
@@ -100,6 +102,10 @@ pub struct RetryInfo {
     /// after the plan's limit, or went back to the plan
     /// ([`crate::plan_fallback`]); nothing waits then.
     pub plan_fallback: Option<PlanFallbackNotice>,
+    /// Set instead of a retry when a plan call was served by another of
+    /// the plan's linked accounts ([`crate::plan_pool`]); nothing waits
+    /// then.
+    pub plan_switch: Option<PlanSwitchNotice>,
 }
 
 /// Trait-object callback type used by [`DEBUG_RETRY_OBSERVER`]. Agents

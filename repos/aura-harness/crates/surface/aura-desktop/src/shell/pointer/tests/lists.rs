@@ -1,15 +1,5 @@
+use super::support::cell_point;
 use super::*;
-
-/// The window point at the middle of cell `(col, row)` of the grid.
-fn cell_point(stage: &Stage, col: u16, row: u16) -> Point {
-    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
-    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
-    let bar = tab_bar::height(&stage.shell.metrics);
-    Point::new(
-        origin.x + (f32::from(col) + 0.5) * cell.width,
-        origin.y + (f32::from(row) + 0.5) * cell.height + bar,
-    )
-}
 
 #[test]
 fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {
@@ -55,6 +45,58 @@ fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {
     assert_eq!(tui.selected_agent(), selected, "the highlight stays");
     assert_eq!(tui.active_agent_id(), "a00", "no other agent opens");
     assert!(tui.agents_scroll() > scroll, "the list scrolled");
+}
+
+#[test]
+fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
+    use aura_ui::events::AgentSummary;
+
+    let mut stage = stage();
+    let agents = [("a0", 0), ("a1", 1)]
+        .map(|(id, depth)| AgentSummary {
+            id: id.to_string(),
+            name: format!("Agent {id}"),
+            zns_id: format!("0://terminal/{id}"),
+            depth,
+            ..AgentSummary::default()
+        })
+        .to_vec();
+    stage.shell.commands([
+        UiCommand::SetAgents(agents),
+        UiCommand::SetActiveAgent("a0".to_string()),
+    ]);
+    stage.draw();
+    let cols = usize::from(stage.shell.cols);
+    let rows: Vec<String> = (stage.shell.cells.chunks(cols))
+        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+        .collect();
+    let row = rows.iter().position(|text| text.contains("Agent a0"));
+    let row = row.expect("a0 is listed");
+    let on_row = &stage.shell.cells[row * cols..(row + 1) * cols];
+    let col = on_row.iter().position(|cell| cell.symbol() == "▾");
+    let col = col.expect("a0 is open over the agent it spawned");
+    let at = row * cols + col;
+    let shown = |stage: &Stage| stage.shell.cells[at].symbol().to_string();
+
+    let (col, row) = (u16::try_from(col).unwrap(), u16::try_from(row).unwrap());
+    stage.shell.pointer_moved(cell_point(&stage, col, row));
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+    stage.draw();
+    let turned = |degrees: f32| crate::shapes::chevron(degrees).to_string();
+    assert_eq!(shown(&stage), turned(90.0), "it starts from pointing down");
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    assert!(stage.shell.dirty(), "frames keep coming while it turns");
+    assert_eq!(
+        shown(&stage),
+        turned(26.0),
+        "most of the way round at a third"
+    );
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_eq!(shown(&stage), "▸", "folded");
+    assert!(!stage.shell.dirty(), "and the frames stop");
 }
 
 /// The agent on grid row `y` of `band`, as the panels drew it: `a01` for

@@ -211,7 +211,7 @@ async fn replace_as(world: &TwoChannels, caller: AgentId, target: AgentId) -> St
 #[tokio::test]
 async fn a_coordinator_acts_only_on_members_of_its_own_channel() {
     let world = two_channels().await;
-    let mut asks = world.fixture.hub.machines.take_asks().unwrap();
+    let mut asks = world.fixture.hub.coordinated.machines.take_asks().unwrap();
 
     let why = replace_as(&world, world.coordinator, world.stranger).await;
     assert!(
@@ -236,7 +236,7 @@ async fn a_coordinator_acts_only_on_members_of_its_own_channel() {
 #[tokio::test]
 async fn a_busy_member_is_refused_before_the_loop_is_asked() {
     let world = two_channels().await;
-    let mut asks = world.fixture.hub.machines.take_asks().unwrap();
+    let mut asks = world.fixture.hub.coordinated.machines.take_asks().unwrap();
     lock(&world.fixture.hub.cloud_turns).insert(world.member);
     let why = replace_as(&world, world.coordinator, world.member).await;
     assert!(why.contains("is working"), "{why}");
@@ -246,7 +246,7 @@ async fn a_busy_member_is_refused_before_the_loop_is_asked() {
 #[tokio::test]
 async fn an_idle_member_of_its_channel_is_asked_of_the_loop() {
     let world = two_channels().await;
-    let mut asks = world.fixture.hub.machines.take_asks().unwrap();
+    let mut asks = world.fixture.hub.coordinated.machines.take_asks().unwrap();
     let hub = Arc::clone(&world.fixture.hub);
     let loop_side = tokio::spawn(async move {
         let Some(MachineAsk::Replace(ask)) = asks.recv().await else {

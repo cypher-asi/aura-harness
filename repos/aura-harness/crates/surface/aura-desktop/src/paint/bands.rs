@@ -12,10 +12,20 @@
 //! else, and the stretched rows come from the band's own copy of its
 //! cells, so the menu is not stretched under itself. The pointer is
 //! mapped back the same way ([`cell_in_bands`]).
+//!
+//! A side panel's list the desktop draws from its view
+//! ([`super::panels`]) gives the band its rows and their content-face
+//! columns instead of the grid.
+//!
+//! A flat band, a document's, has rows a grid row tall: nothing in it is
+//! stretched, so it is painted as the grid's rows are, from its view's
+//! cells where nothing was drawn over them, and from the grid's where
+//! something was.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
+use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
 use crate::geom::Size;
@@ -24,6 +34,7 @@ use crate::scene::{Layers, RowCache};
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -71,6 +82,67 @@ fn as_drawn(cells: &[Cell], band: &ListBand, y: u16) -> Vec<Cell> {
         }
     }
     row
+}
+
+/// The cells the piece `columns` of `row`, inside `band`, is painted
+/// from, and the row's content-face columns: the list's own row where the
+/// desktop draws the list from its view, else the grid's, with the band's
+/// copy of what the panels drew where something was drawn over it.
+fn source<'r>(
+    row: &'r Painted<'_>,
+    band: &ListBand,
+    columns: &Range<usize>,
+) -> (Cow<'r, [Cell]>, Cow<'r, [Range<usize>]>) {
+    let drawn = row
+        .lists
+        .iter()
+        .filter(|list| list.holds(band, columns))
+        .find_map(|list| Some((list.row(row.y, row.cells.len())?, list.content(row.y))));
+    if let Some((cells, content)) = drawn {
+        return (Cow::Borrowed(cells), uncovered(content, band, row.y));
+    }
+    (grid_cells(row, band), Cow::Borrowed(&row.content[..]))
+}
+
+/// The content-face columns `content` of a list's row `y` in `band`, cut
+/// where something was drawn over the row: its text stops at a menu's
+/// edge, as the grid's does where the menu took its cells.
+fn uncovered<'r>(content: &'r [Range<usize>], band: &ListBand, y: u16) -> Cow<'r, [Range<usize>]> {
+    let covered: Vec<Range<usize>> = band
+        .covered(y)
+        .map(|span| usize::from(span.start)..usize::from(span.end))
+        .collect();
+    if covered.is_empty() {
+        return Cow::Borrowed(content);
+    }
+    let mut cut = Vec::with_capacity(content.len() + covered.len());
+    for run in content {
+        let mut start = run.start;
+        for span in &covered {
+            if span.end <= start || run.end <= span.start {
+                continue;
+            }
+            if start < span.start {
+                cut.push(start..span.start);
+            }
+            start = span.end;
+        }
+        if start < run.end {
+            cut.push(start..run.end);
+        }
+    }
+    Cow::Owned(cut)
+}
+
+/// The cells of `row`, inside `band`, that no list's view holds are
+/// painted from: the grid's, with the band's copy of what the panels
+/// drew where something was drawn over it.
+fn grid_cells<'r>(row: &'r Painted<'_>, band: &ListBand) -> Cow<'r, [Cell]> {
+    if band.covered(row.y).next().is_some() {
+        Cow::Owned(as_drawn(row.cells, band, row.y))
+    } else {
+        Cow::Borrowed(row.cells)
+    }
 }
 
 /// Where a band's lines go, the one place every part of a list row is
@@ -153,18 +225,74 @@ impl TallRows {
     }
 }
 
+/// Whether `band`'s rows are painted a grid row tall, as a document's
+/// are, so nothing in it is stretched.
+fn is_flat(band: &ListBand, metrics: Metrics) -> bool {
+    (f32::from(band.tall) - metrics.cell.height).abs() < 0.5
+}
+
+/// The cells and content-face columns of `row` that the piece `columns`,
+/// inside the flat `band`, is painted from when a view holds it and
+/// nothing was drawn over it: the grid's row with the view's own cells in
+/// the view's columns, so the fills beside them run on to the borders as
+/// the grid's do.
+fn viewed(
+    row: &Painted<'_>,
+    band: &ListBand,
+    columns: &Range<usize>,
+) -> Option<(Vec<Cell>, Vec<Range<usize>>)> {
+    let x = u16::try_from(columns.start).ok()?;
+    if band.is_covered(x, row.y) {
+        return None;
+    }
+    let list = row.lists.iter().find(|list| list.holds(band, columns))?;
+    let cells = list.over(row.y, row.cells)?;
+    Some((
+        cells,
+        uncovered(list.content(row.y), band, row.y).into_owned(),
+    ))
+}
+
 impl Painter {
-    /// Paint the piece `columns` of `row`, inside `band`: stretched when
-    /// the list drew in its row, else under the stretched rows, cut at
-    /// the band's bottom; then, where something was drawn over the band,
-    /// that, unstretched, on top.
-    #[allow(clippy::cast_possible_truncation)]
-    pub(super) fn paint_band_piece(
+    /// Paint the piece `columns` of `row`, inside `band`, unless the band
+    /// is flat and the piece is not drawn from a view (none holds it, or
+    /// something was drawn over it): that is painted as any piece of the
+    /// grid is. Returns whether it was painted.
+    pub(super) fn paint_in_band(
         &mut self,
         brush: &mut Brush<'_>,
         row: &Painted<'_>,
         band: &ListBand,
-        columns: &Range<usize>,
+        (columns, borders): (&Range<usize>, Borders),
+    ) -> bool {
+        if !is_flat(band, brush.metrics) {
+            self.paint_band_piece(brush, row, band, (columns, borders));
+            return true;
+        }
+        let Some((cells, content)) = viewed(row, band, columns) else {
+            return false;
+        };
+        let viewed = Painted {
+            cells: &cells,
+            content,
+            ..*row
+        };
+        self.paint_piece(brush, (&viewed, &mut None), (columns, borders), None, None);
+        true
+    }
+
+    /// Paint the piece `columns` of `row`, inside `band`: stretched when
+    /// the list drew in its row, else under the stretched rows, cut at
+    /// the band's bottom, its fills run on to the lines of the `borders`
+    /// beside it; then, where something was drawn over the band, that,
+    /// unstretched, on top.
+    #[allow(clippy::cast_possible_truncation)]
+    fn paint_band_piece(
+        &mut self,
+        brush: &mut Brush<'_>,
+        row: &Painted<'_>,
+        band: &ListBand,
+        (columns, borders): (&Range<usize>, Borders),
     ) {
         let pitch = RowPitch::of(brush.metrics, band);
         let k = row.y - band.rows.start;
@@ -172,9 +300,10 @@ impl Painter {
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
         let rows = band.rows.end - band.rows.start;
         let clip = band_top..band_top + pixels(f32::from(rows) * pitch.grid);
-        let covered = band.covered(row.y).next().is_some();
-        let drawn = covered.then(|| as_drawn(row.cells, band, row.y));
-        let cells = drawn.as_deref().unwrap_or(row.cells);
+        let (drawn, content) = source(row, band, columns);
+        let cells: &[Cell] = &drawn;
+        let lines = grid_cells(row, band);
+        let bleed = (columns, borders);
         let at = band_top + pixels(pitch.top(k));
         if k < band.shown {
             let mut stretched = Brush {
@@ -187,14 +316,16 @@ impl Painter {
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
-            let quads = piece_quads(cache, &mut stretched, painted, columns, &row.content);
-            self.frame.extend_clipped(quads, at, clip);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, &content);
+            self.frame.extend_clipped(quads, at, clip.clone());
+            self.paint_bleed(&stretched, (painted, &lines), bleed, (at, Some(clip)));
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns, &row.content);
-            self.frame.extend_clipped(quads, at, clip);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, &content);
+            self.frame.extend_clipped(quads, at, clip.clone());
+            self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
         if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {
             let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[]);

@@ -34,7 +34,8 @@
 //! gives the agent that was on screen the tab it was on.
 //!
 //! Each app lives in its own module; what the agents panel does with a
-//! key, a click, a hover or the wheel is handed to the app in front here.
+//! click, a right click, a hover or the wheel is handed to the app in
+//! front here. The panel takes no keys: they go to the chat input.
 
 mod agents_tab;
 mod archive;
@@ -63,9 +64,7 @@ pub(crate) use channels::{
     HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
-use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, ProjectPick};
-use crate::terminal::KeyResult;
-use crossterm::event::{KeyCode, KeyEvent};
+use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
 use ratatui::layout::Rect;
 
 /// What each agent app showed, to show again when it comes back.
@@ -134,11 +133,6 @@ impl App {
             .or_else(|| tab_at(self.areas.agent_tabs, column, row, AgentsTab::layout))
     }
 
-    /// Left shows the tab before, Right the one after.
-    pub(super) fn shift_agents_tab(&mut self, key: KeyCode) {
-        self.show_agents_tab(self.agents_tab.shifted(key == KeyCode::Right));
-    }
-
     /// Clicking a tab shows it; clicking a row acts on the visible list.
     pub(super) fn click_agents_panel(&mut self, column: u16, row: u16) {
         if self.on_agent_tabs(column, row) {
@@ -157,63 +151,6 @@ impl App {
                 self.open_integration_menu_at(column, row);
             }
             AgentsTab::Workflows => self.click_workflow_row(column, row),
-        }
-    }
-
-    /// The app in front's own keys, taken before the input sees them
-    /// while it is empty: letters, Space, Delete. Ctrl and Alt keys
-    /// (`word_motion`) stay the input's, except Delete in PROJECTS.
-    /// Returns whether the app took `key`.
-    pub(super) fn agents_panel_shortcut(&mut self, key: KeyEvent, word_motion: bool) -> bool {
-        match self.agents_tab {
-            AgentsTab::Projects => self.projects_shortcut(key, word_motion),
-            _ if word_motion => false,
-            AgentsTab::Channels => self.handle_channels_key(key),
-            AgentsTab::Roster => self.handle_definitions_shortcut(key),
-            AgentsTab::Bench => self.handle_bench_list_key(key),
-            AgentsTab::Archive => self.handle_archive_key(key),
-            AgentsTab::Integrations => self.handle_integrations_key(key),
-            AgentsTab::Workflows => self.handle_workflows_key(key),
-        }
-    }
-
-    /// A key for the agents panel the input did not take.
-    pub(super) fn handle_agents_panel_key(&mut self, key: KeyEvent) -> KeyResult {
-        match self.agents_tab {
-            AgentsTab::Projects => return self.handle_swarm_key(key),
-            AgentsTab::Channels => {
-                self.handle_channels_key(key);
-            }
-            AgentsTab::Roster => self.handle_definitions_key(key),
-            AgentsTab::Bench => {
-                self.handle_bench_list_key(key);
-            }
-            AgentsTab::Archive => {
-                self.handle_archive_key(key);
-            }
-            AgentsTab::Integrations => {
-                self.handle_integrations_key(key);
-            }
-            AgentsTab::Workflows => {
-                self.handle_workflows_key(key);
-            }
-        }
-        KeyResult::continue_running()
-    }
-
-    /// The wheel over the agents panel, `delta` rows: PROJECTS scrolls its
-    /// list, the others move their highlight.
-    pub(super) fn scroll_agents_panel(&mut self, delta: isize) {
-        match self.agents_tab {
-            AgentsTab::Channels => self.move_channel_highlight(delta),
-            AgentsTab::Projects => self.scroll_project_rows(delta),
-            AgentsTab::Roster => {
-                self.select_definition_row(self.definitions.selected.saturating_add_signed(delta));
-            }
-            AgentsTab::Bench => self.move_bench_highlight(delta),
-            AgentsTab::Archive => self.move_archived_by(delta),
-            AgentsTab::Integrations => self.move_integration_highlight(delta),
-            AgentsTab::Workflows => self.move_workflow_highlight(delta),
         }
     }
 
@@ -250,7 +187,9 @@ impl App {
             AgentsTab::Archive => self.open_archive_menu(column, row),
             AgentsTab::Channels => self.open_channel_menu(column, row),
             AgentsTab::Integrations => self.open_integration_menu_at(column, row),
-            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Workflows => false,
+            AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Workflows => {
+                self.open_row_menu(Pane::Agents, column, row)
+            }
         }
     }
 

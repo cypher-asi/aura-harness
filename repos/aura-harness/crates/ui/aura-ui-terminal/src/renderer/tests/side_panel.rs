@@ -224,7 +224,7 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
     let row = row_of(&buffer, "PROCESSES");
     let (label, label_style) = find_cell(&buffer, row, "SANDBOX").unwrap();
     assert!(!label_style.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(label_style.bg, Some(Color::Reset), "active, unfocused");
+    assert_eq!(label_style.bg, Some(Color::Reset), "active");
     assert_eq!(label_style.fg, Some(theme.colors.text));
     let screen = render_rows(&mut app, 300).join("\n");
     assert!(!screen.contains("FILES"), "{screen}");
@@ -248,25 +248,30 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
     assert!(!screen.contains("LIVE"), "{screen}");
 }
 
+/// The row whose log is open over the chat is lit.
 #[test]
-fn test_a_picked_row_is_lit_border_to_border_under_a_blank_row() {
-    use crate::app::{PaneTab, PanelFocus, SidePanelTab};
+fn test_a_shown_row_is_lit_border_to_border_under_a_blank_row() {
+    use crate::app::{DetailView, PaneTab, SidePanelTab};
     use crate::components::ROW_INSET;
     use crate::events::{ProcessStatus, ProcessSummary, UiCommand};
 
     let mut app = crate::App::new();
-    app.process_command(UiCommand::SetProcesses(vec![ProcessSummary {
+    let process = ProcessSummary {
         id: "cmd-1".into(),
         label: "cargo build".into(),
         status: ProcessStatus::Exited,
         ..ProcessSummary::default()
-    }]));
+    };
+    app.process_command(UiCommand::SetProcesses(vec![process.clone()]));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::Processes));
-    assert_eq!(app.focus(), PanelFocus::Sandbox);
+    app.open_detail(DetailView::Process(Box::new(process)));
 
+    // The chat's bar names the process too; its row is in the side panel.
     let buffer = render_buffer(&mut app, 175);
-    let row = row_of(&buffer, "cargo build");
-    let (label, _) = find_cell(&buffer, row, "cargo build").unwrap();
+    let side = app.areas.sandbox.expect("the side panel");
+    let (label, row) = (side.y..side.bottom())
+        .find_map(|y| find_cell(&buffer, y, "cargo build").map(|(x, _)| (x, y)))
+        .expect("the process's row");
     let border = |x: u16| buffer[(x, row)].symbol() == "│";
     let left = (0..label).rev().find(|&x| border(x)).expect("left border");
     let right = (label..buffer.area.width)

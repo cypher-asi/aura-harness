@@ -14,17 +14,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use aura_agent::AgentLoopConfig;
-use aura_auth::{AuthSummary, CredentialResolver, ProviderKind};
+use aura_auth::{AuthSummary, CredentialResolver, PlanAccount, ProviderKind};
 use aura_gate::route::Candidate;
 use aura_model::model_alias::{resolve_alias, resolve_exact, AliasCandidate};
 use aura_model::model_catalog::{
     self, backend_for, infer_tier, local_model_name, LiveModelInfo, LivePrice, LocalServerStatus,
     ModelBackend, ModelOption, ModelTier, GATE_MODEL_ID, OPENROUTER_PREFIX,
 };
-use aura_model::ThinkingEffort;
+use aura_model::{PlanBook, ThinkingEffort};
 use aura_ui::events::ModelOptionView;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use tracing::warn;
 
 const LOCAL_STREAM_TIMEOUT: Duration = Duration::from_secs(600);
@@ -74,6 +75,9 @@ pub struct ModelSelection {
     /// pick one per model and step.
     thinking: Option<ThinkingEffort>,
     prefs_path: Option<PathBuf>,
+    /// The linked plan accounts' limits, for Gate to pass over a plan
+    /// whose every account is at one.
+    plan_book: Option<Arc<PlanBook>>,
 }
 
 impl ModelSelection {
@@ -84,7 +88,7 @@ impl ModelSelection {
     pub fn init(config: &mut AgentLoopConfig, auth: AuthSummary) -> Self {
         let prefs_path = prefs_path();
         if let Some(path) = &prefs_path {
-            publish_saved_openrouter_info(path);
+            publish_saved_listed_info(path);
         }
         let prefs = prefs_path
             .as_deref()
@@ -115,6 +119,7 @@ impl ModelSelection {
                 .as_deref()
                 .and_then(ThinkingEffort::from_wire),
             prefs_path,
+            plan_book: Some(crate::harness::plan_book()),
         };
         selection.apply(config, &current);
         config.user_thinking_effort = selection.thinking;
@@ -144,7 +149,15 @@ impl ModelSelection {
             },
             thinking: None,
             prefs_path: None,
+            plan_book: None,
         }
+    }
+
+    /// Gate's view of the plan accounts' limits from `book`.
+    #[cfg(test)]
+    pub(crate) fn with_plan_book(mut self, book: Arc<PlanBook>) -> Self {
+        self.plan_book = Some(book);
+        self
     }
 
     /// Selected model id, [`GATE_MODEL_ID`] when Gate picks the model.
@@ -157,7 +170,8 @@ impl ModelSelection {
         self.current == GATE_MODEL_ID
     }
 
-    /// The models Gate may route to now, cheapest first.
+    /// The models Gate may route to now, cheapest first. A plan whose
+    /// every linked account is at a limit is passed over until one resets.
     pub fn gate_candidates(&self) -> Vec<Candidate> {
         let catalog = model_catalog::catalog_with_plans(
             &self.default_local,
@@ -166,9 +180,22 @@ impl ModelSelection {
         );
         aura_gate::route::candidates(
             &catalog,
-            |provider| self.auth.can_use(provider),
+            |provider| self.auth.can_use(provider) && !self.plan_exhausted(provider),
             |id| self.dropped.contains(id),
         )
+    }
+
+    /// Whether every linked account of `provider`'s plan is at a limit.
+    fn plan_exhausted(&self, provider: ProviderKind) -> bool {
+        let Some(book) = &self.plan_book else {
+            return false;
+        };
+        let accounts: Vec<PlanAccount> = (self.auth.accounts.iter())
+            .filter(|account| account.provider == provider)
+            .cloned()
+            .collect();
+        let now = aura_core_types::time::now_ms() / 1000;
+        !accounts.is_empty() && book.exhausted(&accounts, now)
     }
 
     /// Every model the user can run now on any route, cheapest first:

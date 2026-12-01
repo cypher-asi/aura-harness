@@ -179,7 +179,11 @@ impl Tool for CloudStatusTool {
                 Err(why) => return fail(why),
             };
         let (reply, answer) = oneshot::channel();
-        if !hub.machines.ask(MachineAsk::Status { member, reply }) {
+        if !hub
+            .coordinated
+            .machines
+            .ask(MachineAsk::Status { member, reply })
+        {
             return fail("the app is shutting down".to_string());
         }
         match answer_of(answer).await {
@@ -271,7 +275,7 @@ impl CloudReplaceTool {
             accept_loss,
             reply,
         };
-        if !hub.machines.ask(MachineAsk::Replace(ask)) {
+        if !hub.coordinated.machines.ask(MachineAsk::Replace(ask)) {
             return Err("the app is shutting down".to_string());
         }
         Ok(Sent {

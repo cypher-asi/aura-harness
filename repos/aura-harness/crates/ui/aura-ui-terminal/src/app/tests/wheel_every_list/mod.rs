@@ -35,6 +35,9 @@ pub(super) struct List {
     /// Its highlight, for a list that has one; `None` for a document
     /// that only scrolls (INFO, HOST, POLICIES)
     pub(super) highlight: fn(&App) -> Option<usize>,
+    /// Whether the arrows move its highlight: a dialog's do, while a
+    /// panel's list is the pointer's and the arrows go to the input
+    pub(super) arrows: bool,
 }
 
 /// The app with the agents `aa` and `bb`, `aa` on screen, and `#zode`
@@ -143,7 +146,6 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
         RecordsTab::Memory => fill_memories(app),
     }
     app.show_records_tab(tab);
-    app.focus = PanelFocus::Records;
     let highlight: fn(&App) -> Option<usize> = match tab {
         RecordsTab::Kernel => |app| Some(app.selected_record()),
         RecordsTab::Members => |app| Some(app.selected_member()),
@@ -155,6 +157,7 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
         name: format!("{tab:?}"),
         area: |app| app.areas.records,
         highlight,
+        arrows: false,
     }
 }
 
@@ -291,7 +294,6 @@ fn queue_rows(app: &mut App) {
 pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) -> List {
     side_rows(app, tab, dir);
     app.show_side_tab(tab);
-    app.focus = PanelFocus::Sandbox;
     let highlight: fn(&App) -> Option<usize> = match tab {
         SidePanelTab::Sandbox => |app| Some(app.sandbox().selected()),
         SidePanelTab::Repo => |app| Some(app.repo_selected()),
@@ -307,15 +309,14 @@ pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path)
         name: format!("{tab:?}"),
         area: |app| app.areas.sandbox,
         highlight,
+        arrows: false,
     }
 }
 
 /// Open `dialog` over a list of many rows where it has one.
 fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
     match dialog {
-        Dialog::Help => {
-            app.handle_command("/help");
-        }
+        Dialog::Help => drop(app.handle_command("/help")),
         Dialog::ModelSelector => {
             let options = (0..ROWS)
                 .map(|n| crate::events::ModelOptionView {
@@ -362,6 +363,7 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
         name: format!("{dialog:?}"),
         area: |app| app.modal_area().map(|modal| modal.frame),
         highlight,
+        arrows: true,
     }
 }
 
@@ -375,7 +377,7 @@ fn on_screen(app: &App) -> (String, Option<String>, crate::app::ChatTab) {
 /// Turn the wheel over the middle of `list`'s panel: down three notches,
 /// then up one, drawing a frame after each, as a front end does. Returns
 /// what went wrong: the highlight moved, something opened, or the arrows
-/// no longer move the highlight of a list that has one.
+/// moved a panel list's highlight or no longer move a dialog's.
 fn check(app: &mut App, rx: &mut mpsc::Receiver<UiEvent>, list: &List) -> Result<(), String> {
     let name = &list.name;
     draw(app);
@@ -417,7 +419,11 @@ fn check(app: &mut App, rx: &mut mpsc::Receiver<UiEvent>, list: &List) -> Result
         if (list.highlight)(app) == Some(before) {
             app.handle_key(key(KeyCode::Up));
         }
-        if (list.highlight)(app) == Some(before) {
+        let moved = (list.highlight)(app) != Some(before);
+        if moved && !list.arrows {
+            return Err(format!("{name}: the arrows moved the highlight"));
+        }
+        if !moved && list.arrows {
             return Err(format!("{name}: the arrows no longer move the highlight"));
         }
     }

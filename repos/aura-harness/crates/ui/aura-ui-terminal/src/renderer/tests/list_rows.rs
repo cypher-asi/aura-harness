@@ -94,7 +94,7 @@ fn a_benchmarks_icon_column_is_its_status_dot() {
 }
 
 #[test]
-fn a_stopped_benchmark_is_muted() {
+fn a_stopped_or_done_benchmarks_name_stays_in_the_first_tier() {
     let mut app = lists_app();
     let buffer = render_buffer(&mut app, 200);
     let color = |label: &str| find_cell(&buffer, row_of(&buffer, label), label).map(|(_, s)| s.fg);

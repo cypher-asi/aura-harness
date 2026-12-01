@@ -402,10 +402,14 @@ impl Kernel {
         self.config.run_scratch.as_ref()
     }
 
-    /// Scope `request`'s prompt cache to the kernel's salt, when it has one.
+    /// Scope `request`'s prompt cache to the kernel's salt, when it has one,
+    /// and keep its agent's plan calls on one linked account.
     pub(super) fn scope_request(&self, request: &mut ModelRequest) {
         if let Some(salt) = self.config.cache_salt.as_deref() {
             request.scope_cache(salt);
+        }
+        if request.plan_affinity.is_none() {
+            request.plan_affinity = Some(self.agent_id.to_hex());
         }
     }
 

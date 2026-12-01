@@ -13,11 +13,12 @@
 //! Every operation re-reads the index so a CLI command and a running
 //! TUI observe each other's changes. Secrets are kept once read: a
 //! link's tokens until the index shows another expiry for it (every
-//! refresh, by any process, changes it, and a new sign-in makes a new
-//! link), the zOS session for [`ZOS_SESSION_TTL`]. Reading the keyring
+//! refresh or sign-in, by any process, changes it), the zOS session for
+//! [`ZOS_SESSION_TTL`]. Reading the keyring
 //! for every model request opens a Secret Service session each time,
 //! and gnome-keyring-daemon aborts under that churn.
 
+mod links;
 mod sealed;
 mod slot;
 
@@ -35,7 +36,8 @@ use tracing::warn;
 use slot::Read;
 pub(crate) use slot::SecretSlot;
 
-const INDEX_VERSION: u32 = 1;
+/// Version 2 holds several links per provider for Claude and ChatGPT.
+const INDEX_VERSION: u32 = 2;
 
 /// How long a zOS session read is used before it is read again, so a
 /// sign-in or sign-out by another process shows up.
@@ -224,64 +226,6 @@ impl Vault {
         Ok(out)
     }
 
-    /// Every link owned by `owner`.
-    #[must_use]
-    pub fn links_for(&self, owner: &Owner) -> Vec<LinkedAccount> {
-        self.load_index()
-            .links
-            .into_iter()
-            .filter(|l| &l.owner == owner)
-            .collect()
-    }
-
-    /// `owner`'s link to `provider`, if any.
-    #[must_use]
-    pub fn link(&self, owner: &Owner, provider: ProviderKind) -> Option<LinkedAccount> {
-        self.links_for(owner)
-            .into_iter()
-            .find(|l| l.provider == provider)
-    }
-
-    /// Insert or replace `link` (one link per owner and provider) and
-    /// store its tokens. A replaced link's secret is deleted.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn put_link(&self, link: &LinkedAccount, tokens: &OAuthTokens) -> Result<(), AuthError> {
-        self.save_link_tokens(link, link.expires_at, tokens)?;
-        let replaced = self.update_index(|index| {
-            let replaced: Vec<LinkedAccount> = index
-                .links
-                .iter()
-                .filter(|l| l.owner == link.owner && l.provider == link.provider && l.id != link.id)
-                .cloned()
-                .collect();
-            index
-                .links
-                .retain(|l| !(l.owner == link.owner && l.provider == link.provider));
-            index.links.push(link.clone());
-            replaced
-        })?;
-        for old in replaced {
-            let _ = self.clear_tokens(&old);
-        }
-        Ok(())
-    }
-
-    /// Update non-secret metadata for an existing link.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn update_link(&self, link: &LinkedAccount) -> Result<(), AuthError> {
-        self.update_index(|index| {
-            if let Some(existing) = index.links.iter_mut().find(|l| l.id == link.id) {
-                *existing = link.clone();
-            }
-        })
-    }
-
     /// Tokens for `link`; `None` also when the keyring could not be read.
     #[must_use]
     pub fn tokens(&self, link: &LinkedAccount) -> Option<OAuthTokens> {
@@ -363,55 +307,6 @@ impl Vault {
     pub fn clear_tokens(&self, link: &LinkedAccount) -> Result<(), AuthError> {
         self.forget_tokens(link);
         self.link_slot(link).clear()
-    }
-
-    /// Delete `link` and its tokens.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn remove_link(&self, link: &LinkedAccount) -> Result<(), AuthError> {
-        self.clear_tokens(link)?;
-        self.update_index(|index| index.links.retain(|l| l.id != link.id))
-    }
-
-    /// Reassign every link owned by `from` to `to`. Links `to` already
-    /// has for the same provider win; `from`'s duplicates are deleted.
-    /// Returns how many links moved.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn move_links(&self, from: &Owner, to: &Owner) -> Result<usize, AuthError> {
-        let (moved, dropped) = self.update_index(|index| {
-            let taken: Vec<ProviderKind> = index
-                .links
-                .iter()
-                .filter(|l| &l.owner == to)
-                .map(|l| l.provider)
-                .collect();
-            let mut moved = 0;
-            let mut dropped = Vec::new();
-            for link in &mut index.links {
-                if &link.owner != from {
-                    continue;
-                }
-                if taken.contains(&link.provider) {
-                    dropped.push(link.clone());
-                } else {
-                    link.owner = to.clone();
-                    moved += 1;
-                }
-            }
-            index
-                .links
-                .retain(|l| !dropped.iter().any(|d| d.id == l.id));
-            (moved, dropped)
-        })?;
-        for link in dropped {
-            let _ = self.clear_tokens(&link);
-        }
-        Ok(moved)
     }
 
     // ---- issued client ids -----------------------------------------------

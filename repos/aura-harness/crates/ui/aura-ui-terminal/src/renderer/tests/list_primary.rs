@@ -48,7 +48,7 @@ fn a_channels_name_is_off_white_and_keeps_it_under_the_pointer() {
 }
 
 #[test]
-fn a_members_name_and_status_are_content_gray() {
+fn a_members_name_is_the_first_tier_and_its_status_the_second() {
     let mut app = super::channels::channels_app();
     app.open_channel_by_id("c1");
     let colors = test_theme().colors;
@@ -70,7 +70,7 @@ fn a_members_name_and_status_are_content_gray() {
     let (status, _) = find_cell(&buffer, row + 1, "Idle").unwrap();
     let status = &buffer[(status, row + 1)];
     assert!(
-        status.fg == colors.text || status.fg == colors.on_selection,
+        status.fg == colors.list_secondary || status.fg == colors.on_selection,
         "{:?}",
         status.fg
     );

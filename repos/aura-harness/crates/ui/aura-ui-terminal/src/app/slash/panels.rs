@@ -1,7 +1,7 @@
 //! Panel commands: which panels and tabs show.
 
 use crate::{
-    app::{AgentsTab, App, BenchMode, ChatTab, PanelFocus},
+    app::{AgentsTab, App, BenchMode, ChatTab},
     events::UiEvent,
 };
 
@@ -42,17 +42,11 @@ impl App {
         } else {
             self.panels.record_visible = !self.panels.record_visible;
         }
-        if !self.panels.record_visible && self.focus == PanelFocus::Records {
-            self.focus = PanelFocus::Chat;
-        }
     }
 
     /// `/swarm`: show or hide the agents panel.
     fn toggle_swarm_panel(&mut self) {
         self.panels.swarm_visible = !self.panels.swarm_visible;
-        if !self.panels.swarm_visible && self.focus == PanelFocus::Swarm {
-            self.focus = PanelFocus::Chat;
-        }
         if self.panels.swarm_visible {
             self.send_command_event(UiEvent::RefreshAgents);
         }
@@ -67,9 +61,6 @@ impl App {
             // The Record panel gets the column back, and the
             // panel comes back to its own slot next time.
             self.panels.side_expanded = false;
-            if self.focus == PanelFocus::Sandbox {
-                self.focus = PanelFocus::Chat;
-            }
         }
     }
 
@@ -78,7 +69,6 @@ impl App {
         self.show_agents_tab(AgentsTab::Bench);
         if arg.trim() == "new" {
             self.show_bench(BenchMode::Form);
-            self.focus = PanelFocus::Chat;
         }
     }
 }

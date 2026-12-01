@@ -54,7 +54,7 @@ fn test_a_member_chat_is_named_in_the_chat_bar_and_its_close_button_goes_back() 
         .iter()
         .position(|text| text.contains("WK7 · subagent · #zode"))
         .unwrap_or_else(|| panic!("no member bar in:\n{screen}"));
-    assert!(rows[bar].contains("│ Worker"), "{:?}", rows[bar]);
+    assert!(rows[bar].contains("│ WORKER"), "{:?}", rows[bar]);
     assert!(rows[bar].contains('✕'), "{:?}", rows[bar]);
     assert!(screen.contains("Message WK7"), "{screen}");
 
@@ -87,20 +87,18 @@ fn chat_bar(app: &crate::App) -> crate::app::PaneChrome {
 #[test]
 fn test_a_hosted_member_chat_bar_is_closable() {
     use crate::app::{Pane, PaneTab, SidePanelTab};
-    use crossterm::event::{KeyCode, KeyEvent};
     let (mut app, _rx) = channels_app_with_events();
     app.set_host_chrome(true);
     render_rows(&mut app, 140);
     assert!(!chat_bar(&app).closable);
 
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
-    app.handle_key(KeyEvent::from(KeyCode::Down));
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    click_worker_row(&mut app);
     assert_eq!(app.active_agent_id(), "wk");
     render_rows(&mut app, 140);
     let bar = chat_bar(&app);
     assert!(bar.closable);
-    assert_eq!(bar.title.as_deref(), Some("Worker"));
+    assert_eq!(bar.title.as_deref(), Some("WORKER"));
     assert_eq!(bar.info.as_deref(), Some("WK7 · subagent · #zode"));
 
     app.close_pane_view(Pane::Chat);
@@ -108,22 +106,39 @@ fn test_a_hosted_member_chat_bar_is_closable() {
     render_rows(&mut app, 140);
     let bar = chat_bar(&app);
     assert!(!bar.closable);
-    assert_eq!(bar.title.as_deref(), Some("#zode"));
+    assert_eq!(bar.title.as_deref(), Some("#ZODE"));
 }
 
-/// [`channels_app_with_events`] with the worker's chat opened from the
-/// focused MEMBERS tab, and the receiver that keeps the session's end
+/// Click the worker's row on the side panel's MEMBERS tab, which names
+/// it by its role.
+fn click_worker_row(app: &mut crate::App) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let rows = render_rows(app, 140);
+    let side = usize::from(app.areas.sandbox.expect("the side panel").x);
+    let (x, y) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(y, row)| {
+            let tail: String = row.chars().skip(side).collect();
+            tail.contains("subagent")
+                .then(|| (side + char_column(&tail, "subagent"), y))
+        })
+        .unwrap_or_else(|| panic!("no worker row in:\n{}", rows.join("\n")));
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+}
+
+/// [`channels_app_with_events`] with the worker's chat opened by a click
+/// on its MEMBERS row, and the receiver that keeps the session's end
 /// open.
 fn worker_chat_app() -> (
     crate::App,
     tokio::sync::mpsc::Receiver<crate::events::UiEvent>,
 ) {
     use crate::app::{PaneTab, SidePanelTab};
-    use crossterm::event::{KeyCode, KeyEvent};
     let (mut app, rx) = channels_app_with_events();
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
-    app.handle_key(KeyEvent::from(KeyCode::Down));
-    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    click_worker_row(&mut app);
     assert_eq!(app.active_agent_id(), "wk");
     (app, rx)
 }
@@ -147,44 +162,26 @@ fn click_the_member_chat_close_button(app: &mut crate::App) {
     });
 }
 
-/// Opening a member's chat from MEMBERS leaves the keys there, and the
-/// chat's bar is lit as its body is: only while the chat has them.
+/// The chat's bar over a member's chat keeps the faint edge every
+/// panel's bar has.
 #[test]
-fn test_a_member_chat_bar_stays_faint_focused_or_not() {
-    use crate::app::{Pane, PanelFocus};
+fn test_a_member_chat_bar_stays_faint() {
     let colors = test_theme().colors;
-    let edge = |app: &mut crate::App| {
-        let buffer = render_buffer(app, 140);
-        let row = row_of(&buffer, "WK7 · subagent · #zode");
-        let (_, style) = find_cell(&buffer, row, "│ Worker").expect("the bar's left edge");
-        style.fg
-    };
     let (mut app, _rx) = worker_chat_app();
-    assert_eq!(app.focus(), PanelFocus::Sandbox, "opened from MEMBERS");
-    assert_eq!(edge(&mut app), Some(colors.faint));
-    app.focus_pane(Pane::Chat);
-    assert_eq!(edge(&mut app), Some(colors.faint));
-
-    app.set_host_chrome(true);
-    render_rows(&mut app, 140);
-    assert!(chat_bar(&app).focused);
-    app.focus_pane(Pane::Side);
-    render_rows(&mut app, 140);
-    assert!(!chat_bar(&app).focused);
+    let buffer = render_buffer(&mut app, 140);
+    let row = row_of(&buffer, "WK7 · subagent · #zode");
+    let (_, style) = find_cell(&buffer, row, "│ WORKER").expect("the bar's left edge");
+    assert_eq!(style.fg, Some(colors.faint));
 }
 
 #[test]
 fn test_a_member_chat_with_the_channel_panel_hidden_keeps_its_close_button() {
-    use crate::app::PanelFocus;
     let (mut app, _rx) = worker_chat_app();
-    assert_eq!(app.focus(), PanelFocus::Sandbox, "opened from MEMBERS");
     app.toggle_side_column();
-    assert_eq!(app.focus(), PanelFocus::Chat, "off the hidden panel");
 
     click_the_member_chat_close_button(&mut app);
     assert_eq!(app.active_agent_id(), "co");
     assert!(app.channel_open());
-    assert_eq!(app.focus(), PanelFocus::Chat);
     assert!(!app.sandbox_panel_visible(), "the panel stays hidden");
     let rows = render_rows(&mut app, 140);
     assert_eq!(app.areas.sandbox, None, "{}", rows.join("\n"));

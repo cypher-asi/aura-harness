@@ -40,32 +40,14 @@ fn containers(rows: &[TaskRow], at: usize) -> Vec<usize> {
 }
 
 impl TaskList {
-    /// Move the highlight by `delta` rows, past a day's header the way
-    /// it moves.
-    pub fn move_by(&mut self, delta: isize) {
-        self.select_toward(self.selected.saturating_add_signed(delta), delta < 0);
-    }
-
-    /// Highlight row `index` (clamped), or the row under it when it is a
-    /// day's header.
+    /// Highlight row `index` (clamped), or, on a day's header, the row
+    /// under it; above it at the end of the list.
     pub fn select(&mut self, index: usize) {
-        self.select_toward(index, false);
-    }
-
-    /// Highlight row `index` (clamped), or, on a day's header, the nearest
-    /// row past it: above it going `up`, else below, turning back at
-    /// either end of the list.
-    fn select_toward(&mut self, index: usize, up: bool) {
         let last = self.rows.len().saturating_sub(1);
         let index = index.min(last);
         let is_header = |at: &usize| matches!(self.rows.get(*at), Some(TaskRow::Day { .. }));
-        let above = || (0..=index).rev().find(|at| !is_header(at));
-        let below = || (index..=last).find(|at| !is_header(at));
-        let found = if up {
-            above().or_else(below)
-        } else {
-            below().or_else(above)
-        };
+        let below = (index..=last).find(|at| !is_header(at));
+        let found = below.or_else(|| (0..=index).rev().find(|at| !is_header(at)));
         self.selected = found.unwrap_or(index);
     }
 
@@ -155,17 +137,13 @@ impl TaskList {
         self.plans.get(header)
     }
 
-    /// Fold or open what is under the highlighted row. A row with nothing
-    /// under it folds the row it is under, moving the highlight there.
+    /// Fold or open what is under the highlighted row; a row with nothing
+    /// under it stays as it is.
     pub fn toggle_selected(&mut self) {
         let Some(&row) = self.rows.get(self.selected) else {
             return;
         };
         let Some(open) = row.fold().map(|open| !open) else {
-            if let Some(&above) = containers(&self.rows, self.selected).first() {
-                self.selected = above;
-                self.toggle_selected();
-            }
             return;
         };
         if let Some(keep) = self.set_open(row, open) {
@@ -212,18 +190,6 @@ impl TaskList {
                 self.folds.insert(id.clone(), open);
                 Some(RowKey::Task(id))
             }
-        }
-    }
-
-    /// Open (`true`) or fold what is under the highlighted row, when it
-    /// is not that way already.
-    pub fn set_selected_open(&mut self, open: bool) {
-        if self
-            .rows
-            .get(self.selected)
-            .is_some_and(|row| row.fold().unwrap_or(true) != open)
-        {
-            self.toggle_selected();
         }
     }
 

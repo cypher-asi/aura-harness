@@ -11,7 +11,7 @@ mod wrap;
 
 use super::chat_panel::chat_scrollbar;
 use super::chrome::{body_block, padded, render_scrollbar, ScrollView};
-use super::header::HeaderInfo;
+use super::header::{HeaderInfo, Title};
 use super::inbox::thread_lines;
 use super::overlays::{record_detail_lines, record_status};
 use super::processes::{process_detail_lines, status_glyph};
@@ -80,6 +80,16 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
     }
 }
 
+/// `title`, from [`detail_header`] or a member's chat, as the bar draws
+/// it: a file's or an image's path keeps its case, anything else is in
+/// capitals.
+pub(super) fn bar_title<'a>(app: &App, title: &'a str) -> Title<'a> {
+    match app.detail_view() {
+        Some(DetailView::File(_) | DetailView::Image(_)) => Title::Path(title),
+        _ => Title::Name(title),
+    }
+}
+
 /// The selected record's header: `RECORD #seq` and its status.
 fn record_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
     let record = app.selected_record_data()?;
@@ -139,7 +149,7 @@ pub(super) fn render_detail_view(frame: &mut Frame, area: Rect, app: &mut App, t
         return;
     }
     let hosted = app.host_chrome();
-    let rows = padded(body_block((true, hosted), theme).inner(area));
+    let rows = padded(body_block(hosted, theme).inner(area));
     if let Some(view) = app.image_view_mut() {
         let rect = draw_image(frame, (area, rows, hosted), view, theme);
         app.set_detail_image_rect(Some(rect));
@@ -299,7 +309,7 @@ fn draw_image(
         width,
         height,
     };
-    let block = body_block((true, hosted), theme);
+    let block = body_block(hosted, theme);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines), centered);
@@ -316,11 +326,11 @@ fn draw_frame(
     view: ScrollView,
     theme: &Theme,
 ) {
-    let block = body_block((true, hosted), theme).title_bottom(footer);
+    let block = body_block(hosted, theme).title_bottom(footer);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines), rows);
-    render_scrollbar(frame, area, rows, view, true, theme);
+    render_scrollbar(frame, area, rows, view, theme);
 }
 
 #[cfg(test)]

@@ -181,6 +181,8 @@ impl VmFleet {
             .machine
             .name;
         self.put_build(&machine, binary, boot).await?;
+        let gate = self.claim_gate(agent);
+        let _one = gate.lock().await;
         // Recorded once the claim took: a failed claim retries the update.
         self.claim_reported_as(
             BootStage::Reclaim,

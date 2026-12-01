@@ -15,14 +15,13 @@ fn on_toggle(cell: Rect, kind: MouseEventKind) -> MouseEvent {
 
 #[test]
 fn test_header_hamburger_hides_and_restores_the_channel_side_panel() {
-    use crate::app::{HoverTarget, PanelFocus};
+    use crate::app::HoverTarget;
 
     let mut app = channel_info_app(None);
     // The agent's own layout, which the channel's button leaves alone.
     app.panels.record_visible = true;
     app.panels.sandbox_visible = false;
     app.panels.side_column_hidden = Some((true, false));
-    app.focus = PanelFocus::Sandbox;
     let rows = render_rows(&mut app, 140);
     assert!(rows[0].trim_end().ends_with('☰'), "{:?}", rows[0]);
     info_row(&rows, "COORDINATOR");
@@ -35,7 +34,6 @@ fn test_header_hamburger_hides_and_restores_the_channel_side_panel() {
 
     app.handle_mouse(click);
     assert!(!app.side_column_shown());
-    assert_eq!(app.focus(), PanelFocus::Chat, "off the hidden panel");
     let hidden = render_rows(&mut app, 140);
     let screen = hidden.join("\n");
     assert!(!screen.contains("COORDINATOR"), "{screen}");

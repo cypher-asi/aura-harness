@@ -21,9 +21,9 @@
 //! The header counts the items still open and those done, then a toggle,
 //! `—` to fold the drawer to the header, `+` to open it. Folded, the item
 //! in progress follows the count, so the current step stays in sight.
-//! Open, each item still open takes two rows, as a member does on the
-//! side panel: its text, then in gray the agent it was given to and how
-//! that agent is doing ([`rows`]). Closed items only show under the
+//! Open, each item still open is its text, wrapped over as many rows as
+//! it takes, then in the second tier the agent it was given to and how
+//! that agent is doing, as a member is on the side panel ([`rows`]). Closed items only show under the
 //! "Finished to-dos" row, once it is opened. Past [`MAX_TODO_ROWS`] rows,
 //! or past the rows the screen leaves it, the items on screen start at
 //! the item in progress so it stays in view, keep the history row, and a
@@ -45,7 +45,7 @@ use super::chrome::{border_color, PAD_SIDE};
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
-use crate::app::{AppState, PanelFocus};
+use crate::app::AppState;
 use crate::events::TodoState;
 use crate::{App, Theme};
 use ratatui::{
@@ -83,11 +83,17 @@ const BORDER_ROWS: u16 = 1;
 /// room leaves it out.
 const MIN_FOLDED_TEXT: usize = 8;
 
-/// Rows the drawer wants: none when it has nothing to show, the header
-/// alone when folded, else the header, the rows of the items on screen
-/// and a `+N more` row when some are hidden.
+/// Columns an entry's text has in a drawer `width` columns wide: inside
+/// its borders, a column clear of each.
+fn text_columns(width: u16) -> usize {
+    usize::from(width.saturating_sub(4))
+}
+
+/// Rows the drawer wants, `width` columns wide: none when it has nothing
+/// to show, the header alone when folded, else the header, the rows of
+/// the items on screen and a `+N more` row when some are hidden.
 #[must_use]
-pub(super) fn height(app: &App) -> u16 {
+pub(super) fn height(app: &App, width: u16) -> u16 {
     if !app.todo_drawer_shown() {
         return 0;
     }
@@ -103,7 +109,7 @@ pub(super) fn height(app: &App) -> u16 {
         return held;
     }
     let entries = rows::entries(app);
-    let fitted = rows::fit_drawer(app, &entries, usize::MAX);
+    let fitted = rows::fit_drawer(app, &entries, (usize::MAX, text_columns(width)));
     u16::try_from(fitted.rows)
         .unwrap_or(u16::MAX)
         .saturating_add(BORDER_ROWS + 1)
@@ -121,7 +127,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     app.note_todo_drawer_height(area.height);
     let block = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(app.focus() == PanelFocus::Chat, theme)));
+        .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -130,7 +136,8 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let header = Rect { height: 1, ..inner };
     let room = usize::from(inner.height.saturating_sub(1));
     load_while_maximized(app, false);
-    let hidden = rows::fit_drawer(app, &rows::entries(app), room).hidden;
+    let columns = text_columns(area.width);
+    let hidden = rows::fit_drawer(app, &rows::entries(app), (room, columns)).hidden;
     let (line, cells) = header_line(app, inner.width, hidden, theme);
     frame.render_widget(Paragraph::new(line), header);
     app.set_todo_drawer_header(Some(header));
@@ -163,7 +170,7 @@ fn forget_rows(app: &mut App) {
 /// Draw the rows under `header`, down to `bottom`, at most `room` of
 /// them, and record where the history row, each item and the rows the
 /// wheel scrolls went. Only the entries on screen are laid out, however
-/// many the list has. The item under the pointer fills both its rows.
+/// many the list has. The item under the pointer fills all its rows.
 fn draw_rows(
     frame: &mut Frame,
     app: &mut App,
@@ -171,9 +178,9 @@ fn draw_rows(
     theme: &Theme,
 ) {
     let entries = rows::entries(app);
-    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, room);
     // A column clear of each border.
     let text_room = usize::from(header.width.saturating_sub(2));
+    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, (room, text_room));
     let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
     for &index in &shown {
@@ -181,7 +188,7 @@ fn draw_rows(
         let lit = match entry {
             rows::Entry::Open(_) | rows::Entry::Closed(_) => hovered == Some(drawn.hits.len()),
             rows::Entry::Plan(_) => app.todo_plan_hovered(),
-            rows::Entry::History(_) => false,
+            rows::Entry::History { .. } => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
         let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
@@ -252,10 +259,18 @@ impl Drawn {
         }
     }
 
-    /// Note where `entry` went: the history row or an item.
+    /// Note where `entry` went: the history row, on its own line under any
+    /// blank row above it, or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
-            rows::Entry::History(_) => self.history = area,
+            rows::Entry::History { gap, .. } => {
+                let skip = u16::from(gap);
+                self.history = area.filter(|area| area.height > skip).map(|area| Rect {
+                    y: area.y + skip,
+                    height: 1,
+                    ..area
+                });
+            }
             rows::Entry::Plan(plan) => self.plan = area.map(|area| (area, plan.path.clone())),
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {

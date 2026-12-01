@@ -3,10 +3,9 @@
 mod chat;
 mod modal;
 mod normal;
-mod panels;
 
 use super::agent_views::input_is_prompt_answer;
-use super::{App, AppState, Dialog, ModalKind, NotificationType, PanelFocus};
+use super::{App, AppState, Dialog, ModalKind, NotificationType};
 use crate::{events::UiEvent, input::InputHistory, terminal::KeyResult};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -27,10 +26,6 @@ impl App {
         }
         self.notifications.current = None;
         self.clear_selection();
-        // A key brings each list scrolled by the wheel back to its
-        // highlight.
-        self.follow_highlights();
-        self.keep_channel_focus_on_screen();
         let just_queued = self.pending.just_queued.take();
 
         // Enter right after queueing a message sends it now: the event
@@ -159,30 +154,6 @@ impl App {
             &mut self.input.command_history
         } else {
             &mut self.input.history
-        }
-    }
-
-    /// Get the next visible panel when Tab is pressed.
-    fn next_panel_focus(&self) -> PanelFocus {
-        const CYCLE: [PanelFocus; 4] = [
-            PanelFocus::Chat,
-            PanelFocus::Records,
-            PanelFocus::Sandbox,
-            PanelFocus::Swarm,
-        ];
-        let current = CYCLE.iter().position(|&p| p == self.focus).unwrap_or(0);
-        (1..CYCLE.len())
-            .map(|step| CYCLE[(current + step) % CYCLE.len()])
-            .find(|&panel| self.panel_visible(panel))
-            .unwrap_or(PanelFocus::Chat)
-    }
-
-    pub(super) fn panel_visible(&self, panel: PanelFocus) -> bool {
-        match panel {
-            PanelFocus::Chat => true,
-            PanelFocus::Records => self.record_panel_visible(),
-            PanelFocus::Sandbox => self.sandbox_panel_visible(),
-            PanelFocus::Swarm => self.swarm_panel_visible(),
         }
     }
 

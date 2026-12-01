@@ -207,20 +207,6 @@ impl HostAction {
             Self::Destroy => "destroy machine",
         }
     }
-
-    /// Key that works it in the tab.
-    #[must_use]
-    pub const fn key(self) -> char {
-        match self {
-            Self::Pull => 'p',
-            Self::Sleep => 's',
-            Self::Wake => 'w',
-            Self::Flip => 'm',
-            Self::StopRunner => 'x',
-            Self::MoveAnyway => 'f',
-            Self::Destroy => 'd',
-        }
-    }
 }
 
 /// Everything the HOST tab shows for the agent on screen.

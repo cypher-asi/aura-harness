@@ -140,6 +140,12 @@ async fn adopt_machine(
     adopt_machine_at(hub, fake, (agent, project, branch), domain).await
 }
 
+/// The owner label a machine of the local profile is made with.
+fn local_owner_label() -> std::collections::BTreeMap<String, String> {
+    let tag = names::owner_tag(&Owner::Local);
+    [(names::LABEL_OWNER.to_string(), tag)].into()
+}
+
 /// [`adopt_machine`] on a machine whose node answers at `domain` (a
 /// `http://` one for a node a test serves).
 async fn adopt_machine_at(
@@ -162,7 +168,7 @@ async fn adopt_machine_at(
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
-        labels: std::collections::BTreeMap::new(),
+        labels: local_owner_label(),
         source: None,
         created_ms: 0,
         boot_ms: 0,
@@ -238,6 +244,8 @@ mod disk_full;
 mod github;
 pub(super) mod mail;
 mod mail_acks;
+mod node_log;
+mod plan_routes;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;

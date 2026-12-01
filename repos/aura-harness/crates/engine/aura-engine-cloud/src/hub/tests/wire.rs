@@ -90,16 +90,6 @@ fn soft_errors_and_model_retries_reach_the_user() {
         map_outbound(soft),
         Some(RemoteEvent::Warning("Rate limited: slow down".into()))
     );
-    let progress = |stage: &str, message: Option<&str>| {
-        OutboundMessage::Progress(aura_core_protocol::ProgressMsg {
-            stage: stage.into(),
-            tool_name: None,
-            elapsed_ms: None,
-            message: message.map(Into::into),
-            reset_text_bytes: None,
-            reset_thinking_bytes: None,
-        })
-    };
     let retrying = "Retrying in 8s after a 529 overload (attempt 4)";
     assert_eq!(
         map_outbound(progress("model_retrying", Some(retrying))),
@@ -125,6 +115,43 @@ fn soft_errors_and_model_retries_reach_the_user() {
         )),
         None
     );
+}
+
+#[test]
+fn a_call_moved_to_another_plan_account_reaches_the_user() {
+    let switch = |reason: &str| {
+        let notice = serde_json::json!({
+            "plan": "claude", "from": "a@x.com", "to": "b@x.com", "reason": reason, "window": "5h"
+        });
+        map_outbound(progress(
+            aura_agent::PROGRESS_PLAN_SWITCH,
+            Some(&notice.to_string()),
+        ))
+    };
+    assert_eq!(
+        switch("sign_in"),
+        Some(RemoteEvent::Warning(
+            "Claude plan a@x.com could not sign in; continuing on b@x.com.".into()
+        ))
+    );
+    assert_eq!(
+        switch("near"),
+        Some(RemoteEvent::Status(
+            "Claude plan a@x.com is close to its 5-hour limit; continuing on b@x.com.".into()
+        )),
+        "only close to a limit: a note, not a warning"
+    );
+}
+
+fn progress(stage: &str, message: Option<&str>) -> OutboundMessage {
+    OutboundMessage::Progress(aura_core_protocol::ProgressMsg {
+        stage: stage.into(),
+        tool_name: None,
+        elapsed_ms: None,
+        message: message.map(Into::into),
+        reset_text_bytes: None,
+        reset_thinking_bytes: None,
+    })
 }
 
 #[test]

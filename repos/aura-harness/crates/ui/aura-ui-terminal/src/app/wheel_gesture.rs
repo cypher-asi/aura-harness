@@ -13,7 +13,7 @@
 //! This is the one rule for every panel, as [`super::wheel_views`] is for
 //! keeping a list's highlight where it is.
 
-use super::{contains, App, InputView, PanelFocus};
+use super::{contains, App, InputView, Pane};
 use crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ pub(crate) enum WheelTarget {
     /// The input box's text
     Input,
     /// A panel
-    Panel(PanelFocus),
+    Panel(Pane),
 }
 
 /// The gesture in progress: its target and its last notch.
@@ -153,10 +153,10 @@ impl App {
             WheelTarget::QueuePanel => self.queue_scroll_rows(),
             WheelTarget::Input => self.areas.input,
             WheelTarget::Panel(panel) => match panel {
-                PanelFocus::Swarm => self.areas.swarm,
-                PanelFocus::Records => self.areas.records,
-                PanelFocus::Sandbox => self.areas.sandbox,
-                PanelFocus::Chat => self.areas.chat,
+                Pane::Agents => self.areas.swarm,
+                Pane::Records => self.areas.records,
+                Pane::Side => self.areas.sandbox,
+                Pane::Chat => self.areas.chat,
             },
         }
     }

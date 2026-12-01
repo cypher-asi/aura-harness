@@ -79,7 +79,9 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// to sync · ● CLAUDE MAX 20X`.
 /// It follows the model as it changes; when no sign-in serves it (a local
 /// model, say) the first one is shown. The dot reflects API connectivity.
-fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
+/// A front end that draws the chrome shows it in its own top bar, as the
+/// header row is not drawn then.
+pub fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
     let (icon, icon_color) = if app.api_active() {
         ("● ", theme.colors.success)
     } else {

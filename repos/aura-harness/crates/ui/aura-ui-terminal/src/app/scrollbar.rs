@@ -195,7 +195,6 @@ impl App {
             target: bar.target,
             anchor: if on_thumb { at - start } else { length / 2 },
         };
-        self.focus = super::PanelFocus::Chat;
         self.clear_selection();
         self.select.scrollbar_grab = Some(grab);
         if !on_thumb {

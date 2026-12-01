@@ -14,7 +14,7 @@ pub const SWITCH_GAP: u16 = 2;
 
 /// Columns either side of the label that light with it under the pointer
 /// and take its clicks: the left one from the gap before it, the right
-/// one from the footer's edge inset.
+/// one from the gap before the context ring, or the footer's edge inset.
 const SWITCH_PAD: u16 = 1;
 
 /// A move that landed on the other placement.
@@ -87,8 +87,8 @@ pub(crate) fn switch_button(rect: Rect) -> Rect {
 }
 
 impl App {
-    /// Note the footer row drawn this frame, for the pointer on the
-    /// switch.
+    /// Note the footer row drawn this frame, left of the context ring,
+    /// for the pointer on the switch.
     pub fn set_footer_area(&mut self, area: Rect) {
         let row = Rect { height: 1, ..area };
         self.host.cloud.switch =

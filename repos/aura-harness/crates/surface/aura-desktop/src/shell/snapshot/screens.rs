@@ -179,8 +179,16 @@ fn cloud_agents_are_marked_in_the_list_and_the_footer() {
         },
     ]);
     let screen = h.screen();
-    assert!(screen.contains("Agent01 ☁  "), "{screen}");
-    assert!(screen.contains("Planner ☁  Alice"), "{screen}");
+    let cloud_at = |name: &str| {
+        let row = screen
+            .lines()
+            .find(|row| row.contains(name))
+            .unwrap_or_default();
+        row.find('☁').map(|at| row[..at].chars().count())
+    };
+    assert!(cloud_at("Agent01").is_some(), "{screen}");
+    assert_eq!(cloud_at("Planner"), cloud_at("Agent01"), "{screen}");
+    assert!(screen.contains("Planner  Alice"), "{screen}");
     assert!(screen.contains("● Ready  ☁  cloud"), "{screen}");
     snapshot("cloud", &mut h);
 }

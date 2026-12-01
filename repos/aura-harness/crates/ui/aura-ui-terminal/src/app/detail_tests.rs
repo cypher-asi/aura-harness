@@ -50,13 +50,34 @@ fn app_with_sandbox() -> (tempfile::TempDir, App) {
     (dir, app)
 }
 
+/// Click KERNEL's row `index`, its rows laid out from screen row 1.
+fn click_record(app: &mut App, index: u16) {
+    app.areas.records = Some(Rect::new(80, 0, 30, 10));
+    app.set_record_rows_area(Rect::new(81, 1, 28, 8));
+    app.handle_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        85,
+        1 + index,
+    ));
+}
+
+/// Click the sandbox's row `index`, its rows laid out from screen row 11.
+fn click_sandbox(app: &mut App, index: u16) {
+    app.areas.sandbox = Some(Rect::new(80, 10, 30, 10));
+    app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
+    app.handle_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        85,
+        11 + index,
+    ));
+}
+
 #[test]
-fn enter_on_record_opens_it_and_esc_closes() {
+fn clicking_a_record_opens_it_and_esc_closes() {
     let mut app = App::new();
     app.process_command(UiCommand::NewRecord(record(1)));
-    app.focus = PanelFocus::Records;
 
-    app.handle_key(key(KeyCode::Enter));
+    click_record(&mut app, 0);
     assert_eq!(app.detail_view(), Some(&DetailView::Record));
 
     app.set_detail_bounds(10, 5);
@@ -71,7 +92,6 @@ fn enter_on_record_opens_it_and_esc_closes() {
 
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.detail_view(), None);
-    assert_eq!(app.focus(), PanelFocus::Records);
 }
 
 #[test]
@@ -92,7 +112,6 @@ fn hovering_and_clicking_a_record_opens_it() {
     assert_eq!(app.detail_view(), None);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 2));
-    assert_eq!(app.focus(), PanelFocus::Records);
     assert_eq!(app.selected_record(), 1);
     assert_eq!(app.detail_view(), Some(&DetailView::Record));
 }
@@ -101,8 +120,7 @@ fn hovering_and_clicking_a_record_opens_it() {
 fn typing_while_open_does_not_reach_the_input() {
     let mut app = App::new();
     app.process_command(UiCommand::NewRecord(record(1)));
-    app.focus = PanelFocus::Records;
-    app.handle_key(key(KeyCode::Enter));
+    click_record(&mut app, 0);
 
     app.handle_key(key(KeyCode::Char('x')));
     assert!(app.input().is_empty());
@@ -111,16 +129,14 @@ fn typing_while_open_does_not_reach_the_input() {
 }
 
 #[test]
-fn enter_on_sandbox_file_opens_it_but_folders_still_expand() {
+fn clicking_a_sandbox_file_opens_it_but_folders_still_expand() {
     let (_dir, mut app) = app_with_sandbox();
-    app.focus = PanelFocus::Sandbox;
 
-    app.handle_key(key(KeyCode::Enter));
+    click_sandbox(&mut app, 0);
     assert_eq!(app.detail_view(), None);
     assert!(app.sandbox().rows()[0].expanded);
 
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click_sandbox(&mut app, 1);
     let Some(DetailView::File(file)) = app.detail_view() else {
         panic!("expected a file view, got {:?}", app.detail_view());
     };
@@ -151,9 +167,7 @@ fn clicking_a_sandbox_file_opens_or_replaces_the_view() {
 fn wheel_over_chat_scrolls_the_open_view() {
     let (_dir, mut app) = app_with_sandbox();
     app.areas.chat = Some(Rect::new(0, 0, 60, 20));
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click_sandbox(&mut app, 1);
 
     app.handle_mouse(mouse(MouseEventKind::ScrollDown, 10, 10));
     assert_eq!(app.detail_scroll(), 3);
@@ -164,16 +178,14 @@ fn wheel_over_chat_scrolls_the_open_view() {
 fn clearing_records_closes_only_a_record_view() {
     let (_dir, mut app) = app_with_sandbox();
     app.process_command(UiCommand::NewRecord(record(1)));
-    app.focus = PanelFocus::Sandbox;
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click_sandbox(&mut app, 1);
     app.process_command(UiCommand::ClearRecords);
     assert!(matches!(app.detail_view(), Some(DetailView::File(_))));
 
     app.handle_key(key(KeyCode::Esc));
     app.process_command(UiCommand::NewRecord(record(2)));
-    app.focus = PanelFocus::Records;
-    app.handle_key(key(KeyCode::Enter));
+    click_record(&mut app, 0);
+    assert_eq!(app.detail_view(), Some(&DetailView::Record));
     app.process_command(UiCommand::ClearRecords);
     assert_eq!(app.detail_view(), None);
 }
@@ -182,8 +194,7 @@ fn clearing_records_closes_only_a_record_view() {
 fn setting_records_closes_a_record_view() {
     let mut app = App::new();
     app.process_command(UiCommand::NewRecord(record(1)));
-    app.focus = PanelFocus::Records;
-    app.handle_key(key(KeyCode::Enter));
+    click_record(&mut app, 0);
     assert_eq!(app.detail_view(), Some(&DetailView::Record));
 
     app.process_command(UiCommand::SetRecords(vec![record(2), record(3)]));

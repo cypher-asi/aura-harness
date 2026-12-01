@@ -177,13 +177,13 @@ async fn failed_exchange_and_unlink() {
 
     link_by_paste(&manager).await;
     assert!(manager
-        .unlink(ProviderKind::Claude)
+        .unlink(ProviderKind::Claude, None)
         .await
         .unwrap()
         .is_some());
     assert!(manager.links().is_empty());
     assert!(manager
-        .unlink(ProviderKind::Claude)
+        .unlink(ProviderKind::Claude, None)
         .await
         .unwrap()
         .is_none());

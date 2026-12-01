@@ -1,5 +1,5 @@
 //! The context ring and the card above it, drawn over the blank cells the
-//! terminal UI keeps for them at the bottom right of the chat text.
+//! terminal UI keeps for them at the right end of the footer.
 //!
 //! The ring is the same arc the glyph atlas sketches for an exact share.
 //! The card is a panel, not a box of terminal characters: how full the

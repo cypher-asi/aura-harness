@@ -713,6 +713,18 @@ Generated files are matched by name at any depth:
 | `CHANGELOG.md` | Union of both sides (`git merge-file --union` on the three stages), so both new entries stay |
 | `Cargo.lock` | The target's side, then `cargo metadata --format-version 1` in its folder brings it up to date with the merged manifests |
 | `package-lock.json` | The target's side, then `npm install --package-lock-only --ignore-scripts` |
+| A union file of the target | Union of both sides, as `CHANGELOG.md` |
+
+Union files are lists every branch of a kind only adds lines to (the
+Postgres stores' lists: `repos/aura-harness/docs/postgres-stores.md`).
+They are the files the target's `.gitattributes` gives `merge=union`, or
+that a pattern of `union = [...]` in the target's `.aura/merge-queue.toml`
+names, both read from the target's commit, so a push can't mark its own
+files (`union_files.rs`). `.gitattributes` also makes git union them in
+agents' own merges of main, so they seldom conflict at all; prefer it.
+Union keeps both versions of a line both sides changed, so the files hold
+list lines only, and a broken result fails the build or tests like any
+other.
 
 - If every conflict is in one of them, they are resolved, added and
   committed with the queue's merge message, and the entry goes on to the
@@ -730,7 +742,8 @@ Generated files are matched by name at any depth:
 
 - When a push is queued, the hub records which files the entry changes
   (`MergeEntry::files`, from `git diff --name-only <target>...<head>`,
-  `overlap::changed_files`). Generated files don't count.
+  `overlap::changed_files`). Generated files and the target's union files
+  don't count.
 - The work in flight is every queued or running entry, and every branch
   whose last entry failed and hasn't merged since: its agent is fixing
   it (`overlap::open_work`). Each local channel member's worktree on a
@@ -1044,6 +1057,74 @@ fails or holds the member as any failed member start does.
 
 The tools are registered when the app starts: a build with them needs a
 restart before coordinators get them.
+
+## 15. The coordinator sees why a member is stuck, and acts on it
+
+A member stopped by a plan limit used to look free to its coordinator:
+its hold never reached the coordinator, `assign` said its work was
+"starting now", and nothing showed why. Now a held member looks held,
+the right party hears of it once, and the coordinator can read what a
+member did and act on its members (`coordinator_view/troubles.rs`,
+`member_log/`, `members/`, `agents/coordinated.rs`).
+
+**Held members look held.** The `<channel>` block's member lines say
+`held: sign-in`, `held: plan limit`, `held: retrying`, `starting`,
+`stalled` or `failed` where they used to say `free`; a working or free
+member's line is as before. `get_agent_state` says `waiting on a plan
+limit` with why, and `assign` to a held member says its work waits until
+the limit resets, or, when its error names no reset, until a model call
+works again. Another member's call working says nothing of a held
+member's account, so it doesn't end a hold that names its reset; a
+sign-in or a newly linked account ends any. Rows of `list_agents` and
+`get_agent_state` add `update_failed`, `low_disk` and `plan_fallback`
+only when they apply.
+
+**Word of a held member, once.** A sign-in or plan-limit hold of a
+member that owes work is diagnosed when it starts:
+
+| Hold | Who hears | What it says |
+|---|---|---|
+| plan limit, on a cloud machine (through a cloud channel or moved there on its own), while another account of that plan has room | the coordinator, as a notice | its turn ran without that account: `retry` it; held again after a retry, `cloud_replace` it |
+| plan limit otherwise | the channel, as a post | it waits; to go on sooner, link another account, or let it use zOS credits |
+| sign-in | the channel, as a post | it waits for the user to sign in again |
+
+A post runs no model; the coordinator sees it as one line on its next
+turn. Lines gather for 15 seconds, since a restart or an update holds
+many members within seconds, and go out as soon as that is over.
+Members whose lines read the same share one, and a member is told of
+once until a model call of its own works or its coordinator retries it:
+holds that come and go don't wake anyone again, but a hold after a
+retry does.
+
+**`member_log { member, source?, turn?, max_chars? }`** reads what a
+member of the caller's channel did, without reading its work: `turns`
+(default) one of its last 5 turns from its record (prompt, tool calls
+and results, errors and reply, its thinking left out), `app` this app's
+log lines about it, or `machine` the end of its cloud machine's node log,
+read over the shell within 60 s without waking the machine or claiming
+its node. What it returns is redacted and cut to 2,000 characters
+(`max_chars` from 500 to 4,000), its first line and newest part kept.
+
+**`manage_members { action, members, reason?, user_approved? }`** acts
+on up to 20 members of the caller's channel at once, and answers one line
+per outcome naming its members:
+
+| Action | Does | Refused when |
+|---|---|---|
+| `archive` | moves a finished member to the Archive, as `/archive` does | it or its subagents work, start, move or have work queued; another user's machine holds it |
+| `unarchive` | brings an archived member back, with its worktree | it isn't archived |
+| `stop` | stops its turn, here or on its machine | it isn't in a turn |
+| `retry` | lets its sign-in, plan-limit, retry or start hold go now; a cloud member's node first gets its plan routes again, its machine given every secret they name | it isn't held; it was retried less than 10 minutes ago |
+| `fallback_zos` | at its Claude plan's limit it goes on with zOS credits; one held on that limit goes on at once | no `user_approved: true`; zOS isn't signed in |
+| `fallback_off` | a plan limit stops it again | |
+
+None of these wakes the coordinator: what it asked of a member it
+archives or stops is taken back first, so nobody tells it what it did.
+Others the member owed hear it was archived or stopped. Each member's
+chat says what was done to it, and why when `reason` is given.
+
+The two tools' definitions are at most 1,200 characters together. Like the
+other coordinator tools they are registered when the app starts.
 
 ## Defaults chosen
 

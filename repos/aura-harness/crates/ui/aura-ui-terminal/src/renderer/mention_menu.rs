@@ -56,7 +56,8 @@ pub(super) fn render_mention_menu(frame: &mut Frame, chat: Rect, app: &App, them
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// One match, `width` columns: `@path`, and a member's name and role.
+/// One match, `width` columns: `@path` (a folder's `secondary`), and a
+/// member's name, in the list's first tier, then its role in the second.
 fn candidate_line<'a>(
     candidate: &MentionCandidate,
     selected: bool,
@@ -66,17 +67,20 @@ fn candidate_line<'a>(
     let color = if candidate.is_dir {
         theme.colors.secondary
     } else {
-        theme.colors.foreground
+        theme.colors.list_primary
     };
     let mut spans = vec![Span::styled(
         format!("@{}", candidate.path),
         Style::default().fg(color),
     )];
     if let Some(member) = &candidate.member {
-        spans.push(Span::raw(format!("  {}", member.name)));
+        spans.push(Span::styled(
+            format!("  {}", member.name),
+            Style::default().fg(theme.colors.list_primary),
+        ));
         spans.push(Span::styled(
             format!("  {}", member.role),
-            Style::default().fg(theme.colors.muted),
+            Style::default().fg(theme.colors.list_secondary),
         ));
     }
     list_item(spans, selected, width, theme)

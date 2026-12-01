@@ -69,6 +69,31 @@ fn center(cell: Rectangle, t: f32) -> (f32, f32) {
     (x, y)
 }
 
+/// A side of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// The left and right edges of the line [`draw`] runs down through
+/// `cell` for the box-drawing character `c`, when it runs one from top
+/// to bottom with nothing branching off it to the `inner` side: where a
+/// fill on that side meets the line.
+pub fn upright_line(c: char, cell: Rectangle, inner: Side) -> Option<(f32, f32)> {
+    let [up, right, down, left] = box_edges(c)?;
+    let branch = match inner {
+        Side::Left => left,
+        Side::Right => right,
+    };
+    if up == 0 || up != down || branch > 0 {
+        return None;
+    }
+    let width = f32::from(up) * light(cell);
+    let (x, _) = center(cell, width);
+    Some((x, x + width))
+}
+
 fn rect(out: &mut Vec<Quad>, x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 4]) {
     out.extend(Quad::solid(x0, y0, x1, y1, color));
 }
@@ -78,8 +103,37 @@ pub fn phase(at: f32) -> u8 {
     ((at - at.floor()) * 256.0) as u8
 }
 
+/// The first of the private-use characters that stand for a fold chevron
+/// part way round from pointing right, `▸`, to pointing down, `▾`: one for
+/// each [`CHEVRON_STEP`] degrees, which a chevron turning on a click is
+/// drawn as between the two.
+const CHEVRON: u32 = 0x10_FE00;
+/// Degrees between two of those characters.
+const CHEVRON_STEP: f32 = 2.0;
+
+/// The character of a fold chevron turned `degrees` from pointing right
+/// toward pointing down.
+pub fn chevron(degrees: f32) -> char {
+    let step = (degrees.clamp(0.0, 90.0) / CHEVRON_STEP).round() as u32;
+    char::from_u32(CHEVRON + step).unwrap_or('▸')
+}
+
+/// How far round from pointing right the fold chevron `c` is, in degrees,
+/// when it is one: `▸`, `▾`, or one turning between them.
+fn chevron_degrees(c: char) -> Option<f32> {
+    match c {
+        '▸' => Some(0.0),
+        '▾' => Some(90.0),
+        _ => {
+            let degrees = u32::from(c).checked_sub(CHEVRON)? as f32 * CHEVRON_STEP;
+            (degrees <= 90.0).then_some(degrees)
+        }
+    }
+}
+
 /// Whether `c` is a shape drawn into the atlas by [`sketch`]: the
-/// symbols below, and the context ring at its exact share.
+/// symbols below, the fold chevron at any angle, and the context ring at
+/// its exact share.
 fn is_sketched(c: char) -> bool {
     matches!(
         c,
@@ -94,13 +148,11 @@ fn is_sketched(c: char) -> bool {
                 | '✘'
                 | '✕'
                 | '✖'
-                | '▸'
                 | '►'
                 | '▶'
                 | '◂'
                 | '◄'
                 | '◀'
-                | '▾'
                 | '▼'
                 | '▴'
                 | '▲'
@@ -130,7 +182,8 @@ fn is_sketched(c: char) -> bool {
                 | '☐'
                 | '☒'
                 | '▣'
-    ) || aura_ui_terminal::context_ring_percent(c).is_some()
+    ) || chevron_degrees(c).is_some()
+        || aura_ui_terminal::context_ring_percent(c).is_some()
 }
 
 fn stamp_char(out: &mut Vec<Quad>, atlas: &mut Atlas, c: char, cell: Rectangle, color: [u8; 4]) {

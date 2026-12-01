@@ -118,6 +118,54 @@ fn the_exact_context_rings_are_sketched_and_the_characters_past_them_are_not() {
 }
 
 #[test]
+fn a_fold_chevron_is_two_strokes_as_tall_as_capitals_open_on_the_side_it_points_from() {
+    // At 8.4 × 18 the chevron is 9.2 px long, around the cell's middle,
+    // (21, 45).
+    let (quads, text) = drawn('▸', cell(16.8, 36.0));
+    let at = |x: i32, y: i32| coverage(&quads, text.atlas(), x, y);
+    assert!(
+        at(19, 41) > 128 && at(19, 48) > 128,
+        "the arms reach far up and down"
+    );
+    assert!(
+        at(22, 44) > 128 && at(22, 45) > 128,
+        "they meet on the right"
+    );
+    assert_eq!(at(19, 45), 0, "open on the left");
+
+    let (quads, text) = drawn('▾', cell(16.8, 36.0));
+    let at = |x: i32, y: i32| coverage(&quads, text.atlas(), x, y);
+    assert!(
+        at(17, 43) > 128 && at(24, 43) > 128,
+        "the arms reach across the cell"
+    );
+    assert!(at(20, 46) > 128 && at(21, 46) > 128, "they meet below");
+    assert_eq!(at(21, 43), 0, "open on top");
+}
+
+#[test]
+fn a_turning_chevron_is_a_character_for_each_step_from_right_to_down() {
+    assert_eq!(chevron_degrees('▸'), Some(0.0));
+    assert_eq!(chevron_degrees('▾'), Some(90.0));
+    assert_eq!(chevron_degrees(chevron(0.0)), Some(0.0));
+    assert_eq!(chevron_degrees(chevron(44.0)), Some(44.0));
+    assert_eq!(
+        chevron_degrees(chevron(120.0)),
+        Some(90.0),
+        "down is as far as it goes"
+    );
+    // Turned 46°, one arm is about upright and the other about level.
+    let (quads, text) = drawn(chevron(45.0), cell(16.8, 36.0));
+    let at = |x: i32, y: i32| coverage(&quads, text.atlas(), x, y);
+    assert!(
+        at(22, 42) > 128 && at(18, 46) > 128,
+        "half way it points down and right"
+    );
+    let past = char::from_u32(u32::from(chevron(90.0)) + 1).expect("a character");
+    assert!(!is_sketched(past));
+}
+
+#[test]
 fn the_context_ring_fills_clockwise_from_the_top_over_a_faint_track() {
     // At 8.4 × 18 the ring is centered on the right edge of the cell,
     // (25.2, 45), its stroke 3.4 to 5.4 px out: pixels wholly on it up to
@@ -250,6 +298,32 @@ fn a_symbol_is_drawn_once_for_each_place_in_a_pixel() {
         }
     }
     assert!(ink > 255 * 6, "a check mark's worth of ink: {ink}");
+}
+
+#[test]
+fn an_upright_lines_edges_are_where_its_stroke_is_inked() {
+    let at = cell(16.8, 36.0);
+    let lines = [
+        ('│', Side::Left),
+        ('│', Side::Right),
+        ('┃', Side::Left),
+        ('┤', Side::Right),
+        ('├', Side::Left),
+    ];
+    for (c, inner) in lines {
+        let (x0, x1) = upright_line(c, at, inner).unwrap_or_else(|| panic!("{c}"));
+        let (quads, text) = drawn(c, at);
+        // Above the middle, where only the upright stroke is.
+        let inked = |x: f32| coverage(&quads, text.atlas(), x as i32, 38) > 0;
+        assert!(inked(x0) && inked(x1 - 1.0), "{c}: {x0}..{x1}");
+        assert!(!inked(x0 - 1.0) && !inked(x1), "{c}: {x0}..{x1}");
+    }
+    assert_eq!(upright_line('├', at, Side::Right), None, "it branches in");
+    assert_eq!(upright_line('┤', at, Side::Left), None);
+    assert_eq!(upright_line('─', at, Side::Left), None, "nothing upright");
+    assert_eq!(upright_line('┐', at, Side::Left), None, "half way down");
+    assert_eq!(upright_line('╭', at, Side::Right), None);
+    assert_eq!(upright_line('a', at, Side::Right), None);
 }
 
 #[test]

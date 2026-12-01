@@ -145,4 +145,5 @@ mod install_first;
 mod machines;
 mod provisioning;
 mod revive;
+mod routes;
 mod updates;

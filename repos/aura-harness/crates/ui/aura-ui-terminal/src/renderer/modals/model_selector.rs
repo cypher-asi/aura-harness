@@ -140,8 +140,9 @@ fn list_rows<'a>(
     rows
 }
 
-/// One model's row: the current one's check, the label and what it still
-/// needs (`not pulled`, `/login <provider>`).
+/// One model's row: the current one's check, the label in the list's
+/// first tier and what it still needs (`not pulled`, `/login <provider>`)
+/// in the second.
 fn model_row<'a>(
     app: &App,
     model: &'a ModelOptionView,
@@ -165,9 +166,9 @@ fn model_row<'a>(
         Span::styled(check, Style::default().fg(theme.colors.success)),
         Span::styled(
             model.label.as_str(),
-            Style::default().fg(theme.colors.foreground),
+            Style::default().fg(theme.colors.list_primary),
         ),
-        Span::styled(note, Style::default().fg(theme.colors.warning)),
+        Span::styled(note, Style::default().fg(theme.colors.list_secondary)),
     ];
     list_item(spans, selected, width, theme)
 }

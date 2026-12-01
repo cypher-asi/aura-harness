@@ -200,8 +200,7 @@ impl Pen<'_, '_> {
             if flow.fold_hovered(card) {
                 self.fold_button(at, y);
             }
-            let marker = if placed.folded { "▸" } else { "▾" };
-            self.write(marker, (at, y), colors.secondary, Align::Left);
+            self.fold_marker(placed.folded, (at, y), colors.secondary);
             at += 2.0;
         }
         let (glyph, color) = status_glyph(node.status, colors);

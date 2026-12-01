@@ -1,7 +1,7 @@
 //! The agent's turn: where it starts in the chat, and the kernel records it
 //! wrote.
 
-use super::{App, NotificationType};
+use super::{App, DetailView, NotificationType};
 use crate::components::Message;
 use crate::events::MessageRole;
 
@@ -20,9 +20,9 @@ impl App {
             .map(Message::timestamp_ms)
     }
 
-    /// Highlight the first kernel record of the turn whose prompt was sent
-    /// at `started_ms`, with the records panel focused so the arrow keys
-    /// step through the turn's records in order.
+    /// Show the first kernel record of the turn whose prompt was sent at
+    /// `started_ms` over the chat, lit on the KERNEL tab above the turn's
+    /// other records.
     pub(super) fn show_turn_records(&mut self, started_ms: u64) {
         let since = started_ms.saturating_sub(RECORD_CLOCK_SLACK_MS);
         let Some(index) = self.records.items.iter().position(|r| r.ts_ms >= since) else {
@@ -32,6 +32,8 @@ impl App {
             ));
             return;
         };
-        self.show_kernel_record(index);
+        if self.show_kernel_record(index) {
+            self.open_detail(DetailView::Record);
+        }
     }
 }

@@ -20,11 +20,10 @@ fn queue_with_agents() -> MergeQueueView {
     queue
 }
 
-/// QUEUE with that queue, `RE36` a listed rust-engineer, the focus on the
-/// chat, and the events the app sends.
+/// QUEUE with that queue, `RE36` a listed rust-engineer, and the events
+/// the app sends.
 fn app() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = queue_app_with_events();
-    super::channel_queue::focus(&mut app, crate::app::PanelFocus::Chat);
     app.process_command(UiCommand::SetAgents(vec![AgentSummary {
         id: "re".to_string(),
         name: "rust-engineer #36".to_string(),
@@ -152,10 +151,8 @@ fn test_the_branch_link_still_opens_github_beside_an_agent_link() {
 
 #[test]
 fn test_the_detail_names_the_agent_by_the_same_link() {
-    use crossterm::event::KeyCode;
     let (mut app, mut rx) = app();
-    super::channel_queue::focus_side(&mut app);
-    super::channel_queue::press(&mut app, KeyCode::Enter);
+    super::channel_queue::open_entry(&mut app, "lexer");
     let buffer = draw(&mut app);
     let y = (0..buffer.area.height)
         .find(|&y| super::channel_queue::row_text(&buffer, y).contains("Agent"))

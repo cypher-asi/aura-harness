@@ -169,6 +169,14 @@ pub struct PlanTemplate {
     /// The placeholder, filled in on the machine by `aura node claim`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
+    /// The linked account whose token `env` holds (its link id), when the
+    /// plan may have several; the node routes the plan's calls between
+    /// them. `None` for a slot no account fills, and from older hubs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// That account as the user knows it (its email).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl std::fmt::Debug for PlanTemplate {
@@ -178,6 +186,7 @@ impl std::fmt::Debug for PlanTemplate {
             .field("env", &self.env)
             .field("headers", &self.headers.len())
             .field("placeholder", &self.placeholder.is_some())
+            .field("account", &self.account)
             .finish()
     }
 }
@@ -291,6 +300,8 @@ mod tests {
                 headers: vec![("anthropic-beta".into(), "oauth-2025-04-20".into())],
                 system_preamble: None,
                 placeholder: Some("bxds_secret-placeholder".into()),
+                account: None,
+                label: None,
             }],
             git: Some(GitClaim {
                 branch: "aura/reviewer-re36".into(),

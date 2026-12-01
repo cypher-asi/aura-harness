@@ -201,69 +201,47 @@ fn test_typed_newlines_grow_the_input_box_a_row_each() {
     assert!(!rows.join("\n").contains('↵'));
 }
 
-/// Shift+Enter on an empty prompt opens a second row, wherever the focus
-/// is and whether or not a turn is running.
+/// Shift+Enter on an empty prompt opens a second row, whether or not a
+/// turn is running.
 #[test]
 fn test_shift_enter_on_an_empty_prompt_grows_the_box() {
-    use crate::app::PanelFocus;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let area = Rect::new(0, 0, 60, 20);
     let shift_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT);
-    for focus in [
-        PanelFocus::Chat,
-        PanelFocus::Swarm,
-        PanelFocus::Records,
-        PanelFocus::Sandbox,
-    ] {
-        for busy in [false, true] {
-            let mut app = app_with_model(None);
-            if busy {
-                submit_message(&mut app, "hi");
-                assert!(app.is_busy());
-            }
-            render_with_cursor(&mut app, 120);
-            tab_to(&mut app, focus);
-            assert_eq!(super::super::input::input_rows(area, &app, 20), 1);
-            let (before, _) = render_with_cursor(&mut app, 120);
-
-            app.handle_key(shift_enter);
-            assert_eq!(app.input(), "\n", "{focus:?} busy={busy}");
-            assert_eq!(
-                super::super::input::input_rows(area, &app, 20),
-                2,
-                "{focus:?} busy={busy}"
-            );
-            app.handle_key(shift_enter);
-            assert_eq!(super::super::input::input_rows(area, &app, 20), 3);
-
-            let (rows, (_, y)) = render_with_cursor(&mut app, 120);
-            assert_eq!(
-                divider_row(&before) - divider_row(&rows),
-                2,
-                "the box grows two rows: {rows:#?}"
-            );
-            // The cursor hides while the agent thinks.
-            if focus == PanelFocus::Chat && !busy {
-                assert_eq!(usize::from(y), divider_row(&rows) + 3, "busy={busy}");
-            }
-            assert!(!rows.join("\n").contains("Add a follow-up"));
-            assert!(!rows.join("\n").contains("Ask anything"));
+    for busy in [false, true] {
+        let mut app = app_with_model(None);
+        if busy {
+            submit_message(&mut app, "hi");
+            assert!(app.is_busy());
         }
-    }
-}
+        render_with_cursor(&mut app, 120);
+        assert_eq!(super::super::input::input_rows(area, &app, 20), 1);
+        let (before, _) = render_with_cursor(&mut app, 120);
 
-/// Press Tab until `focus` has the focus.
-fn tab_to(app: &mut crate::App, focus: crate::app::PanelFocus) {
-    use crossterm::event::{KeyCode, KeyEvent};
+        app.handle_key(shift_enter);
+        assert_eq!(app.input(), "\n", "busy={busy}");
+        assert_eq!(
+            super::super::input::input_rows(area, &app, 20),
+            2,
+            "busy={busy}"
+        );
+        app.handle_key(shift_enter);
+        assert_eq!(super::super::input::input_rows(area, &app, 20), 3);
 
-    for _ in 0..4 {
-        if app.focus() == focus {
-            break;
+        let (rows, (_, y)) = render_with_cursor(&mut app, 120);
+        assert_eq!(
+            divider_row(&before) - divider_row(&rows),
+            2,
+            "the box grows two rows: {rows:#?}"
+        );
+        // The cursor hides while the agent thinks.
+        if !busy {
+            assert_eq!(usize::from(y), divider_row(&rows) + 3);
         }
-        app.handle_key(KeyEvent::from(KeyCode::Tab));
+        assert!(!rows.join("\n").contains("Add a follow-up"));
+        assert!(!rows.join("\n").contains("Ask anything"));
     }
-    assert_eq!(app.focus(), focus);
 }
 
 /// The row of the divider above the prompt box.
@@ -367,23 +345,6 @@ fn test_wheel_over_a_short_input_leaves_it_alone() {
         after[n - INPUT_FROM_BOTTOM],
         "the input row is unchanged"
     );
-}
-
-#[test]
-fn test_clicking_the_input_box_focuses_the_chat_panel() {
-    use crate::app::PanelFocus;
-    use crossterm::event::{MouseButton, MouseEventKind};
-
-    let mut app = app_with_model(None);
-    app.focus = PanelFocus::Swarm;
-    render_rows(&mut app, 120);
-    let input = app.areas.input.expect("input drawn");
-    mouse_at(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Left),
-        (input.x + 4, input.y + 1),
-    );
-    assert_eq!(app.focus(), PanelFocus::Chat);
 }
 
 #[test]

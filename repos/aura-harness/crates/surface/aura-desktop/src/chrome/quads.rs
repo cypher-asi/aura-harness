@@ -1,6 +1,6 @@
 //! The title bars as quads.
 
-use super::glyphs::{archive_box, computer, corners, hamburger, plug, wrench};
+use super::glyphs::{archive_box, computer, corners, plug, wrench};
 use super::{BarLayout, Boxed, Chrome, Hit, Info, Kind};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
@@ -75,9 +75,6 @@ impl Chrome {
             if let Some(expand) = bar.expand {
                 self.expand_quads(&pen, bar, expand, out);
             }
-        }
-        if let Some(rect) = self.layout.side_toggle {
-            self.side_toggle_quads(&pen, rect, out);
         }
     }
 
@@ -204,16 +201,6 @@ impl Chrome {
         let middle = Point::new(rect.center_x().round(), rect.center_y().round());
         corners(&mut out.under, middle, (reach, pen.line), expanded, ink);
     }
-
-    /// The hamburger glyph under the window's close box, drawn bare with
-    /// no outline around its box; the pointer only brightens its ink.
-    fn side_toggle_quads(&self, pen: &Pen, mut rect: Rectangle, out: &mut Layers) {
-        rect.y += pen.top;
-        let (_, ink) = self.box_colors(pen, Hit::SideToggle);
-        // As wide as the window boxes' glyphs: their arm each way.
-        let arm = (pen.unit * 0.55).round();
-        hamburger(&mut out.under, rect, (arm, pen.line), ink);
-    }
 }
 
 /// The panel's info, right-aligned at the bar's end.
@@ -228,10 +215,10 @@ fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
     text.write(&mut out.over, &label, end);
 }
 
-/// A tab's box: outlined in the accent while the tab is shown, whether or
-/// not its bar has focus, with the label in the content gray; shaded under
-/// the pointer; otherwise outlined faintly with a muted label. Gives the
-/// ink of what is drawn in it.
+/// A tab's box: outlined in the accent while the tab is shown, with the
+/// label in the content gray; shaded under the pointer; otherwise
+/// outlined faintly with a muted label. Gives the ink of what is drawn in
+/// it.
 pub(super) fn tab_box(
     out: &mut Vec<Quad>,
     rect: Rectangle,

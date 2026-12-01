@@ -1,0 +1,43 @@
+//! The tools a channel coordinator's turns offer ([`COORDINATOR_TOOLS`]),
+//! and the names of those only coordinators have.
+
+use aura_exec_tools::agents::get_agent_state::GET_AGENT_STATE_TOOL_NAME;
+use aura_exec_tools::agents::list_agents::LIST_AGENTS_TOOL_NAME;
+use aura_exec_tools::agents::send_to_agent::SEND_TO_AGENT_TOOL_NAME;
+use aura_exec_tools::todo::{ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME};
+
+/// The tools a coordinator's turns offer, whatever its definition lists:
+/// it hands work out, checks on it and keeps its members going, and does
+/// none of the work itself.
+pub const COORDINATOR_TOOLS: &[&str] = &[
+    ASSIGN_TOOL_NAME,
+    QUEUE_STATUS_TOOL_NAME,
+    CHANNEL_TASKS_TOOL_NAME,
+    "queue_requeue",
+    "queue_cancel",
+    "queue_prioritize",
+    "queue_unpark",
+    "queue_hold",
+    "queue_resume",
+    "cloud_status",
+    "cloud_replace",
+    MEMBER_LOG_TOOL_NAME,
+    MANAGE_MEMBERS_TOOL_NAME,
+    SEND_TO_AGENT_TOOL_NAME,
+    LIST_AGENTS_TOOL_NAME,
+    GET_AGENT_STATE_TOOL_NAME,
+    TODO_WRITE_TOOL_NAME,
+];
+
+/// A coordinator's read-only view of its channel's merge queue.
+pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
+
+/// A coordinator's read-only view of its channel's tasks and plans.
+pub const CHANNEL_TASKS_TOOL_NAME: &str = "channel_tasks";
+
+/// A coordinator's read of its members' recent turns and logs.
+pub const MEMBER_LOG_TOOL_NAME: &str = "member_log";
+
+/// A coordinator's archive, restore, stop, retry and plan fallback of its
+/// members.
+pub const MANAGE_MEMBERS_TOOL_NAME: &str = "manage_members";

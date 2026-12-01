@@ -1,14 +1,12 @@
-//! QUEUE's entries as one item each: the pointer and the highlight fill
-//! an entry's four rows and nothing else, the keys move by entry, the
-//! wheel scrolls without moving the highlight, and Enter shows the
-//! entry's full detail until Esc or `← QUEUE` goes back.
+//! QUEUE's entries as one item each: the pointer fills an entry's four
+//! rows and nothing else, nothing is lit at rest, the wheel scrolls
+//! without moving the highlight, and a click shows the entry's full
+//! detail until `← QUEUE` goes back.
 
-use super::channel_queue::{
-    focus_side, press, queue_app, queue_buffer, resting_queue_app, send_queue, zode_queue, TALL,
-};
+use super::channel_queue::{open_entry, queue_app, queue_buffer, send_queue, zode_queue, TALL};
 use super::*;
 use crate::events::MergeEntryView;
-use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::buffer::Buffer;
 
 /// The rows from `from` to `to` of `buffer` whose cell at column `x` has
@@ -26,7 +24,7 @@ fn entry_at(buffer: &Buffer, title: &str) -> (u16, u16) {
 
 #[test]
 fn test_the_pointer_fills_the_four_rows_of_the_entry_under_it() {
-    let mut app = resting_queue_app();
+    let mut app = queue_app();
     send_queue(&mut app, zode_queue());
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
@@ -45,28 +43,19 @@ fn test_the_pointer_fills_the_four_rows_of_the_entry_under_it() {
 }
 
 #[test]
-fn test_the_highlight_fills_four_rows_and_down_moves_it_one_entry() {
+fn test_no_entry_is_lit_at_rest_and_the_arrows_leave_the_highlight() {
+    use crossterm::event::KeyCode;
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());
-    focus_side(&mut app);
     let theme = test_theme();
+    super::channel_queue::press(&mut app, KeyCode::Down);
     let buffer = queue_buffer(&mut app, &theme);
-    let selection = theme.colors.selection;
+    assert_eq!(app.selected_channel_queue_entry(), 0);
     let (x, first) = entry_at(&buffer, "lexer");
-    let rows = |buffer: &Buffer| rows_lit(buffer, x + 1, (first - 2, first + 12), selection);
-    assert_eq!(rows(&buffer), [first, first + 1, first + 2, first + 3]);
-    assert_eq!(app.selected_channel_queue_entry(), 0);
-
-    press(&mut app, KeyCode::Down);
-    let buffer = queue_buffer(&mut app, &theme);
-    assert_eq!(app.selected_channel_queue_entry(), 1);
-    let next = first + 4;
-    assert_eq!(rows(&buffer), [next, next + 1, next + 2, next + 3]);
-    press(&mut app, KeyCode::End);
-    queue_buffer(&mut app, &theme);
-    assert_eq!(app.selected_channel_queue_entry(), 2);
-    press(&mut app, KeyCode::Home);
-    assert_eq!(app.selected_channel_queue_entry(), 0);
+    for bg in [theme.colors.selection, theme.colors.surface_hover] {
+        let lit = rows_lit(&buffer, x + 1, (first - 2, first + 12), bg);
+        assert!(lit.is_empty(), "{bg:?}: {lit:?}");
+    }
 }
 
 #[test]
@@ -81,7 +70,6 @@ fn test_the_wheel_scrolls_entries_and_leaves_the_highlight() {
         })
         .collect();
     send_queue(&mut app, queue);
-    focus_side(&mut app);
     let rows = render_rows_sized(&mut app, 140, 30);
     let top = line_with(&rows, "entry-00");
     let column = u16::try_from(char_column(&rows[top], "entry-00")).unwrap();
@@ -96,17 +84,10 @@ fn test_the_wheel_scrolls_entries_and_leaves_the_highlight() {
     );
     assert!(!rows.iter().any(|row| row.contains("entry-00")));
     assert_eq!(app.selected_channel_queue_entry(), 0, "the highlight stays");
-    press(&mut app, KeyCode::Down);
-    let rows = render_rows_sized(&mut app, 140, 30);
-    assert_eq!(app.selected_channel_queue_entry(), 1);
-    assert!(
-        rows.iter().any(|row| row.contains("entry-01")),
-        "back to it"
-    );
 }
 
 /// `#zode`'s queue with a failure of tests and a broken target, on
-/// QUEUE with the failed entry highlighted.
+/// QUEUE.
 fn failed_detail_app() -> crate::App {
     let mut app = queue_app();
     let mut queue = zode_queue();
@@ -120,17 +101,15 @@ fn failed_detail_app() -> crate::App {
         ..queue.entries[1].clone()
     };
     send_queue(&mut app, queue);
-    focus_side(&mut app);
-    press(&mut app, KeyCode::Down);
     app
 }
 
 #[test]
-fn test_enter_shows_the_failing_tests_and_their_output_and_esc_comes_back() {
+fn test_the_detail_shows_the_failing_tests_and_their_output_first() {
     let mut app = failed_detail_app();
     let rows = render_rows_sized(&mut app, 140, TALL);
     assert!(rows[line_with(&rows, "escapes") + 3].contains("cli_golden_top_level_help"));
-    press(&mut app, KeyCode::Enter);
+    open_entry(&mut app, "escapes");
     let rows = render_rows_sized(&mut app, 140, TALL);
     let back = line_with(&rows, "← QUEUE");
     let broken = line_with(&rows, "main is broken");
@@ -153,19 +132,6 @@ fn test_enter_shows_the_failing_tests_and_their_output_and_esc_comes_back() {
     assert!(
         !rows.iter().any(|row| row.contains("lexer")),
         "that entry alone"
-    );
-
-    press(&mut app, KeyCode::Esc);
-    let rows = render_rows_sized(&mut app, 140, TALL);
-    assert!(!rows.iter().any(|row| row.contains("← QUEUE")));
-    assert!(
-        rows.iter().any(|row| row.contains("lexer")),
-        "the list again"
-    );
-    assert_eq!(
-        app.selected_channel_queue_entry(),
-        1,
-        "on the entry it showed"
     );
 }
 
@@ -196,8 +162,7 @@ fn test_the_detail_shows_every_time_and_the_pointer_shows_one_in_full() {
     queue.entries[0].queued_at = queued.to_rfc3339();
     queue.entries[0].started_at = Some(chrono::Local::now().to_rfc3339());
     send_queue(&mut app, queue);
-    focus_side(&mut app);
-    press(&mut app, KeyCode::Enter);
+    open_entry(&mut app, "lexer");
     let rows = render_rows_sized(&mut app, 140, TALL);
     let time = line_with(&rows, "1 minute ago");
     assert!(rows[time].contains("Queued"), "{}", rows[time]);

@@ -15,9 +15,10 @@
 mod card;
 pub mod workflow;
 
-use crate::geom::{rgba, Color, Point};
+use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::{self, Metrics, Palette};
 use crate::scene::{fill, Fill, Layers, Quad};
+use crate::shapes;
 use crate::text::{Align, Face, Label, Shaping, TextSystem};
 use aura_ui::events::TraceNodeStatus;
 use aura_ui_terminal::flow_layout::{FlowLayout, Wire, WireKind, CARD_WIDTH};
@@ -233,18 +234,16 @@ impl Pen<'_, '_> {
             if end < xs.start || start > xs.end {
                 continue;
             }
-            let y = self.layout.bands[span.band].y;
-            let marker = if flow.lane_is_folded(span.lane) {
-                "▸"
-            } else {
-                "▾"
-            };
-            let name = format!("{marker} {}", flow.lanes()[span.lane].name);
-            let name = fit(&name, end - start);
-            let width = name.width() as f32;
+            let y = self.layout.bands[span.band].y as f32;
+            let name = fit(
+                &flow.lanes()[span.lane].name,
+                (end - start).saturating_sub(2),
+            );
+            let width = name.width() as f32 + 2.0;
             let (start, end) = (start as f32, end as f32);
             let x = (self.pan.0 + 1.0).clamp(start, (end - width).max(start));
-            self.write(&name, (x, y as f32), color, Align::Left);
+            self.fold_marker(flow.lane_is_folded(span.lane), (x, y), color);
+            self.write(&name, (x + 2.0, y), color, Align::Left);
         }
     }
 
@@ -277,6 +276,23 @@ impl Pen<'_, '_> {
             on_row: false,
         };
         self.text.write(&mut self.out.over, &label, at);
+    }
+
+    /// The fold marker at canvas cell `(x, y)`: the lists' chevron,
+    /// pointing right while `folded` and down while open, in a cell
+    /// snapped to half a pixel as text sizes are. Zoomed far out, a bar.
+    fn fold_marker(&mut self, folded: bool, (x, y): (f32, f32), color: Color) {
+        let marker = if folded { '▸' } else { '▾' };
+        if self.zoom < GREEK_BELOW {
+            return self.write(&marker.to_string(), (x, y), color, Align::Left);
+        }
+        let snap = |size: f32| (size * 2.0).round() / 2.0;
+        let cell = Rectangle::new(
+            Point::new(self.x(x).round(), self.y(y).round()),
+            Size::new(snap(self.size.0), snap(self.size.1)),
+        );
+        let atlas = self.text.atlas_mut();
+        shapes::draw(&mut self.out.over, atlas, marker, cell, rgba(color));
     }
 
     /// A wire's color: the selection's when it joins the selected card;

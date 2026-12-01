@@ -11,7 +11,7 @@
 
 use super::chrome::render_body_block;
 use crate::app::workflow::WorkflowPanel;
-use crate::app::{OpenWorkflow, PanelFocus, PanelLink};
+use crate::app::{OpenWorkflow, PanelLink};
 use crate::canvas::term::{self, subtitle, title};
 use crate::canvas::{duration, Node, NodeKind, Placement};
 use crate::components::{cell_style, detail_row, list_primary, CellState};
@@ -57,12 +57,11 @@ pub(super) fn render_workflow_canvas(
     app: &mut App,
     theme: &Theme,
 ) -> bool {
-    let focused = app.focus() == PanelFocus::Chat;
     let hosted = app.host_canvas();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
-    let Some(body) = render_body_block(frame, area, (focused, false), theme) else {
+    let Some(body) = render_body_block(frame, area, false, theme) else {
         return true;
     };
     workflow.editor.view.area = body;
@@ -107,12 +106,11 @@ pub(super) fn render_workflow_panel(
     app: &mut App,
     theme: &Theme,
 ) -> bool {
-    let focused = app.focus() == PanelFocus::Sandbox;
     let now_ms = now_ms();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
-    let Some(body) = render_body_block(frame, area, (focused, false), theme) else {
+    let Some(body) = render_body_block(frame, area, false, theme) else {
         return true;
     };
     let width = usize::from(body.width);
@@ -172,7 +170,7 @@ fn secret_lines(
         return;
     }
     let muted = Style::default().fg(theme.colors.muted);
-    let button = Style::default().fg(theme.colors.text);
+    let button = Style::default().fg(theme.colors.list_primary);
     let mut push_button = |lines: &mut Vec<Line<'static>>, label: &'static str, link| {
         lines.push(Line::from(vec![
             Span::raw("  "),
@@ -187,7 +185,7 @@ fn secret_lines(
     lines.push(Line::raw(""));
     match workflow.secret.clone() {
         Some(secret) => {
-            let value = Style::default().fg(theme.colors.text);
+            let value = Style::default().fg(theme.colors.list_primary);
             lines.push(Line::from(vec![
                 Span::styled(format!("  {:<10}", "url"), muted),
                 Span::styled(secret.url, value),
@@ -308,7 +306,7 @@ fn log_lines(
             step.status.dot().span(theme),
             Span::styled(
                 format!(" {} ", step.agent_code),
-                Style::default().fg(theme.colors.text),
+                Style::default().fg(theme.colors.list_primary),
             ),
             Span::styled(format!("{kind}  {took}"), muted),
         ]));
@@ -348,7 +346,7 @@ fn settings_lines(workflow: &OpenWorkflow, theme: &Theme) -> Vec<Line<'static>> 
                 format!("  {label:<10}"),
                 Style::default().fg(theme.colors.muted),
             ),
-            Span::styled(value, Style::default().fg(theme.colors.text)),
+            Span::styled(value, Style::default().fg(theme.colors.list_primary)),
         ])
     };
     match &node.kind {

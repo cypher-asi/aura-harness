@@ -61,7 +61,8 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 52),
                 selection: Color::White,
                 on_selection: Color::Rgb(26, 26, 26),
-                list_primary: Color::Rgb(210, 210, 210),
+                list_primary: Color::Rgb(168, 168, 168),
+                list_secondary: Color::Rgb(136, 136, 136),
             },
         )
     }
@@ -87,7 +88,8 @@ impl Theme {
                 surface_hover: Color::Rgb(0, 36, 0),
                 selection: Color::Rgb(0, 255, 0),
                 on_selection: Color::Black,
-                list_primary: Color::Rgb(0, 200, 0),
+                list_primary: Color::Rgb(0, 170, 0),
+                list_secondary: Color::Rgb(0, 128, 0),
             },
         )
     }
@@ -113,7 +115,8 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 84),
                 selection: Color::Rgb(255, 46, 151),
                 on_selection: Color::Rgb(26, 26, 46),
-                list_primary: Color::Rgb(220, 220, 232),
+                list_primary: Color::Rgb(176, 176, 196),
+                list_secondary: Color::Rgb(136, 136, 136),
             },
         )
     }
@@ -160,8 +163,9 @@ impl Default for Theme {
 /// | Cyan/Green  | #01f4cb  | The accent: status, the selected tab |
 /// | Red         | #e06c75  | Failures                           |
 /// | White       | #ffffff  | The user's words, text on a fill   |
-/// | Light gray  | #f2f2f2  | Content: item lines, replies, titles |
-/// | Gray        | #808080  | Meta: times, counts, ids, prompts  |
+/// | Light gray  | #f2f2f2  | The chat: replies, titles over it  |
+/// | Silver      | #b3b3b3  | Lists, side panels: what it is     |
+/// | Gray        | #808080  | What is said about it; meta        |
 /// | Dim gray    | #5a5a5a  | Chrome: borders, rules, guides     |
 /// | Graphite    | #191919  | Background, around a dialog too    |
 /// | Dark gray   | #242424  | List cell, shaded messages         |
@@ -174,7 +178,7 @@ pub struct ThemeColors {
     pub background: Color,
     /// Foreground/primary text color (#ffffff white)
     pub foreground: Color,
-    /// Content text: both lines of a panel item, replies and titles
+    /// The chat's text: replies, and the titles of what opens over it
     /// (#f2f2f2 light gray)
     pub text: Color,
     /// The user's own words, and text on a selection fill (#ffffff white)
@@ -203,8 +207,12 @@ pub struct ThemeColors {
     pub selection: Color,
     /// Text on the selected list row (#ffffff white)
     pub on_selection: Color,
-    /// The content gray, same as `text`. Both lines of a panel item.
+    /// A list item's first tier, what it is: its name or title, and the
+    /// text of a side panel; a step under `text` (#b3b3b3 silver)
     pub list_primary: Color,
+    /// A list item's second tier, what is said about it: its status, its
+    /// task, who and when (#808080 gray)
+    pub list_secondary: Color,
 }
 
 /// Border style for UI elements.
@@ -264,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn list_primary_is_the_content_gray_and_reads_clearly_in_every_theme() {
+    fn a_list_reads_in_two_tiers_a_step_under_the_chat_in_every_theme() {
         for theme in [
             Theme::cyber(),
             Theme::minimal(),
@@ -276,22 +284,27 @@ mod tests {
                 ("background", colors.background),
                 ("hover", colors.surface_hover),
             ] {
-                let ratio = contrast(colors.list_primary, bg);
-                assert!(ratio >= 7.0, "{}: {ratio:.1}:1 on {what}", theme.name);
+                let first = contrast(colors.list_primary, bg);
+                assert!(first >= 4.5, "{}: {first:.1}:1 on {what}", theme.name);
+                let second = contrast(colors.list_secondary, bg);
+                assert!(second >= 3.0, "{}: {second:.1}:1 on {what}", theme.name);
             }
-            assert_eq!(colors.list_primary, colors.text, "{}", theme.name);
+            for (lower, upper, what) in [
+                (colors.list_secondary, colors.list_primary, "second tier"),
+                (colors.list_primary, colors.text, "first tier"),
+                (colors.text, colors.foreground, "chat"),
+            ] {
+                assert!(
+                    luminance(lower) < luminance(upper),
+                    "{}: the {what} a step down",
+                    theme.name
+                );
+            }
             assert_eq!(colors.warning, colors.success, "{}", theme.name);
-            assert_ne!(colors.list_primary, colors.foreground, "{}", theme.name);
-            assert!(
-                luminance(colors.list_primary) < luminance(colors.foreground),
-                "{}: a step below the foreground",
-                theme.name
-            );
         }
-        assert_eq!(
-            Theme::cyber().colors.list_primary,
-            Color::Rgb(242, 242, 242)
-        );
+        let cyber = Theme::cyber().colors;
+        assert_eq!(cyber.list_primary, Color::Rgb(179, 179, 179));
+        assert_eq!(cyber.list_secondary, cyber.muted);
     }
 
     use super::*;
@@ -406,6 +419,7 @@ mod tests {
             selection: Color::LightBlue,
             on_selection: Color::Black,
             list_primary: Color::Gray,
+            list_secondary: Color::DarkGray,
         };
 
         let theme = Theme::new("custom", colors);

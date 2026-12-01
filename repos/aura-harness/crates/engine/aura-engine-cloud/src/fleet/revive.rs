@@ -92,6 +92,8 @@ impl VmFleet {
                 stderr: out.stderr_summary(600),
             });
         }
+        let gate = self.claim_gate(agent);
+        let _one = gate.lock().await;
         tokio::time::timeout(CLAIM_TIMEOUT, self.claim(agent, &[]))
             .await
             .map_err(|_| CloudError::Timeout {

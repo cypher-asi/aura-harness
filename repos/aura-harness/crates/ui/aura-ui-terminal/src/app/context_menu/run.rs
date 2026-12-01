@@ -33,6 +33,19 @@ impl App {
         }
     }
 
+    /// Run `item` of the open menu, as a click on it does.
+    #[cfg(test)]
+    pub(in crate::app) fn pick_menu_item(&mut self, item: MenuItem) {
+        let menu = self.context_menu.as_mut();
+        assert!(menu.is_some(), "no menu is open to pick {item:?} from");
+        if let Some(menu) = menu {
+            let at = menu.items.iter().position(|&listed| listed == item);
+            assert!(at.is_some(), "no {item:?} in {:?}", menu.items);
+            menu.selected = at.unwrap_or_default();
+        }
+        self.run_context_menu_item();
+    }
+
     /// Close the menu and run its highlighted item on its target.
     pub(super) fn run_context_menu_item(&mut self) {
         let Some(menu) = self.context_menu.take() else {
@@ -51,6 +64,7 @@ impl App {
             MenuTarget::Project(key) => self.run_project_item(item, key),
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
+            target => self.run_list_item(item, target),
         }
     }
 
@@ -58,18 +72,7 @@ impl App {
         match item {
             MenuItem::EditChannel => self.start_edit_channel(&id),
             MenuItem::ArchiveChannel => self.request_archive_channel(id),
-            MenuItem::AddAgent
-            | MenuItem::Info
-            | MenuItem::Fold
-            | MenuItem::Open
-            | MenuItem::Archive
-            | MenuItem::MoveToWorkspace
-            | MenuItem::RemoveProject
-            | MenuItem::Restore
-            | MenuItem::Connect
-            | MenuItem::Settings
-            | MenuItem::Test
-            | MenuItem::Disconnect => {}
+            _ => {}
         }
     }
 
@@ -83,17 +86,8 @@ impl App {
             }
             MenuItem::Info => self.show_project_info(&key),
             MenuItem::RemoveProject => self.request_remove_project(key),
-            // Opens its submenu instead of running.
-            MenuItem::Open
-            | MenuItem::Archive
-            | MenuItem::MoveToWorkspace
-            | MenuItem::Restore
-            | MenuItem::EditChannel
-            | MenuItem::ArchiveChannel
-            | MenuItem::Connect
-            | MenuItem::Settings
-            | MenuItem::Test
-            | MenuItem::Disconnect => {}
+            // MoveToWorkspace opens its submenu instead of running.
+            _ => {}
         }
     }
 
@@ -107,15 +101,7 @@ impl App {
             MenuItem::Archive => self.archive_agent(id),
             MenuItem::RemoveProject => self.request_remove_project_of(&id),
             MenuItem::Restore => self.restore_agent(id),
-            MenuItem::AddAgent
-            | MenuItem::Info
-            | MenuItem::MoveToWorkspace
-            | MenuItem::EditChannel
-            | MenuItem::ArchiveChannel
-            | MenuItem::Connect
-            | MenuItem::Settings
-            | MenuItem::Test
-            | MenuItem::Disconnect => {}
+            _ => {}
         }
     }
 }

@@ -320,6 +320,24 @@ impl VmProvider for FakeProvider {
         Ok(())
     }
 
+    async fn attach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        self.log(format!("AttachSecrets({machine}, {})", names.join(",")));
+        let mut state = self.state.lock();
+        let Some(name) = Self::find(&state, machine) else {
+            return Err(CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            });
+        };
+        let listed = state.machine_secrets.entry(name).or_default();
+        for secret in names {
+            if !listed.contains(secret) {
+                listed.push(secret.clone());
+            }
+        }
+        Ok(listed.clone())
+    }
+
     async fn balance(&self) -> CloudResult<Balance> {
         Ok(Balance {
             currency: "eur".into(),

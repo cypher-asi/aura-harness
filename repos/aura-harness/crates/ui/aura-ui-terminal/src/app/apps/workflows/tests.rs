@@ -1,13 +1,14 @@
-//! The WORKFLOWS app: its keys, prompts and what they send.
+//! The WORKFLOWS app: its rows, their menu, the prompts and what they
+//! send.
 
 use super::*;
-use crate::app::{AgentsTab, AppState, PanelFocus};
+use crate::app::{AgentsTab, AppState, Pane};
 use crate::events::{
     IgnitionKind, IgnitionSummary, UiCommand, WorkflowIgnition, WorkflowRun, WorkflowRunStatus,
     WorkflowSummary, WorkflowUpdate,
 };
 use aura_core_workflows::{RunStatus, RunSummary, WorkflowId};
-use crossterm::event::KeyModifiers;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -76,16 +77,44 @@ fn summaries() -> Vec<WorkflowSummary> {
     vec![nightly, deploy]
 }
 
-/// WORKFLOWS in front and focused, listing the store's [`summaries`], with
-/// the list it asked for on the way taken off `rx`.
+/// Where the tests lay the workflows out, two rows each.
+const ROWS: Rect = Rect::new(1, 4, 40, 10);
+
+/// Where the tests lay "+ New workflow" out.
+const NEW_ROW: Rect = Rect::new(1, 14, 40, 1);
+
+/// WORKFLOWS in front, its rows laid out, listing the store's
+/// [`summaries`], with the list it asked for on the way taken off `rx`.
 fn workflows_app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Workflows);
-    app.focus = PanelFocus::Swarm;
+    app.set_workflow_areas(ROWS, NEW_ROW);
     assert_eq!(sent(&mut rx), Some(WorkflowRequest::List));
     list(&mut app, summaries());
     (app, rx)
+}
+
+/// The screen cell of row `index`; the list's length is "+ New workflow".
+fn cell(app: &App, index: usize) -> (u16, u16) {
+    if index == app.workflows().len() {
+        return (NEW_ROW.x + 1, NEW_ROW.y);
+    }
+    let row = u16::try_from(index * WORKFLOW_ROWS).unwrap();
+    (ROWS.x + 1, ROWS.y + row)
+}
+
+/// Click row `index`.
+fn click(app: &mut App, index: usize) {
+    let (column, row) = cell(app, index);
+    app.click_workflow_row(column, row);
+}
+
+/// Pick `item` of workflow `index`'s menu.
+fn pick(app: &mut App, index: usize, item: MenuItem) {
+    let (column, row) = cell(app, index);
+    assert!(app.open_row_menu(Pane::Agents, column, row));
+    app.pick_menu_item(item);
 }
 
 /// The store sends `list`.
@@ -122,36 +151,43 @@ fn showing_the_tab_asks_for_the_list() {
 }
 
 #[test]
-fn each_key_sends_its_action_for_the_highlighted_workflow() {
+fn each_menu_item_sends_its_action_for_its_workflow() {
     let (mut app, mut rx) = workflows_app();
-    app.handle_key(key(KeyCode::Char('e')));
+    pick(&mut app, 0, MenuItem::Enable);
     let disable = WorkflowRequest::SetEnabled {
         id: id("wf-1"),
         enabled: false,
     };
     assert_eq!(sent(&mut rx), Some(disable));
-    app.handle_key(key(KeyCode::Char('g')));
+    pick(&mut app, 0, MenuItem::RunNow);
     let run = WorkflowRequest::RunNow {
         id: id("wf-1"),
         payload: None,
     };
     assert_eq!(sent(&mut rx), Some(run));
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Char('c')));
+    pick(&mut app, 1, MenuItem::Duplicate);
     assert_eq!(sent(&mut rx), Some(WorkflowRequest::Duplicate(id("wf-2"))));
-    app.handle_key(key(KeyCode::Char('e')));
+    assert_eq!(
+        app.selected_workflow(),
+        1,
+        "a right click highlights its row"
+    );
+    pick(&mut app, 1, MenuItem::Enable);
     let enable = WorkflowRequest::SetEnabled {
         id: id("wf-2"),
         enabled: true,
     };
     assert_eq!(sent(&mut rx), Some(enable));
     assert_eq!(sent(&mut rx), None);
+
+    pick(&mut app, 1, MenuItem::Open);
+    assert_eq!(app.open_workflow_id(), Some("wf-2"));
 }
 
 #[test]
 fn create_and_rename_ask_for_a_name_on_the_input_line() {
     let (mut app, mut rx) = workflows_app();
-    app.handle_key(key(KeyCode::Char('n')));
+    click(&mut app, 2);
     assert_eq!(app.chat_state, AppState::WorkflowInput);
     assert_eq!(app.workflow_prompt(), "New workflow name: ");
     type_text(&mut app, "lint");
@@ -162,7 +198,7 @@ fn create_and_rename_ask_for_a_name_on_the_input_line() {
     assert_eq!(sent(&mut rx), Some(create));
     assert_eq!(app.chat_state, AppState::Idle);
 
-    app.handle_key(key(KeyCode::Char('r')));
+    pick(&mut app, 0, MenuItem::Rename);
     assert_eq!(app.workflow_prompt(), "Rename \"nightly\" to: ");
     assert_eq!(app.input.text, "nightly", "the old name to edit");
     app.handle_key(key(KeyCode::Backspace));
@@ -179,19 +215,19 @@ fn create_and_rename_ask_for_a_name_on_the_input_line() {
 fn delete_sends_nothing_until_the_user_says_yes() {
     let (mut app, mut rx) = workflows_app();
     app.open_workflow("wf-1");
-    app.handle_key(key(KeyCode::Char('x')));
+    pick(&mut app, 0, MenuItem::Delete);
     assert_eq!(app.workflow_prompt(), "Delete \"nightly\"? y/N ");
     assert_eq!(sent(&mut rx), None, "only asked so far");
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.chat_state, AppState::Idle);
     assert_eq!(sent(&mut rx), None, "Esc keeps it");
 
-    app.handle_key(key(KeyCode::Char('x')));
+    pick(&mut app, 0, MenuItem::Delete);
     type_text(&mut app, "n");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(sent(&mut rx), None, "n keeps it");
 
-    app.handle_key(key(KeyCode::Delete));
+    pick(&mut app, 0, MenuItem::Delete);
     type_text(&mut app, "y");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(sent(&mut rx), Some(WorkflowRequest::Delete(id("wf-1"))));
@@ -199,12 +235,11 @@ fn delete_sends_nothing_until_the_user_says_yes() {
 }
 
 #[test]
-fn enter_opens_the_workflow_in_the_main_area() {
+fn a_click_opens_the_workflow_in_the_main_area() {
     let (mut app, mut rx) = workflows_app();
     assert!(!app.workflow_draws_center());
     assert!(app.app_empty());
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Enter));
+    click(&mut app, 1);
     assert_eq!(app.open_workflow_id(), Some("wf-2"));
     assert!(app.workflow_draws_center());
     assert!(app.no_agent_on_screen());
@@ -220,19 +255,21 @@ fn enter_opens_the_workflow_in_the_main_area() {
 }
 
 #[test]
-fn enter_on_new_workflow_asks_for_a_name() {
+fn a_click_on_new_workflow_asks_for_a_name() {
     let (mut app, _rx) = workflows_app();
-    app.handle_key(key(KeyCode::Down));
-    app.handle_key(key(KeyCode::Down));
+    click(&mut app, 2);
     assert_eq!(app.selected_workflow(), 2, "+ New workflow");
-    app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.chat_state, AppState::WorkflowInput);
+    assert!(
+        !app.open_row_menu(Pane::Agents, NEW_ROW.x + 1, NEW_ROW.y),
+        "it has no menu"
+    );
 }
 
 #[test]
 fn the_highlight_follows_its_workflow_when_the_list_changes() {
     let (mut app, _rx) = workflows_app();
-    app.handle_key(key(KeyCode::Down));
+    click(&mut app, 1);
     let mut rows = summaries();
     rows.reverse();
     list(&mut app, rows);

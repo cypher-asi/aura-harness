@@ -1,7 +1,7 @@
 //! What the agent on screen has used and is working on: the footer under
 //! the input, the notice beside it, and the to-do header and rows the
-//! to-do drawer draws. How full its context window is shows at the bottom
-//! right of the chat text instead (`context_indicator`).
+//! to-do drawer draws. How full its context window is ends the footer's
+//! row, past the placement switch (`context_indicator`).
 //!
 //! ```text
 //! qwen3:4b · auto thinking · 96% cached · 2 calls              ● Ready

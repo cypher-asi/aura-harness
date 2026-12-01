@@ -1,6 +1,6 @@
 //! Linking and unlinking subscription plans and refreshing their tiers.
 
-use super::{AuthManager, LinkMode, PendingLink};
+use super::{AuthManager, LinkMode, PendingLink, REFRESH_MARGIN_SECS};
 use crate::error::AuthError;
 use crate::identity::Identity;
 use aura_auth_kit::{LoopbackListener, CALLBACK_TIMEOUT};
@@ -16,19 +16,19 @@ impl AuthManager {
     /// upgrade or a link made before tiers were recorded shows up.
     /// Best-effort: links whose tier can't be read keep the stored one.
     pub async fn refresh_plan_tiers(&self) {
-        for provider in self
-            .links()
-            .into_iter()
-            .filter(LinkedAccount::usable)
-            .map(|l| l.provider)
-        {
+        let owner = self.owner();
+        for link in self.links().into_iter().filter(LinkedAccount::usable) {
+            let provider = link.provider;
             let Ok(adapter) = self.subscription(provider) else {
                 continue;
             };
-            if self.credential_for(provider).await.is_err() {
+            let fresh = self
+                .credential_when(&owner, provider, &link.id, REFRESH_MARGIN_SECS, false)
+                .await;
+            if fresh.is_err() {
                 continue;
             }
-            let Some(mut link) = self.link(provider) else {
+            let Some(mut link) = self.vault.link_by_id(&owner, &link.id) else {
                 continue;
             };
             let Some(tokens) = self.vault.tokens(&link) else {
@@ -44,7 +44,10 @@ impl AuthManager {
         }
     }
 
-    /// Start linking `provider` to the active identity.
+    /// Start linking `provider` to the active identity. For a provider
+    /// that [allows several](ProviderKind::allows_several) accounts, a
+    /// sign-in to another account adds it; one to an account already
+    /// linked signs that account in again.
     ///
     /// [`LinkMode::Browser`] uses the provider's loopback redirect when
     /// it has one; otherwise (or with [`LinkMode::Paste`]) the
@@ -61,13 +64,20 @@ impl AuthManager {
     ) -> Result<PendingLink, AuthError> {
         let adapter = self.subscription(provider)?;
         let owner = self.owner();
-        let existing = self.vault.link(&owner, provider);
+        let existing = self.vault.links_of(&owner, provider);
         let previous_client = existing
-            .as_ref()
+            .first()
             .map(|l| l.client_id.clone())
             .or_else(|| self.vault.issued_client(provider, &owner));
         let client_id = adapter.client_id(previous_client.as_deref());
-        let login_hint = existing.map(|l| l.label).filter(|l| !l.is_empty());
+        // Suggest the account that needs a new sign-in; with none, a
+        // sign-in may be for another account, so suggest none.
+        let login_hint = existing
+            .iter()
+            .find(|l| !l.usable())
+            .or_else(|| existing.first().filter(|_| !provider.allows_several()))
+            .map(|l| l.label.clone())
+            .filter(|l| !l.is_empty());
         if mode == LinkMode::Paste && adapter.uses_device_code() {
             return self
                 .begin_device(adapter.as_ref(), provider, owner, client_id, login_hint)
@@ -246,8 +256,10 @@ impl AuthManager {
         Ok(())
     }
 
-    /// Store `grant` as `owner`'s link to `provider`, replacing any
-    /// existing link and keeping its details where the grant has none.
+    /// Store `grant` as `owner`'s link to `provider`. A link to the same
+    /// account (any link, for a provider with one) is replaced, keeping
+    /// its id and its details where the grant has none; another account
+    /// is added after the others.
     pub(super) async fn store_grant(
         &self,
         adapter: &dyn SubscriptionProvider,
@@ -255,14 +267,23 @@ impl AuthManager {
         owner: &Owner,
         grant: LinkGrant,
     ) -> Result<LinkedAccount, AuthError> {
-        let existing = self.vault.link(owner, provider);
+        let existing =
+            self.vault
+                .links_of(owner, provider)
+                .into_iter()
+                .find(|l| match &grant.subject {
+                    Some(subject) if provider.allows_several() => &l.subject == subject,
+                    _ => true,
+                });
         let now = Utc::now();
         let plan = adapter
             .plan_tier(&grant.tokens)
             .await
             .or_else(|| existing.as_ref().and_then(|l| l.plan.clone()));
         let link = LinkedAccount {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: existing
+                .as_ref()
+                .map_or_else(|| uuid::Uuid::new_v4().to_string(), |l| l.id.clone()),
             provider,
             owner: owner.clone(),
             subject: grant
@@ -286,14 +307,39 @@ impl AuthManager {
         Ok(link)
     }
 
-    /// Unlink `provider` from the active identity, revoking remotely
-    /// when supported. Returns the removed link.
+    /// Unlink an account of `provider` from the active identity, revoking
+    /// remotely when supported: `account` (its email, link id or 1-based
+    /// place among the provider's links) when given, else the only one.
+    /// Returns the removed link; `None` when none matched.
     ///
     /// # Errors
     ///
-    /// Propagates storage failures.
-    pub async fn unlink(&self, provider: ProviderKind) -> Result<Option<LinkedAccount>, AuthError> {
-        let Some(link) = self.link(provider) else {
+    /// [`ProviderError::Invalid`] naming the accounts when several are
+    /// linked and `account` is `None`; storage failures.
+    pub async fn unlink(
+        &self,
+        provider: ProviderKind,
+        account: Option<&str>,
+    ) -> Result<Option<LinkedAccount>, AuthError> {
+        let links = self.vault.links_of(&self.owner(), provider);
+        let link = match account.map(str::trim) {
+            Some(wanted) => pick_account(&links, wanted).cloned(),
+            None if links.len() > 1 => {
+                let labels: Vec<&str> = links.iter().map(|l| l.label.as_str()).collect();
+                return Err(ProviderError::Invalid(format!(
+                    "{} {} accounts are linked ({}); name the one to sign out after the plan, \
+                     e.g. `logout {} {}`",
+                    links.len(),
+                    provider.label(),
+                    labels.join(", "),
+                    provider.id(),
+                    labels[0],
+                ))
+                .into());
+            }
+            None => links.into_iter().next(),
+        };
+        let Some(link) = link else {
             return Ok(None);
         };
         if let (Ok(adapter), Some(tokens)) = (self.subscription(provider), self.vault.tokens(&link))
@@ -317,4 +363,16 @@ impl AuthManager {
         };
         self.vault.move_links(&Owner::Local, &session.owner())
     }
+}
+
+/// The link in `links` that `wanted` names: its id, its email (any case)
+/// or its 1-based place.
+fn pick_account<'a>(links: &'a [LinkedAccount], wanted: &str) -> Option<&'a LinkedAccount> {
+    links
+        .iter()
+        .find(|l| l.id == wanted || l.label.eq_ignore_ascii_case(wanted))
+        .or_else(|| {
+            let place: usize = wanted.parse().ok()?;
+            links.get(place.checked_sub(1)?)
+        })
 }

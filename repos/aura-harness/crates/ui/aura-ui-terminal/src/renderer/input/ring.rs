@@ -1,6 +1,6 @@
 //! How full the context window of the agent on screen is, as a ring that
-//! fills with it and the share, `◔ 25%`. The chat text's bottom-right
-//! corner draws it ([`super::super::context_indicator`]). The pointer on
+//! fills with it and the share, `◔ 25%`. The footer's right end draws it
+//! ([`super::super::context_indicator`]). The pointer on
 //! it opens the card of what fills the context (`context_popup`), and a
 //! click the CONTEXT panel.
 //!

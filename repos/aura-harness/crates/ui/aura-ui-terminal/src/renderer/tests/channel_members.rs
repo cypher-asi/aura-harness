@@ -399,7 +399,7 @@ fn test_a_members_status_row_is_drawn_in_gray() {
     let muted = test_theme().colors.muted;
     assert_eq!(
         cell_at(&buffer, "Fix parser escapes").fg,
-        test_theme().colors.text
+        test_theme().colors.list_secondary
     );
     assert_ne!(cell_at(&buffer, "rust-engineer").fg, muted);
 }
@@ -419,7 +419,7 @@ fn place_in_cloud(app: &mut crate::App, agent_id: &str, owner: Option<&str>) {
 }
 
 #[test]
-fn test_a_cloud_member_shows_a_cloud_after_its_name() {
+fn test_a_cloud_member_shows_its_cloud_in_one_column_before_its_code() {
     let mut app = members_app();
     place_in_cloud(&mut app, "r1", None);
     place_in_cloud(&mut app, "r2", Some("Alice"));
@@ -430,13 +430,16 @@ fn test_a_cloud_member_shows_a_cloud_after_its_name() {
             .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", rows.join("\n")))
     };
     let own = row("REN3");
-    assert!(own.contains("rust-engineer ☁"), "{own}");
+    assert!(own.contains("rust-engineer "), "{own}");
+    assert!(own.contains("☁   REN3 │"), "{own}");
     let foreign = row("REN4");
-    // The name is cut to keep the owner in a narrow column.
+    // The name is cut to keep the owner, who follows it, in a narrow column.
     assert!(
-        foreign.contains("rust-engine") && foreign.contains(" ☁  Alice"),
+        foreign.contains("rust-eng") && foreign.contains("…  Alice"),
         "{foreign}"
     );
+    assert!(foreign.contains("☁   REN4 │"), "{foreign}");
+    assert_eq!(char_column(own, "☁"), char_column(foreign, "☁"));
     let coordinator = row("CO ");
     assert!(!coordinator.contains('☁'), "{coordinator}");
     assert!(!row("SB12").contains('☁'), "a local subagent has no cloud");
@@ -458,14 +461,16 @@ fn test_a_member_in_plan_mode_shows_the_plan_badge_and_keeps_its_cloud() {
     let rows = render_rows(&mut app, 140);
     let planning = rows.iter().find(|row| row.contains("REN3")).unwrap();
     // A cloud member plans first: its (P) must not hide where it runs.
-    assert!(planning.contains("rust-engineer (P) ☁"), "{planning}");
+    assert!(planning.contains("rust-engineer (P)"), "{planning}");
+    assert!(planning.contains("☁   REN3"), "{planning}");
     let buffer = render_buffer(&mut app, 140);
     assert_eq!(cell_at(&buffer, "(P)").fg, test_theme().colors.success);
 
     app.process_command(set_mode(PermissionMode::Agent));
     let rows = render_rows(&mut app, 140);
     let building = rows.iter().find(|row| row.contains("REN3")).unwrap();
-    assert!(building.contains("rust-engineer ☁"), "{building}");
+    assert!(building.contains("☁   REN3"), "{building}");
+    assert_eq!(char_column(building, "☁"), char_column(planning, "☁"));
     assert!(!rows.iter().any(|row| row.contains("(P)")));
 }
 
@@ -476,11 +481,15 @@ fn test_another_users_cloud_is_dimmer_than_your_own() {
     place_in_cloud(&mut app, "r2", Some("Alice"));
     let buffer = render_buffer(&mut app, 140);
     let colors = test_theme().colors;
-    assert_eq!(cell_at(&buffer, "☁  Alice").fg, colors.faint);
-    let own = row_of(&buffer, "REN3");
-    let cloud = (0..buffer.area.width)
-        .map(|x| &buffer[(x, own)])
-        .find(|cell| cell.symbol() == "☁")
-        .expect("REN3's row has a cloud");
-    assert_eq!(cloud.fg, colors.muted);
+    let cloud_on = |code: &str| {
+        let at = row_of(&buffer, code);
+        (0..buffer.area.width)
+            .map(|x| &buffer[(x, at)])
+            .find(|cell| cell.symbol() == "☁")
+            .unwrap_or_else(|| panic!("{code}'s row has a cloud"))
+            .fg
+    };
+    assert_eq!(cloud_on("REN4"), colors.faint);
+    assert_eq!(cell_at(&buffer, "Alice").fg, colors.faint, "and its owner");
+    assert_eq!(cloud_on("REN3"), colors.muted);
 }

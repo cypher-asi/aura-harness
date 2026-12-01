@@ -7,8 +7,6 @@ mod mouse;
 mod tree;
 
 use crate::app::{App, ProjectListRow};
-use crate::terminal::KeyResult;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 
 impl App {
@@ -69,65 +67,6 @@ impl App {
         }
     }
 
-    /// Highlight the last agent, opening its project if it was folded.
-    pub(in crate::app) fn select_last_agent_row(&mut self) {
-        let Some(index) = self.agents.len().checked_sub(1) else {
-            self.select_agent_row(0);
-            return;
-        };
-        self.reveal_agent(index);
-        let row = self.row_of_agent(index).unwrap_or(0);
-        self.select_agent_row(row);
-    }
-
-    /// Fold or open what is under the highlight: an agent with spawns
-    /// folds over them, any other agent row folds the project that
-    /// contains it, as does a project's header.
-    pub(in crate::app) fn toggle_selected_fold(&mut self) {
-        self.panels
-            .wheel
-            .release(crate::app::wheel_views::WheelList::Projects);
-        let root = match self.project_rows().get(self.project_list.selected).copied() {
-            Some(ProjectListRow::Project { root, .. }) => Some(root),
-            Some(ProjectListRow::Agent { index }) if self.agent_has_spawns(index) => {
-                self.toggle_agent(index);
-                return;
-            }
-            Some(ProjectListRow::Agent { index }) => self.project_root(index),
-            Some(
-                ProjectListRow::EmptyProject { .. }
-                | ProjectListRow::NewProject
-                | ProjectListRow::Gap,
-            )
-            | None => None,
-        };
-        if let Some(root) = root {
-            self.toggle_project(root);
-        }
-    }
-
-    /// Fold or open the project that contains the highlighted row, from
-    /// any agent in it or its header, even an agent that could fold over
-    /// its own spawns.
-    pub(in crate::app) fn toggle_selected_project(&mut self) {
-        self.panels
-            .wheel
-            .release(crate::app::wheel_views::WheelList::Projects);
-        let root = match self.project_rows().get(self.project_list.selected).copied() {
-            Some(ProjectListRow::Project { root, .. }) => Some(root),
-            Some(ProjectListRow::Agent { index }) => self.project_root(index),
-            Some(
-                ProjectListRow::EmptyProject { .. }
-                | ProjectListRow::NewProject
-                | ProjectListRow::Gap,
-            )
-            | None => None,
-        };
-        if let Some(root) = root {
-            self.toggle_project(root);
-        }
-    }
-
     /// Switch to the agent `delta` rows away from the active one.
     pub(in crate::app) fn switch_agent_by(&mut self, delta: isize) {
         if self.agents.is_empty() {
@@ -181,21 +120,6 @@ impl App {
         self.areas.new_project_row = Some(area);
     }
 
-    /// Space folds the highlighted agent, or with Shift its project;
-    /// Delete archives the highlighted agent, or with Shift removes its
-    /// project. Returns whether `key` was one of them.
-    pub(in crate::app) fn projects_shortcut(&mut self, key: KeyEvent, word_motion: bool) -> bool {
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        match key.code {
-            KeyCode::Char(' ') if !word_motion && shift => self.toggle_selected_project(),
-            KeyCode::Char(' ') if !word_motion => self.toggle_selected_fold(),
-            KeyCode::Delete if shift => self.remove_selected_project(),
-            KeyCode::Delete => self.archive_selected_agent(),
-            _ => return false,
-        }
-        true
-    }
-
     /// Scroll the projects list `delta` rows, leaving the highlight where
     /// it is; down stops at the last row.
     pub(in crate::app) fn scroll_project_rows(&mut self, delta: isize) {
@@ -218,33 +142,5 @@ impl App {
     #[must_use]
     pub const fn selected_agent(&self) -> usize {
         self.project_list.selected
-    }
-
-    /// Handle key when the agents panel shows Projects. Moving the
-    /// highlight onto an agent switches to it; project headers are skipped.
-    /// Space folds the highlighted agent over its spawns, or its project
-    /// when it has none; Shift+Space folds its project either way. Enter
-    /// on "+ New project" creates one.
-    pub(in crate::app) fn handle_swarm_key(&mut self, key: KeyEvent) -> KeyResult {
-        match key.code {
-            KeyCode::Left | KeyCode::Right => self.shift_agents_tab(key.code),
-            KeyCode::Up => self.select_agent_row(self.project_list.selected.saturating_sub(1)),
-            KeyCode::Down => self.select_agent_row(self.project_list.selected + 1),
-            KeyCode::Enter => self.activate_agent_row(),
-            KeyCode::PageUp => self.select_agent_row(self.project_list.selected.saturating_sub(5)),
-            KeyCode::PageDown => self.select_agent_row(self.project_list.selected + 5),
-            KeyCode::Home => self.select_agent_row(0),
-            KeyCode::End => self.select_last_agent_row(),
-            KeyCode::Char(c) => {
-                self.input.text.insert(self.input.cursor_pos, c);
-                self.input.cursor_pos += 1;
-            }
-            KeyCode::Backspace if self.input.cursor_pos > 0 => {
-                self.input.cursor_pos -= 1;
-                self.input.text.remove(self.input.cursor_pos);
-            }
-            _ => {}
-        }
-        KeyResult::continue_running()
     }
 }

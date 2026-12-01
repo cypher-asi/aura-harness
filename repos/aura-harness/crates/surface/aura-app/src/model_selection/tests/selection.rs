@@ -160,6 +160,31 @@ fn a_refused_model_is_dropped_until_sign_ins_change() {
 }
 
 #[test]
+fn a_plan_whose_accounts_are_all_at_a_limit_is_passed_over() {
+    let account = |id: &str| aura_auth::PlanAccount {
+        id: id.to_string(),
+        provider: ProviderKind::Claude,
+        label: format!("{id}@x.com"),
+        plan: None,
+    };
+    let claude = AuthSummary {
+        accounts: vec![account("a"), account("b")],
+        ..signed_in(None, &[ProviderKind::Claude])
+    };
+    let book = Arc::new(PlanBook::in_memory());
+    let (selection, _) = selection_on(claude, GATE_MODEL_ID);
+    let selection = selection.with_plan_book(Arc::clone(&book));
+    let on_plan = |selection: &ModelSelection| {
+        (selection.gate_candidates().iter()).any(|c| c.id.starts_with("claude/"))
+    };
+    let now = aura_core_types::time::now_ms() / 1000;
+    book.limited("a", Some("5h"), now + 600, now);
+    assert!(on_plan(&selection), "b is free");
+    book.limited("b", Some("7d"), now + 600, now);
+    assert!(!on_plan(&selection));
+}
+
+#[test]
 fn losing_a_sign_in_switches_to_gate() {
     let (mut selection, mut config) = selection(Some("alice"));
     selection
@@ -188,7 +213,7 @@ fn plan_models_need_their_own_link() {
     let options = selection.options();
     let plan = options
         .iter()
-        .find(|o| o.id == "chatgpt/gpt-5.4")
+        .find(|o| o.id == "chatgpt/gpt-6.2-astra")
         .expect("chatgpt models listed");
     assert!(!plan.available);
     assert_eq!(plan.provider.as_deref(), Some("chatgpt"));
