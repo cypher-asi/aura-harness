@@ -6,8 +6,10 @@
 //! `/model fallback` choice wins over it, `zos` and `off` alike, and is
 //! kept on the agent's registry row (the `agents` family of the
 //! agent-state database), so it is back after a restart
-//! ([`PlanFallbacks::saved`]). A row's mark lasts until the plan's reset
-//! time, or until a call says it went back to the plan; it is not kept.
+//! ([`PlanFallbacks::saved`]). `/model fallback default` drops the choice
+//! there and in memory, so the agent follows the default again, after a
+//! restart too. A row's mark lasts until the plan's reset time, or until
+//! a call says it went back to the plan; it is not kept.
 
 use super::{lock, AgentHub};
 use crate::agent_registry::{AgentRegistry, AgentRegistryError};
@@ -58,6 +60,11 @@ impl PlanFallbacks {
     /// Set `agent`'s own fallback.
     pub(crate) fn choose(&self, agent: AgentId, fallback: PlanLimitFallback) {
         lock(&self.chosen).insert(agent, fallback);
+    }
+
+    /// Drop `agent`'s own fallback: it follows the default again.
+    pub(crate) fn clear(&self, agent: AgentId) {
+        lock(&self.chosen).remove(&agent);
     }
 
     /// The choices kept on `registry`'s agents, for [`Self::restore`].
@@ -111,6 +118,18 @@ impl AgentHub {
         self.status.plan_fallbacks.choose(agent, fallback);
         lock(&self.registry).set_plan_limit_fallback(agent, Some(fallback))
     }
+
+    /// Drop `agent`'s own fallback, here and on its registry row, so it
+    /// follows the default again, also after a restart. It follows the
+    /// default from now even when the row can't be written; the error
+    /// says why it wasn't.
+    pub(crate) fn follow_default_plan_fallback(
+        &self,
+        agent: AgentId,
+    ) -> Result<(), AgentRegistryError> {
+        self.status.plan_fallbacks.clear(agent);
+        lock(&self.registry).set_plan_limit_fallback(agent, None)
+    }
 }
 
 /// Show what `notice` says of an agent's calls in its chat, `ui`, and,
@@ -163,6 +182,18 @@ mod tests {
         assert_eq!(fallbacks.of(a), PlanLimitFallback::Zos);
         assert!(fallbacks.is_chosen(a));
         assert_eq!(fallbacks.of(b), PlanLimitFallback::Off);
+    }
+
+    #[test]
+    fn a_cleared_choice_follows_the_default_again() {
+        let fallbacks = PlanFallbacks::new(PlanLimitFallback::Zos);
+        let agent = AgentId::new([1; 32]);
+        fallbacks.choose(agent, PlanLimitFallback::Off);
+        fallbacks.clear(agent);
+        assert_eq!(fallbacks.of(agent), PlanLimitFallback::Zos);
+        assert!(!fallbacks.is_chosen(agent));
+        fallbacks.clear(agent);
+        assert!(!fallbacks.is_chosen(agent), "clearing twice is harmless");
     }
 
     #[test]

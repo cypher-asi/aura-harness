@@ -245,3 +245,45 @@ async fn a_model_fallback_choice_survives_a_restart() {
     assert_eq!(restarted.of(never), PlanLimitFallback::Zos, "the default");
     assert!(!restarted.is_chosen(never));
 }
+
+#[tokio::test]
+async fn a_cleared_model_fallback_follows_the_default_after_a_restart() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    let agent = state.active;
+    let set = |value: &str| UiEvent::SetPlanFallback(Some(value.to_string()));
+    handle_ui_event(&mut state, set("off"), &links).await;
+    assert!(state.hub.status.plan_fallbacks.is_chosen(agent));
+
+    handle_ui_event(&mut state, set("Default"), &links).await;
+    let fallbacks = &state.hub.status.plan_fallbacks;
+    assert!(!fallbacks.is_chosen(agent), "it follows the default now");
+    let (config, _) = state.hub.agent_turn(agent, None, &fixture.workspace);
+    assert_eq!(config.plan_limit_fallback, Some(fallbacks.of(agent)));
+    let _ = drain(&mut commands);
+    handle_ui_event(&mut state, UiEvent::SetPlanFallback(None), &links).await;
+    let says_default = drain(&mut commands).into_iter().any(|(_, c)| {
+        matches!(c, UiCommand::ShowMessage(m) if m.content.contains("follows the default"))
+    });
+    assert!(
+        says_default,
+        "`/model fallback` says it follows the default"
+    );
+
+    // A new process under `AURA_PLAN_LIMIT_FALLBACK=zos`: the dropped
+    // choice of off does not come back, so the agent gets zos.
+    let data_dir = fixture
+        .hub
+        .registry
+        .lock()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    let registry = AgentRegistry::load_or_init_in(&data_dir, &fixture.workspace).unwrap();
+    let restarted = PlanFallbacks::new(PlanLimitFallback::Zos);
+    restarted.restore(PlanFallbacks::saved(&registry));
+    assert_eq!(restarted.of(agent), PlanLimitFallback::Zos);
+    assert!(!restarted.is_chosen(agent));
+}
