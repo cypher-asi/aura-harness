@@ -140,6 +140,30 @@ async fn plan_work(
     }
 }
 
+/// What a turn of `session` carries ahead of its prompt: member status,
+/// open todos and, when the prompt `mentions` the agent, the channel
+/// digest. In the prompt rather than the system prompt, which stays the
+/// same between turns so the provider's prompt cache covers it; these
+/// change every turn, so they ride here. The next turn strips the stored
+/// copy.
+async fn turn_preamble(
+    state: &LoopState<'_>,
+    session: &AgentSession,
+    mentions: bool,
+) -> Option<String> {
+    let agent_id = session.agent_id();
+    let status = channels::members_now(&state.hub, agent_id);
+    let digest = if mentions {
+        channels::take_digest(&state.hub, agent_id).await
+    } else {
+        None
+    };
+    let todos = channels::is_coordinator(session.definition.as_deref())
+        .then(|| channels::open_todos_block(&session.todos))
+        .flatten();
+    channels::join_preamble([status, todos, digest])
+}
+
 /// The turn task for `prompt`; why not, after telling `ui`, when it
 /// can't start.
 async fn turn_task(
@@ -159,20 +183,7 @@ async fn turn_task(
     // What it owes waits on this turn now, not on the user.
     state.hub.inbox.unpark(agent_id);
     state.hub.standing.started(agent_id);
-    // In the prompt rather than the system prompt, which stays the
-    // same between turns so the provider's prompt cache covers it.
-    // Member status, open todos and the channel digest change every
-    // turn, so they ride here. The next turn strips the stored copy.
-    let status = channels::members_now(&state.hub, agent_id);
-    let digest = if prompt.mentions {
-        channels::take_digest(&state.hub, agent_id).await
-    } else {
-        None
-    };
-    let todos = channels::is_coordinator(session.definition.as_deref())
-        .then(|| channels::open_todos_block(&session.todos))
-        .flatten();
-    prompt.preamble = channels::join_preamble([status, todos, digest]);
+    prompt.preamble = turn_preamble(state, session, prompt.mentions).await;
     ui.send(UiCommand::TurnStarted {
         prompt: (!shown).then(|| prompt.text.clone()),
     })

@@ -46,6 +46,8 @@ fn badge_in_names_run(h: &Stage, name: &str) -> bool {
 #[test]
 fn a_members_plan_badge_follows_its_name() {
     let mut h = stage();
+    // The grid path these read: with hosted panels the rows are blank.
+    h.shell.tabs.front_mut().tui.set_host_panels(false);
     h.shell.tabs.remember(LastSelection {
         channels_in_front: true,
         channel: Some("c1".into()),
@@ -93,6 +95,8 @@ fn a_members_plan_badge_follows_its_name() {
 #[test]
 fn an_agents_plan_badge_follows_its_name() {
     let mut h = stage();
+    // The grid path these read: with hosted panels the rows are blank.
+    h.shell.tabs.front_mut().tui.set_host_panels(false);
     seed(&mut h);
     h.apply([UiCommand::SetAgents(vec![
         agent("a1", "Agent01", 0, Some("aura-harness")),
