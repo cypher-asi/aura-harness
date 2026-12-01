@@ -14,32 +14,19 @@
 //! The messages of an unfolded thread follow it, indented, as
 //! `from → to`, a preview and the time each was sent.
 
-use super::chrome::{Body, ScrollView};
+use super::chrome::Body;
 use super::markdown::{parse_content_segments, render_markdown, ContentSegment};
-use super::side_list::{name_style, render_empty, Lit, Tone};
+use super::side_list::{render_empty, Lit};
 use super::text::display_width;
 use crate::app::ThreadView;
 use crate::app::{DetailView, HoverTarget, InboxRow, MenuTarget};
-use crate::components::{cell_style, truncate_record_info, CellState, CodeBlock};
+use crate::components::{truncate_record_info, CellState, CodeBlock};
 use crate::events::MailView;
-use crate::{App, Theme};
+use crate::view::{ListRow, ListView, MailRow};
+use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{layout::Rect, text::Line, Frame};
-
-/// Columns before a thread's subject: ` ● ▾ `.
-const THREAD_PREFIX: usize = 5;
-
-/// Columns before a message's names: the thread prefix, two more of
-/// indent, then the reply marker or two spaces.
-const MESSAGE_INDENT: &str = "     ";
-
-/// The fewest subject columns a thread row keeps before it drops its
-/// participants.
-const MIN_SUBJECT: usize = 8;
-
-/// The fewest preview columns a message row draws; fewer drop it.
-const MIN_PREVIEW: usize = 4;
 
 /// Columns before an unfolded message's text.
 const BODY_INDENT: usize = 2;
@@ -74,8 +61,7 @@ pub(super) fn render_inbox(
         Some(DetailView::Thread(view)) => Some(view.thread_id.as_str()),
         _ => None,
     };
-    let width = body.width();
-    let lines: Vec<Line> = app
+    let rows: Vec<ListRow> = app
         .inbox_rows()
         .iter()
         .enumerate()
@@ -83,51 +69,21 @@ pub(super) fn render_inbox(
         .take(visible)
         .map(|(i, row)| {
             let open = matches!(row, InboxRow::Thread { .. }) && shown == Some(row.thread_id());
-            inbox_line(row, width, lit.state(i, open), theme)
+            ListRow::Mail(mail_row(row, lit.state(i, open)))
         })
         .collect();
-    let view = ScrollView {
-        total: app.inbox_rows().len(),
-        visible,
+    let list = ListView {
+        rows,
         first: scroll,
+        total: app.inbox_rows().len(),
+        ..ListView::default()
     };
     app.set_inbox_rows_area(body.rows(), scroll);
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Records(RecordsTab::Inbox);
+    body.draw_list(frame, app, (tab, list), theme);
 }
 
-/// The styles of one row's pieces, on the row's fill.
-struct RowStyles {
-    fill: Style,
-    text: Style,
-    muted: Style,
-    accent: Style,
-}
-
-impl RowStyles {
-    /// The styles of a row in `state` whose main text is `text`: the
-    /// selection turns every piece its text color, as members rows do.
-    fn of(theme: &Theme, state: CellState, text: Style) -> Self {
-        let cell = cell_style(theme, state, text);
-        let fill = cell
-            .bg
-            .map_or_else(Style::default, |bg| Style::default().bg(bg));
-        let on_row = |color| {
-            if state == CellState::Selected {
-                theme.colors.on_selection
-            } else {
-                color
-            }
-        };
-        Self {
-            fill,
-            text: fill.patch(cell.text),
-            muted: fill.fg(on_row(theme.colors.muted)),
-            accent: fill.fg(on_row(theme.colors.success)),
-        }
-    }
-}
-
-fn inbox_line(row: &InboxRow, width: usize, state: CellState, theme: &Theme) -> Line<'static> {
+fn mail_row(row: &InboxRow, state: CellState) -> MailRow {
     match row {
         InboxRow::Thread {
             subject,
@@ -137,18 +93,15 @@ fn inbox_line(row: &InboxRow, width: usize, state: CellState, theme: &Theme) -> 
             unread,
             expanded,
             ..
-        } => {
-            let text = name_style(Tone::Active, theme);
-            let thread = ThreadRow {
-                subject,
-                count: *count,
-                participants,
-                time: clock(*last_ms),
-                unread: *unread,
-                expanded: *expanded,
-            };
-            thread_row_line(&thread, width, &RowStyles::of(theme, state, text))
-        }
+        } => MailRow::Thread {
+            state,
+            subject: (*subject).to_string(),
+            count: *count,
+            participants: (*participants).to_string(),
+            time: clock(*last_ms),
+            unread: *unread,
+            expanded: *expanded,
+        },
         InboxRow::Message {
             from_name,
             to_name,
@@ -156,93 +109,14 @@ fn inbox_line(row: &InboxRow, width: usize, state: CellState, theme: &Theme) -> 
             sent_ms,
             reply,
             ..
-        } => {
-            let message = MessageRow {
-                names: format!("{from_name} → {to_name}"),
-                preview,
-                time: clock(*sent_ms),
-                reply: *reply,
-            };
-            let text = name_style(Tone::Active, theme);
-            message_row_line(&message, width, &RowStyles::of(theme, state, text))
-        }
+        } => MailRow::Message {
+            state,
+            names: format!("{from_name} → {to_name}"),
+            preview: (*preview).to_string(),
+            time: clock(*sent_ms),
+            reply: *reply,
+        },
     }
-}
-
-/// What a thread row shows.
-struct ThreadRow<'a> {
-    subject: &'a str,
-    count: usize,
-    participants: &'a str,
-    time: String,
-    unread: bool,
-    expanded: bool,
-}
-
-/// ` ● ▾ subject (3)      Lead ↔ scout  12:04 `, `width` columns wide.
-/// The subject is cut to fit; a row too narrow for the participants
-/// beside at least [`MIN_SUBJECT`] subject columns keeps only the time.
-fn thread_row_line(row: &ThreadRow<'_>, width: usize, styles: &RowStyles) -> Line<'static> {
-    let dot = if row.unread { "●" } else { " " };
-    let arrow = if row.expanded { '▾' } else { '▸' };
-    let count = format!(" ({})", row.count);
-    let fixed = THREAD_PREFIX + display_width(&count) + 2;
-    let end = [
-        format!("{}  {} ", row.participants, row.time),
-        format!("{} ", row.time),
-    ]
-    .into_iter()
-    .find(|end| width >= fixed + MIN_SUBJECT + display_width(end))
-    .unwrap_or_default();
-    let room = width.saturating_sub(fixed + display_width(&end)).max(1);
-    let subject = truncate_record_info(row.subject, room);
-    let used = THREAD_PREFIX + display_width(&subject) + display_width(&count);
-    let padding = width.saturating_sub(used + display_width(&end));
-    Line::from(vec![
-        Span::styled(" ", styles.fill),
-        Span::styled(dot, styles.accent),
-        Span::styled(format!(" {arrow} "), styles.muted),
-        Span::styled(subject, styles.text),
-        Span::styled(count, styles.muted),
-        Span::styled(" ".repeat(padding), styles.fill),
-        Span::styled(end, styles.muted),
-    ])
-}
-
-/// What a message row of an unfolded thread shows.
-struct MessageRow<'a> {
-    names: String,
-    preview: &'a str,
-    time: String,
-    reply: bool,
-}
-
-/// `     ↩ scout → Lead   Found two issues: …   12:03 `, `width` columns
-/// wide. The names are cut first to leave the time; the preview takes
-/// what is left, and is dropped below [`MIN_PREVIEW`] columns.
-fn message_row_line(row: &MessageRow<'_>, width: usize, styles: &RowStyles) -> Line<'static> {
-    let marker = if row.reply { "↩ " } else { "  " };
-    let indent = display_width(MESSAGE_INDENT) + display_width(marker);
-    let end = format!("  {} ", row.time);
-    let names_room = width.saturating_sub(indent + display_width(&end)).max(1);
-    let names = truncate_record_info(&row.names, names_room);
-    let rest = width.saturating_sub(indent + display_width(&names) + display_width(&end));
-    let preview = rest
-        .checked_sub(3)
-        .filter(|room| *room >= MIN_PREVIEW)
-        .map(|room| truncate_record_info(row.preview, room))
-        .filter(|preview| !preview.is_empty())
-        .map(|preview| format!("   {preview}"))
-        .unwrap_or_default();
-    let padding = rest.saturating_sub(display_width(&preview));
-    Line::from(vec![
-        Span::styled(MESSAGE_INDENT, styles.fill),
-        Span::styled(marker, styles.muted),
-        Span::styled(names, styles.muted),
-        Span::styled(preview, styles.text),
-        Span::styled(" ".repeat(padding), styles.fill),
-        Span::styled(end, styles.muted),
-    ])
 }
 
 /// Every line of the thread view, and the source line of each message's

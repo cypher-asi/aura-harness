@@ -1,15 +1,16 @@
 //! Mesh mail: the sockets to the nodes and the router the local host
 //! sends cloud agents' mail through.
 
+mod router;
+
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use crate::mesh::{global_thread, HUB_NODE};
+use crate::mesh::HUB_NODE;
 use crate::names;
 use aura_core_protocol::cloud::{MeshFrame, MeshMail, MeshMailKind, MESH_PROTOCOL};
-use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_engine::{AgentHost, MessageKind, RemoteMail, RemoteRouter, ThreadId};
+use aura_engine::{AgentHost, MessageKind, RemoteMail, ThreadId};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -20,6 +21,7 @@ use crate::fleet::VmFleet;
 
 use super::turn::{ws_request, ws_url, NodeSink, NodeSocket, NodeStream};
 use super::{CloudHub, Link};
+pub(super) use router::HubRouter;
 
 impl CloudHub {
     /// Hand mail from nodes to `host`'s agents, and send mail for cloud
@@ -433,77 +435,5 @@ impl LinkSocket<'_> {
             }
             _ => {}
         }
-    }
-}
-
-/// [`RemoteRouter`] for this app's [`AgentHost`]: mail for a cloud agent
-/// goes to its node.
-pub(super) struct HubRouter(pub(super) Weak<CloudHub>);
-
-impl RemoteRouter for HubRouter {
-    fn name_of(&self, agent: AgentId) -> Option<String> {
-        let hub = self.0.upgrade()?;
-        let current = hub.current_owner();
-        let me = names::owner_tag(&current);
-        hub.directory
-            .holder(&agent.to_hex())
-            .filter(|holder| {
-                holder.node != HUB_NODE && names::one_operator(&current, &holder.owner, &me)
-            })
-            .map(|holder| holder.name)
-    }
-
-    fn route(&self, mail: RemoteMail) -> Result<(), String> {
-        let hub = self.0.upgrade().ok_or("the cloud hub stopped")?;
-        let to = mail.to.to_hex();
-        if !hub.directory.is_remote(&to) {
-            return Err(format!("unknown agent {}", mail.to));
-        }
-        let current = hub.current_owner();
-        let me = names::owner_tag(&current);
-        let owner = hub.directory.owner_of(&to);
-        if !owner
-            .as_deref()
-            .is_some_and(|owner| names::one_operator(&current, owner, &me))
-        {
-            return Err(format!("agent {} belongs to another user", mail.to));
-        }
-        let frame = MeshMail {
-            id: hub.mail.next_id(),
-            from_node: HUB_NODE.into(),
-            thread: global_thread(HUB_NODE, &mail.thread.0),
-            subject: mail.subject,
-            from: mail.from.to_hex(),
-            from_name: mail.from_name,
-            to: to.clone(),
-            kind: match mail.kind {
-                MessageKind::Request => MeshMailKind::Request,
-                MessageKind::Reply => MeshMailKind::Reply,
-            },
-            text: mail.text,
-            sent_ms: now_ms(),
-        };
-        hub.fleet.touch(&to);
-        hub.forward(&to, MeshFrame::Mail(frame));
-        Ok(())
-    }
-
-    fn peers(&self, _root: AgentId) -> Vec<serde_json::Value> {
-        let Some(hub) = self.0.upgrade() else {
-            return Vec::new();
-        };
-        let me = hub.current_owner();
-        hub.placed()
-            .into_iter()
-            .filter(|(_, placed)| me.manages(&placed.owner()))
-            .map(|(hex, placed)| {
-                serde_json::json!({
-                    "agent_id": hex,
-                    "name": placed.name,
-                    "node": placed.machine,
-                    "placement": "cloud",
-                })
-            })
-            .collect()
     }
 }

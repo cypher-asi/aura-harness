@@ -17,13 +17,17 @@ pub struct QueuePage {
     pub hold: Option<crate::report::Hold>,
     /// A hold made by hand, while one is
     pub paused: Option<crate::state::Paused>,
+    /// The last clear of the finished history by hand, if one
+    pub cleared: Option<crate::state::Cleared>,
 }
 
 /// `page` with `state`'s holds: the broken target or the queue's own
-/// hold, the hold made by hand, and the line saying why it holds.
+/// hold, the hold made by hand, and the line saying why it holds; and
+/// its last clear.
 pub(super) fn with_holds(mut page: QueuePage, state: &QueueState) -> QueuePage {
     page.hold = state.broken.clone().or_else(|| state.hold.clone());
     page.paused = state.paused.clone();
+    page.cleared = state.cleared.clone();
     page.held = page
         .hold
         .as_ref()
@@ -37,7 +41,8 @@ pub(super) fn with_holds(mut page: QueuePage, state: &QueueState) -> QueuePage {
 }
 
 /// The page of `state` with its newest `finished` finished entries,
-/// reading older ones with `history(skip, take)` (newest first).
+/// reading older ones with `history(skip, take)` (newest first) from
+/// those shown since the last clear.
 pub(super) fn page_of(
     state: &QueueState,
     finished: usize,
@@ -64,7 +69,7 @@ pub(super) fn page_of(
         Vec::new()
     };
     let shown = in_state.min(finished) as u64 + archived.len() as u64;
-    let older = (in_state as u64 + state.history.count).saturating_sub(shown);
+    let older = (in_state as u64 + state.shown_history()).saturating_sub(shown);
     archived.reverse();
     archived.append(&mut entries);
     Ok(QueuePage {
@@ -73,5 +78,6 @@ pub(super) fn page_of(
         held: None,
         hold: None,
         paused: None,
+        cleared: None,
     })
 }

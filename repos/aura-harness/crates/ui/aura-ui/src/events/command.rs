@@ -476,30 +476,10 @@ pub enum UiCommand {
     /// The session finished what it does at startup in the background
     StartupDone,
 
-    /// A new post in a channel
-    ChannelPost {
-        /// Channel id
-        channel_id: String,
-        post: ChannelPostView,
-    },
-    /// Every post of a channel, oldest first
-    SetChannelPosts {
-        /// Channel id
-        channel_id: String,
-        posts: Vec<ChannelPostView>,
-    },
-    /// Summaries of a channel's long posts by `seq`, for its HISTORY tab
-    SetPostSummaries {
-        channel_id: String,
-        summaries: Vec<(u64, String)>,
-    },
+    /// Something for one channel's tabs; see [`crate::events::ChannelCommand`]
+    Channel(crate::events::ChannelCommand),
     /// Every integration, in the Integrations panel's order
     SetIntegrations(Vec<crate::events::IntegrationView>),
-    /// The merge queue of a channel's repo, for its QUEUE tab
-    SetMergeQueue {
-        channel_id: String,
-        queue: crate::events::MergeQueueView,
-    },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
     WorkflowUpdate(crate::events::WorkflowUpdate),
 }

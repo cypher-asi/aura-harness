@@ -14,45 +14,15 @@
 
 use super::mark::TaskMark;
 use crate::app::tasks::{TaskList, TaskRow};
-use crate::components::{cell_style, detail_row, CellState};
 use crate::events::{TaskState, TaskView, TodoView};
-use crate::{App, Theme};
-use ratatui::style::Style;
-use ratatui::text::Line;
 
 /// Now, in Unix milliseconds, for how long ago an item moved on.
 pub(super) fn now_ms() -> u64 {
     u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0)
 }
 
-/// `row`'s second line, `width` columns wide, on the fill of `state`.
-pub(super) fn detail_line(
-    list: &TaskList,
-    row: TaskRow,
-    (width, state): (usize, CellState),
-    _app: &App,
-    theme: &Theme,
-) -> Line<'static> {
-    let text = detail_text(list, row).unwrap_or_default();
-    let cell = cell_style(theme, state, Style::default());
-    let fg = if matches!(state, CellState::Selected) {
-        theme.colors.on_selection
-    } else {
-        theme.colors.muted
-    };
-    let guides = "  ".repeat(row.depth());
-    let line = detail_row(
-        width,
-        &guides,
-        &text,
-        (cell.bg, Style::default().fg(fg)),
-        theme,
-    );
-    owned(line)
-}
-
 /// What `row`'s detail says, if it has one.
-fn detail_text(list: &TaskList, row: TaskRow) -> Option<String> {
+pub(super) fn detail_text(list: &TaskList, row: TaskRow) -> Option<String> {
     match row {
         TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => None,
         TaskRow::Task { task, stale, .. } => {
@@ -90,14 +60,4 @@ fn with_agent(agent: Option<&str>, state: &str) -> String {
         Some(agent) => format!("{agent} · {state}"),
         None => state.to_string(),
     }
-}
-
-/// `line` with owned text, so it outlives what it was made from.
-fn owned(line: Line<'_>) -> Line<'static> {
-    Line::from(
-        line.spans
-            .into_iter()
-            .map(|span| ratatui::text::Span::styled(span.content.into_owned(), span.style))
-            .collect::<Vec<_>>(),
-    )
 }

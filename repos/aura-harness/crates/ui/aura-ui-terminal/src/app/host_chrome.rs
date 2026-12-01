@@ -5,6 +5,7 @@
 
 use super::{context_menu, host_tab, PaneChrome, PaneSplits};
 use crate::view::PaneView;
+use crate::Theme;
 
 /// What the front end draws or decides itself.
 #[derive(Debug, Default)]
@@ -29,4 +30,10 @@ pub(crate) struct HostChrome {
     pub(crate) workspaces: context_menu::Workspaces,
     /// Where each agent runs, and the HOST tab
     pub(crate) cloud: host_tab::CloudUi,
+    /// Fractional rows of a wheel gesture not yet committed, one slot per
+    /// [`super::Pane`] in declaration order.
+    pub(crate) wheel: [f32; 4],
+    /// The theme of the frame just drawn, so a copy can read a hosted
+    /// panel from its view once its cells have been left blank.
+    pub(crate) theme: Option<Theme>,
 }

@@ -1,6 +1,7 @@
 //! What a person or a channel's coordinator may do to the queue by hand:
 //! queue a failed entry again, cancel a waiting one, move one to the
-//! front, let a parked one run, and pause or resume all landing.
+//! front, let a parked one run, pause or resume all landing, and clear
+//! the finished history (`clear`).
 //!
 //! ## Invariants
 //!
@@ -49,6 +50,10 @@ pub enum QueueAction {
     },
     /// Start runs again after a hold
     Resume,
+    /// Clear every finished entry from the queue's history as shown; the
+    /// waiting and running ones stay, and the history file keeps them all
+    /// (see `state::clear`)
+    ClearHistory,
 }
 
 impl QueueAction {
@@ -60,7 +65,7 @@ impl QueueAction {
             | Self::Cancel { id }
             | Self::Prioritize { id }
             | Self::Unpark { id } => Some(id),
-            Self::Hold { .. } | Self::Resume => None,
+            Self::Hold { .. } | Self::Resume | Self::ClearHistory => None,
         }
     }
 
@@ -121,6 +126,7 @@ impl QueueState {
             QueueAction::Unpark { id } => self.unpark(id, by, now),
             QueueAction::Hold { reason } => Ok(self.pause(by, reason, now)),
             QueueAction::Resume => self.resume(by),
+            QueueAction::ClearHistory => self.clear_history(by, now),
         }
     }
 

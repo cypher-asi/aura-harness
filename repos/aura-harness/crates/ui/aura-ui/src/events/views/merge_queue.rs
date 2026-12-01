@@ -111,13 +111,40 @@ pub struct MergeQueueView {
     /// Who held the queue by hand, and why, while it is held
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<String>,
+    /// The last clear of the finished history by hand, when there was one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared: Option<HistoryClearedView>,
     /// The repo's page on github.com (`https://github.com/owner/repo`),
     /// when its remote is there: QUEUE links each branch under it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<String>,
 }
 
+/// A clear of a queue's finished history by hand: the queue keeps every
+/// merge on disk and shows those that finished since.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryClearedView {
+    /// Who cleared it
+    pub by: String,
+    /// When, RFC 3339
+    pub at: String,
+    /// How many finished merges it cleared from view
+    pub merges: u64,
+}
+
 impl MergeQueueView {
+    /// Whether the queue has finished merges to clear: shown or older.
+    #[must_use]
+    pub fn has_history(&self) -> bool {
+        self.older > 0
+            || self.entries.iter().any(|entry| {
+                !matches!(
+                    entry.state,
+                    MergeStateView::Queued | MergeStateView::Running
+                )
+            })
+    }
+
     /// The page of `branch` on github.com, under [`Self::web`]: `None`
     /// without a repo page, for an empty branch, or for one with a part
     /// that is no plain path segment.

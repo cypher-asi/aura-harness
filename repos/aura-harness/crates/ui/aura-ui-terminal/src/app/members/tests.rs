@@ -162,7 +162,7 @@ fn member_cell(index: usize) -> (u16, u16) {
 fn click_member(app: &mut App, index: usize) {
     app.set_member_rows_area(ROWS, 0);
     let (column, row) = member_cell(index);
-    app.click_records_panel(column, row);
+    app.panel_press_at(Pane::Records, column, row);
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn clicking_a_tab_in_the_kernel_bar_shows_it() {
     let bar = Rect::new(80, 0, 40, 3);
     app.set_record_tabs_area(bar);
     let members = RecordsTab::layout(bar.width).cells[1];
-    app.click_records_panel(bar.x + members.start, 1);
+    app.panel_press_at(Pane::Records, bar.x + members.start, 1);
     assert_eq!(app.records_tab(), RecordsTab::Members);
 }
 

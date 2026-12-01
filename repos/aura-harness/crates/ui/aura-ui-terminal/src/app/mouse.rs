@@ -14,7 +14,7 @@ const WHEEL_ROWS: usize = 3;
 const WHEEL_DELTA: isize = WHEEL_ROWS as isize;
 
 impl App {
-    pub(super) fn panel_at(&self, column: u16, row: u16) -> Option<Pane> {
+    pub fn panel_at(&self, column: u16, row: u16) -> Option<Pane> {
         if contains(self.areas.swarm, column, row) {
             Some(Pane::Agents)
         } else if contains(self.areas.records, column, row) {
@@ -76,6 +76,7 @@ impl App {
                 app.project_drag_hit(),
                 app.queue_pointer_state(),
                 app.todo_drawer_pointer_state(),
+                app.plan_bar_pointer_state(),
                 (app.scrollbar_held(), app.scroll_offset, app.detail.scroll),
             )
         };
@@ -95,9 +96,11 @@ impl App {
             return;
         }
         match mouse.kind {
-            MouseEventKind::Drag(MouseButton::Left) => self.drag_left(mouse),
-            MouseEventKind::Up(MouseButton::Left) => self.release_left(mouse),
-            MouseEventKind::Moved => self.hover = self.hover_target(mouse.column, mouse.row),
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.panel_drag(mouse.column, mouse.row);
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.panel_release(mouse.column, mouse.row),
+            MouseEventKind::Moved => self.panel_hover_at(mouse.column, mouse.row),
             _ => self.mouse_on_panel(mouse),
         }
     }
@@ -134,9 +137,9 @@ impl App {
         false
     }
 
-    /// The side column's toggle, the queue, the to-do drawer, the bench
-    /// panel, right clicks and the chat panel's scrollbar. Returns whether
-    /// one took the event.
+    /// The side column's toggle, the queue, the plan bar, the to-do
+    /// drawer, the bench panel, right clicks and the chat panel's
+    /// scrollbar. Returns whether one took the event.
     fn mouse_on_chrome(&mut self, mouse: MouseEvent) -> bool {
         let (column, row) = (mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
@@ -153,6 +156,7 @@ impl App {
             return true;
         }
         if self.queue_mouse(mouse.kind, column, row)
+            || self.plan_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
         {
@@ -188,7 +192,7 @@ impl App {
 
     /// Dragging with the left button moves a project or the flow view, or
     /// extends the selection.
-    fn drag_left(&mut self, mouse: MouseEvent) {
+    pub(super) fn drag_left(&mut self, mouse: MouseEvent) {
         self.hover = None;
         if self.drag_project(mouse.row)
             || self.drag_channel(mouse.row)
@@ -211,7 +215,7 @@ impl App {
 
     /// Releasing the left button drops a project or the flow view, or
     /// ends the selection.
-    fn release_left(&mut self, mouse: MouseEvent) {
+    pub(super) fn release_left(&mut self, mouse: MouseEvent) {
         if self.release_project() || self.release_channel() {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
@@ -325,11 +329,10 @@ impl App {
         match panel {
             Pane::Agents => {
                 if !self.press_project(column, row) && !self.press_channel(column, row) {
-                    self.click_agents_panel(column, row);
+                    self.panel_press_at(panel, column, row);
                 }
             }
-            Pane::Side => self.click_side_panel(column, row),
-            Pane::Records => self.click_records_panel(column, row),
+            Pane::Side | Pane::Records => self.panel_press_at(panel, column, row),
             Pane::Chat => self.click_chat_panel(column, row),
         }
         self.hover = self.hover_target(column, row);

@@ -205,11 +205,12 @@ pub(super) fn encode(out: &mut Vec<u8>, quad: &Quad) {
     out.extend_from_slice(&quad.u.to_ne_bytes());
     out.extend_from_slice(&quad.v.to_ne_bytes());
     out.extend_from_slice(&quad.color);
-    let fill: u32 = match quad.fill {
+    let kind: u32 = match quad.fill {
         Fill::Solid => 0,
         Fill::Mask => 1,
         Fill::Image => 2,
     };
+    let fill = kind | (u32::from(quad.radius) << 8);
     out.extend_from_slice(&fill.to_ne_bytes());
 }
 

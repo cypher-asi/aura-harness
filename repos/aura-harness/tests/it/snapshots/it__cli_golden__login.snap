@@ -8,7 +8,7 @@ Usage: aura login [OPTIONS] [PROVIDER]
 
 Arguments:
   [PROVIDER]
-          `zos` (default) for cloud models via aura-router, `claude` / `chatgpt` to use your own plan directly, or `openrouter` for models billed to your OpenRouter credits
+          `zos` (default) for cloud models via aura-router, `claude` / `chatgpt` to use your own plan directly (again with another account to add it: calls go to the account with the most usage left), or `openrouter` for models billed to your OpenRouter credits
           
           [default: zos]
 

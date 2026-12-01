@@ -163,11 +163,15 @@ impl QueueStore {
     /// changed, all under the state lock. Returns the queue after the edit
     /// and what `edit` returned. When the history can't be written the
     /// entries stay in the queue file (logged), so nothing is ever lost;
-    /// the next change tries again.
+    /// the next change tries again. An edit that clears the history
+    /// ([`QueueState::cleared`] changed) moves every finished entry to the
+    /// history file and starts the shown history at its new end; when the
+    /// history can't be written, that edit fails as a whole.
     ///
     /// # Errors
     /// The lock can't be taken in [`STATE_LOCK_WAIT`], or the queue file
-    /// can't be read or written; nothing is changed then.
+    /// can't be read or written, or a clear's history can't be written;
+    /// nothing is changed then.
     pub fn update_archiving<T>(
         &self,
         keep: usize,
@@ -180,17 +184,26 @@ impl QueueStore {
         }
         let mut after = before.clone();
         let result = edit(&mut after);
+        let clearing = after.cleared != before.cleared;
         let mut archived = after.clone();
-        let taken = archived.take_archivable(keep);
+        let taken = archived.take_archivable(if clearing { 0 } else { keep });
         if !taken.is_empty() {
             match self.history().append(archived.history, &taken) {
                 Ok(mark) => {
                     archived.history = mark;
                     after = archived;
                 }
+                Err(error) if clearing => return Err(error),
                 Err(error) => {
                     tracing::warn!(%error, kept = taken.len(), "Could not write the merge history; the entries stay in the queue file");
                 }
+            }
+        }
+        if clearing {
+            let end = after.history;
+            if let Some(cleared) = after.cleared.as_mut() {
+                cleared.from = end;
+                tracing::info!(by = %cleared.by, merges = cleared.merges, history_count = end.count, "The merge history was cleared; the file keeps every entry");
             }
         }
         if after != before {

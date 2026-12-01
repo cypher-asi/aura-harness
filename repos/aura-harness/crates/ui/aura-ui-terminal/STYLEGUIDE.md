@@ -559,8 +559,10 @@ What the rows are depends on what the tab shows:
 - **A channel's QUEUE** lists every merge, newest first, under a
   `MERGES INTO  main` section with the repo's folder, the `BROKEN`
   section when the target fails its own checks, and the hold (`Held by
-  …`, then `Hold the queue` or `Resume the queue` as a link), each on a
-  line of its own. Each merge is one list item of four rows
+  …`, then `Hold the queue` or `Resume the queue` as a link), then the
+  history (`History cleared by …` after a clear, and `Clear the history`
+  as a link while there are finished merges; it asks `y` to confirm),
+  each on a line of its own. Each merge is one list item of four rows
   (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
     column (`Waiting` queued, `Busy` testing, alone or in a batch,
@@ -875,6 +877,17 @@ under a fold arrow, then the timeline, newest first.
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+- **Plan row**: while the agent on screen works to a plan with a name,
+  a bar sits straight under the Chat body, in the same column of
+  borders, above the to-do drawer, the benchmark panel and the queued
+  messages, and shows whether or not any of those do: one row for all of
+  them, never a copy in each. It takes two rows as an item does: a
+  `faint` `▤`, the plan's name in `list_primary` and its progress (`3/5`)
+  in `muted` at the right; then `plan`, with where the software factory
+  stands when it builds it (`plan · building`), in `list_secondary`.
+  Under the pointer both rows take `surface_hover`; a click on either
+  opens the plan over the chat. On a short screen it gives up its rows
+  after the to-do drawer and before the benchmark and queue panels.
 - **Queued panel**: while the agent on screen has queued work, a
   `⏵ N queued` header, then `· N from agents` and `· N commands` when
   there are any, and its `—`/`+` toggle. Each entry's first row is a
@@ -891,8 +904,9 @@ under a fold arrow, then the timeline, newest first.
   the next ones. A click on an entry's text opens it in full: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
-  a turn and between turns, a drawer sits under the Chat body in the
-  same column of borders, above the benchmark and queue panels. In an
+  a turn and between turns, a drawer sits under the Chat body (under the
+  plan row, when there is one) in the same column of borders, above the
+  benchmark and queue panels. In an
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` in `list_primary` with `on N active`
   `muted` during a turn, or `N active` in `list_primary` when idle, then
@@ -949,11 +963,6 @@ under a fold arrow, then the timeline, newest first.
   never the request's. It gives up rows before the queue, the benchmark panel and
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
-  While the agent works to a plan, the plan heads the drawer's items on
-  two rows as they are: a `faint` `▤`, its name in `list_primary` and its
-  progress (`3/5`) in `muted` at the right; then `plan`, with where the
-  software factory stands when it builds it (`plan · building`), in
-  `list_secondary`. A click on it opens the plan over the chat.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
   `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
   `Add a follow-up`) set one column past the cursor so the cursor never
@@ -1205,27 +1214,35 @@ row takes two lines or the list scrolls by item). A row is an item (its
 icon, name, detail, a marker after its name, what ends the row, a time,
 a step number or a code, its cloud, a button left of that end while the
 pointer is on the row, the row under its name, its tree lines in a list
-drawn as a tree, as ARCHIVE's and PROJECTS' are, and whether it is
-selected or hovered), a heading, as ARCHIVE heads each day, a section,
-a blank row then its name, as a channel's MEMBERS heads its ARCHIVE, a
-blank row, as PROJECTS leaves between projects, or a kernel record in
-KERNEL's columns. The view also says what the list says while it has
-nothing to list, the item pinned under it ("+ New channel") and where
-a dragged item would land. The terminal draws the view with the list
-widgets; the desktop (`App::set_host_panels`) gets the same views from
-`App::pane_views` and paints them itself, pixel for pixel as it painted
-the grid's cells: CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS,
-WORKFLOWS and BENCH on the left, KERNEL and MEMBERS in the Kernel
-panel, a channel's MEMBERS and HISTORY and MEMORY, and SANDBOX,
-PROCESSES and TRACE below it.
-The grid still holds the list, for the pointer and text selection; the
+drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
+the rows it takes, as TASKS wraps one, struck through when the work was
+cancelled, and whether it is selected or hovered), a heading, as
+ARCHIVE heads each day, a section, a blank row then its name, as a
+channel's MEMBERS heads its ARCHIVE, a blank row, as PROJECTS leaves
+between projects, a mail row, as INBOX draws a thread or a message,
+lines already laid out, as QUEUE draws an entry and REPO its filter
+strip, or a kernel record in KERNEL's columns. The view also says what
+the list says while it has nothing to list, the item pinned under it
+("+ New channel") and where a dragged item would land. The terminal
+draws the view with the list widgets; the desktop
+(`App::set_host_panels`) gets the same views from `App::pane_views` and
+paints them itself, and a tall list's row has rounded corners:
+CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS, WORKFLOWS and BENCH
+on the left, KERNEL, MEMBERS and INBOX in the Kernel panel, a channel's
+MEMBERS, HISTORY, MEMORY and QUEUE, and SANDBOX, REPO, PROCESSES, TASKS
+and TRACE below it.
+The terminal still draws the cells. The desktop leaves a hosted panel's
+rows blank and takes the pointer and a copy from the view
+(`App::panel_target_at`, `App::panel_press`, `App::panel_wheel`); the
 pinned row and what is drawn over the list, a menu or a notice, still
 come from the grid, and a fold chevron turning after a click turns in
-the list's own row as in the grid's. A new list tab builds a view the
-same way, so both front ends show one list.
+the list's own row. A wheel over a panel keeps the fraction of a row
+and scrolls whole rows. A new list tab builds a view the same way, so
+both front ends show one list.
 
 A tab that describes one thing hands over its info document the same
-way: POLICIES in the Kernel panel, HOST and a channel's INFO keep what
+way: POLICIES in the Kernel panel, HOST, a channel's INFO and QUEUE
+(the lines above its list, an empty queue and an entry's detail) keep what
 they asked `Info` to show, block by block (`components::InfoDoc`: a
 section, a fact and how its value reads, a bar, a link, the buttons and
 which one is under the pointer), and draw it through `Body::draw_doc`.

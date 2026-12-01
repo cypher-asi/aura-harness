@@ -1,6 +1,8 @@
 use super::*;
-use crate::components::StatusDot;
-use crate::events::{AgentSummary, TodoState, UiCommand};
+use crate::components::{CellState, StatusDot};
+use crate::events::{AgentSummary, TodoState, TodoView, UiCommand};
+use crate::view::ListItem;
+use ratatui::text::Line;
 use ratatui::{backend::TestBackend, Terminal};
 
 /// The buffer after drawing the TASKS tab into a 60-column frame
@@ -352,6 +354,23 @@ fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
     assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.list_primary);
 }
 
+/// The name row of `task` as the list draws it.
+fn task_line(task: &TaskView, app: &App, theme: &Theme) -> Line<'static> {
+    let icon = task_icon(task, false, app, theme);
+    let mut item = ListItem::new(CellState::Normal, icon, "t");
+    item.titles = vec!["t".to_string()];
+    item.struck = task.state == TaskState::Cancelled;
+    item.lines(40, theme).into_iter().next().unwrap()
+}
+
+/// The name row of `todo` as the list draws it.
+fn todo_line(todo: &TodoView, theme: &Theme) -> Line<'static> {
+    let icon = mark::TaskMark::of_todo(todo).icon(theme);
+    let mut item = ListItem::new(CellState::Normal, icon, &todo.content);
+    item.titles = vec![todo.content.clone()];
+    item.lines(40, theme).into_iter().next().unwrap()
+}
+
 /// The first mark a row draws, and its color.
 fn first_mark(line: &Line<'_>) -> (String, Option<ratatui::style::Color>) {
     line.spans
@@ -372,16 +391,7 @@ fn a_closed_task_shows_a_muted_dash_not_the_done_dot() {
             state,
             ..TaskView::default()
         };
-        first_mark(
-            &task_lines(
-                &task,
-                (&["t".to_string()], false),
-                0,
-                (40, CellState::Normal),
-                &app,
-                &theme,
-            )[0],
-        )
+        first_mark(&task_line(&task, &app, &theme))
     };
     let done = StatusDot::Ok;
     assert_eq!(
@@ -437,8 +447,7 @@ fn a_todo_is_done_only_with_proof_and_says_how_it_stands() {
         ),
     ];
     for (todo, glyph, color, word) in cases {
-        let titles = [todo.content.clone()];
-        let shown = first_mark(&todo_lines(&todo, &titles, 0, (40, CellState::Normal), &theme)[0]);
+        let shown = first_mark(&todo_line(&todo, &theme));
         assert_eq!(shown, (glyph.to_string(), Some(color)), "{:?}", todo.state);
         assert_eq!(
             mark::TaskMark::of_todo(&todo).word(),

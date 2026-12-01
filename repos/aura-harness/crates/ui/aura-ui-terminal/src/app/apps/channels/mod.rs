@@ -54,7 +54,7 @@ mod welcome;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
-pub(crate) use queue::{entry_actions, QueueLink, QUEUE_BACK_LINK, QUEUE_ROWS};
+pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 

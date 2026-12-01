@@ -250,7 +250,8 @@ pub enum UiEvent {
     SetThinking(Option<String>),
 
     /// User set where the agent on screen's `claude/*` calls go once the
-    /// Claude plan's limit is reached (`/model fallback zos|off`); `None`
+    /// Claude plan's limit is reached (`/model fallback zos|off`, or
+    /// `default` to follow `AURA_PLAN_LIMIT_FALLBACK` again); `None`
     /// asks what it is
     SetPlanFallback(Option<String>),
 
@@ -427,7 +428,7 @@ pub enum UiEvent {
 
     /// User changed the channel's merge queue from its QUEUE tab:
     /// `requeue`, `cancel`, `prioritize`, `unpark` (each with an entry
-    /// id), `hold` or `resume`
+    /// id), `hold`, `resume` or `clear_history` (asked to confirm first)
     QueueAction {
         /// Channel id
         channel_id: String,

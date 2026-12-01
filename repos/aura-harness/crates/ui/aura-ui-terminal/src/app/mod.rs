@@ -49,10 +49,12 @@ mod model_picker;
 mod mouse;
 mod notifications;
 mod now_line;
+mod panel_input;
 mod panel_layout;
 mod panes;
 pub(crate) mod paste;
 mod pending;
+mod plan_bar;
 mod plan_doc;
 pub mod plans;
 mod policies;
@@ -139,7 +141,7 @@ pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
 pub(crate) use apps::{
     entry_actions, ChannelWelcome, HistoryItem, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS,
-    HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -348,6 +350,8 @@ pub struct App {
     pub(super) queue_panel: queue_panel::QueuePanel,
     /// The benchmark progress panel above the input
     pub(super) bench_panel: bench_progress::BenchPanel,
+    /// The plan bar under the Chat body
+    pub(super) plan_bar: plan_bar::PlanBar,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
     /// The panel below the Record panel: its tab, scope, processes and

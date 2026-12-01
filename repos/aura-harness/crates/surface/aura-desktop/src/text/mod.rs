@@ -338,6 +338,7 @@ impl TextSystem {
                 fill: if slot.image { Fill::Image } else { Fill::Mask },
                 u: slot.u,
                 v: slot.v,
+                radius: 0,
                 motion: Motion::Still,
             });
         }

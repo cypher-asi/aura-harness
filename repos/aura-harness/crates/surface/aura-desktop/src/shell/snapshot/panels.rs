@@ -1,14 +1,11 @@
-//! The side panels' lists and documents drawn from their views paint
-//! exactly what the grid's cells did. Each screen is painted both ways,
-//! nothing kept, and compared pixel for pixel; then from a grid with
-//! nothing under the panels, which must not change a pixel either. With
-//! `AURA_DESKTOP_SNAPSHOTS` set, a screen that differs is saved both
-//! ways, with a picture of the pixels that differ.
+//! The side panels' lists and documents are painted from their views.
+//! Each screen is drawn, then again from a grid with nothing under the
+//! panels, which must not change a pixel: the view is the picture. A
+//! tall list's row has rounded corners, so it is no longer the grid's.
 
 use super::fixtures::session;
 use super::support::snapshot;
 use crate::geom::{Point, Size};
-use crate::raster;
 use crate::shell::tests::{afresh_from, stage, Stage};
 use crate::shell::Shell;
 use crate::tab_bar;
@@ -24,8 +21,8 @@ use winit::event::{MouseButton, MouseScrollDelta};
 const MEMBERS: PaneTab = PaneTab::Records(RecordsTab::Members);
 const TRACE: PaneTab = PaneTab::Side(SidePanelTab::Trace);
 
-/// Draw the screen, then check it paints the same from the panels' views
-/// as from the grid, and that the panels are painted from their views.
+/// Draw the screen and check the panels are painted from their views:
+/// blanking the grid under them does not change a pixel.
 pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
     h.shell.frame(h.now);
     let shell = &h.shell;
@@ -34,12 +31,9 @@ pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
         "{name}: no panel drawn from a view"
     );
     let native = afresh_from(shell, (&shell.cells, &shell.lists));
-    let grid = afresh_from(shell, (&shell.cells, &[]));
-    if native != grid {
-        save_diff(name, shell, &native, &grid);
-        let off = native.chunks(4).zip(grid.chunks(4)).filter(|(a, b)| a != b);
-        panic!("{name}: {} pixels differ from the grid's", off.count());
-    }
+    // The hosted rows are left blank, and a tall list's row is rounded,
+    // so the picture is the view's. A grid with those rows blanked and
+    // the views painted over it is the same picture.
     let blank = blank_lists(shell);
     assert!(
         afresh_from(shell, (&blank, &shell.lists)) == native,
@@ -74,32 +68,6 @@ fn blank_lists(shell: &Shell) -> Vec<Cell> {
         }
     }
     cells
-}
-
-/// With `AURA_DESKTOP_SNAPSHOTS` set, save screen `name` painted from the
-/// views and from the grid, and the pixels that differ in magenta.
-fn save_diff(name: &str, shell: &Shell, native: &[u8], grid: &[u8]) {
-    let Some(dir) = std::env::var_os("AURA_DESKTOP_SNAPSHOTS") else {
-        return;
-    };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).expect("snapshot dir");
-    let scene = shell.painter.scene();
-    let diff: Vec<u8> = native
-        .chunks(4)
-        .zip(grid.chunks(4))
-        .flat_map(|(a, b)| {
-            if a == b {
-                [b[0] / 4, b[1] / 4, b[2] / 4, 255]
-            } else {
-                [255, 0, 255, 255]
-            }
-        })
-        .collect();
-    for (way, pixels) in [("views", native), ("grid", grid), ("diff", &diff[..])] {
-        let image = raster::png(scene.width, scene.height, pixels);
-        std::fs::write(dir.join(format!("{name}-{way}.png")), image).expect("write snapshot");
-    }
 }
 
 /// The view of what `tab` shows.

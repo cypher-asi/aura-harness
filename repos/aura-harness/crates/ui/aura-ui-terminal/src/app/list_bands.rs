@@ -149,6 +149,39 @@ impl ListBand {
         self.covered(y).any(|columns| columns.contains(&x))
     }
 
+    /// Forget the cells of `columns` on `rows`: a hosted panel's rows,
+    /// once the view is what a front end paints.
+    pub fn blank(&mut self, columns: Range<u16>, rows: Range<u16>) {
+        let width = usize::from(self.columns.end.saturating_sub(self.columns.start));
+        for y in rows {
+            let Some(index) = self.row_index(y) else {
+                continue;
+            };
+            for x in columns.clone() {
+                let Some(cell) = self.cell_at(index, width, x) else {
+                    continue;
+                };
+                cell.reset();
+                cell.set_skip(true);
+            }
+        }
+    }
+
+    /// `y` as an index into the copied cells, when the band has that row.
+    fn row_index(&self, y: u16) -> Option<usize> {
+        let index = usize::from(y.checked_sub(self.rows.start)?);
+        (index < usize::from(self.rows.end.saturating_sub(self.rows.start))).then_some(index)
+    }
+
+    /// The copied cell at column `x` of row `index`.
+    fn cell_at(&mut self, index: usize, width: usize, x: u16) -> Option<&mut Cell> {
+        let col = usize::from(x.checked_sub(self.columns.start)?);
+        if col >= width {
+            return None;
+        }
+        self.cells.get_mut(index * width + col)
+    }
+
     /// Copy the band's cells from `buffer`, as the panels drew them.
     pub fn capture(&mut self, buffer: &Buffer) {
         self.cells.clear();
@@ -253,10 +286,30 @@ impl App {
         self.panels.list_bands.bands.clear();
     }
 
-    /// Copy each band's cells, right after the panels drew them.
-    pub(crate) fn capture_list_bands(&mut self, buffer: &Buffer) {
+    /// Copy each band's cells, right after the panels drew them, then
+    /// leave a hosted panel's rows blank: the front end paints the view,
+    /// and a menu drawn afterwards is still recorded over the blank.
+    pub(crate) fn capture_list_bands(&mut self, buffer: &mut Buffer) {
         for band in &mut self.panels.list_bands.bands {
             band.capture(buffer);
+        }
+        self.release_hosted(buffer);
+    }
+
+    /// Blank the rows a hosted panel handed over, in `buffer` and in the
+    /// bands' copies, so the two still agree where nothing is drawn over.
+    fn release_hosted(&mut self, buffer: &mut Buffer) {
+        if !self.host.panels {
+            return;
+        }
+        let rows: Vec<Rect> = self.host.pane_views.iter().map(|view| view.rows).collect();
+        for rows in rows {
+            blank_rows(buffer, rows);
+            let columns = rows.x..rows.right();
+            let span = rows.y..rows.bottom();
+            for band in &mut self.panels.list_bands.bands {
+                band.blank(columns.clone(), span.clone());
+            }
         }
     }
 
@@ -264,6 +317,18 @@ impl App {
     pub(crate) fn cover_list_bands(&mut self, buffer: &Buffer) {
         for band in &mut self.panels.list_bands.bands {
             band.cover(buffer);
+        }
+    }
+}
+
+/// Leave `rows` blank and skipped, so a front end does not paint them.
+fn blank_rows(buffer: &mut Buffer, rows: Rect) {
+    for y in rows.y..rows.bottom() {
+        for x in rows.x..rows.right() {
+            if let Some(cell) = buffer.cell_mut((x, y)) {
+                cell.reset();
+                cell.set_skip(true);
+            }
         }
     }
 }

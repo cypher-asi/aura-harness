@@ -61,7 +61,7 @@ pub(super) use channels::ChannelState;
 pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
     entry_actions, ChannelWelcome, HistoryItem, HistoryKind, QueueLink, CHANNEL_MEMBER_ROWS,
-    HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
@@ -134,7 +134,8 @@ impl App {
     }
 
     /// Clicking a tab shows it; clicking a row acts on the visible list.
-    pub(super) fn click_agents_panel(&mut self, column: u16, row: u16) {
+    /// What a press on the agents panel does, once the hit is known.
+    pub(super) fn act_agents(&mut self, column: u16, row: u16) {
         if self.on_agent_tabs(column, row) {
             if let Some(tab) = self.agent_tab_at(column, row) {
                 self.show_agents_tab(tab);
@@ -289,6 +290,7 @@ impl App {
         self.pending.delete = None;
         self.pending.remove_project = None;
         self.pending.archive_channel = None;
+        self.pending.clear_queue_history = None;
     }
 
     /// Note what `app`, being left, has on screen, to show it again.

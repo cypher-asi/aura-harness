@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 use winit::event::{MouseButton, MouseScrollDelta};
 use winit::window::{CursorIcon, ResizeDirection};
 
+/// Rows one notch of the wheel scrolls a side panel, as the terminal does.
+const PANEL_NOTCH: f32 = 3.0;
+
 /// Width of the band along the window's sides that resizes it.
 const EDGE: f32 = 6.0;
 /// How far along a side from a corner the band resizes both ways.
@@ -328,6 +331,9 @@ impl Shell {
         if !lines.is_finite() {
             return;
         }
+        if self.wheel_panel(lines) {
+            return;
+        }
         self.pointer.scroll += lines.clamp(-MOST_LINES, MOST_LINES);
         let mut scrolled = false;
         while self.pointer.scroll.abs() >= 1.0 {
@@ -381,6 +387,31 @@ impl Shell {
             CursorIcon::Default
         }
     }
+    /// Scroll the side panel under the pointer by the rows the wheel
+    /// traveled, a notch being three rows, keeping the fraction of a row.
+    /// The chat keeps the line-at-a-time path. Returns whether it did.
+    fn wheel_panel(&mut self, lines: f32) -> bool {
+        let Some(at) = self.pointer.cell else {
+            return false;
+        };
+        let Some(pane) = self
+            .tabs
+            .front()
+            .tui
+            .panel_at(at.x, at.y)
+            .filter(|pane| *pane != aura_ui_terminal::Pane::Chat)
+        else {
+            return false;
+        };
+        let started = Instant::now();
+        self.tabs
+            .front_mut()
+            .tui
+            .panel_wheel(pane, -lines * PANEL_NOTCH);
+        self.settle(started);
+        true
+    }
+
     /// Hand the terminal UI a mouse event at the pointer's cell, and say
     /// whether the screen may look different for it.
     fn send_mouse(&mut self, kind: MouseEventKind) -> bool {

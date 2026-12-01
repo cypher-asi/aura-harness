@@ -1,5 +1,6 @@
 use super::channel_member_chat::app_in_channel_with_events;
 use super::*;
+use crate::events::ChannelCommand;
 
 type Screen = ratatui::Terminal<ratatui::backend::TestBackend>;
 
@@ -41,10 +42,10 @@ fn post_in_zode(app: &mut App, count: u64) {
             ..ChannelPostView::default()
         })
         .collect();
-    app.process_command(UiCommand::SetChannelPosts {
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts,
-    });
+    }));
 }
 
 /// Scroll the chat `rows` up, as the wheel over it does, and draw it.
