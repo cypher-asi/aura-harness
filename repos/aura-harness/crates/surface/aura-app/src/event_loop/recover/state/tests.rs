@@ -128,3 +128,45 @@ fn start_retries_wait_for_a_fix_when_the_project_failed() {
         Some(1)
     );
 }
+
+#[test]
+fn a_plan_hold_naming_its_reset_waits_for_it_whoever_else_works() {
+    let recovery = Recovery::default();
+    let spent = "node n1 turn failed: Claude plan limit reached; it resets in 1d 3h.";
+    recovery.pause_for_plan(agent(1), spent, 0);
+    recovery.pause_for_plan(agent(2), "Insufficient credits: 402", 0);
+    recovery.worked(agent(3));
+    let resumed: Vec<AgentId> = (recovery.take_due(MIN).into_iter())
+        .map(|(a, _)| a)
+        .collect();
+    assert_eq!(resumed, [agent(2)], "only the hold naming no reset");
+
+    let reset = 28 * 60 * MIN;
+    assert!(recovery.take_due(reset - 1).is_empty(), "rounded up");
+    assert!(matches!(
+        recovery.take_due(reset).as_slice(),
+        [(a, Hold::PlanLimit { cleared: false, .. })] if *a == agent(1)
+    ));
+}
+
+#[test]
+fn a_sign_in_ends_every_plan_hold() {
+    let recovery = Recovery::default();
+    recovery.pause_for_plan(agent(1), "plan limit; it resets in 2h 14m", 0);
+    recovery.signed_in();
+    assert!(matches!(
+        recovery.take_due(0).as_slice(),
+        [(_, Hold::PlanLimit { cleared: true, .. })]
+    ));
+}
+
+#[test]
+fn a_reset_is_read_from_the_limits_words_rounded_up() {
+    assert_eq!(reset_in("it resets in 1d 3h."), Some(28 * 60 * MIN));
+    assert_eq!(reset_in("(it resets in 2h 14m); go"), Some(135 * MIN));
+    assert_eq!(reset_in("it resets in 45m"), Some(46 * MIN));
+    assert_eq!(reset_in("it resets in 30s"), Some(31_000));
+    assert_eq!(reset_in("it resets in 1d 0h and on"), Some(25 * 60 * MIN));
+    assert_eq!(reset_in("Insufficient credits: 402"), None);
+    assert_eq!(reset_in("it resets in a while"), None);
+}

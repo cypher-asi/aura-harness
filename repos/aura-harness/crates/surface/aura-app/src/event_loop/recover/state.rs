@@ -13,6 +13,9 @@
 //!   0 for an agent's first pause, then 2 minutes doubling up to 30 for
 //!   each pause straight after a resume, so a token that stays revoked
 //!   costs one call per cooldown.
+//! - A plan hold whose error names its reset ends then, or on a sign-in:
+//!   another agent's call working says nothing of this agent's account.
+//!   One naming none ends once any model call works, or on a sign-in.
 
 use aura_core_types::AgentId;
 use std::collections::HashMap;
@@ -51,9 +54,13 @@ pub(crate) enum Hold {
     },
     /// Its turn failed on transient trouble; retry `attempt` is due at `due`
     Turn { why: String, attempt: u32, due: u64 },
-    /// A plan or credit limit ran out. It goes on once a model call
-    /// works again (`cleared`), not on a timer.
-    PlanLimit { why: String, cleared: bool },
+    /// A plan or credit limit ran out. It goes on at `until`, when its
+    /// error named the reset, or once `cleared`
+    PlanLimit {
+        why: String,
+        until: Option<u64>,
+        cleared: bool,
+    },
     /// Its cloud start failed; retry `attempt` is due at `due`
     Start {
         why: String,
@@ -73,7 +80,9 @@ impl Hold {
                 cleared,
                 ..
             } => *cleared && now >= *not_before,
-            Self::PlanLimit { cleared, .. } => *cleared,
+            Self::PlanLimit { until, cleared, .. } => {
+                *cleared || until.is_some_and(|until| now >= until)
+            }
             Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
         }
     }
@@ -152,13 +161,15 @@ impl Recovery {
         Some((attempt, wait))
     }
 
-    /// Hold `agent`, whose plan or credits ran out (`why`), until a model
-    /// call works again. No timer: probing would spend the same limit.
-    pub(crate) fn pause_for_plan(&self, agent: AgentId, why: &str) {
+    /// Hold `agent`, whose plan or credits ran out (`why`) at `now`, until
+    /// the reset `why` names, else until a model call works again. Never
+    /// sooner: probing would spend the same limit.
+    pub(crate) fn pause_for_plan(&self, agent: AgentId, why: &str, now: u64) {
         self.state().held.insert(
             agent,
             Hold::PlanLimit {
                 why: why.to_string(),
+                until: reset_in(why).map(|wait| now.saturating_add(wait)),
                 cleared: false,
             },
         );
@@ -205,19 +216,22 @@ impl Recovery {
     }
 
     /// A model call of `agent` worked: its sign-in works, and so does
-    /// everyone's. Its retries start over, and every sign-in pause is
-    /// cleared.
+    /// everyone's. Its retries start over, and every sign-in pause and
+    /// plan hold naming no reset is cleared.
     pub(crate) fn worked(&self, agent: AgentId) {
         let mut state = self.state();
         state.turn_retries.remove(&agent);
         state.resumed.remove(&agent);
         clear_sign_ins(&mut state);
-        clear_plan_limits(&mut state);
+        clear_plan_limits(&mut state, false);
     }
 
-    /// The user signed in: every sign-in pause is cleared.
+    /// The user signed in or linked an account, which may have room:
+    /// every sign-in pause and plan hold is cleared.
     pub(crate) fn signed_in(&self) {
-        clear_sign_ins(&mut self.state());
+        let mut state = self.state();
+        clear_sign_ins(&mut state);
+        clear_plan_limits(&mut state, true);
     }
 
     /// `agent`'s cloud start worked, or the user asked for one: its start
@@ -305,11 +319,44 @@ fn clear_sign_ins(state: &mut State) {
     }
 }
 
-fn clear_plan_limits(state: &mut State) {
+/// Clear the plan holds naming no reset, or every one when `all`.
+fn clear_plan_limits(state: &mut State, all: bool) {
     for hold in state.held.values_mut() {
-        if let Hold::PlanLimit { cleared, .. } = hold {
-            *cleared = true;
+        if let Hold::PlanLimit { until, cleared, .. } = hold {
+            *cleared |= all || until.is_none();
         }
+    }
+}
+
+/// How long until the limit `why` names resets, in milliseconds, from
+/// its `resets in 1d 3h`. That wording rounds down
+/// ([`aura_core_types::time::format_duration`]), so this adds one of its
+/// smallest unit: a hold never ends before the reset.
+pub(crate) fn reset_in(why: &str) -> Option<u64> {
+    let (_, rest) = why.split_once("resets in ")?;
+    let (mut total, mut smallest) = (0u64, None);
+    for word in rest.split_whitespace() {
+        let word = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+        let Some(unit) = word.chars().next_back().and_then(unit_ms) else {
+            break;
+        };
+        let Ok(count) = word[..word.len() - 1].parse::<u64>() else {
+            break;
+        };
+        total = total.saturating_add(count.saturating_mul(unit));
+        smallest = Some(unit);
+    }
+    smallest.map(|unit| total.saturating_add(unit))
+}
+
+/// Milliseconds in a `format_duration` unit.
+fn unit_ms(unit: char) -> Option<u64> {
+    match unit {
+        'd' => Some(24 * 60 * MINUTE_MS),
+        'h' => Some(60 * MINUTE_MS),
+        'm' => Some(MINUTE_MS),
+        's' => Some(1_000),
+        _ => None,
     }
 }
 

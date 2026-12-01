@@ -22,6 +22,7 @@ pub use aura_engine_registry::definitions as agent_definitions;
 pub use aura_engine_registry::registry as agent_registry;
 
 pub mod api_server;
+pub mod app_log;
 pub mod bench_pack;
 pub mod chat_notes;
 pub mod cloud;
