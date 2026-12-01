@@ -279,6 +279,8 @@ fn test_active_plan_shows_in_the_side_panel_not_above_the_input() {
     use crate::events::{PlanView, TodoState, UiCommand};
 
     let mut app = crate::App::new();
+    // A plan no longer switches the side panel; the user has TASKS open.
+    app.select_pane_tab(crate::app::PaneTab::Side(crate::app::SidePanelTab::Tasks));
     app.process_command(UiCommand::SetPlan(Some(PlanView {
         path: ".aura/plans/mnda_00000001.plan.md".into(),
         name: "Edit the MNDA requirement".into(),
