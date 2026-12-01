@@ -219,12 +219,9 @@ pub(crate) async fn handle_archive_agent(state: &mut LoopState<'_>, agent_hex: &
         }
     }
     let stopped = stop_busy(state, &subtree).await;
-    super::super::cloud::on_archive(state, &subtree);
-    let archived = lock(&state.hub.registry).archive(agent_id);
-    match archived {
+    match super::archive::archive_subtree(state, agent_id, &subtree).await {
         Ok(()) => {
             info!(%agent_id, %name, stopped = stopped.len(), "Archived agent");
-            super::worktrees::release(&state.hub, &subtree).await;
             super::super::idle_sessions::release_sessions(state, &subtree).await;
             after_list_shrank(state, &subtree).await;
             let message = if stopped.is_empty() {

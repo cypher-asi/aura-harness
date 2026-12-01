@@ -34,7 +34,29 @@ pub(super) fn peer_row(hub: &AgentHub, peer: &Peer) -> serde_json::Value {
     if let Some((finished, text)) = report {
         row["last_report"] = serde_json::json!({ "finished": finished, "text": text });
     }
+    add_troubles(hub, peer.agent.agent_id, &mut row);
     row
+}
+
+/// Most characters of a failed node update's reason a row quotes.
+const UPDATE_WHY_CHARS: usize = 200;
+
+/// Add to `row` what keeps `agent` from working as it should, when
+/// anything does: its machine's node failed to update, its machine's disk
+/// is low, or its calls run on zOS credits past a plan limit.
+fn add_troubles(hub: &AgentHub, agent: AgentId, row: &mut serde_json::Value) {
+    let status = &hub.status;
+    if let Some(why) = status.update_failed(agent) {
+        let why: String = why.chars().take(UPDATE_WHY_CHARS).collect();
+        row["update_failed"] = serde_json::json!(why);
+    }
+    if let Some(free) = status.low_disk(agent) {
+        row["low_disk"] = serde_json::json!(free);
+    }
+    let now = aura_core_types::time::now_ms() / 1000;
+    if let Some(text) = status.plan_fallbacks.row_text(agent, now) {
+        row["plan_fallback"] = serde_json::json!(text);
+    }
 }
 
 fn unknown_agent(target: &str) -> String {

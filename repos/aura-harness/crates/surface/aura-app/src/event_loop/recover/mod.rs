@@ -98,6 +98,7 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
         },
     };
     hub.inbox.park(agent);
+    super::coordinator_view::troubles::note_hold(state, agent, trouble);
     AgentUi::new(state.commands.clone(), agent)
         .send(UiCommand::ShowWarning(note))
         .await;
@@ -130,9 +131,11 @@ pub(crate) fn hold_start(
 }
 
 /// A model call of `agent` worked: every agent waiting for a sign-in may
-/// go on, and does once its cooldown is over.
+/// go on, and does once its cooldown is over. A later hold of `agent`
+/// is news to its channel again.
 pub(crate) async fn model_worked(state: &mut LoopState<'_>, agent: AgentId) {
     state.hub.recovery.worked(agent);
+    state.hub.coordinated.troubles.cleared(agent);
     tick(state).await;
 }
 
@@ -174,6 +177,26 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
         }
     }
 }
+
+/// Let `agent`'s hold go now, its channel's coordinator having asked: a
+/// held turn is asked to carry on, a held cloud start runs again. Returns
+/// whether it was held.
+pub(crate) async fn retry_now(state: &mut LoopState<'_>, agent: AgentId) -> bool {
+    let Some(hold) = state.hub.recovery.release(agent) else {
+        return false;
+    };
+    info!(%agent, ?hold, "A coordinator retries a held member");
+    state.hub.inbox.unpark(agent);
+    match hold {
+        Hold::Start { .. } => super::cloud::retry_start(state, agent).await,
+        _ => resume(state, agent, RETRIED).await,
+    }
+    true
+}
+
+/// The opening of the prompt retrying a held agent at its coordinator's
+/// ask.
+const RETRIED: &str = "Your channel's coordinator asked you to try again now.";
 
 /// Let `agent` go at once, the user having sent it work: its inbox and
 /// row as if it had not been held.

@@ -238,6 +238,7 @@ mod disk_full;
 mod github;
 pub(super) mod mail;
 mod mail_acks;
+mod node_log;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;

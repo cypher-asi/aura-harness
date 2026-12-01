@@ -1,0 +1,118 @@
+//! A coordinator's `manage_members` on the loop: a member it archives
+//! owes it nothing and tells it nothing, and comes back; a held member it
+//! retries carries on, once in a while; a working one is stopped, not
+//! archived, again without a word to the coordinator.
+
+use super::inbox::{assign_footer_asking, channel_with_member, code};
+use super::*;
+use crate::event_loop::agents::handle_member_ask;
+use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk};
+use crate::event_loop::inbox::{archived_member, channel_member};
+use crate::event_loop::recover::{self, Trouble};
+use tokio::sync::oneshot;
+
+const LIMIT: &str = "Claude plan limit reached (weekly window); it resets in 3d 4h.";
+
+/// Do `action` to `members` as `coordinator`. Returns each one's outcome.
+async fn act(
+    state: &mut LoopState<'_>,
+    coordinator: AgentId,
+    action: MemberAction,
+    members: &[AgentId],
+) -> Vec<Result<String, String>> {
+    let (reply, answer) = oneshot::channel();
+    let ask = MemberAsk {
+        action,
+        by: coordinator,
+        members: members.to_vec(),
+        reason: Some("its work landed".to_string()),
+        reply,
+    };
+    handle_member_ask(state, ask).await;
+    answer.await.unwrap()
+}
+
+fn archived(state: &LoopState<'_>, agent: AgentId) -> bool {
+    subagents::lock(&state.hub.registry)
+        .find(agent)
+        .unwrap()
+        .archived
+}
+
+#[tokio::test]
+async fn an_archived_member_tells_its_coordinator_nothing_and_comes_back() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let name = code(&fixture, member);
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    assign_footer_asking(&fixture, coordinator, &name, "fix it").await;
+    let _assignment = notices.try_recv().unwrap();
+
+    let stopped = act(&mut state, coordinator, MemberAction::Stop, &[member]).await;
+    assert_eq!(stopped, [Err("it isn't working".to_string())]);
+    let archive = act(&mut state, coordinator, MemberAction::Archive, &[member]).await;
+    assert_eq!(archive, [Ok("archived".to_string())]);
+    assert!(archived(&state, member));
+    assert_eq!(state.hub.inbox.owed_by(member), 0);
+    assert!(notices.try_recv().is_err(), "no turn for the coordinator");
+    let hub = &state.hub;
+    assert!(channel_member(hub, coordinator, &name).await.is_err());
+    let found = archived_member(hub, coordinator, &name).await;
+    assert_eq!(found, Ok((member, name.clone())));
+
+    let again = act(&mut state, coordinator, MemberAction::Archive, &[member]).await;
+    assert_eq!(again, [Err("it is archived already".to_string())]);
+    let back = act(&mut state, coordinator, MemberAction::Unarchive, &[member]).await;
+    assert!(back[0].is_ok(), "{back:?}");
+    assert!(!archived(&state, member));
+    let hub = &state.hub;
+    assert!(channel_member(hub, coordinator, &name).await.is_ok());
+
+    let off = act(
+        &mut state,
+        coordinator,
+        MemberAction::FallbackOff,
+        &[member],
+    )
+    .await;
+    assert!(off[0].is_ok(), "{off:?}");
+    assert!(state.hub.status.plan_fallbacks.is_chosen(member));
+}
+
+#[tokio::test]
+async fn a_held_member_is_retried_once_in_a_while_and_a_working_one_is_stopped_not_archived() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    let _assignment = notices.try_recv().unwrap();
+    let spent = Trouble::PlanLimit(LIMIT.to_string());
+    assert!(recover::hold_turn(&state, member, &spent).await);
+
+    let retried = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
+    assert_eq!(retried, [Ok("retried now".to_string())]);
+    assert!(state.hub.recovery.plan_wait(member).is_none());
+    assert!(state.hub.is_running(member), "it carries on");
+    let again = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
+    let soon = again[0].as_ref().unwrap_err();
+    assert!(soon.contains("try again in 10 min"), "{soon}");
+
+    let archive = act(&mut state, coordinator, MemberAction::Archive, &[member]).await;
+    let busy = archive[0].as_ref().unwrap_err();
+    assert!(busy.contains("it is working"), "{busy}");
+    let stopped = act(&mut state, coordinator, MemberAction::Stop, &[member]).await;
+    assert!(stopped[0].is_ok(), "{stopped:?}");
+    while state.hub.is_running(member) {
+        let finished = next_done(&mut done).await;
+        handle_work_done(&mut state, finished).await;
+    }
+    assert_eq!(state.hub.inbox.owed_by(member), 0, "taken back");
+    assert!(notices.try_recv().is_err(), "no turn for the coordinator");
+}

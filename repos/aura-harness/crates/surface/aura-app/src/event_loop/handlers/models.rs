@@ -96,6 +96,11 @@ pub(in crate::event_loop) async fn handle_set_plan_fallback(
     let _ = state.commands.send(command).await;
 }
 
+/// Whether zOS is signed in, so a plan-limit fallback to it can run.
+pub(in crate::event_loop) fn zos_signed_in(state: &LoopState<'_>) -> bool {
+    state.auth.vault().zos_session().is_some() || state.agent_loop.config().auth_token.is_some()
+}
+
 /// What `/model fallback` with `value` does and says.
 fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand {
     use aura_model::PlanLimitFallback;
@@ -127,10 +132,8 @@ fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand 
         ));
     }
     info!(agent = %agent, fallback = fallback.as_str(), "Plan-limit fallback set");
-    let signed_in = state.auth.vault().zos_session().is_some()
-        || state.agent_loop.config().auth_token.is_some();
     match fallback {
-        PlanLimitFallback::Zos if !signed_in => UiCommand::ShowWarning(
+        PlanLimitFallback::Zos if !zos_signed_in(state) => UiCommand::ShowWarning(
             "Plan-limit fallback: zos, but zOS is not signed in, so a Claude plan limit still              ends the turn. Sign in with /login."
                 .to_string(),
         ),

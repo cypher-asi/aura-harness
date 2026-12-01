@@ -45,11 +45,14 @@ use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 mod activate;
+mod archive;
+mod coordinated;
 mod finished;
 mod handlers;
 mod kernel;
 mod worktrees;
 pub(crate) use activate::*;
+pub(crate) use coordinated::handle_member_ask;
 pub(crate) use finished::archive_finished;
 #[cfg(test)]
 pub(crate) use finished::ARCHIVED_DONE;

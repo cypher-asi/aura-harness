@@ -33,14 +33,11 @@ pub(crate) async fn archive_finished(state: &mut LoopState<'_>, agent: AgentId) 
         info!(%agent, "A member finished its task but is kept: work waits on it");
         return false;
     }
-    cloud::on_archive(state, &subtree);
-    let archived = lock(&state.hub.registry).archive(agent);
-    if let Err(error) = archived {
+    if let Err(error) = super::archive::archive_subtree(state, agent, &subtree).await {
         warn!(%agent, error = %error, "Could not archive a member whose task is done");
         return false;
     }
     info!(%agent, "Archived a member whose task is done");
-    super::worktrees::release(&state.hub, &subtree).await;
     AgentUi::new(state.commands.clone(), agent)
         .send(system_message(ARCHIVED_DONE.to_string()))
         .await;

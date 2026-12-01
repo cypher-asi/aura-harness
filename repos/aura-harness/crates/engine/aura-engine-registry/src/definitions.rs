@@ -9,11 +9,7 @@
 //! terminal apply to the next turn without a restart.
 
 use aura_context_skills::SkillManager;
-use aura_exec_tools::agents::get_agent_state::GET_AGENT_STATE_TOOL_NAME;
-use aura_exec_tools::agents::list_agents::LIST_AGENTS_TOOL_NAME;
-use aura_exec_tools::agents::send_to_agent::SEND_TO_AGENT_TOOL_NAME;
 use aura_exec_tools::agents::task::TASK_TOOL_NAME;
-use aura_exec_tools::todo::{ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME};
 use aura_model::ToolDefinition;
 use serde::Deserialize;
 use std::fs;
@@ -25,11 +21,16 @@ pub use crate::error::AgentDefinitionError;
 use files::{create_dir, read_definition, read_seeded, refresh_retired, write_file};
 
 mod bundled_skills;
+mod coordinator_tools;
 mod files;
 mod skills;
 
 pub use bundled_skills::{
     bundled_skill_files, bundled_skill_names, write_bundled_skills, BUNDLED_SKILLS_DIR,
+};
+pub use coordinator_tools::{
+    CHANNEL_TASKS_TOOL_NAME, COORDINATOR_TOOLS, MANAGE_MEMBERS_TOOL_NAME, MEMBER_LOG_TOOL_NAME,
+    QUEUE_STATUS_TOOL_NAME,
 };
 pub use skills::SkillsIn;
 
@@ -42,32 +43,6 @@ const NEW_DEFINITION_NAME: &str = "new-agent";
 /// instances: it can't be started on its own and is never offered to
 /// `task` or `assign`.
 pub const COORDINATOR_DEFINITION: &str = "coordinator";
-
-/// The tools a coordinator's turns offer, whatever its definition lists:
-/// it hands work out and checks on it, and does none of it itself.
-pub const COORDINATOR_TOOLS: &[&str] = &[
-    ASSIGN_TOOL_NAME,
-    QUEUE_STATUS_TOOL_NAME,
-    CHANNEL_TASKS_TOOL_NAME,
-    "queue_requeue",
-    "queue_cancel",
-    "queue_prioritize",
-    "queue_unpark",
-    "queue_hold",
-    "queue_resume",
-    "cloud_status",
-    "cloud_replace",
-    SEND_TO_AGENT_TOOL_NAME,
-    LIST_AGENTS_TOOL_NAME,
-    GET_AGENT_STATE_TOOL_NAME,
-    TODO_WRITE_TOOL_NAME,
-];
-
-/// A coordinator's read-only view of its channel's merge queue.
-pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
-
-/// A coordinator's read-only view of its channel's tasks and plans.
-pub const CHANNEL_TASKS_TOOL_NAME: &str = "channel_tasks";
 
 /// Names of the seeded definitions already added once, one per line.
 const SEEDED_FILE: &str = ".seeded";

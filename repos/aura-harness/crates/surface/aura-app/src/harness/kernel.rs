@@ -71,6 +71,10 @@ impl KernelParts {
         executor.register(Box::new(event_loop::CloudReplaceTool::new(
             self.hub.clone(),
         )));
+        executor.register(Box::new(event_loop::MemberLogTool::new(self.hub.clone())));
+        executor.register(Box::new(event_loop::ManageMembersTool::new(
+            self.hub.clone(),
+        )));
         for kind in event_loop::ActionKind::ALL {
             executor.register(Box::new(event_loop::QueueActionTool::new(
                 self.hub.clone(),

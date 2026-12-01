@@ -232,10 +232,17 @@ fn named(field: Option<&str>) -> Option<String> {
 
 /// How soon the member `peer`, `new` or not, starts the work assigned.
 fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> &'static str {
+    let agent = peer.agent.agent_id;
     if new {
         "new member"
-    } else if hub.is_working(peer.agent.agent_id) {
+    } else if hub.is_working(agent) {
         "busy: it starts when free"
+    } else if hub.recovery.plan_wait(agent).is_some() {
+        "held on a plan limit: this waits until a model call works again"
+    } else if hub.recovery.sign_in_wait(agent).is_some() {
+        "held for a sign-in: this waits until one works again"
+    } else if hub.recovery.is_held(agent) {
+        "held for a retry: this waits until it carries on"
     } else {
         "starting now"
     }

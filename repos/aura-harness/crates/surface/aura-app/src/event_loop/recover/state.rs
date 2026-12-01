@@ -267,6 +267,14 @@ impl Recovery {
         }
     }
 
+    /// Why `agent` waits out a plan or credit limit, while it does.
+    pub(crate) fn plan_wait(&self, agent: AgentId) -> Option<String> {
+        match self.state().held.get(&agent) {
+            Some(Hold::PlanLimit { why, .. }) => Some(why.clone()),
+            _ => None,
+        }
+    }
+
     /// Use up `agent`'s start retries, as failed starts would have: the
     /// tests of what happens past them.
     #[cfg(test)]

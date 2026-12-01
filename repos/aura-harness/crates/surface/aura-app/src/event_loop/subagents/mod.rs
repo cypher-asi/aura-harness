@@ -431,9 +431,9 @@ pub struct AgentHub {
     /// Agents held through trouble they can get past instead of failed:
     /// a refused sign-in, a model out of reach, a failed cloud start
     pub(crate) recovery: super::recover::Recovery,
-    /// The coordinators' asks of their members' cloud machines, for the
-    /// event loop, and when each was last replaced
-    pub(crate) machines: super::coordinator_view::machines::MachineDesk,
+    /// The coordinators' asks of their members and their members' cloud
+    /// machines, for the event loop, and what they were told of them
+    pub(crate) coordinated: super::coordinator_view::Coordinated,
     /// One-line summaries of the user's long channel posts, kept on disk
     pub(crate) post_summaries: Arc<super::channels::summaries::PostSummaries>,
     /// The chats of the agents shown last, as read from their records

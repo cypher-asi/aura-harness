@@ -107,7 +107,7 @@ impl CloudHub {
 
 /// Why a machine in `state` is not read: asleep (reading would wake it)
 /// or going away.
-fn unreadable(state: &VmState) -> Option<String> {
+pub(super) fn unreadable(state: &VmState) -> Option<String> {
     match state {
         VmState::Standby | VmState::Hibernated => {
             Some("it sleeps, and reading it would wake it".to_string())
