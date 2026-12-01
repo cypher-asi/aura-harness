@@ -1,5 +1,12 @@
+use super::super::super::plans::marker_color;
+use super::super::super::side_list::{name_style, Tone};
+use super::super::super::text::display_width;
+use super::item::short_duration;
 use super::*;
+use crate::app::TodoAgent;
+use crate::components::MAX_NAME_ROWS;
 use ratatui::style::Modifier;
+use std::time::Duration;
 
 fn todo(state: TodoState) -> TodoView {
     TodoView {
