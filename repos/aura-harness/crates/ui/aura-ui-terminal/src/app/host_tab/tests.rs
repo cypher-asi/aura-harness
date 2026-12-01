@@ -67,9 +67,9 @@ fn another_users_cloud_agent_is_marked_and_not_moved() {
             ..PlacementState::default()
         },
     });
-    assert_eq!(app.cloud_badge("aa"), Some((" ☁  Alice".into(), true)));
-    assert_eq!(app.cloud_badge("bb"), Some((" ☁ ".into(), false)));
-    assert_eq!(app.cloud_badge("cc"), None);
+    assert_eq!(app.cloud_owner("aa"), Some(Some("Alice")));
+    assert_eq!(app.cloud_owner("bb"), Some(None));
+    assert_eq!(app.cloud_owner("cc"), None);
     app.handle_command("/local");
     assert!(rx.try_recv().is_err(), "only Alice can bring it back");
     assert!(app

@@ -42,8 +42,16 @@ const CLAUDE_MODELS: &[(&str, &str, ModelTier)] = &[
 ];
 
 /// Curated models offered with a linked ChatGPT plan.
-const CHATGPT_MODELS: &[(&str, &str, ModelTier)] =
-    &[("chatgpt/gpt-5.4", "GPT-5.4", ModelTier::Frontier)];
+const CHATGPT_MODELS: &[(&str, &str, ModelTier)] = &[
+    (
+        "chatgpt/gpt-6.2-astra",
+        "GPT-6.2 Astra",
+        ModelTier::Frontier,
+    ),
+    ("chatgpt/gpt-6.2-sol", "GPT-6.2 Sol", ModelTier::Standard),
+    ("chatgpt/gpt-6.1-terra", "GPT-6.1 Terra", ModelTier::Fast),
+    ("chatgpt/gpt-6-luna", "GPT-6 Luna", ModelTier::Fast),
+];
 
 /// Curated models offered through OpenRouter.
 const OPENROUTER_MODELS: &[(&str, &str, ModelTier)] = &[

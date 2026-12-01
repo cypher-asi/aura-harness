@@ -10,6 +10,7 @@ mod canvas;
 mod press;
 #[cfg(test)]
 mod tests;
+mod turn;
 
 use super::{glide, Effect, Shell};
 use crate::chrome::{self, Divider};
@@ -73,6 +74,8 @@ pub struct Pointer {
     /// Scroll distance not yet turned into whole lines
     scroll: f32,
     canvas: Option<CanvasPress>,
+    /// A fold chevron a click turns
+    pub(super) turning: turn::Turning,
 }
 
 impl Shell {
@@ -266,6 +269,9 @@ impl Shell {
         if let Some(at) = self.pointer.on_grid {
             self.pointer.cell = Some(self.cell_at(at));
         }
+        if let Some(cell) = self.pointer.cell.filter(|_| button == Button::Left) {
+            self.watch_folds(cell.y, now);
+        }
         self.pointer.left_down |= button == Button::Left;
         Some(MouseEventKind::Down(button))
     }
@@ -367,7 +373,6 @@ impl Shell {
                     | chrome::Hit::Close(_)
                     | chrome::Hit::Expand(_)
                     | chrome::Hit::Scope(_)
-                    | chrome::Hit::SideToggle
             )
         ) || self.tabs.front().tui.hovers_link()
         {

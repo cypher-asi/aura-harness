@@ -61,16 +61,13 @@ impl App {
             })
     }
 
-    /// The projects-list badge of `agent_id`: ` ☁ ` for a cloud agent,
-    /// ` ☁  alice` for another user's, with whether it is someone else's.
+    /// Whether `agent_id` runs in the cloud, and whose it is there:
+    /// `Some(None)` for your own, `Some(Some("alice"))` for another
+    /// user's, `None` for an agent that runs here.
     #[must_use]
-    pub fn cloud_badge(&self, agent_id: &str) -> Option<(String, bool)> {
+    pub fn cloud_owner(&self, agent_id: &str) -> Option<Option<&str>> {
         let state = self.host.cloud.placements.get(agent_id)?;
-        let mark = PlacementView::Cloud.mark();
-        (state.placement == PlacementView::Cloud).then(|| match &state.owner {
-            Some(owner) => (format!(" {mark} {owner}"), true),
-            None => (format!(" {mark}"), false),
-        })
+        (state.placement == PlacementView::Cloud).then_some(state.owner.as_deref())
     }
 
     /// Where `agent_id` runs.

@@ -112,18 +112,49 @@ fn the_drawer_lists_only_open_items_and_folds_the_rest_into_history() {
         "│   In progress",
         "│ ☐ Run the tests",
         "│   Pending",
+        "│      ",
         "│ ▸ Finished to-dos  1",
     ];
     for (row, expected) in rows[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
     }
-    assert!(rows[at + 6].contains('├'), "{:?}", rows[at + 6]);
+    let blank = &rows[at + 5];
+    assert!(
+        blank.trim_matches(|c| c == '│' || c == ' ').is_empty(),
+        "a blank row before the history: {blank:?}"
+    );
+    assert!(rows[at + 7].contains('├'), "{:?}", rows[at + 7]);
     assert!(
         row_with(&rows, "Read the parser").is_none(),
         "done stays in the history"
     );
     let (prompt, _) = row_with(&rows, "→ ").expect("the input");
-    assert!(prompt > at + 6, "the drawer sits above the input");
+    assert!(prompt > at + 7, "the drawer sits above the input");
+}
+
+#[test]
+fn the_blank_row_before_the_history_is_not_part_of_its_click() {
+    let mut app = App::new();
+    app.process_command(three_todos());
+    let rows = rows(&mut app);
+    let (history, _) = row_with(&rows, "▸ Finished to-dos").expect("the history row");
+    let column = rows[history]
+        .find('▸')
+        .map_or(0, |x| rows[history][..x].chars().count());
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        app.handle_mouse(MouseEvent {
+            kind,
+            column: u16::try_from(column).unwrap(),
+            row: u16::try_from(history - 1).unwrap(),
+            modifiers: KeyModifiers::empty(),
+        });
+    }
+    assert!(!app.todo_history_open(), "the blank row above it");
+    click_on(&mut app, &rows, "Finished to-dos");
+    assert!(app.todo_history_open());
 }
 
 #[test]
@@ -259,18 +290,18 @@ fn a_long_list_keeps_the_item_in_progress_and_the_history_in_view() {
     assert!(rows[at + 2].contains("In progress"), "{:?}", rows[at + 2]);
     assert!(rows[at + 7].contains("☐ Step 6 "), "{:?}", rows[at + 7]);
     assert!(
-        rows[at + 9].contains("▸ Finished to-dos  3"),
-        "{:?}",
-        rows[at + 9]
+        rows[at + 10].contains("▸ Finished to-dos  3"),
+        "a blank row under the items: {:?}",
+        rows[at + 10]
     );
     assert!(
         header_row.contains("+8 more"),
         "counted in the header: {header_row:?}"
     );
     assert!(
-        rows[at + 10].contains('├'),
+        rows[at + 11].contains('├'),
         "no row for the count: {:?}",
-        rows[at + 10]
+        rows[at + 11]
     );
     assert!(row_with(&rows, "Step 0 ").is_none());
     assert!(row_with(&rows, "Step 7 ").is_none());

@@ -1,9 +1,12 @@
-//! The context ring at the bottom right of the chat text: how full the
-//! window of the agent on screen is, in the blank margin beside the text
-//! when that margin is wide enough, otherwise over the text's own
-//! bottom-right cells. A click opens the CONTEXT panel. The pointer on it
-//! opens the card above it (`context_popup`), unless a front end draws
-//! the ring and the card itself, in which case these cells stay blank.
+//! The context ring at the right end of the footer, past the placement
+//! switch: how full the window of the agent on screen is. A click opens
+//! the CONTEXT panel. The pointer on it opens the card above it
+//! (`context_popup`), unless a front end draws the ring and the card
+//! itself, in which case these cells stay blank.
+//!
+//! ```text
+//! qwen3:4b · auto thinking · 2 calls      ● Ready  ⌂ local  ◔ 25%
+//! ```
 
 use super::input::{render_ring, Indicator};
 use super::modals::cell;
@@ -17,19 +20,23 @@ use ratatui::{
     Frame,
 };
 
-/// Columns kept clear between the text and the ring when the margin has
-/// room for them.
-const GAP: u16 = 1;
+/// Columns kept between the placement switch and the ring.
+const GAP: u16 = 2;
 
-/// Put the ring at the bottom right of the chat `text`, inside `body`.
-/// Nothing is drawn before the context has a count, under `gate`, or with
-/// no agent on screen.
-pub(super) fn place(frame: &mut Frame, app: &mut App, theme: &Theme, body: Rect, text: Rect) {
+/// Fewest columns the ring leaves the rest of the footer; a narrower
+/// footer goes without it.
+const MIN_REST: u16 = 8;
+
+/// Put the ring at the right end of the `footer` row and return the row
+/// left of it and its gap, for the status and the switch. Nothing is
+/// drawn before the context has a count, under `gate`, or with no agent
+/// on screen.
+pub(super) fn place(frame: &mut Frame, app: &mut App, theme: &Theme, footer: Rect) -> Rect {
     let Some(indicator) = Indicator::of(app) else {
-        return;
+        return footer;
     };
-    let Some(area) = anchor(body, text, indicator.width()) else {
-        return;
+    let Some(area) = anchor(footer, indicator.width()) else {
+        return footer;
     };
     if app.host_rings() {
         clear(frame, area);
@@ -39,30 +46,24 @@ pub(super) fn place(frame: &mut Frame, app: &mut App, theme: &Theme, body: Rect,
     let usage = app.context_usage();
     app.set_context_ring_area(Some(area));
     app.set_context_indicator(Some(snapshot(area, &indicator, usage.as_ref(), app, theme)));
+    Rect {
+        width: footer.width.saturating_sub(area.width + GAP),
+        ..footer
+    }
 }
 
-/// Where `width` columns go: the bottom row, right-aligned in the margin
-/// beside `text` when it leaves a column between them, otherwise the
-/// bottom-right cells of `text` itself. `None` when neither holds them.
-fn anchor(body: Rect, text: Rect, width: u16) -> Option<Rect> {
-    if text.height == 0 || width == 0 || text.width == 0 {
+/// Where `width` columns go in the `footer` row: its right end, when that
+/// leaves the gap and [`MIN_REST`] columns beside them.
+fn anchor(footer: Rect, width: u16) -> Option<Rect> {
+    let needed = width.saturating_add(GAP + MIN_REST);
+    if footer.height == 0 || width == 0 || footer.width < needed {
         return None;
     }
-    let y = text.bottom().saturating_sub(1);
-    let gutter = body.right().saturating_sub(text.right());
-    if gutter >= width.saturating_add(GAP) {
-        return Some(Rect {
-            x: body.right().saturating_sub(width),
-            y,
-            width,
-            height: 1,
-        });
-    }
-    (text.width >= width).then(|| Rect {
-        x: text.right().saturating_sub(width),
-        y,
+    Some(Rect {
+        x: footer.right() - width,
         width,
         height: 1,
+        ..footer
     })
 }
 
@@ -202,22 +203,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ring_prefers_the_margin_and_falls_back_onto_the_text() {
-        let body = Rect::new(0, 0, 80, 20);
-        let text = Rect::new(8, 0, 63, 20);
-        assert_eq!(anchor(body, text, 5), Some(Rect::new(75, 19, 5, 1)));
-
-        let tight = Rect::new(0, 0, 30, 10);
-        let text = Rect::new(3, 0, 23, 10);
+    fn the_ring_ends_the_footer_and_gives_way_on_a_narrow_one() {
+        let footer = |width, height| Rect::new(1, 29, width, height);
+        assert_eq!(anchor(footer(80, 1), 5), Some(Rect::new(76, 29, 5, 1)));
         assert_eq!(
-            anchor(tight, text, 5),
-            Some(Rect::new(21, 9, 5, 1)),
-            "the margin is narrower than the ring"
+            anchor(footer(15, 1), 5),
+            Some(Rect::new(11, 29, 5, 1)),
+            "the gap and eight columns are left beside it"
         );
-        assert_eq!(
-            anchor(Rect::new(0, 0, 4, 2), Rect::new(0, 0, 4, 2), 5),
-            None
-        );
+        assert_eq!(anchor(footer(14, 1), 5), None);
+        assert_eq!(anchor(footer(80, 0), 5), None);
     }
 
     #[test]

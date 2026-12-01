@@ -14,32 +14,25 @@
 use super::RoutedProvider;
 use crate::plan_fallback::{PlanFallbackNotice, REASON_FALLBACK, REASON_RESTORED};
 use crate::{
-    emit_retry, LimitReached, ModelName, ModelProvider, ModelRequest, ModelResponse, ReasonerError,
+    emit_retry, ModelName, ModelProvider, ModelRequest, ModelResponse, ReasonerError,
     ResponseEventStream, RetryInfo, StreamEventStream,
 };
 use futures_util::future::BoxFuture;
 use std::sync::PoisonError;
 use tracing::{info, warn};
 
-/// How long the twin serves when the plan said nothing of its reset.
-const UNKNOWN_RESET_SECS: u64 = 15 * 60;
-
-/// The shortest the twin serves, so a reset given as now is not asked
-/// for again at once.
-const MIN_WINDOW_SECS: u64 = 60;
-
 /// Sends a request to a provider, by one of its three calls.
-pub(super) type Sender<T> =
+pub(crate) type Sender<T> =
     for<'a> fn(&'a dyn ModelProvider, ModelRequest) -> BoxFuture<'a, Result<T, ReasonerError>>;
 
-pub(super) fn send_complete(
+pub(crate) fn send_complete(
     provider: &dyn ModelProvider,
     request: ModelRequest,
 ) -> BoxFuture<'_, Result<ModelResponse, ReasonerError>> {
     provider.complete(request)
 }
 
-pub(super) fn send_streaming(
+pub(crate) fn send_streaming(
     provider: &dyn ModelProvider,
     request: ModelRequest,
 ) -> BoxFuture<'_, Result<StreamEventStream, ReasonerError>> {
@@ -75,7 +68,7 @@ pub(super) async fn run<T: Send>(
             Ok(out)
         }
         Err(ReasonerError::LimitReached(limit)) => {
-            let until = reset_of(&limit, now);
+            let until = limit.back_at(now);
             info!(
                 model = %request.model,
                 %twin,
@@ -150,17 +143,6 @@ async fn on_twin<T: Send>(
     out
 }
 
-/// When the plan's limit resets as `limit` says, as of `now`: its reset
-/// time, else `now` plus its wait, else a guess; never sooner than a
-/// minute.
-fn reset_of(limit: &LimitReached, now: u64) -> u64 {
-    let said = limit
-        .resets_at
-        .or_else(|| limit.wait.map(|wait| now.saturating_add(wait.as_secs())))
-        .unwrap_or_else(|| now.saturating_add(UNKNOWN_RESET_SECS));
-    said.max(now.saturating_add(MIN_WINDOW_SECS))
-}
-
 fn notify(reason: &str, notice: PlanFallbackNotice) {
     emit_retry(RetryInfo {
         reason: reason.to_string(),
@@ -171,5 +153,6 @@ fn notify(reason: &str, notice: PlanFallbackNotice) {
         status: None,
         message: None,
         plan_fallback: Some(notice),
+        plan_switch: None,
     });
 }

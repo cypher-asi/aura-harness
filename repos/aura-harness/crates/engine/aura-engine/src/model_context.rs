@@ -14,15 +14,19 @@ const DEFAULT_CONTEXT_WINDOW: u64 = 200_000;
 ///
 /// A window from the provider's model listing
 /// ([`aura_model::model_catalog::live_context_window`]) wins on
-/// OpenRouter ids, whose listing is the authority for that route, and
-/// stands in for [`DEFAULT_CONTEXT_WINDOW`] when the table below does not
-/// know a model.
+/// OpenRouter and ChatGPT plan ids, whose listings are the authority for
+/// those routes (Codex serves a model with a smaller window than its API
+/// allows), and stands in for [`DEFAULT_CONTEXT_WINDOW`] when the table
+/// below does not know a model.
 #[must_use]
 pub fn context_window_for_model(model: &str) -> u64 {
     use aura_model::model_catalog::{backend_for, live_context_window, ModelBackend};
 
     let live = || live_context_window(model);
-    if backend_for(model) == ModelBackend::OpenRouter {
+    if matches!(
+        backend_for(model),
+        ModelBackend::OpenRouter | ModelBackend::Chatgpt
+    ) {
         if let Some(window) = live() {
             return window;
         }
@@ -332,7 +336,7 @@ mod tests {
     // The live table is process-wide: this is the only test in the crate
     // that writes it, and it uses ids no other test reads.
     #[test]
-    fn listed_windows_win_on_openrouter_and_fill_in_unknown_models() {
+    fn listed_windows_win_on_openrouter_and_chatgpt_and_fill_in_unknown_models() {
         use aura_model::model_catalog::{replace_live_models, LiveModelInfo, ModelBackend};
 
         let window = |tokens| LiveModelInfo {
@@ -357,9 +361,24 @@ mod tests {
                 ("aura-claude-opus-4-7-ctx-test".to_string(), window(8_000)),
             ],
         );
+        replace_live_models(
+            ModelBackend::Chatgpt,
+            [(
+                "chatgpt/gpt-6.2-astra-ctx-test".to_string(),
+                window(272_000),
+            )],
+        );
         assert_eq!(context_window_for_model(openrouter_curated), 200_000);
         assert_eq!(context_window_for_model(openrouter_unknown), 65_536);
         assert_eq!(context_window_for_model(openrouter_unlisted), 200_000);
+        assert_eq!(
+            context_window_for_model("chatgpt/gpt-6.2-astra-ctx-test"),
+            272_000
+        );
+        assert_eq!(
+            context_window_for_model("chatgpt/gpt-6-luna-ctx-test"),
+            1_050_000
+        );
         assert_eq!(context_window_for_model("aura-ctx-test-unknown"), 64_000);
         // Outside OpenRouter, the curated table wins over a listing.
         assert_eq!(

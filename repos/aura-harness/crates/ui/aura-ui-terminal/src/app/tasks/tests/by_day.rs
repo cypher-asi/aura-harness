@@ -179,9 +179,13 @@ fn a_day_picked_lights_the_row_under_it() {
 #[test]
 fn a_days_header_scrolls_in_with_the_first_row_under_it() {
     let mut app = two_days();
-    // Four screen rows: two rows of TASKS, each item taking two.
+    // Four screen rows: an item takes two, a heading one.
     app.task_list.select(5);
-    assert_eq!(app.sync_tasks_scroll(4), 4, "the last two rows");
+    assert_eq!(
+        app.sync_tasks_scroll(4),
+        3,
+        "the last rows that fit whole: the day, its No Plan and its item"
+    );
     app.task_list.select(4);
     assert_eq!(
         app.sync_tasks_scroll(4),

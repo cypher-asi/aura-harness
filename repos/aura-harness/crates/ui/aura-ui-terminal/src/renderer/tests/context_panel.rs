@@ -1,5 +1,5 @@
-//! The context ring at the bottom right of the chat text, the card the
-//! pointer on it opens and the CONTEXT panel a click opens.
+//! The context ring at the right end of the footer, the card the pointer
+//! on it opens and the CONTEXT panel a click opens.
 
 use super::*;
 use crate::events::{CallStats, ContextView, UiCommand};
@@ -41,34 +41,45 @@ fn rows_with<'a>(rows: &'a [String], needle: &str) -> Vec<&'a String> {
 }
 
 #[test]
-fn test_the_ring_sits_at_the_bottom_right_of_the_chat_text() {
+fn test_the_ring_ends_the_footer_past_the_placement_switch() {
     let mut app = app_with_context();
     let rows = render_rows(&mut app, 170);
-    let input = rows.len() - INPUT_FROM_BOTTOM;
+    let footer = rows.len() - 1;
     assert!(
-        !rows[input].contains('◔'),
-        "the input leaves it out: {:?}",
-        rows[input]
-    );
-    assert!(
-        !rows[rows.len() - 1].contains("context"),
-        "the footer leaves it out: {:?}",
-        rows[rows.len() - 1]
+        rows[..footer].iter().all(|row| !row.contains('◔')),
+        "the chat and the input leave it out:\n{}",
+        rows.join("\n")
     );
 
     let ring = app.context_ring_area().expect("the ring's area");
-    assert!(usize::from(ring.y) < input, "above the input");
+    assert_eq!(usize::from(ring.y), footer, "on the footer");
     assert_eq!((ring.width, ring.height), (5, 1));
-    let chars: Vec<char> = rows[usize::from(ring.y)].chars().collect();
+    let chars: Vec<char> = rows[footer].chars().collect();
     assert_eq!(
         columns(&chars, usize::from(ring.x), usize::from(ring.right())),
         "◔ 25%"
     );
-    assert_eq!(
-        chars[usize::from(ring.x) - 1],
-        ' ',
-        "a column clear of the text"
+    assert!(
+        rows[footer].contains("● Ready  ⌂ local  ◔ 25%"),
+        "two columns past the switch: {:?}",
+        rows[footer]
     );
+}
+
+#[test]
+fn test_the_ring_stays_in_the_footer_on_every_chat_tab() {
+    use crate::app::ChatTab;
+
+    let mut app = app_with_context();
+    render_rows(&mut app, 170);
+    let ring = app.context_ring_area().expect("the ring on the chat");
+    for tab in [ChatTab::Terminal, ChatTab::Graph] {
+        app.select_pane_tab(crate::PaneTab::Chat(tab));
+        assert_eq!(app.chat_tab(), tab);
+        let rows = render_rows(&mut app, 170);
+        assert_eq!(app.context_ring_area(), Some(ring), "{tab:?}");
+        assert!(rows[rows.len() - 1].contains("◔ 25%"), "{tab:?}");
+    }
 }
 
 #[test]
@@ -121,7 +132,7 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
     );
 
     // It goes with the pointer.
-    mouse_at(&mut app, MouseEventKind::Moved, (ring.x, ring.y + 1));
+    mouse_at(&mut app, MouseEventKind::Moved, (ring.x - 1, ring.y));
     let screen = render_rows(&mut app, 170).join("\n");
     assert!(!screen.contains("click for details"), "{screen}");
 }
@@ -135,8 +146,8 @@ fn test_while_busy_the_stop_button_does_not_share_its_row_with_the_ring() {
     let y = rows.len() - INPUT_FROM_BOTTOM;
     assert!(rows[y].contains("■ Stop"), "{:?}", rows[y]);
     assert!(!rows[y].contains('◔'), "{:?}", rows[y]);
-    let ring = app.context_ring_area().expect("the ring stays on the chat");
-    assert!(usize::from(ring.y) < y);
+    let ring = app.context_ring_area().expect("the ring in the footer");
+    assert_eq!(usize::from(ring.y), rows.len() - 1);
 }
 
 #[test]

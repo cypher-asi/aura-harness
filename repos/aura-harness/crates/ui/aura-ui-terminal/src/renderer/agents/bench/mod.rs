@@ -170,7 +170,7 @@ fn bench_lines<'a>(
             fold.map(|fold| RowBadge::new(fold, theme.colors.muted)),
         ),
         cell,
-        &end,
+        (&end, None),
         &[],
     );
     let muted = cell_style(theme, state, Style::default().fg(theme.colors.muted));
@@ -218,7 +218,7 @@ fn agent_lines<'a>(
         icon,
         (&agent.name, None),
         cell,
-        &end,
+        (&end, None),
         &[],
     );
     let muted = cell_style(theme, state, Style::default().fg(theme.colors.muted));

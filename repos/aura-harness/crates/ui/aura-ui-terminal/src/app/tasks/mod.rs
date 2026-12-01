@@ -87,7 +87,6 @@ mod group_body;
 mod grouping;
 mod items;
 mod lines;
-pub(crate) use lines::TASK_ITEM_ROWS;
 mod selection;
 
 /// One row of the tab. `fold` is whether what is under the row shows,
@@ -249,6 +248,9 @@ pub struct TaskList {
     reveal: bool,
     rows: Vec<TaskRow>,
     selected: usize,
+    /// Columns of the body the rows were last drawn in, which titles wrap
+    /// to; 0 before the first
+    width: usize,
 }
 
 impl TaskList {
@@ -438,9 +440,9 @@ impl App {
     pub fn sync_tasks_scroll(&mut self, visible_lines: usize) -> usize {
         let list = &self.task_list;
         let selected = list.selected;
-        // Rows that fit, most taking two screen rows: enough that the
+        // Rows that fit, each as tall as its title wraps: enough that the
         // selected one, and the rows above it, stay whole on screen.
-        let visible = (visible_lines / TASK_ITEM_ROWS).max(1);
+        let visible = list.rows_fitting_above(selected, visible_lines);
         let scroll = self.panels.wheel.place(
             WheelList::Tasks,
             (self.side.tasks_scroll, selected),
@@ -459,6 +461,11 @@ impl App {
             _ => scroll,
         };
         self.side.tasks_scroll
+    }
+
+    /// Wrap TASKS' titles to a body `width` columns wide, as it is drawn.
+    pub const fn set_tasks_width(&mut self, width: usize) {
+        self.task_list.set_width(width);
     }
 
     /// Where the task rows were drawn, for mouse clicks.

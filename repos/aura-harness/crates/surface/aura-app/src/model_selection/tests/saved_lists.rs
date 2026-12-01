@@ -113,7 +113,7 @@ fn assert_saved_openrouter_prices_are_published_at_startup(home: &std::path::Pat
         model_catalog::live_model_info("openrouter/acme/saved-test-pro"),
         None
     );
-    publish_saved_openrouter_info(&home.join("tui.json"));
+    publish_saved_listed_info(&home.join("tui.json"));
     let usage = aura_model::Usage::new(1_000_000, 1_000_000);
     assert_eq!(
         model_catalog::estimate_cost_usd("openrouter/acme/saved-test-pro", &usage),
@@ -122,7 +122,7 @@ fn assert_saved_openrouter_prices_are_published_at_startup(home: &std::path::Pat
     );
     // Nothing saved: what is known stays.
     let empty = tempfile::tempdir().unwrap();
-    publish_saved_openrouter_info(&empty.path().join("tui.json"));
+    publish_saved_listed_info(&empty.path().join("tui.json"));
     assert!(model_catalog::live_model_info("openrouter/acme/saved-test-pro").is_some());
 }
 

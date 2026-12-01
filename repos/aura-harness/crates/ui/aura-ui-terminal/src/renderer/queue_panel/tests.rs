@@ -216,6 +216,42 @@ fn an_inbox_message_shows_its_summary_and_who_sent_it() {
     assert!(header.contains("· 1 from agents"), "{header:?}");
 }
 
+/// The color of the cell where `needle` starts, on a screen of
+/// one-column characters.
+fn fg_of(buffer: &ratatui::buffer::Buffer, needle: &str) -> Option<ratatui::style::Color> {
+    (0..buffer.area.height).find_map(|y| {
+        let row: String = (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        let at = row.find(needle)?;
+        let x = u16::try_from(row[..at].chars().count()).ok()?;
+        Some(buffer[(x, y)].fg)
+    })
+}
+
+#[test]
+fn an_entry_reads_in_two_tiers_its_headline_then_what_it_is() {
+    let mut app = App::new();
+    app.process_command(UiCommand::SetQueue(vec![QueuedItemView {
+        id: 1,
+        text: REPLY.to_string(),
+        editable: true,
+    }]));
+    let theme = Theme::cyber();
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+    terminal
+        .draw(|frame| super::super::render(frame, &mut app, &theme))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let colors = &theme.colors;
+    assert_eq!(fg_of(buffer, "RE36 replied"), Some(colors.list_primary));
+    assert_eq!(
+        fg_of(buffer, "reply from RE36"),
+        Some(colors.list_secondary)
+    );
+    assert_eq!(fg_of(buffer, "1 queued"), Some(colors.list_primary));
+}
+
 #[test]
 fn hovering_either_row_lights_the_entry_and_its_actions_work() {
     let mut app = App::new();

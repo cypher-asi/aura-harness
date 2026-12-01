@@ -11,7 +11,7 @@ mod wrap;
 
 use super::chat_panel::chat_scrollbar;
 use super::chrome::{body_block, padded, render_scrollbar, ScrollView};
-use super::header::HeaderInfo;
+use super::header::{HeaderInfo, Title};
 use super::inbox::thread_lines;
 use super::overlays::{record_detail_lines, record_status};
 use super::processes::{process_detail_lines, status_glyph};
@@ -77,6 +77,16 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
                 )),
             ))
         }
+    }
+}
+
+/// `title`, from [`detail_header`] or a member's chat, as the bar draws
+/// it: a file's or an image's path keeps its case, anything else is in
+/// capitals.
+pub(super) fn bar_title<'a>(app: &App, title: &'a str) -> Title<'a> {
+    match app.detail_view() {
+        Some(DetailView::File(_) | DetailView::Image(_)) => Title::Path(title),
+        _ => Title::Name(title),
     }
 }
 

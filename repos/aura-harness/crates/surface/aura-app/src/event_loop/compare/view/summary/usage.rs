@@ -121,18 +121,23 @@ fn write_plan_shares(out: &mut String, rows: &[PlanShare]) {
         out.push_str("no plan usage reported");
         return;
     }
-    let mut plans: Vec<Plan> = Vec::new();
+    let mut plans: Vec<(Plan, Option<&str>)> = Vec::new();
     for row in rows {
-        if !plans.contains(&row.plan) {
-            plans.push(row.plan);
+        let plan = (row.plan, row.account.as_deref());
+        if !plans.contains(&plan) {
+            plans.push(plan);
         }
     }
-    for (i, plan) in plans.into_iter().enumerate() {
+    for (i, (plan, account)) in plans.into_iter().enumerate() {
         if i > 0 {
             out.push_str("; ");
         }
         let _ = write!(out, "{} ", plan.label());
-        for (j, row) in rows.iter().filter(|row| row.plan == plan).enumerate() {
+        if let Some(account) = account {
+            let _ = write!(out, "{account} ");
+        }
+        let of_plan = |row: &&PlanShare| row.plan == plan && row.account.as_deref() == account;
+        for (j, row) in rows.iter().filter(of_plan).enumerate() {
             if j > 0 {
                 out.push_str(", ");
             }

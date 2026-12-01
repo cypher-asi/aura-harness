@@ -102,15 +102,25 @@ impl ModelSelection {
 
     /// Switch to `id` for this process only, leaving the saved choice
     /// alone. `id` may be a short alias (`opus`, `deepseek`), which picks
-    /// the model [`Self::resolve`] names; a full model name (see
-    /// [`may_be_alias`]) is used as given unless it is a listed label.
-    /// Returns a user-facing problem when the switch is refused.
+    /// the model [`Self::resolve`] names and is refused when it names
+    /// none; a full model name (see [`may_be_alias`]) is used as given
+    /// unless it is a listed label. Returns a user-facing problem when the
+    /// switch is refused.
     pub fn use_for_run(&mut self, config: &mut AgentLoopConfig, id: &str) -> Result<(), String> {
         let typed = id.trim();
         if typed.is_empty() {
             return Err("Model id is empty".to_string());
         }
-        let id = self.resolve(typed).unwrap_or_else(|| typed.to_string());
+        let id = match self.resolve(typed) {
+            Some(id) => id,
+            None if may_be_alias(typed) => {
+                return Err(format!(
+                    "No model matches \"{typed}\". Pick one in /model, or give its full id \
+                     (aura-…, claude/…, chatgpt/…, openrouter/…, local/…)."
+                ))
+            }
+            None => typed.to_string(),
+        };
         if !self.usable(&id) {
             let reason = unusable_reason(&id);
             return Err(if id.eq_ignore_ascii_case(typed) {
@@ -130,7 +140,7 @@ impl ModelSelection {
     /// current sign-ins can run. `None` when nothing matches that way
     /// (an unlisted explicit id, a full model name such as
     /// `claude-opus-4-6`, a name that matches nothing); callers then use
-    /// `query` as the id.
+    /// `query` as the id, unless it may be an alias.
     pub fn resolve(&self, query: &str) -> Option<String> {
         let catalog = model_catalog::catalog_with_plans(
             &self.default_local,

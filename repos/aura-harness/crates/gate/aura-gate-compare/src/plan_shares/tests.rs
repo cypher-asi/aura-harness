@@ -5,11 +5,17 @@ fn reading(ms: u64, plan: Plan, window: &str, used: f64, reset: Option<u64>) -> 
         recorded_ms: ms,
         usage: PlanUsage {
             plan,
+            account: None,
             window: window.to_string(),
             used,
             resets_at: reset,
         },
     }
+}
+
+fn on_account(account: &str, mut reading: PlanReading) -> PlanReading {
+    reading.usage.account = Some(account.to_string());
+    reading
 }
 
 fn used(shares: &[PlanShare], window: &str) -> f64 {
@@ -22,6 +28,7 @@ fn used(shares: &[PlanShare], window: &str) -> f64 {
 fn share(plan: Plan, window: &str, (first, last, used): (f64, f64, f64)) -> PlanShare {
     PlanShare {
         plan,
+        account: None,
         window: window.to_string(),
         first,
         last,
@@ -170,4 +177,26 @@ fn shares_and_their_sums_are_exactly_what_they_were() {
         share(Plan::Chatgpt, "5h", (0.3, 0.3, 0.04999999999999999)),
     ];
     assert_eq!(merged, expected);
+}
+
+#[test]
+fn each_account_of_a_plan_has_windows_of_its_own() {
+    // Two runs on one Claude plan, each on its own account: their
+    // readings never meet, so neither run's rise counts against the other.
+    let a = [
+        on_account("a@x.com", reading(1, Plan::Claude, "5h", 0.10, Some(5_000))),
+        on_account("a@x.com", reading(3, Plan::Claude, "5h", 0.14, Some(5_000))),
+    ];
+    let b = [
+        on_account("b@x.com", reading(2, Plan::Claude, "5h", 0.70, Some(6_000))),
+        on_account("b@x.com", reading(4, Plan::Claude, "5h", 0.72, Some(6_000))),
+    ];
+    let shares = plan_shares(&[&a, &b]);
+    assert_eq!(shares[0].len(), 1);
+    assert_eq!(shares[0][0].account.as_deref(), Some("a@x.com"));
+    assert!((shares[0][0].used - 0.04).abs() < 1e-9, "{:?}", shares[0]);
+    assert_eq!(shares[1][0].account.as_deref(), Some("b@x.com"));
+    assert!((shares[1][0].used - 0.02).abs() < 1e-9, "{:?}", shares[1]);
+    let merged = merge_plan_shares(shares.iter().flatten());
+    assert_eq!(merged.len(), 2, "one row per account");
 }

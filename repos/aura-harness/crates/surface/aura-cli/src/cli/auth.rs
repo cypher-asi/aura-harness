@@ -6,8 +6,10 @@ use clap::{Args, Subcommand};
 #[derive(Args, Debug)]
 pub struct LoginArgs {
     /// `zos` (default) for cloud models via aura-router, `claude` /
-    /// `chatgpt` to use your own plan directly, or `openrouter` for
-    /// models billed to your OpenRouter credits.
+    /// `chatgpt` to use your own plan directly (again with another
+    /// account to add it: calls go to the account with the most usage
+    /// left), or `openrouter` for models billed to your OpenRouter
+    /// credits.
     #[arg(default_value = "zos")]
     pub provider: String,
     /// Headless sign-in instead of a local browser redirect. Claude and
@@ -25,6 +27,10 @@ pub struct LogoutArgs {
     /// `openrouter` to unlink.
     #[arg(default_value = "zos", conflicts_with = "all")]
     pub provider: String,
+    /// The account to unlink when the plan has several: its email, or
+    /// its number in `aura whoami`.
+    #[arg(conflicts_with = "all")]
+    pub account: Option<String>,
     /// Unlink every plan and sign out of zOS.
     #[arg(long)]
     pub all: bool,

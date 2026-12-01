@@ -351,6 +351,7 @@ async fn plan_usage_is_recorded_on_streamed_and_complete_calls() {
     use aura_model::{Plan, PlanUsage};
     let reading = PlanUsage {
         plan: Plan::Claude,
+        account: None,
         window: "5h".to_string(),
         used: 0.25,
         resets_at: Some(1_764_554_400),

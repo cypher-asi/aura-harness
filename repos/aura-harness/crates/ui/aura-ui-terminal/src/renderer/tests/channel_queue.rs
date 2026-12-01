@@ -225,7 +225,7 @@ fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
         for below in 1..4 {
             let text = buffer[(x + 3, y + below)].clone();
             if !text.symbol().trim().is_empty() {
-                assert_eq!(text.fg, c.text, "{title} row {below}");
+                assert_eq!(text.fg, c.list_secondary, "{title} row {below}");
             }
         }
     }

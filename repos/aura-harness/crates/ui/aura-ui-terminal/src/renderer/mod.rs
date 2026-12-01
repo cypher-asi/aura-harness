@@ -64,6 +64,7 @@ mod bench;
 mod tests;
 
 pub(crate) use crate::components::format_ago;
+pub use app_header::header_status_spans;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 
@@ -147,11 +148,15 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.drew_plain_code(plain.then_some(colored));
 }
 
-/// Lay out the header row, the side columns and the Chat column's rows.
+/// Lay out the header row, the side columns and the Chat column's rows. A
+/// front end that draws the chrome shows the header's contents in its own
+/// top bar, so the header gets no row then, and the side columns run down
+/// beside the footer to the bottom.
 fn frame_layout(area: Rect, app: &App) -> FrameLayout {
+    let hosted = app.host_chrome();
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(3)])
+        .constraints([Constraint::Length(u16::from(!hosted)), Constraint::Min(3)])
         .split(area);
     let content = inset_edges(rows[1]);
 
@@ -159,11 +164,12 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     // height comes from where the columns fall.
     let (swarm, column, right) = columns(content, app);
     let chat_column = chat_column_rows(content, column, app);
+    let footer_rows = if hosted { 0 } else { hud::FOOTER_ROWS };
     let above_footer = |side: Rect| Rect {
-        height: side.height.saturating_sub(hud::FOOTER_ROWS),
+        height: side.height.saturating_sub(footer_rows),
         ..side
     };
-    let under_right = right.map(|side| Rect {
+    let under_right = right.filter(|_| !hosted).map(|side| Rect {
         y: side.bottom().saturating_sub(hud::FOOTER_ROWS),
         height: hud::FOOTER_ROWS.min(side.height),
         ..side
@@ -203,7 +209,7 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 6] {
             .height
             .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows),
     );
-    let drawer_rows = todo_drawer::height(app).min(
+    let drawer_rows = todo_drawer::height(app, column.width).min(
         content
             .height
             .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3 + queue_rows + bench_rows),
@@ -246,8 +252,8 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
 }
 
 /// The to-do drawer, the benchmark and queue panels, the input, the
-/// footer and the notice. Under a modal the notice is the modal's status
-/// instead.
+/// footer with the context ring at its right end, and the notice. Under a
+/// modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
     todo_drawer::render(frame, chat_column[1], app, theme);
@@ -257,8 +263,9 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     if !app.terminal_inline() {
         input::show_input(frame, chat_column[4], app, theme, false);
     }
-    let footer_gap = hud::render_footer(frame, inset_edges(chat_column[5]), app, theme);
-    app.set_footer_area(inset_edges(chat_column[5]));
+    let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[5]));
+    let footer_gap = hud::render_footer(frame, footer, app, theme);
+    app.set_footer_area(footer);
     if app.modal().is_some() {
         return;
     }

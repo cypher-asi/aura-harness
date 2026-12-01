@@ -11,7 +11,7 @@ impl Canvas<'_> {
     /// for a wire giving an agent its work, how the work went once it
     /// came back; else its kind's, a gray a step up from the one before:
     /// the flow in `faint` as the cards' frames are, spawns and links in
-    /// `muted`, messages in the content gray, and returns in the accent.
+    /// `muted`, messages in `text`, and returns in the accent.
     pub(super) fn wire_style(&self, wire: &Wire, hot: bool) -> Style {
         if hot {
             return Style::default().fg(self.theme.colors.primary);

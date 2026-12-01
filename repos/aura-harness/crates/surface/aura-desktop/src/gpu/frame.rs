@@ -222,7 +222,9 @@ pub(super) fn changed_runs(last: &[u8], next: &[u8], runs: &mut Vec<Range<usize>
         Some(run) if start - run.end <= GAP => run.end = end,
         _ => runs.push(start..end),
     };
-    let pairs = last.chunks_exact(INSTANCE).zip(next.chunks_exact(INSTANCE));
+    let (last_whole, _) = last.as_chunks::<INSTANCE>();
+    let (next_whole, _) = next.as_chunks::<INSTANCE>();
+    let pairs = last_whole.iter().zip(next_whole);
     for (at, (was, is)) in pairs.enumerate() {
         if was != is {
             add(at * INSTANCE, (at + 1) * INSTANCE);

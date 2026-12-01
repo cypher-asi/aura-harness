@@ -94,6 +94,84 @@ fn number_after_a_word_names_the_version() {
 }
 
 #[test]
+fn a_number_after_a_name_whose_version_comes_first_names_that_version() {
+    let candidates = [
+        candidate("chatgpt/gpt-6.2-sol", "GPT-6.2 Sol", ModelTier::Standard),
+        candidate("chatgpt/gpt-6.1-sol", "GPT-6.1 Sol", ModelTier::Standard),
+        candidate("chatgpt/gpt-6-luna", "GPT-6 Luna", ModelTier::Fast),
+        candidate(
+            "openrouter/anthropic/claude-3.5-sonnet",
+            "Claude 3.5 Sonnet",
+            ModelTier::Standard,
+        ),
+    ];
+    for (query, expected) in [
+        ("sol 6.1", Some("chatgpt/gpt-6.1-sol")),
+        ("chatgpt sol 6.1", Some("chatgpt/gpt-6.1-sol")),
+        ("sol 6", Some("chatgpt/gpt-6.2-sol")),
+        ("luna 6", Some("chatgpt/gpt-6-luna")),
+        ("sonnet 3.5", Some("openrouter/anthropic/claude-3.5-sonnet")),
+        ("sol 5", None),
+        ("luna 6.1", None),
+        ("sonnet 4", None),
+    ] {
+        assert_eq!(resolve_alias(query, &candidates, ""), expected, "{query}");
+    }
+}
+
+/// What Codex lists for a ChatGPT Pro plan, with its labels and in its
+/// order, tiered as the catalog tiers them.
+fn codex_plan() -> Vec<AliasCandidate<'static>> {
+    [
+        ("chatgpt/gpt-6.2-sol", "GPT-6.2-Sol"),
+        ("chatgpt/gpt-6.2-astra", "GPT-6.2-Astra"),
+        ("chatgpt/gpt-6.1-terra", "GPT-6.1 Terra"),
+        ("chatgpt/gpt-6.1-sol", "GPT-6.1-Sol"),
+        ("chatgpt/gpt-6-astra", "GPT-6-Astra"),
+        ("chatgpt/gpt-6-sol", "GPT-6-Sol"),
+        ("chatgpt/gpt-6-luna", "GPT-6-Luna"),
+        ("chatgpt/gpt-5.6-sol", "GPT-5.6-Sol"),
+        ("chatgpt/gpt-5.6-terra", "GPT-5.6-Terra"),
+        ("chatgpt/gpt-5.6-luna", "GPT-5.6-Luna"),
+    ]
+    .into_iter()
+    .map(|(id, label)| candidate(id, label, crate::model_catalog::infer_tier(id)))
+    .collect()
+}
+
+#[test]
+fn chatgpt_and_astra_name_the_strongest_line_at_its_newest_version() {
+    for query in ["chatgpt", "astra", "gpt", "Astra", "chatgpt astra"] {
+        assert_eq!(
+            resolve_alias(query, &codex_plan(), "chatgpt/gpt-5.4"),
+            Some("chatgpt/gpt-6.2-astra"),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        resolve_alias("GPT-6-Astra", &codex_plan(), ""),
+        Some("chatgpt/gpt-6-astra")
+    );
+}
+
+#[test]
+fn a_lines_newest_version_wins_over_an_older_one_tiered_higher() {
+    for (query, expected) in [
+        ("sol", "chatgpt/gpt-6.2-sol"),
+        ("terra", "chatgpt/gpt-6.1-terra"),
+        ("luna", "chatgpt/gpt-6-luna"),
+        ("sol 5.6", "chatgpt/gpt-5.6-sol"),
+        ("gpt 5", "chatgpt/gpt-5.6-sol"),
+    ] {
+        assert_eq!(
+            resolve_alias(query, &codex_plan(), ""),
+            Some(expected),
+            "{query}"
+        );
+    }
+}
+
+#[test]
 fn a_later_placement_of_a_word_still_binds_its_number() {
     let candidates = [candidate(
         "aura-opus-3-opus-4",

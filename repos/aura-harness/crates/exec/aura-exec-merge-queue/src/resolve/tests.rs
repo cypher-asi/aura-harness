@@ -21,14 +21,42 @@ fn generated_files_are_known_by_name_at_any_depth() {
 
 #[test]
 fn conflicted_files_split_into_real_and_generated() {
-    let (real, generated) = split(&strings(&[
-        "src/a.rs",
-        "CHANGELOG.md",
-        "Cargo.lock",
-        "b.rs",
-    ]));
+    let (real, generated) = split(
+        &strings(&["src/a.rs", "CHANGELOG.md", "Cargo.lock", "b.rs"]),
+        &UnionFiles::none(),
+    );
     assert_eq!(real, strings(&["src/a.rs", "b.rs"]));
     assert_eq!(generated, strings(&["CHANGELOG.md", "Cargo.lock"]));
+}
+
+#[test]
+fn the_targets_union_files_count_as_generated() {
+    let union = UnionFiles::new(
+        &strings(&["docs/stores.md"]),
+        Some("src/stores/mod.rs merge=union\n"),
+    );
+    let (real, generated) = split(
+        &strings(&[
+            "src/a.rs",
+            "src/stores/mod.rs",
+            "docs/stores.md",
+            "CHANGELOG.md",
+        ]),
+        &union,
+    );
+    assert_eq!(real, strings(&["src/a.rs"]));
+    assert_eq!(
+        generated,
+        strings(&["src/stores/mod.rs", "docs/stores.md", "CHANGELOG.md"])
+    );
+    assert_eq!(
+        Generated::classify("src/stores/mod.rs", &union),
+        Some(Generated::Union)
+    );
+    assert_eq!(
+        Generated::classify("CHANGELOG.md", &union),
+        Some(Generated::Changelog)
+    );
 }
 
 #[test]

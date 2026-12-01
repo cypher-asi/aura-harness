@@ -132,7 +132,11 @@ fn an_open_workflow_takes_the_main_area() {
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (5, row));
     let rows = render_rows(&mut app, 200);
     assert!(rows.iter().any(|row| row.contains("Opening its canvas…")));
-    assert!(rows.iter().filter(|row| row.contains("nightly")).count() >= 2);
+    assert!(rows.iter().any(|row| row.contains("nightly")), "its row");
+    assert!(
+        rows.iter().any(|row| row.contains("│ NIGHTLY ")),
+        "the main area's title"
+    );
 }
 
 #[test]

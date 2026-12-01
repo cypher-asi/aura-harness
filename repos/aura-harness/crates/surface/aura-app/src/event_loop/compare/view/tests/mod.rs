@@ -140,6 +140,7 @@ fn line<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
 fn share(plan: Plan, window: &str, used: f64) -> PlanShare {
     PlanShare {
         plan,
+        account: None,
         window: window.to_string(),
         first: 0.1,
         last: 0.1 + used,

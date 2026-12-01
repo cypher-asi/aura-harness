@@ -1,12 +1,17 @@
 use super::*;
 use crate::fake::FakeProvider;
-use aura_core_auth::CHATGPT_ACCOUNT_HEADER;
+use async_trait::async_trait;
+use aura_core_auth::{InferenceCredential, CHATGPT_ACCOUNT_HEADER};
+
+/// Owners' several accounts of a plan: link id and token, in order.
+type Several = HashMap<(Owner, ProviderKind), Vec<(String, String)>>;
 
 /// Plans per owner: their current bearer, or an error.
 #[derive(Default)]
 pub(crate) struct FakeCredentials {
     pub tokens: Mutex<HashMap<(Owner, ProviderKind), Result<String, String>>>,
     pub accounts: Mutex<HashMap<(Owner, ProviderKind), String>>,
+    pub several: Mutex<Several>,
 }
 
 impl FakeCredentials {
@@ -14,6 +19,21 @@ impl FakeCredentials {
         self.tokens
             .lock()
             .insert((owner.clone(), kind), Ok(token.to_string()));
+    }
+
+    /// Link `accounts` (link id, token) of `owner`'s `kind` plan.
+    pub(crate) fn link_several(
+        &self,
+        owner: &Owner,
+        kind: ProviderKind,
+        accounts: &[(&str, &str)],
+    ) {
+        let first = accounts.first().map_or("", |(_, token)| token);
+        self.link(owner, kind, first);
+        let accounts = (accounts.iter())
+            .map(|(id, token)| ((*id).to_string(), (*token).to_string()))
+            .collect();
+        self.several.lock().insert((owner.clone(), kind), accounts);
     }
 }
 
@@ -66,6 +86,50 @@ impl PlanCredentials for FakeCredentials {
             .map(|id| vec![(CHATGPT_ACCOUNT_HEADER.into(), id.clone())])
             .unwrap_or_default()
     }
+
+    fn accounts(&self, owner: &Owner, kind: ProviderKind) -> Vec<PlanAccount> {
+        let several = self.several.lock();
+        let accounts = several.get(&(owner.clone(), kind));
+        (accounts.into_iter().flatten())
+            .map(|(id, _)| PlanAccount {
+                id: id.clone(),
+                provider: kind,
+                label: format!("{id}@x.com"),
+                plan: None,
+            })
+            .collect()
+    }
+
+    async fn account_credential(
+        &self,
+        owner: &Owner,
+        kind: ProviderKind,
+        account: &str,
+        _margin_secs: i64,
+    ) -> Result<Option<InferenceCredential>, String> {
+        let several = self.several.lock();
+        let accounts = several.get(&(owner.clone(), kind));
+        let token = (accounts.into_iter().flatten()).find(|(id, _)| id == account);
+        Ok(token.map(|(_, bearer)| InferenceCredential {
+            provider: kind,
+            bearer: bearer.clone(),
+            headers: Vec::new(),
+            system_preamble: None,
+        }))
+    }
+
+    fn account_headers(
+        &self,
+        _owner: &Owner,
+        kind: ProviderKind,
+        account: &str,
+    ) -> Vec<(String, String)> {
+        if kind == ProviderKind::Chatgpt {
+            vec![(CHATGPT_ACCOUNT_HEADER.into(), format!("acct-{account}"))]
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 fn alice() -> Owner {
@@ -87,11 +151,14 @@ fn sync() -> (PlanSync, FakeProvider, Arc<FakeCredentials>) {
 }
 
 #[tokio::test]
-async fn an_owner_gets_three_host_bound_secrets_unlinked_ones_included() {
+async fn an_owner_gets_host_bound_secrets_unlinked_ones_included() {
     let (sync, fake, creds) = sync();
     creds.link(&alice(), ProviderKind::Claude, "sk-ant-alice-1");
     let names = sync.ensure_owner(&alice()).await.expect("ensure");
-    assert_eq!(names.len(), 3);
+    assert_eq!(names.len(), 3 + 2 * (names::MAX_PLAN_ACCOUNTS - 1));
+    assert!(names[3..]
+        .iter()
+        .all(|name| fake.secret_value(name).as_deref() == Some(UNLINKED)));
     let secrets = fake.secrets();
     assert_eq!(
         fake.secret_value(&names[0]).as_deref(),
@@ -207,4 +274,78 @@ fn chatgpt_template_carries_the_account_id() {
             .map(|(_, value)| value.as_str()),
         Some("acct-1")
     );
+}
+
+#[tokio::test]
+async fn each_account_of_a_plan_gets_a_secret_and_a_template_naming_it() {
+    let (sync, fake, creds) = sync();
+    let accounts = [("link-a", "tok-a"), ("link-b", "tok-b")];
+    creds.link_several(&alice(), ProviderKind::Claude, &accounts);
+    let secrets = sync.ensure_owner(&alice()).await.expect("ensure");
+    let slot = |n| {
+        names::plan_slot_secret(
+            &names::owner_tag(&alice()),
+            "inst01",
+            ProviderKind::Claude,
+            n,
+        )
+        .expect("slot")
+    };
+    assert_eq!(
+        slot(0),
+        secrets[0],
+        "the first keeps the name older nodes know"
+    );
+    assert_eq!(fake.secret_value(&slot(0)).as_deref(), Some("tok-a"));
+    assert_eq!(fake.secret_value(&slot(1)).as_deref(), Some("tok-b"));
+    assert_eq!(fake.secret_value(&slot(2)).as_deref(), Some(UNLINKED));
+    assert_eq!(fake.secrets()[&slot(1)].domains, ["api.anthropic.com"]);
+
+    let templates = sync.templates(&alice());
+    let claude: Vec<_> = templates
+        .iter()
+        .filter(|t| t.provider == "claude")
+        .collect();
+    assert_eq!(claude.len(), 2, "a slot no account fills has no template");
+    assert_eq!(claude[0].env, slot(0));
+    assert_eq!(claude[0].account.as_deref(), Some("link-a"));
+    assert_eq!(claude[1].env, slot(1));
+    assert_eq!(claude[1].account.as_deref(), Some("link-b"));
+    assert_eq!(claude[1].label.as_deref(), Some("link-b@x.com"));
+    assert!(templates
+        .iter()
+        .all(|t| t.provider == "claude" || t.account.is_none()));
+    assert!(sync.status(&alice())[0].linked);
+
+    creds.link_several(&alice(), ProviderKind::Claude, &accounts[1..]);
+    sync.tick(&[alice()]).await;
+    assert_eq!(fake.secret_value(&slot(0)).as_deref(), Some("tok-b"));
+    assert_eq!(fake.secret_value(&slot(1)).as_deref(), Some(UNLINKED));
+    sync.revoke(&alice(), ProviderKind::Claude)
+        .await
+        .expect("revoke");
+    assert_eq!(fake.secret_value(&slot(0)).as_deref(), Some(UNLINKED));
+    assert!(!sync.status(&alice())[0].linked);
+}
+
+#[test]
+fn each_chatgpt_account_template_carries_its_own_account_id() {
+    let (sync, _fake, creds) = sync();
+    creds.link_several(
+        &alice(),
+        ProviderKind::Chatgpt,
+        &[("one", "t1"), ("two", "t2")],
+    );
+    let templates = sync.templates(&alice());
+    let ids: Vec<&str> = templates
+        .iter()
+        .filter(|t| t.provider == "chatgpt")
+        .filter_map(|t| {
+            t.headers
+                .iter()
+                .find(|(name, _)| name == CHATGPT_ACCOUNT_HEADER)
+        })
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(ids, ["acct-one", "acct-two"]);
 }

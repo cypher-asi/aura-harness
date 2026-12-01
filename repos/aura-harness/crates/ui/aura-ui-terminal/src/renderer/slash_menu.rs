@@ -72,8 +72,9 @@ fn menu_rows(app: &App) -> (&'static str, &'static str, Vec<MenuRow<'_>>) {
     }
 }
 
-/// One row of the menu, `width` columns, its description starting
-/// `label_width` columns past the marker.
+/// One row of the menu, `width` columns: the command or agent in the
+/// list's first tier, its argument hint `muted`, then its description in
+/// the second tier, starting `label_width` columns past the marker.
 fn menu_line<'a>(
     row: &MenuRow<'a>,
     selected: bool,
@@ -83,14 +84,17 @@ fn menu_line<'a>(
     let muted = Style::default().fg(theme.colors.muted);
     let mut spans = vec![Span::styled(
         row.name.clone(),
-        Style::default().fg(theme.colors.foreground),
+        Style::default().fg(theme.colors.list_primary),
     )];
     if !row.args.is_empty() {
         spans.push(Span::styled(format!(" {}", row.args), muted));
     }
     let pad = label_width - row.label_width();
     spans.push(Span::raw(" ".repeat(pad + DESCRIPTION_GAP)));
-    spans.push(Span::styled(row.description, muted));
+    spans.push(Span::styled(
+        row.description,
+        Style::default().fg(theme.colors.list_secondary),
+    ));
     list_item(spans, selected, width, theme)
 }
 

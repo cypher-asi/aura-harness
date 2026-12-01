@@ -144,8 +144,8 @@ pub struct Shell {
     rows: u16,
     /// Its rows of chat prose, set in the proportional face
     prose: Vec<ProseRow>,
-    /// The context ring the desktop draws over the chat text, when the
-    /// tab asked for it
+    /// The context ring the desktop draws over the footer, when the tab
+    /// asked for it
     context: Option<aura_ui_terminal::ContextIndicator>,
     /// Panel item lines set in the proportional face
     content: Vec<aura_ui_terminal::ContentRun>,
@@ -457,7 +457,7 @@ impl Shell {
         }
         let rendered = started.elapsed();
 
-        self.dirty = false;
+        self.dirty = self.pointer.turning.active();
         self.motion = false;
         self.glide.moved = self.easing();
         let animation = self.tabs.front().tui.animation_frame();

@@ -58,10 +58,11 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
     Some(modal.render(frame.buffer_mut(), screen, lines))
 }
 
-/// One row of the browser: its glyph and label.
+/// One row of the browser: its glyph and label, the label in the list's
+/// first tier.
 fn folder_row<'a>(row: &'a FolderRow, selected: bool, width: usize, theme: &Theme) -> Line<'a> {
     let muted = Style::default().fg(theme.colors.muted);
-    let text = Style::default().fg(theme.colors.foreground);
+    let text = Style::default().fg(theme.colors.list_primary);
     let spans = match row {
         FolderRow::UseThis => vec![
             Span::styled("✓ ", Style::default().fg(theme.colors.success)),

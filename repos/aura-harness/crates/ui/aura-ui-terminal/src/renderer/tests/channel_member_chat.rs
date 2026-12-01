@@ -54,7 +54,7 @@ fn test_a_member_chat_is_named_in_the_chat_bar_and_its_close_button_goes_back() 
         .iter()
         .position(|text| text.contains("WK7 · subagent · #zode"))
         .unwrap_or_else(|| panic!("no member bar in:\n{screen}"));
-    assert!(rows[bar].contains("│ Worker"), "{:?}", rows[bar]);
+    assert!(rows[bar].contains("│ WORKER"), "{:?}", rows[bar]);
     assert!(rows[bar].contains('✕'), "{:?}", rows[bar]);
     assert!(screen.contains("Message WK7"), "{screen}");
 
@@ -98,7 +98,7 @@ fn test_a_hosted_member_chat_bar_is_closable() {
     render_rows(&mut app, 140);
     let bar = chat_bar(&app);
     assert!(bar.closable);
-    assert_eq!(bar.title.as_deref(), Some("Worker"));
+    assert_eq!(bar.title.as_deref(), Some("WORKER"));
     assert_eq!(bar.info.as_deref(), Some("WK7 · subagent · #zode"));
 
     app.close_pane_view(Pane::Chat);
@@ -106,7 +106,7 @@ fn test_a_hosted_member_chat_bar_is_closable() {
     render_rows(&mut app, 140);
     let bar = chat_bar(&app);
     assert!(!bar.closable);
-    assert_eq!(bar.title.as_deref(), Some("#zode"));
+    assert_eq!(bar.title.as_deref(), Some("#ZODE"));
 }
 
 /// Click the worker's row on the side panel's MEMBERS tab, which names
@@ -170,7 +170,7 @@ fn test_a_member_chat_bar_stays_faint() {
     let (mut app, _rx) = worker_chat_app();
     let buffer = render_buffer(&mut app, 140);
     let row = row_of(&buffer, "WK7 · subagent · #zode");
-    let (_, style) = find_cell(&buffer, row, "│ Worker").expect("the bar's left edge");
+    let (_, style) = find_cell(&buffer, row, "│ WORKER").expect("the bar's left edge");
     assert_eq!(style.fg, Some(colors.faint));
 }
 

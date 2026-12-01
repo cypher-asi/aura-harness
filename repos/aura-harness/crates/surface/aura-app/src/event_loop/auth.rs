@@ -175,11 +175,25 @@ pub(super) async fn handle_whoami(state: &LoopState<'_>) {
                 .to_string(),
         ),
     }
+    let book = crate::harness::plan_book();
+    let now = aura_core_types::time::now_ms() / 1000;
     for kind in state.auth.subscription_kinds() {
-        lines.push(match state.auth.link(kind) {
-            Some(link) => describe_link(&link),
-            None => format!("{}: not linked — /login {}", kind.label(), kind.id()),
-        });
+        let links = state.auth.links_of(kind);
+        if links.is_empty() {
+            lines.push(format!(
+                "{}: not linked — /login {}",
+                kind.label(),
+                kind.id()
+            ));
+        }
+        for link in &links {
+            let mut line = describe_link(link);
+            let status = book.status(&link.id);
+            if let Some(usage) = status.and_then(|s| aura_model::plan_pool::usage_text(&s, now)) {
+                line.push_str(&format!(" ({usage})"));
+            }
+            lines.push(line);
+        }
     }
     show_system_message(state, lines.join("\n")).await;
 }
@@ -354,18 +368,7 @@ pub(super) async fn handle_link_outcome(state: &mut LoopState<'_>, outcome: Link
                 UiCommand::ShowSuccess(format!("{} linked", kind.label())),
             )
             .await;
-            let mut note = describe_link(&link);
-            if kind == ProviderKind::OpenRouter {
-                note.push_str(
-                    "\nOpenRouter models are now in /model; they bill your OpenRouter credits, \
-                     not Aura.",
-                );
-            } else if link.plan_enabled {
-                note.push_str(&format!(
-                    "\n{} plan models are now in /model; they bill your plan, not Aura.",
-                    kind.label()
-                ));
-            }
+            let note = link_note(state, kind, &link);
             show_system_message(state, note).await;
             publish_auth(state).await;
             super::recover::signed_in(state).await;
@@ -381,7 +384,39 @@ pub(super) async fn handle_link_outcome(state: &mut LoopState<'_>, outcome: Link
     send(state, UiCommand::EndLink).await;
 }
 
-pub(super) async fn handle_unlink(state: &mut LoopState<'_>, provider: &str) {
+/// The chat's note on a new `kind` `link`: the account, how the plan's
+/// calls are shared when it has several, and what it unlocks.
+fn link_note(state: &LoopState<'_>, kind: ProviderKind, link: &LinkedAccount) -> String {
+    let mut note = describe_link(link);
+    let accounts = state.auth.links_of(kind).len();
+    if accounts > 1 {
+        note.push_str(&format!(
+            "\n{accounts} {} accounts are linked: each conversation runs on the one with \
+             the most usage left, and moves to another when it nears a limit.",
+            kind.label()
+        ));
+    }
+    if kind == ProviderKind::OpenRouter {
+        note.push_str(
+            "\nOpenRouter models are now in /model; they bill your OpenRouter credits, \
+             not Aura.",
+        );
+    } else if link.plan_enabled {
+        note.push_str(&format!(
+            "\n{} plan models are now in /model; they bill your plan, not Aura.",
+            kind.label()
+        ));
+    }
+    note
+}
+
+/// `/logout <plan> [account]`: `arg` is the plan's id, then the account
+/// (its email or place) when named.
+pub(super) async fn handle_unlink(state: &mut LoopState<'_>, arg: &str) {
+    let (provider, account) = match arg.trim().split_once(char::is_whitespace) {
+        Some((provider, account)) => (provider, Some(account.trim())),
+        None => (arg.trim(), None),
+    };
     let Some(kind) = parse_plan(provider) else {
         send(
             state,
@@ -390,7 +425,7 @@ pub(super) async fn handle_unlink(state: &mut LoopState<'_>, provider: &str) {
         .await;
         return;
     };
-    match state.auth.unlink(kind).await {
+    match state.auth.unlink(kind, account).await {
         Ok(Some(link)) => {
             record_auth_change(
                 state,
@@ -403,19 +438,19 @@ pub(super) async fn handle_unlink(state: &mut LoopState<'_>, provider: &str) {
                 }),
             )
             .await;
-            send(
-                state,
-                UiCommand::ShowSuccess(format!("{} unlinked", kind.label())),
-            )
-            .await;
+            let what = match link.label.as_str() {
+                "" => kind.label().to_string(),
+                label => format!("{} ({label})", kind.label()),
+            };
+            send(state, UiCommand::ShowSuccess(format!("{what} unlinked"))).await;
             publish_auth(state).await;
         }
         Ok(None) => {
-            send(
-                state,
-                UiCommand::ShowWarning(format!("No {} plan is linked", kind.label())),
-            )
-            .await;
+            let warning = match account {
+                Some(account) => format!("No {} account matches {account}", kind.label()),
+                None => format!("No {} plan is linked", kind.label()),
+            };
+            send(state, UiCommand::ShowWarning(warning)).await;
         }
         Err(e) => {
             send(

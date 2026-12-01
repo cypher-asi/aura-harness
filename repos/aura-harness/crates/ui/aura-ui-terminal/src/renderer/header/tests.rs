@@ -126,7 +126,7 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("KERNEL"),
+        title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
@@ -153,12 +153,40 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
 }
 
 #[test]
+fn titles_are_in_capitals_like_the_tab_labels_and_paths_keep_their_case() {
+    let header = |title| PanelHeader::<()> {
+        layout: TabLayout::untabbed(30),
+        active: None,
+        hovered: None,
+        title: Some(title),
+        info: None,
+        close: None,
+        expand: None,
+        scope: None,
+        icon_tab: None,
+        lead_icons: Vec::new(),
+        hosted: false,
+    };
+    let (area, bar) = (Rect::new(0, 0, 30, 10), Rect::new(0, 0, 30, 2));
+    for (title, shown) in [
+        (Title::Name("Reviewer · #zode"), "REVIEWER · #ZODE"),
+        (Title::Path("src/Main.rs"), "src/Main.rs"),
+    ] {
+        let header = header(title);
+        let drawn = draw(30, 10, &header);
+        assert_eq!(row(&drawn, 1), format!("│ {shown:<27}│"));
+        let chrome = header.chrome(Pane::Chat, area, bar);
+        assert_eq!(chrome.title.as_deref(), Some(shown), "the desktop's");
+    }
+}
+
+#[test]
 fn untabbed_bars_show_the_title_and_shorten_the_info() {
     let header = |width| PanelHeader::<()> {
         layout: TabLayout::untabbed(width),
         active: None,
         hovered: None,
-        title: Some("KERNEL"),
+        title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
@@ -213,7 +241,7 @@ fn closable_bars_end_in_a_close_button_lit_under_the_pointer() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("RECORD #60"),
+        title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(hovered),
         expand: None,
@@ -440,7 +468,7 @@ fn the_expand_button_sits_left_of_a_close_button() {
         layout: TabLayout::untabbed(30),
         active: None,
         hovered: None,
-        title: Some("RECORD #60"),
+        title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(false),
         expand: Some(ExpandButton {

@@ -6,7 +6,7 @@ use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas};
 use crate::chrome;
 use crate::geom::{Point, Size};
-use crate::grid::Palette;
+use crate::grid::{self, Palette};
 use crate::router;
 use crate::tab::Tab;
 use crate::tab_bar;
@@ -19,6 +19,7 @@ impl Shell {
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
         self.render_front(area, cols, rows);
+        self.turn_chevrons(now);
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();
@@ -65,7 +66,7 @@ impl Shell {
             .then(|| tui.context_indicator().cloned())
             .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
-        let model = chrome::Model::new(tui.pane_chrome(), tui.side_toggle_area(), frame.buffer, at);
+        let model = chrome::Model::new(tui.pane_chrome(), frame.buffer, at);
         self.chrome.update(model, self.pointer.on_grid);
         self.cursor = tab.terminal.backend().cursor();
     }
@@ -95,6 +96,14 @@ impl Shell {
             .max()
             .unwrap_or_else(|| cols.saturating_sub(1))
             .max(left + 1);
+        let muted = self.palette.muted;
+        let status = aura_ui_terminal::header_status_spans(&self.tabs.front().tui, &self.tui_theme)
+            .into_iter()
+            .map(|span| {
+                let ink = span.style.fg.map_or(muted, |fg| grid::color(fg, muted));
+                (span.content.into_owned(), ink)
+            })
+            .collect();
         let model = tab_bar::Model {
             items: self
                 .tabs
@@ -107,6 +116,7 @@ impl Shell {
                 .collect(),
             front: self.tabs.front_index(),
             title: self.tabs.front().title(),
+            status,
             x: (origin.x + (f32::from(left) + 0.5) * cell.width).round(),
             width: f32::from(right - left - 1) * cell.width,
             metrics: self.metrics,

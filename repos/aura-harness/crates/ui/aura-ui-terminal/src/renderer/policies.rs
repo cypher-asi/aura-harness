@@ -46,7 +46,7 @@ pub(super) fn render_policies(
 
 /// Every line of the document for a body `width` columns wide.
 fn policy_lines(view: &PolicyView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let mut info = Info::new(width, theme);
+    let mut info = Info::new(width, theme).side_panel();
 
     push_status(&mut info, view);
     push_status_rules(&mut info, view);
@@ -309,7 +309,7 @@ mod tests {
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Yolo)));
         let buffer = render(&mut app, 240, 50);
         let status = style_of(&buffer, "STATUS");
-        assert_eq!(status.fg, Some(theme.colors.text));
+        assert_eq!(status.fg, Some(theme.colors.list_primary));
         assert!(!status.add_modifier.contains(Modifier::BOLD));
         assert_eq!(
             style_of(&buffer, "YOLO │").fg,

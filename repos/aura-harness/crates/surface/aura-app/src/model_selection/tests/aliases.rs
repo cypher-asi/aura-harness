@@ -88,13 +88,14 @@ fn gate_is_selected_by_its_id_and_label() {
 }
 
 #[test]
-fn unknown_short_name_is_kept_as_a_router_id() {
+fn a_short_name_that_matches_no_model_is_refused() {
     let (mut selection, mut config) = selection(Some("alice"));
     assert_eq!(selection.resolve("zzz-unknown"), None);
-    selection
-        .select(&mut config, "zzz-unknown")
-        .expect("router ids need only the zOS login");
-    assert_eq!(selection.current(), "zzz-unknown");
+    let err = selection.select(&mut config, "zzz-unknown").unwrap_err();
+    assert!(err.starts_with("No model matches \"zzz-unknown\""), "{err}");
+    assert!(err.contains("/model") && err.contains("chatgpt/"), "{err}");
+    assert_eq!(selection.current(), LOCAL, "not sent to aura-router");
+    assert_eq!(config.model, LOCAL);
 }
 
 #[test]

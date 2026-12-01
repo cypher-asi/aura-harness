@@ -12,6 +12,12 @@ pub(crate) const LOCAL: &str = "local/qwen3:4b";
 pub(crate) const HAIKU: &str = "claude/claude-haiku-4-5";
 pub(crate) const SONNET: &str = "claude/claude-sonnet-4-6";
 pub(crate) const OPUS: &str = "claude/claude-opus-4-7";
+/// The ChatGPT plan's fast model, the cheapest of [`all`].
+pub(crate) const LUNA: &str = "chatgpt/gpt-6-luna";
+/// The ChatGPT plan's standard model, which lists cheaper than [`SONNET`].
+pub(crate) const SOL: &str = "chatgpt/gpt-6.2-sol";
+/// The ChatGPT plan's frontier model.
+pub(crate) const ASTRA: &str = "chatgpt/gpt-6.2-astra";
 
 /// The newest Sonnet of [`versions`].
 pub(crate) const NEW_SONNET: &str = "claude/claude-sonnet-5-5";

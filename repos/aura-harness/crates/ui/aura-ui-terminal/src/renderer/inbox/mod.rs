@@ -272,7 +272,7 @@ pub(super) fn thread_lines(
         let selected = view.selected == Some(mail.id);
         lines.push(message_header(mail, unfolded, selected, width, theme));
         if unfolded {
-            let body = crate::components::content_text(theme);
+            let body = crate::components::chat_content(theme);
             lines.extend(mail.text.lines().map(|line| {
                 Line::from(Span::styled(
                     format!("  {}", line.replace('\t', "    ")),
@@ -302,16 +302,16 @@ fn message_header(
         clock(mail.sent_ms)
     );
     let header = truncate_record_info(&header, width);
-    let style = crate::components::as_content(
-        theme,
-        if selected {
+    let style = if selected {
+        crate::components::as_content(
+            theme,
             Style::default()
                 .fg(theme.colors.on_selection)
-                .bg(theme.colors.selection)
-        } else {
-            Style::default().fg(theme.colors.text)
-        },
-    );
+                .bg(theme.colors.selection),
+        )
+    } else {
+        crate::components::chat_content(theme)
+    };
     let room = width.saturating_sub(display_width(&header) + 3);
     let mut spans = vec![Span::styled(header, style)];
     if !unfolded && room > 0 {
@@ -320,7 +320,7 @@ fn message_header(
             spans.push(Span::raw("   "));
             spans.push(Span::styled(
                 preview,
-                crate::components::content_text(theme),
+                crate::components::list_secondary(theme),
             ));
         }
     }

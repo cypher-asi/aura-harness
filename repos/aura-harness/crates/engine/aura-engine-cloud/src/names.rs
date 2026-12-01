@@ -83,6 +83,43 @@ pub fn plan_secret(owner_tag: &str, install: &str, kind: ProviderKind) -> Option
     ))
 }
 
+/// The most accounts of one plan a cloud machine routes between, each in a
+/// secret of its own.
+pub const MAX_PLAN_ACCOUNTS: usize = 4;
+
+/// How many account secrets of `kind` an owner has: [`MAX_PLAN_ACCOUNTS`]
+/// for a plan that may have several accounts, else one.
+#[must_use]
+pub const fn plan_slots(kind: ProviderKind) -> usize {
+    if kind.allows_several() {
+        MAX_PLAN_ACCOUNTS
+    } else {
+        1
+    }
+}
+
+/// Name of the boxd secret holding the token of `owner_tag`'s account in
+/// `slot` (from 0) of the `kind` plan: slot 0 is [`plan_secret`], the one
+/// name older nodes use; slot 1 on is `AURA_<owner8>_<install6>_2_CLAUDE`
+/// and so on. `None` past the plan's [`plan_slots`].
+#[must_use]
+pub fn plan_slot_secret(
+    owner_tag: &str,
+    install: &str,
+    kind: ProviderKind,
+    slot: usize,
+) -> Option<String> {
+    let name = plan_secret(owner_tag, install, kind)?;
+    if slot == 0 {
+        return Some(name);
+    }
+    if slot >= plan_slots(kind) {
+        return None;
+    }
+    let (head, suffix) = name.rsplit_once('_')?;
+    Some(format!("{head}_{}_{suffix}", slot + 1))
+}
+
 /// Whether `name` is one of `owner_tag`'s plan secrets (any install).
 #[must_use]
 pub fn is_plan_secret_of(name: &str, owner_tag: &str) -> bool {
@@ -266,6 +303,21 @@ mod tests {
         assert!(!is_plan_secret_of(&name, &owner_tag(&bob)));
         assert_eq!(plan_secret(&tag, "i", ProviderKind::Zos), None);
         assert_eq!(owner_ledger(&tag), format!("0://cloud/owner/{tag}"));
+
+        let slot = |kind, slot| plan_slot_secret(&tag, "ab12cd-ef", kind, slot);
+        assert_eq!(
+            slot(ProviderKind::Claude, 0).as_deref(),
+            Some(name.as_str())
+        );
+        let second = slot(ProviderKind::Claude, 1).expect("a second account");
+        assert_eq!(
+            second,
+            format!("AURA_{}_AB12CD_2_CLAUDE", tag.to_ascii_uppercase())
+        );
+        assert!(is_plan_secret_of(&second, &tag), "older nodes take it");
+        assert!(slot(ProviderKind::Chatgpt, MAX_PLAN_ACCOUNTS - 1).is_some());
+        assert_eq!(slot(ProviderKind::Claude, MAX_PLAN_ACCOUNTS), None);
+        assert_eq!(slot(ProviderKind::OpenRouter, 1), None, "one key");
     }
 
     #[test]

@@ -25,12 +25,13 @@ fn status_mark(status: LogStatus, spinner: &'static str, theme: &Theme) -> Span<
     Span::styled(mark, Style::default().fg(color))
 }
 
-/// How a row's summary is drawn: in the colour of what went wrong.
+/// How a row's summary is drawn: in the colour of what went wrong, else
+/// in the list's second tier.
 fn summary_style(status: LogStatus, theme: &Theme) -> Style {
     Style::default().fg(match status {
         LogStatus::Error => theme.colors.error,
         LogStatus::Warn => theme.colors.warning,
-        LogStatus::Ok | LogStatus::Running => theme.colors.muted,
+        LogStatus::Ok | LogStatus::Running => theme.colors.list_secondary,
     })
 }
 
@@ -189,21 +190,23 @@ fn row_text<'a>(
     }
 }
 
-/// A run's row: its title and what it is doing.
+/// A run's row: its title in the list's first tier and what it is doing
+/// in the second.
 fn run_text<'a>(state: &'a LogState, id: &str, theme: &Theme) -> Option<RowText<'a>> {
     let muted = Style::default().fg(theme.colors.muted);
     let run = state.run(id)?;
     Some(RowText {
         label: run.title.as_str(),
-        label_style: Style::default().fg(theme.colors.secondary),
+        label_style: Style::default().fg(theme.colors.list_primary),
         summary: run.detail.as_str(),
-        summary_style: muted,
+        summary_style: Style::default().fg(theme.colors.list_secondary),
         right: String::new(),
         right_style: muted,
     })
 }
 
-/// A turn's row, after `Turn n` goes onto `spans`.
+/// A turn's row, after `Turn n` goes onto `spans`: its prompt in the
+/// list's first tier and what the turn did in the second.
 fn turn_text<'a>(
     state: &'a LogState,
     (id, n): (&str, u32),
@@ -212,9 +215,10 @@ fn turn_text<'a>(
     theme: &Theme,
 ) -> Option<RowText<'a>> {
     let muted = Style::default().fg(theme.colors.muted);
-    let text = Style::default().fg(theme.colors.text);
+    let primary = Style::default().fg(theme.colors.list_primary);
+    let secondary = Style::default().fg(theme.colors.list_secondary);
     let turn = state.turn(id, n)?;
-    spans.push(Span::styled(format!("Turn {n}  "), text));
+    spans.push(Span::styled(format!("Turn {n}  "), primary));
     let (label, summary) = if turn.prompt.is_empty() {
         (turn.detail.as_str(), "")
     } else {
@@ -222,16 +226,21 @@ fn turn_text<'a>(
     };
     Some(RowText {
         label,
-        label_style: if turn.prompt.is_empty() { muted } else { text },
+        label_style: if turn.prompt.is_empty() {
+            secondary
+        } else {
+            primary
+        },
         summary,
-        summary_style: muted,
+        summary_style: secondary,
         right: columns([&turn.tokens, &turn.cost, &turn.took], width),
         right_style: muted,
     })
 }
 
 /// A step's row, after its kind (or `↳` under its parent) goes onto
-/// `spans`.
+/// `spans`: its label in the list's first tier and its summary in the
+/// second.
 fn step_text<'a>(
     state: &'a LogState,
     (id, seq): (&str, u64),
@@ -241,7 +250,6 @@ fn step_text<'a>(
 ) -> Option<RowText<'a>> {
     let muted = Style::default().fg(theme.colors.muted);
     let faint = Style::default().fg(theme.colors.faint);
-    let text = Style::default().fg(theme.colors.text);
     let step = state.step(id, seq)?;
     if step.parent.is_some() {
         spans.push(Span::raw(" ".repeat(KIND_WIDTH)));
@@ -252,7 +260,11 @@ fn step_text<'a>(
     Some(RowText {
         label: step.label.as_str(),
         // The end of a turn is said quietly; what it did is in its turn.
-        label_style: if step.kind == "end" { muted } else { text },
+        label_style: Style::default().fg(if step.kind == "end" {
+            theme.colors.list_secondary
+        } else {
+            theme.colors.list_primary
+        }),
         summary: step.summary.as_str(),
         summary_style: summary_style(step.status, theme),
         right: columns([&step.tokens, &step.cost, &step.took], width),

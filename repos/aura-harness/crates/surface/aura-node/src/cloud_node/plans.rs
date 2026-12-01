@@ -53,17 +53,18 @@ impl PlanResolver {
     }
 }
 
-#[async_trait::async_trait]
-impl aura_core_auth::CredentialResolver for PlanResolver {
-    async fn inference_credential(
+impl PlanResolver {
+    /// The credential of the first of `provider`'s templates `pick` takes.
+    fn credential_where(
         &self,
         provider: aura_core_auth::ProviderKind,
+        pick: impl Fn(&aura_core_protocol::cloud::PlanTemplate) -> bool,
     ) -> Result<aura_core_auth::InferenceCredential, aura_core_auth::AuthError> {
         let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
         let plan = inner
             .1
             .iter()
-            .find(|plan| plan.provider == provider.id())
+            .find(|plan| plan.provider == provider.id() && pick(plan))
             .ok_or(aura_core_auth::AuthError::NotLinked(provider))?;
         let bearer = plan
             .placeholder
@@ -75,6 +76,45 @@ impl aura_core_auth::CredentialResolver for PlanResolver {
             headers: plan.headers.clone(),
             system_preamble: plan.system_preamble.clone(),
         })
+    }
+}
+
+/// The claim's plans. A plan whose templates name their accounts has its
+/// calls routed between those accounts; others use their first template.
+#[async_trait::async_trait]
+impl aura_core_auth::CredentialResolver for PlanResolver {
+    async fn inference_credential(
+        &self,
+        provider: aura_core_auth::ProviderKind,
+    ) -> Result<aura_core_auth::InferenceCredential, aura_core_auth::AuthError> {
+        self.credential_where(provider, |_| true)
+    }
+
+    async fn accounts(
+        &self,
+        provider: aura_core_auth::ProviderKind,
+    ) -> Vec<aura_core_auth::PlanAccount> {
+        let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        (inner.1.iter())
+            .filter(|plan| plan.provider == provider.id())
+            .filter_map(|plan| {
+                let id = plan.account.clone()?;
+                Some(aura_core_auth::PlanAccount {
+                    label: plan.label.clone().unwrap_or_else(|| id.clone()),
+                    id,
+                    provider,
+                    plan: None,
+                })
+            })
+            .collect()
+    }
+
+    async fn account_credential(
+        &self,
+        provider: aura_core_auth::ProviderKind,
+        account: &str,
+    ) -> Result<aura_core_auth::InferenceCredential, aura_core_auth::AuthError> {
+        self.credential_where(provider, |plan| plan.account.as_deref() == Some(account))
     }
 }
 

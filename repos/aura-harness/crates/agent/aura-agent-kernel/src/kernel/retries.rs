@@ -32,6 +32,8 @@ impl Retries {
                     // but it was billed to zOS under the twin's id.
                     Some(notice) if !notice.restored => seen.twin = Some(notice.twin.clone()),
                     Some(_) => {}
+                    // Nor is one served by another of the plan's accounts.
+                    None if info.plan_switch.is_some() => {}
                     None => {
                         seen.count = seen.count.saturating_add(1);
                         seen.last = Some(info.clone());

@@ -54,7 +54,10 @@ pub const ERROR_LIMIT_REACHED: &str = "limit_reached";
 /// Progress stage of a `claude/*` call served by its plan's zOS twin, or
 /// back on the plan: its message is an [`PlanFallbackNotice`] as JSON.
 pub const PROGRESS_PLAN_FALLBACK: &str = aura_model::plan_fallback::PLAN_FALLBACK_STAGE;
-pub use aura_model::PlanFallbackNotice;
+/// Progress stage of a plan call served by another of the plan's linked
+/// accounts: its message is a [`PlanSwitchNotice`] as JSON.
+pub const PROGRESS_PLAN_SWITCH: &str = aura_model::plan_pool::PLAN_SWITCH_STAGE;
+pub use aura_model::{PlanFallbackNotice, PlanSwitchNotice};
 pub use mapper::{map_agent_loop_event, TurnEventSink};
 pub use types::{AgentLoopEvent, TurnEvent};
 pub use wire::DebugEvent;

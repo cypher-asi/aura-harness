@@ -380,10 +380,14 @@ impl TurnEventSink for UiCommandSink {
             (aura_agent::PROGRESS_PLAN_FALLBACK, Some(message)) => {
                 self.show_plan_fallback(&message).await;
             }
+            (aura_agent::PROGRESS_PLAN_SWITCH, Some(message)) => {
+                self.show_plan_switch(&message).await;
+            }
             (
                 PROGRESS_TODOS_UPDATED
                 | PROGRESS_CONTEXT_SUMMARIZED
-                | aura_agent::PROGRESS_PLAN_FALLBACK,
+                | aura_agent::PROGRESS_PLAN_FALLBACK
+                | aura_agent::PROGRESS_PLAN_SWITCH,
                 None,
             ) => {}
             (_, Some(message)) => self.ui.send(UiCommand::SetStatus(message)).await,
@@ -430,6 +434,24 @@ impl UiCommandSink {
                 crate::event_loop::subagents::show_plan_fallback(rows, &self.ui, &notice).await;
             }
             Err(e) => debug!(error = %e, "Unreadable plan fallback notice"),
+        }
+    }
+
+    /// Say in the chat that a call moved to another of the plan's
+    /// accounts, as `message` (a notice as JSON) tells: a warning when the
+    /// account it left can't serve, a note when it only nears a limit.
+    async fn show_plan_switch(&self, message: &str) {
+        match serde_json::from_str::<aura_agent::PlanSwitchNotice>(message) {
+            Ok(notice) => {
+                let text = notice.chat_text(aura_core_types::time::now_ms() / 1000);
+                let command = if notice.warns() {
+                    UiCommand::ShowWarning(text)
+                } else {
+                    crate::event_loop::handlers::system_message(text)
+                };
+                self.ui.send(command).await;
+            }
+            Err(e) => debug!(error = %e, "Unreadable plan switch notice"),
         }
     }
 }

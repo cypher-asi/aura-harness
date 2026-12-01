@@ -77,6 +77,9 @@ pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashMod
 /// How fast the loading animation goes, for a front end with a frame
 /// loop of its own ([`App::set_animation_pace`]).
 pub use pace::{AnimationPace, Load};
+/// The sign-in status the header row shows at its right end, for a
+/// frontend that draws the chrome and so the header itself.
+pub use renderer::header_status_spans;
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;

@@ -37,8 +37,10 @@ pub const SCOPE: &str =
 pub const AUTH_CLAIM: &str = "https://api.openai.com/auth";
 /// `originator` the Codex edge requires. See [`TERMS_NOTICE`].
 pub const ORIGINATOR: &str = "codex_cli_rs";
-/// `User-Agent` paired with [`ORIGINATOR`]. A default client is rejected.
-pub const USER_AGENT: &str = "codex_cli_rs/0.0.0";
+/// `User-Agent` paired with [`ORIGINATOR`]: Codex at
+/// [`aura_core_auth::CODEX_CLIENT_VERSION`]. A default client is
+/// rejected, and an older version is offered fewer models.
+pub const USER_AGENT: &str = "codex_cli_rs/0.172.0";
 /// Codex Responses API base. Requests are `POST {base}/responses`.
 pub const API_BASE: &str = "https://chatgpt.com/backend-api/codex";
 /// Where users can check plan usage.

@@ -27,7 +27,9 @@ mod tool_card;
 
 pub use activity::elapsed_ms;
 pub use activity::{Activity, ThinkingStep, ToolStep};
-pub use agent_row::{agent_button_at, agent_button_offset, AgentButton, AgentRowEnd};
+pub use agent_row::{
+    agent_button_at, agent_button_offset, AgentButton, AgentRowEnd, CLOUD_COLUMNS,
+};
 pub use aura_ui::events::MessageRole;
 pub use boot::{
     boot_duration, wait_clock, BootConsole, BootOutcome, BootStep, BootWait, LIVE_BOOT_LOG_LINES,
@@ -42,9 +44,10 @@ pub use header::HeaderBar;
 pub use info::{truncate_line, Info, Value};
 pub use input::InputField;
 pub use list_row::{
-    as_content, cell_style, content_text, fill_style, format_ago, list_primary, list_row,
-    list_row_ending, list_row_with_detail, tree_row, truncate_record_info, CellState, RowBadge,
-    StatusIcon, CONTENT_MARK, PLAN_BADGE, ROW_INSET,
+    as_content, cell_style, chat_content, content_text, fill_style, format_ago, list_primary,
+    list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
+    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, RowBadge, RowCloud,
+    StatusIcon, CONTENT_MARK, MAX_NAME_ROWS, PLAN_BADGE, ROW_INSET, TIME_COLUMNS,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};

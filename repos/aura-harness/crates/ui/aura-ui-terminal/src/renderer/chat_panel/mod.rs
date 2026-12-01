@@ -88,10 +88,6 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
             render_chat_scroll(frame, app, (area, padded), &rows, theme);
         }
     }
-    // The terminal pane has no chat text to sit beside.
-    if !app.terminal_pane() {
-        super::context_indicator::place(frame, app, theme, body, padded);
-    }
 }
 
 /// The chat bar's expand button in `cell`.
@@ -108,7 +104,7 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// button that goes back to the channel's chat. `None` elsewhere.
 ///
 /// ```text
-/// │ Reviewer           RE36 · agent · #zode ✕ │
+/// │ REVIEWER           RE36 · agent · #zode ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
     let (name, about) = app.member_chat_title()?;
@@ -143,7 +139,7 @@ fn render_detail_bar(
         layout: TabLayout::untabbed(bar.width),
         active: None,
         hovered: None,
-        title: Some(title),
+        title: Some(super::detail::bar_title(app, title)),
         info,
         close: Some(app.hover() == Some(HoverTarget::CloseDetail)),
         expand,
@@ -171,7 +167,7 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
     let app_title = app.app_chat_title();
     let (title, info) = match &app_title {
         Some((name, about)) => (
-            Some(name.as_str()),
+            Some(header::Title::Name(name)),
             Some(about)
                 .filter(|about| !about.trim().is_empty())
                 .map(|about| HeaderInfo {

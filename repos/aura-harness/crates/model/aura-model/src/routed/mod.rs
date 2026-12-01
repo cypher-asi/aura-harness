@@ -18,7 +18,7 @@ use crate::{
     StreamEventStream,
 };
 
-mod fallback;
+pub(crate) mod fallback;
 
 use fallback::Sender;
 

@@ -39,9 +39,10 @@ pub(super) mod roster;
 
 use super::chrome::{render_body_block, render_scrollbar, ScrollView};
 use super::header::{self, PanelHeader};
-use crate::components::{RowBadge, StatusIcon, PLAN_BADGE};
+use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
     app::{AgentsTab, HoverTarget, Pane},
+    host::PlacementView,
     App, Theme,
 };
 use ratatui::{layout::Rect, text::Line, widgets::Paragraph, Frame};
@@ -164,20 +165,40 @@ fn draw_list(
 }
 
 /// What follows an agent's name in every list it is in: `(P)` while it
-/// is in plan mode, then its cloud when it runs in the cloud, from
-/// [`App::cloud_badge`]. The cloud is in the accent while the agent is
-/// `active` ([`App::cloud_agent_active`]) and gray otherwise; another
-/// user's agent's cloud is dimmer whatever it does. The cloud shows
-/// whatever the agent is doing: a cloud member plans first, and its `(P)`
-/// must not hide where it runs.
+/// is in plan mode, then, for another user's cloud agent, its owner,
+/// dim. The cloud itself has a column of its own ([`agent_cloud`]).
 pub(super) fn agent_badge<'b>(
     theme: &Theme,
-    (plan_mode, active): (bool, bool),
+    plan_mode: bool,
     cloud: Option<&'b CloudMark>,
 ) -> Option<RowBadge<'b>> {
     let colors = &theme.colors;
-    let cloud = cloud.map(|mark| {
-        let color = match (mark.update_failed, mark.foreign, active) {
+    let owner = cloud
+        .and_then(|mark| mark.owner.as_deref())
+        .map(|owner| (owner, colors.faint));
+    if plan_mode {
+        return Some(RowBadge {
+            then: owner,
+            ..RowBadge::new(PLAN_BADGE, colors.success)
+        });
+    }
+    owner.map(|(text, color)| RowBadge::new(text, color))
+}
+
+/// The cloud of an agent's row when it runs in the cloud, for the column
+/// every cloud in a list shares. It is in the accent while the agent is
+/// `active` ([`App::cloud_agent_active`]) and gray otherwise; another
+/// user's agent's cloud is dimmer whatever it does. It shows whatever the
+/// agent is doing: a cloud member plans first, and its `(P)` must not hide
+/// where it runs.
+pub(in crate::renderer) fn agent_cloud<'b>(
+    theme: &Theme,
+    active: bool,
+    cloud: Option<&'b CloudMark>,
+) -> Option<RowCloud<'b>> {
+    let colors = &theme.colors;
+    cloud.map(|mark| {
+        let color = match (mark.update_failed, mark.owner.is_some(), active) {
             // Its node is older than the hub's, and couldn't be updated.
             (true, _, _) => crate::renderer::failure_color(theme),
             // Its machine is low on disk.
@@ -186,23 +207,19 @@ pub(super) fn agent_badge<'b>(
             (false, false, true) => colors.success,
             (false, false, false) => colors.muted,
         };
-        (mark.text.as_str(), color)
-    });
-    if plan_mode {
-        return Some(RowBadge {
-            then: cloud,
-            ..RowBadge::new(PLAN_BADGE, colors.success)
-        });
-    }
-    cloud.map(|(text, color)| RowBadge::new(text, color))
+        RowCloud {
+            text: &mark.text,
+            color,
+        }
+    })
 }
 
-/// A cloud agent's mark after its name: the cloud (with its owner when
-/// another user's), then `!` while the hub couldn't update its node.
+/// A cloud agent's marks: its cloud, then `!` while the hub couldn't
+/// update its node, and its owner (`  alice`) when another user's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::renderer) struct CloudMark {
     text: String,
-    foreign: bool,
+    owner: Option<String>,
     update_failed: bool,
     low_disk: bool,
 }
@@ -212,14 +229,15 @@ pub(in crate::renderer) fn cloud_mark(
     app: &App,
     agent: &crate::events::AgentSummary,
 ) -> Option<CloudMark> {
-    let (mut text, foreign) = app.cloud_badge(&agent.id)?;
+    let owner = app.cloud_owner(&agent.id)?;
     let update_failed = agent.update_failed.is_some();
+    let mut text = PlacementView::Cloud.mark().to_string();
     if update_failed {
         text.push_str(UPDATE_FAILED_MARK);
     }
     Some(CloudMark {
         text,
-        foreign,
+        owner: owner.map(|owner| format!("  {owner}")),
         update_failed,
         low_disk: agent.low_disk.is_some(),
     })

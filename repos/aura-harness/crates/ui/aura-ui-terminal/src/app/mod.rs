@@ -340,8 +340,8 @@ pub struct App {
     pub(super) context_menu: Option<context_menu::ContextMenu>,
     /// Usage, todos and jobs of the agent on screen
     pub(super) hud: Hud,
-    /// The context ring at the bottom right of the chat text, when a
-    /// front end draws it itself
+    /// The context ring at the right end of the footer, when a front end
+    /// draws it itself
     context_indicator: Option<context_panel::ContextIndicator>,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,

@@ -1,9 +1,12 @@
 //! The rows of the to-do drawer: its count, the items still open with the
-//! agent on each, the "Finished to-dos" row and, opened, the closed items.
+//! agent on each, the "Finished to-dos" row a blank row under them and,
+//! opened, the closed items.
 //!
-//! An item takes two rows, as a member does on the side panel's MEMBERS:
-//! its marker and its text, then, under the text and in gray, the agent
-//! it was given to and how that agent is doing, else the item's state.
+//! An item is its marker and its text, wrapped over as many rows as it
+//! takes (up to [`MAX_NAME_ROWS`]) in the list's first tier, then, under
+//! the text and in the second tier, the agent it was given to and how
+//! that agent is doing, else the item's state, as a member is on the side
+//! panel's MEMBERS.
 //!
 //! ```text
 //! ⬢ 2 active · 1 done · 3 closed · 1 dropped
@@ -11,6 +14,7 @@
 //!   FEN6 · working 4m
 //! ☐ Run the tests
 //!   Pending
+//!
 //! ▸ Finished to-dos  5
 //! ```
 //!
@@ -22,8 +26,9 @@
 //! both muted).
 //!
 //! Nothing is bold. As on the side panel, only the marker has the item's
-//! state color: the text is `foreground` while the item is open and
-//! `muted` once it is closed. Each row is cut to the drawer on its own.
+//! state color. The detail row is cut to the drawer.
+//!
+//! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
 use super::super::hud::truncate;
 use super::super::plans::{marker, marker_color};
@@ -31,21 +36,22 @@ use super::super::side_list::{name_style, Tone};
 use super::super::tasks::CLOSED_MARK;
 use super::super::text::display_width;
 use crate::app::TodoAgent;
+use crate::components::{list_secondary, wrap_title, MAX_NAME_ROWS};
 use crate::events::{PlanView, TodoState, TodoView};
 use crate::{App, Theme};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::time::Duration;
 
-/// Rows an item takes: its text, then its agent and status.
-const ITEM_ROWS: usize = 2;
+/// Rows the plan takes: its name, then where the factory stands with it.
+const PLAN_ROWS: usize = 2;
 /// Most rows the drawer takes once more to-dos were loaded than its
 /// default view shows: ten of them, so the chat stays usable.
 pub(super) const MAX_LOADED_ROWS: usize = 20;
 /// What the history row is called.
 pub(super) const HISTORY: &str = "Finished to-dos";
 
-/// One entry of the drawer under its header: an item, on its two rows,
+/// One entry of the drawer under its header: an item, on its rows,
 /// or the history row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry<'a> {
@@ -53,26 +59,29 @@ pub(super) enum Entry<'a> {
     Plan(&'a PlanView),
     /// An item still open
     Open(&'a TodoView),
-    /// The history row, and whether it is open
-    History(bool),
+    /// The history row, whether it is open, and whether a blank row sets
+    /// it apart from the items or the plan above it
+    History { open: bool, gap: bool },
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
 }
 
 impl Entry<'_> {
-    /// Rows the entry takes on screen.
-    pub(super) const fn rows(self) -> usize {
+    /// Rows the entry takes on screen with `columns` for its text: an
+    /// item its text's rows, wrapped, then its detail.
+    pub(super) fn rows(self, columns: usize) -> usize {
         match self {
-            Self::Plan(_) | Self::Open(_) | Self::Closed(_) => ITEM_ROWS,
-            Self::History(_) => 1,
+            Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
+            Self::Plan(_) => PLAN_ROWS,
+            Self::History { gap, .. } => 1 + usize::from(gap),
         }
     }
 }
 
 /// Every entry the drawer has for `app`'s list, before it is fitted to
 /// the screen: the items still open, then the history row when an item is
-/// closed, then the closed items when the history is open (always, for a
-/// list with nothing left open).
+/// closed, a blank row under anything above it, then the closed items
+/// when the history is open (always, for a list with nothing left open).
 pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     let todos = &app.hud().todos;
     let mut rows: Vec<Entry<'_>> = todos
@@ -89,7 +98,8 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     // A finished list `/todos` brought back has only its history to show.
     let open = app.todo_history_open() || rows.is_empty();
     if !closed.is_empty() {
-        rows.push(Entry::History(open));
+        let gap = !rows.is_empty() || plan.is_some();
+        rows.push(Entry::History { open, gap });
         if open {
             rows.extend(closed.into_iter().map(Entry::Closed));
         }
@@ -115,25 +125,30 @@ pub(super) struct Fitted {
     pub(super) rows: usize,
 }
 
-/// What the drawer shows of `entries` in at most `room` rows. With more
-/// to-dos loaded ([`App::todo_loaded`]) it is a window of at most
-/// [`MAX_LOADED_ROWS`] from where it was scrolled; else the default view
-/// ([`fit`]) in [`MAX_TODO_ROWS`]. Either way the items left out are
-/// counted for the header's `+N more`, not given a row.
+/// What the drawer shows of `entries` in at most `room` rows, with
+/// `columns` for their text. With more to-dos loaded
+/// ([`App::todo_loaded`]) it is a window of at most [`MAX_LOADED_ROWS`]
+/// from where it was scrolled; else the default view ([`fit`]) in
+/// [`MAX_TODO_ROWS`]. Either way the items left out are counted for the
+/// header's `+N more`, not given a row.
 ///
 /// [`MAX_TODO_ROWS`]: super::super::hud::MAX_TODO_ROWS
-pub(super) fn fit_drawer(app: &App, entries: &[Entry<'_>], room: usize) -> Fitted {
+pub(super) fn fit_drawer(
+    app: &App,
+    entries: &[Entry<'_>],
+    (room, columns): (usize, usize),
+) -> Fitted {
     if let Some(loaded) = app.todo_loaded() {
-        return fit_loaded(app, entries, room, loaded);
+        return fit_loaded(app, entries, (room, columns), loaded);
     }
     let start = history_start(app, entries);
     let room = room.min(super::super::hud::MAX_TODO_ROWS);
-    let (shown, more) = fit(entries, room, start);
+    let (shown, more) = fit(entries, room, start, columns);
     let scrolls = start.is_some() && more;
     let rows = if scrolls {
         room
     } else {
-        rows_of(entries, &shown)
+        rows_of(entries, &shown, columns)
     };
     // An opened history scrolls; else the open items left out are counted.
     let hidden = if scrolls {
@@ -154,7 +169,12 @@ pub(super) fn fit_drawer(app: &App, entries: &[Entry<'_>], room: usize) -> Fitte
 /// [`fit_drawer`] once `loaded` open items were loaded: all of them in
 /// `room` (at most [`MAX_LOADED_ROWS`] unless maximized), else a window
 /// from where the wheel left it.
-fn fit_loaded(app: &App, entries: &[Entry<'_>], room: usize, loaded: usize) -> Fitted {
+fn fit_loaded(
+    app: &App,
+    entries: &[Entry<'_>],
+    (room, columns): (usize, usize),
+    loaded: usize,
+) -> Fitted {
     let open = app
         .hud()
         .todos
@@ -169,7 +189,7 @@ fn fit_loaded(app: &App, entries: &[Entry<'_>], room: usize, loaded: usize) -> F
         room.min(MAX_LOADED_ROWS)
     };
     let all: Vec<usize> = (0..entries.len()).collect();
-    let total = rows_of(entries, &all);
+    let total = rows_of(entries, &all, columns);
     if total <= room {
         return Fitted {
             shown: all,
@@ -179,16 +199,16 @@ fn fit_loaded(app: &App, entries: &[Entry<'_>], room: usize, loaded: usize) -> F
         };
     }
     Fitted {
-        shown: scrolled(entries, app.todo_history_scroll(), room),
+        shown: scrolled(entries, app.todo_history_scroll(), (room, columns)),
         hidden,
         scrolls: true,
         rows: room,
     }
 }
 
-/// Rows the entries `shown` of `entries` take.
-pub(super) fn rows_of(entries: &[Entry<'_>], shown: &[usize]) -> usize {
-    shown.iter().map(|&at| entries[at].rows()).sum()
+/// Rows the entries `shown` of `entries` take with `columns` for text.
+pub(super) fn rows_of(entries: &[Entry<'_>], shown: &[usize], columns: usize) -> usize {
+    shown.iter().map(|&at| entries[at].rows(columns)).sum()
 }
 
 /// Which of `entries` fit in `room` rows, and whether some are left out
@@ -197,30 +217,38 @@ pub(super) fn rows_of(entries: &[Entry<'_>], shown: &[usize]) -> usize {
 /// Otherwise they start at the item in progress, so it stays in view,
 /// and keep the history row; the item in progress shows even in fewer
 /// rows than it takes, cut short.
-pub(super) fn fit(entries: &[Entry<'_>], room: usize, start: Option<usize>) -> (Vec<usize>, bool) {
+pub(super) fn fit(
+    entries: &[Entry<'_>],
+    room: usize,
+    start: Option<usize>,
+    columns: usize,
+) -> (Vec<usize>, bool) {
     let all: Vec<usize> = (0..entries.len()).collect();
-    if rows_of(entries, &all) <= room {
+    if rows_of(entries, &all, columns) <= room {
         return (all, false);
     }
     if let Some(start) = start {
-        return (scrolled(entries, start, room), true);
+        return (scrolled(entries, start, (room, columns)), true);
     }
     let current = entries
         .iter()
         .position(|e| matches!(e, Entry::Open(t) if t.state == TodoState::InProgress))
         .unwrap_or(0);
-    let (first, end) = window(entries, current, room);
+    let (first, end) = window(entries, current, (room, columns));
     if first == end {
         return (vec![current], true);
     }
     let mut shown: Vec<usize> = (first..end).collect();
-    let history = entries.iter().position(|e| matches!(e, Entry::History(_)));
+    let history = entries
+        .iter()
+        .position(|e| matches!(e, Entry::History { .. }));
     if let Some(history) = history.filter(|&at| at >= end) {
         // The last items give their rows to the history row.
-        while shown.len() > 1 && rows_of(entries, &shown) >= room {
+        let needs = entries[history].rows(columns);
+        while shown.len() > 1 && rows_of(entries, &shown, columns) + needs > room {
             shown.pop();
         }
-        if rows_of(entries, &shown) < room {
+        if rows_of(entries, &shown, columns) + needs <= room {
             shown.push(history);
         }
     }
@@ -229,16 +257,17 @@ pub(super) fn fit(entries: &[Entry<'_>], room: usize, start: Option<usize>) -> (
 
 /// The entries that fill `room` rows from `start` on, `start` moved up so
 /// the window reaches the last entry when it can; at least one entry.
-fn scrolled(entries: &[Entry<'_>], start: usize, room: usize) -> Vec<usize> {
+fn scrolled(entries: &[Entry<'_>], start: usize, (room, columns): (usize, usize)) -> Vec<usize> {
+    let rows = |at: usize| entries[at].rows(columns);
     let (mut last_page, mut used) = (entries.len(), 0);
-    while last_page > 0 && used + entries[last_page - 1].rows() <= room {
+    while last_page > 0 && used + rows(last_page - 1) <= room {
         last_page -= 1;
-        used += entries[last_page].rows();
+        used += rows(last_page);
     }
     let start = start.min(last_page).min(entries.len().saturating_sub(1));
     let (mut end, mut used) = (start, 0);
-    while end < entries.len() && used + entries[end].rows() <= room {
-        used += entries[end].rows();
+    while end < entries.len() && used + rows(end) <= room {
+        used += rows(end);
         end += 1;
     }
     if end == start {
@@ -251,22 +280,28 @@ fn scrolled(entries: &[Entry<'_>], start: usize, room: usize) -> Vec<usize> {
 /// entry the wheel left first. `None` while the history is folded.
 pub(super) fn history_start(app: &App, entries: &[Entry<'_>]) -> Option<usize> {
     entries
-        .contains(&Entry::History(true))
+        .iter()
+        .any(|e| matches!(e, Entry::History { open: true, .. }))
         .then(|| app.todo_history_scroll())
 }
 
 /// The entries that fill `room` rows from `current` on, then before it
 /// once the list ends, as the range `first..end`; empty when `current`
 /// alone takes more.
-fn window(entries: &[Entry<'_>], current: usize, room: usize) -> (usize, usize) {
+fn window(
+    entries: &[Entry<'_>],
+    current: usize,
+    (room, columns): (usize, usize),
+) -> (usize, usize) {
+    let rows = |at: usize| entries[at].rows(columns);
     let (mut first, mut end, mut used) = (current, current, 0);
-    while end < entries.len() && used + entries[end].rows() <= room {
-        used += entries[end].rows();
+    while end < entries.len() && used + rows(end) <= room {
+        used += rows(end);
         end += 1;
     }
-    while end > current && first > 0 && used + entries[first - 1].rows() <= room {
+    while end > current && first > 0 && used + rows(first - 1) <= room {
         first -= 1;
-        used += entries[first].rows();
+        used += rows(first);
     }
     (first, end)
 }
@@ -293,7 +328,7 @@ pub(super) fn count_spans(
         .filter(|t| t.state.is_closed() && !t.is_done())
         .count()
         - dropped;
-    let lit = Style::default().fg(theme.colors.text);
+    let lit = Style::default().fg(theme.colors.list_primary);
     let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
     let count = format!("{active} active");
     if working {
@@ -335,52 +370,82 @@ pub(super) fn entry_lines(
 ) -> Vec<Line<'static>> {
     match entry {
         Entry::Open(todo) | Entry::Closed(todo) => {
-            item_lines(todo, app.todo_agent(todo).as_ref(), room, theme).into()
+            item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
         }
-        Entry::History(open) => vec![history_line(app, open, theme)],
+        Entry::History { open, gap } => {
+            let mut lines = vec![Line::default(); usize::from(gap)];
+            lines.push(history_line(app, open, theme));
+            lines
+        }
         Entry::Plan(plan) => super::plan_row::plan_lines(plan, room, theme).into(),
     }
 }
 
-/// An item's two rows: `◐ Fix the redirect`, then under its text and in
-/// `muted`, [`detail`]: `FEN6 · working 4m`.
+/// An item's rows, each at most `room` columns wide: `◐ Fix the
+/// redirect`, its text wrapped under itself, then under its text and in
+/// the second tier, [`detail`]: `FEN6 · working 4m`.
 pub(super) fn item_lines(
     todo: &TodoView,
     agent: Option<&TodoAgent>,
     room: usize,
     theme: &Theme,
-) -> [Line<'static>; ITEM_ROWS] {
+) -> Vec<Line<'static>> {
     let (mark, color) = item_marker(todo, theme);
     let indent = display_width(mark) + 1;
     let text_room = room.saturating_sub(indent).max(1);
-    let text = Line::from(vec![
-        Span::styled(format!("{mark} "), Style::default().fg(color)),
-        Span::styled(
-            truncate(&todo.content.replace('\n', " "), text_room),
-            name_style(Tone::active_if(!todo.state.is_closed()), theme),
-        ),
-    ]);
-    let detail = Line::from(vec![
+    let name = name_style(Tone::active_if(!todo.state.is_closed()), theme);
+    let mut lines: Vec<Line<'static>> = item_text(todo, room)
+        .into_iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let lead = if at == 0 {
+                Span::styled(format!("{mark} "), Style::default().fg(color))
+            } else {
+                Span::raw(" ".repeat(indent))
+            };
+            Line::from(vec![lead, Span::styled(truncate(&text, text_room), name)])
+        })
+        .collect();
+    lines.push(Line::from(vec![
         Span::raw(" ".repeat(indent)),
         Span::styled(
             truncate(&detail(todo, agent), text_room),
-            crate::components::content_text(theme),
+            list_secondary(theme),
         ),
-    ]);
-    [text, detail]
+    ]));
+    lines
+}
+
+/// An item's text wrapped beside its marker, in `room` columns: at least
+/// one row, at most [`MAX_NAME_ROWS`].
+fn item_text(todo: &TodoView, room: usize) -> Vec<String> {
+    let indent = display_width(item_mark(todo)) + 1;
+    wrap_title(&todo.content, room.saturating_sub(indent), MAX_NAME_ROWS)
+}
+
+/// An item's marker: the state's while it is open or dropped, `✓` when
+/// done and `–` when only closed.
+fn item_mark(todo: &TodoView) -> &'static str {
+    if todo.is_done() {
+        marker(TodoState::Completed)
+    } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
+        CLOSED_MARK
+    } else {
+        marker(todo.state)
+    }
 }
 
 /// An item's marker and its color: the state's while it is open or
-/// dropped, then `✓` in `success` when done and a muted `–` when only
-/// closed.
+/// dropped, `success` when done and `muted` when only closed.
 fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, ratatui::style::Color) {
-    if todo.is_done() {
-        (marker(TodoState::Completed), theme.colors.success)
+    let color = if todo.is_done() {
+        theme.colors.success
     } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
-        (CLOSED_MARK, theme.colors.muted)
+        theme.colors.muted
     } else {
-        (marker(todo.state), marker_color(todo.state, theme))
-    }
+        marker_color(todo.state, theme)
+    };
+    (item_mark(todo), color)
 }
 
 /// What an item's second row says: the agent it was given to and how that

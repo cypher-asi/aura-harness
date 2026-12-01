@@ -4,9 +4,10 @@
 //!
 //! List tabs follow the same rules: rows are drawn with
 //! [`crate::components::list_row`], a status color only ever sits on a
-//! row's icon, and the name is `foreground` (or `muted` once the item is
-//! finished). Info tabs are [`crate::components::Info`] documents. No tab
-//! spells out its keys.
+//! row's icon, and every row reads in the list's two tiers: its name in
+//! `list_primary` whatever its state, what is said about it in
+//! `list_secondary`. Info tabs are [`crate::components::Info`] documents.
+//! No tab spells out its keys.
 //!
 //! A list's rows are lit by the pointer, not by a keyboard cursor: the
 //! row under it and the row whose menu is open are shaded ([`Lit`]), and
@@ -23,10 +24,11 @@ use ratatui::{
     Frame,
 };
 
-/// Whether a side-panel row is still in play. This alone decides white
-/// versus gray text in every tab, so the tabs read the same way:
+/// Whether a side-panel row is still in play. Its name reads the same
+/// either way ([`name_style`]); the row's marker and its second tier say
+/// how it stands:
 ///
-/// | tab       | `Active` (foreground)                    | `Settled` (muted)                            |
+/// | tab       | `Active`                                 | `Settled`                                    |
 /// |-----------|------------------------------------------|----------------------------------------------|
 /// | SANDBOX   | files and folders                        | dot entries, "more" rows                     |
 /// | REPO      | changes, commits, open PRs, branches     | merged and closed PRs, gone branches, notes  |

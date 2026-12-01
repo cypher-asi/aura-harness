@@ -360,9 +360,15 @@ fn roster_rows_end_in_their_abbreviation_lined_up_at_the_far_right() {
     let after = &new_agent[new_agent.find("New agent").unwrap() + "New agent".len()..];
     let after = &after[..after.find('│').expect("border")];
     assert!(after.chars().all(|c| c == ' '), "{new_agent:?}");
+}
 
-    // The abbreviation is in the time color on the row's fill, on the row
-    // under the pointer as on the others.
+#[test]
+fn a_roster_abbreviation_is_in_the_time_color_on_its_row_fill_lit_or_not() {
+    let mut app = roster_app(&[
+        ("rust-engineer", Some("REN")),
+        ("reviewer", Some("REV")),
+        ("explorer", Some("EXP")),
+    ]);
     let theme = test_theme();
     let buffer = render_buffer(&mut app, 120);
     let lit = row_of(&buffer, "rust-engineer");

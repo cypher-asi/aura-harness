@@ -22,3 +22,4 @@ mod runner_link;
 mod scan;
 mod support;
 mod target_and_worktree;
+mod union_conflicts;

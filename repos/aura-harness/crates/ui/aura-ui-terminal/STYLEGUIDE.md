@@ -13,8 +13,9 @@ for status.
 | Purple     | `#cb01f4` | `(203, 1, 244)`   | `PURPLE`      | Syntax keywords only, regular weight   |
 | Red        | `#e06c75` | `(224, 108, 117)` | `RED`         | Failures only                          |
 | White      | terminal  | `Color::White`    | `WHITE`       | The user's own words, and text on a selection fill |
-| Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | Content: both lines of a panel item, replies, titles |
-| Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | Meta: times, counts, ids, prompts, qualifiers |
+| Light gray | `#f2f2f2` | `(242, 242, 242)` | `LIGHT_GRAY`  | The chat: replies, and what opens over it |
+| Silver     | `#b3b3b3` | `(179, 179, 179)` | `SILVER`      | Lists and side panels: what an item is |
+| Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | What is said about an item, and meta: times, counts, ids |
 | Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Chrome: borders, rules, tree guides, the footer |
 | Black      | `#191919` | `(25, 25, 25)`    | `BLACK`       | Background                             |
 | Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces (user prompt band)     |
@@ -30,7 +31,7 @@ themes keep working:
 |-----------------|------------|------------------------------------------------------|
 | `background`    | Black      | The main background                                  |
 | `foreground`    | White      | The user's own words, and any text on a selection fill |
-| `text`          | Light gray | Both lines of a panel item, replies, titles, section titles |
+| `text`          | Light gray | The chat: replies, and documents, threads and modals opened over it |
 | `primary`       | White      | Text sitting on a fill                               |
 | `secondary`     | Gray       | The same step as `muted`. Not a separate text color  |
 | `success`       | Cyan       | The accent: a status glyph, a selected tab's border, a value that needs the eye |
@@ -43,7 +44,8 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and inactive tabs. Hover changes the fill only |
 | `selection`     | Slate      | The selected row's fill                              |
 | `on_selection`  | White      | The words and the meta on a selected row             |
-| `list_primary`  | Light gray | The same gray as `text`                              |
+| `list_primary`  | Silver     | A list item's first tier, its name or title, and a side panel's document |
+| `list_secondary`| Gray       | A list item's second tier: its detail rows and previews |
 
 ## Usage Guidelines
 
@@ -53,7 +55,7 @@ themes keep working:
   Italics are kept for markdown emphasis in replies.
 - Nothing is bold. Not titles, headings, the active tab, markdown
   strong, syntax keywords, or an ANSI bold. A program's own bold is
-  drawn at regular weight. The content face and the four grays do the
+  drawn at regular weight. The content face and the five grays do the
   separating.
 
 ### Faces
@@ -64,6 +66,66 @@ themes keep working:
 - The terminal face draws code, the terminal pane, tool output, and
   meta: times, counts, ids, prompts, tree guides, and the qualifier
   after a name.
+
+### Two Tiers
+
+The chat is read and the panels around it are scanned, so the chat
+keeps the brightest gray (`text`) and every list and side panel sits a
+step under it. A list item reads in two tiers, in any panel or drawer:
+
+| Tier | Field            | Cyber              | What goes in it |
+|------|------------------|--------------------|-----------------|
+| 1    | `list_primary`   | Silver `#b3b3b3`   | What the item is: its name or title. An agent, a task, a to-do, a queued message's headline, a merge, a memory, a benchmark |
+| 2    | `list_secondary` | Gray `#808080`     | What is said about it: its state, who has it, when, where it went, a preview. `RUS200 · working`, `reply from RE36, Reviewer`, `2h ago · agent · edited` |
+
+To place a line, ask whether you could still tell which item it is
+without it. If not, it is tier 1; if you could, it is tier 2.
+
+- Tier 1 comes first and tier 2 under it. Every row a title wraps onto
+  is tier 1.
+- A name stays tier 1 whatever its state: done, stopped, idle, asleep.
+  The marker and the second row say the state. `components::cell_style`
+  puts every name in `list_primary`, unless it is drawn as a failure
+  (`error`) or in the accent.
+- `components::detail_row` draws the rows under a name in
+  `list_secondary`. A row that reports a failure keeps `error`, and one
+  in the accent keeps it.
+- Meta on the terminal face beside a name (the time at the right edge,
+  a count, an id, the qualifier after a name) is `muted`, the same step
+  as tier 2.
+- A selected row is one tone: both tiers and the meta are
+  `on_selection` on the slate fill, which already says which row it is.
+  Hover changes the fill only.
+- A side panel's document (POLICIES, HOST, a channel's INFO, a QUEUE
+  entry's detail) is built with `Info::side_panel()`, which draws its
+  titles and values in `list_primary`. Labels, ids and notes stay
+  `muted`.
+- What opens over the chat or in its place (a thread, a plan, the
+  RECORD and PROCESS views, a modal) is read like the chat, in `text`.
+  A dialog's lead line, such as an approval's `run_command wants to:`,
+  is `text` too.
+- Menus and pickers are lists: the slash menu's command, an `@`
+  member's code and name, a model, a folder and a context menu's label
+  are tier 1; a command's description, a member's role, what a model
+  still needs (`not pulled`, `/login openai`) and what a submenu entry
+  adds (a workspace's title, an integration setting's value) are tier
+  2. An argument hint stays `muted`. They stay on the terminal face.
+- Steps in the chat are listed too: a group's summary (`Explored 4
+  files, 2 searches`), a step's label (`Wrote types.ts`, `Thought 11s`)
+  and the LOG tab's run title, turn prompt and step label are tier 1;
+  progress (` · step 7 · 42s`), how a call went (` · 28s`, `exit 101`),
+  `5 steps` and a LOG row's summary are tier 2, a failure keeping
+  `error` and a warning `warning`. LOG's tokens, cost and time are
+  `muted` meta.
+- TASKS and the to-do drawer show a title whole. It wraps at spaces
+  under its own first letter for up to four rows (`MAX_NAME_ROWS`), the
+  last cut with `…`, then the detail row follows. On TASKS every row of
+  a task keeps five columns clear at the right for its time, however
+  the time reads, so the wrap holds still as the time changes. Other
+  lists cut a title to one row with `…`.
+
+Every theme keeps the three steps apart, `text` over `list_primary` over
+`list_secondary`, and a test holds each theme to it.
 
 ### Status Indicators
 
@@ -118,14 +180,19 @@ themes keep working:
   Uploading build 40% · 18s` (the percent in steps of five), the spinner
   in place of the `@` so its time counts up. Once the console ends the
   row reads as before.
-- **Cloud**: an agent that runs in the cloud has `☁` after its name on
-  every row it is on (PROJECTS, a channel's MEMBERS, its subagents),
-  whatever it is doing. It is in the accent (`success`) while the agent
-  is active (working, in a turn, starting in the cloud, reconnecting or
-  waiting for its machine) and `muted` while it is idle, asleep or
-  failed (its red marker shows the failure). Another user's agent's
-  cloud is `faint`, with the owner's name, whatever it does. Plan mode's
-  `(P)` comes first and the cloud after it. While the hub couldn't
+- **Cloud**: an agent that runs in the cloud has `☁` on every row it is
+  on (PROJECTS, a channel's MEMBERS, its subagents), whatever it is
+  doing, in a column of its own just left of the time or code
+  (`components::CLOUD_COLUMNS`). The column is the same on every row of
+  a list: a time beside a cloud keeps all five of its columns
+  (`TIME_COLUMNS`) however it reads, a long name is cut with `…` before
+  the column, and the archive `✕` of a hovered row shows left of it. It
+  is in the accent (`success`) while the agent is active (working, in a
+  turn, starting in the cloud, reconnecting or waiting for its machine)
+  and `muted` while it is idle, asleep or failed (its red marker shows
+  the failure). Another user's agent's cloud is `faint`, and the owner's
+  name follows the agent's own, `faint` too. Plan mode's `(P)` comes
+  right after the name, before an owner's name. While the hub couldn't
   bring the agent's cloud node up to its build, the cloud and a `!`
   after it are in the failure red (`☁!`), whatever it does: its turns
   run on the old node without the commit tools. A channel member's second
@@ -137,7 +204,8 @@ themes keep working:
   notes read in the accent, and a failed check is an accent `▓` in the
   progress bar. The BENCH list's dot is the shared `StatusDot`, so a
   running benchmark is `Busy` (`◐`), as anything under way is.
-- **To-dos**: the words are content gray. The marker carries the state:
+- **To-dos**: the words are the first tier, `list_primary`, wrapped
+  whole as in **Two Tiers**. The marker carries the state:
   `☐` pending in `muted`, `◐` in progress in the accent, `✓` done in
   `faint`, `⊘` cancelled in `faint` and struck
   through, `–` closed (settled with nothing to prove it done) in `faint`. Each state has its own shape, never only a fill, so an item in
@@ -163,6 +231,11 @@ themes keep working:
   panel is ever selected, so none is drawn as one. The accent is not a
   panel border
 - **Menus**: `muted` border
+- **Notices**: one too long for the row under the right column wraps in
+  a box over the bottom third of that column's lowest panel: a menu's
+  border on a `surface` fill, a blank column in from the panel's sides
+  and standing on its bottom border. The fill hides the list under it,
+  in the desktop too, where the list's rows are drawn taller
 - **The to-do drawer, queue and benchmark panels**: the Chat panel's
   border, joined to it by `├`/`┤`
 - **Approval dialog**: `warning` border
@@ -194,8 +267,12 @@ width and leaves the rest to the info cell, which shows the open tab's
 count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
 threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
-without tabs (a record or file shown over the chat) show a title on the
-left of the info cell.
+without tabs (a record or file shown over the chat, a channel, a
+member's chat, a benchmark or a workflow) show a title on the left of
+the info cell. A title reads like a tab label, in capitals
+(`header::Title::Name`): `#ZODE`, `REVIEWER`, `RECORD #60`. A file's or
+an image's path is the one title kept as it is (`Title::Path`), since
+case matters in a path.
 
 ```text
 ┌──────────┬──────────┬───────────┐
@@ -232,7 +309,8 @@ participants (`Lead ↔ scout`) and the `HH:MM` of its newest message sit
 on the right. An unfolded thread lists its messages under it, indented:
 an optional `↩` for replies, `from → to`, a preview cut to fit and the
 time. Counts, participants, names and times are `muted`; the subject
-and preview are `list_primary`. Rows highlight like MEMBERS rows.
+and preview, which tell the rows apart, are `list_primary`. Rows
+highlight like MEMBERS rows.
 
 ```text
  ● ▾ Review parser changes (3)   Lead ↔ scout  12:04
@@ -246,7 +324,7 @@ recently changed first, two rows each. The first row is a muted `◆` and
 the memory's text on one line in `list_primary`. The second is a
 `detail_row`: when it last changed (`relative_time`), by whom (`agent`,
 `user`, `extracted`, `migrated`), `added` or `edited`, and its tags, all
-`muted`. Rows highlight like MEMBERS rows and sit centred at the list pitch
+in `list_secondary`. Rows highlight like MEMBERS rows and sit centred at the list pitch
 (`Body::items`, as a channel's HISTORY). The wheel scrolls the list
 without moving the highlight (`WheelViews`).
 
@@ -267,18 +345,22 @@ scrolls the history. A memory's history comes from the kernel's record,
 so a cloud agent's memories show once its record is copied back.
 
 Opening a thread or a message shows the conversation over the chat,
-headed `THREAD <subject>` with its message count. Each message has a
-`▸`/`▾ from → to · HH:MM` header (` · reply` for replies), on the
-selection fill when highlighted; a folded message shows a preview
-after its header, an unfolded one its text indented two columns. `n`/`p`
+headed `THREAD` and its subject, in capitals, with its message count.
+Each message has a `▸`/`▾ from → to · HH:MM` header (` · reply` for replies), on the
+selection fill when highlighted; a folded message shows a preview in
+`list_secondary` after its header, an unfolded one its text indented
+two columns. Headers and text are `text`, as the chat is. `n`/`p`
 move between messages, ⏎ or Space folds one, `e`/`c` unfold or fold
 them all, and Esc closes the view.
 
 - **Frame and dividers**: `faint`
 - **Selected tab**: an accent border around the cell. The label is
-  content gray, with no fill and no bold
+  `text`, with no fill and no bold
 - **Hovered inactive tab**: `surface_hover` fill with a `muted` label
 - **Other tabs**: `muted` label, no fill
+- **Title**: `text` in capitals, no fill and no bold, like the selected
+  tab's label; the desktop draws it in the tab labels' face and size, in
+  a box outlined in `faint`
 - **Info cell**: no fill; counts and `MODE/APPROVAL` in `muted`, unread mail and trace issues in `warning`
 
 Narrow bars drop the tab padding, then switch to three-letter labels
@@ -316,9 +398,9 @@ icon keeps its key.
 BENCH lists every benchmark, newest first, with "+ New bench" pinned to
 the bottom. Each item takes two rows, laid out like a channel's MEMBERS:
 the status dot in the icon column, the name (what the benchmark ran) in
-`list_primary` (`muted` once stopped), a
+`list_primary`, stopped or not, a
 `muted` fold arrow (`▸`/`▾`) after it when it has agents to unfold, and
-its number at the right (`#3`); then, in `muted` under the name
+its number at the right (`#3`); then, in `list_secondary` under the name
 (`components::detail_row`), what it compares, its result and when it
 started (`components::relative_time`), cut with `…`.
 
@@ -418,28 +500,29 @@ What the rows are depends on what the tab shows:
   the wheel scrolls the list and a right click opens the row's menu.
 - **Both lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
   ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
-  drawer, the queued-messages panel, TASKS and the file lists): the name
-  and the line under it are content gray (`text`, the same color as
-  `list_primary`) in the content face, through `components::list_primary`
-  and `as_content`. A name keeps a color of its own meaning only for a
-  failure (`error`) or the accent. Meta beside them stays on the
+  drawer, the queued-messages panel, TASKS and the file lists) are in
+  the content face and read in the two tiers: the name in
+  `list_primary` (`components::cell_style`), the line under it in
+  `list_secondary` (`components::detail_row`). A name keeps a color of
+  its own meaning only for a failure (`error`) or the accent. Meta beside them stays on the
   terminal face in `muted`: the time at the right edge, a count, an id,
   and the qualifier after a name. Selected rows draw the words and that
   meta in `on_selection` on the slate fill. Hover changes the fill only.
 - **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
-  one row each; a task, a to-do and an item take two: its mark (the
+  one row each; a task, a to-do and an item take two or more: its mark (the
   shared status dot: `●` pending in `muted`, the aura while a task runs
   and `◐` in `success` while a to-do does, `●` done in `success` only
   when proved done, `●` failed in `error`, `○` in `muted` for a failure
   a newer task made up for; then a `muted` `–` closed, settled with
-  nothing to prove it done, and a `muted` `⊘` cancelled), its title in
-  `list_primary` cut with `…`, a task's last move at the right; then,
-  indented under the title in `muted`, who does it and how it stands
+  nothing to prove it done, and a `muted` `⊘` cancelled), its whole
+  title in `list_primary`, wrapped under itself (see **Two Tiers**), a
+  task's last move at the right of its first row; then, in
+  `list_secondary` under the title, who does it and how it stands
   (`RUS200 · working`, `FEN6 · done`, `closed`, `cancelled`,
-  `failed: <why>`). The row under
-  the pointer, and the row whose menu is open, fill both their rows.
-  Tasks list newest first by their last update. A click on either row
-  opens the agent the row was given to.
+  `failed: <why>`). The item under
+  the pointer, and the item whose menu is open, fill all their rows.
+  Tasks list newest first by their last update. A click on any of its
+  rows opens the agent the row was given to.
 - **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
   HISTORY) lists every message the user sent in the channel, newest
   first: those posted to members, those typed to the coordinator
@@ -450,7 +533,7 @@ What the rows are depends on what the tab shows:
   post to members, `→` typed to the coordinator, `P` a `/plan`
   request) and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
-  (`components::detail_row`), in `muted` under the text: its local time
+  (`components::detail_row`), in `list_secondary` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went
   (`· to members`, `· to the coordinator`, `· plan · RUS3`, the code
   of the member planning it). A message over 80 characters shows its
@@ -465,7 +548,10 @@ What the rows are depends on what the tab shows:
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as
   a document built with `components::Info`. The whole document scrolls
   with the wheel, a line a notch; one shown over the chat (the RECORD and
-  PROCESS views) also with ↑↓, PgUp/PgDn and Home/End.
+  PROCESS views) also with ↑↓, PgUp/PgDn and Home/End. Its plain color is
+  `list_primary` in a side panel (`Info::side_panel()`) and `text` where
+  it opens in place of the chat or over it (the RECORD and PROCESS views,
+  a project's info box).
 - **A channel's INFO** is sections only: its top is a `CHANNEL` section
   with the `#slug`, the title and the description on indented lines
   under it, as COORDINATOR, MEMBERS, PROJECT and AGENTS RUN have theirs.
@@ -485,7 +571,7 @@ What the rows are depends on what the tab shows:
     agent: `muted` at rest, underlined in the accent with its code, kind
     and status in a tip under it while the pointer is on it, and a click
     opens the agent; one the app can't open stays plain.
-  - **Rows 2 to 4** are `muted` `detail_row`s under the title: the
+  - **Rows 2 to 4** are `detail_row`s in `list_secondary` under the title: the
     branch, underlined under the pointer and a click opens it on GitHub
     (`https://github.com/owner/repo/tree/<branch>`; plain off GitHub);
     the state and its timing through `components::relative_time`
@@ -520,29 +606,29 @@ What the rows are depends on what the tab shows:
     the pointer: no text on QUEUE is bold, a failure's reason included.
 
 ```text
-boxd · aura-re36-3f9c              title     text
+boxd · aura-re36-3f9c              title     plain
 ● ready · up 2h 14m                status    the accent
 
-RESOURCES  1 near full             section   text, then a muted note
+RESOURCES  1 near full             section   plain, then a muted note
   Region    fra                    fact      muted label, value cut with …
   Disk      █████████░ 91%         bar       the accent, the rest faint
   ✓ read_file   on   per tool      marked    only the glyph colored
-  `cargo test` commands            item      text, then a muted detail
+  `cargo test` commands            item      plain, then a muted detail
 ● MERGED  a1b2c3d                 marked    a status dot, then a section
-  aura/feat-parser                 link      text, underlined
+  aura/feat-parser                 link      plain, underlined
 
 [ pull changes ]  [ sleep ]       buttons   text, shaded under the pointer;
                                              wrap onto the next row
 ```
 
-- **Sections**: titled in `text`, regular weight, flush left, with
+- **Sections**: titled in the plain color, regular weight, flush left, with
   one blank row before each but the first. Everything under a title is
   indented two columns.
 - **Facts**: a `muted` label in a ten-column label column, then the
   value, cut with `…`. The RECORD and PROCESS views use fourteen columns
   and wrap long values under themselves. A fact without a value shows a
   `muted` `—`.
-- **Values** are `text`; ids, hashes and `none` are `muted`; what
+- **Values** are plain; ids, hashes and `none` are `muted`; what
   failed is `error`. Only a value that needs attention takes the accent
   (`yolo`, a disk 90% full, a verdict still pending). Section titles,
   labels and the header's info cell never do.
@@ -567,7 +653,7 @@ under a fold arrow, then the timeline, newest first.
 
 - **Sync**: `↑` `↓` `↕` in `warning` while the branch and its upstream
   are apart, `✓` in the accent when they aren't, `○` with no upstream.
-- **Changes**: the status letter in `text` while any of the change is
+- **Changes**: the status letter in `list_primary` while any of the change is
   unstaged, in the accent once all of it is staged, `error` for a
   conflict and `muted` for untracked files.
 - **Events**: glyphs are `muted` but for what is live: a commit not
@@ -589,33 +675,36 @@ under a fold arrow, then the timeline, newest first.
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
 │  ⬢ Working on 1 active · 1 closed         —  │
-│ ◐ Fix the redirect     → FEN6 · working 4m   │
-│ ▸ Finished to-dos  1                            │
+│ ◐ Fix the redirect                           │
+│   FEN6 · working 4m                          │
+│                                              │
+│ ▸ Finished to-dos  1                         │
 ├──────────────────────────────────────────────┤
-│  →  Add a follow-up                   ◔ 23%  │
+│  →  Add a follow-up                          │
 └──────────────────────────────────────────────┘
- qwen3:4b · 96% cached · 2 calls  ● Ready
+ qwen3:4b · 2 calls     ● Ready  ⌂ local  ◔ 23%
 ```
 
-- **Context ring**: how full the agent's context window is sits at the
-  right end of the input box's first row, two columns left of `■ Stop`
-  while a turn runs: a ring that fills clockwise by quarters (`○` up to
-  12%, `◔` to 37%, `◑` to 62%, `◕` to 87%, then `●`) and the share,
-  `◔ 25%`. With no window known it is the tokens alone (`50.0k`); under
-  `gate` it is left out. It takes the share's colour: `muted`, `warning`
-  from 75%, `error` from 90%, on `surface_hover` while the pointer is on
-  it. The typed text wraps before it, and a box too narrow to leave
-  eight columns for typing drops the ring before the stop button.
-- **Context card**: the pointer on the ring opens a card above the input
-  box, right-aligned with it and standing on its divider. Like the `/`
-  menu it has a `CONTEXT` title and a hint, `click for details`, in its
-  bottom border. Inside are `25% full`, in `text` until the share
-  warns, with `50.0k / 200k tokens` in `muted` at the right (`~` before
-  an estimate), then the stacked bar and a row per part with tokens,
-  the part's glyph in its colour beside its name, its tokens at the
-  right. Free space has no row; the bar shows it. A short chat drops
-  part rows from the end, and with no room for the share and the bar
-  there is no card. The menus and modals draw over it.
+- **Context ring**: how full the agent's context window is ends the
+  footer, two columns past the placement switch: a ring that fills
+  clockwise by quarters (`○` up to 12%, `◔` to 37%, `◑` to 62%, `◕` to
+  87%, then `●`) and the share, `◔ 25%`. With no window known it is the
+  tokens alone (`50.0k`); under `gate` it is left out. It takes the
+  share's colour: `muted`, `warning` from 75%, `error` from 90%, on
+  `surface_hover` while the pointer is on it. It stays there whichever
+  chat tab is shown. A footer too narrow to keep eight columns beside it
+  goes without it; the placement switch gives way first.
+- **Context card**: the pointer on the ring opens a card above it,
+  right-aligned with it and standing on the row above the footer, over
+  the input box. Like the `/` menu it has a `CONTEXT` title and a hint,
+  `click for details`, in its bottom border. Inside are `25% full`, in
+  `text` until the share warns, with `50.0k / 200k tokens` in `muted`
+  at the right (`~` before an estimate), then the stacked bar and a row
+  per part with tokens, the part's glyph in its colour beside its name,
+  its tokens at the right. Free space has no row; the bar shows it. A
+  short Chat column drops part rows from the end, and with no room for
+  the share and the bar there is no card. The menus and modals draw
+  over it.
 
 ```text
          ┌ CONTEXT ───────────────────────────────┐
@@ -625,8 +714,7 @@ under a fold arrow, then the timeline, newest first.
          │ █ Tools                           8.0k │
          │ █ Messages                       37.5k │
          └───────────────────── click for details ┘
-├─────────────────────────────────────────────────┤
-│  →  Add a follow-up                      ◔ 25%  │
+                            ● Ready  ⌂ local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -734,9 +822,11 @@ under a fold arrow, then the timeline, newest first.
   has the label `muted`; blank lines between two such items are not
   drawn, and where the first label of a run of them comes back, a blank
   row sets the next record apart
-- **Steps**: markers `faint`, the whole line `muted`
+- **Steps**: markers `faint`, the label `list_primary`, how the call
+  went after it `list_secondary` (**Two Tiers**)
 - **Step groups**: a run of steps folds under one summary line. A
-  finished group shows its summary and a `muted` `N steps` row. A
+  finished group shows its summary in `list_primary` and an `N steps`
+  row in `list_secondary`. A
   running group shows its summary alone, with the spinner, the latest
   step's number and the time (`⠏ Running 28 commands · step 46 · 3m
   19s`): no numbered steps and no previews of what they thought or
@@ -778,19 +868,21 @@ under a fold arrow, then the timeline, newest first.
   dropped, never given to the panel now under the pointer.
 - **List drawers**: the to-do drawer and the queued-messages panel above
   the input share one look (`renderer::list_drawer`): a header row with a
-  `faint` mark and a `text` count at the left, `muted` counts after
+  `faint` mark and a `list_primary` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
   pointer) while items are left out, then the panel's buttons; under it
-  two rows per item, the first in `list_primary` (or its state's own
-  color), the second a `muted` detail indented under the text. The item
-  under the pointer, or the keyboard's, fills both rows.
+  each item in the two tiers: its text in `list_primary` (or its state's
+  own color), one row on the queue and wrapped whole on the to-do
+  drawer, then a detail row in `list_secondary` indented under the text.
+  The item under the pointer, or the keyboard's, fills all its rows.
 - **Queued panel**: while the agent on screen has queued work, a
   `⏵ N queued` header, then `· N from agents` and `· N commands` when
   there are any, and its `—`/`+` toggle. Each entry's first row is a
   `faint` `›` and its headline: an inbox message's folded summary
   (`RE36 replied: Parser done`), the first line of the user's message,
-  or the label of other work (`muted`). Its second row says what it is
-  and who sent it: `reply from RE36, Reviewer`, `assignment from …`,
+  or the label of other work (`muted`). Its second row, in
+  `list_secondary`, says what it is and who sent it: `reply from RE36,
+  Reviewer`, `assignment from …`,
   `message from …`, `your message` (` · N lines` when longer), or
   `command`/`work`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
@@ -802,18 +894,20 @@ under a fold arrow, then the timeline, newest first.
   a turn and between turns, a drawer sits under the Chat body in the
   same column of borders, above the benchmark and queue panels. In an
   open channel it shows the coordinator's list. Its
-  header is `⬢` `faint`, then `Working` in `text` with `on N active`
-  `muted` during a turn, or `N active` in `text` when idle, then
+  header is `⬢` `faint`, then `Working` in `list_primary` with `on N active`
+  `muted` during a turn, or `N active` in `list_primary` when idle, then
   `· N done`, `· N closed` and `· N dropped` in `muted` when
   there are any, and the `—`/`+` toggle at the right, `muted` and `foreground` under
   the pointer. Clicking the header or `/todos` folds it to that one row,
   which then also shows the item in progress. Open, it lists only the
-  items still open (pending and in progress), one row each, each with
-  `→ CODE · working 4m` (or `idle`) in `faint` for the agent it was given
-  to: its code, whether it works, and how long the item has been in
-  progress. The item's text is cut before the agent is; a narrow row
-  keeps `→ CODE`. Finished items sit under a `muted`
-  `▸ Finished to-dos  N` row, folded by default; a click on it, `Alt+H` or
+  items still open (pending and in progress), each its text wrapped
+  whole (**Two Tiers**), then in `list_secondary` under it the agent it
+  was given to and how it does, `FEN6 · working 4m` (or `idle`): its
+  code, whether it works, and how long the item has been in progress.
+  An item given to no agent says its state. Finished items sit under a
+  `muted` `▸ Finished to-dos  N` row, a blank row under the items (or
+  the plan) so the finished read apart from the open, folded by
+  default; a click on it, `Alt+H` or
   `/todos history` opens it (`▾`), listing each with its agent and how
   it ended. There are two end states, never mixed up: **done**, `✓` in
   `success` and `done` (`Done` with no agent), only for an item with
@@ -830,7 +924,7 @@ under a fold arrow, then the timeline, newest first.
   still open (`TODO_PAGE`): the drawer then lists them in order from
   where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
   counts the rest until nothing is left. The item under the pointer
-  fills both its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
+  fills all its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so
   scrolling never moves its top edge; it changes height only when it is
@@ -859,7 +953,7 @@ under a fold arrow, then the timeline, newest first.
   two rows as they are: a `faint` `▤`, its name in `list_primary` and its
   progress (`3/5`) in `muted` at the right; then `plan`, with where the
   software factory stands when it builds it (`plan · building`), in
-  `muted`. A click on it opens the plan over the chat.
+  `list_secondary`. A click on it opens the plan over the chat.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
   `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
   `Add a follow-up`) set one column past the cursor so the cursor never
@@ -873,11 +967,13 @@ under a fold arrow, then the timeline, newest first.
   2,000 characters; a bigger one is refused whole and says so.
 - **Footer**: the mode outside agent mode, the approval level, the model
   and what the agent has used in `muted`, separated by `faint` dots,
-  with the status at the right, on the screen's last row. Parts that
-  don't fit drop from the right.
-- **Placement switch**: the footer's right end, `⌂ local` in `muted` or
-  `☁  cloud` in `primary`, with the machine's state when it isn't ready
-  and the owner for another user's agent. Under the pointer it lights
+  with the status, the placement switch and the context ring at the
+  right, on the screen's last row. Parts that don't fit drop from the
+  right.
+- **Placement switch**: the footer's right end, two columns before the
+  context ring, `⌂ local` in `muted` or `☁  cloud` in `primary`, with
+  the machine's state when it isn't ready and the owner for another
+  user's agent. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
   move or on another user's agent. A click shows the move at once: a
@@ -1074,6 +1170,8 @@ let (icon, color) = match status {
 - Use semantic theme colors (`theme.colors.success`, etc.)
 - Keep the chrome gray and let status carry the color
 - Use `faint` for anything that frames content rather than being content
+- Put what a list item is in `list_primary` and what is said about it in
+  `list_secondary` (**Two Tiers**)
 - Use red sparingly, only for actual errors
 
 ### Don't
@@ -1085,6 +1183,7 @@ let (icon, color) = match status {
   accent, and a blue background as `surface_hover`, where its text still
   reads; other hues in that output stay
 - Use arbitrary RGB values not in the palette
+- Draw a list or a side panel in `text`. That gray is the chat's
 - Use italics outside markdown emphasis
 - Use color as the only indicator (add icons too)
 
@@ -1093,11 +1192,24 @@ let (icon, color) = match status {
 `aura-desktop` paints the same cell grid, so it follows this guide. Panel
 item lines marked as content are drawn in the proportional face at the
 grid size, in the columns they already occupy; prose keeps its own size.
-Its
-own title bars and window tabs take their colors from `grid::Palette`:
-the shown tab's box is outlined in the accent, boxes at rest are
-outlined in `faint`, hovered ones in `muted`, and the busy bar under a
-window tab is the status accent. It draws `⬢ ☐ ☒ ▣` itself, since Geist
+
+The window's top bar is its title bar, and it outlines nothing: `AURA`
+in `foreground`, the window tabs (the front one filled with `selection`)
+and `+`, the name of what the front tab shows in the middle, and at the
+right end the sign-in status the header row shows in a terminal, the
+hamburger that hides or shows the right column, and the minimize,
+maximize and close boxes. The box under the pointer fills with
+`surface_hover`, and a window tab whose agent works has a bar of the
+status accent along its bottom. The grid has no header row then
+(`App::set_host_chrome`) and sits centered down the room under the bar:
+the panels' tops are as far from the bar as the side columns' bottoms,
+which run down beside the footer, are from the window's bottom edge. A
+notice takes the footer's free cells, as there is no row under the
+right column.
+
+The panels' title bars outline their boxes in `faint`, and a shown
+tab's in the accent; the box under the pointer lights up. The window
+draws `⬢ ☐ ☒ ▣` itself, since Geist
 Mono has no glyphs for them, and HOST's `🖥` as a square box left of the
 `*` box with a screen on a stand centered in it, across and down, and
 BENCH's `🔧` as a square box at the agents bar's end with an upright
@@ -1107,9 +1219,9 @@ and ARCHIVE's `📦` as the same box left of that with an archive box (a
 lid over a narrower body, a handle slot across its front). Hovering any
 of them shows its name in a box under it, over the grid.
 
-The context ring sits at the bottom right of the chat text, in the
-margin beside it. On the desktop (`App::set_host_rings`) those cells
-stay blank and the window draws the ring and its card itself: Cursor's
+The context ring ends the footer, past the placement switch. On the
+desktop (`App::set_host_rings`) those cells stay blank and the window
+draws the ring and its card itself: Cursor's
 progress ring, a faint track in the ring's colour with the arc in full
 colour over it, clockwise from the top, as tall as the text's capitals,
 and above it a panel of how full the window is. A terminal shows the
@@ -1144,3 +1256,11 @@ single-line row would halve the lists (a channel of 200 agents shows
 half as many), and either would move every row a click, a page key or a
 drag lands on, in panels already tight at 80×24. Only the desktop
 draws the extra room, exactly.
+
+A fold arrow is one thin chevron on the desktop, stroked as `✓` is and
+as long as the text's capitals are tall: it points right over a folded
+row (`▸`) and down over an open one (`▾`), in the lists, the chat's
+steps, the drawers, TIME and the GRAPH canvas. A click that folds or
+unfolds a row turns its chevron from the one to the other over 150 ms,
+easing out; a row folded with keys switches at once. A terminal keeps
+the `▸` and `▾` glyphs.

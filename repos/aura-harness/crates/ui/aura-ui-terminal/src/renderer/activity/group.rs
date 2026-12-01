@@ -10,8 +10,9 @@ use ratatui::{
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-/// The summary line of a group of steps: `▸ Explored 4 files, 2 searches`.
-/// `progress` (` · step 7 · 42s`) follows the summary while the group runs.
+/// The summary line of a group of steps: `▸ Explored 4 files, 2 searches`,
+/// in the list's first tier. `progress` (` · step 7 · 42s`) follows the
+/// summary in the second while the group runs.
 #[cfg(test)]
 pub(in crate::renderer) fn group_header(
     steps: &[&Activity],
@@ -59,11 +60,11 @@ pub(in crate::renderer) fn group_header_of(
     let mut spans = vec![marker];
     spans.push(Span::styled(
         summary,
-        Style::default().fg(theme.colors.muted),
+        Style::default().fg(theme.colors.list_primary),
     ));
     spans.push(Span::styled(
         progress.to_string(),
-        Style::default().fg(theme.colors.muted),
+        Style::default().fg(theme.colors.list_secondary),
     ));
     spans.push(Span::styled(
         failed,

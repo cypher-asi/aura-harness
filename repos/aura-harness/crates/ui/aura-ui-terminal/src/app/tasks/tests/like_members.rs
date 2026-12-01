@@ -1,6 +1,6 @@
-//! TASKS styled like MEMBERS: two rows per task, to-do and item (its line,
-//! then who does it and how it stands), the newest task first, and the
-//! highlight kept on its task when the order changes.
+//! TASKS styled like MEMBERS: a task, to-do or item takes its title's
+//! rows, then one saying who does it and how it stands; the newest task
+//! first, and the highlight kept on its task when the order changes.
 
 use super::*;
 
@@ -35,7 +35,7 @@ fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
 }
 
 #[test]
-fn every_task_and_todo_takes_two_screen_rows_and_headings_one() {
+fn every_short_task_and_todo_takes_two_screen_rows_and_headings_one() {
     let list = list_of(
         vec![plan("auth", &[Todo, Done])],
         vec![part("t1", "lead", TaskState::Running)],
@@ -45,9 +45,9 @@ fn every_task_and_todo_takes_two_screen_rows_and_headings_one() {
             TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => 1,
             _ => 2,
         };
-        assert_eq!(row.lines(), expected, "{:?}", shape(&list)[i]);
+        assert_eq!(list.lines_of(*row), expected, "{:?}", shape(&list)[i]);
     }
-    let total: usize = list.rows().iter().map(|row| row.lines()).sum();
+    let total: usize = list.rows().iter().map(|&row| list.lines_of(row)).sum();
     assert_eq!(list.total_lines(), total);
     // A line maps back to its row: both rows of an item are that item.
     let item = list
@@ -58,4 +58,43 @@ fn every_task_and_todo_takes_two_screen_rows_and_headings_one() {
     let top = list.line_of(item);
     assert_eq!(list.row_at_line(0, top), Some(item));
     assert_eq!(list.row_at_line(0, top + 1), Some(item), "its detail row");
+}
+
+#[test]
+fn a_long_title_wraps_over_more_rows_and_each_of_them_is_its_item() {
+    let mut long = plan("auth", &[Todo, Todo]);
+    long.todos[0].content =
+        "Wire the login handler into the session middleware and the logout route".into();
+    let mut list = list_of(vec![long], vec![part("t1", "lead", TaskState::Running)]);
+    let item = list
+        .rows()
+        .iter()
+        .position(|row| matches!(row, TaskRow::Todo { todo: 0, .. }))
+        .unwrap();
+    let row = list.rows()[item];
+    assert_eq!(list.lines_of(row), 2, "one row before the panel is drawn");
+    list.set_width(32);
+    let titles = list.title_rows(row);
+    assert!(titles.len() > 1, "{titles:?}");
+    assert_eq!(
+        list.lines_of(row),
+        titles.len() + 1,
+        "the title, then its detail"
+    );
+    let next = list.rows()[item + 1];
+    assert_eq!(
+        list.title_rows(next).len(),
+        1,
+        "a short title keeps one row"
+    );
+    let top = list.line_of(item);
+    for line in top..top + list.lines_of(row) {
+        assert_eq!(list.row_at_line(0, line), Some(item), "line {line}");
+    }
+    assert_eq!(
+        list.row_at_line(0, top + list.lines_of(row)),
+        Some(item + 1)
+    );
+    let total: usize = list.rows().iter().map(|&row| list.lines_of(row)).sum();
+    assert_eq!(list.total_lines(), total);
 }

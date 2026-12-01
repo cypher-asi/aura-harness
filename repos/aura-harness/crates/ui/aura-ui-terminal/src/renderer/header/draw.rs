@@ -233,7 +233,7 @@ fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
     }
 }
 
-/// A tab cell's style. The selected tab is content gray with no fill;
+/// A tab cell's style. The selected tab is in `text` with no fill;
 /// its accent border is drawn around the cell. A tab under the pointer
 /// is shaded.
 pub(in crate::renderer) fn tab_style(active: bool, hovered: bool, theme: &Theme) -> Style {
@@ -359,7 +359,7 @@ fn draw_info<T>(buf: &mut Buffer, area: Rect, header: &PanelHeader<'_, T>, theme
         }
         return;
     };
-    let title = truncate_record_info(title, room.saturating_sub(2));
+    let title = truncate_record_info(&title.shown(), room.saturating_sub(2));
     let title_style = Style::default().fg(colors.text);
     buf.set_string(area.x + 1, area.y, &title, title_style);
     let left = display_width(&title) + 1;

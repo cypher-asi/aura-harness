@@ -13,26 +13,29 @@ pub(super) fn load_prefs(path: &std::path::Path) -> Option<TuiPrefs> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Make the limits and prices of OpenRouter's `entries` what the catalog
-/// knows live about OpenRouter models.
-pub(super) fn publish_openrouter_info(entries: &[(ModelOption, LiveModelInfo)]) {
+/// Make the limits and prices of `backend`'s listed `entries` what the
+/// catalog knows live about that backend's models.
+pub(super) fn publish_listed_info(backend: ModelBackend, entries: &[(ModelOption, LiveModelInfo)]) {
     model_catalog::replace_live_models(
-        ModelBackend::OpenRouter,
+        backend,
         entries
             .iter()
             .map(|(option, info)| (option.id.clone(), *info)),
     );
 }
 
-/// Publish the limits and prices of the OpenRouter listing saved beside
-/// `prefs` (`tui.json`), so OpenRouter calls are priced from the start:
-/// a fresh listing is fetched only when the model lists are refreshed,
-/// and a run on a model named in full never refreshes them. Nothing is
-/// published when no list is saved there.
-pub(super) fn publish_saved_openrouter_info(prefs: &std::path::Path) {
-    let saved = load_openrouter_models(&prefs.with_file_name(OPENROUTER_MODELS_FILE));
-    if !saved.is_empty() {
-        publish_openrouter_info(&saved);
+/// Publish the limits and prices of the OpenRouter and ChatGPT listings
+/// saved beside `prefs` (`tui.json`), so their calls are priced and
+/// sized from the start: a fresh listing is fetched only when the model
+/// lists are refreshed, and a run on a model named in full never
+/// refreshes them. Nothing is published for a backend with no list
+/// saved there.
+pub(super) fn publish_saved_listed_info(prefs: &std::path::Path) {
+    for (file, backend) in LISTED_MODEL_FILES {
+        let saved = load_listed_models(&prefs.with_file_name(file), backend);
+        if !saved.is_empty() {
+            publish_listed_info(backend, &saved);
+        }
     }
 }
 
@@ -89,9 +92,20 @@ pub(super) fn load_plan_models(path: &std::path::Path) -> Vec<ModelOption> {
 /// loaded.
 pub(super) const OPENROUTER_MODELS_FILE: &str = "openrouter_models.json";
 
-/// An OpenRouter model as saved in [`OPENROUTER_MODELS_FILE`].
+/// Beside `tui.json`: the ChatGPT plan's model list as it last loaded,
+/// with the context windows it gave, used when it can't be loaded.
+pub(super) const CHATGPT_MODELS_FILE: &str = "chatgpt_models.json";
+
+/// The saved listings whose limits and prices the catalog takes in.
+const LISTED_MODEL_FILES: [(&str, ModelBackend); 2] = [
+    (OPENROUTER_MODELS_FILE, ModelBackend::OpenRouter),
+    (CHATGPT_MODELS_FILE, ModelBackend::Chatgpt),
+];
+
+/// A model as saved in [`OPENROUTER_MODELS_FILE`] or
+/// [`CHATGPT_MODELS_FILE`].
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct SavedOpenRouterModel {
+pub(super) struct SavedListedModel {
     id: String,
     label: String,
     #[serde(default)]
@@ -111,13 +125,10 @@ pub(super) struct SavedPrice {
     cache_read: f64,
 }
 
-pub(super) fn save_openrouter_models(
-    path: &std::path::Path,
-    entries: &[(ModelOption, LiveModelInfo)],
-) {
-    let saved: Vec<SavedOpenRouterModel> = entries
+pub(super) fn save_listed_models(path: &std::path::Path, entries: &[(ModelOption, LiveModelInfo)]) {
+    let saved: Vec<SavedListedModel> = entries
         .iter()
-        .map(|(option, info)| SavedOpenRouterModel {
+        .map(|(option, info)| SavedListedModel {
             id: option.id.clone(),
             label: option.label.clone(),
             context_window: info.context_window,
@@ -134,20 +145,23 @@ pub(super) fn save_openrouter_models(
         .map_err(std::io::Error::other)
         .and_then(|bytes| std::fs::write(path, bytes));
     if let Err(e) = written {
-        warn!(path = %path.display(), error = %e, "Could not save the OpenRouter model list");
+        warn!(path = %path.display(), error = %e, "Could not save a model list");
     }
 }
 
-/// The OpenRouter models saved at `path`; none when there is no readable
-/// list.
-pub(super) fn load_openrouter_models(path: &std::path::Path) -> Vec<(ModelOption, LiveModelInfo)> {
-    let saved: Vec<SavedOpenRouterModel> = std::fs::read(path)
+/// The models of `backend` saved at `path`; none when there is no
+/// readable list.
+pub(super) fn load_listed_models(
+    path: &std::path::Path,
+    backend: ModelBackend,
+) -> Vec<(ModelOption, LiveModelInfo)> {
+    let saved: Vec<SavedListedModel> = std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     saved
         .into_iter()
-        .filter(|m| backend_for(&m.id) == ModelBackend::OpenRouter)
+        .filter(|m| backend_for(&m.id) == backend)
         .map(|m| {
             let info = LiveModelInfo {
                 context_window: m.context_window,
@@ -161,7 +175,7 @@ pub(super) fn load_openrouter_models(path: &std::path::Path) -> Vec<(ModelOption
             };
             let option = ModelOption {
                 tier: infer_tier(&m.id),
-                backend: ModelBackend::OpenRouter,
+                backend,
                 installed: true,
                 id: m.id,
                 label: m.label,
