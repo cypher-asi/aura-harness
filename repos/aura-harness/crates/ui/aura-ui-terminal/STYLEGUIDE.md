@@ -1192,6 +1192,11 @@ let (icon, color) = match status {
 `aura-desktop` paints the same cell grid, so it follows this guide. Panel
 item lines marked as content are drawn in the proportional face at the
 grid size, in the columns they already occupy; prose keeps its own size.
+The words of a row's badge (plan mode's `(P)`, another user's name,
+`zOS`) are marked with the name before them (`components::RowBadge`),
+so they follow the name as it is set instead of keeping the columns
+after its cells; a shape, such as BENCH's fold chevron, keeps to its
+cells.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the items on screen
