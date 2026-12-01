@@ -4,13 +4,16 @@ expression: help
 ---
 Sign out of zOS, or unlink a plan
 
-Usage: aura logout [OPTIONS] [PROVIDER]
+Usage: aura logout [OPTIONS] [PROVIDER] [ACCOUNT]
 
 Arguments:
   [PROVIDER]
           `zos` (default) to sign out, or `claude` / `chatgpt` / `openrouter` to unlink
           
           [default: zos]
+
+  [ACCOUNT]
+          The account to unlink when the plan has several: its email, or its number in `aura whoami`
 
 Options:
       --all
