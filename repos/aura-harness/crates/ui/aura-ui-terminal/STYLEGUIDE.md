@@ -875,6 +875,17 @@ under a fold arrow, then the timeline, newest first.
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+- **Plan row**: while the agent on screen works to a plan with a name,
+  a bar sits straight under the Chat body, in the same column of
+  borders, above the to-do drawer, the benchmark panel and the queued
+  messages, and shows whether or not any of those do: one row for all of
+  them, never a copy in each. It takes two rows as an item does: a
+  `faint` `▤`, the plan's name in `list_primary` and its progress (`3/5`)
+  in `muted` at the right; then `plan`, with where the software factory
+  stands when it builds it (`plan · building`), in `list_secondary`.
+  Under the pointer both rows take `surface_hover`; a click on either
+  opens the plan over the chat. On a short screen it gives up its rows
+  after the to-do drawer and before the benchmark and queue panels.
 - **Queued panel**: while the agent on screen has queued work, a
   `⏵ N queued` header, then `· N from agents` and `· N commands` when
   there are any, and its `—`/`+` toggle. Each entry's first row is a
@@ -891,8 +902,9 @@ under a fold arrow, then the timeline, newest first.
   the next ones. A click on an entry's text opens it in full: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
-  a turn and between turns, a drawer sits under the Chat body in the
-  same column of borders, above the benchmark and queue panels. In an
+  a turn and between turns, a drawer sits under the Chat body (under the
+  plan row, when there is one) in the same column of borders, above the
+  benchmark and queue panels. In an
   open channel it shows the coordinator's list. Its
   header is `⬢` `faint`, then `Working` in `list_primary` with `on N active`
   `muted` during a turn, or `N active` in `list_primary` when idle, then
@@ -949,11 +961,6 @@ under a fold arrow, then the timeline, newest first.
   never the request's. It gives up rows before the queue, the benchmark panel and
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
-  While the agent works to a plan, the plan heads the drawer's items on
-  two rows as they are: a `faint` `▤`, its name in `list_primary` and its
-  progress (`3/5`) in `muted` at the right; then `plan`, with where the
-  software factory stands when it builds it (`plan · building`), in
-  `list_secondary`. A click on it opens the plan over the chat.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
   `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
   `Add a follow-up`) set one column past the cursor so the cursor never
