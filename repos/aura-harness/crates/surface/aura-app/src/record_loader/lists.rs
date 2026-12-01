@@ -476,7 +476,6 @@ pub(super) fn rows(
                 bench_run: above && !agent.is_compare_arm(),
                 project_id: agent.project_id.clone(),
                 project: names.of(registry, agent.project_id.as_deref()),
-                // The registry does not know modes; the hub fills this in.
                 plan_mode: false,
                 code: agent.code.clone(),
                 subtitle: agent.subtitle.clone(),
@@ -492,6 +491,7 @@ pub(super) fn rows(
                 spawned_by: agent.spawned_by.as_ref().map(super::spawned::view),
                 low_disk: None,
                 plan_fallback: None,
+                cloud_machine: false,
             };
             (agent_id, row)
         })
