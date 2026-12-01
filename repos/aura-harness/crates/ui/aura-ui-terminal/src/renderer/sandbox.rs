@@ -102,7 +102,7 @@ fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &
             super::channel_side::render_channel_members(frame, area, body, app, theme);
         }
         SidePanelTab::ChannelInfo => {
-            super::channel_side::render_channel_info(frame, area, body, app, theme);
+            super::channel_info::render_channel_info(frame, area, body, app, theme);
         }
         SidePanelTab::ChannelQueue => {
             super::channel_queue::render_channel_queue(frame, area, body, app, theme);

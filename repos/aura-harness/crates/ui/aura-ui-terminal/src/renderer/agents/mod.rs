@@ -37,7 +37,7 @@ pub(super) use workflows::{ignition_text, last_run_text, next_run_text};
 pub(super) mod projects;
 pub(super) mod roster;
 
-use super::chrome::{render_body_block, render_scrollbar, ScrollView};
+use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
 use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
@@ -45,7 +45,7 @@ use crate::{
     host::PlacementView,
     App, Theme,
 };
-use ratatui::{layout::Rect, text::Line, widgets::Paragraph, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
 /// header bar ending in the icon tabs, over the channels, the live
@@ -145,23 +145,6 @@ fn split_pinned_items(app: &mut App, area: Rect, body: Rect, item_rows: usize) -
     };
     let item_rows = u16::try_from(item_rows).unwrap_or(1);
     (app.list_items(area, rows, item_rows), pinned)
-}
-
-/// Draw a list's visible `lines` into `rows`, the pinned line on its row,
-/// and the list's scrollbar on the border of `area`, the panel around them.
-fn draw_list(
-    frame: &mut Frame,
-    (area, rows): (Rect, Rect),
-    lines: Vec<Line<'_>>,
-    pinned: Option<(Rect, Line<'_>)>,
-    view: ScrollView,
-    theme: &Theme,
-) {
-    frame.render_widget(Paragraph::new(lines), rows);
-    if let Some((row, line)) = pinned {
-        frame.render_widget(Paragraph::new(line), row);
-    }
-    render_scrollbar(frame, area, rows, view, theme);
 }
 
 /// What follows an agent's name in every list it is in: `(P)` while it

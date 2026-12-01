@@ -122,7 +122,7 @@ impl App {
     }
 
     /// Member of the MEMBERS side tab drawn at a screen cell, on either of
-    /// its rows; none on the ARCHIVE header's.
+    /// its rows, or a section header.
     pub(in crate::app) fn channel_member_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.channels;
         let rows = state

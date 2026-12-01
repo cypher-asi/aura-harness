@@ -17,10 +17,9 @@
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use crate::app::{HoverTarget, MEMORY_ROWS};
-use crate::components::{
-    cell_style, detail_row, list_primary, list_row, relative_time, CellState, StatusIcon,
-};
-use crate::{App, Theme};
+use crate::components::{list_primary, relative_time, CellState, StatusIcon};
+use crate::view::{ListItem, ListRow, ListView, SecondRow};
+use crate::{App, PaneTab, RecordsTab, Theme};
 use aura_core_types::memory::{Memory, MemoryAuthor, MemoryChange, MemoryPayload};
 use chrono::{DateTime, Local, TimeZone};
 use ratatui::{
@@ -75,50 +74,64 @@ pub(super) fn render_memory(
         render_empty(frame, inner, NO_MEMORIES, theme);
         return;
     }
+    draw_memory_list(frame, (area, inner), app, &now, theme);
+}
+
+/// The memories, two rows each, from the first that fits.
+fn draw_memory_list(
+    frame: &mut Frame,
+    (area, inner): (Rect, Rect),
+    app: &mut App,
+    now: &DateTime<Local>,
+    theme: &Theme,
+) {
     let body = Body::items(app, (area, inner), MEMORY_ROWS);
     app.set_memory_rows(Some(body.rows()));
     // A panel too short for a memory's two rows still shows its text.
     let visible = (body.visible() / MEMORY_ROWS).max(1);
     let first = app.sync_memory_scroll(visible);
-    let width = body.width();
-    let lines: Vec<Line> = app
-        .memories()
-        .iter()
-        .enumerate()
-        .skip(first)
-        .flat_map(|(index, memory)| memory_rows(app, (index, memory), (width, &now), theme))
-        .take(body.visible())
-        .collect();
-    let view = ScrollView {
+    let mut used = 0;
+    let mut rows = Vec::new();
+    for (index, memory) in app.memories().iter().enumerate().skip(first) {
+        if used >= body.visible() {
+            break;
+        }
+        rows.push(ListRow::Item(memory_item(app, (index, memory), now, theme)));
+        used += MEMORY_ROWS;
+    }
+    let list = ListView {
+        rows,
+        first,
+        total: app.memories().len(),
+        ..ListView::default()
+    };
+    let scroll = ScrollView {
         total: app.memories().len() * MEMORY_ROWS,
         visible: body.visible(),
         first: first * MEMORY_ROWS,
     };
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Records(RecordsTab::Memory);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// Memory `index`'s two rows: its text, then when, by whom and how it
-/// last changed.
-fn memory_rows(
+/// Memory `index`: its text, then when, by whom and how it last changed.
+fn memory_item(
     app: &App,
     (index, memory): (usize, &Memory),
-    (width, now): (usize, &DateTime<Local>),
+    now: &DateTime<Local>,
     theme: &Theme,
-) -> [Line<'static>; MEMORY_ROWS] {
+) -> ListItem {
     let hovered = app.hover() == Some(HoverTarget::MemoryRow(index));
     let state = CellState::of(false, hovered);
-    let text = cell_style(theme, state, list_primary(theme));
     let icon = StatusIcon::new("◆", theme.colors.muted);
-    let first = list_row(width, 0, icon, &one_line(&memory.text), text, None);
-    let detail = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let second = detail_row(
-        width,
-        "",
-        &detail_text(memory, now),
-        (detail.bg, detail.text),
-        theme,
-    );
-    [first, second]
+    ListItem {
+        second: Some(SecondRow {
+            guides: String::new(),
+            text: detail_text(memory, now),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(state, icon, one_line(&memory.text))
+    }
 }
 
 /// A memory's second row: `2h ago · agent · edited`, and its tags.

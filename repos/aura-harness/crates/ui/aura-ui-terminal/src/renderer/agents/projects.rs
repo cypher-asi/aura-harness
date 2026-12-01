@@ -2,20 +2,18 @@
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
 use super::drop_marks::drop_line_at;
-use super::{agent_badge, agent_cloud, draw_list, split_pinned, working_icon, FAILED_ICON};
-use crate::components::mark_drop;
+use super::{agent_badge, agent_cloud, split_pinned, working_icon, FAILED_ICON};
 pub(in crate::renderer) use crate::components::DROP_RAIL;
-use crate::components::{
-    cell_style, format_ago, list_row, tree_row, CellState, RowBadge, StatusIcon,
-};
-use crate::renderer::chrome::ScrollView;
+use crate::components::{cell_style, format_ago, CellState, RowBadge, StatusIcon};
+use crate::renderer::chrome::Body;
+use crate::view::{ItemBadge, ItemButton, ItemCloud, ListItem, ListRow, ListView, RowEnd};
 use crate::{
     animation::AURA_WIDTH,
-    app::{AgentButton, AgentRowEnd, HoverTarget, MenuTarget, ProjectListRow},
-    App, Theme,
+    app::{AgentButton, AgentsTab, HoverTarget, MenuTarget, ProjectListRow},
+    App, PaneTab, Theme,
 };
 use aura_core_types::time::now_ms;
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{layout::Rect, style::Style, Frame};
 use std::ops::Range;
 
 /// Draw the PROJECTS tab into `body`, the inside of the panel bordered
@@ -33,14 +31,18 @@ pub(super) fn render_projects(
     app.set_new_project_area(pinned);
     app.sync_agents_scroll(visible);
     let first = app.agents_scroll();
-    let (lines, new_project, total) = build_swarm_lines(app, body, first..first + visible, theme);
-    let view = ScrollView {
-        total,
-        visible,
+    let (shown, new_project, total, drop) = build_swarm_rows(app, first..first + visible, theme);
+    let list = ListView {
+        rows: shown,
         first,
+        total,
+        pinned: Some(new_project),
+        drop,
+        ..ListView::default()
     };
-    let pinned = Some((pinned, new_project));
-    draw_list(frame, (area, rows), lines, pinned, view, theme);
+    let body = Body::new(area, rows).with_pinned(pinned);
+    let tab = PaneTab::Agents(AgentsTab::Projects);
+    body.draw_list(frame, app, (tab, list), theme);
 }
 
 /// A project is its own row under a folder icon, with a "+" on the right
@@ -69,14 +71,18 @@ pub(super) fn render_projects(
 /// ```
 ///
 /// Returns the rows in `window` of the ones that scroll, the pinned last
-/// row, and how many rows scroll. Only those rows are formatted, so a
-/// long list costs what fits on screen.
-fn build_swarm_lines<'a>(
+/// row, how many rows scroll, and where a dragged row would land. Only
+/// those rows are built, so a long list costs what fits on screen.
+fn build_swarm_rows(
     app: &App,
-    inner: Rect,
     window: Range<usize>,
     theme: &Theme,
-) -> (Vec<Line<'a>>, Line<'a>, usize) {
+) -> (
+    Vec<ListRow>,
+    ListItem,
+    usize,
+    Option<crate::components::DropLine>,
+) {
     // While a project or agent is dragged its rows stay lit, and a line
     // in the accent color between rows marks where they go.
     let drag = app.project_drag_hit();
@@ -87,10 +93,15 @@ fn build_swarm_lines<'a>(
         .and_then(|edge| drop_line_at(&rows, edge));
     let listed = rows.len().saturating_sub(1);
     let roots = project_roots(&rows);
-    let swarm = Swarm::new(app, theme, inner, &roots, drag.map(|drag| drag.dragged));
+    let swarm = Swarm::new(app, theme, &roots, drag.map(|drag| drag.dragged));
     let mut projects_seen = 0;
-    let mut lines = Vec::with_capacity(window.len());
-    let mut new_project = Line::default();
+    let mut shown = Vec::with_capacity(window.len());
+    let mut new_project = swarm.new_project_line(RowState {
+        is_selected: false,
+        is_hovered: false,
+        add_hovered: false,
+        pointer_on_row: false,
+    });
 
     for (row_index, row) in rows.into_iter().enumerate() {
         if matches!(row, ProjectListRow::Project { .. }) {
@@ -103,30 +114,24 @@ fn build_swarm_lines<'a>(
         let state = swarm.row_state(row, row_index);
         match row {
             ProjectListRow::Project { root, expanded } => {
-                lines.push(swarm.project_line(root, expanded, projects_seen, state));
+                shown.push(ListRow::Item(swarm.project_line(
+                    root,
+                    expanded,
+                    projects_seen,
+                    state,
+                )));
             }
             ProjectListRow::EmptyProject { project } => {
-                lines.push(swarm.empty_project_line(project, state));
+                shown.push(ListRow::Item(swarm.empty_project_line(project, state)));
             }
             ProjectListRow::Agent { index } => {
-                lines.push(swarm.agent_line(index, row_index, state));
+                shown.push(ListRow::Item(swarm.agent_line(index, row_index, state)));
             }
             ProjectListRow::NewProject => new_project = swarm.new_project_line(state),
-            ProjectListRow::Gap => lines.push(Line::default()),
-        }
-        if !pinned {
-            if let Some(line) = lines.last_mut() {
-                mark_drop(
-                    line,
-                    drop_line,
-                    row_index,
-                    swarm.width,
-                    theme.colors.success,
-                );
-            }
+            ProjectListRow::Gap => shown.push(ListRow::Blank),
         }
     }
-    (lines, new_project, listed)
+    (shown, new_project, listed, drop_line)
 }
 
 /// The root agent of every project row; a project's agents run up to the
@@ -145,7 +150,6 @@ fn project_roots(rows: &[ProjectListRow]) -> Vec<usize> {
 struct Swarm<'s> {
     app: &'s App,
     theme: &'s Theme,
-    width: usize,
     now_ms: u64,
     /// The agent in the chat is lit, or the folded agent over it.
     shown_active: Option<usize>,
@@ -171,14 +175,12 @@ impl<'s> Swarm<'s> {
     fn new(
         app: &'s App,
         theme: &'s Theme,
-        inner: Rect,
         roots: &'s [usize],
         dragged: Option<Range<usize>>,
     ) -> Self {
         Self {
             app,
             theme,
-            width: inner.width as usize,
             now_ms: now_ms(),
             shown_active: app.shown_active_agent(),
             menu_target: app.context_menu().map(|menu| &menu.target),
@@ -235,13 +237,13 @@ impl<'s> Swarm<'s> {
         }
     }
 
-    fn project_line<'a>(
+    fn project_line(
         &self,
         root: usize,
         expanded: bool,
         projects_seen: usize,
         state: RowState,
-    ) -> Line<'a> {
+    ) -> ListItem {
         let (app, theme) = (self.app, self.theme);
         let end = self
             .roots
@@ -255,90 +257,75 @@ impl<'s> Swarm<'s> {
             let folder = if expanded { "🗁" } else { "🗀" };
             StatusIcon::new(folder, theme.colors.muted)
         };
-        let project_name = Style::default().fg(theme.colors.muted);
-        let mut cell = cell_style(
-            theme,
-            CellState::of(state.is_selected, state.is_hovered),
-            project_name,
-        );
-        if state.add_hovered {
-            cell.time = theme.colors.foreground;
-        }
-        list_row(
-            self.width,
-            0,
-            icon,
-            &project_label(&app.agents()[root]),
-            cell,
-            Some("+"),
-        )
+        self.project_item(&project_label(&app.agents()[root]), icon, state)
     }
 
-    fn empty_project_line<'a>(&self, project: usize, state: RowState) -> Line<'a> {
-        let theme = self.theme;
+    fn empty_project_line(&self, project: usize, state: RowState) -> ListItem {
         let name = self
             .app
             .projects()
             .get(project)
             .map(|p| p.name.to_uppercase())
             .unwrap_or_default();
-        let project_name = Style::default().fg(theme.colors.muted);
-        let mut cell = cell_style(
-            theme,
-            CellState::of(state.is_selected, state.is_hovered),
-            project_name,
-        );
-        if state.add_hovered {
-            cell.time = theme.colors.foreground;
-        }
-        let icon = StatusIcon::new("🗀", theme.colors.muted);
-        list_row(self.width, 0, icon, &name, cell, Some("+"))
+        let icon = StatusIcon::new("🗀", self.theme.colors.muted);
+        self.project_item(&name, icon, state)
     }
 
-    fn agent_line<'a>(&self, index: usize, row_index: usize, state: RowState) -> Line<'a> {
+    /// A project row: its folder, its name, and "+" at the right, lit
+    /// while the pointer is on it.
+    fn project_item(&self, name: &str, icon: StatusIcon, state: RowState) -> ListItem {
+        let cell = CellState::of(state.is_selected, state.is_hovered);
+        let mut item = ListItem::new(cell, icon, name);
+        item.end = Some(RowEnd::Text("+".into()));
+        if state.add_hovered {
+            item.end_color = Some(self.theme.colors.foreground);
+        }
+        item
+    }
+
+    fn agent_line(&self, index: usize, row_index: usize, state: RowState) -> ListItem {
         let (app, theme) = (self.app, self.theme);
         let agent = &app.agents()[index];
         let icon = self.agent_icon(index);
         let ago = agent.last_active_ms.map(|ms| format_ago(ms, self.now_ms));
-        let name = if agent.error.is_some() {
-            Style::default().fg(crate::renderer::failure_color(theme))
-        } else if agent.waiting_for_sign_in || agent.plan_fallback.is_some() {
-            Style::default().fg(theme.colors.warning)
-        } else if agent.depth == 0 {
-            crate::components::list_primary(theme)
-        } else {
-            Style::default().fg(theme.colors.muted)
-        };
-        let cell = cell_style(
-            theme,
-            CellState::of(state.is_selected, state.is_hovered),
-            name,
-        );
-        // The buttons show only under the pointer, muted like the
-        // time, and the one that is hovered lights up.
-        let buttons = AgentButton::ALL.map(|button| {
-            let color = if self.button_hovered(button, row_index) && !state.is_selected {
-                theme.colors.foreground
-            } else {
-                cell.time
-            };
-            (button, color)
-        });
-        let buttons: &[_] = if state.pointer_on_row { &buttons } else { &[] };
+        let cell = CellState::of(state.is_selected, state.is_hovered);
+        let mut item = ListItem::new(cell, icon, agent.name.clone());
+        if agent.error.is_some() {
+            item.name_color = Some(crate::renderer::failure_color(theme));
+        }
+        item.guides = Some(spawn_guides(app.agents(), index));
         let mark = super::cloud_mark(app, agent);
         let badge = agent_badge(theme, agent.plan_mode, mark.as_ref());
         let badge = with_zos_badge(badge, agent.plan_fallback.is_some(), theme);
+        item.badge = badge.map(ItemBadge::from_row);
         let cloud = agent_cloud(theme, app.cloud_agent_active(agent), mark.as_ref());
-        let end = AgentRowEnd::agent(ago.as_deref()).with_cloud(cloud.is_some());
-        tree_row(
-            self.width,
-            (&spawn_guides(app.agents(), index), theme.colors.faint),
-            icon,
-            (&agent.name, badge),
-            cell,
-            (&end, cloud),
-            buttons,
-        )
+        item.cloud = cloud.map(|cloud| ItemCloud {
+            text: cloud.text.to_owned(),
+            color: cloud.color,
+        });
+        item.end = ago.map(RowEnd::Text);
+        // The buttons show only under the pointer, muted like the time,
+        // and the one that is hovered lights up. A selected row's time
+        // is the selection color, which the button takes too.
+        if state.pointer_on_row {
+            let time = if state.is_selected {
+                theme.colors.on_selection
+            } else {
+                theme.colors.muted
+            };
+            item.buttons = AgentButton::ALL
+                .into_iter()
+                .map(|button| ItemButton {
+                    kind: button,
+                    color: if self.button_hovered(button, row_index) && !state.is_selected {
+                        theme.colors.foreground
+                    } else {
+                        time
+                    },
+                })
+                .collect();
+        }
+        item
     }
 
     /// The icon column of the agent at `index`: its fold marker, ▾ over
@@ -365,7 +352,7 @@ impl<'s> Swarm<'s> {
         }
     }
 
-    fn new_project_line<'a>(&self, state: RowState) -> Line<'a> {
+    fn new_project_line(&self, state: RowState) -> ListItem {
         let theme = self.theme;
         let cell = cell_style(
             theme,
@@ -373,7 +360,11 @@ impl<'s> Swarm<'s> {
             Style::default().fg(theme.colors.muted),
         );
         let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
-        list_row(self.width, 0, icon, "New project", cell, None)
+        ListItem::new(
+            CellState::of(state.is_selected, state.is_hovered),
+            icon,
+            "New project",
+        )
     }
 }
 

@@ -29,11 +29,12 @@ use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::{HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
-use crate::components::{cell_style, detail_row, list_row, CellState, StatusIcon, ROW_INSET};
+use crate::components::{CellState, StatusIcon, ROW_INSET};
 use crate::events::{wants_summary, ChannelSummary, POST_SUMMARY_MIN_CHARS};
-use crate::{App, Theme};
+use crate::view::{ListItem, ListRow, ListView, SecondRow};
+use crate::{App, PaneTab, SidePanelTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// What HISTORY says before the user posts in the channel.
 pub(super) const NO_MESSAGES: &str = "No messages yet. What you post in this channel is listed here, newest first; pick one to jump to it.";
@@ -62,45 +63,57 @@ pub(super) fn render_channel_history(
     let visible = (body.visible() / HISTORY_ROWS).max(1);
     let first = app.sync_channel_history_scroll(items.len(), visible);
     let width = body.width();
-    let lines: Vec<Line> = items
-        .iter()
-        .enumerate()
-        .skip(first)
-        .flat_map(|(index, item)| item_rows(app, &channel, (index, item), width, theme))
-        .take(body.visible())
-        .collect();
-    let view = ScrollView {
+    let mut used = 0;
+    let mut rows = Vec::new();
+    for (index, item) in items.iter().enumerate().skip(first) {
+        if used >= body.visible() {
+            break;
+        }
+        rows.push(ListRow::Item(history_item(
+            app,
+            &channel,
+            (index, item),
+            width,
+            theme,
+        )));
+        used += HISTORY_ROWS;
+    }
+    let list = ListView {
+        rows,
+        first,
+        total: items.len(),
+        ..ListView::default()
+    };
+    let scroll = ScrollView {
         total: items.len() * HISTORY_ROWS,
         visible: body.visible(),
         first: first * HISTORY_ROWS,
     };
-    body.draw(frame, lines, view, theme);
+    let tab = PaneTab::Side(SidePanelTab::ChannelHistory);
+    body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// Item `index`'s two rows: its kind and what it says, then, muted, when
-/// it was sent and where it went.
-fn item_rows(
+/// Item `index`: its kind and what it says, then, muted, when it was sent
+/// and where it went.
+fn history_item(
     app: &App,
     channel: &ChannelSummary,
     (index, item): (usize, &HistoryItem),
     width: usize,
     theme: &Theme,
-) -> [Line<'static>; HISTORY_ROWS] {
+) -> ListItem {
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(false, hovered);
-    let text = cell_style(theme, state, crate::components::list_primary(theme));
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
     let icon = StatusIcon::new(kind_mark(item.kind), theme.colors.muted);
-    let first = list_row(width, 0, icon, &shown_text(item, room), text, None);
-    let detail = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let second = detail_row(
-        width,
-        "",
-        &detail_text(channel, item),
-        (detail.bg, detail.text),
-        theme,
-    );
-    [first, second]
+    ListItem {
+        second: Some(SecondRow {
+            guides: String::new(),
+            text: detail_text(channel, item),
+            color: theme.colors.muted,
+        }),
+        ..ListItem::new(state, icon, shown_text(item, room))
+    }
 }
 
 /// The icon column of an item: where the message went.
