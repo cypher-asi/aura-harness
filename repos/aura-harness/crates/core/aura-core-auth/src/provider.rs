@@ -66,6 +66,15 @@ impl ProviderKind {
     pub const fn is_subscription(self) -> bool {
         matches!(self, Self::Chatgpt | Self::Claude | Self::OpenRouter)
     }
+
+    /// Whether one identity may link several accounts of this provider,
+    /// which the model layer then routes between: the plans with usage
+    /// windows (Claude, ChatGPT). OpenRouter bills one credit balance,
+    /// so a new link replaces the old one.
+    #[must_use]
+    pub const fn allows_several(self) -> bool {
+        matches!(self, Self::Chatgpt | Self::Claude)
+    }
 }
 
 impl fmt::Display for ProviderKind {

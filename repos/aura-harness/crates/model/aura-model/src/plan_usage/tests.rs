@@ -15,6 +15,7 @@ fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
 fn window(plan: Plan, window: &str, used: f64, resets_at: Option<u64>) -> PlanUsage {
     PlanUsage {
         plan,
+        account: None,
         window: window.to_string(),
         used,
         resets_at,

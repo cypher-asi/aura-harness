@@ -125,6 +125,8 @@ fn claim_with(owner: &str, env: &str) -> NodeClaim {
             headers: Vec::new(),
             system_preamble: None,
             placeholder: None,
+            account: None,
+            label: None,
         }],
         git: None,
         public_url: None,
@@ -291,6 +293,53 @@ async fn the_plan_resolver_answers_from_the_claim_only() {
         .inference_credential(ProviderKind::Chatgpt)
         .await
         .is_err());
+    assert!(
+        plans.accounts(ProviderKind::Claude).await.is_empty(),
+        "an older hub's claim names no accounts"
+    );
+}
+
+#[tokio::test]
+async fn the_plan_resolver_routes_between_the_accounts_the_claim_names() {
+    use aura_core_auth::{CredentialResolver, ProviderKind};
+    let node = CloudNode::new(&NodeConfig {
+        cloud_node: true,
+        ..NodeConfig::default()
+    });
+    let plans = Arc::new(PlanResolver::default());
+    node.attach_plans(Arc::clone(&plans));
+    let mut claim = claim_with("a11ce000", "AURA_A11CE000_INST01_CLAUDE");
+    let mut second = claim.plans[0].clone();
+    second.env = "AURA_A11CE000_INST01_2_CLAUDE".into();
+    second.placeholder = Some("bxds_two".into());
+    second.account = Some("link-b".into());
+    second.label = Some("b@x.com".into());
+    let mut empty = second.clone();
+    empty.env = "AURA_A11CE000_INST01_3_CLAUDE".into();
+    empty.account = None;
+    claim.plans[0].placeholder = Some("bxds_one".into());
+    claim.plans[0].account = Some("link-a".into());
+    claim.plans[0].label = Some("a@x.com".into());
+    claim.plans.extend([second, empty]);
+    node.apply_claim(claim, 8080);
+
+    let accounts = plans.accounts(ProviderKind::Claude).await;
+    let labels: Vec<&str> = accounts.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["a@x.com", "b@x.com"],
+        "a slot no account fills is left out"
+    );
+    let b = plans
+        .account_credential(ProviderKind::Claude, "link-b")
+        .await
+        .expect("b");
+    assert_eq!(b.bearer, "bxds_two");
+    let first = plans
+        .inference_credential(ProviderKind::Claude)
+        .await
+        .expect("the first");
+    assert_eq!(first.bearer, "bxds_one");
 }
 
 #[test]

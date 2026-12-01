@@ -62,6 +62,7 @@ fn run() -> CompareRun {
         turns: vec![turn()],
         plan_usage: vec![PlanShare {
             plan: crate::Plan::Claude,
+            account: None,
             window: "5h".to_string(),
             first: 0.10,
             last: 0.12,

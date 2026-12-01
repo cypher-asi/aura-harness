@@ -185,6 +185,7 @@ mod tests {
         let error = json!({"type": "rate_limit_exceeded"});
         let weekly = [PlanUsage {
             plan: Plan::Chatgpt,
+            account: None,
             window: "7d".to_string(),
             used: 1.0,
             resets_at: Some(90_000),

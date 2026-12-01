@@ -67,6 +67,8 @@ fn test_login_and_logout_take_a_provider() {
     ));
     app.handle_command("/logout anthropic");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Unlink(p)) if p == "claude"));
+    app.handle_command("/logout claude  b@x.com ");
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::Unlink(p)) if p == "claude b@x.com"));
     app.handle_command("/logout");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Logout)));
     app.handle_command("/login");

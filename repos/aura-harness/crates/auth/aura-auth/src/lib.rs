@@ -47,5 +47,5 @@ pub use aura_auth_zos::{ZosClient, ZosIdentity};
 // can pull token primitives without depending on the backend crate.
 pub use aura_core_auth::{
     AccessToken, AuthError as PrimitiveAuthError, CredentialResolver, InferenceCredential,
-    LinkStatus, LinkedAccount, Owner, ProviderKind, RefreshToken, Token,
+    LinkStatus, LinkedAccount, Owner, PlanAccount, ProviderKind, RefreshToken, Token,
 };

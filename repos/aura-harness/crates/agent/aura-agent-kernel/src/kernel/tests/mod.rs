@@ -139,6 +139,7 @@ fn reasoning_payload(entry: &aura_core_types::RecordEntry) -> serde_json::Value 
 }
 
 mod plan_fallback;
+mod plan_switch;
 mod policy;
 mod reasoning;
 mod sequence;

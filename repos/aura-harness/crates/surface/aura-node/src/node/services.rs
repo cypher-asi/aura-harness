@@ -115,7 +115,12 @@ impl Node {
         // everything else still goes to aura-router.
         let provider = if self.config.cloud_node {
             let resolver: Arc<dyn aura_core_auth::CredentialResolver> = plans.clone();
-            aura_model::routed_provider(Some(resolver))
+            let book = aura_model::PlanBook::at(
+                self.config
+                    .data_dir
+                    .join(aura_model::plan_pool::PLAN_STATUS_FILE),
+            );
+            aura_model::routed_provider_with(Some(resolver), Arc::new(book))
                 .context("building the cloud node's model provider")?
                 .provider
         } else {

@@ -1254,6 +1254,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "tempfile",
  "terminal_size",
  "thiserror 1.0.69",
  "tokio",

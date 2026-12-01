@@ -68,8 +68,8 @@ pub(crate) fn post_edit_check_from_env() -> aura_agent::PostEditCheckConfig {
 
 /// The model provider named by `--provider`: `mock` for tests and offline
 /// use; anything else routes `local/*` models to the local server
-/// (Ollama), `claude/*` and `chatgpt/*` to the linked plan, and everything
-/// else to aura-router.
+/// (Ollama), `claude/*` and `chatgpt/*` to the linked plan's accounts
+/// ([`plan_book`]), and everything else to aura-router.
 pub(crate) fn build_provider(
     name: &str,
     auth: &Arc<aura_auth::AuthManager>,
@@ -77,9 +77,26 @@ pub(crate) fn build_provider(
     let resolver: Arc<dyn aura_auth::CredentialResolver> = auth.clone();
     match name {
         "mock" => Ok(aura_model::mock_provider()),
-        _ => aura_model::routed_provider(Some(resolver)),
+        _ => aura_model::routed_provider_with(Some(resolver), plan_book()),
     }
     .context("building model provider")
+}
+
+/// What this process knows of the linked plan accounts' usage and limits,
+/// shared with the machine's other aura processes through
+/// `AURA_HOME/plan_status.json`; in memory alone without an `AURA_HOME`.
+pub(crate) fn plan_book() -> Arc<aura_model::PlanBook> {
+    static BOOK: std::sync::OnceLock<Arc<aura_model::PlanBook>> = std::sync::OnceLock::new();
+    let book = BOOK.get_or_init(|| {
+        let book = aura_config::AuraHome::resolve().map_or_else(
+            |_| aura_model::PlanBook::in_memory(),
+            |home| {
+                aura_model::PlanBook::at(home.path.join(aura_model::plan_pool::PLAN_STATUS_FILE))
+            },
+        );
+        Arc::new(book)
+    });
+    Arc::clone(book)
 }
 
 /// Everything [`build_hub`] wires together.

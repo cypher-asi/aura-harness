@@ -256,6 +256,7 @@ impl ModelRequestBuilder {
             prompt_cache_retention: self.prompt_cache_retention,
             cache_salt: self.cache_salt,
             plan_limit_fallback: self.plan_limit_fallback,
+            plan_affinity: None,
             metadata: self.metadata,
         })
     }

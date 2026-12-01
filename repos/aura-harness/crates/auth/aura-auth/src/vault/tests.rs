@@ -3,12 +3,16 @@ use aura_core_auth::LinkStatus;
 use chrono::Utc;
 
 fn link(id: &str, owner: Owner, provider: ProviderKind) -> LinkedAccount {
+    account(id, owner, provider, "sub")
+}
+
+fn account(id: &str, owner: Owner, provider: ProviderKind, subject: &str) -> LinkedAccount {
     LinkedAccount {
         id: id.into(),
         provider,
         owner,
-        subject: "sub".into(),
-        label: "a@b.c".into(),
+        subject: subject.into(),
+        label: format!("{subject}@b.c"),
         client_id: "client".into(),
         plan_enabled: true,
         expires_at: Utc::now(),
@@ -84,7 +88,7 @@ fn tokens_are_read_again_when_the_index_has_another_expiry() {
 }
 
 #[test]
-fn links_are_scoped_by_owner_and_replaced_per_provider() {
+fn links_are_scoped_by_owner_and_replaced_per_account() {
     let dir = tempfile::tempdir().unwrap();
     let vault = Vault::files_at(dir.path());
     let first = link("l1", zos("u"), ProviderKind::Chatgpt);
@@ -110,6 +114,55 @@ fn links_are_scoped_by_owner_and_replaced_per_provider() {
         "replaced link secret removed"
     );
     assert_eq!(vault.tokens(&second).unwrap().access_token, "a3");
+}
+
+#[test]
+fn several_accounts_of_a_plan_stay_linked_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::files_at(dir.path());
+    let put = |l: &LinkedAccount| vault.put_link(l, &tokens(&l.id)).unwrap();
+    put(&account("a", zos("u"), ProviderKind::Claude, "alice"));
+    put(&account("b", zos("u"), ProviderKind::Claude, "bob"));
+    put(&account("c", zos("u"), ProviderKind::Claude, "carol"));
+    let ids = |v: &Vault| -> Vec<String> {
+        v.links_of(&zos("u"), ProviderKind::Claude)
+            .into_iter()
+            .map(|l| l.id)
+            .collect()
+    };
+    assert_eq!(ids(&vault), ["a", "b", "c"]);
+
+    // Signing in to bob again replaces bob's link in its place.
+    let again = account("b2", zos("u"), ProviderKind::Claude, "bob");
+    put(&again);
+    assert_eq!(ids(&vault), ["a", "b2", "c"]);
+    assert!(vault.link_by_id(&zos("u"), "b").is_none());
+    assert_eq!(vault.tokens(&again).unwrap().access_token, "b2");
+
+    // A link that needs a new sign-in is passed over for the first usable one.
+    let mut stale = vault.link_by_id(&zos("u"), "a").unwrap();
+    stale.status = LinkStatus::ReauthRequired {
+        reason: "revoked".into(),
+    };
+    vault.update_link(&stale).unwrap();
+    assert_eq!(
+        vault.link(&zos("u"), ProviderKind::Claude).unwrap().id,
+        "b2"
+    );
+}
+
+#[test]
+fn a_provider_with_one_account_replaces_its_link_on_another_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::files_at(dir.path());
+    let first = account("k1", Owner::Local, ProviderKind::OpenRouter, "one");
+    vault.put_link(&first, &tokens("a")).unwrap();
+    let second = account("k2", Owner::Local, ProviderKind::OpenRouter, "two");
+    vault.put_link(&second, &tokens("b")).unwrap();
+    let links = vault.links_of(&Owner::Local, ProviderKind::OpenRouter);
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].id, "k2");
+    assert!(vault.tokens(&first).is_none());
 }
 
 #[cfg(unix)]
@@ -186,6 +239,22 @@ fn move_links_keeps_existing_target_links() {
         vault.link(&zos("u"), ProviderKind::Claude).unwrap().id,
         "zos-claude"
     );
+}
+
+#[test]
+fn move_links_adds_another_account_of_the_same_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::files_at(dir.path());
+    let put = |l: &LinkedAccount| vault.put_link(l, &tokens(&l.id)).unwrap();
+    put(&account("mine", zos("u"), ProviderKind::Claude, "alice"));
+    put(&account("local", Owner::Local, ProviderKind::Claude, "bob"));
+    assert_eq!(vault.move_links(&Owner::Local, &zos("u")).unwrap(), 1);
+    let ids: Vec<String> = vault
+        .links_of(&zos("u"), ProviderKind::Claude)
+        .into_iter()
+        .map(|l| l.id)
+        .collect();
+    assert_eq!(ids, ["mine", "local"]);
 }
 
 #[test]

@@ -82,6 +82,7 @@ fn claude(headers: &HeaderMap) -> Vec<PlanUsage> {
                 text(headers, &format!("{UNIFIED_PREFIX}{window}-reset")).and_then(unix_seconds);
             Some(PlanUsage {
                 plan: Plan::Claude,
+                account: None,
                 window: window.to_string(),
                 used,
                 resets_at,
@@ -246,6 +247,7 @@ fn chatgpt(headers: &HeaderMap, now_unix: u64) -> Vec<PlanUsage> {
             let has_data = percent > 0.0 || minutes.is_some_and(|m| m > 0) || resets_at.is_some();
             has_data.then(|| PlanUsage {
                 plan: Plan::Chatgpt,
+                account: None,
                 window: minutes
                     .filter(|m| *m > 0)
                     .map_or_else(|| slot.to_string(), window_name),
