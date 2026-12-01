@@ -170,9 +170,9 @@ fn plan_line(why: &str, held: &Held<'_>) -> (bool, String) {
         Some((plan, _)) => (
             false,
             format!(
-                "waiting on a plan limit ({why}). Their work waits and carries on once a model \
-                 call works again; to go on sooner, link another {} account, or say they may \
-                 use zOS credits until then.",
+                "waiting on a plan limit ({why}). Their work waits and carries on once {}; to go \
+                 on sooner, link another {} account, or say they may use zOS credits until then.",
+                carries_on(held.trouble),
                 plan.label()
             ),
         ),
@@ -180,9 +180,18 @@ fn plan_line(why: &str, held: &Held<'_>) -> (bool, String) {
             false,
             format!(
                 "waiting on a usage or credit limit ({why}). Their work waits and carries on \
-                 once a model call works again."
+                 once {}.",
+                carries_on(held.trouble)
             ),
         ),
+    }
+}
+
+/// What a member held on `trouble` waits for before it carries on.
+fn carries_on(trouble: &Trouble) -> &'static str {
+    match trouble {
+        Trouble::PlanLimit(why) => crate::event_loop::recover::plan_wait_until(why),
+        _ => "a model call works again",
     }
 }
 

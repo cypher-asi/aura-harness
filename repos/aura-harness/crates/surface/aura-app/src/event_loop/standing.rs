@@ -163,8 +163,9 @@ pub(crate) fn state_of(hub: &AgentHub, agent: AgentId) -> StateView {
             Some(format!("{why}; it carries on once a sign-in works again")),
         ),
         LiveState::PlanLimit(why) => {
+            let until = crate::event_loop::recover::plan_wait_until(&why);
             let why: String = why.chars().take(WHY_CHARS).collect();
-            let why = format!("{why}; its work waits until a model call works again");
+            let why = format!("{why}; its work waits until {until}");
             view(PLAN_LIMIT_STATE, Some(why))
         }
         LiveState::Starting(step) => {

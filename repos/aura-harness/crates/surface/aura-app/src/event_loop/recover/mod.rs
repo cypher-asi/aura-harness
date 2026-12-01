@@ -10,6 +10,8 @@
 //!
 //! - a sign-in pause, once any model call works again or the user signs
 //!   in, and its cooldown is over: the agent is asked to carry on;
+//! - a plan or credit limit, at the reset its error names, else once any
+//!   model call works again; either way on a sign-in: asked to carry on;
 //! - a turn that failed on transient trouble while it owed a report,
 //!   after 1, 2 then 4 minutes: asked to carry on, up to
 //!   [`state::MAX_TURN_RETRIES`] times;
@@ -24,7 +26,7 @@
 mod state;
 mod trouble;
 
-pub(crate) use state::Recovery;
+pub(crate) use state::{reset_in, Recovery};
 pub(crate) use trouble::{names_a_spent_limit, Trouble};
 
 use super::agent_events::AgentUi;
@@ -83,7 +85,7 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
         Trouble::PlanLimit(_) if hub.inbox.owed_by(agent) == 0 => return false,
         Trouble::PlanLimit(why) => {
             warn!(%agent, %why, "A plan or credit limit stopped the turn; its work waits");
-            hub.recovery.pause_for_plan(agent, why);
+            hub.recovery.pause_for_plan(agent, why, now);
             plan_note(why)
         }
         Trouble::Transient(_) if hub.inbox.owed_by(agent) == 0 => return false,
@@ -144,7 +146,8 @@ pub(crate) fn started(state: &LoopState<'_>, agent: AgentId) {
     state.hub.recovery.started(agent);
 }
 
-/// The user signed in: every agent waiting for a sign-in may go on.
+/// The user signed in or linked an account: every agent waiting for a
+/// sign-in or held on a plan limit may go on.
 pub(crate) async fn signed_in(state: &mut LoopState<'_>) {
     state.hub.recovery.signed_in();
     tick(state).await;
@@ -168,7 +171,10 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
         }
         match hold {
             Hold::SignIn { .. } => resume(state, agent, SIGNED_IN).await,
-            Hold::PlanLimit { .. } => resume(state, agent, PLAN_ROOM).await,
+            Hold::PlanLimit { cleared, .. } => {
+                let opening = if cleared { PLAN_ROOM } else { PLAN_RESET };
+                resume(state, agent, opening).await;
+            }
             Hold::Turn { why, .. } => resume(state, agent, &after_error(&why)).await,
             Hold::Start { .. } => {
                 info!(%agent, "Retrying a cloud start");
@@ -236,16 +242,33 @@ async fn resume(state: &mut LoopState<'_>, agent: AgentId, opening: &str) {
 /// The opening of the prompt resuming an agent whose sign-in works again.
 const SIGNED_IN: &str = "Your model sign-in works again.";
 
-/// The opening of the prompt resuming an agent whose plan has room again.
-const PLAN_ROOM: &str = "A model call works again, so the plan limit that stopped you has cleared.";
+/// The opening of the prompt resuming an agent held on a plan limit once
+/// a model call worked or an account was linked, either of which may
+/// mean room.
+const PLAN_ROOM: &str = "The plan limit that stopped you may have room again.";
+
+/// The opening of the prompt resuming an agent held until the reset its
+/// plan limit named.
+const PLAN_RESET: &str = "The plan limit that stopped you has reset.";
 
 /// What a chat says while its agent waits out a plan or credit limit.
 fn plan_note(why: &str) -> String {
+    let until = plan_wait_until(why);
     let why = why.trim().trim_end_matches('.');
     format!(
-        "Waiting on a plan limit: {why}. Its work waits, and it carries on once a model call works \
-         again. It is not retried until then."
+        "Waiting on a plan limit: {why}. Its work waits, and it carries on once {until}. It is \
+         not retried until then."
     )
+}
+
+/// What an agent held on the plan or credit limit `why` waits for,
+/// short of a sign-in.
+pub(crate) fn plan_wait_until(why: &str) -> &'static str {
+    if reset_in(why).is_some() {
+        "the limit resets"
+    } else {
+        "a model call works again"
+    }
 }
 
 /// The opening of the prompt retrying a turn that failed on `why`.

@@ -1072,8 +1072,12 @@ member did and act on its members (`coordinator_view/troubles.rs`,
 `stalled` or `failed` where they used to say `free`; a working or free
 member's line is as before. `get_agent_state` says `waiting on a plan
 limit` with why, and `assign` to a held member says its work waits until
-a model call works again. Rows of `list_agents` and `get_agent_state`
-add `update_failed`, `low_disk` and `plan_fallback` only when they apply.
+the limit resets, or, when its error names no reset, until a model call
+works again. Another member's call working says nothing of a held
+member's account, so it doesn't end a hold that names its reset; a
+sign-in or a newly linked account ends any. Rows of `list_agents` and
+`get_agent_state` add `update_failed`, `low_disk` and `plan_fallback`
+only when they apply.
 
 **Word of a held member, once.** A sign-in or plan-limit hold of a
 member that owes work is diagnosed when it starts:

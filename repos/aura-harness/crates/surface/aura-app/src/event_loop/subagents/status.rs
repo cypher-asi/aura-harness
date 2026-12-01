@@ -402,7 +402,8 @@ pub(crate) enum LiveState {
     /// that works, its work kept
     SignIn(String),
     /// A plan or credit limit stopped it, for this reason: its work
-    /// waits until a model call works again
+    /// waits until the reset the reason names, or, naming none, until a
+    /// model call works again
     PlanLimit(String),
     /// Its work failed, or stalled, because of `why`
     Failed {

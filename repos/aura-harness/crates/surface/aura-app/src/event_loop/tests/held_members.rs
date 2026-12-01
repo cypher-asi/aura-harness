@@ -1,6 +1,7 @@
 //! A member a spent plan holds shows as held wherever its coordinator
-//! looks, and its channel hears of it once: not again each time another
-//! agent's call lets the hold go, only once a call of its own worked.
+//! looks, and its channel hears of it once: not again when a sign-in
+//! lets the hold go, only once a call of its own worked. Another agent's
+//! call working doesn't let it go before the reset its limit named.
 
 use super::inbox::{assign_footer_asking, channel_with_member, code};
 use super::*;
@@ -83,9 +84,15 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     flush(&state).await;
     assert_eq!(posts(&state, member).len(), 1);
 
-    // The coordinator's call works: the hold goes, but the member wasn't
-    // heard from, so it is still told of.
+    // The coordinator's call works, which says nothing of the member's
+    // account: it waits for the reset its limit named.
     recover::model_worked(&mut state, coordinator).await;
+    assert!(state.hub.recovery.plan_wait(member).is_some());
+    assert!(!state.hub.is_running(member));
+    // An account is linked: the hold goes, but the member wasn't heard
+    // from, so it is still told of.
+    recover::signed_in(&mut state).await;
+    assert!(state.hub.recovery.plan_wait(member).is_none());
     assert!(state.hub.coordinated.troubles.told(member));
     // Its own call works as it carries on: its next hold is news.
     while state.hub.is_running(member) {

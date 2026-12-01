@@ -6,8 +6,9 @@
 //!
 //! A refused sign-in is a 401 or a 403 that is not Cloudflare's. No
 //! credits left (402) and a plan's usage limit are [`Trouble::PlanLimit`]:
-//! the owed work waits, and goes on when a model call works again, rather
-//! than being dropped and retried on a timer.
+//! the owed work waits, and goes on at the reset the limit names (or,
+//! naming none, when a model call works again), rather than being dropped
+//! and retried on a timer.
 
 use aura_agent::{AgentError, AgentLoopResult};
 
