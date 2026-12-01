@@ -26,7 +26,10 @@
 //!    - a number that follows a word in the query must match the first
 //!      number segment after the word's segment (word segments may come
 //!      between), so it names the version: `opus 4` matches
-//!      `claude-opus-4-7` and `gpt 4` does not match `gpt-5-4`;
+//!      `claude-opus-4-7` and `gpt 4` does not match `gpt-5-4`; with no
+//!      number segment after the word's, it must start the numbers right
+//!      before it, the version of names that put it first: `sol 6.1`
+//!      matches `gpt-6-1-sol`;
 //!    - any other token matches an equal segment, or, from three
 //!      characters on, a segment it starts (`deep` -> `deepseek`); `op`
 //!      does not match `openrouter`, and `o3` matches only `o3`.
@@ -43,7 +46,10 @@
 //! Opus rather than OpenRouter's or aura-router's, even when another
 //! route lists a newer version or the current model is on another
 //! route; a release rather than a preview, experimental, distilled or
-//! free variant; higher [`ModelTier`]; higher version (the numbers in its
+//! free variant; higher [`ModelTier`] of its line (its key without the
+//! numbers), which is the tier of the line's newest version among the
+//! matches, so `sol` names GPT-6.2 Sol rather than GPT-5.6 Sol, the
+//! strongest model of its generation; higher version (the numbers in its
 //! key, a dated snapshot's date left out); served on the route of the
 //! current model (so switching from Sonnet to Haiku on aura-router stays
 //! there, even when OpenRouter lists the same model); shorter key, a
@@ -61,6 +67,7 @@
 //! matches: the caller can then tell the user which sign-in it needs.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 use crate::model_catalog::{backend_for, model_key, ModelBackend, ModelTier, GATE_MODEL_ID};
 
@@ -193,9 +200,22 @@ fn best<'a, 'c>(
 where
     'a: 'c,
 {
+    let matches: Vec<_> = matches
+        .map(|(position, candidate)| (position, candidate, line(&model_key(candidate.id))))
+        .collect();
+    let mut newest: HashMap<&str, (Vec<u32>, ModelTier)> = HashMap::new();
+    for (_, candidate, line) in &matches {
+        let found = (version(&model_key(candidate.id)), candidate.tier);
+        if newest.get(line.as_str()).is_none_or(|best| found > *best) {
+            newest.insert(line, found);
+        }
+    }
     matches
-        .max_by_key(|(position, candidate)| Rank::of(candidate, *position, current_route))
-        .map(|(_, candidate)| candidate.id)
+        .iter()
+        .max_by_key(|(position, candidate, line)| {
+            Rank::of(candidate, newest[line.as_str()].1, *position, current_route)
+        })
+        .map(|(_, candidate, _)| candidate.id)
 }
 
 /// How good a match a candidate is; the greater rank wins. Fields are
@@ -205,7 +225,9 @@ struct Rank {
     available: bool,
     on_linked_plan: bool,
     is_release: bool,
-    tier: ModelTier,
+    /// The tier of the newest matching version of the candidate's
+    /// [`line`] (the strongest, when routes tier it differently).
+    line_tier: ModelTier,
     version: Vec<u32>,
     on_current_route: bool,
     shorter_key: Reverse<usize>,
@@ -214,7 +236,12 @@ struct Rank {
 }
 
 impl Rank {
-    fn of(candidate: &AliasCandidate<'_>, position: usize, current: Option<ModelBackend>) -> Self {
+    fn of(
+        candidate: &AliasCandidate<'_>,
+        line_tier: ModelTier,
+        position: usize,
+        current: Option<ModelBackend>,
+    ) -> Self {
         let key = model_key(candidate.id);
         let backend = backend_for(candidate.id);
         Self {
@@ -222,7 +249,7 @@ impl Rank {
             on_linked_plan: candidate.available
                 && matches!(backend, ModelBackend::Claude | ModelBackend::Chatgpt),
             is_release: is_release(candidate.id),
-            tier: candidate.tier,
+            line_tier,
             version: version(&key),
             on_current_route: current == Some(backend),
             shorter_key: Reverse(without_date(&key).len()),
@@ -271,6 +298,21 @@ fn version(key: &str) -> Vec<u32> {
         }
     }
     version
+}
+
+/// The model line of `key` (a [`model_key`]): its words without the
+/// numbers, so every version of a model shares it (`gpt-6-2-sol` and
+/// `gpt-5-6-sol` are `gpt-sol`, `qwen3` and `qwen2-5` are `qwen`).
+fn line(key: &str) -> String {
+    words(key)
+        .into_iter()
+        .filter(|segment| !is_number(segment))
+        .map(|segment| match suffix_number(segment) {
+            Some(_) => segment.trim_end_matches(|c: char| c.is_ascii_digit()),
+            None => segment,
+        })
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// `key` without a trailing date snapshot: a last segment of four or
@@ -340,7 +382,8 @@ enum Previous {
 /// Whether `tokens` appear in order among `segments[start..]`, the token
 /// before them being `previous`. A number after a number must match the
 /// next segment; a number after a word must match the first number
-/// segment left, so it is bound to the word's version.
+/// segment left, or, with none left, start the numbers right before the
+/// word ([`version_before`]), so it is bound to the word's version.
 ///
 /// Backtracks over every place a word or a leading number can match, so
 /// an early partial match cannot hide a later full one (`4 5` in
@@ -368,8 +411,20 @@ fn tokens_match(tokens: &[&str], segments: &[&str], start: usize, previous: Prev
             .enumerate()
             .skip(start)
             .find(|(_, segment)| is_number(segment))
-            .is_some_and(|(at, _)| number_matches_at(token, rest, segments, at)),
+            .map(|(at, _)| at)
+            .or_else(|| version_before(segments, start.checked_sub(1)?))
+            .is_some_and(|at| number_matches_at(token, rest, segments, at)),
     }
+}
+
+/// Where the number segments right before `segments[word]` start, when
+/// there are any: `gpt-6-2-sol` puts Sol's version before its name.
+fn version_before(segments: &[&str], word: usize) -> Option<usize> {
+    let first = segments[..word]
+        .iter()
+        .rposition(|segment| !is_number(segment))
+        .map_or(0, |at| at + 1);
+    (first < word).then_some(first)
 }
 
 /// Whether the number `token` equals `segments[at]` and the `rest` of the

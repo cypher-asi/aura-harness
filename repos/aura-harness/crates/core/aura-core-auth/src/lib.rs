@@ -39,7 +39,9 @@ pub use oauth::{
     AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant, LinkStatus,
     LinkedAccount, LoopbackRedirect, OAuthTokens, RedirectStrategy,
 };
-pub use provider::{Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER};
+pub use provider::{
+    Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER, CODEX_CLIENT_VERSION,
+};
 pub use traits::{CredentialResolver, IdentityProvider, SubscriptionProvider};
 
 /// Errors produced by pure auth primitives.

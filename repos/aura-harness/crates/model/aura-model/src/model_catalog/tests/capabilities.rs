@@ -15,6 +15,22 @@ fn tiers_are_inferred_from_the_model_name() {
 }
 
 #[test]
+fn gpt_6_lines_rank_astra_over_sol_over_terra_and_luna() {
+    assert_eq!(infer_tier("chatgpt/gpt-6.2-astra"), ModelTier::Frontier);
+    assert_eq!(infer_tier("aura-gpt-6-astra"), ModelTier::Frontier);
+    assert_eq!(infer_tier("chatgpt/gpt-6.2-sol"), ModelTier::Standard);
+    assert_eq!(
+        infer_tier("openrouter/openai/gpt-6.1-sol"),
+        ModelTier::Standard
+    );
+    assert_eq!(infer_tier("chatgpt/gpt-6.1-terra"), ModelTier::Fast);
+    assert_eq!(infer_tier("chatgpt/gpt-6-luna"), ModelTier::Fast);
+    // Before GPT-6, Sol was the strongest line.
+    assert_eq!(infer_tier("chatgpt/gpt-5.6-sol"), ModelTier::Frontier);
+    assert_eq!(infer_tier("chatgpt/gpt-5.6-terra"), ModelTier::Standard);
+}
+
+#[test]
 fn replies_may_be_as_long_as_each_api_allows() {
     for (model, limit) in [
         ("aura-claude-opus-5-5", 128_000),

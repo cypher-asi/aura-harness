@@ -57,8 +57,8 @@ fn a_failed_attempt_escalates_to_the_cheapest_model_one_tier_up() {
     assert_eq!(up(SONNET, &claude()).as_deref(), Some(OPUS));
     assert_eq!(
         up(SONNET, &all()).as_deref(),
-        Some("chatgpt/gpt-5.4"),
-        "the cheaper of the frontier models"
+        Some("aura-gpt-5-4"),
+        "the cheapest of the frontier models"
     );
     assert_eq!(up(LOCAL, &claude()).as_deref(), Some(HAIKU));
     assert_eq!(up(OPUS, &claude()), None, "nothing is stronger");

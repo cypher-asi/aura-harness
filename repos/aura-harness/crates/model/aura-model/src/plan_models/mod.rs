@@ -1,6 +1,10 @@
 //! Live model lists for linked plans, so the selector shows what the
 //! plan can actually use instead of a list baked into the binary.
 
+mod chatgpt;
+#[cfg(test)]
+mod tests;
+
 use std::time::Duration;
 
 use aura_core_auth::{CredentialResolver, InferenceCredential, ProviderKind};
@@ -14,6 +18,8 @@ use crate::model_catalog::{
     OPENROUTER_PREFIX,
 };
 use crate::ReasonerError;
+
+pub use chatgpt::fetch_chatgpt_models;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Guards against a server that keeps reporting `has_more`.
@@ -264,136 +270,4 @@ fn per_million(per_token: Option<&str>) -> Option<f64> {
         .ok()
         .filter(|v| v.is_finite() && *v >= 0.0)
         .map(|v| v * 1_000_000.0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use async_trait::async_trait;
-    use aura_core_auth::AuthError;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    /// Answer one HTTP request with `body` as JSON; the handle yields the
-    /// lowercased raw request.
-    async fn serve_json_once(
-        body: &'static str,
-    ) -> (std::net::SocketAddr, tokio::task::JoinHandle<String>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut buf = vec![0u8; 8192];
-            let n = socket.read(&mut buf).await.unwrap();
-            socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
-            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
-        });
-        (addr, server)
-    }
-
-    struct Linked;
-
-    #[async_trait]
-    impl CredentialResolver for Linked {
-        async fn inference_credential(
-            &self,
-            provider: ProviderKind,
-        ) -> Result<InferenceCredential, AuthError> {
-            Ok(InferenceCredential {
-                provider,
-                bearer: "plan-token".into(),
-                headers: vec![("anthropic-beta".into(), "oauth-2025-04-20".into())],
-                system_preamble: None,
-            })
-        }
-    }
-
-    #[tokio::test]
-    async fn lists_plan_models_with_the_plan_credential() {
-        let body = r#"{"data":[
-            {"type":"model","id":"claude-opus-5-5","display_name":"Claude Opus 5.5"},
-            {"type":"model","id":"claude-sonnet-5","display_name":""}
-        ],"has_more":false,"last_id":"claude-sonnet-5"}"#;
-        let (addr, server) = serve_json_once(body).await;
-
-        let models = fetch_claude_models_from(&Linked, &format!("http://{addr}"))
-            .await
-            .unwrap();
-        assert_eq!(models.len(), 2);
-        assert_eq!(models[0].id, "claude/claude-opus-5-5");
-        assert_eq!(models[0].label, "Claude Opus 5.5");
-        assert_eq!(models[1].label, "claude-sonnet-5");
-        assert_eq!(models[1].backend, ModelBackend::Claude);
-
-        let raw = server.await.unwrap();
-        assert!(raw.starts_with("get /v1/models?limit=1000"));
-        assert!(raw.contains("authorization: bearer plan-token"));
-        assert!(raw.contains("anthropic-beta: oauth-2025-04-20"));
-    }
-
-    #[tokio::test]
-    async fn lists_tool_capable_openrouter_models_with_limits_and_prices() {
-        let body = r#"{"data":[
-            {"id":"anthropic/claude-sonnet-4.6","name":"Anthropic: Claude Sonnet 4.6",
-             "context_length":200000,
-             "pricing":{"prompt":"0.000003","completion":"0.000015",
-                        "input_cache_read":"0.0000003","input_cache_write":"0.00000375"},
-             "top_provider":{"max_completion_tokens":64000},
-             "supported_parameters":["tools","reasoning"]},
-            {"id":"some/no-tools","name":"No Tools","supported_parameters":["temperature"]},
-            {"id":"meta-llama/llama-4:free","pricing":{"prompt":"-1","completion":"0"},
-             "supported_parameters":["tools"]}
-        ]}"#;
-        let (addr, server) = serve_json_once(body).await;
-
-        let models = fetch_openrouter_models_from(&Linked, &format!("http://{addr}/"))
-            .await
-            .unwrap();
-        assert_eq!(models.len(), 2);
-        let (option, info) = &models[0];
-        assert_eq!(option.id, "openrouter/anthropic/claude-sonnet-4.6");
-        assert_eq!(option.label, "Anthropic: Claude Sonnet 4.6");
-        assert_eq!(option.backend, ModelBackend::OpenRouter);
-        assert!(option.installed);
-        assert_eq!(info.context_window, Some(200_000));
-        assert_eq!(info.max_output, Some(64_000));
-        let price = info.price.unwrap();
-        assert!((price.input - 3.0).abs() < 1e-9);
-        assert!((price.output - 15.0).abs() < 1e-9);
-        assert!((price.cache_read - 0.3).abs() < 1e-9);
-        assert!((price.cache_write - 3.75).abs() < 1e-9);
-
-        let (free, free_info) = &models[1];
-        assert_eq!(free.id, "openrouter/meta-llama/llama-4:free");
-        assert_eq!(free.label, "meta-llama/llama-4:free");
-        assert_eq!(free_info.context_window, None);
-        assert_eq!(free_info.max_output, None);
-        assert_eq!(free_info.price, None);
-
-        let raw = server.await.unwrap();
-        assert!(raw.starts_with("get /v1/models "));
-        assert!(raw.contains("authorization: bearer plan-token"));
-        assert!(raw.contains("anthropic-beta: oauth-2025-04-20"));
-    }
-
-    #[test]
-    fn openrouter_cache_prices_default_to_the_prompt_price() {
-        let pricing = OpenRouterPricing {
-            prompt: Some("0.000002".into()),
-            completion: Some("0.000008".into()),
-            input_cache_read: None,
-            input_cache_write: Some("garbage".into()),
-        };
-        let price = openrouter_price(&pricing).unwrap();
-        assert!((price.cache_read - 2.0).abs() < 1e-9);
-        assert!((price.cache_write - 2.0).abs() < 1e-9);
-    }
 }

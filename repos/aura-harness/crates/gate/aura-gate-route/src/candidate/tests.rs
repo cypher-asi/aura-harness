@@ -7,7 +7,9 @@ use aura_model::model_catalog::{
 
 use super::{candidates, current, runnable, Candidate};
 use crate::fixed_pick;
-use crate::fixtures::{ids, signed_in, versions, with_local, LOCAL, NEW_OPUS, NEW_SONNET};
+use crate::fixtures::{
+    ids, signed_in, versions, with_local, ASTRA, LOCAL, LUNA, NEW_OPUS, NEW_SONNET, SOL,
+};
 
 #[test]
 fn nothing_signed_in_routes_among_installed_local_models() {
@@ -74,15 +76,21 @@ fn every_sign_in_keeps_one_route_per_model_on_the_plan() {
         ids(&all),
         [
             LOCAL,
+            LUNA,
             "claude/claude-haiku-4-5",
-            "chatgpt/gpt-5.4",
+            "chatgpt/gpt-6.1-terra",
+            SOL,
+            "aura-gpt-5-4",
             "claude/claude-sonnet-4-6",
             "claude/claude-opus-4-7",
-        ]
+            ASTRA,
+        ],
+        "GPT-5.4 stays on the router: the ChatGPT plan no longer lists it"
     );
     assert_eq!(
         fixed_pick(&all).map(|c| c.id.as_str()),
-        Some("claude/claude-sonnet-4-6")
+        Some(SOL),
+        "the cheaper standard model"
     );
 }
 
@@ -114,10 +122,12 @@ fn without_a_standard_model_the_strongest_is_picked() {
     let chatgpt = candidates(&with_local(), signed_in(&[ProviderKind::Chatgpt]), |_| {
         false
     });
-    assert_eq!(
-        fixed_pick(&chatgpt).map(|c| c.id.as_str()),
-        Some("chatgpt/gpt-5.4")
-    );
+    assert_eq!(fixed_pick(&chatgpt).map(|c| c.id.as_str()), Some(SOL));
+    let no_standard: Vec<Candidate> = chatgpt
+        .into_iter()
+        .filter(|c| c.tier != ModelTier::Standard)
+        .collect();
+    assert_eq!(fixed_pick(&no_standard).map(|c| c.id.as_str()), Some(ASTRA));
 }
 
 #[test]

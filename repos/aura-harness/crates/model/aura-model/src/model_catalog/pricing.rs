@@ -46,6 +46,8 @@ const PRICES: &[(&str, Price)] = &[
     ("claude-haiku-5-5", price(0.1, 0.5, 0.125, 0.01)),
     ("claude-haiku-4-5", price(1.0, 5.0, 1.25, 0.1)),
     ("claude-3-5-haiku", price(0.8, 4.0, 1.0, 0.08)),
+    ("gpt-6-2-astra", price(8.0, 40.0, 10.0, 0.4)),
+    ("gpt-6-2-sol", price(2.0, 10.0, 2.5, 0.1)),
     ("gpt-6-astra", price(10.0, 50.0, 12.5, 1.0)),
     ("gpt-6-1-sol", price(2.0, 10.0, 2.5, 0.1)),
     ("gpt-6-1-terra", price(1.0, 5.0, 1.25, 0.05)),

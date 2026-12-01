@@ -1,37 +1,42 @@
 //! Reloading the live model lists and probing the local server.
 
+use std::future::Future;
+
+use aura_model::plan_models::{fetch_chatgpt_models, fetch_claude_models, fetch_openrouter_models};
+
 use super::*;
 
 impl ModelSelection {
-    /// Reload the model lists of the linked Claude plan and OpenRouter
-    /// account, concurrently. Returns a user-facing note (one line per
-    /// provider) when a linked provider's list could not be loaded; the
-    /// list saved when it last loaded is used then, else the built-in one.
+    /// Reload the model lists of the linked Claude and ChatGPT plans and
+    /// OpenRouter account, concurrently. Returns a user-facing note (one
+    /// line per provider) when a linked provider's list could not be
+    /// loaded, then showing the list saved when it last loaded, else the
+    /// built-in one; or when the selected ChatGPT model is not on its
+    /// plan's list.
     pub async fn refresh_plans(&mut self, resolver: &dyn CredentialResolver) -> Option<String> {
-        let claude = self.auth.can_use(ProviderKind::Claude);
-        let openrouter = self.auth.can_use(ProviderKind::OpenRouter);
-        let (claude_listed, openrouter_listed) = tokio::join!(
-            async {
-                if claude {
-                    let listed = aura_model::plan_models::fetch_claude_models(resolver).await;
-                    Some(listed.map_err(|e| e.to_string()))
-                } else {
-                    None
-                }
-            },
-            async {
-                if openrouter {
-                    let listed = aura_model::plan_models::fetch_openrouter_models(resolver).await;
-                    Some(listed.map_err(|e| e.to_string()))
-                } else {
-                    None
-                }
-            },
+        let linked = |provider| self.auth.can_use(provider);
+        let (claude_listed, chatgpt_listed, openrouter_listed) = tokio::join!(
+            listed_if(linked(ProviderKind::Claude), fetch_claude_models(resolver)),
+            listed_if(
+                linked(ProviderKind::Chatgpt),
+                fetch_chatgpt_models(resolver)
+            ),
+            listed_if(
+                linked(ProviderKind::OpenRouter),
+                fetch_openrouter_models(resolver)
+            ),
         );
         let claude_note = match claude_listed {
             Some(listed) => self.plans_listed(listed),
             None => {
                 self.set_backend_models(ModelBackend::Claude, Vec::new());
+                None
+            }
+        };
+        let chatgpt_note = match chatgpt_listed {
+            Some(listed) => self.chatgpt_listed(listed),
+            None => {
+                self.set_backend_models(ModelBackend::Chatgpt, Vec::new());
                 None
             }
         };
@@ -42,7 +47,7 @@ impl ModelSelection {
                 None
             }
         };
-        let notes: Vec<String> = [claude_note, openrouter_note]
+        let notes: Vec<String> = [claude_note, chatgpt_note, openrouter_note]
             .into_iter()
             .flatten()
             .collect();
@@ -101,34 +106,95 @@ impl ModelSelection {
         &mut self,
         listed: Result<Vec<(ModelOption, LiveModelInfo)>, String>,
     ) -> Option<String> {
-        let saved_at = self.saved_path(OPENROUTER_MODELS_FILE);
-        let (entries, note) = match listed {
+        let (problem, shown) =
+            self.take_listing(ModelBackend::OpenRouter, OPENROUTER_MODELS_FILE, listed)?;
+        warn!(error = %problem, "Failed to list OpenRouter models");
+        Some(format!(
+            "Couldn't load your OpenRouter account's model list ({problem}); {shown}. Any model \
+             works with /model openrouter/<vendor>/<model>."
+        ))
+    }
+
+    /// Take in the ChatGPT plan's model list as `listed` just now, or why
+    /// it could not be, and publish the context windows it gives; a list
+    /// with no models counts as one that could not be loaded. Returns the
+    /// ChatGPT note of [`Self::refresh_plans`].
+    pub(super) fn chatgpt_listed(
+        &mut self,
+        listed: Result<Vec<(ModelOption, LiveModelInfo)>, String>,
+    ) -> Option<String> {
+        let listed = listed.and_then(|entries| {
+            if entries.is_empty() {
+                Err("it listed no models".to_string())
+            } else {
+                Ok(entries)
+            }
+        });
+        let Some((problem, shown)) =
+            self.take_listing(ModelBackend::Chatgpt, CHATGPT_MODELS_FILE, listed)
+        else {
+            return self.unlisted_chatgpt_pick();
+        };
+        warn!(error = %problem, "Failed to list ChatGPT plan models");
+        Some(format!(
+            "Couldn't load your ChatGPT plan's model list ({problem}); {shown}. Any model works \
+             with /model chatgpt/<model-id>."
+        ))
+    }
+
+    /// The note for a selected ChatGPT model its plan's fresh list leaves
+    /// out, naming the model `/model chatgpt` picks instead; `None` when
+    /// the selected model is listed or not on the ChatGPT plan.
+    fn unlisted_chatgpt_pick(&self) -> Option<String> {
+        let listed = |id: &str| {
+            self.plan_models
+                .iter()
+                .find(|m| m.backend == ModelBackend::Chatgpt && m.id.eq_ignore_ascii_case(id))
+        };
+        if backend_for(&self.current) != ModelBackend::Chatgpt || listed(&self.current).is_some() {
+            return None;
+        }
+        let best = self.resolve("chatgpt").and_then(|id| listed(&id))?;
+        Some(format!(
+            "{} is no longer on your ChatGPT plan's model list, so ChatGPT may refuse it. Pick \
+             one it lists with /model, such as {} (/model chatgpt).",
+            self.current, best.label
+        ))
+    }
+
+    /// Take in `backend`'s model list as `listed` just now and save it in
+    /// `file`, or, when it could not be listed, the list saved there last;
+    /// then publish the limits and prices that list gives. Returns why it
+    /// could not be listed and how the note names the list shown then.
+    fn take_listing(
+        &mut self,
+        backend: ModelBackend,
+        file: &str,
+        listed: Result<Vec<(ModelOption, LiveModelInfo)>, String>,
+    ) -> Option<(String, &'static str)> {
+        let saved_at = self.saved_path(file);
+        let (entries, problem) = match listed {
             Ok(entries) => {
                 if let Some(path) = &saved_at {
-                    save_openrouter_models(path, &entries);
+                    save_listed_models(path, &entries);
                 }
                 (entries, None)
             }
             Err(problem) => {
-                warn!(error = %problem, "Failed to list OpenRouter models");
                 let saved = saved_at
                     .as_deref()
-                    .map(load_openrouter_models)
+                    .map(|path| load_listed_models(path, backend))
                     .unwrap_or_default();
                 let shown = shown_list(saved.is_empty());
-                let note = format!(
-                    "Couldn't load your OpenRouter account's model list ({problem}); {shown}. \
-                     Any model works with /model openrouter/<vendor>/<model>."
-                );
-                (saved, Some(note))
+                (saved, Some((problem, shown)))
             }
         };
-        if note.is_none() || !entries.is_empty() {
-            publish_openrouter_info(&entries);
+        if problem.is_none() || !entries.is_empty() {
+            publish_listed_info(backend, &entries);
         }
         let models = entries.into_iter().map(|(option, _)| option).collect();
-        self.set_backend_models(ModelBackend::OpenRouter, models);
-        note
+        self.set_backend_models(backend, models);
+        problem
     }
 
     /// Re-probe the local model server.
@@ -142,4 +208,16 @@ impl ModelSelection {
             _ => &[],
         }
     }
+}
+
+/// What `listing` gives when `linked`, its error as text; `None`, without
+/// listing, when not.
+async fn listed_if<T, E: std::fmt::Display>(
+    linked: bool,
+    listing: impl Future<Output = Result<T, E>>,
+) -> Option<Result<T, String>> {
+    if !linked {
+        return None;
+    }
+    Some(listing.await.map_err(|e| e.to_string()))
 }

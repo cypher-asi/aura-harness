@@ -84,7 +84,7 @@ impl ModelSelection {
     pub fn init(config: &mut AgentLoopConfig, auth: AuthSummary) -> Self {
         let prefs_path = prefs_path();
         if let Some(path) = &prefs_path {
-            publish_saved_openrouter_info(path);
+            publish_saved_listed_info(path);
         }
         let prefs = prefs_path
             .as_deref()

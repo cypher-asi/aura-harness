@@ -240,6 +240,12 @@ async fn exchange_verifies_identity_and_plan() {
         .headers
         .iter()
         .any(|(name, _)| name == "originator"));
+    let codex = format!("{ORIGINATOR}/{}", aura_core_auth::CODEX_CLIENT_VERSION);
+    assert_eq!(USER_AGENT, codex);
+    assert!(credential
+        .headers
+        .iter()
+        .any(|(name, value)| name == "User-Agent" && *value == codex));
     let form = shared.lock().unwrap().forms[0].clone();
     assert_eq!(form["client_id"], CLIENT_ID);
     assert_eq!(form["code_verifier"], request.code_verifier);

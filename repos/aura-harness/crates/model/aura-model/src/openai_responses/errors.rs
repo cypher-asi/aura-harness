@@ -9,6 +9,9 @@ use crate::{LimitReached, Plan, PlanUsage, ReasonerError};
 
 const ERROR_PREVIEW_CHARS: usize = 500;
 
+/// How Codex refuses a model the ChatGPT plan does not offer.
+const UNSUPPORTED_MODEL: &str = "is not supported when using Codex with a ChatGPT account";
+
 pub(super) async fn http_error(response: reqwest::Response) -> ReasonerError {
     let status = response.status().as_u16();
     let headers = response.headers();
@@ -44,7 +47,21 @@ pub(super) async fn http_error(response: reqwest::Response) -> ReasonerError {
         windows: &windows,
         now,
     };
-    classify(status, format!("ChatGPT: {detail}"), &refused, request_id)
+    let message = explained(status, format!("ChatGPT: {detail}"));
+    classify(status, message, &refused, request_id)
+}
+
+/// `message`, telling what to do when it refuses a model the plan does
+/// not offer.
+fn explained(status: u16, message: String) -> String {
+    if status == 400 && message.contains(UNSUPPORTED_MODEL) {
+        format!(
+            "{message} Your plan doesn't offer that model; /model chatgpt (or --model chatgpt) \
+             picks the best one it does."
+        )
+    } else {
+        message
+    }
 }
 
 /// The error of a refusal with `status` and `message`.
@@ -183,5 +200,17 @@ mod tests {
         );
         assert!(usage_limit(&refused(&error, Some(20), &[]), FIVE_MINUTES).is_none());
         assert!(usage_limit(&refused(&error, None, &[]), FIVE_MINUTES).is_none());
+    }
+
+    #[test]
+    fn a_model_the_plan_does_not_offer_says_how_to_pick_one_it_does() {
+        let refusal = "ChatGPT: The 'gpt-5.4' model is not supported when using Codex with a \
+                       ChatGPT account.";
+        let message = explained(400, refusal.to_string());
+        assert!(message.starts_with(refusal), "{message}");
+        assert!(message.contains("/model chatgpt"), "{message}");
+        let other = "ChatGPT: Invalid input";
+        assert_eq!(explained(400, other.to_string()), other);
+        assert_eq!(explained(500, refusal.to_string()), refusal);
     }
 }
