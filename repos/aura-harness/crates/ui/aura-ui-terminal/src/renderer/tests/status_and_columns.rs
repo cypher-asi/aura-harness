@@ -226,7 +226,13 @@ fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_end_with_the_c
             assert_eq!(area.y, 0, "{:?} starts at the top:\n{screen}", pane.pane);
         }
         if matches!(pane.pane, Pane::Agents | Pane::Side) {
-            let bottom = area.bottom();
+            // The dock sits under the agents panel, level with the chat.
+            let dock = if pane.pane == Pane::Agents {
+                crate::renderer::shell::dock::DOCK_ROWS
+            } else {
+                0
+            };
+            let bottom = area.bottom() + dock;
             assert_eq!(bottom, footer_row, "{:?}:\n{screen}", pane.pane);
         }
     }

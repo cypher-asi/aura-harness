@@ -1,6 +1,7 @@
 //! Slash commands: what `/name args` typed in the input does.
 
 mod account;
+pub(in crate::app) use account::THINKING_LEVELS;
 mod agents;
 mod modes;
 mod panels;

@@ -1,0 +1,224 @@
+//! The app shell: Home, Profile and Settings, and the dock at the bottom
+//! of the left column that switches between them.
+//!
+//! - **Home** is the agents panel, the chat and the right column, as
+//!   they have always been.
+//! - **Profile** and **Settings** each list their areas in the left panel
+//!   and show the chosen area's page in one main panel that runs down to
+//!   the footer: no input, plan bar, queue or right column.
+//!
+//! Leaving Home keeps everything it had (the agent on screen, the app in
+//! front, the chat's scroll), so coming back shows exactly what was there;
+//! only the context menu and the confirmations waiting on a key are put
+//! away. Profile and Settings each keep the area and row they were left
+//! on. The app always starts on Home; the app in front is not saved
+//! between runs.
+//!
+//! Switching: a click on a dock cell, Alt+Shift+H, Alt+Shift+P or
+//! Alt+Shift+S, the `/home`, `/profile` and `/settings [area]` commands,
+//! and Esc in Profile or Settings, which goes back to Home.
+
+mod dock;
+mod keys;
+mod mouse;
+mod page;
+
+#[cfg(test)]
+mod tests;
+
+pub use dock::{DockCell, DockIcon};
+pub(crate) use page::{on_off_row, PageRow, RowAction, RowKind, ScreenFocus, Step};
+
+use super::App;
+use ratatui::layout::Rect;
+
+/// The three apps of the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShellApp {
+    /// Channels, projects, agents and the chat: the main experience.
+    #[default]
+    Home,
+    /// Who is signed in, their plans, model and activity.
+    Profile,
+    /// Every setting the UI can change, by area.
+    Settings,
+}
+
+impl ShellApp {
+    /// Every app, in the dock's order, left to right.
+    pub const ALL: [Self; 3] = [Self::Home, Self::Profile, Self::Settings];
+
+    /// The app's name, as the dock and the title bars show it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Home => "HOME",
+            Self::Profile => "PROFILE",
+            Self::Settings => "SETTINGS",
+        }
+    }
+
+    /// The app's icon in the dock.
+    #[must_use]
+    pub const fn icon(self) -> DockIcon {
+        match self {
+            Self::Home => DockIcon::Home,
+            Self::Profile => DockIcon::Profile,
+            Self::Settings => DockIcon::Settings,
+        }
+    }
+
+    /// The letter that, with Alt+Shift, brings the app to the front.
+    #[must_use]
+    pub const fn key(self) -> char {
+        match self {
+            Self::Home => 'h',
+            Self::Profile => 'p',
+            Self::Settings => 's',
+        }
+    }
+
+    /// Its place in [`Self::ALL`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Home => 0,
+            Self::Profile => 1,
+            Self::Settings => 2,
+        }
+    }
+
+    /// Whether it is Home.
+    #[must_use]
+    pub const fn is_home(self) -> bool {
+        matches!(self, Self::Home)
+    }
+}
+
+/// Where Profile or Settings is: the area picked in the left panel, the
+/// row picked on its page, and which of the two takes the arrow keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Screen {
+    pub(crate) area: usize,
+    pub(crate) row: usize,
+    pub(crate) focus: ScreenFocus,
+}
+
+/// Where the shell drew its parts this frame, for clicks and hover.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ShellAreas {
+    /// The dock's cells, one per app in [`ShellApp::ALL`]'s order, when
+    /// the dock is drawn
+    pub(crate) dock: [Option<Rect>; 3],
+    /// The left panel's area rows, each with its area's index
+    pub(crate) list: Vec<(Rect, usize)>,
+    /// The page's rows that can be picked, each with its row's index
+    pub(crate) page: Vec<(Rect, usize)>,
+}
+
+/// What the pointer is over in the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShellHover {
+    Dock(ShellApp),
+    Area(usize),
+    Row(usize),
+}
+
+/// The app in front, where Profile and Settings were left, and where
+/// the shell's parts were drawn.
+#[derive(Debug, Default)]
+pub(crate) struct ShellState {
+    pub(crate) app: ShellApp,
+    pub(crate) profile: Screen,
+    pub(crate) settings: Screen,
+    pub(crate) areas: ShellAreas,
+    pub(crate) hover: Option<ShellHover>,
+}
+
+impl App {
+    /// The app in front.
+    #[must_use]
+    pub const fn shell_app(&self) -> ShellApp {
+        self.shell.app
+    }
+
+    /// Bring `app` to the front. Leaving Home puts away its context menu
+    /// and the confirmations waiting on a key; everything else it shows
+    /// is kept for coming back.
+    pub fn switch_shell_app(&mut self, app: ShellApp) {
+        if app == self.shell.app {
+            return;
+        }
+        if self.shell.app.is_home() {
+            self.context_menu = None;
+            self.clear_pending_confirmations();
+            self.clear_selection();
+        }
+        self.shell.app = app;
+        self.shell.hover = None;
+        self.shell.areas.list.clear();
+        self.shell.areas.page.clear();
+        self.request_redraw();
+    }
+
+    /// Bring the next app in the dock to the front, or the one before it
+    /// when `forward` is false; the ends wrap around.
+    pub fn cycle_shell_app(&mut self, forward: bool) {
+        let count = ShellApp::ALL.len();
+        let at = self.shell.app.index();
+        let next = if forward {
+            (at + 1) % count
+        } else {
+            (at + count - 1) % count
+        };
+        self.switch_shell_app(ShellApp::ALL[next]);
+    }
+
+    /// Where Profile or Settings is, for the app in front; `None` on Home.
+    pub(crate) const fn shell_screen(&self) -> Option<&Screen> {
+        match self.shell.app {
+            ShellApp::Home => None,
+            ShellApp::Profile => Some(&self.shell.profile),
+            ShellApp::Settings => Some(&self.shell.settings),
+        }
+    }
+
+    pub(crate) fn shell_screen_mut(&mut self) -> Option<&mut Screen> {
+        match self.shell.app {
+            ShellApp::Home => None,
+            ShellApp::Profile => Some(&mut self.shell.profile),
+            ShellApp::Settings => Some(&mut self.shell.settings),
+        }
+    }
+
+    /// What the pointer is over in the shell.
+    pub(crate) const fn shell_hover(&self) -> Option<ShellHover> {
+        self.shell.hover
+    }
+
+    /// Forget where the shell's parts were drawn, at the start of a frame.
+    pub(crate) fn clear_shell_areas(&mut self) {
+        self.shell.areas = ShellAreas::default();
+    }
+
+    /// Record where the dock's cells were drawn this frame.
+    pub(crate) fn set_dock_areas(&mut self, cells: [Option<Rect>; 3]) {
+        self.shell.areas.dock = cells;
+    }
+
+    /// Record where the left panel's area rows and the page's rows were
+    /// drawn this frame.
+    pub(crate) fn set_shell_rows(&mut self, list: Vec<(Rect, usize)>, page: Vec<(Rect, usize)>) {
+        self.shell.areas.list = list;
+        self.shell.areas.page = page;
+    }
+
+    /// Put away the confirmations that wait on a key, which the keys of
+    /// another app must not answer.
+    fn clear_pending_confirmations(&mut self) {
+        self.pending.delete = None;
+        self.pending.remove_project = None;
+        self.pending.archive_channel = None;
+        self.pending.clear_queue_history = None;
+    }
+}

@@ -453,4 +453,6 @@ impl Shell {
 }
 
 #[cfg(test)]
+mod dock_tests;
+#[cfg(test)]
 mod tests;

@@ -52,6 +52,7 @@ mod repo_tab;
 mod run_log;
 mod sandbox;
 mod segments;
+mod shell;
 mod side_list;
 mod slash_menu;
 mod tabs;
@@ -121,6 +122,8 @@ fn inset_edges(area: Rect) -> Rect {
 struct FrameLayout {
     header: Rect,
     swarm: Option<Rect>,
+    /// The dock under the left panel
+    dock: Option<Rect>,
     right: Option<Rect>,
     /// The Chat column's rows: chat, plan bar, to-do drawer, benchmarks,
     /// queue, input and footer
@@ -152,8 +155,12 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.clear_list_bands();
         app.set_context_ring_area(None);
         app.set_context_indicator(None);
+        app.clear_shell_areas();
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
         let chat = render_content_panels(frame, panels, app, theme);
+        if let Some(dock) = layout.dock {
+            shell::dock::render(frame, dock, app, theme);
+        }
         app.capture_list_bands(frame.buffer_mut());
         // After the panels, which start this frame's clickable areas afresh.
         app_header::render_header(frame, layout.header, app, theme);
@@ -177,14 +184,18 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
         .split(area);
     let content = inset_edges(rows[1]);
 
-    // The input grows upward as it wraps inside the Chat column, so its
-    // height comes from where the columns fall.
-    let (swarm, column, right) = columns(content, app);
-    let chat_column = chat_column_rows(content, column, app);
     let above_footer = |side: Rect| Rect {
         height: side.height.saturating_sub(hud::FOOTER_ROWS),
         ..side
     };
+    // The input grows upward as it wraps inside the Chat column, so its
+    // height comes from where the columns fall.
+    let (swarm, column, right) = columns(content, app);
+    let (swarm, dock) = match swarm.map(|side| shell::dock::split(above_footer(side))) {
+        Some((panel, dock)) => (Some(panel), dock),
+        None => (None, None),
+    };
+    let chat_column = chat_column_rows(content, column, app);
     let under_right = right.map(|side| Rect {
         y: side.bottom().saturating_sub(hud::FOOTER_ROWS),
         height: hud::FOOTER_ROWS.min(side.height),
@@ -201,7 +212,8 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     });
     FrameLayout {
         header,
-        swarm: swarm.map(above_footer),
+        swarm,
+        dock,
         right: right.map(above_footer),
         chat_column,
         under_right,
@@ -211,6 +223,9 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
 /// Split the Chat `column` into the chat, plan bar, to-do drawer,
 /// benchmarks, queue, input and footer rows.
 fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
+    if !app.shell_app().is_home() {
+        return shell_column_rows(column);
+    }
     // The panels under the chat give up rows before the chat does: the
     // chat keeps three and the input one. The queue takes its rows first,
     // then the benchmark panel, then the plan bar, then the to-do drawer,
@@ -252,8 +267,31 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     ]
 }
 
+/// The Chat column of Profile or Settings: one main panel down to the
+/// footer, every row between them empty.
+fn shell_column_rows(column: Rect) -> [Rect; 7] {
+    let footer_rows = hud::FOOTER_ROWS.min(column.height);
+    let main = Rect {
+        height: column.height - footer_rows,
+        ..column
+    };
+    let none = Rect {
+        y: main.bottom(),
+        height: 0,
+        ..column
+    };
+    let footer = Rect {
+        height: footer_rows,
+        ..none
+    };
+    [main, none, none, none, none, none, footer]
+}
+
 /// Images, the detail view and the selection over the Chat panel's body.
 fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
+    if !app.shell_app().is_home() {
+        return;
+    }
     images::render_pending_images(frame, chat, app, theme);
     detail::render_detail_view(frame, chat, app, theme);
     app.track_selection(frame.buffer_mut());
@@ -267,13 +305,8 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
 /// notice. Under a modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
-    plan_bar::render(frame, chat_column[1], app, theme);
-    todo_drawer::render(frame, chat_column[2], app, theme);
-    bench_panel::render(frame, chat_column[3], app, theme);
-    queue_panel::render(frame, chat_column[4], app, theme);
-    // The terminal's prompt was drawn in the chat panel's body.
-    if !app.terminal_inline() {
-        input::show_input(frame, chat_column[5], app, theme, false);
+    if app.shell_app().is_home() {
+        render_input_stack(frame, chat_column, app, theme);
     }
     let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[6]));
     let footer_gap = hud::render_footer(frame, footer, app, theme);
@@ -288,12 +321,27 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     }
 }
 
+/// The plan bar, the to-do drawer, the benchmark and queue panels and
+/// the input, Home's rows under the chat.
+fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App, theme: &Theme) {
+    plan_bar::render(frame, chat_column[1], app, theme);
+    todo_drawer::render(frame, chat_column[2], app, theme);
+    bench_panel::render(frame, chat_column[3], app, theme);
+    queue_panel::render(frame, chat_column[4], app, theme);
+    // The terminal's prompt was drawn in the chat panel's body.
+    if !app.terminal_inline() {
+        input::show_input(frame, chat_column[5], app, theme, false);
+    }
+}
+
 /// The context card, the menus, then the modal on top, which hides all
 /// of it.
 fn render_popups(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
-    context_popup::render(frame, chat, app, theme);
-    slash_menu::render_slash_menu(frame, chat, app, theme);
-    mention_menu::render_mention_menu(frame, chat, app, theme);
+    if app.shell_app().is_home() {
+        context_popup::render(frame, chat, app, theme);
+        slash_menu::render_slash_menu(frame, chat, app, theme);
+        mention_menu::render_mention_menu(frame, chat, app, theme);
+    }
     context_menu::render_context_menu(frame, app, theme);
     modals::render_modal_layer(frame, app, theme);
 }
@@ -326,6 +374,9 @@ fn render_content_panels(
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
+    if !app.shell_app().is_home() {
+        return shell::render_shell_screen(frame, (swarm, chat), app, theme);
+    }
     if app.open_workflow_state().is_some() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);
     }

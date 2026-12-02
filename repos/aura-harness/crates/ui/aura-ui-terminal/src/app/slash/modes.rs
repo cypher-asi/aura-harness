@@ -149,7 +149,7 @@ impl App {
 
     /// `/mode`: show the agent's work mode and the others; `/mode
     /// <name>`: switch to one for the agent's next tool calls.
-    fn handle_mode_command(&mut self, arg: &str) {
+    pub(in crate::app) fn handle_mode_command(&mut self, arg: &str) {
         if arg.is_empty() {
             let current = self.hud.mode.unwrap_or_default();
             let mut report = format!("Mode: {current} — {}", current.description());

@@ -1,7 +1,7 @@
 //! Panel commands: which panels and tabs show.
 
 use crate::{
-    app::{AgentsTab, App, BenchMode, ChatTab},
+    app::{AgentsTab, App, BenchMode, ChatTab, ShellApp},
     events::UiEvent,
 };
 
@@ -28,6 +28,9 @@ impl App {
             "graph" | "g" => self.request_graph(arg),
             "log" | "logs" => self.show_chat_tab(ChatTab::Log),
             "bench" | "benchmarks" => self.bench_command(arg),
+            "home" => self.switch_shell_app(ShellApp::Home),
+            "profile" | "account" => self.switch_shell_app(ShellApp::Profile),
+            "settings" | "prefs" | "preferences" => self.open_settings(arg),
             _ => return false,
         }
         true
