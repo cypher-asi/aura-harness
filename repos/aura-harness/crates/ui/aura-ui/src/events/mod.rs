@@ -8,6 +8,7 @@ mod channel_command;
 mod command;
 mod event;
 mod notice;
+mod power;
 mod rewind;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ pub use channel_command::ChannelCommand;
 pub use command::UiCommand;
 pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
+pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
 pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary,
@@ -61,6 +63,10 @@ pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
+pub use views::vault::{
+    RevealedSecret, VaultAction, VaultAuditRow, VaultAuditView, VaultCloud, VaultEntryState,
+    VaultEntryView, VaultKind, VaultView,
+};
 pub use views::workflow_api::{
     IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
     WorkflowUpdate,

@@ -16,5 +16,6 @@ pub(super) mod processes;
 pub(super) mod records;
 pub(super) mod trace;
 pub(super) mod usage;
+pub(super) mod vault;
 pub(super) mod workflow_api;
 pub(super) mod workflows;

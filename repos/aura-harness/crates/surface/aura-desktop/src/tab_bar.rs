@@ -2,9 +2,10 @@
 //! a small box per tab holding its number, the one in front filled, a
 //! `+` box after the last, the name of what the tab in front shows in the
 //! middle, and at the right end the tab's sign-in status, the hamburger
-//! box that hides or shows the right column, and the minimize, maximize
-//! and close boxes. No box is outlined: the pointer fills the one it is
-//! over.
+//! box that hides or shows the right column, the minimize, maximize
+//! and close boxes, and right of those the power box, which opens the
+//! power menu (Shut down, Restart, Force quit). No box is outlined: the
+//! pointer fills the one it is over.
 //!
 //! One [`Layout`] places the boxes for both the painter ([`quads`]) and
 //! the pointer, so a click lands on what is drawn.
@@ -37,10 +38,12 @@ pub enum Hit {
     Minimize,
     Maximize,
     Close,
+    /// The power box, which opens the power menu.
+    Power,
 }
 
 /// The window boxes, left to right.
-const CONTROLS: [Hit; 3] = [Hit::Minimize, Hit::Maximize, Hit::Close];
+const CONTROLS: [Hit; 4] = [Hit::Minimize, Hit::Maximize, Hit::Close, Hit::Power];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -99,7 +102,7 @@ pub struct Layout {
     status: Option<Status>,
     side_toggle: Rectangle,
     /// The window boxes, in the order of [`CONTROLS`].
-    controls: [Rectangle; 3],
+    controls: [Rectangle; 4],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -174,7 +177,7 @@ impl Layout {
         let plus = row.boxed(x, height);
         x = plus.x + plus.width + gap;
 
-        let mut controls = [Rectangle::default(); 3];
+        let mut controls = [Rectangle::default(); 4];
         let mut right = model.x + model.width;
         for control in controls.iter_mut().rev() {
             *control = row.boxed(right - height, height);
@@ -229,6 +232,7 @@ impl Layout {
             Hit::Minimize => Some(self.controls[0]),
             Hit::Maximize => Some(self.controls[1]),
             Hit::Close => Some(self.controls[2]),
+            Hit::Power => Some(self.controls[3]),
         }
     }
 }

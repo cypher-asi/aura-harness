@@ -74,7 +74,7 @@ async fn serve(mut events: mpsc::Receiver<UiEvent>, out: mpsc::Sender<UiCommand>
             UiEvent::Approve(_) | UiEvent::Deny(_) | UiEvent::Cancel(_) => {
                 demo.send(UiCommand::Complete).await;
             }
-            UiEvent::Quit => break,
+            UiEvent::Quit | UiEvent::PowerStop(_) => break,
             UiEvent::Clear | UiEvent::NewSession => {
                 demo.send(UiCommand::ClearConversation).await;
             }

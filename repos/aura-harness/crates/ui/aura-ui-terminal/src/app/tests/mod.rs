@@ -55,3 +55,4 @@ mod scrolling;
 mod session_modes_and_plans;
 mod slash_commands;
 mod upload_state;
+mod vault;
