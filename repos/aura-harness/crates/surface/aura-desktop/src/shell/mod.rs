@@ -347,7 +347,10 @@ impl Shell {
         }
         let rendered = started.elapsed();
 
-        self.dirty = self.pointer.turning.active() || self.tabs.front().tui.notice_animating();
+        let front = &self.tabs.front().tui;
+        // A notice or a tab's accent on the move is drawn every frame.
+        self.dirty =
+            self.pointer.turning.active() || front.notice_animating() || front.tabs_swiping();
         self.motion = false;
         self.glide.moved = self.easing();
         let animation = self.tabs.front().tui.animation_frame();

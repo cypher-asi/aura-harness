@@ -39,6 +39,7 @@ pub(super) mod roster;
 
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
+use super::tabs::{IconTab, Tabs};
 use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
     app::{AgentsTab, HoverTarget, Pane},
@@ -86,9 +87,8 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
         (last.icon(), false, false),
         AgentsTab::layout,
     );
-    let icon_tab = |(tab, cell): (AgentsTab, Option<Rect>)| {
-        tab.icon().map(|icon| header::IconTab { tab, icon, cell })
-    };
+    let icon_tab =
+        |(tab, cell): (AgentsTab, Option<Rect>)| tab.icon().map(|icon| IconTab { tab, icon, cell });
     let mut cells = [None; AgentsTab::ICON_TABS.len()];
     for (slot, cell) in cells.iter_mut().zip(end.leads.iter().copied().map(Some)) {
         *slot = cell;
@@ -108,16 +108,16 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
         _ => None,
     };
     PanelHeader {
-        layout: AgentsTab::layout(end.tabs),
-        active: Some(app.agents_tab()),
-        hovered,
+        tabs: Tabs {
+            lead_icons: leads.into_iter().zip(cells).filter_map(icon_tab).collect(),
+            icon_tab: icon_tab((last, end.icon)),
+            ..Tabs::new(AgentsTab::layout(end.tabs), Some(app.agents_tab()), hovered)
+        },
         title: None,
         info: None,
         close: None,
         expand: None,
         scope: None,
-        lead_icons: leads.into_iter().zip(cells).filter_map(icon_tab).collect(),
-        icon_tab: icon_tab((last, end.icon)),
         hosted,
     }
 }

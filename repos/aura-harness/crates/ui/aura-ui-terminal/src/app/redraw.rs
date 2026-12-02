@@ -187,6 +187,7 @@ impl App {
             || self.selection_scrolling()
             || self.status_sliding()
             || self.notifications.busy()
+            || self.tabs_swiping()
     }
 
     /// Advance spinners, the working line's light and the other
