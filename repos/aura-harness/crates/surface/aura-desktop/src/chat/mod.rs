@@ -12,6 +12,7 @@ mod code;
 pub mod layout;
 mod look;
 mod paint;
+mod scroll;
 #[cfg(test)]
 mod tests;
 

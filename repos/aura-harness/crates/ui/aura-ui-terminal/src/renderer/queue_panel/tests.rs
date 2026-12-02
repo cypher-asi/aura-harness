@@ -63,7 +63,11 @@ fn the_panel_shows_the_count_and_the_entries_above_the_input() {
         rows[first + 1]
     );
     assert!(rows[third + 1].contains("work"), "{:?}", rows[third + 1]);
-    let (prompt, _) = row_with(&rows, "│ +  ").expect("the input");
+    // The last: the projects list's "+ New project" is drawn so too.
+    let prompt = rows
+        .iter()
+        .rposition(|row| row.contains("│ +  "))
+        .expect("the input");
     assert!(prompt > third, "the panel sits above the input");
     assert!(rows[header - 1].contains('├'), "{:?}", rows[header - 1]);
     assert!(

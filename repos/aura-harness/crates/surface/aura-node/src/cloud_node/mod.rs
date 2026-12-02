@@ -292,14 +292,7 @@ impl CloudNode {
             }
         }
         let node_id = claim.node_id.clone();
-        if let Some(plans) = self
-            .plans
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            plans.set(claim.owner.clone(), &claim.plans);
-        }
+        self.take_routes(&claim);
         *self.git.write().unwrap_or_else(PoisonError::into_inner) =
             claim.git.clone().map(|git| GitClaim {
                 placeholder: None,

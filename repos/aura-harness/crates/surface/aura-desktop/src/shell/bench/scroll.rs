@@ -321,3 +321,28 @@ fn swarm_scroll_timings() {
         print_second(scrolling, &mut second);
     }
 }
+
+/// [`scroll_timings`]' chat with the window drawing it natively
+/// (`docs/desktop-native-chat.md`, phase 5): the target is 60 fps with
+/// frame p99 at most 8 ms.
+#[test]
+#[ignore = "benchmark"]
+fn native_chat_scroll_timings() {
+    let mut stage = stage();
+    seed(&mut stage);
+    stage.shell.tabs.front_mut().tui.set_host_chat(true);
+    stage.apply([
+        UiCommand::SetActiveAgent("a1".into()),
+        UiCommand::LoadConversation(long_chat()),
+    ]);
+    stage.shell.pointer_moved(inside(&stage, Pane::Chat));
+    stage.shell.frame(stage.now);
+    assert!(stage.shell.tabs.front().tui.chat_view().is_some());
+    let touchpad = quarter_row(&stage);
+    scroll_run(&mut stage, "native chat, a quarter row up", touchpad);
+    scroll_run(
+        &mut stage,
+        "native chat, a notch up",
+        MouseScrollDelta::LineDelta(0.0, 1.0),
+    );
+}

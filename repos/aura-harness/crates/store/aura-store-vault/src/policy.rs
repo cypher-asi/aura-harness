@@ -176,6 +176,8 @@ pub enum DenyReason {
     ReadOnly,
     /// The name typed to reveal doesn't match.
     NotConfirmed,
+    /// The entry isn't delivered to cloud machines.
+    NotDeliverable,
 }
 
 impl fmt::Display for DenyReason {
@@ -185,6 +187,7 @@ impl fmt::Display for DenyReason {
             Self::Agent => "its policy doesn't allow that agent or channel",
             Self::ReadOnly => "only the user or the hub may change the vault",
             Self::NotConfirmed => "the name typed to confirm doesn't match",
+            Self::NotDeliverable => "it isn't delivered to cloud machines",
         })
     }
 }

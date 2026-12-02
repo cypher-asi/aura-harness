@@ -53,7 +53,7 @@ impl App {
         if self.group_rename_key(key) {
             return KeyResult::continue_running();
         }
-        if self.workflow_key(key) {
+        if self.shell_key(key) || self.workflow_key(key) {
             return KeyResult::continue_running();
         }
         if key.modifiers.contains(KeyModifiers::CONTROL)

@@ -1,0 +1,95 @@
+//! The pointer in the shell: the dock's cells take hover and clicks
+//! wherever they are, and while Profile or Settings is in front every
+//! event is theirs: a click picks an area or works a row, and the wheel
+//! picks the area or row above or below.
+
+use super::{App, ScreenFocus, ShellHover, Step};
+use crate::app::contains;
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+impl App {
+    /// What takes the pointer before the panels, after a modal: a channel
+    /// group's name being edited, then the dock and Profile or Settings,
+    /// then an open workflow. Returns whether one took it.
+    pub(in crate::app) fn mouse_before_panels(&mut self, mouse: MouseEvent) -> bool {
+        self.group_rename_mouse(mouse) || self.shell_mouse(mouse) || self.workflow_mouse(mouse)
+    }
+
+    /// Handle `mouse` when it is the shell's: over the dock, or anywhere
+    /// while Profile or Settings is in front. Returns whether it was.
+    pub(in crate::app) fn shell_mouse(&mut self, mouse: MouseEvent) -> bool {
+        let (column, row) = (mouse.column, mouse.row);
+        let home = self.shell.app.is_home();
+        if let Some(app) = self.dock_app_at(column, row) {
+            self.hover = None;
+            self.shell.hover = Some(ShellHover::Dock(app));
+            if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+                self.switch_shell_app(app);
+                self.shell.hover = Some(ShellHover::Dock(app));
+            }
+            return true;
+        }
+        self.shell.hover = None;
+        if home {
+            return false;
+        }
+        self.hover = None;
+        self.shell.hover = self.shell_target(column, row);
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => self.click_shell(column, row),
+            MouseEventKind::ScrollUp => self.wheel_shell(column, false),
+            MouseEventKind::ScrollDown => self.wheel_shell(column, true),
+            _ => {}
+        }
+        true
+    }
+
+    /// The area or row at a screen cell.
+    fn shell_target(&self, column: u16, row: u16) -> Option<ShellHover> {
+        let areas = &self.shell.areas;
+        let at = |rows: &[(ratatui::layout::Rect, usize)]| {
+            rows.iter()
+                .find(|&&(rect, _)| contains(Some(rect), column, row))
+                .map(|&(_, index)| index)
+        };
+        at(&areas.list)
+            .map(ShellHover::Area)
+            .or_else(|| at(&areas.page).map(ShellHover::Row))
+    }
+
+    fn click_shell(&mut self, column: u16, row: u16) {
+        match self.shell_target(column, row) {
+            Some(ShellHover::Area(area)) => {
+                self.pick_shell_area(area);
+                if let Some(screen) = self.shell_screen_mut() {
+                    screen.focus = ScreenFocus::List;
+                }
+            }
+            Some(ShellHover::Row(index)) => self.work_shell_row(index, Step::Next),
+            Some(ShellHover::Dock(app)) => self.switch_shell_app(app),
+            None => {}
+        }
+    }
+
+    /// The wheel over the left panel's column picks the next or previous
+    /// area.
+    fn wheel_shell(&mut self, column: u16, down: bool) {
+        let over_list = self
+            .shell
+            .areas
+            .list
+            .first()
+            .is_some_and(|&(rect, _)| column >= rect.x && column < rect.right());
+        if !over_list {
+            return;
+        }
+        let area = self.shell_screen().map_or(0, |screen| screen.area);
+        let last = self.shell_area_names().len().saturating_sub(1);
+        let next = if down {
+            (area + 1).min(last)
+        } else {
+            area.saturating_sub(1)
+        };
+        self.pick_shell_area(next);
+    }
+}

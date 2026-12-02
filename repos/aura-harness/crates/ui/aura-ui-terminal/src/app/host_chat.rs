@@ -80,7 +80,7 @@ impl App {
             .chat
             .chat_lines
             .block_at_row(first)
-            .map(|(block, rows)| ChatAnchor { block, rows });
+            .map(|(block, rows, of)| ChatAnchor { block, rows, of });
         blank(buffer, body);
         self.set_prose_rows(Vec::new());
         self.host.chat.view = Some(HostedChat {
@@ -90,6 +90,7 @@ impl App {
             anchor,
             following: self.scroll_offset == 0,
             tail: tail.to_vec(),
+            flash: self.chat_flash(),
         });
     }
 
