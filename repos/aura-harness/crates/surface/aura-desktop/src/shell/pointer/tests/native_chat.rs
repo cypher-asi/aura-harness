@@ -8,7 +8,7 @@ const REPLY: &str = "Read [the docs](https://example.com/docs) first.\n\n```sh\n
 
 /// A stage whose chat the window draws, with a message carrying an
 /// image and a file and a reply with a link and code.
-fn native() -> Stage {
+pub(super) fn native() -> Stage {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.tabs.front_mut().tui.set_host_chat(true);

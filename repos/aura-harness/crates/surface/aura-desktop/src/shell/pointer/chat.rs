@@ -12,11 +12,12 @@ use super::super::Shell;
 use crate::chat::hits::ChatHit;
 use crate::geom::Point;
 use crate::tab_bar;
+use std::time::Instant;
 use winit::window::CursorIcon;
 
 impl Shell {
     /// `in_grid` as a point of the window, as the chat is painted.
-    fn chat_point(&self, in_grid: Point) -> Point {
+    pub(super) fn chat_point(&self, in_grid: Point) -> Point {
         Point::new(in_grid.x, in_grid.y + tab_bar::height(&self.metrics))
     }
 
@@ -49,15 +50,19 @@ impl Shell {
         true
     }
 
-    /// A left press at `in_grid`: over the chat a click on what does
-    /// something does it. Returns whether the chat took the press.
-    pub(super) fn press_chat(&mut self, in_grid: Point) -> bool {
+    /// A left press at `in_grid` at `now`: over the chat a click on what
+    /// does something does it, and one on text starts selecting it.
+    /// Returns whether the chat took the press.
+    pub(super) fn press_chat(&mut self, in_grid: Point, now: Instant) -> bool {
         if !self.over_chat(in_grid) {
             return false;
         }
         if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
+            self.clear_chat_selection();
             self.tabs.front_mut().tui.chat_action(action);
             self.dirty = true;
+        } else {
+            self.select_chat_from(in_grid, now);
         }
         self.pointer.chat_press = true;
         self.pointer.left_down = true;
@@ -70,6 +75,7 @@ impl Shell {
         if !std::mem::take(&mut self.pointer.chat_press) {
             return false;
         }
+        self.end_chat_drag();
         self.pointer.left_down = false;
         true
     }

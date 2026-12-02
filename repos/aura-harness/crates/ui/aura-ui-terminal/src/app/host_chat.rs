@@ -148,6 +148,16 @@ impl App {
             .map(AsRef::as_ref)
     }
 
+    /// Copy `text`, selected in the chat the front end draws, after the
+    /// next frame, as a selection of the grid's cells is copied: the
+    /// clipboard gets it from [`App::take_copy_text`] and a notice says
+    /// how many characters went.
+    pub fn copy_chat_text(&mut self, text: String) {
+        self.select.copy_pending_text = Some(text);
+        self.select.copy_label = None;
+        self.ticks.redraw = true;
+    }
+
     fn open_chat_link(&mut self, block: u64, link: usize) -> bool {
         let Some(url) = self
             .hosted_block(block)

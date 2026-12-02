@@ -14,6 +14,7 @@ pub mod layout;
 mod look;
 mod paint;
 mod scroll;
+pub mod select;
 #[cfg(test)]
 mod tests;
 mod thumbs;
