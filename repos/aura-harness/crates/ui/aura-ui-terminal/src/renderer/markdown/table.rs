@@ -82,6 +82,45 @@ pub(super) fn render(
     lines
 }
 
+/// A table's cells as spans, for a front end that sets the columns out
+/// itself: each column's alignment, the header row and the body rows,
+/// every row as many cells as there are columns.
+pub(super) struct Parts {
+    pub(super) aligns: Vec<crate::view::chat::ColumnAlign>,
+    pub(super) header: Vec<Vec<Span<'static>>>,
+    pub(super) body: Vec<Vec<Vec<Span<'static>>>>,
+}
+
+/// The [`Parts`] of `rows` (header, separator, body rows).
+pub(super) fn parts(rows: &[&str], base: Style, theme: &Theme) -> Parts {
+    use crate::view::chat::ColumnAlign;
+    let aligns = rows
+        .get(1)
+        .and_then(|row| alignments(row))
+        .unwrap_or_default();
+    let columns = aligns.len();
+    let parse_row = |row: &str| -> Vec<Vec<Span<'static>>> {
+        let mut cells: Vec<_> = split_cells(row)
+            .into_iter()
+            .map(|cell| parse_inline(cell, base, theme))
+            .collect();
+        cells.resize_with(columns, Vec::new);
+        cells
+    };
+    Parts {
+        aligns: aligns
+            .iter()
+            .map(|align| match align {
+                Align::Left => ColumnAlign::Left,
+                Align::Center => ColumnAlign::Center,
+                Align::Right => ColumnAlign::Right,
+            })
+            .collect(),
+        header: rows.first().map(|row| parse_row(row)).unwrap_or_default(),
+        body: rows.iter().skip(2).map(|row| parse_row(row)).collect(),
+    }
+}
+
 /// Column widths that fit `available` content columns: columns narrower
 /// than an even share keep their natural width and the rest split what
 /// remains.

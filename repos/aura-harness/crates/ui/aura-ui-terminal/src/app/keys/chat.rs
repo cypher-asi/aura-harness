@@ -244,8 +244,9 @@ impl App {
             )));
         } else {
             let files = crate::app::images::file_chips(&images);
+            let views = crate::app::images::sent_views(&images);
             let message = Message::new(MessageRole::User, &text).with_images(previews);
-            self.add_message(message.with_files(files));
+            self.add_message(message.with_files(files).with_attachments(views));
             self.chat_state = AppState::Processing;
             self.status = "Thinking...".to_string();
         }

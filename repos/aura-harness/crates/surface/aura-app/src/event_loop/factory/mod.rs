@@ -40,6 +40,9 @@ the plan exists it is built right away; nobody approves it, so don't ask whether
 - Ask a question only when a wrong guess could cause harm, lose data, or leave major \
 inconsistencies. Otherwise pick the safe, conventional default, say which in the plan or report, \
 and keep going.
+- When your task is a design, a doc or a shortlist, settle its open questions yourself: write \
+each one with the option you recommend as the decision, in a `Decisions` section the user can \
+change later, and end your report with the next step to build, not a question.
 - When you start building a task, call `git_start_task` (when you have it) with a few words naming it: it makes \
 your own fresh branch (`aura/<task>-<your code>`) off the latest target. Every task gets a new \
 branch; never reuse an earlier task's branch.
@@ -71,5 +74,19 @@ mod tests {
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");
         assert!(rules.contains("publish_port"), "{rules}");
+    }
+
+    #[test]
+    fn the_rules_have_a_doc_settle_its_own_questions() {
+        let rules = super::FACTORY_RULES;
+        assert!(
+            rules.contains("settle its open questions yourself"),
+            "{rules}"
+        );
+        assert!(rules.contains("in a `Decisions` section"), "{rules}");
+        assert!(
+            rules.contains("the next step to build, not a question"),
+            "{rules}"
+        );
     }
 }

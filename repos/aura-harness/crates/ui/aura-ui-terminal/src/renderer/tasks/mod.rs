@@ -37,7 +37,7 @@ use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{format_ago, CellState, StatusIcon};
+use crate::components::{format_ago, CellState, ListHeading, StatusIcon};
 use crate::events::{PlanView, TaskState, TaskView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -152,7 +152,9 @@ fn task_rows(
 fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &Theme) -> ListRow {
     let depth = row.depth();
     match row {
-        TaskRow::Day { day } => ListRow::Heading(day_name(day, Local::now().date_naive())),
+        TaskRow::Day { day } => {
+            ListRow::Heading(ListHeading::plain(day_name(day, Local::now().date_naive())))
+        }
         TaskRow::Plan { plan, open, .. } => {
             let fold = fold_icon(open, theme);
             ListRow::Item(match plan.and_then(|plan| list.plans().get(plan)) {

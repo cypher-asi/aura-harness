@@ -14,8 +14,10 @@ mod header;
 pub mod image_preview;
 mod info;
 mod input;
+mod list_heading;
 mod list_row;
 mod live_output;
+pub mod menu;
 mod message;
 mod modal;
 mod notice;
@@ -45,6 +47,7 @@ pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};
 pub use header::HeaderBar;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
+pub use list_heading::{HeadingEdit, HeadingGap, ListHeading, CHEVRON_FOLDED, CHEVRON_OPEN};
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
     list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
@@ -52,6 +55,7 @@ pub use list_row::{
     CONTENT_MARK, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
+pub use menu::{MenuRow, MenuStep};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};
 pub use modal::{
     backdrop, caret_line, choice_line, list_item, popup_block, ListScroll, Modal, ModalArea, Tone,

@@ -34,15 +34,17 @@ mod tests;
 
 /// What the hub keeps for the coordinators' care of their members: their
 /// asks of the members' cloud machines ([`machines`]) and of the members
-/// ([`members`]), the held members told of ([`troubles`]), and the local
-/// git workers keeping the user's checkout in step
-/// ([`super::local_git`]).
+/// ([`members`]), the held members told of ([`troubles`]), the local git
+/// workers keeping the user's checkout in step ([`super::local_git`]),
+/// and the coordinators asked to start todos nobody is on
+/// ([`super::keep_going`]).
 #[derive(Default)]
 pub(crate) struct Coordinated {
     pub(crate) machines: machines::MachineDesk,
     pub(crate) members: members::MemberDesk,
     pub(crate) troubles: troubles::Troubles,
     pub(crate) local_git: super::local_git::LocalGitDesk,
+    pub(crate) keep_going: super::keep_going::KeepGoing,
 }
 
 use super::subagents::{lock, AgentHub};

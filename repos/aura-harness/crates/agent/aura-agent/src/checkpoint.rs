@@ -277,6 +277,8 @@ mod tests {
                 status: TodoStatus::InProgress,
                 assignee: None,
                 proof: None,
+                needs_user: None,
+                after: None,
             }],
             SessionUsage {
                 calls: 3,

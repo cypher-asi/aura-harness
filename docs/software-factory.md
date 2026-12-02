@@ -1159,6 +1159,71 @@ chat says what was done to it, and why when `reason` is given.
 The two tools' definitions are at most 1,200 characters together. Like the
 other coordinator tools they are registered when the app starts.
 
+## 16. The channel keeps going
+
+A coordinator used to stop with work left. It waited for the user to pick
+between the options a plan left open, and it started one piece at a time,
+so independent todos sat behind one member's long job. Nothing woke it
+while it was free. Now it decides, starts everything that can run at once,
+and a sweep asks it to start the todos nobody is on
+(`aura-app/src/event_loop/keep_going/`, `channels/open_todos.rs`,
+`aura-exec-tools/src/todo/waits.rs`).
+
+**It decides.** When a plan, a design or a report leaves a choice open, the
+coordinator takes the option it recommends, or the safe, conventional one
+when it names none, and has the next step built on it. It says the choice
+in one line in the channel, so the user can change it. A member whose task
+is a design, a doc or a shortlist settles its own open questions the same
+way: each goes in a `Decisions` section as the option it recommends, and
+its report ends with the next step to build, not a question. Nobody waits
+for an approval, a pick or a go-ahead.
+
+**Independent work runs side by side.** Every open todo that waits on
+nothing starts now, each with its own member and its `todo_id`, whatever
+else is running. A job in phases goes to one member, which lands each
+phase before it starts the next. Two fields of `todo_write` say what a
+todo waits on:
+
+| Field | Means | Cleared by |
+|---|---|---|
+| `after: <id>` | it starts once todo `<id>` is closed | `""`; it waits no longer once `<id>` is closed |
+| `needs_user: <what>` | only the user can move it, by doing `<what>` | `""`, closing it, or assigning it |
+
+Work stops only for what nobody but the user can give: a credential or
+sign-in nobody has, money they haven't agreed to spend, accepting lost
+work, or something done on their own computer. The coordinator sets that
+todo's `needs_user`, says it once, and keeps every other todo moving. The
+to-do drawer shows the item as `… (needs you: <what>)`. The nudge at the
+end of a turn with open todos skips the ones that wait, and says nothing
+when all of them do.
+
+**Who is on each todo.** Each coordinator turn's `<open_todos>` block marks
+every open todo: `RUS232 on it` while that member owes its report for the
+todo, `needs the user: …`, `after 3`, or `nobody on it`. The coordinator
+doesn't end a turn with a todo marked `nobody on it`: it assigns it, sets
+its `after` or `needs_user`, or closes it.
+
+**The sweep.** Every minute, with the stall sweep, each channel's
+coordinator is looked at. One that is in a turn, starting, moving, has work
+queued, was stopped by the user, retries, or is held for a sign-in or a
+plan limit is left alone. For a free one, the todos nobody is on are its
+open todos that wait on nothing and that no member owes a report for:
+
+| When | What happens |
+|---|---|
+| 3 sweeps in a row free, with todos nobody is on | it gets a notice listing them: start each now, side by side, and decide open choices itself |
+| 3 more, nothing changed | a second notice |
+| 3 more, nothing changed | the channel gets a post listing them (asking the coordinator twice didn't start them; say how they should go on, or cancel them) |
+| after that | nothing, until something changes |
+
+A change to the open todos (their text, state, `needs_user` or `after`) or
+to who owes a report for them lets it be asked twice again. A sweep that
+finds it working, or with nothing to start, begins the 3 again. Its todos
+are read from its open session, or from the session it last saved when it
+was let go of. A coordinator that last worked over a day ago is left
+alone, since its channel was set aside, not stalled. `AURA_KEEP_GOING=0`
+turns the sweep off.
+
 ## Defaults chosen
 
 | Question | Default |
@@ -1172,3 +1237,5 @@ other coordinator tools they are registered when the app starts.
 | What happens on failure? | The entry is marked failed with its reason, and the reason goes to the owning agent, which is prompted to fix and re-ship. It also shows in the channel's QUEUE tab. |
 | Which branches are protected? | `main` and `master`. Agents can never push them. |
 | What does a new cloud machine start on? | The hub's HEAD, never its uncommitted changes, with GitHub's latest merge queue target (`main` by default) merged on top. If the merge isn't clean, it starts on the hub's commits alone and says why. |
+| What does a coordinator do with a choice a plan or doc leaves open? | It takes the option recommended, or the safe, conventional one, has the next step built on it, and says the choice in one line so the user can change it. It never waits for an approval or a pick. |
+| What does the channel's work stop for? | Only what nobody but the user can give: a credential or sign-in nobody has, money not agreed to, accepting lost work, or something done on the user's own computer. That todo waits (`needs_user`); every other todo keeps going, and independent ones run side by side. |

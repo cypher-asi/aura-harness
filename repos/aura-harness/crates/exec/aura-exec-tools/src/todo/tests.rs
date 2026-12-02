@@ -8,7 +8,83 @@ fn item(id: &str, content: &str, status: TodoStatus) -> TodoItem {
         status,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     }
+}
+
+fn ids<'a>(items: impl Iterator<Item = &'a TodoItem>) -> Vec<&'a str> {
+    items.map(|item| item.id.as_str()).collect()
+}
+
+#[test]
+fn an_item_waits_on_the_user_until_cleared_closed_or_handed_out() {
+    let current = vec![
+        item("1", "deploy", TodoStatus::Pending),
+        item("2", "docs", TodoStatus::Pending),
+    ];
+    let mark = json!({"merge": true, "todos": [{"id": "1", "needs_user": " sign in to Render "}]});
+    let waiting = apply_todo_write(&current, &mark).unwrap();
+    assert_eq!(waiting[0].needs_user.as_deref(), Some("sign in to Render"));
+    assert!(waiting[0].waits_on_user() && !waiting[1].waits_on_user());
+    assert_eq!(ids(startable(&waiting)), ["2"]);
+    assert!(
+        render_todos(&waiting).contains("[ ] deploy (id: 1, needs the user: sign in to Render)")
+    );
+
+    let clear = json!({"merge": true, "todos": [{"id": "1", "needs_user": ""}]});
+    assert_eq!(
+        apply_todo_write(&waiting, &clear).unwrap()[0].needs_user,
+        None
+    );
+    let close = json!({"merge": true, "todos": [{"id": "1", "status": "completed"}]});
+    assert_eq!(
+        apply_todo_write(&waiting, &close).unwrap()[0].needs_user,
+        None
+    );
+    let handed_out = json!({"to": "REN4", "todo_id": "1"});
+    let assigned = assign_task(&waiting, ASSIGN_TOOL_NAME, &handed_out).unwrap();
+    assert_eq!(assigned[0].needs_user, None);
+    let born_closed =
+        json!({"todos": [{"id": "1", "content": "x", "status": "cancelled", "needs_user": "pay"}]});
+    assert_eq!(
+        apply_todo_write(&[], &born_closed).unwrap()[0].needs_user,
+        None
+    );
+
+    let saved = serde_json::to_value(&current[0]).unwrap();
+    assert!(saved.get("needs_user").is_none(), "{saved}");
+    assert!(saved.get("after").is_none(), "{saved}");
+    let old: TodoItem =
+        serde_json::from_value(json!({"id": "1", "content": "a", "status": "pending"})).unwrap();
+    assert_eq!(old, item("1", "a", TodoStatus::Pending));
+}
+
+#[test]
+fn an_item_after_another_waits_while_that_one_is_open() {
+    let list = json!({"todos": [
+        {"id": "plan", "content": "write the plan", "status": "in_progress"},
+        {"id": "build", "content": "build it", "after": " plan "},
+        {"id": "icons", "content": "adopt the icons"},
+        {"id": "self", "content": "odd", "after": "self"},
+        {"id": "gone", "content": "after nothing listed", "after": "nope"}
+    ]});
+    let todos = apply_todo_write(&[], &list).unwrap();
+    assert_eq!(todos[1].after.as_deref(), Some("plan"));
+    assert_eq!(
+        waits_for(&todos, &todos[1]).map(|first| first.id.as_str()),
+        Some("plan")
+    );
+    assert_eq!(ids(startable(&todos)), ["plan", "icons", "self", "gone"]);
+    assert!(render_todos(&todos).contains("[ ] build it (id: build, after: plan)"));
+
+    let planned = json!({"merge": true, "todos": [{"id": "plan", "status": "completed"}]});
+    let next = apply_todo_write(&todos, &planned).unwrap();
+    assert_eq!(ids(startable(&next)), ["build", "icons", "self", "gone"]);
+    assert!(render_todos(&next).contains("[ ] build it (id: build)"));
+
+    let cleared = json!({"merge": true, "todos": [{"id": "build", "after": ""}]});
+    assert_eq!(apply_todo_write(&todos, &cleared).unwrap()[1].after, None);
 }
 
 #[test]

@@ -20,13 +20,22 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
     todos
         .iter()
         .map(|todo| TodoView {
-            content: todo.content.clone(),
+            content: shown_content(todo),
             state: todo_state(todo.status),
             assignee: todo.assignee.clone(),
             task: None,
             proof: todo.proof.clone(),
         })
         .collect()
+}
+
+/// `todo`'s content, followed by what only the user can do for it while
+/// it waits on them.
+fn shown_content(todo: &TodoItem) -> String {
+    match todo.needs_user.as_deref().filter(|_| todo.status.is_open()) {
+        Some(what) => format!("{} (needs you: {what})", todo.content),
+        None => todo.content.clone(),
+    }
 }
 
 /// Tokens and cost of one model call: its usage read in the shape of the
@@ -242,10 +251,20 @@ mod tests {
             status,
             assignee: None,
             proof: None,
+            needs_user: None,
+            after: None,
         };
         let views = todo_views(&[item(TodoStatus::InProgress), item(TodoStatus::Cancelled)]);
         assert_eq!(views[0].state, TodoState::InProgress);
         assert_eq!(views[1].state, TodoState::Cancelled);
+
+        let waiting = |status| TodoItem {
+            needs_user: Some("restart the hub".to_string()),
+            ..item(status)
+        };
+        let views = todo_views(&[waiting(TodoStatus::Pending), waiting(TodoStatus::Completed)]);
+        assert_eq!(views[0].content, "x (needs you: restart the hub)");
+        assert_eq!(views[1].content, "x");
     }
 
     #[test]

@@ -101,6 +101,8 @@ fn the_agents_todo_list_is_synced_into_the_plan() {
         status: TodoStatus::Pending,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     });
 
     assert!(sync_todo_list(&file, &items).unwrap());
