@@ -404,6 +404,21 @@ pub fn cell_in_bands(
     Position::new(cell.x, (band.rows.start + row).min(last))
 }
 
+/// Where `band`'s row `k` is painted: its top and the next row's, in
+/// pixels below the top of the band's first grid row, `cells` being the
+/// grid, `cols` wide. A fold opening or closing a list places the band's
+/// rows by these, as the painter does and as [`cell_in_bands`] maps the
+/// pointer back.
+pub(crate) fn band_row_span(
+    band: &ListBand,
+    metrics: Metrics,
+    (cells, cols): (&[Cell], usize),
+    k: u16,
+) -> (f32, f32) {
+    let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
+    (pitch.top(k), pitch.top(k + 1))
+}
+
 /// Whether `cell` is in `band` once the band reaches into the border
 /// strokes at its ends, and nothing was drawn over that spot.
 fn holds(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize, cell: Position) -> bool {

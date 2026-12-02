@@ -12,7 +12,7 @@ mod body;
 mod header;
 mod rows;
 
-use super::chrome::{body_block, pad_top, PAD_SIDE};
+use super::chrome::{body_block, PAD_SIDE};
 use crate::animation::fade_in;
 use crate::app::run_log::{LogPanel, LogState};
 use crate::{App, Theme};
@@ -117,11 +117,10 @@ fn reset_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Re
     app.clear_chat_links();
     app.set_chat_width(inner.width);
     app.set_chat_text_area(inner);
-    let rows = pad_top(inner);
     Rect {
-        x: rows.x.saturating_add(1),
-        width: rows.width.saturating_sub(2),
-        ..rows
+        x: inner.x.saturating_add(1),
+        width: inner.width.saturating_sub(2),
+        ..inner
     }
 }
 

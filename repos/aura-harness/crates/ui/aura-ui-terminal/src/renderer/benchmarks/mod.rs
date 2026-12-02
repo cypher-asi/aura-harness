@@ -9,7 +9,7 @@ mod runs;
 mod summary;
 mod table;
 
-use super::chrome::{body_block, pad_sides, pad_top};
+use super::chrome::{body_block, pad_sides};
 use crate::app::{BenchMode, FormField};
 use crate::{App, Theme};
 use detail::detail_lines;
@@ -35,8 +35,7 @@ pub(super) fn render_benchmarks(frame: &mut Frame, area: Rect, app: &mut App, th
     app.clear_chat_links();
     app.set_chat_width(inner.width);
     app.set_chat_text_area(inner);
-    let rows = pad_top(inner);
-    let padded = pad_sides(rows);
+    let padded = pad_sides(inner);
     if padded.width < 12 || padded.height == 0 {
         return;
     }
@@ -63,7 +62,7 @@ pub(super) fn render_benchmarks(frame: &mut Frame, area: Rect, app: &mut App, th
     };
     set_form_rows(app, padded, form_rows.unwrap_or_default());
     app.clamp_bench_scroll(scroll);
-    app.set_chat_rows(Some((rows, usize::from(scroll))));
+    app.set_chat_rows(Some((inner, usize::from(scroll))));
     let mut paragraph = Paragraph::new(lines).scroll((scroll, 0));
     if wrap {
         paragraph = paragraph.wrap(Wrap { trim: false });

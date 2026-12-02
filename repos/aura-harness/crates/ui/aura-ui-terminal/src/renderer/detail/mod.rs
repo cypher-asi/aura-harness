@@ -10,7 +10,7 @@ mod source;
 mod wrap;
 
 use super::chat_panel::chat_scrollbar;
-use super::chrome::{body_block, padded, render_scrollbar, ScrollView};
+use super::chrome::{body_block, pad_sides, render_scrollbar, ScrollView};
 use super::header::{HeaderInfo, Title};
 use super::inbox::thread_lines;
 use super::overlays::{record_detail_lines, record_status};
@@ -149,7 +149,7 @@ pub(super) fn render_detail_view(frame: &mut Frame, area: Rect, app: &mut App, t
         return;
     }
     let hosted = app.host_chrome();
-    let rows = padded(body_block(hosted, theme).inner(area));
+    let rows = pad_sides(body_block(hosted, theme).inner(area));
     if let Some(view) = app.image_view_mut() {
         let rect = draw_image(frame, (area, rows, hosted), view, theme);
         app.set_detail_image_rect(Some(rect));

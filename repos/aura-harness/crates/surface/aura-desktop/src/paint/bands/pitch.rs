@@ -133,59 +133,12 @@ pub(super) fn hbar(cells: &[Cell], cols: usize, y: u16, x: u16) -> bool {
     }
 }
 
+/// The box-drawing characters with a horizontal stroke, light or heavy.
+/// The panel borders are these.
+const HORIZONTAL_BOX: &str = "─┄┈╌━┅┉╍┌┍┎┏┐┑┒┓└┕┖┗┘┙┚┛├┝┠┣┤┥┨┫┬┯┰┳┴┷┸┻┼┿╂╋╴╶╸╺╼╾";
+
 /// A box-drawing character with a horizontal stroke. The panel borders
 /// are these, light or heavy.
 fn is_horizontal_box(c: char) -> bool {
-    matches!(
-        c,
-        '─' | '┄'
-            | '┈'
-            | '╌'
-            | '━'
-            | '┅'
-            | '┉'
-            | '╍'
-            | '┌'
-            | '┍'
-            | '┎'
-            | '┏'
-            | '┐'
-            | '┑'
-            | '┒'
-            | '┓'
-            | '└'
-            | '┕'
-            | '┖'
-            | '┗'
-            | '┘'
-            | '┙'
-            | '┚'
-            | '┛'
-            | '├'
-            | '┝'
-            | '┠'
-            | '┣'
-            | '┤'
-            | '┥'
-            | '┨'
-            | '┫'
-            | '┬'
-            | '┯'
-            | '┰'
-            | '┳'
-            | '┴'
-            | '┷'
-            | '┸'
-            | '┻'
-            | '┼'
-            | '┿'
-            | '╂'
-            | '╋'
-            | '╴'
-            | '╶'
-            | '╸'
-            | '╺'
-            | '╼'
-            | '╾'
-    )
+    HORIZONTAL_BOX.contains(c)
 }

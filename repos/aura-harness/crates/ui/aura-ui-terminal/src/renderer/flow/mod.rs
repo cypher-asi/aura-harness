@@ -21,7 +21,7 @@
 mod card;
 mod wires;
 
-use super::chrome::{body_block, pad_top, render_scrollbar, ScrollView};
+use super::chrome::{body_block, render_scrollbar, ScrollView};
 use super::flow_minimap::render_minimap;
 use super::flow_timeline::render_timeline;
 use super::side_list::render_empty;
@@ -52,7 +52,7 @@ pub(super) fn render_flow(frame: &mut Frame, area: Rect, app: &mut App, theme: &
         } else {
             "Loading the graph…"
         };
-        render_empty(frame, pad_top(inner), text, theme);
+        render_empty(frame, inner, text, theme);
         return;
     }
 
@@ -60,7 +60,7 @@ pub(super) fn render_flow(frame: &mut Frame, area: Rect, app: &mut App, theme: &
         // Drawn in cells by every front end.
         app.flow_mut().set_view(None, false);
         app.flow_mut().set_minimap(None);
-        render_timeline(frame, area, pad_top(inner), app, theme);
+        render_timeline(frame, area, inner, app, theme);
         return;
     }
     app.flow_mut().timeline_mut().set_view(None);

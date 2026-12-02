@@ -21,26 +21,9 @@ use ratatui::{
     Frame,
 };
 
-/// Rows a panel keeps blank under its top border. None: the body fills
-/// from the top border to the bottom one.
-pub(super) const PAD_TOP: u16 = 0;
-
 /// Columns a panel's headings and text keep blank inside each side
 /// border.
 pub(super) const PAD_SIDE: u16 = 2;
-
-/// `inner`, where a panel's rows go. They used to start a blank row
-/// down; [`PAD_TOP`] is what that row was.
-pub(super) const fn pad_top(inner: Rect) -> Rect {
-    if inner.height <= PAD_TOP {
-        return inner;
-    }
-    Rect {
-        y: inner.y + PAD_TOP,
-        height: inner.height - PAD_TOP,
-        ..inner
-    }
-}
 
 /// `area` inside its blank side columns, where headings and text go. An
 /// area too narrow for them keeps its columns.
@@ -55,16 +38,10 @@ pub(crate) const fn pad_sides(area: Rect) -> Rect {
     }
 }
 
-/// `inner` inside the blank row on top and the blank columns at the
-/// sides, where headings and text go.
-pub(super) const fn padded(inner: Rect) -> Rect {
-    pad_sides(pad_top(inner))
-}
-
 /// Draw a panel's bordered body in `area`, below its header bar, returning
-/// where its rows go ([`pad_top`]), when it has
-/// any. A `hosted` bar is open at the bottom, so the body's top border
-/// joins its sides.
+/// where its rows go, everything inside its border, when it has any. A
+/// `hosted` bar is open at the bottom, so the body's top border joins its
+/// sides.
 pub(super) fn render_body_block(
     frame: &mut Frame,
     area: Rect,
@@ -74,7 +51,7 @@ pub(super) fn render_body_block(
     let block = body_block(hosted, theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    (inner.height > 0).then(|| pad_top(inner))
+    (inner.height > 0).then_some(inner)
 }
 
 /// The border of a panel's body, below its header bar.
@@ -329,13 +306,11 @@ mod tests {
     #[test]
     fn a_body_fills_its_rows_and_keeps_blank_columns_for_text() {
         let inner = Rect::new(1, 1, 20, 6);
-        assert_eq!(pad_top(inner), inner, "rows start under the top border");
         assert_eq!(pad_sides(inner), Rect::new(3, 1, 16, 6));
-        assert_eq!(padded(inner), Rect::new(3, 1, 16, 6));
         let narrow = Rect::new(1, 1, 4, 6);
         assert_eq!(pad_sides(narrow), narrow, "no columns to spare");
 
-        let body = Body::new(Rect::new(0, 0, 22, 8), pad_top(inner));
+        let body = Body::new(Rect::new(0, 0, 22, 8), inner);
         assert_eq!(body.rows(), inner, "rows meet the borders");
         assert_eq!(body.visible(), 6);
         assert_eq!(body.width(), 20);
