@@ -25,7 +25,7 @@ use crate::components::{cell_style, content_text, CellState, DropLine, StatusIco
 use crate::events::ChannelSummary;
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// What the list says when there are no channels.
@@ -72,7 +72,7 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
         .collect();
     let state = row_state(app, app.channels().len(), (false, false));
     let fg = cell_style(theme, state, content_text(theme)).text.fg;
-    let icon = StatusIcon::new("+", fg.unwrap_or(theme.colors.muted));
+    let icon = StatusIcon::new(app.icon(Icon::Add), fg.unwrap_or(theme.colors.muted));
     ListView {
         rows,
         first,

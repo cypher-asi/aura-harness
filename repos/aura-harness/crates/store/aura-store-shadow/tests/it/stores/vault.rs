@@ -22,7 +22,7 @@ fn filled(store: &aura_store_db::RocksStore) -> (Vault, EntryName) {
         .unwrap();
     let call = UseContext {
         integration: "runpod".to_string(),
-        agent: "a".to_string(),
+        agent: Some("a".to_string()),
         channel: None,
     };
     secrets.use_secret(&name, &call).unwrap();

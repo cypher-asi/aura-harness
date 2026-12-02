@@ -69,6 +69,9 @@ impl Vault {
     /// # Errors
     /// The store can't be read or written, or a row doesn't decode.
     pub fn prune_audit(&self) -> Result<usize, VaultError> {
+        if self.read_only {
+            return Ok(0);
+        }
         let _guard = self.lock();
         let cutoff = self.now_ms().saturating_sub(AUDIT_RETENTION_MS);
         let mut batch = Batch::default();

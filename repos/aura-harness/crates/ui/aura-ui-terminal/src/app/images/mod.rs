@@ -71,7 +71,31 @@ pub(crate) fn with_attachment_views(message: Message, views: &[AttachmentView]) 
             }
         }
     }
-    message.with_images(previews).with_files(chips)
+    message
+        .with_images(previews)
+        .with_files(chips)
+        .with_attachments(views.to_vec())
+}
+
+/// `attachments` as the message they are sent with shows them, before
+/// they are stored: no upload id or workspace path yet, and an image's
+/// bytes kept for its thumbnail.
+pub(crate) fn sent_views(attachments: &[Attachment]) -> Vec<AttachmentView> {
+    attachments
+        .iter()
+        .map(|attachment| AttachmentView {
+            upload_id: None,
+            kind: attachment.kind,
+            name: attachment.name.clone(),
+            media_type: attachment.media_type.clone(),
+            bytes: attachment.bytes() as u64,
+            label: attachment.label,
+            workspace_path: String::new(),
+            local_path: None,
+            preview: (attachment.kind == AttachmentKind::Image)
+                .then(|| Arc::clone(&attachment.data)),
+        })
+        .collect()
 }
 
 /// The chips the sent message shows for the files of `attachments`; the

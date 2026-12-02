@@ -36,16 +36,21 @@ fn foreign_owner(state: &PlacementState) -> Option<&str> {
         .filter(|_| state.placement == PlacementView::Cloud)
 }
 
-/// The switch's text for `state`.
+/// The switch's text for `state`, its mark an icon the front end draws
+/// when it draws icons itself (`hosted`).
 #[must_use]
-pub fn switch_label(state: &PlacementState) -> String {
+pub fn switch_label(state: &PlacementState, hosted: bool) -> String {
     if let Some(moving) = &state.moving {
         return format!("◐ {moving}");
     }
     if let Some(owner) = foreign_owner(state) {
-        return format!("{} {owner}", PlacementView::Cloud.mark());
+        return format!("{} {owner}", PlacementView::Cloud.mark(hosted));
     }
-    let mut label = format!("{} {}", state.placement.mark(), state.placement.label());
+    let mut label = format!(
+        "{} {}",
+        state.placement.mark(hosted),
+        state.placement.label()
+    );
     if let Some(machine) = state
         .machine_state
         .as_deref()
@@ -92,7 +97,8 @@ impl App {
     pub fn set_footer_area(&mut self, area: Rect) {
         let row = Rect { height: 1, ..area };
         self.host.cloud.switch =
-            switch_rect(row, &switch_label(&self.placement())).map(switch_button);
+            switch_rect(row, &switch_label(&self.placement(), self.host_icons()))
+                .map(switch_button);
     }
 
     /// Whether `column`, `row` is on the switch's button as last drawn.
@@ -185,7 +191,7 @@ impl App {
             self.host.cloud.landed = Some(Landing {
                 agent_id: agent_id.to_string(),
                 frame: self.ticks.animation_frame,
-                frames: shimmer_pass_frames(&switch_label(state)),
+                frames: shimmer_pass_frames(&switch_label(state, self.host_icons())),
             });
         }
     }

@@ -11,7 +11,7 @@ const SIDE_TOGGLE_WIDTH: u16 = 2;
 
 /// The hamburger button's glyph. A front end that draws the chrome
 /// leaves the cells blank and draws its own.
-const SIDE_TOGGLE_GLYPH: &str = "☰";
+const SIDE_TOGGLE_GLYPH: &str = crate::Icon::Menu.fallback();
 
 /// Render the header bar: the title on the left, the sign-in status and
 /// the hamburger button that shows or hides the right column on the right.
