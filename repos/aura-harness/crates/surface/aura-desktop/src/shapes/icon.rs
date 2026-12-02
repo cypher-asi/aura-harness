@@ -1,0 +1,253 @@
+//! The UI's icons ([`aura_ui::icon::Icon`], IBM Carbon's outlines),
+//! filled into the atlas and stamped from there like a glyph.
+//!
+//! An icon is a square of a whole, even number of pixels whose top-left
+//! corner sits on a whole pixel, so it is drawn once per size and looks
+//! the same wherever it lands. Carbon's lines are 2 units of its 32-unit
+//! grid, so at most sizes they fall between pixels; each icon is drawn
+//! at whichever half-pixel nudge leaves the most of its pixels fully
+//! inked, which keeps its lines sharp rather than grey.
+
+use super::outline::Outline;
+use super::pen::stamp;
+use crate::geom::{Point, Rectangle};
+use crate::scene::Quad;
+use crate::text::{Atlas, ShapeKey};
+use aura_ui::icon::{Icon, Segment, GRID};
+use tiny_skia::{FillRule, Paint, Pixmap, Transform};
+
+/// Draw the icon `c` stands for across `cell` and the cell after it,
+/// which must be blank (one cell is too narrow for an icon); `false`
+/// when `c` stands for none.
+pub(super) fn draw_char(
+    out: &mut Vec<Quad>,
+    atlas: &mut Atlas,
+    c: char,
+    cell: Rectangle,
+    color: [u8; 4],
+) -> bool {
+    let Some(icon) = Icon::from_char(c) else {
+        return false;
+    };
+    let two_cells = Rectangle {
+        width: cell.width * 2.0,
+        ..cell
+    };
+    icon_in(out, atlas, icon, two_cells, cell_size(cell), color);
+    true
+}
+
+/// The size an icon is drawn at from a cell: the largest even number of
+/// pixels that fits two cells across and one down, 16 at the default
+/// 14 px font.
+pub fn cell_size(cell: Rectangle) -> f32 {
+    ((cell.width * 2.0).min(cell.height) / 2.0).floor().max(1.0) * 2.0
+}
+
+/// Stamp `icon`, `size` pixels square, in the middle of `rect`.
+pub fn icon_in(
+    out: &mut Vec<Quad>,
+    atlas: &mut Atlas,
+    icon: Icon,
+    rect: Rectangle,
+    size: f32,
+    color: [u8; 4],
+) {
+    let size = size.round().max(1.0);
+    let left = (rect.x + (rect.width - size) / 2.0).round();
+    let top = (rect.y + (rect.height - size) / 2.0).round();
+    let key = ShapeKey {
+        shape: u32::from(icon.codepoint()),
+        width: size.to_bits(),
+        height: size.to_bits(),
+        phase: [0, 0],
+    };
+    // A pixel more each way than the icon, for its nudge.
+    let pixels = size as u32 + 1;
+    let at = (left as i32, top as i32);
+    stamp(out, atlas, key, at, (pixels, pixels), color, |pen| {
+        let segments = icon.segments();
+        let nudge = sharpest_nudge(&segments, size);
+        pen.fill(outline(&segments, size, nudge));
+    });
+}
+
+/// The icon's outline `size` pixels square, moved `nudge` pixels.
+fn outline(segments: &[Segment], size: f32, (dx, dy): (f32, f32)) -> Outline {
+    let scale = size / GRID;
+    let at = |p: aura_ui::icon::Point| Point::new(p.x * scale + dx, p.y * scale + dy);
+    let mut outline = Outline::new();
+    for segment in segments {
+        match *segment {
+            Segment::MoveTo(p) => outline.move_to(at(p)),
+            Segment::LineTo(p) => outline.line_to(at(p)),
+            Segment::CubicTo(first, second, to) => outline.cubic_to(at(first), at(second), at(to)),
+            Segment::Close => outline.close(),
+        }
+    }
+    outline
+}
+
+/// The half-pixel nudge, across and down, that leaves the largest share
+/// of the icon's inked pixels fully inked; no nudge when none does better.
+fn sharpest_nudge(segments: &[Segment], size: f32) -> (f32, f32) {
+    const NUDGES: [(f32, f32); 4] = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)];
+    let mut best = (NUDGES[0], ink(segments, size, NUDGES[0]));
+    for nudge in NUDGES.into_iter().skip(1) {
+        let (full, inked) = ink(segments, size, nudge);
+        let (best_full, best_inked) = best.1;
+        // full / inked > best_full / best_inked, without dividing.
+        if u64::from(full) * u64::from(best_inked) > u64::from(best_full) * u64::from(inked) {
+            best = (nudge, (full, inked));
+        }
+    }
+    best.0
+}
+
+/// How many pixels the icon inks fully, and how many it inks at all.
+fn ink(segments: &[Segment], size: f32, nudge: (f32, f32)) -> (u32, u32) {
+    let pixels = size as u32 + 1;
+    let (Some(mut pixmap), Some(path)) = (
+        Pixmap::new(pixels, pixels),
+        outline(segments, size, nudge).path.finish(),
+    ) else {
+        return (0, 0);
+    };
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    paint.anti_alias = true;
+    pixmap.fill_path(
+        &path,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    let alphas = pixmap.data().iter().skip(3).step_by(4).copied();
+    alphas.fold((0, 0), |(full, inked), alpha| {
+        (
+            full + u32::from(alpha == u8::MAX),
+            inked + u32::from(alpha > 0),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Fill;
+    use crate::text::TextSystem;
+
+    const WHITE: [u8; 4] = [255; 4];
+
+    /// Each pixel's coverage under the mask quads, keyed by where it is.
+    fn coverage(quads: &[Quad], atlas: &Atlas) -> Vec<((i32, i32), u8)> {
+        let mut pixels = Vec::new();
+        for quad in quads.iter().filter(|q| q.fill == Fill::Mask) {
+            for dy in 0..quad.h {
+                for dx in 0..quad.w {
+                    let (u, v) = (quad.u + dx, quad.v + dy);
+                    let alpha = atlas.pixels()[((v * atlas.size().0 + u) * 4 + 3) as usize];
+                    pixels.push(((quad.x + dx as i32, quad.y + dy as i32), alpha));
+                }
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn every_icon_fills_its_two_cells_at_every_size() {
+        // Cells of the default font and half again and twice its size.
+        for (width, height, size) in [(8.4, 18.2, 16), (12.6, 27.3, 24), (16.8, 36.4, 32)] {
+            let cell = Rectangle {
+                x: 40.3,
+                y: 20.6,
+                width,
+                height,
+            };
+            assert_eq!(cell_size(cell), size as f32);
+            for icon in Icon::ALL {
+                let mut text = TextSystem::new();
+                let mut quads = Vec::new();
+                let c = icon.codepoint();
+                assert!(super::super::draw(
+                    &mut quads,
+                    text.atlas_mut(),
+                    c,
+                    cell,
+                    WHITE
+                ));
+                let inked: Vec<_> = coverage(&quads, text.atlas())
+                    .into_iter()
+                    .filter(|(_, alpha)| *alpha > 0)
+                    .collect();
+                assert!(inked.len() > size, "{icon:?} at {size} px: {}", inked.len());
+                for ((x, y), _) in inked {
+                    let (x, y) = (x as f32, y as f32);
+                    assert!(
+                        x >= cell.x - 1.0 && x < cell.x + 2.0 * width + 1.0,
+                        "{icon:?}"
+                    );
+                    assert!(y >= cell.y - 1.0 && y < cell.y + height + 1.0, "{icon:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_plus_is_nudged_onto_whole_pixels() {
+        // At 16 px Carbon's plus has bars a pixel wide that would sit
+        // across two pixels, all of them grey. Nudged half a pixel each
+        // way, each bar is one row or column of 9 pixels, sharing the
+        // middle one: 7 fully inked and its two ends half.
+        let mut text = TextSystem::new();
+        let mut quads = Vec::new();
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 16.0,
+            height: 16.0,
+        };
+        icon_in(&mut quads, text.atlas_mut(), Icon::Add, rect, 16.0, WHITE);
+        let pixels = coverage(&quads, text.atlas());
+        let full = pixels.iter().filter(|(_, alpha)| *alpha == 255).count();
+        let inked = pixels.iter().filter(|(_, alpha)| *alpha > 0).count();
+        assert_eq!((full, inked), (13, 17));
+        let segments = Icon::Add.segments();
+        assert_eq!(sharpest_nudge(&segments, 16.0), (0.5, 0.5));
+        assert_eq!(ink(&segments, 16.0, (0.0, 0.0)).0, 0, "no nudge: all grey");
+    }
+
+    #[test]
+    fn an_icon_sits_in_the_middle_of_its_box() {
+        let mut text = TextSystem::new();
+        let rect = Rectangle {
+            x: 10.0,
+            y: 4.0,
+            width: 40.0,
+            height: 30.0,
+        };
+        for icon in [Icon::Menu, Icon::Close, Icon::Computer] {
+            let mut quads = Vec::new();
+            icon_in(&mut quads, text.atlas_mut(), icon, rect, 16.0, WHITE);
+            let inked: Vec<_> = coverage(&quads, text.atlas())
+                .into_iter()
+                .filter(|(_, alpha)| *alpha > 0)
+                .map(|(at, _)| at)
+                .collect();
+            let left = inked.iter().map(|p| p.0).min().unwrap_or_default();
+            let right = inked.iter().map(|p| p.0).max().unwrap_or_default() + 1;
+            let top = inked.iter().map(|p| p.1).min().unwrap_or_default();
+            let bottom = inked.iter().map(|p| p.1).max().unwrap_or_default() + 1;
+            let middle = ((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0);
+            assert!(
+                (middle.0 - rect.center_x()).abs() <= 1.0,
+                "{icon:?} {middle:?}"
+            );
+            assert!(
+                (middle.1 - rect.center_y()).abs() <= 1.0,
+                "{icon:?} {middle:?}"
+            );
+        }
+    }
+}

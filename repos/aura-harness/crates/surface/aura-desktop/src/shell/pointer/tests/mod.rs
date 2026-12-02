@@ -11,6 +11,8 @@ use winit::keyboard::{ModifiersState, NamedKey};
 
 mod canvas;
 mod chat;
+mod chat_folds;
+mod list_folds;
 mod lists;
 mod menus;
 mod support;

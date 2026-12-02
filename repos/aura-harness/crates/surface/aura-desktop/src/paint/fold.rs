@@ -4,200 +4,291 @@
 //! A list opening or closing under its fold chevron.
 //!
 //! The terminal UI draws the list at its new length in the same frame the
-//! chevron flips, so the rows would jump. While the chevron turns, the
-//! quads of the rows it reveals are cut to the gap it has opened so far,
-//! and the quads of the rows below them slide with that edge. A row
-//! closing is kept from the frame before the click and drawn back into
-//! the gap it is leaving.
+//! chevron flips, so its rows, and the edges of the boxes around it, would
+//! jump. Instead, while the chevron turns, every row the frame before the
+//! click and this one both have is drawn part way from where it was to
+//! where it is, so the boxes grow or shrink with the list. The rows only
+//! one of them has fill the gap that opens or closes between their
+//! neighbours: a row coming in is cut to the gap as it opens, and a row
+//! going out, kept from the frame before the click, to the gap as it
+//! closes.
 
-use super::View;
+use super::{bands, View};
+use crate::geom::{Point, Rectangle};
 use crate::scene::Quad;
+use crate::shapes::{self, Side};
 use crate::tab_bar;
-use aura_ui_terminal::ListBand;
-use ratatui::buffer::Cell;
 use std::ops::Range;
 
-/// A list part way between closed and open, in step with its chevron.
+/// A list part way between its length before the click and its length now.
 #[derive(Clone)]
 pub struct Fold<'a> {
-    /// Content columns of the list, in grid cells
+    /// Grid columns that move, the panel's borders included
     pub columns: Range<usize>,
-    /// First grid row under the chevron
-    pub start: u16,
-    /// First grid row that stays where the list drew it
-    pub end: u16,
-    /// How many rows the open list has that the closed one does not
-    pub shift: u16,
-    /// The chevron is turning toward open
-    pub opening: bool,
-    /// 0 when the list is closed, 1 when it is open
-    pub open: f32,
-    /// The revealed rows as they were painted open, for a list closing
-    pub children: &'a [Quad],
+    /// Grid rows that move
+    pub rows: Range<u16>,
+    /// For each of `rows`, the row it was drawn on before the click, when
+    /// it was drawn then
+    pub was: &'a [Option<u16>],
+    /// The quads of the rows drawn before the click that are not drawn
+    /// now, each with the row it was on
+    pub gone: &'a [(u16, Quad)],
+    /// How far along it is: 0 as before the click, 1 as now
+    pub at: f32,
 }
 
-/// Move `quads` so `fold` is drawn `fold.open` of the way open. `view` is
-/// the frame they were just painted for, which is the list's settled
-/// state: open while [`Fold::opening`], closed otherwise.
+/// Draw `quads`, just painted for `view`, `fold.at` of the way from the
+/// frame before the click to this one.
 pub(super) fn apply(quads: &mut Vec<Quad>, view: &View<'_>, fold: &Fold<'_>) {
-    let Some(place) = Place::new(view, fold) else {
+    let Some(lines) = Lines::new(view, &fold.columns, fold.rows.clone()) else {
         return;
     };
-    let mut kept = Vec::with_capacity(quads.len() + fold.children.len());
+    let morph = Morph::new(&lines, fold);
+    let mut kept = Vec::with_capacity(quads.len() + fold.gone.len());
     for quad in quads.drain(..) {
-        if let Some(quad) = place.adjust(quad) {
-            kept.push(quad);
+        match lines.row_of(quad) {
+            Some(row) => kept.extend(morph.now(row).and_then(|place| place.put(quad))),
+            None => kept.push(quad),
         }
     }
-    if !fold.opening && place.shown > 0 {
-        for quad in fold.children {
-            if let Some(quad) = quad.clipped(place.reveal.start, place.reveal.end) {
-                kept.push(quad);
-            }
-        }
+    for &(row, quad) in fold.gone {
+        kept.extend(morph.before(row).and_then(|place| place.put(quad)));
     }
     *quads = kept;
 }
 
-/// The quads of `quads` that are the revealed rows of a list `view` just
-/// painted open: from grid row `start`, `shift` of them, inside `columns`.
-pub(crate) fn children_of(
+/// The quads of `quads`, painted for `view`, that are part of the rows of
+/// `rows` that `keep` holds, inside `columns`, each with its row.
+pub(crate) fn rows_of(
     quads: &[Quad],
     view: &View<'_>,
-    columns: Range<usize>,
-    start: u16,
-    shift: u16,
-) -> Vec<Quad> {
-    let fold = Fold {
-        columns,
-        start,
-        end: start.saturating_add(shift),
-        shift,
-        opening: true,
-        open: 1.0,
-        children: &[],
-    };
-    let Some(place) = Place::new(view, &fold) else {
+    columns: &Range<usize>,
+    rows: Range<u16>,
+    keep: impl Fn(u16) -> bool,
+) -> Vec<(u16, Quad)> {
+    let Some(lines) = Lines::new(view, columns, rows) else {
         return Vec::new();
     };
     quads
         .iter()
-        .copied()
-        .filter(|quad| {
-            place
-                .row_of(*quad)
-                .is_some_and(|row| row < start.saturating_add(shift))
+        .filter_map(|&quad| {
+            let row = lines.row_of(quad)?;
+            keep(row).then_some((row, quad))
         })
         .collect()
 }
 
-/// Where the fold sits in the window, and how far it is open.
-struct Place<'a> {
-    rows: Rows<'a>,
-    opening: bool,
-    open: f32,
-    start: u16,
-    end: u16,
-    shift: u16,
-    left: i32,
-    right: i32,
-    max_h: u32,
-    /// The top of the first row that moves
-    top: i32,
-    /// How much of the revealed rows is open, in pixels
-    shown: i32,
-    reveal: Range<i32>,
-    viewport: Range<i32>,
+/// Where a row is drawn this frame: `dy` pixels lower, or higher when it
+/// is negative, and cut to the pixel rows `clip` when it fills a gap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    dy: i32,
+    clip: Option<(i32, i32)>,
 }
 
-impl<'a> Place<'a> {
-    fn new(view: &'a View<'_>, fold: &Fold<'_>) -> Option<Self> {
-        if fold.shift == 0 || fold.columns.is_empty() || fold.start >= fold.end {
+impl Place {
+    fn put(self, quad: Quad) -> Option<Quad> {
+        let moved = if self.dy == 0 {
+            quad
+        } else {
+            quad.lowered(self.dy)
+        };
+        match self.clip {
+            Some((top, bottom)) => moved.clipped(top, bottom),
+            None => Some(moved),
+        }
+    }
+}
+
+/// Where each row is drawn this frame, `None` for one that is not.
+struct Morph {
+    start: u16,
+    /// The rows of this frame
+    now: Vec<Option<Place>>,
+    /// The rows of the frame before the click; one this frame has too is
+    /// drawn from this frame
+    before: Vec<Option<Place>>,
+}
+
+impl Morph {
+    fn new(lines: &Lines, fold: &Fold<'_>) -> Self {
+        let len = lines.len();
+        let mut now = vec![None; len];
+        let mut before = vec![None; len];
+        let ahead = 1.0 - fold.at.clamp(0.0, 1.0);
+        let shift = |(was, is): (usize, usize)| {
+            ((lines.top(was) - lines.top(is)) as f32 * ahead).round() as i32
+        };
+        let pairs = pairs(fold, lines);
+        for &(was, is) in &pairs {
+            now[is] = Some(Place {
+                dy: shift((was, is)),
+                clip: None,
+            });
+        }
+        let mut upper: Option<(usize, usize)> = None;
+        for lower in pairs.iter().copied().map(Some).chain([None]) {
+            let rows_now = upper.map_or(0, |(_, is)| is + 1)..lower.map_or(len, |(_, is)| is);
+            let rows_then = upper.map_or(0, |(was, _)| was + 1)..lower.map_or(len, |(was, _)| was);
+            let top = upper.map_or(lines.top(0), |pair| lines.top(pair.1 + 1) + shift(pair));
+            let bottom = lower
+                .map_or(lines.top(len), |pair| lines.top(pair.1) + shift(pair))
+                .max(top);
+            let clip = Some((top, bottom));
+            if rows_now.len() >= rows_then.len() {
+                let dy = upper.or(lower).map_or(0, shift);
+                for is in rows_now {
+                    now[is] = Some(Place { dy, clip });
+                }
+            } else {
+                let dy = match (upper, lower) {
+                    (Some((was, _)), _) => top - lines.top(was + 1),
+                    (None, Some((was, _))) => bottom - lines.top(was),
+                    (None, None) => 0,
+                };
+                for was in rows_then {
+                    before[was] = Some(Place { dy, clip });
+                }
+            }
+            upper = lower;
+        }
+        Self {
+            start: lines.start,
+            now,
+            before,
+        }
+    }
+
+    /// Where this frame's row `row` is drawn.
+    fn now(&self, row: u16) -> Option<Place> {
+        *self.now.get(usize::from(row.checked_sub(self.start)?))?
+    }
+
+    /// Where the row `row` of the frame before the click is drawn.
+    fn before(&self, row: u16) -> Option<Place> {
+        *self.before.get(usize::from(row.checked_sub(self.start)?))?
+    }
+}
+
+/// The rows both frames have, as (before, now) indices into the moving
+/// rows, in order down both. One of the blank rows a stretched list
+/// leaves under its drawn ones has no height, and is the same row only as
+/// another of them, not as a blank row drawn between the list's groups.
+fn pairs(fold: &Fold<'_>, lines: &Lines) -> Vec<(usize, usize)> {
+    let len = lines.len();
+    let hidden = |index: usize| lines.top(index + 1) == lines.top(index);
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (is, was) in fold.was.iter().enumerate().take(len) {
+        let Some(was) = was.and_then(|was| was.checked_sub(fold.rows.start)) else {
+            continue;
+        };
+        let was = usize::from(was);
+        if was < len
+            && hidden(was) == hidden(is)
+            && pairs.last().is_none_or(|&(last, _)| was > last)
+        {
+            pairs.push((was, is));
+        }
+    }
+    pairs
+}
+
+/// Where the moving rows are painted.
+struct Lines {
+    start: u16,
+    /// The top of each moving row, then the bottom of the last, in window
+    /// pixels
+    tops: Vec<i32>,
+    /// The window's pixel columns the moving columns span
+    left: i32,
+    right: i32,
+    /// The pixel columns of the upright lines down the two border
+    /// columns, light or heavy
+    borders: [Range<i32>; 2],
+    /// The top of the grid's first row, and a grid row's height
+    origin: i32,
+    cell: i32,
+    /// The tallest quad that is part of a row. A taller one, a scrollbar
+    /// or an image, stays where it is.
+    max_h: u32,
+}
+
+impl Lines {
+    fn new(view: &View<'_>, columns: &Range<usize>, rows: Range<u16>) -> Option<Self> {
+        if rows.is_empty() || columns.is_empty() {
             return None;
         }
         let metrics = view.metrics;
-        let (origin_x, origin_y) = grid_origin(view);
-        let rows = Rows {
-            metrics,
-            bands: view.bands,
-            grid: (view.cells, usize::from(view.cols)),
-            origin_y,
-        };
-        let top = rows.top(fold.start);
-        let gap = rows.top(fold.start.saturating_add(fold.shift)) - top;
-        if gap <= 0 {
-            return None;
+        let (origin_x, origin) = grid_origin(view);
+        let x = u16::try_from(columns.start).ok()?;
+        let grid = (view.cells, usize::from(view.cols));
+        let mut tops: Vec<i32> = Vec::with_capacity(rows.len() + 1);
+        for y in rows.start..=rows.end {
+            let top = origin + bands::row_top(view.bands, metrics, grid, x, y);
+            tops.push(tops.last().map_or(top, |&last| top.max(last)));
         }
-        let open = fold.open.clamp(0.0, 1.0);
-        let shown = (open * gap as f32).round() as i32;
-        let bottom = rows.top(fold.end).max(top);
-        let width = metrics.cell.width;
+        let cell = (metrics.cell.height as i32).max(1);
+        let tallest = tops.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(cell);
+        let x_at = |column: usize| origin_x + column as f32 * metrics.cell.width;
+        let line = |column: usize| {
+            let at = Point::new(x_at(column), 0.0);
+            let cell = Rectangle::new(at, metrics.cell);
+            let span = |c| shapes::upright_line(c, cell, Side::Left).unwrap_or_default();
+            let ((x0, x1), (heavy0, heavy1)) = (span('│'), span('┃'));
+            x0.min(heavy0) as i32..x1.max(heavy1) as i32
+        };
         Some(Self {
-            rows,
-            opening: fold.opening,
-            open,
-            start: fold.start,
-            end: fold.end,
-            shift: fold.shift,
-            left: (origin_x + (fold.columns.start as f32 - 0.4) * width).round() as i32,
-            right: (origin_x + (fold.columns.end as f32 + 0.4) * width).round() as i32,
-            max_h: max_row(metrics, view.bands),
-            top,
-            shown,
-            reveal: top..top + shown,
-            viewport: top..bottom,
+            start: rows.start,
+            tops,
+            left: x_at(columns.start).round() as i32,
+            right: x_at(columns.end).round() as i32,
+            borders: [line(columns.start), line(columns.end.saturating_sub(1))],
+            origin,
+            cell,
+            max_h: u32::try_from(tallest + cell / 2 + 8).unwrap_or(u32::MAX),
         })
     }
 
-    /// The grid row `quad` was painted on, when it is one of the rows the
-    /// fold moves.
+    /// How many rows move.
+    fn len(&self) -> usize {
+        self.tops.len() - 1
+    }
+
+    /// The top of the moving row `index`, or the bottom of the last.
+    fn top(&self, index: usize) -> i32 {
+        self.tops[index.min(self.len())]
+    }
+
+    /// The moving row `quad` is part of: the one its middle is in. A quad
+    /// outside the moving rows and columns, as a border under or over them
+    /// is, one that runs the length of the panel, or an upright stroke of a
+    /// side border, is part of none. A side border is drawn a grid row at a
+    /// time, which a list's taller rows do not line up with, so its line
+    /// and a scrollbar on it stay where they are, and only the arms of a
+    /// box edge meeting it move with their row.
     fn row_of(&self, quad: Quad) -> Option<u16> {
-        if quad.h == 0 || quad.h > self.max_h || quad.w == 0 {
+        if quad.w == 0 || quad.h == 0 || quad.h > self.max_h {
             return None;
         }
-        let cx = quad.x + i32::try_from(quad.w / 2).unwrap_or(i32::MAX);
+        let cx = quad.x.saturating_add_unsigned(quad.w / 2);
         if cx < self.left || cx >= self.right {
             return None;
         }
-        let cy = quad.y + i32::try_from(quad.h / 2).unwrap_or(0);
-        if cy < self.top || cy >= self.viewport.end {
+        let span = quad.x..quad.x.saturating_add_unsigned(quad.w);
+        let on_line = |line: &Range<i32>| line.start <= span.start && span.end <= line.end;
+        if quad.h > quad.w && self.borders.iter().any(on_line) {
             return None;
         }
-        let row = self.rows.at(cy);
-        (row >= self.start && row < self.end).then_some(row)
-    }
-
-    /// `quad` slid and cut for the fold, or as it was when the fold does
-    /// not move it. `None` when the fold cuts it away entirely.
-    fn adjust(&self, quad: Quad) -> Option<Quad> {
-        let Some(row) = self.row_of(quad) else {
-            return Some(quad);
-        };
-        let revealed = self.opening && row < self.start.saturating_add(self.shift);
-        let dy = if revealed { 0 } else { self.slide(row) };
-        let moved = if dy == 0 { quad } else { quad.lowered(dy) };
-        let clip = if revealed {
-            self.reveal.clone()
-        } else {
-            self.viewport.clone()
-        };
-        moved.clipped(clip.start, clip.end)
-    }
-
-    /// Pixels `row` is drawn below where the settled frame painted it.
-    fn slide(&self, row: u16) -> i32 {
-        let here = self.rows.top(row);
-        let delta = if self.opening {
-            here - self.rows.top(row.saturating_sub(self.shift))
-        } else {
-            self.rows.top(row.saturating_add(self.shift)) - here
-        };
-        let along = (self.open * delta as f32).round() as i32;
-        if self.opening {
-            along - delta
-        } else {
-            along
+        let cy = quad.y.saturating_add_unsigned(quad.h / 2);
+        let grid_row = (cy - self.origin).div_euclid(self.cell);
+        let first = i32::from(self.start);
+        let end = first.saturating_add(i32::try_from(self.len()).unwrap_or(i32::MAX));
+        if !(first..end).contains(&grid_row) {
+            return None;
         }
+        let index = self.tops.partition_point(|&top| top <= cy);
+        let index = index.saturating_sub(1).min(self.len() - 1);
+        u16::try_from(index).ok().map(|index| self.start + index)
     }
 }
 
@@ -210,265 +301,6 @@ fn grid_origin(view: &View<'_>) -> (f32, i32) {
     (origin.x, (bar + origin.y) as i32)
 }
 
-/// Where the grid's rows are painted, a stretched list band's at the
-/// pitch the band painter gives them ([`super::band_row_span`]).
-#[derive(Clone, Copy)]
-struct Rows<'a> {
-    metrics: crate::grid::Metrics,
-    bands: &'a [ListBand],
-    /// The grid's cells and its width, whose borders a band reaches into
-    grid: (&'a [Cell], usize),
-    /// The window's y of the grid's first row
-    origin_y: i32,
-}
-
-impl Rows<'_> {
-    /// Where grid row `y` is painted, the top of its quads.
-    fn top(self, y: u16) -> i32 {
-        let metrics = self.metrics;
-        let cell = metrics.cell.height as i32;
-        let row_top = self.origin_y + i32::from(y) * cell;
-        let Some(band) = band_at(self.bands, metrics.cell.height, y) else {
-            return row_top;
-        };
-        let k = y - band.rows.start;
-        let (rel, _) = super::band_row_span(band, metrics, self.grid, k);
-        let band_top = row_top - (f32::from(k) * metrics.cell.height).round() as i32;
-        band_top + rel.round() as i32
-    }
-
-    /// The grid row whose painted span holds `px`, a window y.
-    fn at(self, px: i32) -> u16 {
-        let cell = (self.metrics.cell.height as i32).max(1);
-        let guess = ((px - self.origin_y) / cell).clamp(0, i32::from(u16::MAX));
-        let mut y = u16::try_from(guess).unwrap_or(0);
-        while y > 0 && self.top(y) > px {
-            y -= 1;
-        }
-        while y < u16::MAX {
-            let next = self.top(y + 1);
-            if next > self.top(y) && next <= px {
-                y += 1;
-            } else {
-                break;
-            }
-        }
-        y
-    }
-}
-
-/// The tallest a list row is painted, plus a little, so a row's quads
-/// move and a scrollbar or a border, which run the length of the panel,
-/// stays.
-fn max_row(metrics: crate::grid::Metrics, bands: &[ListBand]) -> u32 {
-    let cell = (metrics.cell.height.round() as u32).max(1);
-    let tall = bands
-        .iter()
-        .map(|band| u32::from(band.tall))
-        .max()
-        .unwrap_or(0);
-    tall.max(cell).saturating_add(8)
-}
-
-/// The stretched band `y` is in, when its rows are taller than the grid's.
-fn band_at(bands: &[ListBand], cell: f32, y: u16) -> Option<&ListBand> {
-    bands
-        .iter()
-        .find(|band| band.rows.contains(&y) && (f32::from(band.tall) - cell).abs() >= 0.5)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::chrome::Chrome;
-    use crate::grid::{Metrics, Palette};
-    use crate::paint::{Painter, View};
-    use crate::scene::Fill;
-    use crate::tab_bar::Bar;
-    use crate::text::TextSystem;
-    use ratatui::buffer::Buffer;
-    use ratatui::layout::Rect;
-    use ratatui::style::{Color as TermColor, Style};
-
-    const COLS: u16 = 20;
-    const ROWS: u16 = 4;
-    const BLUE: (u8, u8, u8) = (0, 0, 200);
-    const RED: (u8, u8, u8) = (200, 0, 0);
-
-    fn metrics() -> Metrics {
-        Metrics::new(14.0)
-    }
-
-    fn paint(buffer: &Buffer, fold: Option<Fold<'_>>) -> Vec<Quad> {
-        let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
-        let (bar, chrome) = (Bar::default(), Chrome::default());
-        let metrics = metrics();
-        let view = View {
-            size: crate::geom::Size::new(168.0, 29.0 + 9.0 + 72.0 + 9.0),
-            cells: &buffer.content,
-            cols: COLS,
-            rows: ROWS,
-            prose: &[],
-            content: &[],
-            panes: &[],
-            bands: &[],
-            lists: &[],
-            cursor: None,
-            metrics,
-            palette,
-            bar: &bar,
-            chrome: &chrome,
-            slide: None,
-            slides: &[],
-            canvas: None,
-            workflow: None,
-            context: None,
-            fold,
-        };
-        let mut text = TextSystem::new();
-        Painter::default()
-            .paint_with(&view, &mut text)
-            .quads
-            .clone()
-    }
-
-    fn fills(quads: &[Quad], (r, g, b): (u8, u8, u8)) -> Vec<(i32, u32)> {
-        quads
-            .iter()
-            .filter(|quad| quad.fill == Fill::Solid && quad.color[..3] == [r, g, b])
-            .map(|quad| (quad.y, quad.h))
-            .collect()
-    }
-
-    fn row(text: &str, y: u16, color: TermColor) -> Buffer {
-        let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
-        buffer.set_string(0, y, text, Style::default().bg(color));
-        buffer
-    }
-
-    /// The open list: a child on row 1, the next row under it.
-    fn open_list() -> Buffer {
-        let mut buffer = row("child", 1, TermColor::Rgb(BLUE.0, BLUE.1, BLUE.2));
-        buffer.set_string(
-            0,
-            2,
-            "next",
-            Style::default().bg(TermColor::Rgb(RED.0, RED.1, RED.2)),
-        );
-        buffer
-    }
-
-    fn fold_of(opening: bool, open: f32, children: &[Quad]) -> Fold<'_> {
-        Fold {
-            columns: 0..usize::from(COLS),
-            start: 1,
-            end: 4,
-            shift: 1,
-            opening,
-            open,
-            children,
-        }
-    }
-
-    #[test]
-    fn a_list_opening_grows_its_new_row_and_slides_the_rows_under_it_down() {
-        let open = open_list();
-        let settled = paint(&open, None);
-        let (child, next) = (fills(&settled, BLUE)[0], fills(&settled, RED)[0]);
-        assert_eq!(next.0 - child.0, 18, "a grid row apart");
-
-        let closed = paint(&open, Some(fold_of(true, 0.0, &[])));
-        assert!(fills(&closed, BLUE).is_empty(), "the new row is still shut");
-        assert_eq!(
-            fills(&closed, RED),
-            [(child.0, 18)],
-            "the next row is up where it was"
-        );
-
-        let half = paint(&open, Some(fold_of(true, 0.5, &[])));
-        assert_eq!(fills(&half, BLUE), [(child.0, 9)], "half the new row");
-        assert_eq!(
-            fills(&half, RED),
-            [(child.0 + 9, 18)],
-            "the next row has come down that far"
-        );
-        assert_eq!(
-            fills(&paint(&open, Some(fold_of(true, 1.0, &[]))), BLUE),
-            [child]
-        );
-        assert_eq!(
-            fills(&paint(&open, Some(fold_of(true, 1.0, &[]))), RED),
-            [next]
-        );
-    }
-
-    #[test]
-    fn a_list_closing_shrinks_the_row_it_hides_and_slides_the_rows_under_it_up() {
-        let open = open_list();
-        let (settled, children) = open_children(&open);
-        assert!(!children.is_empty(), "the open row was painted");
-        let (child, next) = (fills(&settled, BLUE)[0], fills(&settled, RED)[0]);
-
-        let mut closed = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
-        closed.set_string(
-            0,
-            1,
-            "next",
-            Style::default().bg(TermColor::Rgb(RED.0, RED.1, RED.2)),
-        );
-        let still = paint(&closed, Some(fold_of(false, 1.0, &children)));
-        assert_eq!(
-            fills(&still, BLUE),
-            [child],
-            "the row still fills its place"
-        );
-        assert_eq!(
-            fills(&still, RED),
-            [next],
-            "and the next row is still below it"
-        );
-
-        let half = paint(&closed, Some(fold_of(false, 0.5, &children)));
-        assert_eq!(fills(&half, BLUE), [(child.0, 9)]);
-        assert_eq!(fills(&half, RED), [(child.0 + 9, 18)]);
-        let shut = paint(&closed, Some(fold_of(false, 0.0, &children)));
-        assert!(fills(&shut, BLUE).is_empty());
-        assert_eq!(fills(&shut, RED), [(child.0, 18)]);
-    }
-
-    /// The open list painted, and the quads of the row it is about to hide.
-    fn open_children(buffer: &Buffer) -> (Vec<Quad>, Vec<Quad>) {
-        let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
-        let (bar, chrome) = (Bar::default(), Chrome::default());
-        let metrics = metrics();
-        let view = View {
-            size: crate::geom::Size::new(168.0, 29.0 + 9.0 + 72.0 + 9.0),
-            cells: &buffer.content,
-            cols: COLS,
-            rows: ROWS,
-            prose: &[],
-            content: &[],
-            panes: &[],
-            bands: &[],
-            lists: &[],
-            cursor: None,
-            metrics,
-            palette,
-            bar: &bar,
-            chrome: &chrome,
-            slide: None,
-            slides: &[],
-            canvas: None,
-            workflow: None,
-            context: None,
-            fold: None,
-        };
-        let mut text = TextSystem::new();
-        let quads = Painter::default()
-            .paint_with(&view, &mut text)
-            .quads
-            .clone();
-        let children = children_of(&quads, &view, 0..usize::from(COLS), 1, 1);
-        (quads, children)
-    }
-}
+#[path = "fold_tests.rs"]
+mod tests;

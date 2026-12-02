@@ -1,0 +1,174 @@
+use super::*;
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+fn point_close(a: Point, b: Point) -> bool {
+    close(a.x, b.x) && close(a.y, b.y)
+}
+
+fn end(segment: &Segment) -> Option<Point> {
+    match *segment {
+        Segment::MoveTo(p) | Segment::LineTo(p) | Segment::CubicTo(_, _, p) => Some(p),
+        Segment::Close => None,
+    }
+}
+
+#[test]
+fn every_icon_parses_and_stays_on_its_grid() {
+    for icon in Icon::ALL {
+        for data in icon.data() {
+            let segments = parse(data).unwrap_or_else(|e| panic!("{icon:?}: {e}"));
+            assert!(!segments.is_empty(), "{icon:?}");
+        }
+        for segment in icon.segments() {
+            let points = match segment {
+                Segment::MoveTo(p) | Segment::LineTo(p) => vec![p],
+                Segment::CubicTo(a, b, c) => vec![a, b, c],
+                Segment::Close => vec![],
+            };
+            for p in points {
+                // Arc control points may lean a little past the outline.
+                let inside = |v: f32| (-0.5..=GRID + 0.5).contains(&v);
+                assert!(inside(p.x) && inside(p.y), "{icon:?} {p:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_path_commands_read_as_svg_draws_them() {
+    let p = Point::new;
+    let cases: [(&str, Vec<Segment>); 6] = [
+        (
+            "M1 2L3 4",
+            vec![Segment::MoveTo(p(1.0, 2.0)), Segment::LineTo(p(3.0, 4.0))],
+        ),
+        (
+            // Numbers after a move are lines, relative after `m`.
+            "m1,1 2,0 0,2z",
+            vec![
+                Segment::MoveTo(p(1.0, 1.0)),
+                Segment::LineTo(p(3.0, 1.0)),
+                Segment::LineTo(p(3.0, 3.0)),
+                Segment::Close,
+            ],
+        ),
+        (
+            "M10 10H20V30h-5v-5",
+            vec![
+                Segment::MoveTo(p(10.0, 10.0)),
+                Segment::LineTo(p(20.0, 10.0)),
+                Segment::LineTo(p(20.0, 30.0)),
+                Segment::LineTo(p(15.0, 30.0)),
+                Segment::LineTo(p(15.0, 25.0)),
+            ],
+        ),
+        (
+            // Packed numbers: `1.5.5` is 1.5 then .5, `-1-2` is -1 then -2.
+            "M1.5.5l-1-2",
+            vec![Segment::MoveTo(p(1.5, 0.5)), Segment::LineTo(p(0.5, -1.5))],
+        ),
+        (
+            // A smooth cubic mirrors the last control point.
+            "M0 0C0 1 1 2 2 2S4 3 4 4",
+            vec![
+                Segment::MoveTo(p(0.0, 0.0)),
+                Segment::CubicTo(p(0.0, 1.0), p(1.0, 2.0), p(2.0, 2.0)),
+                Segment::CubicTo(p(3.0, 2.0), p(4.0, 3.0), p(4.0, 4.0)),
+            ],
+        ),
+        (
+            // A quadratic is the cubic two thirds of the way to its control.
+            "M0 0Q3 3 6 0",
+            vec![
+                Segment::MoveTo(p(0.0, 0.0)),
+                Segment::CubicTo(p(2.0, 2.0), p(4.0, 2.0), p(6.0, 0.0)),
+            ],
+        ),
+    ];
+    for (data, want) in cases {
+        assert_eq!(parse(data), Ok(want), "{data}");
+    }
+}
+
+#[test]
+fn a_close_goes_back_to_where_the_subpath_started_for_a_relative_move() {
+    let segments = parse("M4 4l2 0z m1 1h1").expect("parses");
+    assert_eq!(end(&segments[3]), Some(Point::new(5.0, 5.0)));
+}
+
+#[test]
+fn bad_path_data_is_an_error() {
+    assert_eq!(parse("L1 1"), Err(PathError::NoMove { found: 'L' }));
+    assert_eq!(parse("M1"), Err(PathError::Number { at: 2 }));
+    assert!(matches!(
+        parse("M1 1X2"),
+        Err(PathError::Unexpected { found: 'X', .. })
+    ));
+    assert!(parse("M1 1z 2 2").is_err(), "nothing repeats a close");
+}
+
+#[test]
+fn arcs_end_where_asked_and_pass_through_the_circle() {
+    // A half circle of radius 5 from (0, 5) to (10, 5), over the top.
+    let segments = parse("M0 5A5 5 0 0 1 10 5").expect("parses");
+    assert_eq!(segments.len(), 3, "two quarter turns: {segments:?}");
+    assert!(point_close(
+        end(&segments[2]).expect("ends"),
+        Point::new(10.0, 5.0)
+    ));
+    let top = end(&segments[1]).expect("ends");
+    assert!(point_close(top, Point::new(5.0, 0.0)), "{top:?}");
+
+    // Packed flags, relative, the long way round the other side.
+    let segments = parse("M0 5a5,5,0,1,0,10,0").expect("parses");
+    let last = segments.last().and_then(end).expect("ends");
+    assert!(point_close(last, Point::new(10.0, 5.0)), "{last:?}");
+    let bottom = end(&segments[1]).expect("ends");
+    assert!(point_close(bottom, Point::new(5.0, 10.0)), "{bottom:?}");
+
+    // A zero radius is a line; ends that meet draw nothing.
+    let line = parse("M0 0A0 5 0 0 1 3 4").expect("parses");
+    assert_eq!(line[1], Segment::LineTo(Point::new(3.0, 4.0)));
+    assert_eq!(parse("M0 0A5 5 0 0 1 0 0").expect("parses").len(), 1);
+}
+
+#[test]
+fn radii_too_short_are_scaled_to_reach() {
+    let segments = parse("M0 0A1 1 0 0 1 10 0").expect("parses");
+    let last = segments.last().and_then(end).expect("ends");
+    assert!(point_close(last, Point::new(10.0, 0.0)), "{last:?}");
+    let middle = end(&segments[1]).expect("ends");
+    assert!(point_close(middle, Point::new(5.0, -5.0)), "{middle:?}");
+}
+
+#[test]
+fn codepoints_round_trip_and_keep_clear_of_the_other_private_ranges() {
+    for (index, icon) in (0_u32..).zip(Icon::ALL) {
+        let c = icon.codepoint();
+        assert_eq!(Icon::from_char(c), Some(icon));
+        assert_eq!(u32::from(c), FIRST_CODEPOINT + index, "{icon:?}");
+        assert!(u32::from(c) < 0x10_FE00, "{icon:?}");
+        assert!(icon.hosted().starts_with(c), "{icon:?}");
+        assert_eq!(icon.hosted().trim_end().chars().count(), 1, "{icon:?}");
+    }
+    assert_eq!(Icon::from_char('+'), None);
+    assert_eq!(Icon::from_char('\u{10FE00}'), None);
+}
+
+#[test]
+fn glyph_picks_hosted_or_fallback() {
+    assert_eq!(Icon::Add.glyph(false), "+");
+    assert_eq!(Icon::Add.glyph(true), Icon::Add.hosted());
+}
+
+#[test]
+fn every_carbon_name_is_in_the_notice() {
+    let notice = include_str!("../../assets/carbon/NOTICE.md");
+    for icon in Icon::ALL {
+        let name = format!("`{}`", icon.carbon_name());
+        assert!(notice.contains(&name), "{name} missing from NOTICE.md");
+    }
+}

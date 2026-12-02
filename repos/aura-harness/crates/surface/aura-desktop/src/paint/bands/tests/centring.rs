@@ -9,6 +9,7 @@
 //! and a two-line one does.
 
 use super::*;
+use aura_ui_terminal::animation::HELD_SPINNER_MARK;
 
 /// One element of a row: its text and the columns it starts at.
 const PARTS: [(&str, u16); 5] = [("H", 1), ("●", 4), ("◐", 6), ("(P)", 8), ("☁", 12)];
@@ -169,6 +170,62 @@ fn pitch_of(line: u16) -> (u16, u16) {
         (3, ONE_LINE)
     } else {
         (ROWS, 36)
+    }
+}
+
+/// Rows 0 and 1 each holding the mark the desktop stamps a spinner's
+/// frames into.
+fn spinners() -> Buffer {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    for y in 0..2 {
+        buffer.set_string(2, y, HELD_SPINNER_MARK, Style::default().fg(RED));
+    }
+    buffer
+}
+
+/// The spinner's frames light different dots of the same three rows, so
+/// together they span its whole frame: that is what sits centred, on a
+/// grid row as on a list's line at either pitch.
+#[test]
+fn the_spinner_turns_about_the_middle_of_its_line() {
+    const GRID: u16 = 18;
+    let buffer = spinners();
+    for line in [GRID, ONE_LINE, TWO_LINES] {
+        let (bands, painted) = if line == GRID {
+            (Vec::new(), GRID)
+        } else {
+            let (rows, painted) = pitch_of(line);
+            (vec![band(&buffer, line, rows)], painted)
+        };
+        let (mut painter, mut text) = (Painter::default(), TextSystem::new());
+        let (_, top) = paint_on(&mut painter, &mut text, &buffer, &bands);
+        let tall = i32::from(painted);
+        for k in 0..2 {
+            let line_top = top + k * tall;
+            let mut spans = Vec::new();
+            for frame in 0..10 {
+                painter.apply_motion_with(frame, &mut text);
+                let quads = &painter.scene().quads;
+                spans.extend(extent(
+                    quads,
+                    (200, 0, 0),
+                    (0.0, f32::MAX),
+                    (line_top, tall),
+                ));
+            }
+            assert_eq!(
+                spans.len(),
+                10,
+                "{painted} px, line {k}: a spinner each frame"
+            );
+            let y0 = spans.iter().map(|s| s.0).min().unwrap_or_default();
+            let y1 = spans.iter().map(|s| s.1).max().unwrap_or_default();
+            let (mid, centre) = ((y0 + y1) as f32 / 2.0, tall as f32 / 2.0);
+            assert!(
+                (mid - centre).abs() <= 1.0,
+                "{painted} px, line {k}: the spinner spans {y0}..{y1}, centre {mid}, the line's {centre}"
+            );
+        }
     }
 }
 

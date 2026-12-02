@@ -1,11 +1,24 @@
 # Render Network and a secrets vault
 
-Status: **design, R1 partly built.** R1 is built behind a seam that
-makes no Render call: the token, the manifest, the tools, the limits,
-the ledger and the watchdog, tested against a fake backend. It waits on
-Phase 0 for Render's API reference (see `docs/integrations.md`, "Render
-Network"). Nothing else here is built yet. Each phase in section 5 lands
-on its own once the user has decided the questions in section 7.
+Status: **R1, V1 and V3 built; the rest is design.**
+
+- **R1** is built behind a seam that makes no Render call: the token,
+  the manifest, the tools, the limits, the ledger and the watchdog,
+  tested against a fake backend. The user now has a Render token, but
+  Render still publishes no API reference (base URL, endpoints, shapes),
+  so the shipped backend stays `UnpublishedApi` until Phase 0's answer
+  arrives (see `docs/integrations.md`, "Render Network"). That answer is
+  the one blocker on every live Render call: R1's, and R2's and R4's
+  transfers.
+- **V1** is built: `crates/store/aura-store-vault` and the `vault` and
+  `vault_audit` families, not yet wired into the app (V2 does that).
+- **V3** is built: the shadow domains `vault` (codes 28-29) and `spend`
+  (code 30, the Render ledger), in `docs/postgres-stores.md`. It went
+  before V2: the two are independent once V1 is in.
+- The open questions of section 7 were answered with their
+  recommendations on 2 December 2026, so the remaining phases go ahead
+  in section 5's order. Each answer is marked **Chosen** there and can
+  be changed.
 
 This doc covers two linked features:
 
@@ -549,6 +562,8 @@ flowchart TB
   (keyed BLAKE3) of the value, cut to 8 hex characters. The panel shows
   it, so the user can tell which key is stored, or whether a rotation
   took, without anything about the value being shown.
+  Its hash is keyed by the VK, so a `rekey` gives every entry a new
+  fingerprint (V1 as built).
 
 ### Entries
 
@@ -682,7 +697,9 @@ tokens, never account tokens.
 ### Audit
 
 - **What is recorded:** each `vault_audit` row is an `AuditEvent { seq,
-  ms, action, name, principal, outcome, fingerprint? }`.
+  ms, action, name?, principal, fingerprint?, previous_fingerprint?,
+  reason?, count }`. The outcome is the action: a refusal is a `deny`
+  row whose `reason` says why (V1 as built).
   - `action` is one of `create`, `update`, `rotate`, `delete`, `use`,
     `reveal`, `deliver`, `undeliver`, `deny` or `rekey`.
   - `principal` is the user, the hub's sync, or the integration plus
@@ -714,6 +731,8 @@ store", like every Phase 5 store:
     comparison.
 - **What the Postgres side needs.** This is the exact list for the
   Postgres migration agent:
+  0. **As built (V3):** codes 28, 29 and 30 as proposed below; the
+     domains are `domains/stores/vault/` and `domains/stores/spend.rs`.
   1. **Two codes** in `repos/aura-db/crates/aura-db/src/codes.rs`. The
      proposal is `(28, "vault_entries")` and `(29, "vault_audit")`: 23
      and 24 are free too, but are left for whatever was meant to follow
@@ -785,9 +804,9 @@ days or crosses the hub-node protocol.
 | Phase | Size | What lands | Needs |
 |---|---|---|---|
 | **0** | S | **The user** requests API access on render.x.io (Permissions > Request API Access) and asks Render support the questions below. No code | — |
-| **V1** | M | `aura-store-vault`: entries, the VK, sealing with checked name/version/kind, policy, audit, `rekey`, limits; the `vault` and `vault_audit` families. Unit tests (round-trips, swapped rows refused, atomic batches, audit has no value, retention), not yet wired into the app | — |
-| **V2** | M | Integrations move to the vault: `VaultSecrets: SecretStore`; a copy-verify-switch migration of `secrets.sealed` (write each entry, read back, compare fingerprints, then rename the file to `secrets.sealed.migrated`, kept for one release); per-entry policy checked on use; `AuthKind::Login` and Connect's two prompts; `Access` moved to `aura-core-types` | V1 |
-| **V3** | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
+| **V1** (built) | M | `aura-store-vault`: entries, the VK, sealing with checked name/version/kind, policy, audit, `rekey`, limits; the `vault` and `vault_audit` families. Unit tests (round-trips, swapped rows refused, atomic batches, audit has no value, retention), not yet wired into the app. `Access` moved to `aura-core-types` here, since the policy needs it | — |
+| **V2** | M | Integrations move to the vault: `VaultSecrets: SecretStore`; a copy-verify-switch migration of `secrets.sealed` (write each entry, read back, compare fingerprints, then rename the file to `secrets.sealed.migrated`, kept for one release); per-entry policy checked on use; `AuthKind::Login` and Connect's two prompts (`Access` already moved in V1) | V1 |
+| **V3** (built) | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
 | **V4** | M | The VAULT view, terminal and desktop: list, Add, Rotate, Access, Cloud delivery, Audit, Copy value, Delete, Rekey | V1 (V2 for the integration entries to show) |
 | **C1** | M | `CloudDelivery::HostBound` for vault entries: `EntrySync` on the `PlanSync` pattern, attachment at placement by policy, removal on delete, status in the VAULT view | V2 |
 | **C2** | L | Integration tools for cloud agents through the hub: tools listed in the run request, the `IntegrationCall`/`IntegrationResult` mesh frames, `NODE_PROTOCOL` raised, access and limits on the hub. Brings Runpod to cloud agents too | — (independent of the vault) |
@@ -896,33 +915,58 @@ flowchart LR
 
 Each decision has a recommendation, which the phases above assume.
 
+None had been answered when building went on past R1, so on 2 December
+2026 each was taken as recommended. The **Chosen** line under each says
+what was done; the user can change any of them, and the line names what
+would change.
+
 1. **Request Render API access, and don't reverse-engineer the private
    API.** *Recommended:* yes to both. Phase 0 is yours: the button is on
    render.x.io under Permissions, and support needs to be told the use
    (an agent harness submitting Blender, Octane and Redshift jobs).
+   - **Chosen:** yes to both. The user has a token now, but no API
+     reference yet, so `UnpublishedApi` stays the backend and no
+     endpoint is guessed. Changing it would mean a client for
+     `render-api.x.io`, which this doc rules out.
 2. **Sign in to Render with a scoped access token only, never the OTOY
    password.** *Recommended:* token only. The vault will support
    usernames and passwords for services that need them, but Render
    doesn't.
+   - **Chosen:** token only, as R1 already works. Changing it would
+     store a `UsernamePassword` entry for Render (V2's `AuthKind::Login`).
 3. **A new vault crate that takes over the integration keys,** rather
    than growing `SealedSecrets` or using the node's TEE vault on the
    hub. *Recommended:* the new crate, for two general stores instead of
    three.
+   - **Chosen:** the new crate, `aura-store-vault` (V1, built). V2 moves
+     `secrets.sealed` into it.
 4. **How cloud agents get Render:** spending through the hub (C2) plus a
    narrow host-bound transfer token (C1), or local agents only for now.
    *Recommended:* local only first (R1 to R3). R4 comes once C1 and C2
    have landed for other reasons, since C2 also brings Runpod to cloud
    agents.
+   - **Chosen:** local agents only first. Render's tools stay off cloud
+     machines (`CloudDelivery::Never`) until C1 and C2 land; then R4.
 5. **Default spend limits:** 25 credits (€25) per job, 100 per month,
    250 frames, Economy tier only, 2 GPUs, VRAM up to 11 GB, approval
    off, 10 GB uploads and 20 GB downloads. *Recommended:* these. Raise
    them in the panel per project.
+   - **Chosen:** these defaults, which R1 already ships in
+     `SpendLimits`. Changing them is a settings edit, not code.
 6. **Agents use secrets but never see them, and is phase X wanted?**
    Phase X passes secrets to shell commands, which lets an agent read
    them. *Recommended:* keep "never see"; don't build X until a
    concrete need appears.
+   - **Chosen:** agents never see secrets, and X is not built. The
+     vault has no agent tool and `SecretValue` has no `Serialize`.
+     Building X later is phase X as written.
 7. **How long to keep the audit log.** *Recommended:* 90 days, locally
    and in the copy.
+   - **Chosen:** 90 days (`AUDIT_RETENTION_MS` in `aura-store-vault`),
+     pruned when the vault opens and once a day. V3's copy follows the
+     local rows.
 8. **Copy the Render spend ledger to Postgres** (a third code)?
    *Recommended:* yes. It is small, and it lets the month's limit
    follow the user once primary mode covers keyed stores.
+   - **Chosen:** yes. V3 adds `integration_spend` as a third code next
+     to the vault's two. Changing it means leaving that code out.

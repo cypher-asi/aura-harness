@@ -60,21 +60,6 @@ impl PanelList {
             && columns.end <= self.columns.end
     }
 
-    /// Whether grid cell (`x`, `y`) is one of this list's cells.
-    pub(crate) fn covers(&self, x: u16, y: u16) -> bool {
-        self.rows.contains(&y) && self.columns.contains(&usize::from(x))
-    }
-
-    /// The columns of its rows.
-    pub(crate) fn columns(&self) -> Range<usize> {
-        self.columns.clone()
-    }
-
-    /// Its screen rows.
-    pub(crate) fn rows(&self) -> Range<u16> {
-        self.rows.clone()
-    }
-
     /// Screen row `y` with this list's columns drawn from its view, when
     /// it is one of the list's rows and the grid is `width` wide.
     pub(crate) fn row(&self, y: u16, width: usize) -> Option<&[Cell]> {

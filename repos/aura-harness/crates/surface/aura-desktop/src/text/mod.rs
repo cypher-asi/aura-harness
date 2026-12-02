@@ -23,10 +23,15 @@ use std::sync::{Arc, OnceLock};
 
 mod atlas;
 mod lru;
+// Laid out but not drawn from until the native chat paints (phase 4 of
+// `docs/desktop-native-chat.md`).
+#[allow(dead_code)]
+mod rich;
 
 pub use atlas::{Atlas, AtlasRows, Bitmap, Pixels, ShapeKey, Slot};
 pub use cosmic_text::Shaping;
-use lru::Lru;
+pub(crate) use lru::Lru;
+pub use rich::{RichLayout, RichMetrics, RichSpan};
 
 /// Shaped runs kept.
 const MAX_RUNS: usize = 4096;
@@ -134,7 +139,8 @@ pub struct Measurer {
 }
 
 impl Measurer {
-    fn new() -> Self {
+    /// A measurer of its own, for a thread that lays text out.
+    pub fn new() -> Self {
         Self {
             fonts: font_system(),
             widths: Lru::new(MAX_WIDTHS),
@@ -377,7 +383,7 @@ impl TextSystem {
     }
 }
 
-fn hash_of(key: &impl Hash) -> u64 {
+pub(crate) fn hash_of(key: &impl Hash) -> u64 {
     let mut hasher = FxHasher::default();
     key.hash(&mut hasher);
     hasher.finish()

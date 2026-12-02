@@ -54,6 +54,8 @@ pub const ALL_CFS: &[&str] = &[
     cf::WORKFLOWS,
     cf::WORKFLOW_RUNS,
     cf::WORKFLOW_RUN_EVENTS,
+    cf::VAULT,
+    cf::VAULT_AUDIT,
 ];
 
 /// Column families whose **values** are sealed in sealed mode — the
@@ -91,6 +93,8 @@ pub const SEALED_VALUE_CFS: &[&str] = &[
     cf::WORKFLOWS,
     cf::WORKFLOW_RUNS,
     cf::WORKFLOW_RUN_EVENTS,
+    cf::VAULT,
+    cf::VAULT_AUDIT,
 ];
 
 /// Maximum entries staged per `WriteBatch` while copying.

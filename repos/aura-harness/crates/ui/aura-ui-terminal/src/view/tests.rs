@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::StatusIcon;
+use crate::components::{StatusIcon, ROW_INSET};
 use ratatui::style::Modifier;
 
 fn item(name: &str, state: CellState) -> ListItem {
@@ -69,7 +69,7 @@ fn an_empty_list_says_so_on_its_first_row_and_nothing_else() {
 #[test]
 fn a_heading_is_in_capitals_where_the_icons_are() {
     let theme = Theme::cyber();
-    let heading = ListRow::Heading("Yesterday".into());
+    let heading = ListRow::Heading(ListHeading::plain("Yesterday"));
     assert_eq!(
         text(&heading.line(30, &theme)),
         format!("{:ROW_INSET$}YESTERDAY", "")

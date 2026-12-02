@@ -161,7 +161,8 @@ impl RocksStore {
 
     /// Whether writes `fsync`, for subsystems that share the database
     /// and must be as durable.
-    pub(crate) const fn sync_writes(&self) -> bool {
+    #[must_use]
+    pub const fn sync_writes(&self) -> bool {
         self.sync_writes
     }
 

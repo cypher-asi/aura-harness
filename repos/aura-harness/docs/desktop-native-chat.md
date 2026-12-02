@@ -1,10 +1,11 @@
 # The chat panel, drawn natively on the desktop
 
-Status: proposal, waiting for the user's approval. Nothing here is built
-yet. This doc says how the desktop app's main chat panel is drawn today,
-what the wgpu side panels already give us, the design for a chat panel
-the desktop draws itself, the steps to get there, and what the user has
-to decide.
+Status: approved, being built. The user asked for this migration; where
+this doc left a choice open, the recommended option was taken (section
+6 records each decision), and section 7 records which phases have
+landed. This doc says how the desktop app's main chat panel is drawn
+today, what the wgpu side panels already give us, the design for a chat
+panel the desktop draws itself, and the steps to get there.
 
 Paths are relative to `repos/aura-harness/crates/`. `desktop/` is
 `surface/aura-desktop/src/`, `terminal/` is `ui/aura-ui-terminal/src/`.
@@ -333,29 +334,46 @@ so it should wait for open side-list work there to land first.
   run it. The App opens images in its own viewer and treats files as it
   treats links, never running them.
 
-## 6. Decisions for the user
+## 6. Decisions
 
-1. **Where `ChatDoc` lives.** In `aura-ui-terminal` beside `PaneView`
-   (proposed: least churn), or in `aura-ui` so it is free of ratatui.
-2. **Tool steps, diffs and shell output.** Keep them fixed-width in the
-   native chat (proposed), or redraw them as cards later.
-3. **Input box face.** Proportional like the prose, or monospace as now.
-4. **Image thumbnails.** In scope for phase 6, or left out for now.
-   Now that sent files and images are a feature of their own, proposed:
-   in scope.
-5. **Copy.** Plain text or markdown, and whether one selection may span
-   several messages (proposed: plain text, may span).
-6. **Speed targets.** Proposed: scroll at 60 fps with frame p99 at most
-   8 ms on a 2,000-message chat; a streamed chunk on screen within 16 ms;
-   no full re-layout per chunk.
-7. **Cutover.** Whether the switch goes on by default after phase 7
-   (read, scroll, click, select) or only after phase 9 (input and IME),
-   and how long `=0` stays.
-8. **Phase 11.** Whether the terminal should later draw from `ChatDoc`
-   too.
-9. **Attachments on the desktop.** What clicking a sent file does
-   (proposed: images open in the app's viewer, other files are shown in
-   the system's file manager, never run); whether dropping files
-   anywhere on the chat attaches them or only on the input (proposed:
-   anywhere on the chat panel); and whether chips show upload progress
-   (proposed: yes, if the uploads work reports it).
+The user approved the migration. Each choice below is the option this
+doc proposed; where it proposed none, the safe default was taken and
+the reason is given.
+
+1. **Where `ChatDoc` lives:** in `aura-ui-terminal` beside `PaneView`,
+   in `terminal/view/chat/` (proposed: least churn).
+2. **Tool steps, diffs and shell output:** fixed-width in the native
+   chat, as `Mono` elements (proposed).
+3. **Input box face:** proportional, like the prose (no proposal). The
+   native input then reads like the messages above it; the terminal
+   keeps its monospace input.
+4. **Image thumbnails:** in scope for phase 6 (proposed).
+5. **Copy:** plain text, and one selection may span several messages
+   (proposed).
+6. **Speed targets:** scroll at 60 fps with frame p99 at most 8 ms on a
+   2,000-message chat; a streamed chunk on screen within 16 ms; no full
+   re-layout per chunk (proposed).
+7. **Cutover:** on by default only after phase 9 (input and IME), so the
+   default never loses the input box; `=0` stays for one release (no
+   proposal).
+8. **Phase 11:** deferred, not built now (no proposal).
+9. **Attachments on the desktop:** clicking a sent image opens it in the
+   app's viewer; clicking a sent file shows it in the system's file
+   manager and never runs it; dropping files anywhere on the chat panel
+   attaches them; chips show their upload state, pending, sent or
+   failed (proposed).
+10. **File picker:** `rfd` with its xdg-portal backend (approved by the
+    user, ashpd and zbus included), opened as `Effect::PickFiles` on a
+    thread of its own the way `Effect::Edit` starts an editor. The
+    terminal keeps its path prompt (`App::ask_attach_path`).
+11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
+    an image's pixel size is not in the model and is decoded off the
+    window thread. `ChatDoc`'s `Attachments` comes from
+    `MessageData.attachments` (`AttachmentView`), never from the caption
+    strings of `Message::files()`.
+
+## 7. Progress
+
+| Phase | State |
+|---|---|
+| 3 | Landed: `desktop/text/rich/` lays a paragraph of spans in several faces out in pixels with cosmic-text, wrapping at words, and keeps each glyph's bytes and span for hits and selection (`RichLayout::caret`, `byte_at`, `link_at`); `desktop/chat/layout.rs` keeps element layouts by block id, revision, element, metrics and theme, and lays out on any thread |

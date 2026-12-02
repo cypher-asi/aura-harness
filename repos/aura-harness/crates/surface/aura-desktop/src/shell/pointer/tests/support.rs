@@ -60,6 +60,26 @@ pub(super) fn cell_point(stage: &Stage, col: u16, row: u16) -> Point {
     )
 }
 
+/// The grid row whose shown text contains `needle`.
+pub(super) fn row_of(stage: &Stage, needle: &str) -> u16 {
+    let row = stage
+        .shell
+        .text()
+        .lines()
+        .position(|text| text.contains(needle));
+    u16::try_from(row.expect(needle)).unwrap()
+}
+
+/// A left click on `glyph` in grid row `row`.
+pub(super) fn click_glyph(stage: &mut Stage, row: u16, glyph: &str) {
+    let on_row = stage.shell.shown_row(row);
+    let col = on_row.iter().position(|cell| cell.symbol() == glyph);
+    let col = u16::try_from(col.expect(glyph)).unwrap();
+    stage.shell.pointer_moved(cell_point(stage, col, row));
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+}
+
 /// A record shown over the chat, as a click on its row shows it.
 pub(super) fn record_over_the_chat() -> Stage {
     use aura_ui::events::{RecordStatus, RecordSummary};
