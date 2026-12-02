@@ -5,7 +5,7 @@ mod prose;
 
 use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};
-use crate::scene::{fill, fill_corners, Layers};
+use crate::scene::{fill, Layers};
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
 use aura_ui_terminal::animation::SHIMMER_MARK;
@@ -14,8 +14,6 @@ use glyphs::{sweep_span, tag_shimmer};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
-use rustc_hash::FxHasher;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 /// How one cell is painted, after modifiers are applied.
@@ -179,16 +177,6 @@ pub(super) struct Brush<'a> {
     pub(super) origin: f32,
     /// Corner radius of a row's background, in pixels. `0` is square.
     pub(super) corner: u8,
-    /// Background of the row above this one, one entry per cell. Empty
-    /// when there is none. A fill that continues there does not round
-    /// that edge.
-    pub(super) above: &'a [Color],
-    /// Background of the row below, the same way
-    pub(super) below: &'a [Color],
-    /// The fill runs on to a border on this side, so that side stays
-    /// square and meets the line
-    pub(super) square_left: bool,
-    pub(super) square_right: bool,
 }
 
 impl Brush<'_> {
@@ -243,9 +231,6 @@ impl Brush<'_> {
     }
 
     /// Backgrounds of `columns`, one rectangle per run of the same color.
-    /// A rounded run leaves square the corners that meet a border or the
-    /// same fill on the row above or below, so the screen background does
-    /// not show through as a dot.
     pub(super) fn backgrounds(&self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
         let edge = |col: usize| self.x_at(col).round();
         let mut start = columns.start;
@@ -254,41 +239,9 @@ impl Brush<'_> {
             let end = (start..columns.end)
                 .find(|&i| row.looks[i].bg != bg)
                 .unwrap_or(columns.end);
-            let (radius, mask) = self.run_corners(bg, start..end, &columns);
-            self.paint_bg(out, bg, edge(start), edge(end), radius, mask);
+            self.background(out, bg, edge(start), edge(end));
             start = end;
         }
-    }
-
-    /// Radius and corner mask for a fill of `bg` over `run`, inside the
-    /// piece `columns`. `(0, 0)` is square.
-    fn run_corners(&self, bg: Color, run: Range<usize>, columns: &Range<usize>) -> (u8, u8) {
-        if self.corner == 0 {
-            return (0, 0);
-        }
-        let square_left = run.start == columns.start && self.square_left;
-        let square_right = run.end == columns.end && self.square_right;
-        let round_top = !same_fill(self.above, bg, &run);
-        let round_bottom = !same_fill(self.below, bg, &run);
-        corner_mask(
-            self.corner,
-            (square_left, square_right),
-            (round_top, round_bottom),
-        )
-    }
-
-    /// What else a rounded piece's backgrounds depend on, besides its
-    /// cells. `0` when the radius is 0 or both sides are square, so the
-    /// quads do not change with the rows around them.
-    pub(super) fn fill_stamp(&self, columns: &Range<usize>) -> u64 {
-        if self.corner == 0 || (self.square_left && self.square_right) {
-            return 0;
-        }
-        let mut hasher = FxHasher::default();
-        (self.square_left, self.square_right).hash(&mut hasher);
-        hash_fills(&mut hasher, self.above, columns);
-        hash_fills(&mut hasher, self.below, columns);
-        hasher.finish()
     }
 
     /// Foreground of `columns`: runs of plain ASCII share one shaped run;
@@ -367,26 +320,15 @@ impl Brush<'_> {
     }
 
     pub(super) fn background(&self, out: &mut Layers, bg: Color, x0: f32, x1: f32) {
-        self.paint_bg(out, bg, x0, x1, self.corner, 0);
-    }
-
-    /// The background from `x0` to `x1` with square corners.
-    pub(super) fn paint_square(&self, out: &mut Layers, bg: Color, x0: f32, x1: f32) {
-        self.paint_bg(out, bg, x0, x1, 0, 0);
-    }
-
-    /// The background from `x0` to `x1`, corners rounded to `radius` as
-    /// `mask` says. A radius of 0 is square.
-    fn paint_bg(&self, out: &mut Layers, bg: Color, x0: f32, x1: f32, radius: u8, mask: u8) {
         if bg != self.palette.bg && x1 > x0 {
-            fill_corners(
+            crate::scene::fill_round(
                 &mut out.under,
                 x0,
                 0.0,
                 x1 - x0,
                 self.metrics.cell.height,
                 bg,
-                (radius, mask),
+                self.corner,
             );
         }
     }
@@ -443,52 +385,5 @@ impl Brush<'_> {
             let mid = (cell.height / 2.0).round();
             fill(&mut out.under, x0, mid, x1 - x0, t, look.fg);
         }
-    }
-}
-
-/// Whether `neighbor` holds `bg` across every column of `run`.
-fn same_fill(neighbor: &[Color], bg: Color, run: &Range<usize>) -> bool {
-    neighbor
-        .get(run.clone())
-        .is_some_and(|row| row.iter().all(|color| *color == bg))
-}
-
-/// Radius and corner mask for a fill of radius `corner`. A side in
-/// `square` meets a border. An end in `round` does not continue onto the
-/// next row. `(0, 0)` is square; a mask of 0 with a radius rounds every
-/// corner.
-fn corner_mask(corner: u8, (left, right): (bool, bool), (top, bottom): (bool, bool)) -> (u8, u8) {
-    let mut mask = 0u8;
-    if top && !left {
-        mask |= 0b0001;
-    }
-    if top && !right {
-        mask |= 0b0010;
-    }
-    if bottom && !left {
-        mask |= 0b0100;
-    }
-    if bottom && !right {
-        mask |= 0b1000;
-    }
-    if mask == 0 {
-        (0, 0)
-    } else if mask == 0b1111 {
-        (corner, 0)
-    } else {
-        (corner, mask)
-    }
-}
-
-/// Hash the fills of `columns`, so a piece's cache key changes when the
-/// rows around it do.
-fn hash_fills(hasher: &mut FxHasher, fills: &[Color], columns: &Range<usize>) {
-    let Some(fills) = fills.get(columns.clone()) else {
-        0usize.hash(hasher);
-        return;
-    };
-    fills.len().hash(hasher);
-    for fill in fills {
-        rgba(*fill).hash(hasher);
     }
 }

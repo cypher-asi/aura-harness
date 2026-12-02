@@ -207,10 +207,6 @@ impl Painter {
             palette,
             origin: origin.x,
             corner: 0,
-            above: &[],
-            below: &[],
-            square_left: false,
-            square_right: false,
         };
         self.paint_rows(&mut brush, view, top, height);
 
@@ -471,7 +467,7 @@ struct Painted<'a> {
     lists: &'a [PanelList],
     /// Status lines sliding through this frame
     slides: &'a [TextSlide],
-    /// The grid's cells, for the rows above and below a list row
+    /// The grid's cells, for the borders above and below a list band
     grid: &'a [Cell],
 }
 

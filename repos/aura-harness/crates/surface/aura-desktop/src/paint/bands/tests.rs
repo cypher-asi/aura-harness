@@ -241,7 +241,7 @@ fn a_status_line_slides_inside_its_tall_row() {
     );
 }
 
-/// The solid quads of `color`, in `radius` as painted.
+/// The solid quads of `color`, top to bottom.
 fn solids(quads: &[Quad], (r, g, b): (u8, u8, u8)) -> Vec<&Quad> {
     let mut found: Vec<_> = quads
         .iter()
@@ -252,7 +252,7 @@ fn solids(quads: &[Quad], (r, g, b): (u8, u8, u8)) -> Vec<&Quad> {
 }
 
 #[test]
-fn a_two_line_item_rounds_only_its_outer_corners() {
+fn a_two_line_items_lines_are_square_and_meet() {
     let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
     buffer.set_string(0, 0, "name", Style::default().bg(RED));
     buffer.set_string(0, 1, "task", Style::default().bg(RED));
@@ -262,9 +262,7 @@ fn a_two_line_item_rounds_only_its_outer_corners() {
     let (quads, top) = paint(&buffer, &[band]);
     let red = solids(&quads, (200, 0, 0));
     assert_eq!(red.len(), 2, "{red:?}");
-    assert_eq!(red[0].radius & 0x0f, 6, "still rounded");
-    assert_eq!(red[0].radius >> 4, 0b0011, "only the top corners");
-    assert_eq!(red[1].radius >> 4, 0b1100, "only the bottom corners");
+    assert!(red.iter().all(|quad| quad.radius == 0), "square: {red:?}");
     assert_eq!(red[0].y, top);
     assert_eq!(
         red[0].y + i32::try_from(red[0].h).unwrap_or(i32::MAX),

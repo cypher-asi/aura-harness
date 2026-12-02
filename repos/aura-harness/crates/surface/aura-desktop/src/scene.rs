@@ -120,12 +120,8 @@ pub struct Quad {
     /// Top-left corner of the quad's pixels in the atlas, unless solid
     pub u: u32,
     pub v: u32,
-    /// Corner radius in pixels, in the low nibble: `0` is a square, and
-    /// at most 15. The high nibble says which corners that radius rounds
-    /// when it is not 0: bit 0 the top-left, bit 1 the top-right, bit 2
-    /// the bottom-left, bit 3 the bottom-right. A high nibble of 0 rounds
-    /// every corner. The whole byte is the high byte of the fill the
-    /// shader reads.
+    /// Corner radius in pixels. `0` is a square, and the high byte of the
+    /// fill the shader reads.
     pub radius: u8,
     /// Set when a later frame rewrites this quad instead of repainting it.
     pub motion: Motion,
@@ -151,22 +147,10 @@ impl Quad {
         })
     }
 
-    /// `self` with every corner rounded to `radius` pixels. `0` is a
-    /// square. A radius above 15 is 15.
+    /// `self` with its corners rounded to `radius` pixels.
     #[must_use]
     pub const fn rounded(mut self, radius: u8) -> Self {
-        self.radius = radius & 0x0f;
-        self
-    }
-
-    /// Round only the corners in `mask`: bit 0 the top-left, bit 1 the
-    /// top-right, bit 2 the bottom-left, bit 3 the bottom-right. `0`
-    /// rounds every corner. A square stays square.
-    #[must_use]
-    pub const fn corners(mut self, mask: u8) -> Self {
-        if self.radius & 0x0f != 0 {
-            self.radius |= (mask & 0x0f) << 4;
-        }
+        self.radius = radius;
         self
     }
 
@@ -228,24 +212,8 @@ pub fn fill_round(
     color: Color,
     radius: u8,
 ) {
-    fill_corners(out, x, y, width, height, color, (radius, 0));
-}
-
-/// [`fill_round`] rounding only the corners in the mask (see [`Quad::corners`]).
-/// `corners` is the radius and that mask.
-pub fn fill_corners(
-    out: &mut Vec<Quad>,
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-    color: Color,
-    corners: (u8, u8),
-) {
-    let (radius, mask) = corners;
     out.extend(
-        Quad::solid(x, y, x + width, y + height, rgba(color))
-            .map(|quad| quad.rounded(radius).corners(mask)),
+        Quad::solid(x, y, x + width, y + height, rgba(color)).map(|quad| quad.rounded(radius)),
     );
 }
 
@@ -340,9 +308,6 @@ struct CachedRow {
     flow: Option<Flow>,
     /// Content-face columns of the screen row, cut to the piece
     content: Vec<Range<usize>>,
-    /// What else the quads depend on, besides the cells: which of a
-    /// rounded fill's corners are square
-    stamp: u64,
     /// With the row's top at 0
     quads: Layers,
     /// The frame that last drew the row
@@ -356,18 +321,13 @@ impl CachedRow {
         cells: &[Cell],
         prose: Option<&ProseRow>,
         content: &[Range<usize>],
-        stamp: u64,
     ) -> bool {
         let same_flow = match (&self.flow, prose) {
             (None, None) => true,
             (Some(flow), Some(prose)) => flow.is(prose),
             _ => false,
         };
-        same_flow
-            && self.stamp == stamp
-            && self.start == start
-            && self.cells == cells
-            && self.content == content
+        same_flow && self.start == start && self.cells == cells && self.content == content
     }
 }
 
@@ -411,20 +371,6 @@ impl RowCache {
         content: &[Range<usize>],
         build: impl FnOnce(&mut Layers),
     ) -> &Layers {
-        self.stamped(start, cells, prose, content, 0, build)
-    }
-
-    /// [`Self::row`] for a piece whose quads also depend on `stamp`: the
-    /// same cells with another stamp are painted again.
-    pub fn stamped(
-        &mut self,
-        start: usize,
-        cells: &[Cell],
-        prose: Option<&ProseRow>,
-        content: &[Range<usize>],
-        stamp: u64,
-        build: impl FnOnce(&mut Layers),
-    ) -> &Layers {
         let end = start + cells.len();
         let content: Vec<Range<usize>> = content
             .iter()
@@ -436,7 +382,6 @@ impl RowCache {
         start.hash(&mut hasher);
         cells.hash(&mut hasher);
         content.hash(&mut hasher);
-        stamp.hash(&mut hasher);
         if let Some(prose) = prose {
             (prose.x, prose.width, prose.indent, &prose.code).hash(&mut hasher);
         }
@@ -444,7 +389,7 @@ impl RowCache {
 
         let frame = self.frame;
         let row = match self.rows.entry(key) {
-            Entry::Occupied(entry) if entry.get().holds(start, cells, prose, content, stamp) => {
+            Entry::Occupied(entry) if entry.get().holds(start, cells, prose, content) => {
                 entry.into_mut()
             }
             entry => {
@@ -457,7 +402,6 @@ impl RowCache {
                         cells: cells.to_vec(),
                         flow: prose.map(Flow::of),
                         content: content.to_vec(),
-                        stamp,
                         quads,
                         used: frame,
                     })

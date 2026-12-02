@@ -30,7 +30,6 @@ mod pitch;
 use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
-use crate::geom::Color;
 use crate::grid::Metrics;
 use crate::scene::{Layers, RowCache};
 use aura_ui_terminal::ListBand;
@@ -39,12 +38,6 @@ use ratatui::layout::Position;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
-
-/// Corner radius of a tall list row's background, in pixels. A corner
-/// that meets the panel's border, or the same fill on the next row of
-/// the item, stays square: rounding it leaves the screen background
-/// showing as a dark dot beside a selected or hovered row.
-const ROW_CORNER: u8 = 6;
 
 /// Add to `cuts` the edges of the bands crossing screen row `y` and of
 /// the spans drawn over them, so each piece is inside a band or out of
@@ -261,36 +254,30 @@ impl Painter {
         let bleed = (columns, borders);
         let at = band_top + pixels(pitch.top(k));
         if k < band.shown {
-            let ends = row_ends(brush, row, band, borders);
             let mut stretched = Brush {
                 text: &mut *brush.text,
                 metrics: pitch.metrics(brush.metrics, k),
                 palette: brush.palette,
                 origin: brush.origin,
-                corner: ROW_CORNER,
-                above: &ends.above,
-                below: &ends.below,
-                square_left: ends.square_left,
-                square_right: ends.square_right,
+                corner: 0,
             };
             let cache = self.tall_rows.at(pitch.key(k));
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
-            let stamp = stretched.fill_stamp(columns);
-            let quads = piece_quads(cache, &mut stretched, painted, columns, &content, stamp);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, &content);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(&stretched, (painted, &lines), bleed, (at, Some(clip)));
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns, &content, 0);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, &content);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
         if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {
-            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[], 0);
+            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[]);
             self.top.extend_lowered(quads, row.top);
         }
     }
@@ -331,14 +318,10 @@ impl Painter {
             palette: brush.palette,
             origin: brush.origin,
             corner: 0,
-            above: &[],
-            below: &[],
-            square_left: borders.square_left(),
-            square_right: borders.square_right(),
         };
         let key = (line * 64.0).round() as u32;
         let cache = self.tall_rows.at(key);
-        let quads = piece_quads(cache, &mut stretched, row.cells, columns, &row.content, 0);
+        let quads = piece_quads(cache, &mut stretched, row.cells, columns, &row.content);
         self.frame.extend_lowered(quads, row.top);
         self.paint_bleed(
             &stretched,
@@ -350,51 +333,6 @@ impl Painter {
     }
 }
 
-/// The fills of the rows around `row` in `band`, and whether its piece
-/// meets a panel border. A corner against either stays square.
-fn row_ends(brush: &Brush<'_>, row: &Painted<'_>, band: &ListBand, borders: Borders) -> RowEnds {
-    RowEnds {
-        above: fills_of(brush, beside(row, band, row.y.wrapping_sub(1))),
-        below: fills_of(brush, beside(row, band, row.y.saturating_add(1))),
-        square_left: borders.square_left(),
-        square_right: borders.square_right(),
-    }
-}
-
-/// The cells of screen row `y` in `band`, from the list's view when it
-/// has them and from the grid otherwise. `None` outside the drawn rows.
-fn beside<'a>(row: &'a Painted<'a>, band: &ListBand, y: u16) -> Option<&'a [Cell]> {
-    let k = y.checked_sub(band.rows.start)?;
-    if k >= band.shown {
-        return None;
-    }
-    if let Some(cells) = row
-        .lists
-        .iter()
-        .find_map(|list| list.row(y, row.cells.len()))
-    {
-        return Some(cells);
-    }
-    let width = row.cells.len();
-    let start = usize::from(y).checked_mul(width)?;
-    row.grid.get(start..start + width)
-}
-
-/// The background of each cell of `cells`.
-fn fills_of(brush: &Brush<'_>, cells: Option<&[Cell]>) -> Vec<Color> {
-    cells
-        .map(|cells| brush.looks(cells).iter().map(|look| look.bg).collect())
-        .unwrap_or_default()
-}
-
-/// Backgrounds of the rows around the one being painted.
-struct RowEnds {
-    above: Vec<Color>,
-    below: Vec<Color>,
-    square_left: bool,
-    square_right: bool,
-}
-
 /// The quads of the piece `columns` of a row of `cells`, kept in `cache`
 /// and painted with `brush` the first time, with no prose. `content` is
 /// the row's content-face columns.
@@ -404,14 +342,12 @@ fn piece_quads<'c>(
     cells: &[Cell],
     columns: &Range<usize>,
     content: &[Range<usize>],
-    stamp: u64,
 ) -> &'c Layers {
-    cache.stamped(
+    cache.row(
         columns.start,
         &cells[columns.clone()],
         None,
         content,
-        stamp,
         |out| {
             let looks = brush.looks(cells);
             let row = Row {

@@ -1228,7 +1228,7 @@ the list says while it has nothing to list, the item pinned under it
 ("+ New channel") and where a dragged item would land. The terminal
 draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and
-paints them itself, and a tall list's row has rounded corners:
+paints them itself:
 CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS, WORKFLOWS and BENCH
 on the left, KERNEL, MEMBERS and INBOX in the Kernel panel, a channel's
 MEMBERS, HISTORY, MEMORY and QUEUE, and SANDBOX, REPO, PROCESSES, TASKS
