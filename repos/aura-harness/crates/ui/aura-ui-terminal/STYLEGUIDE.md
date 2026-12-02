@@ -186,7 +186,9 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   (`components::CLOUD_COLUMNS`). The column is the same on every row of
   a list: a time beside a cloud keeps all five of its columns
   (`TIME_COLUMNS`) however it reads, a long name is cut with `…` before
-  the column, and the archive `✕` of a hovered row shows left of it. It
+  the column, and the archive `✕` of a hovered row shows left of it (on
+  the desktop, Carbon's outline `archive` icon in the same cell, spilling
+  into the blank after it; `AgentButton::drawn`). It
   is in the accent (`success`) while the agent is active (working, in a
   turn, starting in the cloud, reconnecting or waiting for its machine)
   and `muted` while it is idle, asleep or failed (its red marker shows
@@ -1218,15 +1220,26 @@ column with its panel; the agents panel stays.
   `aura-ui-widgets`), used by every menu: a bordered box below and right
   of the cell clicked, moved up or left to stay on screen; each row a
   label in `list_primary` and what it adds in `list_secondary`, the
-  highlighted row lit across in `surface_hover`; `›` ends a row with a
-  submenu, which opens beside it. Up and Down wrap, Enter runs, Esc
+  highlighted row lit across in `surface_hover`; `›` (`Icon::Submenu`,
+  Carbon's `chevron--right` on the desktop) ends a row with a submenu,
+  which opens beside it. Up and Down wrap, Enter runs, Esc
   closes, a click outside closes. A new menu adds its items to the app's
   `ContextMenu` and never draws a box of its own.
 - **List headings** are one component (`components::ListHeading`): a
   plain one is a label in capitals from the icon column (a day in
   ARCHIVE or TASKS); a foldable one has its chevron in the icon column
-  and its label where names start (MEMBERS' ACTIVE and ARCHIVED). Either
-  may take a blank row above or below and fills across on hover.
+  and its label where names start (MEMBERS' ACTIVE and ARCHIVED). The
+  chevron is `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a
+  terminal, Carbon's `chevron--down` and `chevron--right` on the desktop.
+  A list handed over as a view (`Body::draw_rows`) and the agents panel's
+  section headings follow `App::host_icons` on their own. Either may take
+  a blank row above or below and fills across on hover.
+- **Icons in a terminal** are the plain glyphs. A terminal whose font
+  draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)
+  can turn on Settings › Appearance › Icons › Carbon icon font (the
+  appearance's `icon_font`, off by default, kept in `appearance.json`):
+  the UI then writes those codepoints, in the same cells, as the desktop
+  does. The desktop draws the icons itself and has no such row.
 - **The wheel** scrolls a list's rows and never moves its highlight, so it
   never opens a channel or an agent; clicks do. A list scrolled past its
   highlight stays put until the highlight moves (a click, a menu item,
@@ -1457,4 +1470,9 @@ row (`▸`) and down over an open one (`▾`), in the lists, the chat's
 steps, the drawers, TIME and the GRAPH canvas. A click that folds or
 unfolds a row turns its chevron from the one to the other over 150 ms,
 easing out; a row folded with keys switches at once. A terminal keeps
-the `▸` and `▾` glyphs.
+the `▸` and `▾` glyphs. The shared list heading's chevron is Carbon's
+fold icon instead (`chevron--right`, `chevron--down`, two cells wide like
+every icon), and it turns the same way over the same 150 ms: Carbon's
+down chevron is its right one turned a quarter, so each frame draws the
+right one turned part way (`shapes::chevron_in`), starting and ending on
+the two icons.
