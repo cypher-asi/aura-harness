@@ -167,6 +167,14 @@ fn cell_of(rows: &[String], name: &str) -> (u16, u16) {
     (u16::try_from(column).unwrap(), u16::try_from(row).unwrap())
 }
 
+/// The cell of the ▸ on the first row whose text contains `name`.
+fn marker_of(rows: &[String], name: &str) -> (u16, u16) {
+    let (_, row) = cell_of(rows, name);
+    let line = &rows[usize::from(row)];
+    let at = line.find('▸').unwrap_or_else(|| panic!("no ▸ on {line:?}"));
+    (u16::try_from(line[..at].chars().count()).unwrap(), row)
+}
+
 #[test]
 fn clicking_an_archived_agent_opens_it_and_stays_on_the_archive() {
     let (mut app, mut rx) = app();
@@ -418,7 +426,8 @@ fn the_marker_folds_and_the_rest_of_the_row_opens_the_chat() {
         .iter()
         .any(|row| row.contains("▸") && row.contains("DD")));
     assert!(!rows.iter().any(|row| row.contains("EE")));
-    click(&mut app, cell_of(&rows, "▸"));
+    // DD's own marker: the folded section headings have a ▸ too.
+    click(&mut app, marker_of(&rows, "DD"));
     assert!(rx.try_recv().is_err(), "the marker opens no chat");
     let rows = screen(&mut app, 100);
     assert!(rows

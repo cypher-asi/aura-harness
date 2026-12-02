@@ -118,17 +118,20 @@ fn test_default_layout_shows_agents_column() {
     assert!(!screen.contains("┌ AGENTS"));
     assert!(screen.contains("CHAT"));
     assert!(screen.contains("KERNEL"));
-    // Seven tabs share the agents panel's bar, so at this width some
-    // show their short labels.
-    assert!(rows
-        .iter()
-        .any(|r| (r.contains("PROJECTS") || r.contains("PRJ")) && r.contains("AGENTS")));
+    // The agents panel's lists are sections under its HOME title.
+    assert!(rows.iter().any(|r| r.contains("▾  PROJECTS")));
+    assert!(rows.iter().any(|r| r.contains("▸  AGENTS")));
     assert!(!screen.contains("←→"));
     let _ = layout_rows(&rows);
     assert!(!screen.contains("12│"));
     let above_footer = rows[..rows.len() - 1].join("\n");
     assert!(!above_footer.contains("# ") && !above_footer.contains("@ "));
-    assert!(!screen.contains('↳') && !screen.contains('▸'));
+    assert!(!screen.contains('↳'));
+    // A ▸ marks only the folded section headings.
+    assert!(rows
+        .iter()
+        .filter(|r| r.contains('▸'))
+        .all(|r| r.contains("▸  ") && r.contains(|c: char| c.is_ascii_uppercase())));
     assert!(!screen.contains("space fold") && !screen.contains("^N new"));
     assert!(!screen.contains("Reviews"));
 }
@@ -152,7 +155,7 @@ fn test_default_layout_project_rows_show_their_agents() {
     assert!(rows[r.researcher_project].contains("🗁  RESEARCHER"));
     // Only Researcher has a spawn, and it is thinking: its ring stands in
     // for the open marker.
-    assert!(rows_with(&rows, "▾").is_empty());
+    assert_eq!(rows_with(&rows, "▾"), rows_with(&rows, "▾  PROJECTS"));
     assert!(!rows[r.researcher_agent].contains('▾'));
 
     // A thinking agent shows the chat's braille spinner in the icon column.
@@ -195,9 +198,10 @@ fn test_default_layout_lines_up_icons_and_names() {
 fn test_default_layout_puts_new_project_on_the_panels_last_row() {
     let (_app, rows) = drawn_layout();
     let new_project = layout_rows(&rows).new_project;
-    // "+ New project" takes the panel's bottom row in place of a key hint.
+    // "+ New project" takes the open section's bottom row, right above
+    // the headings of the sections after it.
     assert!(
-        rows[new_project + 1].starts_with(" └"),
+        rows[new_project + 1].contains("▸  AGENTS"),
         "New project should sit on the panel's last row: {:?}",
         &rows[new_project..=new_project + 1]
     );
@@ -263,10 +267,11 @@ fn test_default_layout_roster_tab_lists_definitions_and_new_agent() {
     assert_eq!(column_of("reviewer"), column_of("New agent"));
     assert!(!screen.contains("spawn") && !screen.contains(" del"));
     assert!(!screen.contains("Researcher"));
-    // "+ New agent" takes the panel's bottom row, like "+ New project".
+    // "+ New agent" takes the open section's bottom row, like "+ New
+    // project", above the next section's heading.
     let new_agent = rows.iter().position(|r| r.contains("New agent")).unwrap();
     assert!(
-        rows[new_agent + 1].starts_with(" └"),
+        rows[new_agent + 1].contains("▸  WORKFLOWS"),
         "New agent should sit on the panel's last row: {:?}",
         &rows[new_agent..=new_agent + 1]
     );
@@ -383,7 +388,8 @@ fn a_roster_abbreviation_is_in_the_time_color_on_its_row_fill_lit_or_not() {
     ]);
     let theme = test_theme();
     let buffer = render_buffer(&mut app, 120);
-    let lit = row_of(&buffer, "rust-engineer");
+    // Its row in the list: the chat names it too.
+    let lit = row_of(&buffer, "@  rust-engineer");
     let (name_at, _) = find_cell(&buffer, lit, "rust-engineer").unwrap();
     mouse_at(
         &mut app,
@@ -398,7 +404,7 @@ fn a_roster_abbreviation_is_in_the_time_color_on_its_row_fill_lit_or_not() {
         "lit under the pointer"
     );
     for (name, abbreviation) in [("rust-engineer", "REN"), ("explorer", "EXP")] {
-        let line = row_of(&buffer, name);
+        let line = row_of(&buffer, &format!("@  {name}"));
         let (_, cell) = find_cell(&buffer, line, &format!("{abbreviation} ")).unwrap();
         let (_, at) = find_cell(&buffer, line, "@").unwrap();
         assert_eq!(cell.bg, at.bg, "{name}");

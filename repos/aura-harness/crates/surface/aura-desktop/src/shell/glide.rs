@@ -72,13 +72,22 @@ impl Glide {
     #[allow(clippy::cast_possible_truncation)]
     pub(super) fn slide<'a>(&self, tui: &'a App) -> Option<Slide<'a>> {
         let view = tui.chat_scroll()?;
-        let (next, next_prose) = tui.chat_row_below();
+        // A chat the window draws itself has no grid row to slide in.
+        let (next, next_prose) = match tui.chat_view() {
+            Some(_) => (&[][..], None),
+            None => tui.chat_row_below(),
+        };
         Some(Slide {
             body: view.body,
             by: self.by.round() as i32,
             next,
             next_prose,
         })
+    }
+
+    /// Pixels the chat is drawn higher than its rows, under a row.
+    pub(super) const fn by(&self) -> f32 {
+        self.by
     }
 
     pub(super) fn stop(&mut self) {

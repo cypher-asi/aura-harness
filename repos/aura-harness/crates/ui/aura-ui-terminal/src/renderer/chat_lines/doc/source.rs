@@ -52,22 +52,21 @@ impl ChatLineCache {
         builder.build(sources, theme, &self.codes)
     }
 
-    /// The block at `row` of the chat as last laid out, and how many of
-    /// its rows come before it; a row in the gap after a block is the
-    /// next one's first.
-    pub(crate) fn block_at_row(&self, row: usize) -> Option<(u64, usize)> {
+    /// The block at `row` of the chat as last laid out, how many of its
+    /// rows come before it and how many it takes. A block takes the gap
+    /// above it, so the rows of a chat scroll through one block or the
+    /// next and none between.
+    pub(crate) fn block_at_row(&self, row: usize) -> Option<(u64, usize, usize)> {
         let gap = self.block_gap();
         let mut at = 0;
         for (index, key) in self.order.iter().enumerate() {
             let Some(block) = self.entries.get(key) else {
                 continue;
             };
-            if index > 0 {
-                at += gap;
-            }
-            let end = at + block.lines.len();
+            let above = if index > 0 { gap } else { 0 };
+            let end = at + above + block.lines.len();
             if row < end {
-                return Some((*key, row.saturating_sub(at)));
+                return Some((*key, row - at, end - at));
             }
             at = end;
         }

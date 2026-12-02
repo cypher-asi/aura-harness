@@ -439,20 +439,6 @@ impl Shell {
         let cells = self.cells.get(start..start + cols).unwrap_or_default();
         crate::paint::panels::shown_row(&self.lists, y, cells)
     }
-
-    /// The grid as text, a line per row, as the window shows it.
-    #[cfg(test)]
-    pub fn text(&self) -> String {
-        let mut out = String::new();
-        let drawn = self.cells.len() / usize::from(self.cols.max(1));
-        for y in (0..self.rows).take(drawn) {
-            for cell in self.shown_row(y).iter() {
-                out.push_str(cell.symbol());
-            }
-            out.push('\n');
-        }
-        out
-    }
 }
 
 #[cfg(test)]

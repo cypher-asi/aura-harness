@@ -109,7 +109,11 @@ fn a_running_benchmark_shows_its_progress_above_the_input_from_any_tab() {
     assert!(!line.contains("click to"), "no keys: {line:?}");
     let (bar, line) = find(&rows, "25%").expect("bar");
     assert!(line.contains('█') && line.contains('▒') && line.contains('░'));
-    let (input, _) = find(&rows, "│ +  ").expect("the input");
+    // The last: the projects list's "+ New project" is drawn so too.
+    let input = rows
+        .iter()
+        .rposition(|row| row.contains("│ +  "))
+        .expect("the input");
     assert!(header < work && work < status && status < bar && bar < input);
     assert!(rows[header - 1].contains('├'), "{:?}", rows[header - 1]);
 }
