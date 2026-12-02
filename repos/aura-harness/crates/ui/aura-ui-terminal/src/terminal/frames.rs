@@ -234,6 +234,7 @@ fn tick_app(app: &mut App, input: bool, taken: &mut Instant) {
         return;
     }
     app.tick();
+    app.save_selection_change();
     *taken = Instant::now();
 }
 

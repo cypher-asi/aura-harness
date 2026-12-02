@@ -421,8 +421,8 @@ async fn run_terminal(
     };
     // Read before the session starts, so it opens on the chat the user
     // was in: that chat comes first, and once.
-    let selection_file = aura_ui_terminal::LastSelection::file_in(&session::data_dir(&options));
-    let saved = last_selection::load(selection_file.clone()).await;
+    let mut keeper = last_selection::Keeper::in_dir(&session::data_dir(&options));
+    let saved = keeper.load().await;
     options.open_on = session::OpenOn::from_last(
         saved.channels_in_front,
         saved.channel.as_deref(),
@@ -433,11 +433,10 @@ async fn run_terminal(
     let mut app = App::new()
         .with_event_sender(session.events.clone())
         .with_command_receiver(session.commands)
-        .with_alert_settings(AlertSettings::from_env());
+        .with_alert_settings(AlertSettings::from_env())
+        .with_selection_saver(keeper.saver());
     app.restore_selection(saved);
-    if args.verbose {
-        app.set_verbose(true);
-    }
+    app.set_verbose(args.verbose);
 
     syntax::on_thread_start(aura_app::priority::helper_thread_start());
     let mut terminal = Terminal::new(theme)?;
@@ -449,7 +448,7 @@ async fn run_terminal(
     // channel nobody reads any more.
     drop(terminal);
     drop(app);
-    last_selection::save(selection_file, selection).await;
+    keeper.finish(selection).await;
     let finished = session.task.finish().await;
     ran?;
     finished

@@ -13,6 +13,19 @@ fn sample() -> LastSelection {
         channel: Some("c1".to_string()),
         projects: vec![pick("p1", "a1"), pick("p2", "b2")],
         channel_order: vec!["c2".to_string(), "c1".to_string()],
+        channel_groups: vec![
+            group("g1", "companies", &["c2"], false),
+            group("g2", "personal", &["c1"], true),
+        ],
+    }
+}
+
+fn group(id: &str, name: &str, channels: &[&str], folded: bool) -> ChannelGroup {
+    ChannelGroup {
+        id: id.to_string(),
+        name: name.to_string(),
+        channels: channels.iter().map(|&c| c.to_string()).collect(),
+        folded,
     }
 }
 
@@ -137,4 +150,50 @@ fn the_channel_order_keeps_each_id_once_and_a_file_without_it_reads() {
     assert_eq!(parsed.channel_order, ["c2", "c1"]);
     let older = LastSelection::parse(r#"{"channel":"c1"}"#);
     assert!(older.channel_order.is_empty(), "an older file has none");
+}
+
+#[test]
+fn a_file_from_before_groups_reads_with_none() {
+    let read = LastSelection::parse(r#"{"channel_order": ["c1"]}"#);
+    assert!(read.channel_groups.is_empty());
+    assert_eq!(read.channel_order, ["c1"]);
+}
+
+#[test]
+fn a_group_missing_fields_reads_with_defaults() {
+    let read = LastSelection::parse(r#"{"channel_groups": [{"id": "g1", "name": "work"}]}"#);
+    assert_eq!(read.channel_groups, [group("g1", "work", &[], false)]);
+}
+
+#[test]
+fn reading_keeps_only_usable_groups_and_each_channel_once() {
+    let read = LastSelection::parse(
+        r#"{"channel_groups": [
+            {"id": "g1", "name": "  work  ", "channels": ["c1", "c1", "", "c2"]},
+            {"id": "g1", "name": "again"},
+            {"id": "", "name": "no id"},
+            {"id": "g3", "name": "   "},
+            {"id": "g4", "name": "home", "channels": ["c2", "c3"], "folded": true}
+        ]}"#,
+    );
+    assert_eq!(
+        read.channel_groups,
+        [
+            group("g1", "work", &["c1", "c2"], false),
+            group("g4", "home", &["c3"], true),
+        ]
+    );
+}
+
+#[test]
+fn reading_keeps_at_most_sixty_four_groups() {
+    let groups: Vec<ChannelGroup> = (0..100)
+        .map(|n| group(&format!("g{n}"), &format!("group {n}"), &[], false))
+        .collect();
+    let text = serde_json::to_string(&LastSelection {
+        channel_groups: groups,
+        ..LastSelection::default()
+    })
+    .expect("serializes");
+    assert_eq!(LastSelection::parse(&text).channel_groups.len(), 64);
 }

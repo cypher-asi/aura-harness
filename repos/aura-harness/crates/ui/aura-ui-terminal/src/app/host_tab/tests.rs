@@ -29,24 +29,24 @@ fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 
 #[test]
 fn labels_show_where_and_how() {
-    assert_eq!(switch_label(&PlacementState::default()), "⌂ local");
+    assert_eq!(switch_label(&PlacementState::default(), false), "⌂ local");
     let cloud = PlacementState {
         placement: PlacementView::Cloud,
         machine_state: Some("asleep".into()),
         ..PlacementState::default()
     };
-    assert_eq!(switch_label(&cloud), "☁  cloud · asleep");
+    assert_eq!(switch_label(&cloud, false), "☁  cloud · asleep");
     let moving = PlacementState {
         moving: Some("moving to cloud".into()),
         ..PlacementState::default()
     };
-    assert_eq!(switch_label(&moving), "◐ moving to cloud");
+    assert_eq!(switch_label(&moving, false), "◐ moving to cloud");
     let foreign = PlacementState {
         placement: PlacementView::Cloud,
         owner: Some("Alice".into()),
         ..PlacementState::default()
     };
-    assert_eq!(switch_label(&foreign), "☁  Alice");
+    assert_eq!(switch_label(&foreign, false), "☁  Alice");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn clicking_the_switch_shows_the_move_before_the_app_answers() {
     let (mut app, mut rx) = app();
     let row = Rect::new(0, 30, 100, 1);
     app.set_footer_area(row);
-    let rect = switch_rect(row, &switch_label(&app.placement())).expect("fits");
+    let rect = switch_rect(row, &switch_label(&app.placement(), false)).expect("fits");
     let click = mouse(MouseEventKind::Down(MouseButton::Left), rect.x + 1, 30);
     assert!(app.click_placement_switch(click));
     assert!(matches!(
@@ -127,12 +127,12 @@ fn clicking_the_switch_shows_the_move_before_the_app_answers() {
             ..
         })
     ));
-    assert_eq!(switch_label(&app.placement()), "◐ moving to cloud");
+    assert_eq!(switch_label(&app.placement(), false), "◐ moving to cloud");
     assert!(app.animating(), "the switch turns while it moves");
 
     // The app could not move it: the switch goes back.
     set_placement(&mut app, PlacementState::default());
-    assert_eq!(switch_label(&app.placement()), "⌂ local");
+    assert_eq!(switch_label(&app.placement(), false), "⌂ local");
     assert_eq!(app.switch_sweep(), None, "nothing landed");
 }
 
@@ -141,7 +141,7 @@ fn the_switch_takes_clicks_and_the_pointer_a_column_either_side() {
     let (mut app, mut rx) = app();
     let row = Rect::new(0, 30, 100, 1);
     app.set_footer_area(row);
-    let rect = switch_rect(row, &switch_label(&app.placement())).expect("fits");
+    let rect = switch_rect(row, &switch_label(&app.placement(), false)).expect("fits");
     let moved = |column| mouse(MouseEventKind::Moved, column, 30);
     for column in [rect.x - 1, rect.x, rect.right()] {
         app.handle_mouse(moved(column));
@@ -163,7 +163,7 @@ fn the_switch_is_not_lit_while_it_moves_or_for_another_users_agent() {
     let row = Rect::new(0, 30, 100, 1);
     let hover = |app: &mut App| {
         app.set_footer_area(row);
-        let label = switch_label(&app.placement());
+        let label = switch_label(&app.placement(), false);
         let rect = switch_rect(row, &label).expect("fits");
         app.handle_mouse(mouse(MouseEventKind::Moved, rect.x, 30));
         assert_eq!(app.hover(), Some(HoverTarget::PlacementSwitch));

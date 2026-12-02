@@ -41,7 +41,7 @@ use crate::app::{AgentsTab, BenchAgent, BenchRow, HoverTarget, BENCH_ROWS};
 use crate::components::{cell_style, CellState, RowBadge, StatusIcon};
 use crate::renderer::chrome::{Body, ScrollView};
 use crate::view::{ItemBadge, ListItem, ListRow, ListView, RowEnd, SecondRow};
-use crate::{App, PaneTab, Theme};
+use crate::{App, Icon, PaneTab, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, style::Style, Frame};
 
@@ -91,7 +91,7 @@ pub(super) fn render_bench(
         first,
         total: new_bench,
         empty: (new_bench == 0).then(|| text.to_owned()),
-        pinned: Some(new_bench_item(new_state, theme)),
+        pinned: Some(new_bench_item(app, new_state, theme)),
         ..ListView::default()
     };
     let scroll = ScrollView {
@@ -112,9 +112,12 @@ fn row_state(app: &App, index: usize, selected: bool) -> CellState {
 }
 
 /// `+  New bench`, the one item on a single row.
-fn new_bench_item(state: CellState, theme: &Theme) -> ListItem {
+fn new_bench_item(app: &App, state: CellState, theme: &Theme) -> ListItem {
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
+    let icon = StatusIcon::new(
+        app.icon(Icon::Add),
+        cell.text.fg.unwrap_or(theme.colors.muted),
+    );
     ListItem::new(state, icon, "New bench")
 }
 
@@ -128,7 +131,7 @@ fn bench_item(
     match row {
         BenchRow::Bench(index) => bench_item_at(app, index, (state, now), theme),
         BenchRow::Agent(agent) => agent_item(app, agent, (state, now), theme),
-        BenchRow::New => new_bench_item(state, theme),
+        BenchRow::New => new_bench_item(app, state, theme),
     }
 }
 

@@ -52,7 +52,7 @@ const FRAMES_PER_QUARTER: usize = 3;
 /// status and stats.
 pub(super) fn split_footer(frame: &mut Frame, row: Rect, app: &App, theme: &Theme) -> Rect {
     let state = app.placement();
-    let label = switch_label(&state);
+    let label = switch_label(&state, app.host_icons());
     let Some(rect) = switch_rect(row, &label) else {
         return row;
     };

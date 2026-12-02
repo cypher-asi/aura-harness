@@ -169,7 +169,7 @@ use hud::Hud;
 pub use inbox::{InboxRow, ThreadView};
 use input_state::InputState;
 use kernel_link::KernelLink;
-pub use last_selection::{LastSelection, ProjectPick, SELECTION_FILE};
+pub use last_selection::{ChannelGroup, LastSelection, ProjectPick, SELECTION_FILE};
 pub use list_bands::{ListBand, ListPitch};
 use list_state::ListState;
 pub use members::{MemberRow, RecordsTab};
