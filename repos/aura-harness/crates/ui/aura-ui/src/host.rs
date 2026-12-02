@@ -161,6 +161,7 @@ pub struct RunnerRow {
     /// Its size (`16x64`).
     pub size: String,
     /// Where it is: `starting`, `landing`, `idle`, `hibernated`,
+    /// `unreachable: merges wait`, `can't start: merges wait`,
     /// `fallback: the hub lands` or `stopped: the hub lands`.
     pub state: String,
     /// What an hour costs in that state (`€0.94/h`).

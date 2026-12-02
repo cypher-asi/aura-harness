@@ -11,7 +11,7 @@
   hub takes its queue back and lands from the next entry, and the
   machine hibernates. Nothing is lost or landed twice: a runner that
   can't be reached is stopped all the same, and the hub lands once its
-  lease expires. Unset `AURA_QUEUE_RUNNER` to keep it off after a
+  lease expires. Set `AURA_QUEUE_RUNNER=0` to keep it off after a
   restart.
 
 ##### Fixed

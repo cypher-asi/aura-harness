@@ -27,6 +27,10 @@ pub enum RunnerState {
     Idle,
     /// Asleep: hibernated or on standby, disk only
     Hibernated,
+    /// Doesn't answer its polls, and merges wait for it
+    Unreachable,
+    /// Its last start failed, and merges wait for the next try
+    StartFailed,
     /// Unreachable: the hub lands until it answers again
     Fallback,
     /// Stopped by the user: the hub lands
@@ -42,6 +46,8 @@ impl RunnerState {
             Self::Landing => "landing",
             Self::Idle => "idle",
             Self::Hibernated => "hibernated",
+            Self::Unreachable => "unreachable: merges wait",
+            Self::StartFailed => "can't start: merges wait",
             Self::Fallback => "fallback: the hub lands",
             Self::Stopped => "stopped: the hub lands",
         }
@@ -52,7 +58,11 @@ impl RunnerState {
     pub fn per_hour(self, cost: &RunnerCost) -> f64 {
         match self {
             Self::Landing => cost.busy,
-            Self::Starting | Self::Idle | Self::Fallback => cost.idle_awake,
+            Self::Starting
+            | Self::Idle
+            | Self::Unreachable
+            | Self::StartFailed
+            | Self::Fallback => cost.idle_awake,
             Self::Hibernated | Self::Stopped => cost.asleep,
         }
     }

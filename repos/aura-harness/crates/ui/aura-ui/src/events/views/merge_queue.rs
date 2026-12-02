@@ -118,6 +118,10 @@ pub struct MergeQueueView {
     /// when its remote is there: QUEUE links each branch under it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<String>,
+    /// Where the queue's merges are tested and land, or why they wait,
+    /// when its cloud runner lands them (one sentence)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
 }
 
 /// A clear of a queue's finished history by hand: the queue keeps every

@@ -1,7 +1,8 @@
 //! The landing lease on a bare origin: two queues of one repo (the cloud
 //! runner's and the hub's) never both hold it, a queue that lost it moves
-//! nothing, and a hub that takes over from an unreachable runner lands
-//! every entry exactly once.
+//! nothing, a hub that takes over from an unreachable runner lands every
+//! entry exactly once, and a hub whose gate is shut keeps only a lease it
+//! holds itself.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -11,7 +12,7 @@ use aura_exec_merge_queue::lease::{Clock, Fenced, LeaseTimes, Ownership, RemoteL
 use aura_exec_merge_queue::Integrator;
 use chrono::{Duration, Utc};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use support::*;
 
 const TIMES: LeaseTimes = LeaseTimes {
@@ -101,6 +102,43 @@ async fn only_one_queue_holds_the_lease_and_one_that_lost_it_moves_nothing() {
         Fenced::Moved
     );
     assert_eq!(origin_main(&world), commit);
+}
+
+#[tokio::test]
+async fn a_hub_whose_gate_is_shut_leaves_an_earlier_runs_lease_to_its_runner() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let hub_clone = second_clone(&world, "hub2");
+    let now = Arc::new(AtomicI64::new(0));
+    let gated = |gate: &Arc<AtomicBool>| {
+        RemoteLease::new(hub_clone.clone(), "origin", "hub:h1", TIMES)
+            .with_clock(clock(&now))
+            .with_takeover_gate(Arc::clone(gate))
+    };
+    // The hub lands (its runner stopped), then its runner starts again:
+    // a lease it holds itself it keeps renewing until it hands it back.
+    let gate = Arc::new(AtomicBool::new(true));
+    let hub = gated(&gate);
+    assert_eq!(hub.claim().await, Ownership::Owned);
+    gate.store(false, Ordering::SeqCst);
+    assert_eq!(hub.claim().await, Ownership::Owned, "renewed");
+
+    // After a restart, with its runner on, it doesn't take that lease
+    // back, though the lease names it and is live.
+    let restarted = gated(&Arc::new(AtomicBool::new(false)));
+    assert_eq!(restarted.claim().await, Ownership::Standby);
+    assert!(!restarted.holds().await);
+    // The runner takes it once it expired.
+    let runner =
+        RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
+    assert!(matches!(runner.claim().await, Ownership::HeldBy { owner, .. } if owner == "hub:h1"));
+    now.store(13, Ordering::SeqCst);
+    assert_eq!(runner.claim().await, Ownership::Owned);
+    assert!(
+        matches!(restarted.claim().await, Ownership::HeldBy { owner, .. } if owner == "runner:r1")
+    );
 }
 
 /// A queue in `clone` landing only while it holds the lease as `owner`.
