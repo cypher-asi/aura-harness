@@ -57,6 +57,8 @@ pub use bench::{
     BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice, AUTO_CLASSIFIER,
     BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
+pub(crate) use channels::folds::{DayList, InfoSection};
+pub(crate) use channels::queue_rows::{queue_line_of, queue_row_lines};
 pub(super) use channels::ChannelState;
 #[cfg(test)]
 pub(crate) use channels::PLANNER_GONE;

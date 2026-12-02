@@ -1,11 +1,15 @@
 //! The QUEUE tab of an open channel's side panel: every merge of the
-//! merge queue of the channel's repo, newest first, each a list item of
-//! [`QUEUE_ROWS`] rows drawn as MEMBERS draws its members (see `rows`):
+//! merge queue of the channel's repo, newest first, under a foldable
+//! heading for each day they were queued on (see `day_heading`), each a
+//! list item of [`QUEUE_ROWS`](crate::app::QUEUE_ROWS) rows drawn as
+//! MEMBERS draws its members (see `rows` and `list`):
 //!
 //! ```text
 //! MERGES INTO  main
 //!   ~/code/zode
 //!   Hold the queue
+//!
+//!  ▾  TODAY
 //!
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
@@ -26,7 +30,8 @@
 //! stays one grid row tall on the desktop; the list goes through
 //! `App::list_items`, so its items are drawn taller there.
 //! Under the list, `N older merges` says how many the session has not
-//! sent yet; the last entry coming on screen asks for the next page.
+//! sent yet; the last row coming on screen asks for the next page. A
+//! click on a day's heading folds or opens the day.
 //!
 //! Enter, or a click on an entry off its links, shows the entry's full
 //! detail in place of the list (see `detail`): every fact the list leaves
@@ -41,20 +46,20 @@
 //! nothing is bold. Without a queue, or with nothing in it, a note says
 //! where merges come from.
 
-use super::chrome::{pad_sides, Body, ScrollView};
-use crate::app::{HoverTarget, Pane, QueueLink, QUEUE_ROWS};
-use crate::components::{CellState, Info, InfoDoc, StatusDot, Value};
-use crate::events::{queue_action_url, MergeQueueView, MergeStateView};
-use crate::view::{BodyView, DocView, ListRow, ListView, PaneView};
+use super::chrome::{pad_sides, Body};
+use crate::app::{HoverTarget, Pane, QueueLink};
+use crate::components::{Info, InfoDoc, StatusDot, Value};
+use crate::events::{queue_action_url, MergeQueueView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, text::Line, widgets::Paragraph, Frame};
+use ratatui::{layout::Rect, text::Line, Frame};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 mod agents;
 mod detail;
 mod history;
+mod list;
 mod rows;
 mod timing;
 
@@ -163,7 +168,7 @@ pub(super) fn render_channel_queue(
         return;
     }
     match queue.as_ref().filter(|queue| !queue.entries.is_empty()) {
-        Some(queue) => render_list(frame, (area, inner), app, theme, (queue, look)),
+        Some(queue) => list::render_list(frame, (area, inner), app, theme, (queue, look)),
         None => {
             let doc = empty_doc(queue.as_ref(), width, theme, look);
             draw_doc(frame, (area, inner), app, theme, doc);
@@ -341,154 +346,4 @@ fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks<'_>
     let hovered = marks.next_hovered();
     let line = info.link(label, hovered);
     marks.links.push((line, queue_action_url(action, None)));
-}
-
-/// The list's tab: the lines above it, the entries, then the count of
-/// older merges under them.
-fn render_list(
-    frame: &mut Frame,
-    (area, inner): (Rect, Rect),
-    app: &mut App,
-    theme: &Theme,
-    (queue, look): (&MergeQueueView, QueueLook<'_>),
-) {
-    let head = head_doc(queue, usize::from(pad_sides(inner).width), theme, look);
-    let footer = if queue.older > 0 { 2 } else { 0 };
-    let room = inner.height.saturating_sub(footer);
-    let item = u16::try_from(QUEUE_ROWS).unwrap_or(u16::MAX);
-    let head_rows = u16::try_from(head.lines.len())
-        .unwrap_or(u16::MAX)
-        .min(room.saturating_sub(item));
-    let head_area = Rect {
-        height: head_rows,
-        ..inner
-    };
-    let list_area = Rect {
-        y: inner.y + head_rows,
-        height: room - head_rows,
-        ..inner
-    };
-    let mut links = doc_links(&head, pad_sides(head_area), 0);
-    let head_due = head.due;
-    let shown: Vec<Line> = head.lines.iter().take(head_rows.into()).cloned().collect();
-    frame.render_widget(Paragraph::new(shown), pad_sides(head_area));
-    if head_area.height > 0 {
-        app.document_band(area, head_area);
-        app.show_pane_view(PaneView {
-            tab: PaneTab::Side(SidePanelTab::ChannelQueue),
-            panel: area,
-            rows: head_area,
-            pinned: None,
-            body: BodyView::Document(DocView {
-                doc: head.doc,
-                first: 0,
-            }),
-        });
-    }
-    let (entry_links, due, used) =
-        draw_entries(frame, (area, list_area), app, theme, (queue, look));
-    links.extend(entry_links);
-    // Right under the last entry, a blank row between, in the rows kept
-    // for it under a full list.
-    let note_y = (list_area.y + used + 1).min(inner.bottom().saturating_sub(1));
-    if queue.older > 0 && note_y > list_area.y {
-        let note = Rect::new(inner.x, note_y, inner.width, 1);
-        let style = Style::default().fg(theme.colors.muted);
-        let text = Line::styled(older_merges(queue.older), style);
-        frame.render_widget(Paragraph::new(text), pad_sides(note));
-    }
-    let due = due.into_iter().chain(head_due).min();
-    app.set_channel_queue_marks(links, Vec::new(), due.map(|due| Instant::now() + due));
-}
-
-/// How entry `index` is lit: hovered while the pointer is on it or one of
-/// its links.
-fn entry_state(app: &App, index: usize) -> CellState {
-    let hovered = match app.hover() {
-        Some(HoverTarget::ChannelQueueRow(at)) => at == index,
-        Some(HoverTarget::ChannelQueueLink(QueueLink::Entry(at, _))) => at == index,
-        _ => false,
-    };
-    CellState::of(false, hovered)
-}
-
-/// Hand the entries to the desktop, covering only the rows they took.
-/// The blank under them and "N older merges" stay on the grid.
-fn show_entries(
-    app: &mut App,
-    area: Rect,
-    rows: Rect,
-    (lines, first, len): (Vec<Line<'static>>, usize, usize),
-    used: u16,
-) {
-    if used == 0 {
-        return;
-    }
-    let list = ListView {
-        rows: vec![ListRow::Lines(lines)],
-        first,
-        total: len,
-        ..ListView::default()
-    };
-    app.show_pane_view(PaneView {
-        tab: PaneTab::Side(SidePanelTab::ChannelQueue),
-        panel: area,
-        rows: Rect {
-            height: used.min(rows.height),
-            ..rows
-        },
-        pinned: None,
-        body: BodyView::List(Box::new(list)),
-    });
-}
-
-/// Draw the entries in `rows` of the panel bordered by `area`, from the
-/// first the list shows: each its four rows. Returns where their links
-/// went, when a time next reads differently, and how many rows they
-/// took.
-fn draw_entries(
-    frame: &mut Frame,
-    (area, rows): (Rect, Rect),
-    app: &mut App,
-    theme: &Theme,
-    (queue, look): (&MergeQueueView, QueueLook<'_>),
-) -> (ScreenLinks, Option<Duration>, u16) {
-    let body = Body::items(app, (area, rows), QUEUE_ROWS);
-    app.set_channel_queue_rows(Some(body.rows()));
-    let len = queue.entries.len();
-    // A panel too short for an entry's four rows still shows its title.
-    let fit = (body.visible() / QUEUE_ROWS).max(1);
-    let first = app.sync_channel_queue_rows(len, fit);
-    let ctx = rows::RowCtx {
-        queue,
-        width: body.width(),
-        theme,
-        look,
-        running: queue
-            .entries
-            .iter()
-            .filter(|entry| entry.state == MergeStateView::Running)
-            .count(),
-    };
-    let mut drawn = rows::Drawn::new(body.rows());
-    for (index, entry) in queue.entries.iter().enumerate().skip(first).take(fit + 1) {
-        let top = (index - first) * QUEUE_ROWS;
-        drawn.add(
-            top,
-            rows::entry_rows(&ctx, (index, entry), entry_state(app, index)),
-        );
-    }
-    let (lines, links, due) = drawn.finish(body.visible());
-    let used = u16::try_from(lines.len()).unwrap_or(u16::MAX);
-    let view = ScrollView {
-        total: len * QUEUE_ROWS,
-        visible: body.visible(),
-        first: first * QUEUE_ROWS,
-    };
-    body.draw(frame, lines.clone(), view, theme);
-    show_entries(app, area, body.rows(), (lines, first, len), used);
-    if first + fit >= len {
-        app.queue_end_reached();
-    }
-    (links, due, used)
 }

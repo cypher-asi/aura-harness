@@ -1,6 +1,7 @@
 //! The ARCHIVE section at the bottom of MEMBERS: the members archived
-//! once their task was done, under a header below the others, each on
-//! two rows, lit while its chat is on screen.
+//! once their task was done, under a header below the others and the
+//! heading of the day each was archived on, each on two rows, lit while
+//! its chat is on screen.
 
 use super::channels::channels_app;
 use super::*;
@@ -35,10 +36,15 @@ fn test_archived_members_show_under_their_header_below_the_members() {
             .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", rows.join("\n")))
     };
     let archived = at("REN9");
-    let header = archived - 1;
+    assert!(
+        rows[archived - 1].contains("▾  EARLIER"),
+        "its day, archived at no known time: {}",
+        rows[archived - 1]
+    );
+    let header = archived - 2;
     assert!(
         rows[header].contains("ARCHIVED"),
-        "no header over REN9 in:\n{}",
+        "no header over REN9's day in:\n{}",
         rows.join("\n")
     );
     assert!(at("Coordinator") < header, "below the members");
@@ -49,8 +55,8 @@ fn test_archived_members_show_under_their_header_below_the_members() {
     );
     assert!(rows[header].contains('▸') || rows[header].contains('▾'));
     assert!(
-        rows[archived].contains('@'),
-        "the @ stays: {}",
+        rows[archived].contains('●'),
+        "the dot of an agent row: {}",
         rows[archived]
     );
     assert!(
@@ -74,9 +80,10 @@ fn test_archived_members_show_under_their_header_below_the_members() {
 fn test_an_archived_members_row_is_lit_while_its_chat_is_on_screen() {
     let mut app = archive_app();
     let colors = test_theme().colors;
-    // Under the header: the chat's bar names REN9 too once it is shown.
+    // Under the header and its day's: the chat's bar names REN9 too once
+    // it is shown.
     let name_bg = |buffer: &ratatui::buffer::Buffer| {
-        let row = row_of(buffer, "ARCHIVED") + 1;
+        let row = row_of(buffer, "ARCHIVED") + 2;
         let (x, _) = find_cell(buffer, row, "rust-engineer").unwrap();
         buffer[(x, row)].bg
     };

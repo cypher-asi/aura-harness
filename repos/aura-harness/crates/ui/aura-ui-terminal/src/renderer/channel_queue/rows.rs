@@ -113,6 +113,11 @@ impl Drawn {
         self.lines.extend(entry.lines);
     }
 
+    /// Add `lines` with no links, as a day's heading.
+    pub(super) fn add_lines(&mut self, lines: Vec<Line<'static>>) {
+        self.lines.extend(lines);
+    }
+
     /// The `visible` lines on screen, the links on them and the due time.
     pub(super) fn finish(
         mut self,

@@ -145,8 +145,9 @@ pub use approval::PendingApproval;
 pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
 pub(crate) use apps::{
-    entry_actions, ChannelRow, ChannelWelcome, HistoryItem, QueueLink, BENCH_ROWS,
-    CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    entry_actions, queue_line_of, queue_row_lines, ChannelRow, ChannelWelcome, DayList,
+    HistoryItem, InfoSection, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY,
+    HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,

@@ -164,3 +164,46 @@ fn queue_paints_from_its_view() {
     open(&mut h, QUEUE);
     same_both_ways("rest-queue", &mut h);
 }
+
+#[test]
+fn queue_days_fold_on_a_click_in_the_window() {
+    use super::panel_docs::{find_text, point_of};
+    use winit::event::MouseButton;
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    let merge = |id: &str, branch: &str, queued_at: &str| MergeEntryView {
+        id: id.into(),
+        branch: branch.into(),
+        state: aura_ui::events::MergeStateView::Merged,
+        queued_at: queued_at.into(),
+        ..MergeEntryView::default()
+    };
+    h.apply([UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".into(),
+        queue: MergeQueueView {
+            target: "main".into(),
+            entries: vec![
+                merge("q2", "fix-lexer", "2025-11-11T12:00:00Z"),
+                merge("q1", "fix-parser", "2025-11-10T12:00:00Z"),
+            ],
+            ..MergeQueueView::default()
+        },
+    })]);
+    open(&mut h, QUEUE);
+    assert!(find_text(&h, "▾  TUESDAY").is_some());
+    assert!(find_text(&h, "fix-parser").is_some());
+    same_both_ways("rest-queue-days", &mut h);
+
+    h.shell.pointer_moved(point_of(&h, "▾  MONDAY"));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.frame(h.now);
+    assert!(find_text(&h, "▸  MONDAY").is_some(), "its chevron turns");
+    assert!(
+        find_text(&h, "fix-parser").is_none(),
+        "its merge folds away"
+    );
+    assert!(find_text(&h, "fix-lexer").is_some(), "the other day stays");
+    same_both_ways("rest-queue-day-folded", &mut h);
+}

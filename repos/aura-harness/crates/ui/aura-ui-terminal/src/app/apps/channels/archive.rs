@@ -1,22 +1,34 @@
 //! The ACTIVE and ARCHIVED sections of MEMBERS. ACTIVE heads the members
 //! at work and starts open. ARCHIVED, below them, lists the members
-//! archived once their task was done, the newest last, and starts folded.
-//! Each channel remembers which of its sections is open.
+//! archived once their task was done under the day each was archived,
+//! the newest day first, and starts folded; each day folds too, and
+//! starts open. Each channel remembers which of its sections and days is
+//! open.
 //!
 //! MEMBERS' rows are indices: [`ACTIVE_HEADER`], then the members shown
 //! while ACTIVE is open, by their index into the channel's members (see
 //! `fold`), then, once a member is archived, the ARCHIVED header at the
 //! index just past the members, and, while that section is open, each
-//! archived member after it. A header is no member, and an archived
-//! member has no subagents to fold.
+//! day's heading ([`DAY_HEADERS`] and on, the newest day first), then,
+//! while that day is open, its archived members, by the index past the
+//! ARCHIVED header of their place among the archived. A header is no
+//! member, and an archived member has no subagents to fold.
 
+use super::folds::DayList;
 use super::ChannelState;
+use crate::app::days::day_of;
 use crate::app::App;
 use crate::events::AgentSummary;
+use chrono::NaiveDate;
 
 /// Index of the ACTIVE header on MEMBERS. Not a member, and past every
 /// member index.
 pub(super) const ACTIVE_HEADER: usize = usize::MAX;
+
+/// Index of the heading of ARCHIVED's newest day on MEMBERS; the next
+/// day's is one more, and so on. Not a member, and past every member
+/// index.
+pub(super) const DAY_HEADERS: usize = usize::MAX / 2;
 
 impl ChannelState {
     /// Archived members of the open channel: none with no channel open.
@@ -37,14 +49,55 @@ impl ChannelState {
             .is_some_and(|id| self.archive_open.contains(id))
     }
 
-    /// The ARCHIVED header, and the archived members after it while the
-    /// section is open; empty with no member archived.
-    pub(super) fn archive_rows(&self) -> std::ops::Range<usize> {
+    /// The days members were archived on, the newest first, each with its
+    /// archived members by their place among them, the latest archived
+    /// first. Members archived at no known time come last.
+    fn archive_days(&self) -> Vec<(Option<NaiveDate>, Vec<usize>)> {
+        let archived = self.archived_members();
+        let mut order: Vec<usize> = (0..archived.len()).collect();
+        order.sort_by_key(|&at| std::cmp::Reverse(archived[at].archived_at_ms));
+        let mut days: Vec<(Option<NaiveDate>, Vec<usize>)> = Vec::new();
+        for at in order {
+            let day = day_of(archived[at].archived_at_ms);
+            match days.last_mut() {
+                Some((last, members)) if *last == day => members.push(at),
+                _ => days.push((day, vec![at])),
+            }
+        }
+        days
+    }
+
+    /// Whether the open channel's archived day `day` is open.
+    fn archive_day_open(&self, day: Option<NaiveDate>) -> bool {
+        self.open
+            .as_deref()
+            .is_none_or(|id| self.folds.day_open(id, DayList::Archived, day))
+    }
+
+    /// The day whose heading is at `index` of MEMBERS, if it is one.
+    pub(super) fn archive_day_at(&self, index: usize) -> Option<Option<NaiveDate>> {
+        let nth = index.checked_sub(DAY_HEADERS)?;
+        self.archive_days().get(nth).map(|(day, _)| *day)
+    }
+
+    /// The ARCHIVED header, and while the section is open each day's
+    /// heading, then its archived members while that day is open; empty
+    /// with no member archived.
+    pub(super) fn archive_rows(&self) -> Vec<usize> {
         let Some(header) = self.archive_header() else {
-            return 0..0;
+            return Vec::new();
         };
-        let past = self.archive_open().then_some(self.archived_members().len());
-        header..header + 1 + past.unwrap_or(0)
+        let mut rows = vec![header];
+        if !self.archive_open() {
+            return rows;
+        }
+        for (nth, (day, members)) in self.archive_days().into_iter().enumerate() {
+            rows.push(DAY_HEADERS + nth);
+            if self.archive_day_open(day) {
+                rows.extend(members.into_iter().map(|at| header + 1 + at));
+            }
+        }
+        rows
     }
 
     /// The member at index `index` of MEMBERS: one of the channel's
@@ -60,17 +113,24 @@ impl ChannelState {
         })
     }
 
-    /// Whether `index` is the ACTIVE or ARCHIVED header.
+    /// Whether `index` is the ACTIVE or ARCHIVED header, or the heading
+    /// of an archived day.
     pub(super) fn section_header(&self, index: usize) -> bool {
-        index == ACTIVE_HEADER || self.archive_header() == Some(index)
+        index == ACTIVE_HEADER
+            || self.archive_header() == Some(index)
+            || self.archive_day_at(index).is_some()
     }
 
-    /// Fold or open the section whose header is `index`, for the open
-    /// channel.
+    /// Fold or open the section or archived day whose header is `index`,
+    /// for the open channel.
     pub(super) fn toggle_section(&mut self, index: usize) {
         let Some(id) = self.open.clone() else {
             return;
         };
+        if let Some(day) = self.archive_day_at(index) {
+            self.folds.toggle_day(&id, DayList::Archived, day);
+            return;
+        }
         let set = if index == ACTIVE_HEADER {
             &mut self.active_folded
         } else if self.archive_header() == Some(index) {
@@ -108,6 +168,13 @@ impl App {
     #[must_use]
     pub(crate) fn channel_archive_open(&self) -> bool {
         self.channels.archive_open()
+    }
+
+    /// The archived day whose heading is at index `index` of MEMBERS;
+    /// `None` when `index` is no day's heading.
+    #[must_use]
+    pub(crate) fn channel_archive_day_at(&self, index: usize) -> Option<Option<NaiveDate>> {
+        self.channels.archive_day_at(index)
     }
 
     /// The open channel's member at index `index` of MEMBERS, archived
