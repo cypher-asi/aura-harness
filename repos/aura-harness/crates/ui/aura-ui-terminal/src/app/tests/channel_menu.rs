@@ -26,7 +26,11 @@ fn test_a_channels_menu_offers_edit_and_archive() {
         right_click_on_channel_row(&mut app);
         assert_eq!(
             menu_items(&app),
-            [MenuItem::EditChannel, MenuItem::ArchiveChannel]
+            [
+                MenuItem::EditChannel,
+                MenuItem::MoveToGroup,
+                MenuItem::ArchiveChannel
+            ]
         );
         let text = drawn_text(&mut app);
         for label in ["Edit channel…", "Archive channel…"] {
@@ -159,7 +163,11 @@ fn test_right_click_on_the_channel_side_panel_opens_its_menu() {
     right_click_on_where(&mut app, "PROJECT", |row| !row.contains("PROJECTS"));
     assert_eq!(
         menu_items(&app),
-        [MenuItem::EditChannel, MenuItem::ArchiveChannel]
+        [
+            MenuItem::EditChannel,
+            MenuItem::MoveToGroup,
+            MenuItem::ArchiveChannel
+        ]
     );
     app.handle_key(key(KeyCode::Enter));
     assert!(

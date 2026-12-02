@@ -15,13 +15,24 @@
 //! with the edge it goes to underlined in the accent, as PROJECTS draws
 //! its drags; let go where it went down, it opens the channel.
 //!
+//! Once the user has groups, the ungrouped channels come first and each
+//! group follows under a blank row and its heading, the standard list
+//! heading with its fold chevron (see `app::apps::channels::rows`):
+//!
+//! ```text
+//!  #  zode
+//!
+//!  ▾  COMPANIES
+//!  #  acme
+//! ```
+//!
 //! The list is all the tab ever shows: the open channel's chat is in the
 //! chat panel, and its members and details in the right column. The open
 //! channel's row is lit, as PROJECTS lights the agent on screen.
 
 use super::{split_pinned, working_icon};
-use crate::app::{AgentsTab, HoverTarget, PaneTab};
-use crate::components::{cell_style, content_text, CellState, DropLine, StatusIcon};
+use crate::app::{AgentsTab, ChannelRow, HoverTarget, PaneTab};
+use crate::components::{cell_style, content_text, CellState, DropLine, ListHeading, StatusIcon};
 use crate::events::ChannelSummary;
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
@@ -52,31 +63,33 @@ pub(super) fn render_channels(
         .draw_list(frame, app, (tab, list), theme);
 }
 
-/// The channels from `first`, `visible` of them, the open channel's row
-/// lit, then "+ New channel". While a channel is dragged its row stays
-/// lit and the edge it goes to is underlined, as PROJECTS draws its drags.
+/// The rows from `first`, `visible` of them: each channel, the open
+/// channel's row lit, and each group's gap and heading, then
+/// "+ New channel". While a channel is dragged its row stays lit and the
+/// edge it goes to is underlined, as PROJECTS draws its drags.
 fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let lit = app.open_channel_row();
     let drag = app.channel_drag_hit();
     let rows = app
-        .channels()
+        .channel_rows()
         .iter()
         .enumerate()
         .skip(first)
         .take(visible)
-        .map(|(index, channel)| {
+        .map(|(index, row)| {
             let dragged = drag.as_ref().is_some_and(|d| d.dragged.contains(&index));
             let state = row_state(app, index, (lit == Some(index), dragged));
-            ListRow::Item(channel_item(app, channel, state, theme))
+            list_row(app, row, (index, state), theme)
         })
         .collect();
-    let state = row_state(app, app.channels().len(), (false, false));
+    let total = app.channel_rows().len();
+    let state = row_state(app, total, (false, false));
     let fg = cell_style(theme, state, content_text(theme)).text.fg;
     let icon = StatusIcon::new(app.icon(Icon::Add), fg.unwrap_or(theme.colors.muted));
     ListView {
         rows,
         first,
-        total: app.channels().len(),
+        total,
         empty: app.channels().is_empty().then(|| NO_CHANNELS.to_owned()),
         pinned: Some(ListItem::new(state, icon, "New channel")),
         drop: drag
@@ -84,6 +97,36 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
             .and_then(|edge| edge.checked_sub(1))
             .map(DropLine::Under),
         ..ListView::default()
+    }
+}
+
+/// Row `row` of the list, row `index` drawn in `state`: a channel's item,
+/// a blank gap, or a group's heading with its fold chevron, lit while the
+/// pointer is on it.
+fn list_row(
+    app: &App,
+    row: &ChannelRow,
+    (index, state): (usize, CellState),
+    theme: &Theme,
+) -> ListRow {
+    match row {
+        ChannelRow::Channel(at) => app.channels().get(*at).map_or(ListRow::Blank, |channel| {
+            ListRow::Item(channel_item(app, channel, state, theme))
+        }),
+        ChannelRow::Gap => ListRow::Blank,
+        ChannelRow::Group(id) => {
+            let Some(group) = app.channel_group(id) else {
+                return ListRow::Blank;
+            };
+            let hovered = app.hover() == Some(HoverTarget::ChannelRow(index));
+            let mut heading = ListHeading::foldable(group.name.clone(), !group.folded)
+                .with_hover(hovered || state == CellState::Selected);
+            heading.edit = app
+                .group_rename()
+                .filter(|rename| rename.id == *id)
+                .map(|rename| rename.edit.clone());
+            ListRow::Heading(heading)
+        }
     }
 }
 
