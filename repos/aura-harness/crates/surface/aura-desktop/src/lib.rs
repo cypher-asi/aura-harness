@@ -117,19 +117,9 @@ pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> 
     relaunch.exec().context("starting the app again")
 }
 
-/// [`run`]'s window and session, until both have ended; how a power
-/// menu said the app ends, when one did.
-fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<Option<PowerExit>> {
-    let launched = Instant::now();
-    init_tracing(args.verbose);
-
-    if let Some(workspace) = &args.workspace {
-        std::env::set_current_dir(workspace)
-            .with_context(|| format!("opening workspace {}", workspace.display()))?;
-    }
-
-    // The agents run here, below the window in priority; the window
-    // takes commands and starts editors from threads of its own.
+/// The runtime the agents run on, below the window in priority; the
+/// window takes commands and starts editors from threads of its own.
+fn agent_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     let budget = aura_app::threads::Budget::of_machine();
     let runtime = budget
         .runtime()
@@ -137,6 +127,20 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
         .build()
         .context("starting the async runtime")?;
     budget.start_compute_pool(aura_app::priority::agent_nice());
+    Ok(runtime)
+}
+
+/// [`run`]'s window and session, until both have ended; how a power
+/// menu said the app ends, when one did.
+fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<Option<PowerExit>> {
+    let launched = Instant::now();
+    init_tracing(args.verbose);
+    if let Some(workspace) = &args.workspace {
+        std::env::set_current_dir(workspace)
+            .with_context(|| format!("opening workspace {}", workspace.display()))?;
+    }
+
+    let runtime = agent_runtime()?;
     let _guard = runtime.enter();
 
     let tabs_file = (!args.demo).then(|| router::arrangement_file(args.dir.as_deref()));
@@ -169,6 +173,7 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
         verbose: args.verbose,
         tabs_file,
         selection_file,
+        native_chat: chat::enabled(),
     };
     let result = shell::run(handles, &options, launched);
     leave_on_force_quit(&result);

@@ -510,6 +510,21 @@ the reason is given.
     being composed, keys are the input method's and the window does not
     type them. A commit is typed once: a commit of exactly what the last
     key press typed (systems that send both) is dropped (`shell/ime.rs`).
+21. **Cutover (phase 10).** With 9b landed (decision 7), the native
+    chat is on by default; `AURA_DESKTOP_NATIVE_CHAT=0` (or `false`,
+    `off`) brings the grid's chat back for this release, after which
+    `ProseRow`, `pack_prose` and the chat's `Slide` go. The switch is
+    read once at startup into `shell::Options::native_chat` and handed
+    to each tab's `Settings`, so the shell's test stage pins it off and
+    the tests that read the chat from the grid's cells keep testing the
+    grid's chat; the native chat's own tests turn it on. The whole
+    desktop suite was run once with the stage on: of the ten tests that
+    failed, nine read the conversation's text, links or selection from
+    the grid's cells or check the grid's prose and kept rows, each
+    covered by a native test (phases 4 to 7). One was a real gap, fixed
+    here: the two blank columns beside the chat's scrollbar, which take
+    hold of it, were taken by the native chat's selection; the chat now
+    leaves the pointer to the scrollbar there (`App::on_scrollbar`).
 
 ## 7. Progress
 
@@ -525,3 +540,4 @@ the reason is given.
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
 | 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |
 | 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
+| 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: the fold animation on step toggles (phase 6), and removing the prose-packing path after the release |

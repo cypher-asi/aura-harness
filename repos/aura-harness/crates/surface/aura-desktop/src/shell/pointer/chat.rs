@@ -22,10 +22,13 @@ impl Shell {
     }
 
     /// Whether `in_grid` is over the chat the window draws, where no menu
-    /// covers it.
+    /// covers it and its scrollbar does not take the pointer.
     pub(super) fn over_chat(&self, in_grid: Point) -> bool {
-        self.tabs.front().tui.chat_view().is_some()
+        let tui = &self.tabs.front().tui;
+        let cell = self.cell_at(in_grid);
+        tui.chat_view().is_some()
             && self.painter.chat().covers(self.chat_point(in_grid))
+            && !tui.on_scrollbar(cell.x, cell.y)
     }
 
     /// What of the chat is at `in_grid`.
