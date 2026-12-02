@@ -18,6 +18,9 @@ pub(crate) struct HostChrome {
     pub(crate) canvas: bool,
     /// Whether the front end draws the context ring and its card itself
     pub(crate) rings: bool,
+    /// Whether the front end draws the chat's conversation itself, and
+    /// what it was handed
+    pub(crate) chat: super::host_chat::HostChat,
     /// What each panel's title bar showed in the last frame, for a front
     /// end that draws them
     pub(crate) pane_chrome: Vec<PaneChrome>,
