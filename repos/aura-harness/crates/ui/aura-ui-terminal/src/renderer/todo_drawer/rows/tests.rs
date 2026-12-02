@@ -3,7 +3,7 @@ use super::super::super::text::display_width;
 use super::item::short_duration;
 use super::*;
 use crate::app::TodoAgent;
-use crate::components::MAX_NAME_ROWS;
+use crate::components::{content_text, MAX_NAME_ROWS};
 use ratatui::style::Modifier;
 use std::time::Duration;
 
@@ -107,7 +107,7 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
         .iter()
         .find(|span| span.content.contains("Fix"))
         .expect("the name");
-    assert_eq!(name.style, crate::components::content_text(&theme));
+    assert_eq!(name.style, content_text(&theme));
 }
 
 #[test]

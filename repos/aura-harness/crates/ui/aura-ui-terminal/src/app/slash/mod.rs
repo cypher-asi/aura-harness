@@ -3,6 +3,7 @@
 mod account;
 pub(in crate::app) use account::THINKING_LEVELS;
 mod agents;
+mod appearance;
 mod modes;
 mod panels;
 mod session;
@@ -87,7 +88,8 @@ impl App {
             || self.agent_command(&cmd, arg)
             || self.account_command(&cmd, arg)
             || self.mode_command(&cmd, arg)
-            || self.attach_command(&cmd, arg);
+            || self.attach_command(&cmd, arg)
+            || self.appearance_command(&cmd, arg);
         if !handled {
             self.unknown_command(&cmd);
         }

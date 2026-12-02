@@ -34,9 +34,7 @@ Options:
           - strict: Ask for everything except reads, even what the allow list covers
 
       --theme <THEME>
-          Theme (cyber, matrix, synthwave, minimal)
-          
-          [default: cyber]
+          Theme for this run: `day` or `night`, or a palette (`matrix`, `synthwave`, `minimal`). Default: the one chosen with `/theme`
 
   -d, --dir <DIR>
           Working directory

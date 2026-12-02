@@ -30,9 +30,10 @@ struct Args {
     #[arg(long, default_value = "anthropic")]
     provider: String,
 
-    /// Theme (cyber, matrix, synthwave, minimal)
-    #[arg(long, default_value = "cyber")]
-    theme: String,
+    /// Theme for this run: `day` or `night`, or a palette (`matrix`,
+    /// `synthwave`, `minimal`). Default: the one chosen with `/theme`.
+    #[arg(long)]
+    theme: Option<String>,
 
     /// Log debug output to stderr
     #[arg(short, long)]

@@ -113,6 +113,14 @@ impl Tabs {
         self.settings
     }
 
+    /// Show `appearance` in every tab, and in the tabs opened from now on.
+    pub fn show_appearance(&mut self, appearance: aura_ui_terminal::Appearance) {
+        self.settings.appearance = appearance;
+        for tab in &mut self.tabs {
+            tab.tui.restore_appearance(appearance);
+        }
+    }
+
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.tabs.len()

@@ -2,13 +2,13 @@
 //! border swiping between them.
 
 use super::TabStrip;
-use crate::chrome::glyphs::{archive_box, computer, plug, wrench};
 use crate::chrome::quads::Pen;
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::scene::{fill, Layers, Quad};
+use crate::shapes::icon::{boxed_size, icon_in};
 use crate::tab_bar::quads::outline;
 use crate::text::{Label, TextSystem};
-use aura_ui_terminal::{AgentsTab, PaneTab};
+use aura_ui_terminal::{AgentsTab, Icon, PaneTab};
 
 impl TabStrip {
     /// The tabs' quads, `hover` the tab under the pointer.
@@ -36,16 +36,16 @@ impl TabStrip {
         for (rect, tab) in self.icons() {
             let rect = lowered(rect, pen);
             let ink = self.tab_box(&mut out.under, rect, (tab, hover), pen);
-            // As wide as the window boxes' glyphs: their arm each way.
-            let arm = (pen.unit * 0.55).round();
-            let glyph = match tab {
-                PaneTab::Agents(AgentsTab::Bench) => wrench,
-                PaneTab::Agents(AgentsTab::Integrations) => plug,
-                PaneTab::Agents(AgentsTab::Archive) => archive_box,
+            let icon = match tab {
+                PaneTab::Agents(AgentsTab::Bench) => Icon::Tools,
+                PaneTab::Agents(AgentsTab::Integrations) => Icon::Plug,
+                PaneTab::Agents(AgentsTab::Archive) => Icon::Archive,
                 // HOST's computer, the side panel's icon tab.
-                _ => computer,
+                _ => Icon::Computer,
             };
-            glyph(&mut out.under, rect, (arm, pen.line), ink);
+            let size = boxed_size(rect, pen.line);
+            let atlas = text.atlas_mut();
+            icon_in(&mut out.under, atlas, icon, rect, size, rgba(ink));
         }
     }
 

@@ -269,10 +269,12 @@ width and leaves the rest to the info cell, which shows the open tab's
 count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
 threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
-without tabs (a record or file shown over the chat, a channel, a
-member's chat, a benchmark or a workflow) show a title on the left of
-the info cell. A title reads like a tab label, in capitals
-(`header::Title::Name`): `#ZODE`, `REVIEWER`, `RECORD #60`. A file's or
+without tabs (a record or file shown over the chat, a member's chat, a
+benchmark or a workflow) show a title on the left of the info cell. An
+open channel's bar shows CHAT and TERMINAL from its left edge, with no
+`#channel` title before them, and the channel's title in its info cell.
+A title reads like a tab label, in capitals
+(`header::Title::Name`): `REVIEWER`, `COMPARE 2`, `RECORD #60`. A file's or
 an image's path is the one title kept as it is (`Title::Path`), since
 case matters in a path.
 
@@ -1269,9 +1271,9 @@ pointer is on the row, the row under its name, its tree lines in a list
 drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
 the rows it takes, as TASKS wraps one, struck through when the work was
 cancelled, and whether it is selected or hovered), a heading, as
-ARCHIVE heads each day, a section, a blank row then its name, as a
-channel's MEMBERS heads its ARCHIVE, a blank row, a mail row, as INBOX
-draws a thread or a message,
+ARCHIVE heads each day and a channel's MEMBERS heads ACTIVE and
+ARCHIVED, each on one row, a blank row, a mail row, as INBOX draws a
+thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, the item pinned under it

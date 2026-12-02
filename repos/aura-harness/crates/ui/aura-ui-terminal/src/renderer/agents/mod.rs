@@ -185,7 +185,7 @@ pub(in crate::renderer) fn cloud_mark(
 ) -> Option<CloudMark> {
     let owner = app.cloud_owner(&agent.id)?;
     let update_failed = agent.update_failed.is_some();
-    let mut text = PlacementView::Cloud.mark().to_string();
+    let mut text = PlacementView::Cloud.mark(app.host_icons());
     if update_failed {
         text.push_str(UPDATE_FAILED_MARK);
     }
@@ -201,9 +201,8 @@ pub(in crate::renderer) fn cloud_mark(
 /// node, in the failure color with it.
 pub(in crate::renderer) const UPDATE_FAILED_MARK: &str = "!";
 
-pub(super) fn aura_icon(app: &App) -> StatusIcon {
-    let (glyph, color) = app.aura_frame();
-    StatusIcon::new(&glyph, color)
+pub(super) fn aura_icon(app: &App, theme: &Theme) -> StatusIcon {
+    StatusIcon::new(&app.aura_frame(), theme.colors.success)
 }
 
 /// The icon of an agent whose work failed, in the Stop button's red.

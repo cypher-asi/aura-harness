@@ -12,16 +12,14 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
 /// Draw the box's side and bottom borders, join them to the divider
 /// above, and return the cells inside.
 pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(crate::renderer::chrome::border_color(theme)));
+    let block = crate::renderer::chrome::stacked_block(theme);
     let block = if app.editing_queued() {
         block.title_bottom(crate::renderer::queue_panel::editing_title(
             theme.colors.warning,
@@ -31,7 +29,7 @@ pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme
     };
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    join_divider(frame, area);
+    join_divider(frame, area, theme);
     inner
 }
 
@@ -178,8 +176,8 @@ pub(super) fn render_stop_button(
 /// Turn the bottom corners of the border above `area` into joints, so
 /// that border reads as a line across one panel. The cells keep their
 /// style, so the line stays in whatever color the body above drew it.
-pub(in crate::renderer) fn join_divider(frame: &mut Frame, area: Rect) {
-    let Some(y) = area.y.checked_sub(1) else {
+pub(in crate::renderer) fn join_divider(frame: &mut Frame, area: Rect, theme: &Theme) {
+    let Some(y) = area.y.checked_sub(1).filter(|_| theme.panel_borders) else {
         return;
     };
     let buf = frame.buffer_mut();

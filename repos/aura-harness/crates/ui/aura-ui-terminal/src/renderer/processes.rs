@@ -96,7 +96,7 @@ fn process_item(
 pub(super) fn status_icon(app: &App, status: ProcessStatus, theme: &Theme) -> StatusIcon {
     let (glyph, color) = status_glyph(status, theme);
     if status == ProcessStatus::Running {
-        aura_icon(app)
+        aura_icon(app, theme)
     } else {
         StatusIcon::new(glyph, color)
     }

@@ -11,15 +11,10 @@
 //! changes the cell's fill only.
 
 use crate::app::shell::ShellHover;
-use crate::renderer::chrome::border_color;
+use crate::renderer::chrome::{body_block, border_color};
 use crate::renderer::text::display_width;
 use crate::{App, ShellApp, Theme};
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    widgets::{Block, Borders},
-    Frame,
-};
+use ratatui::{layout::Rect, style::Style, Frame};
 
 /// Rows of the dock: its frame and the row of cells.
 pub(in crate::renderer) const DOCK_ROWS: u16 = 3;
@@ -93,9 +88,8 @@ fn cell_text(app: ShellApp, labels: bool) -> String {
 /// Draw the dock in `area` and record its cells for the pointer.
 pub(in crate::renderer) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let colors = &theme.colors;
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_color(theme)));
+    // The panels' frame, blank while the theme has their borders off.
+    let block = body_block(false, theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width < 3 || inner.height == 0 {
@@ -117,7 +111,7 @@ pub(in crate::renderer) fn render(frame: &mut Frame, area: Rect, app: &mut App, 
         let used = u16::try_from(display_width(&text)).unwrap_or(cell.width);
         let pad = cell.width.saturating_sub(used) / 2;
         buffer.set_stringn(cell.x + pad, cell.y, &text, usize::from(cell.width), style);
-        if k + 1 < cells.len() && cell.right() < inner.right() {
+        if theme.panel_borders && k + 1 < cells.len() && cell.right() < inner.right() {
             buffer.set_string(cell.right(), cell.y, "│", divider);
         }
     }

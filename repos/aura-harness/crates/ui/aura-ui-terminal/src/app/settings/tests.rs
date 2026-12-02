@@ -83,16 +83,12 @@ fn appearance_rows_flip_night_mode_and_border_lines() {
     let (mut app, _rx) = settings_on(SettingsArea::Appearance);
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
-    assert!(!app.appearance().night);
+    assert_eq!(app.appearance().mode, aura_ui::ThemeMode::Day);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char(' '));
-    assert_eq!(
-        app.appearance(),
-        AppearanceSettings {
-            night: false,
-            panel_borders: false
-        }
-    );
+    assert!(!app.appearance().panel_borders);
+    // The front end takes the change to redraw with and keep.
+    assert!(app.take_appearance_change().is_some());
     assert!(screen(&mut app).contains("day"));
 }
 

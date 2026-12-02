@@ -17,8 +17,9 @@
   Permissions (work mode, approval level, policies), Notifications (bell,
   desktop notifications, how long a turn runs before it alerts), Account
   and Keyboard (the shortcuts). Notification changes last for the session.
-- `App::shell_app`, `App::dock_chrome` and `App::appearance` /
-  `App::set_appearance` for front ends and the theming engine.
+- Settings' Appearance rows change the theming engine's day or night
+  mode and panel borders, which the front end saves.
+- `App::shell_app` and `App::dock_chrome` for front ends.
 
 ##### Changed
 

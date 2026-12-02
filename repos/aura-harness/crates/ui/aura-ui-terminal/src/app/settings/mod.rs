@@ -15,8 +15,7 @@
 //! `/thinking`, `/mode`, Shift+Tab, `/login`), so a setting changed here
 //! is the same as one typed. The notification settings last for the
 //! session; their defaults still come from the `AURA_TUI_*` variables.
-//! Appearance is kept in [`AppearanceSettings`] for the theming engine to
-//! read and save.
+//! Appearance goes through the theming engine, which saves it.
 
 mod appearance;
 mod areas;
@@ -24,8 +23,6 @@ mod notifications;
 
 #[cfg(test)]
 mod tests;
-
-pub use appearance::AppearanceSettings;
 
 use super::shell::{PageRow, RowAction, Step};
 use super::App;
@@ -84,11 +81,10 @@ impl SettingsArea {
     }
 }
 
-/// What Settings holds itself: the appearance, for the theming engine,
-/// and the plan fallback last picked here, which the UI is not told.
+/// What Settings holds itself: the plan fallback last picked here, which
+/// the UI is not told.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SettingsState {
-    pub(crate) appearance: AppearanceSettings,
     /// The plan fallback picked here this session, as `/model fallback`
     /// takes it; `None` until one is
     pub(crate) plan_fallback: Option<usize>,

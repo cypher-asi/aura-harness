@@ -25,8 +25,8 @@ pub(super) fn switch_request(rx: &mut mpsc::Receiver<UiEvent>) -> Option<String>
 }
 
 /// Lay out the MEMBERS rows of [`app_in_channel`] at column 81, from row
-/// 5 down, two rows each: ACTIVE on rows 5 and 6, `co` on 7 and 8, `re`
-/// on 9 and 10, the subagent `sb` on 11 and 12.
+/// 5 down: ACTIVE on row 5, `co` on 6 and 7, `re` on 8 and 9, the
+/// subagent `sb` on 10 and 11.
 fn lay_out_member_rows(app: &mut App) {
     app.set_channel_member_rows_area(Rect::new(81, 5, 28, 12));
 }
@@ -36,7 +36,7 @@ fn test_the_coordinators_row_asks_nothing_while_its_chat_is_on_screen() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     lay_out_member_rows(&mut app);
     assert_eq!(app.selected_channel_member(), 0);
-    app.click_channel_member(82, 8);
+    app.click_channel_member(82, 7);
     assert_eq!(
         app.active_agent_id(),
         "co",
@@ -45,7 +45,7 @@ fn test_the_coordinators_row_asks_nothing_while_its_chat_is_on_screen() {
     assert_eq!(switch_request(&mut rx), None, "it is on screen already");
     assert!(app.member_chat().is_none());
 
-    app.click_channel_member(88, 9);
+    app.click_channel_member(88, 8);
     assert_eq!(app.active_agent_id(), "re");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert!(app.channel_open(), "the channel stays open");
@@ -59,19 +59,19 @@ fn test_clicking_a_member_opens_its_chat_and_the_coordinators_row_goes_back() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     lay_out_member_rows(&mut app);
     // On its name, past `re`'s fold marker.
-    app.click_channel_member(88, 9);
+    app.click_channel_member(88, 8);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
     assert!(app.channel_open());
 
     // A subagent, nested under a member, opens the same way, from its
     // status row too.
-    app.click_channel_member(82, 12);
+    app.click_channel_member(82, 11);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("sb"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("sb"));
     assert!(app.channel_open());
 
-    app.click_channel_member(82, 8);
+    app.click_channel_member(82, 7);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("co"));
     assert!(app.member_chat().is_none(), "back on the channel's chat");
     assert!(app.channel_open());
@@ -156,9 +156,9 @@ fn test_a_member_chat_sends_to_the_member_and_names_it() {
     switch_request(&mut rx);
     assert_eq!(app.app_placeholder().as_deref(), Some("Message RE36"));
     assert_eq!(
-        app.channel_chat_title().map(|(slug, _)| slug).as_deref(),
-        Some("#zode"),
-        "the channel's own title, which the member's covers"
+        app.channel_chat_info(),
+        Some(String::new()),
+        "the channel's own bar, which the member's covers"
     );
     assert_eq!(
         app.member_chat_title(),
