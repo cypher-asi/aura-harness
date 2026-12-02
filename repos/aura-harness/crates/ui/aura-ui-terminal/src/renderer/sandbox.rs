@@ -32,7 +32,7 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
     let channel_open = app.channel_open();
     let layout = |width| SidePanelTab::layout(width, channel_open);
     let icon_tab = SidePanelTab::icon_tab(channel_open);
-    let icon = icon_tab.and_then(SidePanelTab::icon);
+    let icon = icon_tab.and_then(SidePanelTab::icon_glyph);
     let end = header::bar_end(bar, (icon, !channel_open, !channel_open), layout);
     if !hosted {
         set_bar_areas(app, bar, &end);

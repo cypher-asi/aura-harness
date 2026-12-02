@@ -21,8 +21,6 @@ pub(super) fn sketch(pen: &mut Pen, c: char, cell: Rectangle) {
     match c {
         '╭' | '╮' | '╯' | '╰' => rounded_corner(pen, c, cell),
         '\u{2800}'..='\u{28FF}' => braille(pen, c, cell),
-        '🗀' | '🗁' => folder(pen, c == '🗁', cell),
-        '☁' => cloud(pen, cell),
         _ => symbol(pen, c, cell),
     }
 }
@@ -73,60 +71,6 @@ fn braille(pen: &mut Pen, c: char, cell: Rectangle) {
     }
 }
 
-/// An outline folder, open or closed, on a 24-unit grid. A folder one cell
-/// wide reads as a sliver, so it spans this cell and the next, which must
-/// be blank: the projects list's two-cell icon column.
-fn folder(pen: &mut Pen, open: bool, cell: Rectangle) {
-    let s = (cell.width * 1.7 / 20.0).min(cell.height * 0.66 / 17.0);
-    let (cx, cy) = (cell.x + cell.width, cell.y + cell.height / 2.0);
-    let q = |x: f32, y: f32| Point::new(cx + (x - 12.0) * s, cy + (y - 11.5) * s);
-    let mut b = Outline::new();
-    if open {
-        b.move_to(q(6.0, 14.0));
-        b.arc_to(q(8.07, 10.0), q(22.58, 10.0), 2.0 * s);
-        b.arc_to(q(22.58, 10.0), q(20.0, 20.0), 2.0 * s);
-        b.arc_to(q(20.0, 20.0), q(2.0, 20.0), 2.0 * s);
-    } else {
-        b.move_to(q(12.0, 20.0));
-    }
-    b.arc_to(q(2.0, 20.0), q(2.0, 3.0), 2.0 * s);
-    b.arc_to(q(2.0, 3.0), q(9.0, 3.0), 2.0 * s);
-    b.arc_to(q(9.0, 3.0), q(11.0, 6.0), s);
-    if open {
-        b.arc_to(q(11.0, 6.0), q(20.0, 6.0), s);
-        b.arc_to(q(20.0, 6.0), q(20.0, 10.0), 2.0 * s);
-        b.line_to(q(20.0, 10.0));
-    } else {
-        b.arc_to(q(11.0, 6.0), q(22.0, 6.0), s);
-        b.arc_to(q(22.0, 6.0), q(22.0, 20.0), 2.0 * s);
-        b.arc_to(q(22.0, 20.0), q(12.0, 20.0), 2.0 * s);
-        b.close();
-    }
-    pen.stroke(b, (1.8 * s).max(1.0), LineCap::Round, LineJoin::Round);
-}
-
-/// An outline cloud on a 24-unit grid, stroked like the folders and hollow
-/// inside: a big round bump on the left, a smaller one on the right and a
-/// flat base. One cell wide it is a speck, so like the folders it spans
-/// this cell and the next, which must be blank: the terminal UI's cloud
-/// mark leaves it so.
-fn cloud(pen: &mut Pen, cell: Rectangle) {
-    let s = (cell.width * 1.7 / 20.0).min(cell.height * 0.66 / 14.0);
-    let (cx, cy) = (cell.x + cell.width, cell.y + cell.height / 2.0);
-    let q = |x: f32, y: f32| Point::new(cx + (x - 12.0) * s, cy + (y - 12.0) * s);
-    // The big bump, around (9, 12), runs from the base up over the top to
-    // where it meets the small bump's top at y = 10.
-    let meets = 2.0 * PI - (2.0_f32 / 7.0).asin();
-    let mut cloud = Outline::new();
-    cloud.move_to(q(17.5, 19.0));
-    cloud.line_to(q(9.0, 19.0));
-    cloud.arc_on(q(9.0, 12.0), 7.0 * s, PI / 2.0, meets);
-    cloud.line_to(q(17.5, 10.0));
-    cloud.arc_on(q(17.5, 14.5), 4.5 * s, -PI / 2.0, PI / 2.0);
-    cloud.close();
-    pen.stroke(cloud, (1.8 * s).max(1.0), LineCap::Round, LineJoin::Round);
-}
-
 /// Coverage of the progress ring's track, in 255ths: the ring's colour,
 /// faint.
 const TRACK_COVERAGE: u8 = 77;
@@ -134,7 +78,7 @@ const TRACK_COVERAGE: u8 = 77;
 /// The context ring at its exact share, as Cursor draws it: a faint track
 /// round a circle, and on it an arc in full colour from the top clockwise,
 /// `percent` of the way round. The size of the text's capitals, it does
-/// not fit one cell, so like the folders it spans this cell and the next,
+/// not fit one cell, so like the icons it spans this cell and the next,
 /// which must be blank: the space before the share.
 fn progress_ring(pen: &mut Pen, percent: u8, cell: Rectangle) {
     let t = (cell.height * 0.11).max(1.5);
