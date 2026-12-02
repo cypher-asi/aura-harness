@@ -9,7 +9,8 @@
 //!  +  Add secret…
 //! ```
 //!
-//! An entry's dot: usable `Ok`, expiring `Busy` (warning), expired
+//! An entry's dot: usable `Ok`, expiring `Busy` (warning), expired or
+//! failing to reach cloud machines
 //! `Failed`, not used in 90 days `Off`. The row under the pointer and
 //! the row whose menu is open are lit.
 
@@ -101,7 +102,7 @@ pub(crate) const fn state_dot(state: VaultEntryState) -> StatusDot {
     match state {
         VaultEntryState::Ok => StatusDot::Ok,
         VaultEntryState::Expiring => StatusDot::Busy,
-        VaultEntryState::Expired => StatusDot::Failed,
+        VaultEntryState::Expired | VaultEntryState::DeliveryFailing => StatusDot::Failed,
         VaultEntryState::Unused => StatusDot::Off,
     }
 }

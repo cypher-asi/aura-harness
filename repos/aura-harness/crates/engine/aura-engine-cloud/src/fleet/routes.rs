@@ -5,7 +5,7 @@
 //! the tokens it holds, and every secret they name is attached to its
 //! machine first, so the node can fill each route's placeholder.
 
-use aura_core_protocol::cloud::PlanTemplate;
+use aura_core_protocol::cloud::{PlanTemplate, VaultEnv};
 
 use super::claim::ClaimTarget;
 use super::VmFleet;
@@ -20,6 +20,17 @@ impl VmFleet {
         if let Some(entry) = self.machines.lock().get_mut(agent) {
             if entry.plans != plans {
                 entry.plans = plans;
+                entry.plans_sent = false;
+            }
+        }
+    }
+
+    /// Have `agent`'s node export `env`, its owner's vault entries it may
+    /// use: sent with its plan routes before its next work.
+    pub fn set_vault_env(&self, agent: &str, env: Vec<VaultEnv>) {
+        if let Some(entry) = self.machines.lock().get_mut(agent) {
+            if entry.vault_env != env {
+                entry.vault_env = env;
                 entry.plans_sent = false;
             }
         }
@@ -46,9 +57,11 @@ impl VmFleet {
     /// its routes name. A failure is only logged: the node then routes by
     /// the accounts it reaches.
     pub(super) async fn attach_plan_secrets(&self, agent: &str, target: &ClaimTarget) {
+        let vault = (target.vault_env.iter()).map(|env| env.secret.clone());
         let names: Vec<String> = (target.plans.iter())
             .map(|plan| plan.env.clone())
             .filter(|env| names::is_plan_secret_of(env, &target.owner))
+            .chain(vault.filter(|secret| names::is_vault_secret_of(secret, &target.owner)))
             .collect();
         let listed = self
             .machines
