@@ -31,6 +31,13 @@ pub(crate) struct HostChat {
     view: Option<HostedChat>,
     /// The cells of the body nothing was drawn over
     clip: Vec<Rect>,
+    /// The input's text, left for the front end to draw
+    input: Option<crate::view::chat::HostedInput>,
+    /// The ATTACHED strip's thumbnails, left for the front end to draw
+    thumbs: Vec<crate::view::chat::PendingThumb>,
+    /// The cells of the input's text and the strip's thumbnails nothing
+    /// was drawn over
+    input_clip: Vec<Rect>,
 }
 
 impl App {
@@ -98,6 +105,9 @@ impl App {
     pub(crate) fn clear_hosted_chat(&mut self) {
         self.host.chat.view = None;
         self.host.chat.clip.clear();
+        self.host.chat.input = None;
+        self.host.chat.thumbs.clear();
+        self.host.chat.input_clip.clear();
     }
 
     /// Once the frame is drawn: which cells of the hosted body nothing
@@ -109,6 +119,10 @@ impl App {
         };
         view.input = input;
         self.host.chat.clip = take_marks(buffer, view.body);
+        let handed = (self.host.chat.input.iter().map(|input| input.text))
+            .chain(self.host.chat.thumbs.iter().map(|thumb| thumb.cells));
+        let clip = handed.flat_map(|area| take_marks(buffer, area)).collect();
+        self.host.chat.input_clip = clip;
     }
 
     /// The chat as a doc, from the blocks the line cache laid out.
@@ -146,6 +160,16 @@ impl App {
             .iter()
             .find(|block| block.id == id)
             .map(AsRef::as_ref)
+    }
+
+    /// Copy `text`, selected in the chat the front end draws, after the
+    /// next frame, as a selection of the grid's cells is copied: the
+    /// clipboard gets it from [`App::take_copy_text`] and a notice says
+    /// how many characters went.
+    pub fn copy_chat_text(&mut self, text: String) {
+        self.select.copy_pending_text = Some(text);
+        self.select.copy_label = None;
+        self.ticks.redraw = true;
     }
 
     fn open_chat_link(&mut self, block: u64, link: usize) -> bool {
@@ -267,5 +291,8 @@ fn blank(buffer: &mut Buffer, area: Rect) {
     }
 }
 
+mod input;
+#[cfg(test)]
+mod input_tests;
 #[cfg(test)]
 mod tests;

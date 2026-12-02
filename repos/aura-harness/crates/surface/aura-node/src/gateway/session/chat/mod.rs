@@ -19,12 +19,13 @@
 mod attachments;
 mod disk;
 mod idle;
+mod tools;
 mod turn;
 
 #[cfg(test)]
 mod tests;
 
-pub(super) use turn::populate_tool_definitions;
+pub(super) use tools::populate_tool_definitions;
 
 #[cfg(doc)]
 use super::chat_run::CHAT_RUN_IDLE_RETENTION;

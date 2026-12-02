@@ -178,6 +178,8 @@ pub struct MeshNode {
     http: reqwest::Client,
     /// The preview links of the agents here ([`crate::preview`]).
     pub(crate) previews: Arc<crate::preview::NodePreviews>,
+    /// Integration calls sent up the hub socket ([`crate::hub_tools`]).
+    pub(crate) calls: Arc<crate::hub_tools::HubCalls>,
 }
 
 impl std::fmt::Debug for MeshNode {
@@ -204,6 +206,7 @@ impl MeshNode {
                 .build()
                 .unwrap_or_default(),
             previews: crate::preview::NodePreviews::new(),
+            calls: Arc::new(crate::hub_tools::HubCalls::new()),
         })
     }
 

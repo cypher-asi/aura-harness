@@ -127,3 +127,26 @@ fn council_mechanism_from_wire_is_lenient() {
     assert_eq!(CouncilMechanism::from_wire("bogus"), None);
     assert_eq!(CouncilMechanism::from_wire(""), None);
 }
+
+#[test]
+fn hub_tools_are_sent_only_when_there_are_some() {
+    let none = AgentCapabilities::default();
+    let json = serde_json::to_string(&none).expect("serialize");
+    assert!(!json.contains("hub_tools"), "{json}");
+    let older: AgentCapabilities = serde_json::from_str("{}").expect("deserialize");
+    assert!(older.hub_tools.is_empty());
+
+    let some = AgentCapabilities {
+        hub_tools: vec![crate::cloud::HubTool {
+            name: "runpod_list_pods".to_string(),
+            description: "Runpod integration: list pods".to_string(),
+            input_schema: serde_json::json!({"type": "object"}),
+            read_only: true,
+            timeout_ms: 45_000,
+        }],
+        ..AgentCapabilities::default()
+    };
+    let json = serde_json::to_string(&some).expect("serialize");
+    let back: AgentCapabilities = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(back.hub_tools, some.hub_tools);
+}

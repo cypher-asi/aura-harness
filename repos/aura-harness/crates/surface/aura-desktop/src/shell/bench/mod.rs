@@ -8,6 +8,7 @@
 mod history;
 mod panels;
 mod scroll;
+mod stream;
 
 use super::keys::Press;
 use super::snapshot::{agent, report, seed, steps};

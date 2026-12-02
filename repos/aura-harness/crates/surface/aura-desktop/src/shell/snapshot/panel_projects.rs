@@ -109,3 +109,32 @@ fn projects_paint_from_their_view_with_the_button_under_the_pointer() {
     assert!(project.end_color.is_some(), "the + is lit");
     same_both_ways("projects-add", &mut h);
 }
+
+#[test]
+fn a_failed_agent_shows_the_red_dot_on_projects() {
+    use aura_ui_terminal::components::{StatusDot, StatusIcon};
+    let mut h = stage();
+    seed(&mut h);
+    // Idle once it failed: a busy agent's spinner stands in for its dot.
+    let mut failed = agent("a2", "Reviewer", 1, None);
+    failed.error = Some("the checks failed".into());
+    failed.running = false;
+    h.apply([UiCommand::SetAgents(vec![
+        lead("a1", "Agent01", "aura-harness"),
+        failed,
+    ])]);
+    open(&mut h);
+    let list = list_of(&h, PROJECTS);
+    let reviewer = list
+        .rows
+        .iter()
+        .find_map(|row| row.item().filter(|item| item.name == "Reviewer"))
+        .expect("Reviewer");
+    let dot = StatusDot::Failed;
+    assert_eq!(
+        reviewer.icon,
+        StatusIcon::new(dot.glyph(), dot.color(&h.shell.tui_theme)),
+        "the agent dot in the failure red, no `!`"
+    );
+    same_both_ways("projects-failed-dot", &mut h);
+}

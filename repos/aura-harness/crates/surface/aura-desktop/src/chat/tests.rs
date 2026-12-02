@@ -10,10 +10,10 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use std::sync::Arc;
 
-const CODE: &str = "Here is **the** plan:\n\n- read `main.rs`\n- [x] test it\n\n> a quote\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```";
+pub(super) const CODE: &str = "Here is **the** plan:\n\n- read `main.rs`\n- [x] test it\n\n> a quote\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```";
 
 /// `app` drawn with the chat hosted, 120 by 40 cells.
-fn hosted(app: &mut App) {
+pub(super) fn hosted(app: &mut App) {
     app.set_host_chat(true);
     let theme = Theme::by_name("cyber");
     let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
@@ -38,7 +38,7 @@ fn attachment(kind: AttachmentKind, name: &str, label: usize) -> AttachmentView 
 }
 
 /// The chat of `app` painted, and the body's pixels.
-fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) {
+pub(super) fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) {
     let theme = Theme::by_name("cyber");
     let palette = Palette::from_theme(&theme);
     let metrics = Metrics::new(14.0);
@@ -48,6 +48,8 @@ fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) {
         clip: app.chat_clip(),
         colors: ChatColors::of(&theme, palette),
         slide: 0.0,
+        selection: None,
+        input: None,
     };
     let mut text = TextSystem::new();
     let mut out = Layers::default();
@@ -170,6 +172,8 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         clip: app.chat_clip(),
         colors,
         slide: 0.0,
+        selection: None,
+        input: None,
     };
     let mut out = Layers::default();
     let mut text = TextSystem::new();

@@ -438,6 +438,93 @@ the reason is given.
     and drawn from the glyph atlas as RGBA shapes (the doc's own
     option, which keeps the one instanced draw); a placeholder holds
     the box until the pixels come.
+16. **Selection model (phase 7).** A place in the chat is a `Mark`:
+    block, element, part and byte (`desktop/chat/select/`). An
+    element's parts are its texts as the painter lays them out: a list
+    item's mark (0) and words (1), a code block's lines (1 and on; its
+    language is not selected), a table's rows, and each row of steps,
+    diffs and shell runs (0 and on), selected by column through their
+    cells; every other element has one text, part 0. The painter's text
+    spots carry their part (`SpotKind::Text`, `SpotKind::Cells`), and
+    `select::text::parts` rebuilds the same strings from the doc; a test
+    checks the two agree for every text painted, so a mark means the
+    same in a block on screen and in one scrolled away. A selection holds
+    marks, never rows or pixels, so it stays on its text as the App
+    scrolls (decision 14 stands: the desktop adds no scroll state). A
+    press on text starts one, a drag carries its end to the nearest
+    text, two presses take a word (letters, digits and `_`, with no new
+    dependency), three a whole text; holding the drag past the body's
+    top or bottom scrolls the App a row each tick. A selection whose
+    block is gone selects nothing; one whose block changed is cut to its
+    text. The grid's selection and the chat's never stand together.
+17. **Copy path (phase 7).** Ctrl+Shift+C, and Ctrl+C ahead of its
+    cancel and quit rules, copy the chat's selection when it takes any
+    text, through `App::copy_chat_text`, so the clipboard and the
+    "Copied N characters" notice are the grid's. The text is plain
+    (decision 5): the texts of an element joined as it shows them (a
+    list mark and its words with a space, lines of code and rows with a
+    newline), elements on lines of their own and blocks parted by a
+    blank line.
+18. **Streaming (phase 8).** A text's layout is kept by what it says
+    (a hash of its spans' text, faces, colors and links, and their
+    length) instead of its block's revision, so while a reply streams
+    only its open end is laid out again; the paragraphs and code lines
+    before it are laid out once. A streamed 2,000-line reply makes one
+    layout per line plus about two per frame
+    (`shell/bench/stream.rs::a_streamed_reply_lays_out_each_line_once`;
+    keyed by revision it made 104,283). The block's glyphs are still
+    written again each frame it changes, which the bench shows is within
+    decision 6, so the cache of written quads the plan held in reserve
+    was not built: `native_chat_stream_timings` (release, 4 cores) puts a
+    chunk on screen in p50 0.97 ms and p99 1.5 ms for a 200-line reply,
+    and p50 4.3 ms, p99 9.5 ms, max 12.1 ms at the end of a 2,000-line
+    one. Should longer replies miss 16 ms, the next step is keeping each
+    written layout's quads by its `Arc` and the atlas's generation. The
+    spinner and the working line are painted from `HostedChat::tail`
+    each frame and cost nothing measurable.
+19. **Native input (phase 9b).** The App keeps laying the input out in
+    cells: where its text wraps (by cell widths, so a row set in Inter
+    ends short of the box rather than overflowing it), how tall the box
+    is, which rows show, the `+` and stop buttons and their hover, the
+    ATTACHED strip with its captions and ✕ buttons, every hit area and
+    every attachment rule. With the chat hosted it leaves the typed
+    text's cells and the strip's thumbnails blank and publishes
+    `App::hosted_input()` (`HostedInput`: the shown rows as spans, the
+    bytes of each `[image N]`, `[file N]` and `@path` chip, the caret,
+    the placeholder) and `App::pending_thumbs()`, with `App::input_clip()`
+    for what menus and modals cover. The desktop sets each row in the
+    prose face on its grid row (decision 3), shades the chips, draws the
+    caret on the cursor's blink, decodes the strip's thumbnails on the
+    thumbnail worker (`desktop/chat/input.rs`), and puts the cursor where
+    a press on the text lands (`App::set_input_cursor`). Up, Down,
+    history, the slash and mention menus, `request_attach`,
+    `take_attach_request`, `ask_attach_path`, drops and the sending… and
+    failed chips are unchanged, as they were the App's already; tests
+    cover the `+`, the ✕ hover and click, the attach-path prompt, a
+    dropped file's chip and a waiting image's thumbnail with the native
+    input on. The terminal draws its input as before.
+20. **IME (phase 9b).** The window allows an input method only while
+    the input is drawn natively and keeps its candidate window under the
+    caret (`shell/window/ime.rs`). Text being composed is drawn at the
+    caret, shaded like a chip, and never reaches the App; while it is
+    being composed, keys are the input method's and the window does not
+    type them. A commit is typed once: a commit of exactly what the last
+    key press typed (systems that send both) is dropped (`shell/ime.rs`).
+21. **Cutover (phase 10).** With 9b landed (decision 7), the native
+    chat is on by default; `AURA_DESKTOP_NATIVE_CHAT=0` (or `false`,
+    `off`) brings the grid's chat back for this release, after which
+    `ProseRow`, `pack_prose` and the chat's `Slide` go. The switch is
+    read once at startup into `shell::Options::native_chat` and handed
+    to each tab's `Settings`, so the shell's test stage pins it off and
+    the tests that read the chat from the grid's cells keep testing the
+    grid's chat; the native chat's own tests turn it on. The whole
+    desktop suite was run once with the stage on: of the ten tests that
+    failed, nine read the conversation's text, links or selection from
+    the grid's cells or check the grid's prose and kept rows, each
+    covered by a native test (phases 4 to 7). One was a real gap, fixed
+    here: the two blank columns beside the chat's scrollbar, which take
+    hold of it, were taken by the native chat's selection; the chat now
+    leaves the pointer to the scrollbar there (`App::on_scrollbar`).
 
 ## 7. Progress
 
@@ -445,8 +532,12 @@ the reason is given.
 |---|---|
 | 3 | Landed: `desktop/text/rich/` lays a paragraph of spans in several faces out in pixels with cosmic-text, wrapping at words, and keeps each glyph's bytes and span for hits and selection (`RichLayout::caret`, `byte_at`, `link_at`); `desktop/chat/layout.rs` keeps element layouts by block id, revision, element, metrics and theme, and lays out on any thread |
 | 1 | Landed: `ChatDoc` (`terminal/view/chat/`) and its builder; a reply being written settles at blank lines no later text can change and builds only what is new, equal to building it whole; `Attachments` from `MessageData.attachments`, keyed by `(upload_id, name)`. Nothing draws from it yet |
-| 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy reads blank cells while hosted until phase 7 |
+| 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy read blank cells while hosted until phase 7 |
 | 4 | Landed: `AURA_DESKTOP_NATIVE_CHAT=1` turns on `set_host_chat` and paints the conversation from the doc (`desktop/chat/{block,code,attach,paint}.rs`): prose, headings, lists, quotes and notices as rich text wrapped in pixels with inline code shaded, code in a rounded box with its language and a Carbon copy icon, tables in monospace columns, the user's messages on a rounded band, steps, diffs and the working line through the grid's brush (`paint::paint_cells`), file cards (Carbon file icon, chip, name, size) and image placeholders of the thumbnail's size. Only the blocks on screen are laid out (following the end, or from the grid's anchor block when scrolled up); each block's quads are kept by id and revision and cut to `chat_clip`. A CPU-raster snapshot (`shell/snapshot/native_chat.rs`) covers a message with an image and a file |
-| 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13). The native input box and IME are still to come |
+| 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13) |
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
 | 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles is not built yet |
+| 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
+| 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |
+| 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
+| 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: the fold animation on step toggles (phase 6), and removing the prose-packing path after the release |

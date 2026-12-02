@@ -1,11 +1,15 @@
-//! The chat's text laid out once per block revision.
+//! The chat's text laid out once for what it says.
 //!
-//! Each element of a block (a paragraph, a heading, a list item) is laid
-//! out on its own, and kept by the block's id and revision, the
-//! element's place in the block, the size and width it was laid out at
-//! and the theme. A block whose revision moved is laid out again; one
-//! that scrolled is not. Laying out needs only a [`Measurer`], so a
-//! [`ChatLayouts`] can live on any thread.
+//! Each text of a block (a paragraph, a heading, a list item's words, a
+//! line of code) is laid out on its own, and kept by the block's id, the
+//! text's place in the block, a hash and the length of its spans (text,
+//! face, color, link), the size and width it was laid out at and the
+//! theme. A block whose revision moved lays out only the texts that
+//! changed: while a reply streams, the paragraphs and code lines before
+//! its open end are laid out once (phase 8 of
+//! `docs/desktop-native-chat.md`). One that scrolled lays out nothing.
+//! Laying out needs only a [`Measurer`], so a [`ChatLayouts`] can live
+//! on any thread.
 
 use crate::text::{hash_of, Lru, Measurer, RichLayout, RichMetrics, RichSpan};
 use std::sync::Arc;
@@ -17,9 +21,16 @@ const MAX_LAYOUTS: usize = 8192;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ElementId {
     pub block: u64,
-    pub revision: u64,
+    /// A hash of what is laid out ([`content_of`])
+    pub content: u64,
+    /// The bytes of text laid out, which keeps texts whose hashes meet
+    /// apart unless their lengths meet too
+    pub bytes: usize,
     /// Its place in the block
     pub element: usize,
+    /// Which of the element's texts: a list item's mark or its words, a
+    /// line of code, a row of a table (`chat::select::text`)
+    pub part: usize,
 }
 
 /// What an element's layout depends on.
@@ -58,6 +69,15 @@ impl LayoutKey {
 pub struct ChatLayouts {
     measurer: Measurer,
     layouts: Lru<LayoutKey, Arc<RichLayout>>,
+    /// Layouts made, not taken from those kept, which tests count
+    #[cfg(test)]
+    made: usize,
+}
+
+/// A hash of `spans` as they are laid out: their text, faces, colors
+/// and links.
+pub fn content_of(spans: &[RichSpan<'_>]) -> u64 {
+    hash_of(&spans)
 }
 
 impl ChatLayouts {
@@ -65,7 +85,16 @@ impl ChatLayouts {
         Self {
             measurer: Measurer::new(),
             layouts: Lru::new(MAX_LAYOUTS),
+            #[cfg(test)]
+            made: 0,
         }
+    }
+
+    /// How many layouts were made since this was, not taken from those
+    /// kept.
+    #[cfg(test)]
+    pub const fn made(&self) -> usize {
+        self.made
     }
 
     /// The layout of the element `key` names, kept if it was laid out
@@ -78,6 +107,10 @@ impl ChatLayouts {
         let hash = hash_of(&key);
         if let Some(layout) = self.layouts.get(hash, |kept| *kept == key) {
             return Arc::clone(layout);
+        }
+        #[cfg(test)]
+        {
+            self.made += 1;
         }
         let layout = Arc::new(self.measurer.rich(&spans(), key.metrics()));
         self.layouts.put(hash, key, Arc::clone(&layout));
@@ -93,8 +126,10 @@ mod tests {
     fn key(revision: u64, width: f32) -> LayoutKey {
         let element = ElementId {
             block: 7,
-            revision,
+            content: revision,
+            bytes: 0,
             element: 0,
+            part: 0,
         };
         let metrics = RichMetrics {
             size: 15.0,

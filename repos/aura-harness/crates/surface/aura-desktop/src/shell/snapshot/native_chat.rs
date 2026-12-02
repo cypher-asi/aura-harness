@@ -18,9 +18,22 @@ fn attachment(kind: AttachmentKind, name: &str, label: usize) -> AttachmentView 
         label,
         workspace_path: String::new(),
         local_path: None,
-        preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![0_u8; 8])),
+        preview: (kind == AttachmentKind::Image).then(png),
         state: aura_ui::events::UploadState::Stored,
     }
+}
+
+/// A small picture, so the snapshot shows a real thumbnail.
+fn png() -> Arc<[u8]> {
+    let image = image::RgbaImage::from_fn(64, 48, |x, y| {
+        let shade = u8::try_from((x * 4) % 256).unwrap_or(0);
+        image::Rgba([shade, 120, u8::try_from(y * 5).unwrap_or(0), 255])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("encode");
+    Arc::from(bytes.into_inner())
 }
 
 #[test]
@@ -47,5 +60,38 @@ fn the_native_chat_paints_messages_code_and_attachments() {
     );
     let view = h.shell.tabs.front().tui.chat_view().expect("handed over");
     assert_eq!(view.doc.blocks.len(), 2);
+    for _ in 0..500 {
+        if !h.shell.painter.chat().waiting() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        h.shell.dirty = true;
+        h.shell.frame(h.now);
+    }
+    h.shell.dirty = true;
     snapshot("native_chat", &mut h);
+}
+
+#[test]
+fn the_native_input_paints_its_text_chips_and_strip() {
+    let mut h = stage();
+    seed(&mut h);
+    h.shell.tabs.front_mut().tui.set_host_chat(true);
+    let image = image::RgbaImage::from_pixel(40, 30, image::Rgba([10, 120, 200, 255]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let tui = &mut h.shell.tabs.front_mut().tui;
+    tui.attach_image(png.get_ref()).unwrap();
+    h.type_text("what is in this picture?");
+    h.apply([]);
+    let input = h
+        .shell
+        .tabs
+        .front()
+        .tui
+        .hosted_input()
+        .expect("handed over");
+    assert!(input.rows[0].text().starts_with("[image 1]"));
+    assert!(!h.screen().contains("what is in this"), "not in the cells");
+    snapshot("native_input", &mut h);
 }

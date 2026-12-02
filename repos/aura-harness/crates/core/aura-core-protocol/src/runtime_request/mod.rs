@@ -458,6 +458,13 @@ pub struct AgentCapabilities {
     /// the wire when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer_executor_url: Option<String>,
+    /// Integration tools the hub runs for this cloud agent (phase C2):
+    /// the node offers them and sends each call up its hub socket.
+    /// Only a cloud node acts on them. Internal to the harness, so it
+    /// has no TypeScript binding.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(skip))]
+    pub hub_tools: Vec<crate::cloud::HubTool>,
 }
 
 /// Response body of `POST /v1/run`.

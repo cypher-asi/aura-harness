@@ -12,13 +12,9 @@ use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
 use unicode_width::UnicodeWidthStr;
 
-/// Bit an element's index is marked with for the parts of it laid out
-/// on their own: a code line or table row in the bits above.
-const PART: usize = 1 << 20;
-
 impl Cursor<'_, '_> {
     /// A fenced code block.
-    pub(super) fn code(&mut self, index: usize, code: &CodeView) {
+    pub(super) fn code(&mut self, code: &CodeView) {
         let (space, colors) = (self.pen.space, self.pen.colors);
         let pad = space.cell_w;
         self.y += space.line / 2.0;
@@ -26,8 +22,8 @@ impl Cursor<'_, '_> {
         let (left, width) = (self.pen.left, self.pen.width);
         if !code.language.is_empty() {
             let label = [plain(&code.language, Face::mono(false), colors.muted)];
-            let layout = self.lay(index | PART, &label, space.mono());
-            self.write(&layout, pad);
+            let layout = self.lay(0, &label, space.mono());
+            self.write(&layout, pad, None);
         }
         self.copy_button(Point::new(left + width - pad - space.cell_h, top));
         self.y = top + space.line;
@@ -37,8 +33,8 @@ impl Cursor<'_, '_> {
                 span.face.family = Family::Mono;
             }
             if !spans.is_empty() {
-                let layout = self.lay(index | (PART * (row + 2)), &spans, space.mono());
-                self.write(&layout, pad);
+                let layout = self.lay(row + 1, &spans, space.mono());
+                self.write(&layout, pad, Some(row + 1));
             }
             self.y += space.cell_h;
         }
@@ -75,14 +71,14 @@ impl Cursor<'_, '_> {
     }
 
     /// A table, its header row first.
-    pub(super) fn table(&mut self, index: usize, table: &TableView) {
+    pub(super) fn table(&mut self, table: &TableView) {
         let colors = self.pen.colors;
         let face = Face::mono(false);
         for (row, text) in table_rows(table).iter().enumerate() {
             let color = if row == 0 { colors.text } else { colors.muted };
             let spans = [plain(text, face, color)];
-            let layout = self.lay(index | (PART * (row + 1)), &spans, self.pen.space.mono());
-            self.y += self.write(&layout, 0.0);
+            let layout = self.lay(row, &spans, self.pen.space.mono());
+            self.y += self.write(&layout, 0.0, Some(row));
         }
     }
 }

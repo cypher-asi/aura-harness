@@ -6,7 +6,7 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use std::sync::Arc;
 
-fn chat() -> App {
+pub(super) fn chat() -> App {
     let mut app = App::new();
     app.add_message(Message::new(MessageRole::User, "hello there"));
     let reply =
@@ -15,7 +15,7 @@ fn chat() -> App {
     app
 }
 
-fn draw(app: &mut App) -> Buffer {
+pub(super) fn draw(app: &mut App) -> Buffer {
     let theme = Theme::by_name("cyber");
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal
@@ -24,7 +24,7 @@ fn draw(app: &mut App) -> Buffer {
     terminal.backend().buffer().clone()
 }
 
-fn text_of(buffer: &Buffer) -> String {
+pub(super) fn text_of(buffer: &Buffer) -> String {
     let area = buffer.area;
     (area.top()..area.bottom())
         .map(|y| {

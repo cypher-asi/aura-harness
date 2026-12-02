@@ -29,6 +29,7 @@ mod appearance;
 mod bench;
 mod editor;
 mod glide;
+mod ime;
 mod keys;
 mod pacing;
 mod pointer;
@@ -103,6 +104,8 @@ pub struct Options {
     pub tabs_file: Option<PathBuf>,
     /// Where what the tabs had selected is kept between runs.
     pub selection_file: Option<PathBuf>,
+    /// Whether the window draws the chat itself (`chat::enabled`)
+    pub native_chat: bool,
 }
 
 /// What the shell asks of the window it is in.
@@ -176,6 +179,7 @@ pub struct Shell {
     /// The modifier keys held
     modifiers: ModifiersState,
     pointer: Pointer,
+    ime: ime::Ime,
     glide: glide::Glide,
     focused: bool,
     blink_from: Instant,
@@ -214,6 +218,7 @@ fn tab_settings(options: &Options, appearance: aura_ui_terminal::Appearance) -> 
         appearance,
         alerts: aura_ui_terminal::AlertSettings::from_env(),
         measure: text::prose_cells,
+        native_chat: options.native_chat,
     }
 }
 
@@ -255,6 +260,7 @@ impl Shell {
             painter: Painter::default(),
             modifiers: ModifiersState::empty(),
             pointer: Pointer::default(),
+            ime: ime::Ime::default(),
             glide: glide::Glide::default(),
             focused: true,
             blink_from: now,

@@ -21,6 +21,8 @@ pub struct Settings {
     /// How wide chat prose is in the proportional face, in cells: asked
     /// of the fonts of whichever renderer draws the window
     pub measure: aura_ui_terminal::ProseMeasure,
+    /// Whether the window draws the chat itself (`chat::enabled`)
+    pub native_chat: bool,
 }
 
 /// A file the user is editing in an app that doesn't report closing; it
@@ -58,7 +60,7 @@ impl Tab {
         tui.set_host_rings(true);
         tui.set_host_icons(true);
         tui.set_host_panels(crate::paint::panels::enabled());
-        tui.set_host_chat(crate::chat::enabled());
+        tui.set_host_chat(settings.native_chat);
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
         tui.set_instanced_motion(true);

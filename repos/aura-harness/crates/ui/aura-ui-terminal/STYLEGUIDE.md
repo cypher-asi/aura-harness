@@ -146,7 +146,8 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   refuses it), by failing to get a cloud machine, by a turn that ends
   in an error, or by stalling (the stall sweep gave up on it). All four
   look the same in all three places:
-  - On PROJECTS its name is red and its icon column shows `!` in red.
+  - On PROJECTS its name is red and its icon column shows the agent dot
+    (`StatusDot::Failed`, `●`) in red.
   - On a channel's MEMBERS (and INFO) its dot turns red, and its second row
     reads `Failed: <why>` in red, cut to fit, in place of its title.
     Pointed at or selected, the whole reason shows under the row,
@@ -156,7 +157,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
   input's `■ Stop` is drawn in, never a red of its own. Any new way an
-  agent fails uses it and the same `!`.
+  agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
   queue and the reports it owes are kept. On PROJECTS its name is in
@@ -662,7 +663,9 @@ What the rows are depends on what the tab shows:
   its blank row below, every later one with it above), and one row
   under ARCHIVED, as MEMBERS' headings are. A click folds the day to its heading
   or opens it; each channel remembers its folded days, and all start
-  open.
+  open. The agents panel's ARCHIVE heads its days with the same one-row
+  heading, folded by a click; its folded days are kept while another
+  app is in front.
 - **The agent dot**: every agent row of the channel panel (MEMBERS, its
   archived members, INFO) starts with a `StatusDot` in its icon column:
   `●` in `error` once its work failed, `◐` in `success` while it
@@ -1226,12 +1229,13 @@ column with its panel; the agents panel stays.
   closes, a click outside closes. A new menu adds its items to the app's
   `ContextMenu` and never draws a box of its own.
 - **List headings** are one component (`components::ListHeading`): a
-  plain one is a label in capitals from the icon column (a day in
-  ARCHIVE or TASKS); a foldable one has its chevron in the icon column
-  and its label where names start (MEMBERS' ACTIVE and ARCHIVED). The
-  chevron is `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a
-  terminal, Carbon's `chevron--down` and `chevron--right` on the desktop.
-  A list handed over as a view (`Body::draw_rows`) and the agents panel's
+  plain one is a label in capitals from the icon column (INTEGRATIONS'
+  vault sections); a foldable one has its chevron in the icon column
+  and its label where names start (MEMBERS' ACTIVE and ARCHIVED, and
+  every day heading: ARCHIVE, TASKS, QUEUE, HISTORY). The chevron is
+  `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
+  Carbon's `chevron--down` and `chevron--right` on the desktop. A list
+  handed over as a view (`Body::draw_rows`) and the agents panel's
   section headings follow `App::host_icons` on their own. Either may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font

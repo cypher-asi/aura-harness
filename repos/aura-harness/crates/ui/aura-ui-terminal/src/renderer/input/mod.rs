@@ -23,6 +23,7 @@
 
 mod draw;
 mod inline;
+mod native;
 mod ring;
 mod rows;
 mod spans;
@@ -97,6 +98,8 @@ struct Plan<'a> {
     rows: Vec<Vec<Span<'static>>>,
     /// Which of the text's rows are on screen.
     shown: InputRows,
+    /// Char offsets where each row of the text starts
+    starts: Vec<usize>,
     /// Row and column of the cursor within `rows`.
     cursor: (usize, usize),
     /// Shown in place of the text while nothing is typed.
@@ -130,6 +133,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         width: shape.width,
         rows,
         shown,
+        starts: shape.starts,
         cursor: shape.cursor,
         placeholder: shape.placeholder,
         stop_x: shape.stop_x,
@@ -310,6 +314,8 @@ pub(super) struct InputDrawn {
     pub(super) wrap_width: Option<usize>,
     /// Rows of text and which of them were shown, if the box was drawn
     pub(super) rows: Option<InputRows>,
+    /// The text left for the front end to draw, while it hosts the chat
+    pub(super) hosted: Option<crate::view::chat::HostedInput>,
 }
 
 /// Narrowest input, its borders, padding and two columns of text.
@@ -323,17 +329,21 @@ pub(super) fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &The
         return InputDrawn::default();
     }
     let inner = render_box(frame, area, app, theme);
-    render_text(frame, area, inner, app, theme)
+    // Handed over only beside a conversation the front end draws.
+    let host = app.host_chat() && app.chat_view().is_some();
+    render_text(frame, (area, inner), app, theme, host)
 }
 
 /// The prompt, the typed text, the placeholder, the stop button and the
-/// cursor, in `inner`, the cells of `area` inside its sides.
+/// cursor, in `inner`, the cells of `area` inside its sides. With `host`
+/// the typed text and the placeholder are handed over instead of drawn
+/// ([`InputDrawn::hosted`]).
 pub(super) fn render_text(
     frame: &mut Frame,
-    area: Rect,
-    inner: Rect,
+    (area, inner): (Rect, Rect),
     app: &App,
     theme: &Theme,
+    host: bool,
 ) -> InputDrawn {
     let plan = plan(area, app, theme, usize::from(inner.height));
     let wrap_width = plan.width;
@@ -351,18 +361,21 @@ pub(super) fn render_text(
     let stop = plan
         .stop_x
         .map(|x| render_stop_button(frame, x, inner, app, theme));
-    if let Some(placeholder) = plan.placeholder {
-        render_placeholder(frame, placeholder, &text, theme);
-    }
-
     let rows = plan.shown;
-    render_rows(frame, plan.rows, &rows, &text);
+    let hosted = host.then(|| native::hosted(frame.buffer_mut(), &plan, &text, app));
+    if !host {
+        if let Some(placeholder) = plan.placeholder {
+            render_placeholder(frame, placeholder, &text, theme);
+        }
+        render_rows(frame, plan.rows, &rows, &text);
+    }
     place_cursor(frame, app, plan.cursor, &rows, &text);
     InputDrawn {
         stop,
         attach,
         wrap_width: Some(wrap_width),
         rows: Some(rows),
+        hosted,
     }
 }
 

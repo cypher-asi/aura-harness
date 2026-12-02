@@ -32,6 +32,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use tracing::{info, warn};
 
 pub mod cloud;
+mod cloud_tools;
 mod credit;
 mod secrets;
 mod ui;

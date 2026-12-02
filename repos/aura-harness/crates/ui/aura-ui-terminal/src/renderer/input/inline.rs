@@ -26,6 +26,7 @@ pub(in crate::renderer) fn show_input(
     app.set_input_attach_area(drawn.attach);
     app.set_input_wrap_width(drawn.wrap_width);
     app.set_input_rows(drawn.rows);
+    app.set_hosted_input(drawn.hosted);
 }
 
 /// Render the input without a box into `area`, rows of the Chat panel's
@@ -40,5 +41,5 @@ fn render_inline(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Inp
         width: area.width - 2,
         ..area
     };
-    render_text(frame, area, inner, app, theme)
+    render_text(frame, (area, inner), app, theme, false)
 }

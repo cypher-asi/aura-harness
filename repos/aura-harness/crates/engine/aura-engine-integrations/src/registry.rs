@@ -11,6 +11,7 @@
 //!   threads (`spawn_blocking`).
 //! - Every status, health check and tool call has a time limit.
 
+mod calls;
 mod connect;
 
 use crate::context::{IntegrationContext, SecretSource};
@@ -20,7 +21,6 @@ use crate::integration::{HealthReport, Integration, Status};
 use crate::manifest::{ConfigField, Manifest};
 use crate::secret::{lock, Reader, Secret, SecretStore};
 use crate::settings::{Access, Settings};
-use crate::tools::IntegrationTool;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -333,107 +333,6 @@ impl Registry {
             status,
             manifest: manifest.clone(),
         }
-    }
-
-    /// The tools agent `agent` (hex id), a member of `channel` if any,
-    /// gets: those of every connected integration its access allows.
-    pub async fn tools_for(
-        self: &Arc<Self>,
-        agent: &str,
-        channel: Option<&str>,
-    ) -> Vec<IntegrationTool> {
-        let mut tools = Vec::new();
-        for integration in &self.integrations {
-            let manifest = integration.manifest();
-            if manifest.tools.is_empty() || !self.access(&manifest.id).allows(agent, channel) {
-                continue;
-            }
-            if !self
-                .status(manifest.id.as_str())
-                .await
-                .is_ok_and(|s| s.is_connected())
-            {
-                continue;
-            }
-            for spec in &manifest.tools {
-                tools.push(IntegrationTool::new(
-                    Arc::clone(self),
-                    manifest,
-                    spec,
-                    (agent, channel),
-                ));
-            }
-        }
-        tools
-    }
-
-    /// [`Self::tools_for`] without calls, for code that can't wait:
-    /// the tools of the integrations `connected` says are connected (a
-    /// snapshot of [`Self::status`]) that `agent` may use. Each call
-    /// still checks connection and access again.
-    pub fn tools_where(
-        self: &Arc<Self>,
-        (agent, channel): (&str, Option<&str>),
-        connected: impl Fn(&IntegrationId) -> bool,
-    ) -> Vec<IntegrationTool> {
-        self.integrations
-            .iter()
-            .map(|integration| integration.manifest())
-            .filter(|manifest| {
-                connected(&manifest.id) && self.access(&manifest.id).allows(agent, channel)
-            })
-            .flat_map(|manifest| {
-                manifest.tools.iter().map(move |spec| {
-                    IntegrationTool::new(Arc::clone(self), manifest, spec, (agent, channel))
-                })
-            })
-            .collect()
-    }
-
-    /// Run `id`'s tool `tool` for `agent` in `channel`: checked against
-    /// its access and connection again, within the tool's time limit.
-    ///
-    /// # Errors
-    /// Unknown integration or tool, not allowed, not connected, timed
-    /// out, or the tool failed.
-    pub async fn call(
-        &self,
-        id: &str,
-        tool: &str,
-        args: serde_json::Value,
-        (agent, channel): (&str, Option<&str>),
-    ) -> Result<serde_json::Value, IntegrationError> {
-        let integration = self.find(id)?;
-        let manifest = integration.manifest();
-        let spec = manifest
-            .tool(tool)
-            .ok_or_else(|| IntegrationError::UnknownTool {
-                id: manifest.id.clone(),
-                tool: tool.to_string(),
-            })?;
-        if !self.access(&manifest.id).allows(agent, channel) {
-            return Err(IntegrationError::Denied {
-                id: manifest.id.clone(),
-            });
-        }
-        if let Status::NotConnected { hint } | Status::Misconfigured { why: hint } =
-            self.status(id).await?
-        {
-            return Err(IntegrationError::NotConnected {
-                id: manifest.id.clone(),
-                hint,
-            });
-        }
-        let reader = Reader::Agent {
-            agent: agent.to_string(),
-            channel: channel.map(str::to_string),
-        };
-        let ctx = self.context_for(id, reader).await?;
-        let ctx = ctx
-            .clone()
-            .with_timeout(spec.timeout.unwrap_or(ctx.timeout()))
-            .with_caller(agent);
-        ctx.timed(integration.call_tool(&ctx, tool, args)).await
     }
 }
 

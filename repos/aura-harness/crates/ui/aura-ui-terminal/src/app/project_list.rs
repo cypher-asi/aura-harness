@@ -4,6 +4,7 @@
 use super::folder_picker::FolderPicker;
 use super::project_drag::ProjectPress;
 use crate::events::ProjectSummary;
+use chrono::NaiveDate;
 use std::collections::HashSet;
 
 /// The projects list: projects, highlight, scroll, folds and drags.
@@ -29,6 +30,10 @@ pub(crate) struct ProjectList {
     /// Archived agents opened over the agents under them; every other one
     /// with agents under it is folded. Kept while another app is in front.
     pub(crate) opened_archived: HashSet<String>,
+    /// The Archive's days folded to their heading, by day (`None` for an
+    /// unknown one); every other day is open. Kept while another app is
+    /// in front.
+    pub(crate) folded_archive_days: HashSet<Option<NaiveDate>>,
     /// Folder browser for a new project, while it is open
     pub(crate) folder_picker: Option<FolderPicker>,
 }

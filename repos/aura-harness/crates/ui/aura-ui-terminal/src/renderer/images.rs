@@ -208,6 +208,10 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
     let removes = remove_areas(inner, &tiles, &previews, (files_top, &files));
     light_hovered_remove(frame.buffer_mut(), app, &removes, theme);
     let areas = pending_image_areas(frame, inner, app, &tiles, &previews, theme);
+    if app.host_chat() {
+        let thumbs = hand_over_thumbs(frame.buffer_mut(), inner, &tiles, &previews);
+        app.set_pending_thumbs(thumbs);
+    }
     app.set_pending_image_areas(areas);
     app.set_pending_remove_areas(removes);
 }
@@ -306,4 +310,39 @@ fn pending_image_areas(
         areas.push((rect, *label));
     }
     areas
+}
+
+/// Leave each pending image's thumbnail cells in `inner` blank and say
+/// where they were, for a front end that draws the images itself; the
+/// captions and remove buttons stay in the cells.
+fn hand_over_thumbs(
+    buffer: &mut Buffer,
+    inner: Rect,
+    tiles: &[Tile],
+    previews: &[(usize, Arc<ImagePreview>)],
+) -> Vec<crate::view::chat::PendingThumb> {
+    let mut thumbs = Vec::with_capacity(tiles.len());
+    for (t, (_, preview)) in tiles.iter().zip(previews) {
+        let cells = Rect {
+            x: inner.x + u16::try_from(t.x).unwrap_or(u16::MAX),
+            y: inner.y + u16::try_from(t.line).unwrap_or(u16::MAX),
+            width: preview.thumbnail_width(),
+            height: u16::try_from(t.rows.saturating_sub(1)).unwrap_or(u16::MAX),
+        }
+        .intersection(inner);
+        if cells.is_empty() {
+            continue;
+        }
+        for position in cells.positions() {
+            if let Some(cell) = buffer.cell_mut(position) {
+                cell.reset();
+                cell.set_skip(true);
+            }
+        }
+        thumbs.push(crate::view::chat::PendingThumb {
+            cells,
+            image: Arc::clone(preview),
+        });
+    }
+    thumbs
 }

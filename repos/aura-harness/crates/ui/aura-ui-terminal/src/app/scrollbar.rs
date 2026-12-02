@@ -183,6 +183,15 @@ impl App {
         }
     }
 
+    /// Whether a press at `column`, `row` takes hold of the chat's
+    /// scrollbar: its column and the blank ones beside it.
+    #[must_use]
+    pub fn on_scrollbar(&self, column: u16, row: u16) -> bool {
+        self.areas
+            .scrollbar
+            .is_some_and(|bar| bar.covers(column, row))
+    }
+
     /// Take hold of the scrollbar under `column`, `row`, if there is one.
     fn grab_scrollbar(&mut self, column: u16, row: u16) -> bool {
         let Some(bar) = self.areas.scrollbar.filter(|bar| bar.covers(column, row)) else {

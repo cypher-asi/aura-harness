@@ -9,10 +9,12 @@
 //! downward.
 
 use super::block::{Painted, Pen};
-use super::hits::{hit_in, ChatHit};
+use super::hits::{hit_in, mark_in, ChatHit};
+use super::input::{InputCanvas, InputPainted, InputPen};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::scroll::{place, Scroll};
+use super::select::{light, Mark};
 use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -32,12 +34,18 @@ pub struct ChatCanvas<'a> {
     pub colors: ChatColors,
     /// Pixels the glide draws the chat higher than its rows, under a row
     pub slide: f32,
+    /// The text selected, its first and last place
+    pub selection: Option<(Mark, Mark)>,
+    /// The input box's text and the strip's thumbnails, when handed over
+    pub input: Option<InputCanvas<'a>>,
 }
 
 /// Pixels the light of a block a jump landed on reaches past it, and how
 /// opaque it is.
 const FLASH_MARGIN: f32 = 6.0;
 const FLASH_ALPHA: u8 = 48;
+/// How opaque the shade under selected text is.
+const SELECTION_ALPHA: u8 = 80;
 
 /// A block as painted, and what it was painted for.
 struct Kept {
@@ -61,6 +69,10 @@ pub struct ChatPainter {
     shown: Vec<(u64, f32)>,
     /// The body's pixels last frame that nothing covered
     open: Vec<[i32; 4]>,
+    /// The top and bottom of the body last frame, in the window
+    body: (f32, f32),
+    /// The input as last painted
+    input: InputPainted,
 }
 
 impl ChatPainter {
@@ -73,6 +85,13 @@ impl ChatPainter {
     #[cfg(test)]
     pub const fn laid(&self) -> usize {
         self.laid
+    }
+
+    /// Text layouts made since the theme last changed, not taken from
+    /// those kept.
+    #[cfg(test)]
+    pub fn layouts_made(&self) -> usize {
+        self.layouts.as_ref().map_or(0, ChatLayouts::made)
     }
 
     /// Paint `canvas` into `out`, the grid's top left at `origin`.
@@ -126,12 +145,10 @@ impl ChatPainter {
             .min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         self.flash(canvas, &placed, &mut drawn);
-        #[allow(clippy::cast_possible_truncation)]
-        let open = (canvas.clip.iter())
-            .map(|rect| pixels_of(*rect, (origin, &metrics)).map(|edge| edge as i32))
-            .collect();
-        self.open = open;
-        clip_into(&drawn, &self.open, out);
+        self.light(canvas, &placed, &mut drawn);
+        self.body = (top, bottom);
+        self.cut(canvas.clip, (origin, &metrics), &drawn, out);
+        self.paint_input(canvas, (text, metrics), origin, out);
         self.shown = placed;
         self.forget_gone(&canvas.view.doc.blocks);
     }
@@ -148,6 +165,87 @@ impl ChatPainter {
         let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
         let kept = self.blocks.get(id)?;
         hit_in(*id, &kept.painted.spots, top.round(), at)
+    }
+
+    /// The place in the text nearest `at`, in the window, as last
+    /// painted: in the block at its height, or the first or last one on
+    /// screen when it is above or below them.
+    pub fn mark_at(&self, at: Point) -> Option<Mark> {
+        let (id, top) = (self.shown.iter().rev())
+            .find(|(_, top)| *top <= at.y)
+            .or_else(|| self.shown.first())?;
+        let kept = self.blocks.get(id)?;
+        mark_in(*id, &kept.painted.spots, top.round(), at)
+    }
+
+    /// Each block on screen as last painted, and its spots.
+    #[cfg(test)]
+    pub fn painted_spots(&self) -> Vec<(u64, &[super::hits::Spot])> {
+        (self.shown.iter())
+            .filter_map(|(id, _)| Some((*id, self.blocks.get(id)?.painted.spots.as_slice())))
+            .collect()
+    }
+
+    /// A point of the window a press at would put the caret before
+    /// `mark`, as last painted.
+    #[cfg(test)]
+    pub fn point_of(&self, mark: Mark) -> Option<Point> {
+        use super::hits::SpotKind;
+        let top = self
+            .shown
+            .iter()
+            .find(|(id, _)| *id == mark.block)?
+            .1
+            .round();
+        let kept = self.blocks.get(&mark.block)?;
+        let spot = (kept.painted.spots.iter())
+            .find(|spot| spot.kind.text_part() == Some((mark.element, mark.part)))?;
+        let [x0, y0, _, _] = spot.rect;
+        let (x, y) = match &spot.kind {
+            SpotKind::Text { layout, .. } => {
+                let (line, x) = layout.caret(mark.byte);
+                let line = layout.lines.get(line)?;
+                (x, line.top + line.height / 2.0)
+            }
+            SpotKind::Cells { text, cell, .. } => {
+                let columns = super::hits::columns_of(text.get(..mark.byte)?);
+                (columns * cell, (spot.rect[3] - y0) / 2.0)
+            }
+            _ => return None,
+        };
+        Some(Point::new(x0 + x + 0.5, top + y0 + y))
+    }
+
+    /// The top and bottom of the body as last painted, in the window.
+    pub const fn body(&self) -> (f32, f32) {
+        self.body
+    }
+
+    /// The input box's text and the strip's thumbnails, when handed over.
+    fn paint_input(
+        &mut self,
+        canvas: &ChatCanvas<'_>,
+        (text, metrics): (&mut TextSystem, Metrics),
+        origin: Point,
+        out: &mut Layers,
+    ) {
+        self.input = InputPainted::default();
+        if let Some(input) = &canvas.input {
+            let mut pen = InputPen {
+                text,
+                layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
+                thumbs: &mut self.thumbs,
+                metrics,
+                colors: canvas.colors,
+                origin,
+            };
+            self.input = super::input::paint(&mut pen, input, out);
+        }
+    }
+
+    /// The input as last painted.
+    pub const fn input(&self) -> &InputPainted {
+        &self.input
     }
 
     /// Whether the pointer at `at` is over the chat as last painted.
@@ -222,6 +320,53 @@ impl ChatPainter {
         drawn.under.extend(band.map(|quad| quad.rounded(6)));
     }
 
+    /// Cut `drawn` to the cells of `clip` no menu covers, into `out`,
+    /// keeping their pixels for the pointer.
+    fn cut(&mut self, clip: &[Rect], at: (Point, &Metrics), drawn: &Layers, out: &mut Layers) {
+        #[allow(clippy::cast_possible_truncation)]
+        let open = (clip.iter())
+            .map(|rect| pixels_of(*rect, at).map(|edge| edge as i32))
+            .collect();
+        self.open = open;
+        clip_into(drawn, &self.open, out);
+    }
+
+    /// Shade the selected text of the blocks on screen, under the text.
+    fn light(&self, canvas: &ChatCanvas<'_>, placed: &[(u64, f32)], drawn: &mut Layers) {
+        let Some((first, last)) = canvas.selection.filter(|(first, last)| first != last) else {
+            return;
+        };
+        let blocks = &canvas.view.doc.blocks;
+        let place = |id: u64| blocks.iter().position(|block| block.id == id);
+        let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
+            return;
+        };
+        let [r, g, b, _] = canvas.colors.accent;
+        let color = [r, g, b, SELECTION_ALPHA];
+        let mut at = 0;
+        for (id, top) in placed {
+            // The blocks on screen come in the doc's order.
+            let Some(index) = (blocks.iter().skip(at).position(|block| block.id == *id))
+                .map(|index| index + at)
+                .or_else(|| place(*id))
+            else {
+                continue;
+            };
+            at = index;
+            if let Some(kept) = self.blocks.get(id) {
+                let order = (index.cmp(&from), index.cmp(&to));
+                let spots = &kept.painted.spots;
+                light(
+                    spots,
+                    (*id, top.round()),
+                    (first, last),
+                    order,
+                    (color, &mut drawn.under),
+                );
+            }
+        }
+    }
+
     /// Drop the blocks the doc no longer has.
     fn forget_gone(&mut self, blocks: &[Arc<ChatBlock>]) {
         if self.blocks.len() > blocks.len() {
@@ -260,7 +405,7 @@ fn painted(
 
 /// The pixels of `cells`, the grid's top left at `origin`: left, top,
 /// right and bottom.
-fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
+pub(super) fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
     let (w, h) = (metrics.cell.width, metrics.cell.height);
     let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round();
     [
@@ -272,7 +417,7 @@ fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
 }
 
 /// `drawn` cut to the pixels of `open`, into `out`.
-fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
+pub(super) fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
     let cut = |quads: &[Quad], into: &mut Vec<Quad>| {
         for quad in quads {
             into.extend(

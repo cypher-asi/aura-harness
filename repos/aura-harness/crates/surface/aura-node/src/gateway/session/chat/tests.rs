@@ -56,6 +56,7 @@ fn test_context() -> WsContext {
         sessions: None,
         cloud: None,
         previews: None,
+        hub_calls: None,
     }
 }
 
@@ -243,4 +244,37 @@ fn the_cloud_git_note_names_the_branch_and_the_tools() {
             && note.contains("repos/<project>/changelog.d/"),
         "entries go in fragments: {note}"
     );
+}
+
+fn hub_tool() -> aura_core_protocol::cloud::HubTool {
+    aura_core_protocol::cloud::HubTool {
+        name: "runpod_list_pods".to_string(),
+        description: "Runpod integration: list pods".to_string(),
+        input_schema: serde_json::json!({"type": "object"}),
+        read_only: true,
+        timeout_ms: 45_000,
+    }
+}
+
+fn offers(session: &Session, name: &str) -> bool {
+    session
+        .tool_definitions
+        .iter()
+        .any(|tool| tool.name == name)
+}
+
+#[test]
+fn hub_tools_are_offered_only_on_a_cloud_node() {
+    let ctx = test_context();
+    let mut session = Session::new(ctx.workspace_base.clone());
+    session.hub_tools.push(hub_tool());
+    populate_tool_definitions(&mut session, &ctx);
+    assert!(!offers(&session, "runpod_list_pods"), "not a cloud node");
+
+    let cloud = WsContext {
+        hub_calls: Some(Arc::new(crate::hub_tools::HubCalls::new())),
+        ..test_context()
+    };
+    populate_tool_definitions(&mut session, &cloud);
+    assert!(offers(&session, "runpod_list_pods"));
 }
