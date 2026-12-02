@@ -34,6 +34,7 @@ mod harness;
 pub mod headless;
 pub mod integrations;
 pub mod isolation;
+mod local_git;
 pub mod local_store;
 mod long_run;
 pub mod model_selection;

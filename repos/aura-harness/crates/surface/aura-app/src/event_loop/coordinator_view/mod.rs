@@ -34,12 +34,15 @@ mod tests;
 
 /// What the hub keeps for the coordinators' care of their members: their
 /// asks of the members' cloud machines ([`machines`]) and of the members
-/// ([`members`]), and the held members told of ([`troubles`]).
+/// ([`members`]), the held members told of ([`troubles`]), and the local
+/// git workers keeping the user's checkout in step
+/// ([`super::local_git`]).
 #[derive(Default)]
 pub(crate) struct Coordinated {
     pub(crate) machines: machines::MachineDesk,
     pub(crate) members: members::MemberDesk,
     pub(crate) troubles: troubles::Troubles,
+    pub(crate) local_git: super::local_git::LocalGitDesk,
 }
 
 use super::subagents::{lock, AgentHub};
@@ -86,12 +89,16 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
     .chain(machines::definitions())
-    .chain([member_log::definition(), members::definition()])
+    .chain([
+        member_log::definition(),
+        members::definition(),
+        super::local_git::tool::definition(),
+    ])
     .collect()
 }
 
 /// The channel `caller` coordinates, unless it coordinates none.
-async fn coordinated_channel(hub: &AgentHub, caller: AgentId) -> Option<String> {
+pub(crate) async fn coordinated_channel(hub: &AgentHub, caller: AgentId) -> Option<String> {
     let caller = caller.to_hex();
     super::channels::channel_summaries(hub)
         .await

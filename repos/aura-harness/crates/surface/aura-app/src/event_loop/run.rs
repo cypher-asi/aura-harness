@@ -176,6 +176,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
         Arrived::Sweep => {
             stalls::sweep(state).await;
             recover::tick(state).await;
+            local_git::refresh(state).await;
         }
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,

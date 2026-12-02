@@ -265,6 +265,7 @@ fn coordinator_turns_only_assign_and_check_in() {
             "forget",
             "get_agent_state",
             "list_agents",
+            "local_git",
             "manage_members",
             "member_log",
             "queue_cancel",

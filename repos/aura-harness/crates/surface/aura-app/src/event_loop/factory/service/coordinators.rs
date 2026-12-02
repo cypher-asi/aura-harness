@@ -75,6 +75,15 @@ impl QueueService {
     pub(super) async fn tell_coordinators(self: &Arc<Self>, repo_queue: &RepoQueue) {
         let common = repo_queue.queue.repo().common.clone();
         let entries = repo_queue.queue.entries().await;
+        let newest_landing = entries
+            .iter()
+            .filter(|entry| entry.status == aura_exec_merge_queue::MergeStatus::Merged)
+            .max_by_key(|entry| entry.finished_at)
+            .map(|entry| entry.id.to_string());
+        self.hub
+            .coordinated
+            .local_git
+            .landed(&common, newest_landing);
         let coordinators = coordinators_on(&self.hub, &common).await;
         if !self.notes.look(&common, &entries, &coordinators) {
             return;

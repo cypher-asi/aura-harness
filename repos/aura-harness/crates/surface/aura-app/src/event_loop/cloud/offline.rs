@@ -13,6 +13,16 @@ use super::submit::refused;
 use super::*;
 
 impl CloudState {
+    /// Whether `agent` runs on this computer: it is not being moved, no
+    /// cloud machine runs it, and while the hub is down the saved
+    /// placements don't put it on one either.
+    pub(in crate::event_loop) async fn runs_here(&self, agent: AgentId) -> bool {
+        if self.is_moving(agent) || self.machine_of(agent).is_some() {
+            return false;
+        }
+        self.hub().is_some() || !self.saved_on_cloud(agent).await
+    }
+
     /// Whether the placements saved here put `agent` on a cloud machine.
     /// Only asked while the hub is down; read off the runtime.
     async fn saved_on_cloud(&self, agent: AgentId) -> bool {
