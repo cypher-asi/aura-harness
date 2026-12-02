@@ -19,6 +19,9 @@ pub(crate) struct HostChrome {
     pub(crate) canvas: bool,
     /// Whether the front end draws the context ring and its card itself
     pub(crate) rings: bool,
+    /// Whether the front end draws the chat's conversation itself, and
+    /// what it was handed
+    pub(crate) chat: super::host_chat::HostChat,
     /// Whether the front end draws the icons itself, from the private-use
     /// characters of [`Icon::hosted`]
     pub(crate) icons: bool,
