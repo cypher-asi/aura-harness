@@ -129,7 +129,21 @@ the integration id. Variants include `NotConnected`, `Timeout { after }`,
 
 ### Credentials
 
-- **Never in plain text.** `SealedSecrets` (`src/secret.rs`) keeps every
+- **In the vault.** Since phase V2 of `docs/render-network-and-vault.md`,
+  the app keeps each credential in the local store's vault
+  (`aura-store-vault`) as the entry `integration.<id>`, through
+  `VaultSecrets` (`src/vault_secrets.rs`). An agent's tool call reads it
+  through the entry's policy (its integrations, then agents and
+  channels); the user's Test, Connect and status check only the
+  integration. Every use, change and refusal is audited, without the
+  value.
+  - On the first start with a vault, `secrets.sealed` is moved in: each
+    credential is written, read back and compared, then the file is
+    renamed `secrets.sealed.migrated` (kept for one release). A failure
+    keeps the file in use for that session, and the next start retries.
+  - `aura cloud status` reads the vault through a read-only RocksDB
+    secondary beside the running app; those reads aren't audited.
+- **Before the vault, or without a sealed store.** `SealedSecrets` (`src/secret.rs`) keeps every
   integration's credential in one file,
   `<data_dir>/integrations/secrets.sealed`. The file holds a JSON map of
   id to secret, inside the local store's AES-256-GCM envelope
@@ -411,8 +425,8 @@ live in `aura-exec-tools/src/render_network`, the adapter in
 
 In Render's web app (render.x.io), open Access Tokens and create a token
 with the **Scenes, Jobs, Frames and Frame Outputs** permissions, not All.
-Paste it under Integrations > Render Network > Connect…. It is sealed in
-`secrets.sealed` next to the other integration keys; without one there,
+Paste it under Integrations > Render Network > Connect…. It is kept in
+the vault as `integration.render-network`; without one there,
 `RENDER_NETWORK_TOKEN` is read. It never goes to a cloud machine, and
 aura never asks for the OTOY username and password.
 

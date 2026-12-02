@@ -2,7 +2,7 @@
 //! ([`Attachment`]) and what the chat shows ([`AttachmentView`]).
 
 pub use aura_core_types::attachments::AttachmentKind;
-use aura_core_types::attachments::AttachmentRef;
+use aura_core_types::attachments::{AttachmentRef, UploadId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,6 +53,10 @@ impl std::fmt::Debug for Attachment {
 /// An attachment as a sent message in the chat shows it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentView {
+    /// The upload it was stored as; `None` for one shown before it was
+    /// stored. With its name, what tells it from the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<UploadId>,
     /// Image or file
     pub kind: AttachmentKind,
     /// Its stored (sanitized) name
@@ -77,6 +81,7 @@ pub struct AttachmentView {
 impl From<&AttachmentRef> for AttachmentView {
     fn from(reference: &AttachmentRef) -> Self {
         Self {
+            upload_id: Some(reference.upload_id.clone()),
             kind: reference.kind,
             name: reference.name.clone(),
             media_type: reference.media_type.clone(),
@@ -93,6 +98,7 @@ impl std::fmt::Debug for AttachmentView {
     // The preview is megabytes; show its size only.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AttachmentView")
+            .field("upload_id", &self.upload_id)
             .field("kind", &self.kind)
             .field("name", &self.name)
             .field("media_type", &self.media_type)
@@ -130,6 +136,12 @@ mod tests {
         assert_eq!(back.preview, None);
         assert_eq!(back.name, "a.pdf");
         assert_eq!(back.label, 2);
+        assert_eq!(back.upload_id, Some(reference.upload_id.clone()));
+        let old: AttachmentView = serde_json::from_str(
+            r#"{"kind":"file","name":"a","media_type":"text/plain","bytes":1,"workspace_path":"a"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.upload_id, None, "a view saved before ids were kept");
         assert!(format!("{view:?}").contains("preview: Some(4)"));
     }
 
