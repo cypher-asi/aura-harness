@@ -29,7 +29,7 @@ Within a layer, crates are listed leaves first.
 |----------|---------|--------|
 | core     | Behavior-free IDs, domain types, capability enums, mode and auth primitives, wire types. | `aura-core-modes`, `aura-core-permissions`, `aura-core-types`, `aura-core-auth`, `aura-core-protocol` |
 | config   | Single source of truth for env vars and TOML config. | `aura-config` |
-| store    | Durable storage: content-addressed snapshots, the record log and its read seam, RocksDB. | `aura-store-snapshot`, `aura-store-record`, `aura-store-db` |
+| store    | Durable storage: content-addressed snapshots, the record log and its read seam, RocksDB. | `aura-store-snapshot`, `aura-store-record`, `aura-store-db`, `aura-store-vault` |
 | model    | LLM provider trait and streaming completions. | `aura-model` |
 | context  | Read-only context assembly: prompts, compaction, skills, memory. | `aura-context-prompts`, `aura-context-compaction`, `aura-context-skills`, `aura-context-memory` |
 | plugin   | Plugin manifests and install, the in-process API, hooks, MCP, connectors. | `aura-plugin-hooks`, `aura-plugin` |
@@ -319,6 +319,10 @@ Backend-neutral record types and the read seam: `RecordEntry` / `RecordEntryBuil
 #### [`aura-store-db`](../crates/store/aura-store-db)
 
 RocksDB-backed durable storage. Owns the three column families (`record`, `agent_meta`, `inbox`), the `RecordKey` / `AgentMetaKey` / `InboxKey` encoders, and the atomic `WriteBatch` commit path. Implements `ReadStore` (re-exported from `aura-store-record`) and the sealed `WriteStore`; `Store` combines the two. Crates that write records or own column families (the kernel, `aura-agent`, `aura-context-memory`, `aura-context-skills`, the engine and the surface hosts) depend on it.
+
+#### [`aura-store-vault`](../crates/store/aura-store-vault)
+
+The hub's secrets vault (`docs/render-network-and-vault.md`, section 4): integration credentials and secrets the user adds, in the `vault` and `vault_audit` column families of a sealed store. Each value is sealed a second time under a vault key that `rekey` replaces, together with the entry's name, version and kind, so a swapped or rolled-back row is refused. `Vault::use_secret` checks the entry's `Policy` (integrations, then agents and channels through `aura_core_types::Access`); `reveal` needs the typed name. Every change, use and refusal is audited without the value. A store without a key gets a vault in memory for the session. Not wired into the app yet (phase V2).
 
 ---
 

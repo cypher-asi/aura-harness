@@ -1,7 +1,5 @@
-use super::support::cell_point;
+use super::support::{cell_point, click_glyph, row_of};
 use super::*;
-
-mod chat_stack;
 
 #[test]
 fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {
@@ -138,16 +136,73 @@ fn a_click_that_folds_an_agent_closes_its_list_as_the_chevron_turns() {
     assert!(!stage.shell.dirty(), "and the frames stop");
 }
 
+#[test]
+fn an_agent_over_a_busy_spawn_folds_under_its_spinner_as_under_a_chevron() {
+    let mut stage = stage();
+    let (parent, child) = parent_over(&mut stage, true);
+    let open = marks(&stage, child);
+    let col = stage
+        .shell
+        .shown_row(parent)
+        .iter()
+        .position(|cell| cell.symbol() == "▾");
+    let col = u16::try_from(col.expect("a0 is open over a1")).unwrap();
+
+    click_glyph(&mut stage, parent, "▾");
+    stage.draw();
+    let marker = stage.shell.shown_row(parent)[usize::from(col)]
+        .symbol()
+        .to_string();
+    assert!(
+        crate::shell::pointer::fold::spinner(&marker),
+        "folded over a busy agent, the marker is its spinner: {marker:?}"
+    );
+    assert_eq!(
+        marks(&stage, child),
+        open,
+        "as the click lands, a1 is in place"
+    );
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    assert_ne!(marks(&stage, child), open, "a1 is closing");
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert!(!stage.shell.text().contains("Agent a1"), "folded");
+    assert!(!stage.shell.dirty(), "and the frames stop");
+
+    stage.shell.pointer_moved(cell_point(&stage, col, parent));
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+    stage.draw();
+    let child = row_of(&stage, "Agent a1");
+    let opening = marks(&stage, child);
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_ne!(
+        marks(&stage, child),
+        opening,
+        "a click on the spinner grows a1 back"
+    );
+    assert!(!stage.shell.dirty(), "and the frames stop");
+}
+
 /// `a0` open over `a1`: the parent's row and the child's.
 fn parent_over_child(stage: &mut Stage) -> (u16, u16) {
+    parent_over(stage, false)
+}
+
+/// `a0` open over `a1`, which is at work when `busy`: the parent's row and
+/// the child's.
+fn parent_over(stage: &mut Stage, busy: bool) -> (u16, u16) {
     use aura_ui::events::AgentSummary;
 
-    let agents = [("a0", 0), ("a1", 1)]
-        .map(|(id, depth)| AgentSummary {
+    let agents = [("a0", 0, false), ("a1", 1, busy)]
+        .map(|(id, depth, running)| AgentSummary {
             id: id.to_string(),
             name: format!("Agent {id}"),
             zns_id: format!("0://terminal/{id}"),
             depth,
+            running,
             ..AgentSummary::default()
         })
         .to_vec();
@@ -159,28 +214,9 @@ fn parent_over_child(stage: &mut Stage) -> (u16, u16) {
     (row_of(stage, "Agent a0"), row_of(stage, "Agent a1"))
 }
 
-/// The grid row whose shown text contains `needle`.
-fn row_of(stage: &Stage, needle: &str) -> u16 {
-    let row = stage
-        .shell
-        .text()
-        .lines()
-        .position(|text| text.contains(needle));
-    u16::try_from(row.expect(needle)).unwrap()
-}
-
-/// A left click on `glyph` in grid row `row`.
-fn click_glyph(stage: &mut Stage, row: u16, glyph: &str) {
-    let on_row = stage.shell.shown_row(row);
-    let col = on_row.iter().position(|cell| cell.symbol() == glyph);
-    let col = u16::try_from(col.expect(glyph)).unwrap();
-    stage.shell.pointer_moved(cell_point(stage, col, row));
-    stage.shell.button(MouseButton::Left, true, stage.now);
-    stage.shell.button(MouseButton::Left, false, stage.now);
-}
-
 /// Quads whose center sits on grid row `y`, as `(y, h)`, ignoring a
-/// scrollbar or a border that runs the whole panel.
+/// scrollbar or a border that runs the whole panel, and the spinners,
+/// whose quads change from frame to frame.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn marks(stage: &Stage, y: u16) -> Vec<(i32, u32)> {
     let shell = &stage.shell;
@@ -195,6 +231,7 @@ fn marks(stage: &Stage, y: u16) -> Vec<(i32, u32)> {
         .quads
         .iter()
         .filter(|quad| on_row(quad, top, bottom, cell))
+        .filter(|quad| !matches!(quad.motion, crate::scene::Motion::Glyph { .. }))
         .map(|quad| (quad.y, quad.h))
         .collect();
     found.sort_unstable();

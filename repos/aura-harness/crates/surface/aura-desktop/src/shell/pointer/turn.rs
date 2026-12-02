@@ -1,30 +1,42 @@
 //! A fold chevron turning on a click, and the list under it opening or
 //! closing with the turn. When a click on a grid row flips the arrow on
 //! it between `▸` and `▾`, the window draws the chevron turning from the
-//! one to the other over [`TURN`], easing out, and the rows it reveals
-//! grow or shrink with it, instead of switching at once. Rows folded
+//! one to the other over [`TURN`], easing out, and the list opens or
+//! closes in step, instead of switching at once. A busy agent's spinner
+//! stands in for its fold marker, so a click that folds it has no arrow
+//! to turn; the rows under it open or close the same way. Rows folded
 //! with keys switch at once.
 
-use super::fold::{ListFold, Prior};
+use super::fold::{likeness, spinner, ListFold, Prior};
 use crate::paint::Fold;
 use crate::shapes;
 use crate::shell::Shell;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
+use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
-/// How long a chevron takes to turn.
+/// How long a chevron takes to turn, and a list to open or close.
 const TURN: Duration = Duration::from_millis(150);
 /// How long after a press its row is watched for an arrow that flips: a
 /// click may fold a row only once the button comes up.
 const WATCH: Duration = Duration::from_millis(500);
 
-/// A press on a grid row, and the arrows the row held then.
+/// How far along a turn is `since` it started, 0 to 1, easing out.
+fn eased(since: Duration) -> f32 {
+    let t = since.as_secs_f32() / TURN.as_secs_f32();
+    1.0 - (1.0 - t.min(1.0)).powi(3)
+}
+
+/// A press on a grid cell, and the arrows its row held then.
 #[derive(Debug)]
 struct Press {
-    row: u16,
+    cell: Position,
     /// The arrows' columns, and whether each pointed down
     arrows: Vec<(u16, bool)>,
+    /// The press landed on a fold marker: an arrow, or the spinner that
+    /// stands in for one on a busy agent
+    on_marker: bool,
     at: Instant,
 }
 
@@ -40,9 +52,8 @@ struct Turn {
 impl Turn {
     /// How far round it is at `now`.
     fn degrees(&self, now: Instant) -> f32 {
-        let t = now.saturating_duration_since(self.started).as_secs_f32() / TURN.as_secs_f32();
-        let eased = 1.0 - (1.0 - t.min(1.0)).powi(3);
-        self.from + (self.to - self.from) * eased
+        let along = eased(now.saturating_duration_since(self.started));
+        self.from + (self.to - self.from) * along
     }
 
     /// Whether it ends pointing down.
@@ -52,18 +63,19 @@ impl Turn {
 }
 
 /// The press watched for an arrow it flips, the chevron turning, and the
-/// rows moving under it.
+/// rows moving under it since they started.
 #[derive(Debug, Default)]
 pub(in crate::shell) struct Turning {
     press: Option<Press>,
     turn: Option<Turn>,
-    fold: Option<ListFold>,
+    fold: Option<(ListFold, Instant)>,
 }
 
 impl Turning {
-    /// Whether a chevron is turning, so frames are to keep coming.
+    /// Whether a chevron is turning or a list moving, so frames are to
+    /// keep coming.
     pub(in crate::shell) const fn active(&self) -> bool {
-        self.turn.is_some()
+        self.turn.is_some() || self.fold.is_some()
     }
 
     /// Whether a press is watched for an arrow it flips.
@@ -71,20 +83,10 @@ impl Turning {
         self.press.is_some()
     }
 
-    /// The cell whose chevron is turning.
-    pub(in crate::shell) fn chevron(&self) -> Option<Position> {
-        self.turn.map(|turn| turn.cell)
-    }
-
-    /// How open the list is, 0 shut and 1 open, while a chevron turns.
-    fn openness(&self, now: Instant) -> Option<f32> {
-        Some((self.turn?.degrees(now) / 90.0).clamp(0.0, 1.0))
-    }
-
-    /// The list moving under the chevron, drawn as open as it is now.
+    /// The list moving around its fold, drawn as far along as it is now.
     pub(in crate::shell) fn list(&self, now: Instant) -> Option<Fold<'_>> {
-        let open = self.openness(now)?;
-        self.fold.as_ref().map(|fold| fold.view(open))
+        let (fold, started) = self.fold.as_ref()?;
+        Some(fold.view(eased(now.saturating_duration_since(*started))))
     }
 }
 
@@ -98,37 +100,43 @@ fn arrow(symbol: &str) -> Option<bool> {
 }
 
 impl Shell {
-    /// The left button went down on grid row `row` at `now`: watch the
-    /// arrows on it for one the press flips.
-    pub(super) fn watch_folds(&mut self, row: u16, now: Instant) {
+    /// The left button went down on grid cell `cell` at `now`: watch the
+    /// arrows on its row for one the press flips.
+    pub(super) fn watch_folds(&mut self, cell: Position, now: Instant) {
         let turning = self.pointer.turning.turn;
-        let arrows = self
-            .row_cells(row)
+        let row = self.row_cells(cell.y);
+        let arrows = row
             .iter()
             .zip(0..)
-            .filter_map(|(cell, col)| {
+            .filter_map(|(shown, col)| {
                 // A chevron still turning is where it is turning to.
-                match turning.filter(|turn| turn.cell == Position::new(col, row)) {
+                match turning.filter(|turn| turn.cell == Position::new(col, cell.y)) {
                     Some(turn) => Some((col, turn.opens())),
-                    None => Some((col, arrow(cell.symbol())?)),
+                    None => Some((col, arrow(shown.symbol())?)),
                 }
             })
             .collect();
+        let on_marker = turning.is_some_and(|turn| turn.cell == cell)
+            || row.get(usize::from(cell.x)).is_some_and(|shown| {
+                let symbol = shown.symbol();
+                arrow(symbol).is_some() || spinner(symbol)
+            });
         self.pointer.turning.press = Some(Press {
-            row,
+            cell,
             arrows,
+            on_marker,
             at: now,
         });
     }
 
     /// The grid was drawn at `now`: an arrow the watched press flipped
-    /// starts turning, and a chevron turning is drawn part way round in
-    /// its cell until it is done. `prior` is the grid before this draw,
-    /// when a press is being watched.
+    /// starts turning, the rows around it start moving from where `prior`,
+    /// the grid before this draw, had them, and a chevron turning is drawn
+    /// part way round in its cell until it is done.
     pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant, prior: Option<&Prior>) {
-        let mut began = None;
         if let Some(press) = self.pointer.turning.press.take() {
-            if let Some((cell, opens)) = self.flipped(&press, prior) {
+            let flipped = self.flipped(&press, prior);
+            if let Some((cell, opens)) = flipped {
                 let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
                 let from =
                     under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
@@ -138,20 +146,24 @@ impl Shell {
                     to: if opens { 90.0 } else { 0.0 },
                     started: now,
                 });
-                began = Some(opens);
+            }
+            let marker = flipped
+                .map(|(cell, _)| cell)
+                .or_else(|| press.on_marker.then_some(press.cell));
+            let fold = marker
+                .zip(prior)
+                .and_then(|(at, prior)| ListFold::build(self, prior, at, press.cell.y));
+            if flipped.is_some() || fold.is_some() {
+                self.pointer.turning.fold = fold.map(|fold| (fold, now));
             } else if now.saturating_duration_since(press.at) < WATCH {
                 self.pointer.turning.press = Some(press);
             }
         }
-        if let Some(opens) = began {
-            self.pointer.turning.fold = prior.and_then(|prior| ListFold::build(self, prior, opens));
-        }
-        let turning = &mut self.pointer.turning.turn;
-        *turning = turning.filter(|turn| now.saturating_duration_since(turn.started) < TURN);
-        if turning.is_none() {
-            self.pointer.turning.fold = None;
-        }
-        let Some(turn) = *turning else {
+        let turning = &mut self.pointer.turning;
+        let running = |started: Instant| now.saturating_duration_since(started) < TURN;
+        turning.turn = turning.turn.filter(|turn| running(turn.started));
+        turning.fold = turning.fold.take().filter(|(_, started)| running(*started));
+        let Some(turn) = turning.turn else {
             return;
         };
         if !self.drawn_alone(turn.cell) {
@@ -173,28 +185,30 @@ impl Shell {
 
     /// The arrow `press` flipped. Usually it is still on that row. A chat
     /// list grows upward into the column, so the header can leave the row
-    /// the press was on; then it is the nearest arrow in the same column
-    /// that points the other way and did not already.
+    /// the press was on; then it is an arrow in the same column that points
+    /// the other way and did not already: the one on the row that starts
+    /// most like the pressed row did, the nearest of those.
     fn flipped(&self, press: &Press, prior: Option<&Prior>) -> Option<(Position, bool)> {
-        let cells = self.row_cells(press.row);
+        let row = press.cell.y;
+        let cells = self.row_cells(row);
         if let Some((col, opens)) = press.arrows.iter().find_map(|&(col, down)| {
             let now_down = arrow(cells.get(usize::from(col))?.symbol())?;
             (now_down != down).then_some((col, now_down))
         }) {
-            return Some((Position::new(col, press.row), opens));
+            return Some((Position::new(col, row), opens));
         }
         let prior = prior?;
-        let mut best: Option<(u16, Position, bool)> = None;
+        let mut best: Option<((Reverse<usize>, u16), Position, bool)> = None;
         for &(col, down) in &press.arrows {
             if arrow(cells.get(usize::from(col))?.symbol()).is_some() {
                 continue;
             }
-            for row in 0..self.rows {
-                if row == press.row {
+            for other in 0..self.rows {
+                if other == row {
                     continue;
                 }
                 let Some(now_down) = arrow(
-                    self.row_cells(row)
+                    self.row_cells(other)
                         .get(usize::from(col))
                         .map_or("", Cell::symbol),
                 ) else {
@@ -203,12 +217,13 @@ impl Shell {
                 if now_down == down {
                     continue;
                 }
-                if prior.arrow_down(col, row) == Some(now_down) {
+                if prior.arrow_down(col, other) == Some(now_down) {
                     continue;
                 }
-                let distance = row.abs_diff(press.row);
-                if best.as_ref().is_none_or(|(near, _, _)| distance < *near) {
-                    best = Some((distance, Position::new(col, row), now_down));
+                let at = Position::new(col, other);
+                let rank = (Reverse(likeness(self, prior, at, row)), other.abs_diff(row));
+                if best.as_ref().is_none_or(|(near, _, _)| rank < *near) {
+                    best = Some((rank, at, now_down));
                 }
             }
         }

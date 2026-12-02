@@ -29,6 +29,9 @@
 #![allow(clippy::cast_precision_loss)]
 
 mod pitch;
+mod rows;
+
+pub(super) use rows::row_top;
 
 use super::bleed::Borders;
 use super::brush::{Brush, Row};
@@ -406,9 +409,9 @@ pub fn cell_in_bands(
 
 /// Where `band`'s row `k` is painted: its top and the next row's, in
 /// pixels below the top of the band's first grid row, `cells` being the
-/// grid, `cols` wide. A fold opening or closing a list places the band's
-/// rows by these, as the painter does and as [`cell_in_bands`] maps the
-/// pointer back.
+/// grid, `cols` wide. The inverse of [`cell_in_bands`], for tests that
+/// point at a row where it is painted.
+#[cfg(test)]
 pub(crate) fn band_row_span(
     band: &ListBand,
     metrics: Metrics,
