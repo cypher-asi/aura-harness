@@ -1434,6 +1434,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-store-vault"
+version = "0.1.0"
+dependencies = [
+ "aura-core-types",
+ "aura-store-db",
+ "rocksdb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tracing",
+ "workspace-hack",
+ "zeroize",
+]
+
+[[package]]
 name = "aura-ui"
 version = "0.1.0"
 dependencies = [
