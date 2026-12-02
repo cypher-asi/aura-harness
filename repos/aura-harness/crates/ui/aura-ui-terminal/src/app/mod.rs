@@ -204,7 +204,7 @@ use sandbox::{SandboxEntryKind, SandboxTree};
 pub use selection::Selection;
 use selection_state::SelectionState;
 pub use settings::SettingsArea;
-pub use shell::{DockCell, DockIcon, ShellApp};
+pub use shell::{DockCell, ShellApp};
 use side_panel::SidePanel;
 pub use side_scope::SideScope;
 pub use smooth::ChatScroll;

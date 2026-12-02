@@ -26,10 +26,11 @@ mod page;
 #[cfg(test)]
 mod tests;
 
-pub use dock::{DockCell, DockIcon};
+pub use dock::DockCell;
 pub(crate) use page::{on_off_row, PageRow, RowAction, RowKind, ScreenFocus, Step};
 
 use super::App;
+use aura_ui::icon::Icon;
 use ratatui::layout::Rect;
 
 /// The three apps of the dock.
@@ -58,13 +59,15 @@ impl ShellApp {
         }
     }
 
-    /// The app's icon in the dock.
+    /// The app's icon in the dock, from the shared Carbon set. Profile
+    /// has none until the set has a user icon (`user--avatar`); its cell
+    /// shows its label, or its initial when narrow.
     #[must_use]
-    pub const fn icon(self) -> DockIcon {
+    pub const fn icon(self) -> Option<Icon> {
         match self {
-            Self::Home => DockIcon::Home,
-            Self::Profile => DockIcon::Profile,
-            Self::Settings => DockIcon::Settings,
+            Self::Home => Some(Icon::Home),
+            Self::Profile => None,
+            Self::Settings => Some(Icon::Settings),
         }
     }
 

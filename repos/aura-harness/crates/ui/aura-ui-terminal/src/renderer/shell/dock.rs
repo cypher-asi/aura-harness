@@ -3,11 +3,12 @@
 //!
 //! ```text
 //! ┌──────────┬──────────┬──────────┐
-//! │  ⌂ HOME  │ ◉ PROFILE│⚙ SETTINGS│
+//! │  ⌂ HOME  │ PROFILE  │⚙ SETTINGS│
 //! └──────────┴──────────┴──────────┘
 //! ```
 //!
-//! A cell too narrow for its label shows the icon alone. The pointer
+//! The icons are the shared Carbon set's ([`aura_ui::icon::Icon`]). A
+//! cell too narrow for its label shows the icon alone. The pointer
 //! changes the cell's fill only.
 
 use crate::app::shell::ShellHover;
@@ -65,24 +66,33 @@ fn cells(inner: Rect) -> [Rect; 3] {
 
 /// Whether every cell, `width` columns wide, has room for its icon and
 /// label: the cells show them all, or the icons alone, so they match.
-fn labels_fit(width: u16) -> bool {
+fn labels_fit(width: u16, hosted: bool) -> bool {
     ShellApp::ALL
         .iter()
-        .all(|&app| display_width(&labelled(app)) <= usize::from(width))
+        .all(|&app| display_width(&labelled(app, hosted)) <= usize::from(width))
+}
+
+/// An app's icon, as the front end draws it: the hosted character when
+/// it paints icons itself, else the plain glyph.
+fn icon_text(app: ShellApp, hosted: bool) -> Option<&'static str> {
+    app.icon().map(|icon| icon.glyph(hosted))
 }
 
 /// An app's icon and its label.
-fn labelled(app: ShellApp) -> String {
-    format!("{} {}", app.icon().glyph(), app.label())
+fn labelled(app: ShellApp, hosted: bool) -> String {
+    match icon_text(app, hosted) {
+        Some(icon) => format!("{icon} {}", app.label()),
+        None => app.label().to_string(),
+    }
 }
 
-/// What a cell shows for `app`: its icon and label, or its icon alone.
-fn cell_text(app: ShellApp, labels: bool) -> String {
+/// What a cell shows for `app`: its icon and label, or its icon alone;
+/// an app with no icon yet shows its initial.
+fn cell_text(app: ShellApp, labels: bool, hosted: bool) -> String {
     if labels {
-        labelled(app)
-    } else {
-        app.icon().glyph().to_string()
+        return labelled(app, hosted);
     }
+    icon_text(app, hosted).map_or_else(|| app.label()[..1].to_string(), str::to_string)
 }
 
 /// Draw the dock in `area` and record its cells for the pointer.
@@ -98,7 +108,8 @@ pub(in crate::renderer) fn render(frame: &mut Frame, area: Rect, app: &mut App, 
     let cells = cells(inner);
     let buffer = frame.buffer_mut();
     let divider = Style::default().fg(border_color(theme));
-    let labels = labels_fit(cells[0].width);
+    let hosted = app.host_icons();
+    let labels = labels_fit(cells[0].width, hosted);
     for (k, (&target, cell)) in ShellApp::ALL.iter().zip(cells).enumerate() {
         let front = app.shell_app() == target;
         let hovered = app.shell_hover() == Some(ShellHover::Dock(target));
@@ -107,7 +118,7 @@ pub(in crate::renderer) fn render(frame: &mut Frame, area: Rect, app: &mut App, 
             style = style.bg(colors.surface_hover);
         }
         buffer.set_style(cell, style);
-        let text = cell_text(target, labels);
+        let text = cell_text(target, labels, hosted);
         let used = u16::try_from(display_width(&text)).unwrap_or(cell.width);
         let pad = cell.width.saturating_sub(used) / 2;
         buffer.set_stringn(cell.x + pad, cell.y, &text, usize::from(cell.width), style);
@@ -132,10 +143,19 @@ mod tests {
 
     #[test]
     fn narrow_cells_all_show_their_icons_alone() {
-        assert!(!labels_fit(7));
-        assert!(labels_fit(11));
-        assert_eq!(cell_text(ShellApp::Settings, false), "⚙");
-        assert_eq!(cell_text(ShellApp::Home, true), "⌂ HOME");
+        assert!(!labels_fit(7, false));
+        assert!(labels_fit(11, false));
+        assert_eq!(cell_text(ShellApp::Settings, false, false), "⚙");
+        assert_eq!(cell_text(ShellApp::Home, true, false), "⌂ HOME");
+        // No user icon in the set yet: the label, or its initial.
+        assert_eq!(cell_text(ShellApp::Profile, true, false), "PROFILE");
+        assert_eq!(cell_text(ShellApp::Profile, false, false), "P");
+    }
+
+    #[test]
+    fn a_front_end_that_paints_icons_gets_their_characters() {
+        let home = aura_ui::icon::Icon::Home.hosted();
+        assert_eq!(cell_text(ShellApp::Home, false, true), home);
     }
 
     #[test]

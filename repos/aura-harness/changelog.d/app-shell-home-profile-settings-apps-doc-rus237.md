@@ -30,3 +30,6 @@
   chevron and a count. Headings above the open section stack at the top,
   the ones after it at the bottom, so each is one click away. Alt+1..7
   keep their numbers.
+- The dock's icons come from the shared Carbon set (`aura_ui::icon`):
+  Home and Settings; Profile shows its label (its initial when narrow)
+  until the set has a user icon.

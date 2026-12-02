@@ -14,38 +14,6 @@ use super::{App, ShellApp, ShellHover};
 use crate::app::contains;
 use ratatui::layout::Rect;
 
-/// The icon of an app in the dock. Each maps to a Carbon icon (`home`,
-/// `user--avatar`, `settings`) for front ends that draw them; the
-/// terminal draws [`Self::glyph`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DockIcon {
-    Home,
-    Profile,
-    Settings,
-}
-
-impl DockIcon {
-    /// The glyph the terminal draws, one column wide.
-    #[must_use]
-    pub const fn glyph(self) -> &'static str {
-        match self {
-            Self::Home => "⌂",
-            Self::Profile => "◉",
-            Self::Settings => "⚙",
-        }
-    }
-
-    /// The Carbon icon's name.
-    #[must_use]
-    pub const fn carbon_name(self) -> &'static str {
-        match self {
-            Self::Home => "home",
-            Self::Profile => "user--avatar",
-            Self::Settings => "settings",
-        }
-    }
-}
-
 /// A dock cell as drawn this frame, for a front end that paints the
 /// icons itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
