@@ -95,9 +95,13 @@ impl Tabs {
     /// does one still showing an agent whose project moved to another tab,
     /// until the session shows it its own; with none, it asks for nothing.
     /// Nor does a tab in front waiting for the session to show it one of
-    /// its agents: asking for the agent it shows now would undo that.
+    /// its agents: asking for the agent it shows now would undo that. Nor
+    /// is anything asked before the session has shown the agent it opened
+    /// on, which the last run's selection chose: the session lists its
+    /// agents before it names that one, and an ask in between, answered
+    /// after it, would take the screen from it.
     pub(super) fn sync_focus(&mut self) {
-        if self.front_awaits_agent() {
+        if self.session_active.is_empty() || self.front_awaits_agent() {
             return;
         }
         let shown = self.shown_by(self.front).to_string();
@@ -115,6 +119,16 @@ impl Tabs {
     pub(super) fn front_awaits_agent(&self) -> bool {
         self.focus_sent.as_deref().is_some_and(|sent| {
             sent != self.front().agent() && self.owner(sent) == Some(self.front)
+        })
+    }
+
+    /// Whether the session was asked for an agent other than `agent` that
+    /// the tab at `index` holds or shows, and hasn't shown it yet.
+    pub(super) fn awaits_other_than(&self, index: usize, agent: &str) -> bool {
+        self.focus_sent.as_deref().is_some_and(|sent| {
+            sent != agent
+                && (self.owner(sent) == Some(index)
+                    || self.tabs.get(index).is_some_and(|tab| tab.agent() == sent))
         })
     }
 

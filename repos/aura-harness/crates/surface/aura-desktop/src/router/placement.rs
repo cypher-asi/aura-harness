@@ -175,6 +175,12 @@ impl Tabs {
     /// The session made `agent` its active agent: the tab holding it
     /// shows it. The window follows the session only while the tab in
     /// front has nothing to show, as at the start.
+    ///
+    /// A tab waiting for another of its agents keeps its screen: `agent`
+    /// answers an earlier ask, or is a switch of the session's own that
+    /// the ask on its way undoes. Shown, it would be undone a moment later,
+    /// and the tab's next event would ask for it again, so the two answers
+    /// would take turns on screen for good.
     pub(super) fn session_switched(&mut self, agent: String) {
         self.session_active.clone_from(&agent);
         if self.focus_sent.as_deref() == Some(agent.as_str()) {
@@ -186,6 +192,9 @@ impl Tabs {
             .owner(&agent)
             .or_else(|| self.tabs.iter().position(|tab| tab.agent() == agent))
             .unwrap_or(self.front);
+        if self.awaits_other_than(index, &agent) {
+            return;
+        }
         if self.focus_sent.is_none() && self.front().agent().is_empty() {
             self.front = index;
         }

@@ -132,3 +132,129 @@ fn without_a_saved_selection_the_tabs_open_as_they_always_did() {
     assert_eq!(shown(&tabs), ["a1"]);
     assert!(sent(&mut events).is_empty());
 }
+
+/// `#c1`, coordinated by `a1`, and `#c2`, coordinated by `p2`: both
+/// coordinators are listed under their projects, in the same tab.
+fn two_channels() -> UiCommand {
+    let channel = |id: &str, coordinator: &str| aura_ui::events::ChannelSummary {
+        id: id.into(),
+        slug: id.into(),
+        coordinator_id: coordinator.into(),
+        members: vec![AgentSummary {
+            id: coordinator.into(),
+            ..AgentSummary::default()
+        }],
+        ..aura_ui::events::ChannelSummary::default()
+    };
+    UiCommand::SetChannels(vec![channel("c1", "a1"), channel("c2", "p2")])
+}
+
+/// The selection a run left on CHANNELS with `#c1` open, after PROJECTS
+/// showed `p2`.
+fn left_in_c1() -> LastSelection {
+    LastSelection {
+        channels_in_front: true,
+        channel: Some("c1".into()),
+        projects: vec![pick("p2", "p2")],
+        ..LastSelection::default()
+    }
+}
+
+/// The agents the window asked the session for since last asked, in
+/// order.
+fn asked(events: &mut mpsc::Receiver<UiEvent>) -> Vec<String> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            UiEvent::FocusAgent(agent) | UiEvent::SelectAgent(agent) => Some(agent),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Answer each agent asked for as the session does, in order and each in
+/// a batch of its own, noting the agent in front after each. Returns how
+/// many of at most `rounds` rounds asked for something.
+fn answer(
+    tabs: &mut Tabs,
+    events: &mut mpsc::Receiver<UiEvent>,
+    rounds: usize,
+    on_screen: &mut Vec<String>,
+) -> usize {
+    for round in 0..rounds {
+        let agents = asked(events);
+        if agents.is_empty() {
+            return round;
+        }
+        for agent in agents {
+            switch(tabs, ONE, &agent);
+            tabs.forward_events();
+            on_screen.push(tabs.front().agent().to_string());
+        }
+    }
+    rounds
+}
+
+#[test]
+fn a_channel_brought_back_stays_while_the_session_opens() {
+    let (mut tabs, mut events) = tabs();
+    tabs.remember(left_in_c1());
+    // The session lists its agents, then reads the channels before it
+    // names the agent it opened on: a frame comes between.
+    tabs.apply(list(ONE, "a1"));
+    tabs.forward_events();
+    let early = asked(&mut events);
+    tabs.apply(two_channels());
+    tabs.apply(UiCommand::SetActiveAgent("a1".into()));
+    tabs.forward_events();
+
+    // What was asked for early is answered first.
+    let mut on_screen = Vec::new();
+    for agent in &early {
+        switch(&mut tabs, ONE, agent);
+        tabs.forward_events();
+        on_screen.push(tabs.front().agent().to_string());
+    }
+    let rounds = answer(&mut tabs, &mut events, 8, &mut on_screen);
+    assert_eq!(rounds, 0, "the window kept asking: {on_screen:?}");
+    assert!(
+        early.is_empty(),
+        "asked for {early:?} before the session showed its agent"
+    );
+    assert_eq!(tabs.front().agent(), "a1");
+    assert_eq!(tabs.front().tui.agents_tab(), AgentsTab::Channels);
+    assert_eq!(
+        tabs.front().tui.last_selection().channel.as_deref(),
+        Some("c1")
+    );
+}
+
+#[test]
+fn an_answer_to_an_earlier_ask_does_not_take_the_screen() {
+    let (mut tabs, mut events) = tabs();
+    tabs.remember(left_in_c1());
+    tabs.apply(list(ONE, "a1"));
+    tabs.apply(two_channels());
+    tabs.apply(UiCommand::SetActiveAgent("a1".into()));
+    tabs.forward_events();
+    assert!(asked(&mut events).is_empty());
+
+    // Asked for `p2`, then for `a1` again before the session answered.
+    tabs.forward(0, UiEvent::FocusAgent("p2".into()));
+    tabs.forward(0, UiEvent::FocusAgent("a1".into()));
+    assert_eq!(asked(&mut events), ["p2", "a1"]);
+
+    switch(&mut tabs, ONE, "p2");
+    tabs.forward_events();
+    assert_eq!(tabs.front().agent(), "a1", "the earlier answer stays off");
+    assert_eq!(tabs.front().tui.agents_tab(), AgentsTab::Channels);
+    assert!(asked(&mut events).is_empty(), "nor is it asked for again");
+
+    let mut on_screen = Vec::new();
+    switch(&mut tabs, ONE, "a1");
+    tabs.forward_events();
+    assert_eq!(answer(&mut tabs, &mut events, 8, &mut on_screen), 0);
+    assert_eq!(
+        tabs.front().tui.last_selection().channel.as_deref(),
+        Some("c1")
+    );
+}
