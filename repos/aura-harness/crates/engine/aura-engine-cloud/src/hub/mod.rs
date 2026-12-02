@@ -99,6 +99,7 @@ pub mod test_support;
 mod turn;
 mod unsaved;
 mod update_outcome;
+mod vault;
 
 pub use self::busy::WAITING;
 pub use self::marks::TurnMark;
@@ -355,6 +356,8 @@ pub struct CloudHub {
     /// Users' plan tokens as boxd secrets; `None` until the app hands
     /// the hub its credentials.
     plans: Mutex<Option<Arc<PlanSync>>>,
+    /// Host-bound vault entries as boxd secrets; `None` without a vault.
+    vault: Mutex<Option<Arc<crate::vault_sync::EntrySync>>>,
     /// Projects' GitHub tokens as boxd secrets.
     repos: Mutex<Arc<RepoSync>>,
     /// The app's session checkpoints: a placed agent's node continues

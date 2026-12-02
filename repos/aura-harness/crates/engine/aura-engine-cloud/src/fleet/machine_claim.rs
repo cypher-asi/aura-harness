@@ -29,6 +29,7 @@ impl VmFleet {
         }
         let node_token = random_token();
         let claim = NodeClaim {
+            vault_env: Vec::new(),
             node_id: machine.name.clone(),
             node_token: node_token.expose().to_string(),
             mesh_token: random_token().expose().to_string(),

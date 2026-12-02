@@ -120,6 +120,7 @@ impl TestNode {
         aura_node::test_support::claim(
             &self.state,
             NodeClaim {
+                vault_env: Vec::new(),
                 node_id: NODE_ID.into(),
                 node_token: token.into(),
                 mesh_token: "mesh-token-for-tests-0123".into(),

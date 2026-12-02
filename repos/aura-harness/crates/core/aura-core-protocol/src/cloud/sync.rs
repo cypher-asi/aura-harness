@@ -225,6 +225,26 @@ pub struct NodeClaim {
     /// hubs before that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+    /// The owner's host-bound vault entries this machine may use: each
+    /// boxd secret's placeholder is exported under its entry's variable
+    /// to the processes the node starts for agents. Empty from hubs
+    /// before vault delivery; older nodes ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vault_env: Vec<VaultEnv>,
+}
+
+/// A host-bound vault entry on a machine (`docs/render-network-and-vault.md`,
+/// C1): the variable agents' processes read, and the boxd secret whose
+/// placeholder it holds. Never a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultEnv {
+    /// The variable (`RENDER_TRANSFER`)
+    pub env: String,
+    /// The boxd secret the machine lists, holding a `bxds_` placeholder
+    pub secret: String,
+    /// That placeholder, read on the machine; never sent by the hub
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
 }
 
 impl std::fmt::Display for NodeClaim {
@@ -289,6 +309,7 @@ mod tests {
     #[test]
     fn claim_display_hides_tokens() {
         let claim = NodeClaim {
+            vault_env: Vec::new(),
             node_id: "aura-re36-3f9c".into(),
             node_token: "node-secret-123".into(),
             mesh_token: "mesh-secret-456".into(),

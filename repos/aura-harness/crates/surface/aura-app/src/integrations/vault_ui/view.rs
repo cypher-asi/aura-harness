@@ -30,6 +30,17 @@ fn entry(meta: &EntryMeta, now_ms: u64) -> VaultEntryView {
     }
 }
 
+/// Show the entries named in `failing` (their cloud delivery or its
+/// removal failed) as failing.
+pub(super) fn mark_failing(entries: &mut [VaultEntryView], failing: &[String]) {
+    for entry in entries
+        .iter_mut()
+        .filter(|entry| failing.contains(&entry.name))
+    {
+        entry.state = VaultEntryState::DeliveryFailing;
+    }
+}
+
 /// How `meta` stands: its expiry first, then whether it is used.
 fn state(meta: &EntryMeta, now_ms: u64) -> VaultEntryState {
     match meta.status(now_ms) {

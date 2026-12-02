@@ -172,7 +172,54 @@ pub fn fill_placeholders(
             }
         }
     }
+    fill_vault_placeholders(claim, &lookup)?;
     Ok(filled)
+}
+
+impl CloudNode {
+    /// Route the plan calls by `claim`'s templates, and export its vault
+    /// entries' placeholders to the processes started for agents.
+    pub(super) fn take_routes(&self, claim: &NodeClaim) {
+        if let Some(plans) = (self.plans.read())
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            plans.set(claim.owner.clone(), &claim.plans);
+        }
+        let exports = (claim.vault_env.iter())
+            .filter_map(|env| Some((env.env.clone(), env.placeholder.clone()?)))
+            .collect();
+        aura_exec_tools::build_env::set_vault_env(exports);
+    }
+}
+
+/// Fill each vault entry's placeholder in `claim` from `lookup`, as
+/// [`fill_placeholders`] does for plans.
+fn fill_vault_placeholders(
+    claim: &mut NodeClaim,
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let owner = claim.owner.clone().unwrap_or_default();
+    for env in &mut claim.vault_env {
+        if !aura_engine_cloud::names::is_vault_secret_of(&env.secret, &owner) {
+            return Err(format!(
+                "{} names {}, which is not this machine owner's vault secret",
+                env.env, env.secret
+            ));
+        }
+        env.placeholder = None;
+        if let Some(value) = lookup(&env.secret).filter(|v| !v.trim().is_empty()) {
+            let value = value.trim().to_string();
+            if !is_placeholder(&value) {
+                return Err(format!(
+                    "{} holds a value that is not a boxd placeholder; refusing to keep a vault value on this machine",
+                    env.secret
+                ));
+            }
+            env.placeholder = Some(value);
+        }
+    }
+    Ok(())
 }
 
 /// Whether `value` is a boxd placeholder that can go in a file line.

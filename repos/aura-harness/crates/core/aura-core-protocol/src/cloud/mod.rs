@@ -31,6 +31,6 @@ pub use preview::{MeshPreview, PreviewRoute, PREVIEW_TOKEN_PARAM};
 pub use skills::{SkillBundle, SkillFile, SkillFolder, SkillsSynced};
 pub use sync::{
     GitClaim, NodeClaim, NodeClaimed, PlanTemplate, RecordPage, SealResponse, SessionSaved,
-    SessionStarted, SyncImport, SyncImported, TracePage, WorkspacePatch, NODE_PROTOCOL,
+    SessionStarted, SyncImport, SyncImported, TracePage, VaultEnv, WorkspacePatch, NODE_PROTOCOL,
     PLACEHOLDER_PREFIX, SHIP_TOOL,
 };

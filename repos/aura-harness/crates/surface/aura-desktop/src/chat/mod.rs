@@ -9,12 +9,14 @@
 mod attach;
 mod block;
 mod code;
+pub mod hits;
 pub mod layout;
 mod look;
 mod paint;
 mod scroll;
 #[cfg(test)]
 mod tests;
+mod thumbs;
 
 pub use look::ChatColors;
 pub use paint::{ChatCanvas, ChatPainter};
