@@ -15,6 +15,9 @@ aura-exec-tools = { path = "../../exec/aura-exec-tools" }
 # Sealing stored credentials: the AES-256-GCM `SealCipher` of the local
 # store (#93), under the local store's own key.
 aura-store-db = { path = "../../store/aura-store-db" }
+# Where credentials are kept since phase V2 of
+# docs/render-network-and-vault.md: the hub's vault.
+aura-store-vault = { path = "../../store/aura-store-vault" }
 async-trait = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
