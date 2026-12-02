@@ -26,7 +26,9 @@
 //! On the CHANNELS tab the menu opens on a channel row of the list, or
 //! anywhere in the open channel's INFO side tab, and offers "Edit
 //! channel…", which opens the channel form on it (title, description and
-//! project), and "Archive channel…", which asks for `y` first.
+//! project), "Move to group" and "Remove from group", and "Archive
+//! channel…", which asks for `y` first. A group heading and the list's
+//! empty part have menus of their own (see `groups.rs`).
 //!
 //! On INTEGRATIONS a click or a right click on a row opens the
 //! integration's menu: "Connect…", "Settings", whose submenu lists its
@@ -38,6 +40,7 @@
 //! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
 //! and a TRACE step's (see `lists.rs`).
 
+mod groups;
 mod input;
 mod lists;
 mod open;
@@ -104,6 +107,10 @@ pub(crate) enum SubmenuEntry {
     Workspace(WorkspaceTarget),
     /// A setting of the integration, by its key
     Setting(String),
+    /// A channel group "Move to group" puts the channel in, by id
+    Group(String),
+    /// A new group for the channel, named in place once made
+    NewGroup,
     /// An entry of a vault submenu
     Vault(crate::app::apps::vault::VaultPick),
 }
@@ -166,6 +173,10 @@ pub(crate) enum MenuTarget {
     Archived(String),
     /// A channel, by id
     Channel(String),
+    /// A group heading of CHANNELS, by the group's id
+    ChannelGroup(String),
+    /// The CHANNELS list itself, away from any channel or heading
+    ChannelList,
     /// An integration, by id
     Integration(String),
     /// The vault, from its pinned "+ Add secret…"
@@ -207,6 +218,14 @@ pub(crate) enum MenuItem {
     /// Opens the channel form on the channel
     EditChannel,
     ArchiveChannel,
+    /// Opens the submenu of groups to put the channel in
+    MoveToGroup,
+    /// Takes the channel out of its group
+    RemoveFromGroup,
+    /// Makes a channel group and names it in place
+    NewGroup,
+    /// Removes the group; its channels stay, ungrouped
+    RemoveGroup,
     /// Asks for the integration's key, or says how to sign in
     Connect,
     /// Opens the submenu of the integration's settings
@@ -267,6 +286,7 @@ impl MenuItem {
             self,
             Self::MoveToWorkspace
                 | Self::Settings
+                | Self::MoveToGroup
                 | Self::VaultAdd
                 | Self::VaultAccess
                 | Self::VaultCloud

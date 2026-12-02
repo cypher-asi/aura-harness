@@ -1,6 +1,7 @@
 //! The CHANNELS list: following the agent on screen, the list and its
 //! posts arriving, its rows, and archiving a channel.
 
+use super::ChannelRow;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, NotificationType};
 use crate::events::{ChannelPostView, ChannelSummary, UiEvent};
@@ -48,7 +49,7 @@ impl App {
         )));
     }
 
-    /// Highlighted row of the list, where `channels().len()` is
+    /// Highlighted row of the list, where `channel_rows().len()` is
     /// "+ New channel".
     #[cfg(test)]
     #[must_use]
@@ -69,7 +70,7 @@ impl App {
         state.scroll = self.panels.wheel.place(
             WheelList::Channels,
             (state.scroll, state.selected),
-            (visible_rows, state.list.len()),
+            (visible_rows, state.rows.len()),
         );
     }
 
@@ -88,6 +89,7 @@ impl App {
         self.channels.list = list;
         let order = &self.channels.saved_order;
         crate::app::reorder::order_by(&mut self.channels.list, order, |channel| &channel.id);
+        self.channels.arrange();
         self.refresh_agent_codes();
         let gone = self
             .channels
@@ -104,7 +106,7 @@ impl App {
         if let Some(row) = self.open_channel_row() {
             self.channels.selected = row;
         }
-        self.channels.selected = self.channels.selected.min(self.channels.list.len());
+        self.channels.selected = self.channels.selected.min(self.channels.rows.len());
         let selected = self.channels.member_selected;
         self.channels.set_member_selected(selected);
         self.leave_dropped_member_chat(member_chat_was_open);
@@ -164,18 +166,18 @@ impl App {
         }
     }
 
-    /// Row of the list drawn at a screen cell: a channel, or
-    /// "+ New channel" (`channels().len()`).
+    /// Row of the list drawn at a screen cell (see `rows`), or
+    /// "+ New channel" (`channel_rows().len()`).
     pub(in crate::app) fn channel_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.channels;
         if contains(state.new_channel_area, column, row) {
-            return Some(state.list.len());
+            return Some(state.rows.len());
         }
         let rows = state
             .rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
         let index = state.scroll + usize::from(row - rows.y);
-        (index < state.list.len()).then_some(index)
+        (index < state.rows.len()).then_some(index)
     }
 
     /// Clicking a row highlights it and acts on it, as Enter does.
@@ -202,7 +204,7 @@ impl App {
         row: u16,
     ) -> Option<String> {
         let index = self.channel_row_at(column, row)?;
-        let id = self.channels.list.get(index)?.id.clone();
+        let id = self.channels.channel_on_row(index)?.id.clone();
         self.channels.set_selected(index);
         Some(id)
     }
@@ -244,11 +246,21 @@ impl App {
         true
     }
 
-    /// Act on the highlighted row: open its channel, or start a new one.
+    /// Act on the highlighted row: open its channel, fold or open its
+    /// group, or start a new channel.
     pub(super) fn activate_channel_row(&mut self) {
-        let selected = self.channels.list.get(self.channels.selected);
-        match selected.map(|channel| channel.id.clone()) {
-            Some(id) => self.open_channel_by_id(&id),
+        let state = &self.channels;
+        match state.rows.get(state.selected) {
+            Some(ChannelRow::Channel(index)) => {
+                if let Some(id) = state.list.get(*index).map(|c| c.id.clone()) {
+                    self.open_channel_by_id(&id);
+                }
+            }
+            Some(ChannelRow::Group(id)) => {
+                let id = id.clone();
+                self.toggle_channel_group(&id);
+            }
+            Some(ChannelRow::Gap) => {}
             None => self.start_new_channel(),
         }
     }

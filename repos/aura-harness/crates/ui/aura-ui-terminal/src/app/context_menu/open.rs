@@ -38,6 +38,10 @@ impl App {
             MenuItem::Restore => "Unarchive",
             MenuItem::EditChannel => "Edit channel…",
             MenuItem::ArchiveChannel => "Archive channel…",
+            MenuItem::MoveToGroup => "Move to group",
+            MenuItem::RemoveFromGroup => "Remove from group",
+            MenuItem::NewGroup => "New group",
+            MenuItem::RemoveGroup => "Remove group",
             MenuItem::Connect => "Connect…",
             MenuItem::Settings => "Settings",
             MenuItem::Test => "Test",
@@ -156,15 +160,6 @@ impl App {
         true
     }
 
-    /// A right click on the CHANNELS tab: open the menu of the channel
-    /// under the pointer, or of the open channel.
-    pub(in crate::app) fn open_channel_menu(&mut self, column: u16, row: u16) -> bool {
-        let Some(id) = self.channel_menu_target_at(column, row) else {
-            return false;
-        };
-        self.open_menu_of_channel(id, column, row)
-    }
-
     /// A right click on the side panel's INFO tab of the open channel:
     /// the open channel's menu, there. Returns whether a menu opened.
     pub(in crate::app) fn open_channel_side_menu(&mut self, column: u16, row: u16) -> bool {
@@ -190,7 +185,7 @@ impl App {
         let offered = [
             (
                 MenuItem::Connect,
-                view.takes_key.is_some() || view.login.is_some(),
+                view.takes_key.is_some() || view.takes_login.is_some() || view.login.is_some(),
             ),
             (MenuItem::Settings, !view.config.is_empty()),
             (MenuItem::Test, true),
@@ -203,17 +198,6 @@ impl App {
         let target = MenuTarget::Integration(view.id.clone());
         self.select_integration(index);
         self.context_menu = Some(ContextMenu::new(target, items, anchor));
-        true
-    }
-
-    /// Open channel `id`'s menu at `column`, `row`.
-    fn open_menu_of_channel(&mut self, id: String, column: u16, row: u16) -> bool {
-        let items = vec![MenuItem::EditChannel, MenuItem::ArchiveChannel];
-        self.context_menu = Some(ContextMenu::new(
-            MenuTarget::Channel(id),
-            items,
-            Position::new(column, row),
-        ));
         true
     }
 

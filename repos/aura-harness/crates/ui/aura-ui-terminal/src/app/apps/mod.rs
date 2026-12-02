@@ -63,8 +63,8 @@ pub(super) use channels::ChannelState;
 #[cfg(test)]
 pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
-    entry_actions, ChannelWelcome, HistoryItem, HistoryKind, QueueLink, CHANNEL_MEMBER_ROWS,
-    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    entry_actions, ChannelRow, ChannelWelcome, HistoryItem, HistoryKind, QueueLink,
+    CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};

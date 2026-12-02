@@ -1,9 +1,7 @@
 //! The chat as last drawn: its rendered lines, where its rows, images and
 //! buttons were, and what the next frame reuses.
 
-use super::{
-    image_preview, smooth, CodeCopyHit, ContentRun, ImageHit, ProseMeasure, ProseRow, ToggleRow,
-};
+use super::{smooth, CodeCopyHit, ContentRun, ImageHit, ProseMeasure, ProseRow, ToggleRow};
 use crate::renderer::ChatLineCache;
 use ratatui::layout::Rect;
 use std::collections::{HashMap, VecDeque};
@@ -60,7 +58,7 @@ pub(crate) struct ChatView {
     pub(crate) detail_image_rect: Option<Rect>,
     /// Images of messages sent to a busy agent, by message text, until
     /// the chat shows the message
-    pub(crate) queued_images: VecDeque<(String, Vec<std::sync::Arc<image_preview::ImagePreview>>)>,
+    pub(crate) queued_images: VecDeque<super::images::QueuedAttachments>,
     /// Policy decisions of calls the turn in flight has not shown yet,
     /// until it shows them or ends
     pub(crate) early_policies: Vec<EarlyPolicy>,

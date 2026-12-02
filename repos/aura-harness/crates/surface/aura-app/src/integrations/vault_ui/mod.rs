@@ -175,12 +175,10 @@ impl Integrations {
             Err(why) => return Outcome::said(Err(why.to_string())),
         };
         if let Some(id) = self.registered_owner(&entry) {
-            if kind == VaultKind::Login {
-                return Outcome::said(Err(format!(
-                    "{id} signs in with a key, not a username and password"
-                )));
-            }
-            let connected = self.registry.connect(&id, Secret::new(secret)).await;
+            let connected = match username {
+                Some(username) => self.registry.connect_login(&id, &username, &secret).await,
+                None => self.registry.connect(&id, Secret::new(secret)).await,
+            };
             info!(entry = %entry, ok = connected.is_ok(), "vault entry stored through Connect");
             return Outcome::said(
                 connected

@@ -174,6 +174,7 @@ fn view(kind: AttachmentKind, name: &str, label: usize, upload: Option<&str>) ->
         workspace_path: String::new(),
         local_path: None,
         preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![1_u8, 2, 3])),
+        state: aura_ui::events::UploadState::Stored,
     }
 }
 

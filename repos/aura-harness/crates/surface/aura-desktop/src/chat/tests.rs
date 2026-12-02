@@ -33,6 +33,7 @@ fn attachment(kind: AttachmentKind, name: &str, label: usize) -> AttachmentView 
         workspace_path: String::new(),
         local_path: None,
         preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![0_u8; 8])),
+        state: aura_ui::events::UploadState::Stored,
     }
 }
 

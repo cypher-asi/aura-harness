@@ -42,29 +42,60 @@ pub enum Reader {
     },
 }
 
-/// A credential. Its `Debug` and `Display` never show it; read it with
-/// [`Self::expose`] only to send it to its service.
+/// A credential: a key or token, or a username and its password
+/// ([`crate::AuthKind::Login`]). Its `Debug` and `Display` never show
+/// it; read it with [`Self::expose`] only to send it to its service.
 #[derive(Clone)]
-pub struct Secret(Zeroizing<String>);
+pub struct Secret {
+    /// The key, token or password
+    value: Zeroizing<String>,
+    /// The username of a login; sealed with the password, since it is
+    /// half of the credential
+    username: Option<Zeroizing<String>>,
+}
 
 impl Secret {
     /// `value`, trimmed.
     #[must_use]
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
-        Self(Zeroizing::new(value.trim().to_string()))
+        Self::stored(Zeroizing::new(value.trim().to_string()))
     }
 
-    /// The credential itself.
+    /// A username, trimmed, and its password, kept as typed: spaces may
+    /// be part of a password.
+    #[must_use]
+    pub fn login(username: impl Into<String>, password: impl Into<String>) -> Self {
+        let username = username.into();
+        Self {
+            value: Zeroizing::new(password.into()),
+            username: Some(Zeroizing::new(username.trim().to_string())),
+        }
+    }
+
+    fn stored(value: Zeroizing<String>) -> Self {
+        Self {
+            value,
+            username: None,
+        }
+    }
+
+    /// The credential itself: the key, token or password.
     #[must_use]
     pub fn expose(&self) -> &str {
-        &self.0
+        &self.value
     }
 
-    /// Whether it is empty.
+    /// The username of a login.
+    #[must_use]
+    pub fn username(&self) -> Option<&str> {
+        self.username.as_deref().map(String::as_str)
+    }
+
+    /// Whether it is empty: no value, or a login without a username.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.value.is_empty() || self.username().is_some_and(str::is_empty)
     }
 }
 
@@ -131,18 +162,16 @@ type Map = BTreeMap<String, Zeroizing<String>>;
 /// data directory.
 #[derive(Default)]
 pub struct MemorySecrets {
-    map: Mutex<Map>,
+    map: Mutex<BTreeMap<String, Secret>>,
 }
 
 impl SecretStore for MemorySecrets {
     fn get(&self, id: &IntegrationId) -> Result<Option<Secret>, IntegrationError> {
-        Ok(lock(&self.map)
-            .get(id.as_str())
-            .map(|value| Secret(value.clone())))
+        Ok(lock(&self.map).get(id.as_str()).cloned())
     }
 
     fn put(&self, id: &IntegrationId, secret: &Secret) -> Result<(), IntegrationError> {
-        lock(&self.map).insert(id.to_string(), secret.0.clone());
+        lock(&self.map).insert(id.to_string(), secret.clone());
         Ok(())
     }
 
@@ -187,7 +216,7 @@ impl SealedSecrets {
         Ok(self
             .load()?
             .into_iter()
-            .map(|(id, value)| (id, Secret(value)))
+            .map(|(id, value)| (id, Secret::stored(value)))
             .collect())
     }
 
@@ -245,12 +274,20 @@ impl SecretStore for SealedSecrets {
         Ok(self
             .load()?
             .get(id.as_str())
-            .map(|value| Secret(value.clone())))
+            .map(|value| Secret::stored(value.clone())))
     }
 
+    /// A login is refused: the file holds one string per integration, so
+    /// a username and password need the vault (a sealed store).
     fn put(&self, id: &IntegrationId, secret: &Secret) -> Result<(), IntegrationError> {
+        if secret.username().is_some() {
+            return Err(IntegrationError::Store(format!(
+                "{id} signs in with a username and password, which only the vault keeps; \
+                 open aura with a sealed store"
+            )));
+        }
         self.edit(|map| {
-            map.insert(id.to_string(), secret.0.clone());
+            map.insert(id.to_string(), secret.value.clone());
         })
     }
 
