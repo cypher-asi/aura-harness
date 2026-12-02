@@ -98,7 +98,11 @@ pub(super) async fn build_view(
             agent_id: agent.to_hex(),
             ..cloud_agent_view(cloud, placed, &machine)
         },
-        None => local_agent_view(cloud, agent, folder, sampler).await?,
+        None => {
+            let mut view = local_agent_view(cloud, agent, folder, sampler).await?;
+            view.links = local_links(hub, agent);
+            view
+        }
     };
     let (rows, costs) = project_rows(hub, cloud, shared, current, &project_agents);
     view.project = rows;
@@ -108,6 +112,19 @@ pub(super) async fn build_view(
         view.actions.push(aura_ui::host::HostAction::StopRunner);
     }
     Some(view)
+}
+
+/// The HOST rows of this computer's preview links, seen from `agent`.
+fn local_links(hub: &AgentHub, agent: AgentId) -> Vec<aura_ui::host::HostLink> {
+    let links = hub.factory.previews.links();
+    if links.is_empty() {
+        return Vec::new();
+    }
+    let registry = lock(&hub.registry);
+    host_info::link_rows(&links, agent, |hex| {
+        let id = AgentId::from_hex(hex).ok()?;
+        registry.find(id).map(|a| a.display_name().into_owned())
+    })
 }
 
 /// The live agents of `agent`'s project, with their names, and its folder.

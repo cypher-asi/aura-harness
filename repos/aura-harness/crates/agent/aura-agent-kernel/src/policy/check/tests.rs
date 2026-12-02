@@ -472,3 +472,19 @@ fn memory_tools_are_classed_so_planning_keeps_them() {
         assert_eq!(tool_mode_class(name), Some(ToolModeClass::Invoke), "{name}");
     }
 }
+
+#[test]
+fn preview_tools_open_ports_as_network_and_list_as_reads() {
+    use super::mode_gate::{tool_mode_class, ToolModeClass};
+    assert_eq!(
+        tool_mode_class("published_ports"),
+        Some(ToolModeClass::Read)
+    );
+    for name in ["publish_port", "unpublish_port"] {
+        assert_eq!(
+            tool_mode_class(name),
+            Some(ToolModeClass::Network),
+            "{name}"
+        );
+    }
+}

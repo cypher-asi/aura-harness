@@ -277,3 +277,34 @@ fn another_agents_host_view_is_not_shown() {
     })));
     assert!(app.host_view().is_none());
 }
+
+#[test]
+fn a_click_on_a_preview_link_opens_it() {
+    let (mut app, _rx) = app();
+    let url = "https://web-aura-ab.boxd.sh/?aura_preview=0123abcd";
+    app.process_command(UiCommand::SetHost(Box::new(HostView {
+        agent_id: "aa".into(),
+        links: vec![crate::host::HostLink {
+            label: "web".into(),
+            url: url.into(),
+            port: 5173,
+            by: None,
+        }],
+        ..HostView::default()
+    })));
+    app.handle_command("/links");
+    assert_eq!(
+        app.side.tab,
+        SidePanelTab::Host,
+        "/links opens the HOST tab"
+    );
+    let (column, row) = drawn_at(&mut app, "web-aura");
+    app.handle_mouse(mouse(MouseEventKind::Moved, column + 2, row));
+    assert_eq!(app.hover(), Some(HoverTarget::HostLink(0)));
+    app.handle_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column + 2,
+        row,
+    ));
+    assert_eq!(app.opened_links(), [url.to_string()]);
+}

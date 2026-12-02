@@ -210,6 +210,21 @@ impl HostAction {
     }
 }
 
+/// A live preview link: a port of the agent's host the user may open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostLink {
+    /// Its label (`web`).
+    pub label: String,
+    /// Where it opens. A cloud link's URL carries the token that opens it,
+    /// so it is never logged.
+    pub url: String,
+    /// The port it reaches on the host.
+    pub port: u16,
+    /// The agent that published it, when another than the one on screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
 /// Everything the HOST tab shows for the agent on screen.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct HostView {
@@ -237,6 +252,13 @@ pub struct HostView {
     /// machines, whose facts are the last known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of: Option<String>,
+    /// The live preview links on the host, under the title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<HostLink>,
+    /// What the LINKS section says instead of links, or under them
+    /// (`links return when the machine wakes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links_note: Option<String>,
 }
 
 /// Bytes as `12.3 GiB`.

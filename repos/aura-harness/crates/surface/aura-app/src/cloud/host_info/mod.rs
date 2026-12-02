@@ -20,9 +20,11 @@ use aura_ui::host::{
     format_bytes, format_money, HostAction, HostFact, HostRow, HostSection, HostView, PlacementView,
 };
 
+mod links;
 mod sections;
 mod sync;
 
+pub use links::link_rows;
 use sections::resource_sections;
 pub use sync::add_sync;
 
@@ -59,6 +61,8 @@ pub fn local_view(
         runners: Vec::new(),
         project_total: None,
         as_of: None,
+        links: Vec::new(),
+        links_note: None,
     }
 }
 
@@ -116,6 +120,8 @@ pub fn cloud_view(
             .state
             .is_asleep()
             .then(|| hms(stats.map_or(view.seen_ms, |s| s.sampled_ms))),
+        links: Vec::new(),
+        links_note: None,
     }
 }
 

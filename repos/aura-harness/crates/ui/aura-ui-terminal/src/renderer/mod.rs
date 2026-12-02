@@ -27,6 +27,7 @@ mod flow_minimap;
 mod flow_timeline;
 mod graph;
 mod header;
+mod host_links;
 mod host_tab;
 mod hud;
 mod images;

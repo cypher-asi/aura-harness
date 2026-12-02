@@ -116,6 +116,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         needs_args: false,
     },
     command("host", "Show the host this agent runs on, with its resources and cost"),
+    command("links", "Show the preview links this agent's host serves, to open them"),
     command(
         "expand",
         "Expand the chat panel to fill the screen, or restore it",

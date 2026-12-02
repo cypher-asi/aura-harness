@@ -458,8 +458,13 @@ impl AgentHub {
                 ),
             }
         }
-        // Every agent keeps its memories, whatever its `tools:` list says.
-        for tool in aura_exec_tools::memory::memory_tool_definitions() {
+        // Every agent keeps its memories, and every one that works its
+        // preview links, whatever its `tools:` list says.
+        let previews = (!coordinator).then(aura_exec_tools::preview::preview_tool_definitions);
+        let kept = aura_exec_tools::memory::memory_tool_definitions()
+            .into_iter()
+            .chain(previews.into_iter().flatten());
+        for tool in kept {
             if !tools.iter().any(|t| t.name == tool.name) {
                 tools.push(tool);
             }

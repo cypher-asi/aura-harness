@@ -216,6 +216,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::SandboxRow(_)
         | HoverTarget::ProcessRow(_)
         | HoverTarget::HostButton(_)
+        | HoverTarget::HostLink(_)
         | HoverTarget::TraceRow(_)
         | HoverTarget::TaskRow(_)
         | HoverTarget::RepoFilter(_)
@@ -263,6 +264,7 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
             index,
             part: ItemPart::Button,
         },
+        HoverTarget::HostLink(index) => TargetKind::Link { index },
         HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
             index: link_index(link),
         },

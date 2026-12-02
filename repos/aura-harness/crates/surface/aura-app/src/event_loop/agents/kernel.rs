@@ -28,6 +28,9 @@ pub struct KernelFactory {
     pub(super) run_scratches: Mutex<HashMap<AgentId, RunScratch>>,
     /// The hub, which sessions show their turns' plan-limit fallbacks on
     pub(crate) hub: crate::event_loop::HubLink,
+    /// This computer's preview links, which the kernels' preview tools
+    /// publish and the HOST tab lists
+    pub(crate) previews: Arc<crate::previews::AppPreviews>,
 }
 
 impl KernelFactory {
@@ -44,6 +47,7 @@ impl KernelFactory {
             cache_salts: Mutex::default(),
             run_scratches: Mutex::default(),
             hub: crate::event_loop::HubLink::default(),
+            previews: crate::previews::AppPreviews::new(),
         }
     }
 
@@ -66,6 +70,14 @@ impl KernelFactory {
     #[must_use]
     pub fn with_hub(mut self, hub: crate::event_loop::HubLink) -> Self {
         self.hub = hub;
+        self
+    }
+
+    /// Keep this computer's preview links in `previews`, the keeper the
+    /// kernels' preview tools publish to.
+    #[must_use]
+    pub(crate) fn with_previews(mut self, previews: Arc<crate::previews::AppPreviews>) -> Self {
+        self.previews = previews;
         self
     }
 
