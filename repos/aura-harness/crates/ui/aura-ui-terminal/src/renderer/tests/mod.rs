@@ -53,6 +53,7 @@ mod cloud_badges;
 mod code_colors;
 mod context_panel;
 mod copy_buttons;
+mod day_colors;
 mod drag_scroll;
 mod edge_gaps;
 mod input_box;

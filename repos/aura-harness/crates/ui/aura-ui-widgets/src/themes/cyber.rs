@@ -113,6 +113,9 @@ pub fn cyber_theme() -> Theme {
             // Lists: what an item is, then what is said about it
             list_primary: SILVER, // #b3b3b3 - silver
             list_secondary: GRAY, // #808080 - gray
+
+            // Code: keywords; the rest of the roles use the accent
+            syntax_keyword: PURPLE, // #cb01f4 - purple
         },
         border_style: BorderStyle::Rounded,
         panel_borders: true,
