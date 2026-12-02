@@ -20,7 +20,7 @@ use crate::components::{cell_style, relative_time, CellState, StatusDot, StatusI
 use crate::events::{WorkflowRunStatus, WorkflowView};
 use crate::renderer::chrome::{Body, ScrollView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
-use crate::{App, PaneTab, Theme};
+use crate::{App, Icon, PaneTab, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, style::Style, Frame};
 
@@ -65,7 +65,7 @@ pub(super) fn render_workflows(
         first,
         total: app.workflows().len(),
         empty: app.workflows().is_empty().then(|| text.to_owned()),
-        pinned: Some(new_row(row_state(app, new_index), theme)),
+        pinned: Some(new_row(app, row_state(app, new_index), theme)),
         ..ListView::default()
     };
     let scroll = ScrollView {
@@ -79,9 +79,12 @@ pub(super) fn render_workflows(
 }
 
 /// `+  New workflow`, pinned under the list.
-fn new_row(state: CellState, theme: &Theme) -> ListItem {
+fn new_row(app: &App, state: CellState, theme: &Theme) -> ListItem {
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
+    let icon = StatusIcon::new(
+        app.icon(Icon::Add),
+        cell.text.fg.unwrap_or(theme.colors.muted),
+    );
     ListItem::new(state, icon, "New workflow")
 }
 

@@ -2,6 +2,7 @@
 //! lays them out, and the order keys move through them.
 
 use super::super::tab_bar::TabLayout;
+use crate::icon::Icon;
 
 /// Views of the agents panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,16 +84,26 @@ impl AgentsTab {
         }
     }
 
-    /// What a tab drawn as an icon shows instead of its label, two
-    /// columns wide: ARCHIVE's box, INTEGRATIONS' plug or BENCH's
-    /// wrench. The desktop window draws its own.
+    /// The icon a tab drawn as an icon shows instead of its label:
+    /// ARCHIVE's box, INTEGRATIONS' plug or BENCH's tools.
     #[must_use]
-    pub const fn icon(self) -> Option<&'static str> {
+    pub const fn icon(self) -> Option<Icon> {
         match self {
-            Self::Archive => Some("📦"),
-            Self::Bench => Some("🔧"),
-            Self::Integrations => Some("🔌"),
+            Self::Archive => Some(Icon::Archive),
+            Self::Bench => Some(Icon::Tools),
+            Self::Integrations => Some(Icon::Plug),
             _ => None,
+        }
+    }
+
+    /// What the terminal draws for [`Self::icon`], two columns wide. The
+    /// desktop window draws its own title bars, so this is always the
+    /// plain glyph.
+    #[must_use]
+    pub const fn icon_glyph(self) -> Option<&'static str> {
+        match self.icon() {
+            Some(icon) => Some(icon.fallback()),
+            None => None,
         }
     }
 

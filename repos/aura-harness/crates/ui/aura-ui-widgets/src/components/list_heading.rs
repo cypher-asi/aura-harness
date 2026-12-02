@@ -43,9 +43,9 @@ pub enum HeadingGap {
     /// No blank row: the heading is one row
     #[default]
     None,
-    /// A blank row above the heading, as ARCHIVED and a group have
+    /// A blank row above the heading, as a group has
     Above,
-    /// A blank row below the heading, as ACTIVE has
+    /// A blank row below the heading
     Below,
 }
 

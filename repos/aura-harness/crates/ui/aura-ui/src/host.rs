@@ -5,6 +5,7 @@
 //! Built by the app ([`UiCommand::SetHost`](crate::events::UiCommand))
 //! and drawn by any front end; nothing here reads the system itself.
 
+use crate::icon::Icon;
 use serde::{Deserialize, Serialize};
 
 /// Where an agent runs.
@@ -28,14 +29,16 @@ impl PlacementView {
         }
     }
 
-    /// The mark before the footer's label and after a cloud agent's name.
-    /// The cloud's second column is blank: one column is too narrow to
-    /// make a cloud out, so the desktop window draws it across both.
+    /// The mark before the footer's label and after a cloud agent's name:
+    /// [`Icon::Home`] or [`Icon::Cloud`], drawn by the front end when it
+    /// draws icons itself (`hosted`). The cloud's second column is blank:
+    /// one column is too narrow to make a cloud out, so the desktop window
+    /// draws it across both.
     #[must_use]
-    pub const fn mark(self) -> &'static str {
+    pub fn mark(self, hosted: bool) -> String {
         match self {
-            Self::Local => "⌂",
-            Self::Cloud => "☁ ",
+            Self::Local => Icon::Home.glyph(hosted).to_owned(),
+            Self::Cloud => format!("{} ", Icon::Cloud.glyph(hosted)),
         }
     }
 
