@@ -87,11 +87,14 @@ fn test_images_that_are_too_big_or_too_many_are_refused() {
         .0
         .contains("PNG, JPEG, GIF and WebP"));
 
-    for _ in 0..images::MAX_IMAGES {
+    for _ in 0..aura_core_types::attachments::MAX_IMAGES {
         paste_image(&mut app);
     }
     paste_image(&mut app);
-    assert_eq!(app.attached_images(), images::MAX_IMAGES);
+    assert_eq!(
+        app.attached_images(),
+        aura_core_types::attachments::MAX_IMAGES
+    );
     assert!(app.notification().unwrap().0.contains("at most 5 images"));
 }
 

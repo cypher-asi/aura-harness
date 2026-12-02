@@ -105,6 +105,7 @@ impl App {
                 msg.set_model(model);
             }
             msg.set_usage(data.usage);
+            let msg = crate::app::images::with_attachment_views(msg, &data.attachments);
             self.messages.push_back(msg);
         }
         while self.messages.len() > MAX_MESSAGES {

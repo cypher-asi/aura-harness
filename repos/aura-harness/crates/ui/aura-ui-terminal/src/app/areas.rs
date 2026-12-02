@@ -38,6 +38,11 @@ impl App {
         self.areas.input_stop = area;
     }
 
+    /// Record where the input's attach button was drawn this frame.
+    pub fn set_input_attach_area(&mut self, area: Option<Rect>) {
+        self.areas.input_attach = area;
+    }
+
     /// Record the columns the input box wrapped its text at this frame,
     /// or that it was not drawn.
     pub(crate) fn set_input_wrap_width(&mut self, width: Option<usize>) {
@@ -66,6 +71,12 @@ impl App {
     #[cfg(test)]
     pub(crate) const fn input_stop_area(&self) -> Option<Rect> {
         self.areas.input_stop
+    }
+
+    /// Where the input's attach button was drawn in the last frame.
+    #[must_use]
+    pub const fn input_attach_area(&self) -> Option<Rect> {
+        self.areas.input_attach
     }
 
     /// Record where the record list rows were drawn this frame.

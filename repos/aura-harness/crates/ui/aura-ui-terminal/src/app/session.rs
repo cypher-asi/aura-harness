@@ -118,6 +118,7 @@ impl App {
                     | AppState::LinkCode
                     | AppState::IntegrationInput
                     | AppState::WorkflowInput
+                    | AppState::AttachPath
                     | AppState::SelectingFolder
                     | AppState::ChannelForm
             )

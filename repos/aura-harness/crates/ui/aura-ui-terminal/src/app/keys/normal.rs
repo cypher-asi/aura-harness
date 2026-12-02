@@ -96,6 +96,7 @@ impl App {
             KeyCode::Up => self.switch_agent_by(-1),
             KeyCode::Down => self.switch_agent_by(1),
             KeyCode::Char('t') => self.cycle_thinking(),
+            KeyCode::Char('a') => self.request_attach(),
             // The to-do drawer's history of closed items, its next page
             // and its rows.
             KeyCode::Char('h') => return self.toggle_todo_history(),

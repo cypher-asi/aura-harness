@@ -204,7 +204,14 @@ impl Shell {
     /// pointer position during a drag from outside on every platform, so
     /// a folder is taken wherever it lands.
     pub fn path_dropped(&mut self, path: &std::path::Path) {
-        self.tabs.front_mut().tui.drop_path(path);
+        // A file attaches to the message being typed; a folder starts a
+        // project.
+        let tui = &mut self.tabs.front_mut().tui;
+        if path.is_file() {
+            tui.attach_paths(&[path.to_path_buf()]);
+        } else {
+            tui.drop_path(path);
+        }
         self.dirty = true;
     }
 

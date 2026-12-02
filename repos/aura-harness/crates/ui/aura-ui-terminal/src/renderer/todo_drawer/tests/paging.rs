@@ -52,7 +52,7 @@ fn scroll_to_end(app: &mut App) -> Vec<String> {
 /// Rows the drawer takes between its header and the input's border.
 fn drawer_rows(rows: &[String]) -> usize {
     let (at, _) = header(rows).expect("header");
-    let (input, _) = row_with(rows, "→ ").expect("the input");
+    let (input, _) = row_with(rows, "│ +  ").expect("the input");
     input - at
 }
 

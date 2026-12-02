@@ -51,7 +51,7 @@ fn click(app: &mut App, at: (usize, usize)) {
 /// Rows from the drawer's header to the input's border.
 fn drawer_rows(rows: &[String]) -> usize {
     let (at, _) = header(rows).expect("header");
-    let (input, _) = row_with(rows, "→ ").expect("the input stays on screen");
+    let (input, _) = row_with(rows, "│ +  ").expect("the input stays on screen");
     input - at
 }
 

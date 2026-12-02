@@ -2,13 +2,14 @@
 
 use chrono::{DateTime, Local, Utc};
 
-use super::image_preview::ImagePreview;
 use crate::components::{Activity, BootConsole, LiveOutput};
 use aura_ui::events::{CallUsage, FileDiffData, MessageRole, SourceUsage};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
+mod files;
 mod render;
+
+use files::Attached;
 
 static NEXT_MESSAGE_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -46,8 +47,9 @@ pub struct Message {
     diff: Option<DiffBlock>,
     /// Set when the message is a boot console
     boot: Option<BootConsole>,
-    /// Images the user pasted into the message, drawn under its text
-    images: Vec<Arc<ImagePreview>>,
+    /// What the user attached: image thumbnails and file chips, drawn
+    /// under its text
+    attached: Attached,
     /// Who wrote it, when it is a post of a channel: drawn above its text
     author: Option<String>,
     /// Unique to this message, clones included
@@ -72,7 +74,7 @@ impl Clone for Message {
             sources: self.sources.clone(),
             diff: self.diff.clone(),
             boot: self.boot.clone(),
-            images: self.images.clone(),
+            attached: self.attached.clone(),
             author: self.author.clone(),
             id: next_message_id(),
             revision: 0,
@@ -147,7 +149,7 @@ impl Message {
             sources: Vec::new(),
             diff: None,
             boot: None,
-            images: Vec::new(),
+            attached: Attached::default(),
             author: None,
             id: next_message_id(),
             revision: 0,
@@ -189,20 +191,6 @@ impl Message {
             files,
         });
         message
-    }
-
-    /// The message with `images` drawn under its text.
-    #[must_use]
-    pub fn with_images(mut self, images: Vec<Arc<ImagePreview>>) -> Self {
-        self.images = images;
-        self.touch();
-        self
-    }
-
-    /// Images pasted into the message.
-    #[must_use]
-    pub fn images(&self) -> &[Arc<ImagePreview>] {
-        &self.images
     }
 
     /// The file changes this message shows, if it is a diff.

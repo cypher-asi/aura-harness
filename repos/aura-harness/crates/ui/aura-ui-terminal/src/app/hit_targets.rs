@@ -97,6 +97,8 @@ pub(crate) enum HoverTarget {
     ChatImage(u64, usize),
     /// A thumbnail above the input, by its `[image N]` label.
     PendingImage(usize),
+    /// The input's attach button
+    AttachButton,
     /// The copy button of a code block in the chat, by the chat line of
     /// the block's top border.
     CopyCode(usize),

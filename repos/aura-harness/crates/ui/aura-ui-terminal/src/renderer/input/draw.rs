@@ -122,6 +122,32 @@ pub(super) fn place_cursor(
     }
 }
 
+/// Draw the attach button, the `+` at column `x` of the box's first row,
+/// and return its cell. It is lit while the pointer is on it.
+pub(super) fn render_attach_button(
+    frame: &mut Frame,
+    x: u16,
+    inner: Rect,
+    app: &App,
+    theme: &Theme,
+) -> Rect {
+    let cell = Rect {
+        x,
+        y: inner.y,
+        width: 1,
+        height: 1,
+    };
+    let style = if app.hover() == Some(HoverTarget::AttachButton) {
+        Style::default()
+            .fg(theme.colors.primary)
+            .bg(theme.colors.surface_hover)
+    } else {
+        Style::default().fg(theme.colors.muted)
+    };
+    frame.render_widget(Paragraph::new(Span::styled("+", style)), cell);
+    cell
+}
+
 /// Draw the stop button at column `x` on the box's first row and return
 /// its cells. It is in the error color, and lit while the pointer is on
 /// it like the other buttons.

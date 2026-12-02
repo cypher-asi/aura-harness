@@ -81,7 +81,7 @@ fn test_input_shows_image_chips_and_pasted_newlines() {
     let input_row = &rows[rows.len() - INPUT_FROM_BOTTOM];
     let first_row = &rows[rows.len() - INPUT_FROM_BOTTOM - 1];
     assert!(input_row.contains("│    second [image 1]"), "{input_row:?}");
-    assert!(first_row.contains("│ →  first "), "{first_row:?}");
+    assert!(first_row.contains("│ +  first "), "{first_row:?}");
     assert!(!first_row.contains('↵') && !input_row.contains('↵'));
 
     let spans = super::super::input::prose_spans("see @src/a.rs and [image 2] me@x", &theme);
@@ -186,7 +186,7 @@ fn test_header_shows_local_and_model_moves_to_the_footer() {
     );
 
     let input_row = &rows[n - INPUT_FROM_BOTTOM];
-    assert!(input_row.contains("│ →  Ask anything"), "{input_row:?}");
+    assert!(input_row.contains("│ +  Ask anything"), "{input_row:?}");
     assert!(!input_row.contains("]$ "), "{input_row:?}");
     assert!(!input_row.contains("qwen3:4b"), "{input_row:?}");
 
@@ -202,4 +202,26 @@ fn test_header_shows_local_and_model_moves_to_the_footer() {
         "the placement switch ends the footer: {footer:?}"
     );
     assert!(!footer.contains("/model"));
+}
+
+#[test]
+fn test_the_plus_is_drawn_and_attached_files_show_with_a_remove_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.pdf");
+    std::fs::write(&path, b"%PDF").unwrap();
+    let mut app = app_with_model(None);
+    let rows = render_rows(&mut app, 120);
+    assert!(
+        rows[rows.len() - INPUT_FROM_BOTTOM].contains("\u{2502} +  Ask anything"),
+        "the + sits where the prompt starts"
+    );
+    assert!(app.input_attach_area().is_some(), "and can be clicked");
+
+    app.attach_path(&path).unwrap();
+    let screen = render_rows(&mut app, 120).join("\n");
+    assert!(screen.contains(" ATTACHED "), "{screen}");
+    assert!(
+        screen.contains("[file 1] report.pdf \u{b7} 4 B  \u{2715}"),
+        "{screen}"
+    );
 }
