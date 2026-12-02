@@ -1,9 +1,6 @@
 //! Chat lines for each message, kept between frames.
 
 mod codes;
-// Built from once the App hands the chat to a front end (phase 2 of
-// `docs/desktop-native-chat.md`).
-#[allow(dead_code)]
 pub(crate) mod doc;
 mod group;
 mod header;
