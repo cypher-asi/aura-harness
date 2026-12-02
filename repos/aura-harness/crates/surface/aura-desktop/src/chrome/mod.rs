@@ -11,7 +11,7 @@
 //! box left of it. A panel whose lists can show the whole project's items
 //! rather than the active agent's ends in a `*` box, outlined like a shown
 //! tab while it is on, left of its expand box. A tab shown as its icon,
-//! HOST's computer or BENCH's wrench, has a square box left of that, lit
+//! HOST's computer or BENCH's tools, has a square box left of that, lit
 //! as the other tabs are.
 //!
 //! The dividers between panels live here too: bands over the gap between
@@ -22,7 +22,6 @@
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
-pub(crate) mod glyphs;
 mod layout;
 mod quads;
 mod tabs;
