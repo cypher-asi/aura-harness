@@ -76,6 +76,8 @@ impl Dialog {
 /// What stands over the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalKind {
+    /// The power menu, or the stop it started, over everything
+    Power,
     /// A tool call waiting for the user's answer, over any dialog
     Approval,
     Dialog(Dialog),
@@ -107,6 +109,9 @@ impl App {
     /// What stands over the screen, taking keys and the pointer first.
     #[must_use]
     pub const fn modal(&self) -> Option<ModalKind> {
+        if self.power.stage.is_some() {
+            return Some(ModalKind::Power);
+        }
         if matches!(self.chat_state, AppState::AwaitingApproval) {
             return Some(ModalKind::Approval);
         }
@@ -223,6 +228,7 @@ impl App {
     /// opened it), any other dialog closed.
     pub(super) fn dismiss_modal(&mut self) {
         match self.modal() {
+            Some(ModalKind::Power) => self.dismiss_power(),
             Some(ModalKind::Approval) => self.deny_approval(),
             Some(ModalKind::Dialog(Dialog::FolderPicker)) => self.cancel_folder_picker(),
             Some(ModalKind::Dialog(_)) => self.close_dialog(),
@@ -250,6 +256,10 @@ impl App {
     /// wheel moves through a list.
     pub(super) fn modal_mouse(&mut self, modal: ModalKind, mouse: MouseEvent) {
         self.release_pointer();
+        if modal == ModalKind::Power {
+            self.power_mouse(mouse);
+            return;
+        }
         let inside = self
             .modals
             .area

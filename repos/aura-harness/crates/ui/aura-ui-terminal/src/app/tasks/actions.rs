@@ -28,7 +28,11 @@ impl App {
             Some(TaskRow::Task { .. } | TaskRow::Round { .. }) => {
                 self.open_selected_task_agent();
             }
-            Some(TaskRow::Day { .. }) | None => {}
+            Some(TaskRow::Day { .. }) => {
+                let selected = self.task_list.selected;
+                self.task_list.toggle_day(selected);
+            }
+            None => {}
         }
     }
 
@@ -182,8 +186,11 @@ impl App {
     /// or an item, go to the task doing it.
     pub(in crate::app) fn task_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
         let index = self.task_row_at(column, row)?;
-        self.task_list.select(index);
         let target = *self.task_list.rows.get(index)?;
+        if matches!(target, TaskRow::Day { .. }) {
+            return None;
+        }
+        self.task_list.select(index);
         let plan = !matches!(target, TaskRow::Plan { plan: None, .. });
         let task = matches!(target, TaskRow::Todo { .. } | TaskRow::Item { .. });
         let offered = [(MenuItem::OpenPlan, plan), (MenuItem::GoToTask, task)];
@@ -212,6 +219,10 @@ impl App {
         let Some(index) = self.task_row_at(column, row) else {
             return;
         };
+        if matches!(self.task_list.rows.get(index), Some(TaskRow::Day { .. })) {
+            self.task_list.toggle_day(index);
+            return;
+        }
         self.task_list.select(index);
         let Some(&target) = self.task_list.rows.get(index) else {
             return;
@@ -228,8 +239,8 @@ impl App {
         }
     }
 
-    /// The row at (`column`, `row`) on screen; `None` off the rows and
-    /// on a day's header, which is neither lit nor clicked.
+    /// The row at (`column`, `row`) on screen, a day's header too;
+    /// `None` off the rows.
     pub(in crate::app) fn task_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let rows = self
             .areas
@@ -238,11 +249,6 @@ impl App {
         let index = self
             .task_list
             .row_at_line(self.areas.tasks_scroll, usize::from(row - rows.y))?;
-        let is_row = self
-            .task_list
-            .rows
-            .get(index)
-            .is_some_and(|row| !matches!(row, TaskRow::Day { .. }));
-        is_row.then_some(index)
+        (index < self.task_list.rows.len()).then_some(index)
     }
 }

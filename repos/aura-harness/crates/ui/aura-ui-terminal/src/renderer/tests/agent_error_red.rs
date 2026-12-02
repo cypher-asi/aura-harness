@@ -93,10 +93,11 @@ fn every_error_state_reads_in_the_stop_buttons_red_on_its_members_row() {
         let row = format!("Failed: {}", words(why, 2));
         assert_eq!(cell_at(&buffer, &row).fg, stop, "{state}: MEMBERS row");
         let name_row = row_of(&buffer, &row) - 1;
-        let icon = (0..buffer.area.width)
+        // The dot of an agent row, on the side panel's right of the chat.
+        let icon = (80..buffer.area.width)
             .map(|x| &buffer[(x, name_row)])
-            .find(|cell| cell.symbol() == "!")
-            .expect("the failed member's icon");
+            .find(|cell| cell.symbol() == "●")
+            .expect("the failed member's dot");
         assert_eq!(icon.fg, stop, "{state}: MEMBERS icon");
     }
 }

@@ -234,3 +234,41 @@ fn clicking_a_panel_tab_swipes_its_accent_frame_by_frame_until_it_rests() {
     assert_eq!(stage.chat().accent, Some(AccentSpan::on(1)));
     assert!(!stage.shell.dirty(), "at rest, no more frames");
 }
+
+#[test]
+fn the_power_box_opens_the_power_menu_in_the_front_tab() {
+    let mut stage = stage();
+    assert!(stage.shell.tabs.front().tui.modal().is_none());
+    stage.click(Hit::Power, MouseButton::Left);
+    assert!(
+        stage.shell.tabs.front().tui.modal().is_some(),
+        "the menu is open"
+    );
+    assert!(
+        stage.shell.take_effects().is_empty(),
+        "the window stays open"
+    );
+}
+
+#[test]
+fn a_power_exit_in_any_tab_closes_the_window_once() {
+    use aura_ui::events::{BuildCheck, PowerProgress, PowerStop, StopStage};
+    let mut stage = stage();
+    stage.shell.session_ended();
+    assert!(stage.shell.take_effects().is_empty(), "no stop, no exit");
+
+    let stopped = UiCommand::PowerProgress(PowerProgress {
+        stop: PowerStop::Restart,
+        stage: StopStage::Stopped {
+            unfinished: 0,
+            check: BuildCheck::Passed,
+        },
+    });
+    stage.shell.tabs.apply(stopped);
+    assert_eq!(stage.shell.take_effects(), [Effect::Exit]);
+    assert_eq!(
+        stage.shell.power_exit(),
+        Some(aura_ui_terminal::PowerExit::Relaunch)
+    );
+    assert!(stage.shell.take_effects().is_empty(), "once");
+}

@@ -1,6 +1,6 @@
 //! Events the UI sends to the application logic.
 
-use super::{Attachment, BenchRequest, LogRequest, RewindScope};
+use super::{Attachment, BenchRequest, LogRequest, PowerStop, RewindScope};
 #[cfg(doc)]
 use super::{ProcessSummary, QueuedItemView, UiCommand};
 use crate::mode_command::{ApprovalLevel, PermissionMode};
@@ -69,6 +69,10 @@ pub enum UiEvent {
 
     /// User requested to quit
     Quit,
+
+    /// User picked Shut down or Restart in the power menu: stop all work
+    /// at a safe point, check the build, report `UiCommand::PowerProgress`
+    PowerStop(PowerStop),
 
     /// User requested status display
     ShowStatus,
