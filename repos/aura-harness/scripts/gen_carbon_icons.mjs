@@ -47,6 +47,7 @@ const ICONS = [
   ["AGENT", "bot"],
   ["KEY", "password"],
   ["POWER", "power"],
+  ["USER", "user"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));

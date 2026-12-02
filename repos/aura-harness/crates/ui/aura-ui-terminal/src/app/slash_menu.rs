@@ -31,6 +31,14 @@ const fn command(name: &'static str, description: &'static str) -> SlashCommand 
 /// Commands offered by the menu, in display order.
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
     command("help", "Show help"),
+    command("home", "Bring the Home app to the front"),
+    command("profile", "Show your profile: account, plans and activity"),
+    SlashCommand {
+        name: "settings",
+        args: "[area]",
+        description: "Open Settings: appearance, models, permissions, notifications…",
+        needs_args: false,
+    },
     command("new", "New session (reset context)"),
     SlashCommand {
         name: "resume",

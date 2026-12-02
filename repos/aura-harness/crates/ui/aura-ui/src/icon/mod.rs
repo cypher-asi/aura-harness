@@ -80,11 +80,13 @@ pub enum Icon {
     Key,
     /// Shut down, restart or force quit the app (`power`)
     Power,
+    /// The user, their profile (`user`)
+    User,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -111,6 +113,7 @@ impl Icon {
         Self::Agent,
         Self::Key,
         Self::Power,
+        Self::User,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -142,6 +145,7 @@ impl Icon {
             Self::Agent => "@",
             Self::Key => "⚿",
             Self::Power => "⏻",
+            Self::User => "☺",
         }
     }
 
@@ -179,6 +183,7 @@ impl Icon {
             Self::Agent => "\u{10F017}",
             Self::Key => "\u{10F018}",
             Self::Power => "\u{10F019}",
+            Self::User => "\u{10F01A}",
         }
     }
 
@@ -240,6 +245,7 @@ impl Icon {
             Self::Agent => "bot",
             Self::Key => "password",
             Self::Power => "power",
+            Self::User => "user",
         }
     }
 
@@ -272,6 +278,7 @@ impl Icon {
             Self::Agent => carbon::AGENT,
             Self::Key => carbon::KEY,
             Self::Power => carbon::POWER,
+            Self::User => carbon::USER,
         }
     }
 

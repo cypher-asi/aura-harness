@@ -309,7 +309,13 @@ fn hosts_icon_is_a_square_tab_box_left_of_the_star_box() {
 fn agents_with_bench() -> (Model, PaneTab) {
     let bench = PaneTab::Agents(AgentsTab::Bench);
     let mut model = four_panes();
-    model.panes[0].tabs = AgentsTab::LABELLED.map(PaneTab::Agents).to_vec();
+    let labelled = [
+        AgentsTab::Channels,
+        AgentsTab::Projects,
+        AgentsTab::Roster,
+        AgentsTab::Workflows,
+    ];
+    model.panes[0].tabs = labelled.map(PaneTab::Agents).to_vec();
     model.panes[0].icon_tab = Some(bench);
     (model, bench)
 }

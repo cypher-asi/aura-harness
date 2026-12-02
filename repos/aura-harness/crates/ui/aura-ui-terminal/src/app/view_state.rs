@@ -199,7 +199,8 @@ impl App {
     /// panel is maximized over it, and with no agent on screen.
     #[must_use]
     pub fn record_panel_visible(&self) -> bool {
-        self.panels.record_visible
+        self.shell.app.is_home()
+            && self.panels.record_visible
             && !self.panels.chat_expanded
             && !self.side_maximized()
             && !self.no_agent_on_screen()
@@ -215,7 +216,8 @@ impl App {
     /// Check if the Swarm panel is visible.
     #[must_use]
     pub const fn swarm_panel_visible(&self) -> bool {
-        self.panels.swarm_visible && !self.panels.chat_expanded
+        // Profile and Settings list their areas in it.
+        !self.shell.app.is_home() || (self.panels.swarm_visible && !self.panels.chat_expanded)
     }
 
     /// Check if the Sandbox panel is visible. While a channel is open it
@@ -232,7 +234,7 @@ impl App {
         // An open workflow's runs and settings take the right column, though
         // no agent is on screen with it.
         let something = !self.no_agent_on_screen() || self.workflow.is_some();
-        shown && !self.panels.chat_expanded && something
+        self.shell.app.is_home() && shown && !self.panels.chat_expanded && something
     }
 
     /// Whether the chat panel fills the screen, the other panels hidden.

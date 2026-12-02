@@ -66,9 +66,10 @@ fn test_channels_tab_lists_channels_over_new_channel() {
     );
     // The row is the slug and nothing else: no description.
     assert!(!rows[channel].contains("Ship it"), "{}", rows[channel]);
-    // "+ New channel" is pinned to the panel's last row, above its border.
+    // "+ New channel" is pinned to the section's last row, above the
+    // next section's heading.
     assert!(
-        rows[new_channel + 1].contains('└'),
+        rows[new_channel + 1].contains("▸  PROJECTS"),
         "{}",
         rows[new_channel + 1]
     );
@@ -157,11 +158,15 @@ pub(super) fn channel_info_app(project: Option<crate::events::ChannelProjectView
     app
 }
 
-/// The first of `rows` containing `needle` and not `PROJECTS`, which
-/// the left panel may show.
+/// The first of `rows` containing `needle` right of the left panel,
+/// whose section headings may say `PROJECTS` or `CHANNELS`.
 pub(super) fn info_row(rows: &[String], needle: &str) -> usize {
+    let past_left = |row: &String| {
+        row.split_once("│ │")
+            .map_or(row.clone(), |(_, rest)| rest.to_string())
+    };
     rows.iter()
-        .position(|row| row.contains(needle) && !row.contains("PROJECTS"))
+        .position(|row| past_left(row).contains(needle))
         .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", rows.join("\n")))
 }
 
