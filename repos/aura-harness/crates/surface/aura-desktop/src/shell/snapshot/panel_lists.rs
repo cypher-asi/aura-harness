@@ -10,6 +10,7 @@ use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
     AgentDefinitionSummary, AgentSummary, ChannelSummary, IntegrationState, IntegrationView,
     ProcessKind, ProcessStatus, ProcessSummary, RecordStatus, RecordSummary, UiCommand,
+    VaultEntryState, VaultEntryView, VaultView,
 };
 use aura_ui_terminal::components::CellState;
 use aura_ui_terminal::view::ListRow;
@@ -210,6 +211,49 @@ fn integrations_paint_their_dots_from_their_view_under_a_menu() {
     hover(&mut h, INTEGRATIONS, 1);
     click(&mut h, MouseButton::Right);
     same_both_ways("lists-integrations-menu", &mut h);
+}
+
+#[test]
+fn the_vault_paints_its_entries_in_the_integrations_place_under_a_menu() {
+    let mut h = stage();
+    seed(&mut h);
+    let entry = |name: &str, state| VaultEntryView {
+        name: name.into(),
+        state,
+        fingerprint: "3f9a0c12".into(),
+        version: 1,
+        ..VaultEntryView::default()
+    };
+    h.apply([UiCommand::SetIntegrations(Vec::new())]);
+    open(&mut h, INTEGRATIONS);
+    h.shell.tabs.front_mut().tui.open_vault();
+    let view = VaultView {
+        persistent: true,
+        entries: vec![
+            entry("integration.render-network", VaultEntryState::Ok),
+            entry("otoy.login", VaultEntryState::Expiring),
+            entry("notes.pin", VaultEntryState::Unused),
+        ],
+        ..VaultView::default()
+    };
+    h.apply([UiCommand::SetVault(Box::new(view))]);
+    h.shell.frame(h.now);
+    let names: Vec<String> = list_of(&h, INTEGRATIONS)
+        .rows
+        .iter()
+        .filter_map(ListRow::item)
+        .map(|item| item.name.clone())
+        .collect();
+    assert_eq!(
+        names,
+        ["integration.render-network", "otoy.login", "notes.pin"]
+    );
+    same_both_ways("lists-vault", &mut h);
+
+    let login = row_named(&h, INTEGRATIONS, "otoy.login");
+    hover(&mut h, INTEGRATIONS, login);
+    click(&mut h, MouseButton::Right);
+    same_both_ways("lists-vault-menu", &mut h);
 }
 
 #[test]

@@ -69,6 +69,7 @@ mod offline_cloud;
 mod open_plan;
 mod placement_overrides;
 mod plan_fallback;
+mod power_stop;
 mod provider;
 mod provider_factory;
 mod queue_edits;

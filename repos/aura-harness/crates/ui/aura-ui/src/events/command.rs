@@ -415,6 +415,8 @@ pub enum UiCommand {
     /// `Database offline, 3 changes waiting to sync`, or `None` to clear
     /// it.
     SetDbSync(Option<String>),
+    /// A power stop moved on (`UiEvent::PowerStop`); every tab shows it
+    PowerProgress(PowerProgress),
 
     /// Update the model selector contents and the current model
     SetModels {
@@ -480,6 +482,15 @@ pub enum UiCommand {
     Channel(crate::events::ChannelCommand),
     /// Every integration, in the Integrations panel's order
     SetIntegrations(Vec<crate::events::IntegrationView>),
+    /// The VAULT screen: every entry, without values
+    SetVault(Box<crate::events::VaultView>),
+    /// The value of entry `name`, for the clipboard only; never drawn
+    CopySecret {
+        /// The entry
+        name: String,
+        /// Its value
+        value: crate::events::RevealedSecret,
+    },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
     WorkflowUpdate(crate::events::WorkflowUpdate),
 }

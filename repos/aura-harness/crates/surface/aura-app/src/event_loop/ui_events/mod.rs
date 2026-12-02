@@ -11,6 +11,7 @@ mod session;
 mod views;
 
 use super::approvals::Answer;
+use super::power_stop::LoopEnd;
 use super::{auth, policies, LoopState};
 use aura_ui::{UiCommand, UiEvent};
 use tokio::sync::mpsc;
@@ -30,16 +31,20 @@ enum Domain {
     Account,
 }
 
-/// Returns `true` if the loop should break (quit).
+/// Returns how the loop ends when `event` ends it: a quit, or a power
+/// stop.
 pub(super) async fn handle_ui_event(
     state: &mut LoopState<'_>,
     event: UiEvent,
     link_outcomes: &mpsc::Sender<auth::LinkOutcome>,
-) -> bool {
+) -> Option<LoopEnd> {
     match domain_of(&event) {
         Domain::Quit => {
-            debug!("Quit received");
-            return true;
+            debug!(?event, "Quit received");
+            return Some(match event {
+                UiEvent::PowerStop(stop) => LoopEnd::Power(stop),
+                _ => LoopEnd::Quit,
+            });
         }
         Domain::Chat => chat::handle(state, event).await,
         Domain::Queue => queue::handle(state, event).await,
@@ -50,7 +55,7 @@ pub(super) async fn handle_ui_event(
         Domain::Places => places::handle(state, event).await,
         Domain::Account => account::handle(state, event, link_outcomes).await,
     }
-    false
+    None
 }
 
 /// The domain whose handler takes `event`. The match has no wildcard, so
@@ -58,7 +63,7 @@ pub(super) async fn handle_ui_event(
 fn domain_of(event: &UiEvent) -> Domain {
     use UiEvent as E;
     match event {
-        E::Quit => Domain::Quit,
+        E::Quit | E::PowerStop(_) => Domain::Quit,
         E::UserMessage { .. } | E::RunCommand { .. } | E::Cancel(_) => Domain::Chat,
         E::CondenseNow { .. } => Domain::Chat,
         E::StopCommand(_) | E::Compact { .. } | E::BuildPlan { .. } => Domain::Chat,
@@ -88,7 +93,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::LoadOlderMerges { .. } | E::QueueAction { .. } | E::Integration { .. } => Domain::Places,
         E::UpdateChannel { .. } | E::ArchiveChannel(_) | E::PlanInChannel { .. } => Domain::Places,
         E::ListSandbox(_) | E::ReadSandboxFile(_) => Domain::Places,
-        E::WorkflowRequest(_) => Domain::Places,
+        E::WorkflowRequest(_) | E::Vault(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
         E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) => Domain::Account,
     }

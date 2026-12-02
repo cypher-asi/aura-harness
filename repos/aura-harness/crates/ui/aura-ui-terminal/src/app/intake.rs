@@ -40,7 +40,11 @@ impl App {
                 break;
             }
         }
+        let gone = rx.is_closed() && rx.is_empty();
         self.link.command_rx = Some(rx);
+        if gone {
+            self.session_gone();
+        }
     }
 
     /// How many of the agents' commands wait to be applied.

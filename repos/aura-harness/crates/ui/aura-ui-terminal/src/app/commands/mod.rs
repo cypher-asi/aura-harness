@@ -119,6 +119,8 @@ impl App {
             } => self.upsert_flow(&agent_id, lanes, nodes),
             UiCommand::BenchList { benches } => self.cmd_bench_list(benches),
             UiCommand::SetIntegrations(integrations) => self.set_integrations(integrations),
+            UiCommand::SetVault(view) => self.set_vault(*view),
+            UiCommand::CopySecret { name, value } => self.copy_secret(&name, &value),
             UiCommand::WorkflowUpdate(update) => self.workflow_update(update),
             UiCommand::BenchUpsert(view) => self.cmd_bench_upsert(*view),
             UiCommand::BenchSessions {
@@ -147,6 +149,7 @@ impl App {
                 self.account.api_active = active;
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
+            UiCommand::PowerProgress(progress) => self.power_progress(progress),
             UiCommand::SetModels {
                 options,
                 current,

@@ -50,8 +50,12 @@ fn boxes_follow_each_other_and_the_title_takes_the_rest() {
     for pair in layout.controls.windows(2) {
         assert!(pair[1].x > end(pair[0]));
     }
-    let close = layout.controls[2];
-    assert!((end(close) - (model.x + model.width)).abs() <= 1.0);
+    let power = layout.controls[3];
+    assert!(
+        power.x > end(layout.controls[2]),
+        "the power box is right of close"
+    );
+    assert!((end(power) - (model.x + model.width)).abs() <= 1.0);
     assert_eq!(title.text, "AURA-HARNESS");
     let bottom = layout.plus.y + layout.plus.height;
     assert!((bottom - height(&model.metrics)).abs() < f32::EPSILON);
@@ -98,6 +102,7 @@ fn the_pointer_hits_what_is_drawn() {
     assert_eq!(layout.hit(middle(layout.controls[0])), Some(Hit::Minimize));
     assert_eq!(layout.hit(middle(layout.controls[1])), Some(Hit::Maximize));
     assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Close));
+    assert_eq!(layout.hit(middle(layout.controls[3])), Some(Hit::Power));
 }
 
 #[test]
@@ -119,6 +124,7 @@ fn the_window_boxes_stay_reachable_when_tabs_crowd_the_bar() {
     assert_eq!(layout.title, None);
     assert_eq!(layout.status, None);
     assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Close));
+    assert_eq!(layout.hit(middle(layout.controls[3])), Some(Hit::Power));
     let toggle = middle(layout.side_toggle);
     assert_eq!(layout.hit(toggle), Some(Hit::SideToggle));
 }
