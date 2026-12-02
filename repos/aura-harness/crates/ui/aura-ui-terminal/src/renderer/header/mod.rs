@@ -277,7 +277,7 @@ impl HeaderInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Title<'a> {
     /// What the panel shows, in capitals as the tab labels are:
-    /// `#ZODE`, `REVIEWER`, `RECORD #60`
+    /// `REVIEWER`, `COMPARE 2`, `RECORD #60`
     Name(&'a str),
     /// A file's or an image's path, as it is, since case matters in a
     /// path: `src/main.rs`

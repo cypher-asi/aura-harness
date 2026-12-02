@@ -246,7 +246,7 @@ fn a_click_opens_the_workflow_in_the_main_area() {
     assert!(!app.app_empty());
     assert_eq!(
         app.app_chat_title(),
-        Some(("deploy".to_string(), "webhook · 3 nodes".to_string()))
+        Some((Some("deploy".to_string()), "webhook · 3 nodes".to_string()))
     );
     assert_eq!(sent(&mut rx), None);
     // Gone from the list, it closes.
