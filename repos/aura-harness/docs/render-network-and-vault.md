@@ -468,7 +468,8 @@ agent that needs a render asks a local `render` agent by mail.
 
 If Render refuses or delays API access, three things still work:
 
-- **Assisted mode** (part of R3, no Render API): the agent packs and
+- **Assisted mode** (part of R3, built: `batch-renders` writes the note
+  as `renders/RENDER-NETWORK.md`; no Render API): the agent packs and
   checks the ZIP and computes the estimate. It writes a note saying
   which file to upload, the job settings and the expected cost. The user
   uploads and submits in Render's web app or the Manager, then drops the
@@ -864,7 +865,7 @@ days or crosses the hub-node protocol.
 | **C2** | L | Integration tools for cloud agents through the hub: tools listed in the run request, the `IntegrationCall`/`IntegrationResult` mesh frames, `NODE_PROTOCOL` raised, access and limits on the hub. Brings Runpod to cloud agents too | — (independent of the vault) |
 | **R1** | M | Render Network control plane: client, the manifest, Test, the Read, Spends and `cancel_job` tools, the limits and spend ledger, against a fake Render server in tests. The token lives in today's store (and in the vault once V2 lands, with no change here) | 0 |
 | **R2** | M | Render transfers: chunked upload, download into `renders/<job>/`, size and disk checks, background transfers with `transfer_status` and an inbox line, the workspace root in `IntegrationContext` | R1 |
-| **R3** | S | `render.md`, the `batch-renders` and `blender-render-settings` skills (packing, test frame, estimate, approve, download), and assisted mode; `docs/integrations.md`'s Render Network section | R1 (assisted mode needs only 0's answer) |
+| **R3** (built) | S | `render.md`, the `batch-renders` and `blender-render-settings` skills (packing, test frame, estimate, approve, download), and assisted mode; `docs/integrations.md`'s Render Network section | R1 (assisted mode needs only 0's answer) |
 | **R4** | M | Render for cloud agents: spending tools through C2, transfers on the node with presigned URLs or the host-bound transfer token | R2, C1, C2 |
 | **X** | L | *Optional:* `run_command` gets `secrets: [name]`, injected as env variables for that command, with every form of the value (plain, base64, URL-encoded) replaced by `[secret:name]` in its output. Breaks "agents never see secrets" (section 4), so only if the user wants it | V2 |
 
