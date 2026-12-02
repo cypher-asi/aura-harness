@@ -341,21 +341,22 @@ fn channel_posts_render_between_history_messages_by_time() {
 }
 
 #[test]
-fn channel_chat_header_names_the_channel_beside_the_terminal() {
+fn channel_chat_header_shows_its_tabs_without_a_channel_tag() {
     use crate::app::ChatTab;
     use crossterm::event::MouseButton;
     let mut app = channel_chat_app("co");
     let rows = render_rows(&mut app, 140);
     let screen = rows.join("\n");
-    // The chat bar: CHAT and TERMINAL, then `#ZODE` with its title. The
-    // list's row on the left shows only the slug.
+    // The chat bar: CHAT and TERMINAL from its left border, the channel's
+    // title in the info cell, and no `#ZODE` tag before the tabs.
     let bar = rows
         .iter()
-        .find(|row| {
-            row.contains("#ZODE") && row.contains("Zode release") && row.contains("TERMINAL")
-        })
-        .unwrap_or_else(|| panic!("no #zode in the chat bar:\n{screen}"));
-    assert!(bar.contains("CHAT"), "{bar}");
+        .find(|row| row.contains("Zode release") && row.contains("TERMINAL"))
+        .unwrap_or_else(|| panic!("no chat bar with the channel's title:\n{screen}"));
+    assert!(!bar.contains("#ZODE"), "{bar}");
+    let tabs = app.areas.chat_tabs.expect("the chat bar's tabs");
+    let after_border: String = bar.chars().skip(usize::from(tabs.x) + 1).collect();
+    assert!(after_border.trim_start().starts_with("CHAT"), "{bar}");
     assert!(!bar.contains("LOG"), "{bar}");
     assert!(screen.contains("Message #zode"), "{screen}");
 

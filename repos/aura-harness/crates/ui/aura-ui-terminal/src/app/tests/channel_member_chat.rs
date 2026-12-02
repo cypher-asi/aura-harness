@@ -156,9 +156,9 @@ fn test_a_member_chat_sends_to_the_member_and_names_it() {
     switch_request(&mut rx);
     assert_eq!(app.app_placeholder().as_deref(), Some("Message RE36"));
     assert_eq!(
-        app.channel_chat_title().map(|(slug, _)| slug).as_deref(),
-        Some("#zode"),
-        "the channel's own title, which the member's covers"
+        app.channel_chat_info(),
+        Some(String::new()),
+        "the channel's own bar, which the member's covers"
     );
     assert_eq!(
         app.member_chat_title(),
