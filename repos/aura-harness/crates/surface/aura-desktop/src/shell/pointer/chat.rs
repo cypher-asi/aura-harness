@@ -69,6 +69,16 @@ impl Shell {
         true
     }
 
+    /// A left press at `in_grid` on the input's text the window draws
+    /// puts the cursor there; the UI still hears the press.
+    pub(super) fn press_input_text(&mut self, in_grid: Point) {
+        let at = self.chat_point(in_grid);
+        if let Some(chars) = self.painter.chat().input().char_at(at) {
+            self.tabs.front_mut().tui.set_input_cursor(chars);
+            self.dirty = true;
+        }
+    }
+
     /// The left button came up after a press the chat took. Returns
     /// whether there was one.
     pub(super) fn release_chat(&mut self) -> bool {

@@ -482,6 +482,34 @@ the reason is given.
     written layout's quads by its `Arc` and the atlas's generation. The
     spinner and the working line are painted from `HostedChat::tail`
     each frame and cost nothing measurable.
+19. **Native input (phase 9b).** The App keeps laying the input out in
+    cells: where its text wraps (by cell widths, so a row set in Inter
+    ends short of the box rather than overflowing it), how tall the box
+    is, which rows show, the `+` and stop buttons and their hover, the
+    ATTACHED strip with its captions and ✕ buttons, every hit area and
+    every attachment rule. With the chat hosted it leaves the typed
+    text's cells and the strip's thumbnails blank and publishes
+    `App::hosted_input()` (`HostedInput`: the shown rows as spans, the
+    bytes of each `[image N]`, `[file N]` and `@path` chip, the caret,
+    the placeholder) and `App::pending_thumbs()`, with `App::input_clip()`
+    for what menus and modals cover. The desktop sets each row in the
+    prose face on its grid row (decision 3), shades the chips, draws the
+    caret on the cursor's blink, decodes the strip's thumbnails on the
+    thumbnail worker (`desktop/chat/input.rs`), and puts the cursor where
+    a press on the text lands (`App::set_input_cursor`). Up, Down,
+    history, the slash and mention menus, `request_attach`,
+    `take_attach_request`, `ask_attach_path`, drops and the sending… and
+    failed chips are unchanged, as they were the App's already; tests
+    cover the `+`, the ✕ hover and click, the attach-path prompt, a
+    dropped file's chip and a waiting image's thumbnail with the native
+    input on. The terminal draws its input as before.
+20. **IME (phase 9b).** The window allows an input method only while
+    the input is drawn natively and keeps its candidate window under the
+    caret (`shell/window/ime.rs`). Text being composed is drawn at the
+    caret, shaded like a chip, and never reaches the App; while it is
+    being composed, keys are the input method's and the window does not
+    type them. A commit is typed once: a commit of exactly what the last
+    key press typed (systems that send both) is dropped (`shell/ime.rs`).
 
 ## 7. Progress
 
@@ -491,8 +519,9 @@ the reason is given.
 | 1 | Landed: `ChatDoc` (`terminal/view/chat/`) and its builder; a reply being written settles at blank lines no later text can change and builds only what is new, equal to building it whole; `Attachments` from `MessageData.attachments`, keyed by `(upload_id, name)`. Nothing draws from it yet |
 | 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy read blank cells while hosted until phase 7 |
 | 4 | Landed: `AURA_DESKTOP_NATIVE_CHAT=1` turns on `set_host_chat` and paints the conversation from the doc (`desktop/chat/{block,code,attach,paint}.rs`): prose, headings, lists, quotes and notices as rich text wrapped in pixels with inline code shaded, code in a rounded box with its language and a Carbon copy icon, tables in monospace columns, the user's messages on a rounded band, steps, diffs and the working line through the grid's brush (`paint::paint_cells`), file cards (Carbon file icon, chip, name, size) and image placeholders of the thumbnail's size. Only the blocks on screen are laid out (following the end, or from the grid's anchor block when scrolled up); each block's quads are kept by id and revision and cut to `chat_clip`. A CPU-raster snapshot (`shell/snapshot/native_chat.rs`) covers a message with an image and a file |
-| 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13). The native input box and IME are still to come |
+| 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13) |
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
 | 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles is not built yet |
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
 | 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |
+| 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |

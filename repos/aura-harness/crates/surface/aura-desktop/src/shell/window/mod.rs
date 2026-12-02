@@ -17,6 +17,7 @@
 //! them a few milliseconds' worth at a time, so a flood of them holds
 //! neither input nor frames up.
 
+mod ime;
 mod inbox;
 mod pacing;
 mod picker;
@@ -80,6 +81,7 @@ struct Handler {
     clipboard: Option<arboard::Clipboard>,
     /// The pointer's shape as the window was last told
     icon: CursorIcon,
+    ime: ime::ImeState,
     failure: Option<anyhow::Error>,
 }
 
@@ -127,6 +129,7 @@ pub fn run(
         screen: None,
         clipboard: None,
         icon: CursorIcon::Default,
+        ime: ime::ImeState::default(),
         failure: None,
     };
     event_loop
@@ -368,7 +371,7 @@ impl ApplicationHandler<Wake> for Handler {
                     text: event.text_with_all_modifiers().map(SmolStr::new),
                     key: event.logical_key,
                 };
-                self.shell.key_pressed(&press, Instant::now());
+                self.shell.key_from_window(&press, Instant::now());
             }
             #[allow(clippy::cast_possible_truncation)]
             WindowEvent::CursorMoved { position, .. } => {
@@ -381,6 +384,7 @@ impl ApplicationHandler<Wake> for Handler {
                     .button(button, state.is_pressed(), Instant::now());
             }
             WindowEvent::DroppedFile(path) => self.shell.path_dropped(&path),
+            WindowEvent::Ime(ime) => ime::heard(&mut self.shell, ime),
             WindowEvent::MouseWheel { delta, .. } => self.shell.wheel(delta, Instant::now()),
             #[allow(clippy::cast_possible_truncation)]
             WindowEvent::PinchGesture { delta, .. } => self.shell.pinch(delta as f32),
@@ -404,6 +408,7 @@ impl ApplicationHandler<Wake> for Handler {
             if frame {
                 window.request_redraw();
             }
+            self.ime.follow(window, &self.shell);
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(wake_at));
     }

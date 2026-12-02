@@ -51,7 +51,19 @@ impl Thumbs {
         bytes: &Arc<[u8]>,
         size: (u32, u32),
     ) -> Option<Thumb> {
-        let id = crate::text::hash_of(&(key, size));
+        self.get_by(crate::text::hash_of(&(key, size)), size, || {
+            Arc::clone(bytes)
+        })
+    }
+
+    /// The thumbnail `id` fitting `size`, from the bytes `bytes` gives,
+    /// asked for only when it is neither decoded nor being decoded.
+    pub fn get_by(
+        &mut self,
+        id: u64,
+        size: (u32, u32),
+        bytes: impl FnOnce() -> Arc<[u8]>,
+    ) -> Option<Thumb> {
         if let Some(at) = self.kept.iter().position(|(kept, _)| *kept == id) {
             let entry = self.kept.remove(at)?;
             let thumb = entry.1.clone();
@@ -60,7 +72,7 @@ impl Thumbs {
         }
         if self.asked.insert(id) {
             let (requests, _) = self.worker.get_or_insert_with(start);
-            if requests.send((id, Arc::clone(bytes), size)).is_err() {
+            if requests.send((id, bytes(), size)).is_err() {
                 self.asked.remove(&id);
             }
         }

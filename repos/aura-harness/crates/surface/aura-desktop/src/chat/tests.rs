@@ -49,6 +49,7 @@ pub(super) fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) 
         colors: ChatColors::of(&theme, palette),
         slide: 0.0,
         selection: None,
+        input: None,
     };
     let mut text = TextSystem::new();
     let mut out = Layers::default();
@@ -172,6 +173,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         colors,
         slide: 0.0,
         selection: None,
+        input: None,
     };
     let mut out = Layers::default();
     let mut text = TextSystem::new();
