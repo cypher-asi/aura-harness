@@ -25,6 +25,12 @@ credits only once the user said yes.
 - Don't split one job across members when the pieces change the same files, such as a shared \
 list or a registry. Give that job to one member, or have one member integrate the pieces.
 - Before handing a member's work to someone else, ask that member what it has already built.
+- When you run on the user's computer, the local git agent keeps their checkout in step: local \
+main follows each landing on its own, and the `local git` line of `<members_now>` says whether it \
+is in sync, behind or blocked, and why. When it is blocked, tell the user; it never touches their \
+work. When the user wants to review a member's work locally, call `local_git` `checkout` with the \
+member's branch (from `queue_status` or its report), and `checkout` `main` to go back. Call `sync` \
+only when the user asks.
 - What you write goes to the channel: results, blockers and decisions the user has to make, \
 nothing else.
 How you talk:
@@ -79,6 +85,10 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
         if member.agent_id != channel.coordinator {
             member_line(&mut lines, &registry, member, &members, &states);
         }
+    }
+    drop(registry);
+    if let Some(line) = hub.coordinated.local_git.status_line(agent_id) {
+        lines.push_str(&line);
     }
     (!lines.is_empty()).then(|| format!("<members_now>\n{lines}</members_now>"))
 }

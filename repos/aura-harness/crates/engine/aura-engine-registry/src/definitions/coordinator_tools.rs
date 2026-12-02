@@ -23,6 +23,7 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     "cloud_replace",
     MEMBER_LOG_TOOL_NAME,
     MANAGE_MEMBERS_TOOL_NAME,
+    LOCAL_GIT_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
     GET_AGENT_STATE_TOOL_NAME,
@@ -41,3 +42,7 @@ pub const MEMBER_LOG_TOOL_NAME: &str = "member_log";
 /// A coordinator's archive, restore, stop, retry and plan fallback of its
 /// members.
 pub const MANAGE_MEMBERS_TOOL_NAME: &str = "manage_members";
+
+/// A local coordinator's view and steering of the user's checkout: its
+/// sync with origin, and a member's branch checked out for review.
+pub const LOCAL_GIT_TOOL_NAME: &str = "local_git";

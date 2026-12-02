@@ -57,7 +57,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "delete_spec"
         | "create_plan" => C::MarkdownDocument,
 
-        "git_commit" | "git_start_task" => C::WorkspaceMutation,
+        "git_commit" | "git_start_task" | "local_git" => C::WorkspaceMutation,
 
         "run_command" | "job_kill" => C::Subprocess,
 

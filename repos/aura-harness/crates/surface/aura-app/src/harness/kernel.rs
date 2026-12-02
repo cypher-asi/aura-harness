@@ -72,6 +72,7 @@ impl KernelParts {
             self.hub.clone(),
         )));
         executor.register(Box::new(event_loop::MemberLogTool::new(self.hub.clone())));
+        executor.register(Box::new(event_loop::LocalGitTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::ManageMembersTool::new(
             self.hub.clone(),
         )));
