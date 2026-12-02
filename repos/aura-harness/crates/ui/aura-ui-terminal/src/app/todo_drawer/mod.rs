@@ -22,9 +22,10 @@
 //!
 //! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
 //! next [`paging::TODO_PAGE`] items still open, for the agent on screen; the
-//! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`. Folding
-//! it, another agent's list or a list that fits the first view again
-//! goes back to that view.
+//! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`. A
+//! `Show less` row after the last one loaded (or `Alt+L`) goes back to
+//! the first view, as do folding the drawer, another agent's list or a
+//! list that fits the first view again.
 //!
 //! Mouse: a left press on the header row folds or opens the drawer, one
 //! on the history row its history, one on an item opens the agent it was
@@ -85,6 +86,8 @@ pub(crate) struct TodoDrawer {
     more_row: Option<Rect>,
     /// Whether the pointer is on `+N more`
     more_hovered: bool,
+    /// Whether the pointer is on `Show less`
+    less_hovered: bool,
     /// The item under the pointer, by its place among those drawn
     hovered_item: Option<usize>,
     /// Whether the drawer fills the chat panel while open
@@ -173,8 +176,9 @@ impl App {
 
     /// Pointer state that changes how the drawer looks, so a move that
     /// leaves it as it was skips a redraw.
-    pub(super) const fn todo_drawer_pointer_state(&self) -> (bool, bool) {
-        (self.todo_drawer.hovered, self.todo_drawer.maximize_hovered)
+    pub(super) const fn todo_drawer_pointer_state(&self) -> (bool, bool, bool) {
+        let drawer = &self.todo_drawer;
+        (drawer.hovered, drawer.maximize_hovered, drawer.less_hovered)
     }
 
     /// Forget the pointer over the drawer, as when the mouse went
@@ -182,6 +186,7 @@ impl App {
     pub(super) fn drop_todo_drawer_hover(&mut self) {
         self.todo_drawer.hovered = false;
         self.todo_drawer.more_hovered = false;
+        self.todo_drawer.less_hovered = false;
         self.todo_drawer.hovered_item = None;
         self.todo_drawer.maximize_hovered = false;
     }
@@ -243,7 +248,7 @@ impl App {
     }
 
     /// Note what of the drawer the pointer at `column`, `row` is on: its
-    /// header, its `+N more`, an item, its maximize button.
+    /// header, its `+N more`, an item, `Show less`, its maximize button.
     fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
         let on_more = super::contains(self.todo_drawer.more_row, column, row);
         self.todo_drawer.more_hovered = on_more;
@@ -254,6 +259,7 @@ impl App {
             .iter()
             .position(|(area, _)| super::contains(Some(*area), column, row));
         self.hover_todo_maximize(column, row);
+        self.hover_todo_less(column, row);
     }
 
     /// Record where the header's `+N more` went this frame.
@@ -360,8 +366,8 @@ impl App {
     }
 
     /// Take a mouse event aimed at the drawer. Returns whether the drawer
-    /// used it: a left press on its header, its history row or an item,
-    /// or the wheel over rows it scrolls.
+    /// used it: a left press on its header, its history row, `Show less`
+    /// or an item, or the wheel over rows it scrolls.
     pub(super) fn todo_drawer_mouse(
         &mut self,
         kind: MouseEventKind,
@@ -370,7 +376,7 @@ impl App {
     ) -> bool {
         let on_header = super::contains(self.todo_drawer.header, column, row);
         if matches!(kind, MouseEventKind::Down(MouseButton::Left))
-            && self.click_todo_maximize(column, row)
+            && (self.click_todo_maximize(column, row) || self.click_todo_less(column, row))
         {
             return true;
         }

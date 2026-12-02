@@ -17,4 +17,5 @@ mod lists;
 mod menus;
 mod support;
 mod taller_rows;
+mod todo_show_less;
 mod window;
