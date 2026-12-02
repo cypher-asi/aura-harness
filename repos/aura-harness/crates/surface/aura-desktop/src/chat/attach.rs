@@ -182,6 +182,7 @@ fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Lay
         block: item_key(item),
         revision: crate::text::hash_of(&(item.bytes, &state)),
         element: item.index,
+        part: 0,
     };
     let layout = pen
         .layouts

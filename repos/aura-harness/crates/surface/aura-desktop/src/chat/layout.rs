@@ -20,6 +20,9 @@ pub struct ElementId {
     pub revision: u64,
     /// Its place in the block
     pub element: usize,
+    /// Which of the element's texts: a list item's mark or its words, a
+    /// line of code, a row of a table (`chat::select::text`)
+    pub part: usize,
 }
 
 /// What an element's layout depends on.
@@ -95,6 +98,7 @@ mod tests {
             block: 7,
             revision,
             element: 0,
+            part: 0,
         };
         let metrics = RichMetrics {
             size: 15.0,

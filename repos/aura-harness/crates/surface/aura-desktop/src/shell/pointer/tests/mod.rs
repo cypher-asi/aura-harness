@@ -13,6 +13,7 @@ use winit::window::CursorIcon;
 mod canvas;
 mod chat;
 mod chat_folds;
+mod chat_select;
 mod list_folds;
 mod lists;
 mod menus;

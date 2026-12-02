@@ -136,14 +136,17 @@ impl Cursor<'_, '_> {
             colors.text
         };
         match element {
-            Element::Header { sender, at_ms } => self.header(index, sender, *at_ms),
-            Element::Paragraph(spans) => self.prose(index, &rich_spans(spans, default), 0.0),
+            Element::Header { sender, at_ms } => {
+                let text = header_text(sender, *at_ms);
+                self.prose(0, &[plain(&text, SANS, colors.muted)], 0.0);
+            }
+            Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);
                 for span in &mut rich {
                     span.face.bold = true;
                 }
-                self.prose(index, &rich, 0.0);
+                self.prose(0, &rich, 0.0);
             }
             Element::List {
                 marker,
@@ -151,32 +154,36 @@ impl Cursor<'_, '_> {
                 task,
                 spans,
             } => {
-                self.list(index, (marker, *depth, *task), &rich_spans(spans, default));
+                self.list((marker, *depth, *task), &rich_spans(spans, default));
             }
             Element::Quote { depth, spans } => {
-                self.quote(index, *depth, &rich_spans(spans, default));
+                self.quote(*depth, &rich_spans(spans, default));
             }
             Element::Rule => self.rule(),
             Element::Space => self.y += self.pen.space.line,
-            Element::Code(code) => self.code(index, code),
-            Element::Table(table) => self.table(index, table),
+            Element::Code(code) => self.code(code),
+            Element::Table(table) => self.table(table),
             Element::Attachments(items) => {
                 let at = (self.y, &mut self.out, &mut self.spots);
                 self.y += attach::paint(self.pen, items, at);
             }
-            Element::Notice(spans) => self.marked(index, "* ", spans, colors.muted),
-            Element::Error(spans) => self.marked(index, "\u{2717} ", spans, colors.error),
+            Element::Notice(spans) => self.marked(NOTICE_MARK, spans, colors.muted),
+            Element::Error(spans) => self.marked(ERROR_MARK, spans, colors.error),
             Element::Meta(meta) => {
                 self.y += self.pen.space.line / 2.0;
-                self.prose(index, &[plain(meta, SANS, colors.muted)], 0.0);
+                self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0);
             }
-            Element::Mono(lines) => {
-                self.toggle_spot(lines);
-                let mut out = std::mem::take(&mut self.out);
-                self.y += self.pen.mono(lines, self.y, &mut out);
-                self.out = out;
-            }
+            Element::Mono(lines) => self.mono_rows(lines),
         }
+    }
+
+    /// Rows laid out in cells, through the grid's brush.
+    fn mono_rows(&mut self, lines: &[Line<'static>]) {
+        self.toggle_spot(lines);
+        self.cells_spots(lines);
+        let mut out = std::mem::take(&mut self.out);
+        self.y += self.pen.mono(lines, self.y, &mut out);
+        self.out = out;
     }
 
     /// The first of a block of steps' `lines` opens or closes them.
@@ -190,34 +197,63 @@ impl Cursor<'_, '_> {
         }
     }
 
-    /// The layout of element `index` from `spans`, in `metrics`.
+    /// Each of a run of `lines` laid out in cells, for selecting by
+    /// column: the row's text, its end trimmed as copying trims it.
+    fn cells_spots(&mut self, lines: &[Line<'static>]) {
+        let (left, width, row) = (self.pen.left, self.pen.width, self.pen.space.cell_h);
+        for (part, line) in lines.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let y = self.y + row * part as f32;
+            self.spots.push(Spot {
+                rect: [left, y, left + width, y + row],
+                kind: SpotKind::Cells {
+                    element: self.index,
+                    part,
+                    text: Arc::from(crate::chat::select::line_text(line)),
+                    cell: self.pen.space.cell_w,
+                },
+            });
+        }
+    }
+
+    /// The layout of text `part` of the element being painted from
+    /// `spans`, in `metrics`.
     pub(super) fn lay(
         &mut self,
-        index: usize,
+        part: usize,
         spans: &[RichSpan<'_>],
         metrics: RichMetrics,
     ) -> Arc<RichLayout> {
         let element = ElementId {
             block: self.block.id,
             revision: self.block.revision,
-            element: index,
+            element: self.index,
+            part,
         };
         let key = LayoutKey::new(element, metrics, 0);
         self.pen.layouts.layout(key, || spans.to_vec())
     }
 
-    /// Write `layout` at `x` from the left edge, on the next line.
-    pub(super) fn write(&mut self, layout: &Arc<RichLayout>, x: f32) -> f32 {
+    /// Write `layout` at `x` from the left edge, on the next line, as
+    /// text `part` of the element, which a selection can reach unless it
+    /// is `None` (a code block's language).
+    pub(super) fn write(&mut self, layout: &Arc<RichLayout>, x: f32, part: Option<usize>) -> f32 {
         let at = Point::new(self.pen.left + x, self.y);
         self.code_shades(layout, at);
         self.pen.text.write_rich(&mut self.out.over, layout, at);
-        self.spots.push(Spot {
-            rect: [at.x, at.y, at.x + layout.width, at.y + layout.height],
-            kind: SpotKind::Text {
-                element: self.index,
-                layout: Arc::clone(layout),
-            },
-        });
+        if let Some(part) = part {
+            // As wide as the line it may wrap to, so a press right of
+            // a short line still lands on its end.
+            let width = layout.width.max(self.pen.width - x);
+            self.spots.push(Spot {
+                rect: [at.x, at.y, at.x + width, at.y + layout.height],
+                kind: SpotKind::Text {
+                    element: self.index,
+                    part,
+                    layout: Arc::clone(layout),
+                },
+            });
+        }
         layout.height.max(self.pen.space.line)
     }
 
@@ -245,46 +281,35 @@ impl Cursor<'_, '_> {
         }
     }
 
-    fn prose(&mut self, index: usize, spans: &[RichSpan<'_>], indent: f32) {
+    fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
         let metrics = self.pen.space.prose((self.pen.width - indent).max(1.0));
-        let layout = self.lay(index, spans, metrics);
-        self.y += self.write(&layout, indent);
+        let layout = self.lay(part, spans, metrics);
+        self.y += self.write(&layout, indent, Some(part));
     }
 
-    fn header(&mut self, index: usize, sender: &str, at_ms: Option<u64>) {
-        let when = at_ms.and_then(super::time_of).unwrap_or_default();
-        let text = format!("@ {sender}{when}");
-        self.prose(index, &[plain(&text, SANS, self.pen.colors.muted)], 0.0);
-    }
-
-    fn list(
-        &mut self,
-        index: usize,
-        (marker, depth, task): (&str, u16, Option<bool>),
-        spans: &[RichSpan<'_>],
-    ) {
+    /// A list item: its mark is part 0 and its words part 1.
+    fn list(&mut self, (marker, depth, task): (&str, u16, Option<bool>), spans: &[RichSpan<'_>]) {
         let cell = self.pen.space.cell_w;
         let indent = f32::from(depth) * cell * 2.0;
-        let mark = match task {
-            Some(true) => format!("{marker} [\u{2713}]"),
-            Some(false) => format!("{marker} [ ]"),
-            None => marker.to_string(),
-        };
+        let mark = list_mark(marker, task);
         let marked = [plain(&mark, SANS, self.pen.colors.muted)];
         let metrics = self.pen.space.prose(f32::INFINITY);
-        let key_index = index | (1 << (usize::BITS - 1));
-        let mark = self.lay(key_index, &marked, metrics);
+        let mark = self.lay(0, &marked, metrics);
         let top = self.y;
-        self.write(&mark, indent);
+        self.write(&mark, indent, Some(0));
+        // The mark's spot ends where it does, short of the words.
+        if let Some(spot) = self.spots.last_mut() {
+            spot.rect[2] = spot.rect[0] + mark.width;
+        }
         self.y = top;
         let hang = indent + mark.width + cell;
-        self.prose(index, spans, hang);
+        self.prose(1, spans, hang);
     }
 
-    fn quote(&mut self, index: usize, depth: u16, spans: &[RichSpan<'_>]) {
+    fn quote(&mut self, depth: u16, spans: &[RichSpan<'_>]) {
         let top = self.y;
         let step = self.pen.space.cell_w * 2.0;
-        self.prose(index, spans, f32::from(depth) * step);
+        self.prose(0, spans, f32::from(depth) * step);
         for level in 0..depth {
             let x = self.pen.left + f32::from(level) * step;
             let bar = Quad::solid(x, top, x + 2.0, self.y, self.pen.colors.faint);
@@ -306,9 +331,28 @@ impl Cursor<'_, '_> {
     }
 
     /// A line led by `mark`, as notices and errors are.
-    fn marked(&mut self, index: usize, mark: &str, spans: &[Span], color: [u8; 4]) {
+    fn marked(&mut self, mark: &str, spans: &[Span], color: [u8; 4]) {
         let mut rich = vec![plain(mark, SANS, color)];
         rich.extend(rich_spans(spans, color));
-        self.prose(index, &rich, 0.0);
+        self.prose(0, &rich, 0.0);
+    }
+}
+
+/// What leads a notice's line, and an error's.
+pub(super) const NOTICE_MARK: &str = "* ";
+pub(super) const ERROR_MARK: &str = "\u{2717} ";
+
+/// A header's line: `@ CO1 · 14:05`.
+pub(super) fn header_text(sender: &str, at_ms: Option<u64>) -> String {
+    let when = at_ms.and_then(super::time_of).unwrap_or_default();
+    format!("@ {sender}{when}")
+}
+
+/// A list item's mark: its marker, and a task's box.
+pub(super) fn list_mark(marker: &str, task: Option<bool>) -> String {
+    match task {
+        Some(true) => format!("{marker} [\u{2713}]"),
+        Some(false) => format!("{marker} [ ]"),
+        None => marker.to_string(),
     }
 }

@@ -8,6 +8,7 @@
 
 mod canvas;
 mod chat;
+mod chat_select;
 mod cursor;
 mod fold;
 mod press;
@@ -86,6 +87,8 @@ pub struct Pointer {
     chat_hover: Option<crate::chat::hits::ChatHit>,
     /// The left button went down on that chat
     chat_press: bool,
+    /// The chat's text selected
+    chat_select: chat_select::ChatSelect,
 }
 
 impl Shell {
@@ -191,7 +194,10 @@ impl Shell {
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
         let over = self.canvas_point(in_grid);
         self.dirty |= self.tabs.front_mut().tui.hover_flow_at(over);
-        if self.pointer.chat_press || (!self.pointer.left_down && self.point_chat(in_grid)) {
+        if self.pointer.chat_press {
+            return self.drag_chat_selection(in_grid);
+        }
+        if !self.pointer.left_down && self.point_chat(in_grid) {
             return;
         }
         let cell = self.cell_at(in_grid);
@@ -285,7 +291,7 @@ impl Shell {
             }
         }
         if let Some(at) = self.pointer.on_grid.filter(|_| button == MouseButton::Left) {
-            if self.press_chat(at) {
+            if self.press_chat(at, now) {
                 self.settle(started);
                 return None;
             }
@@ -296,6 +302,7 @@ impl Shell {
             self.pointer.cell = Some(self.cell_at(at));
         }
         if let Some(cell) = self.pointer.cell.filter(|_| button == Button::Left) {
+            self.clear_chat_selection();
             self.watch_folds(cell, now);
         }
         self.pointer.left_down |= button == Button::Left;

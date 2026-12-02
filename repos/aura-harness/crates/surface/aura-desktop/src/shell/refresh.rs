@@ -129,6 +129,7 @@ impl Shell {
                 clip: front.tui.chat_clip(),
                 colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
                 slide: self.glide.by(),
+                selection: self.chat_selection(),
             }),
         };
         // After the UI is rendered: it measures prose with these fonts.
