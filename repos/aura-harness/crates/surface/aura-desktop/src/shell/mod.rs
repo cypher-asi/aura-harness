@@ -24,6 +24,7 @@
 //! the tab in front or the tab bar's marks: thirty agents streaming
 //! behind the chat on screen cost no frames.
 
+mod appearance;
 #[cfg(test)]
 mod bench;
 mod editor;
@@ -91,7 +92,10 @@ pub struct Handles {
 
 /// Startup choices from the command line.
 pub struct Options {
-    pub theme: String,
+    /// The theme this run asked for (`--theme`); `None` shows the user's
+    pub theme: Option<String>,
+    /// Where the user's day or night and borders are kept between runs
+    pub appearance_file: Option<PathBuf>,
     pub verbose: bool,
     /// Where the split of projects over tabs is kept between runs.
     pub tabs_file: Option<PathBuf>,
@@ -133,6 +137,8 @@ pub struct Shell {
     selection: SelectionFile,
     tui_theme: aura_ui_terminal::Theme,
     palette: Palette,
+    /// What `tui_theme` follows, and where the user's choice is kept
+    looks: appearance::Looks,
     /// The font size chosen, before the display's scale
     font_size: f32,
     /// Pixels of the display per pixel of a plain one
@@ -184,9 +190,10 @@ pub struct Shell {
 }
 
 /// What every tab's terminal UI is set up with.
-fn tab_settings(options: &Options) -> Settings {
+fn tab_settings(options: &Options, appearance: aura_ui_terminal::Appearance) -> Settings {
     Settings {
         verbose: options.verbose,
+        appearance,
         alerts: aura_ui_terminal::AlertSettings::from_env(),
         measure: text::prose_cells,
     }
@@ -196,8 +203,9 @@ impl Shell {
     /// The window's contents at its opening size, talking to the session
     /// through `events`.
     pub fn new(events: mpsc::Sender<UiEvent>, options: &Options, launched: Instant) -> Self {
-        let settings = tab_settings(options);
-        let tui_theme = aura_ui_terminal::Theme::by_name(&options.theme);
+        let looks = appearance::Looks::open(options);
+        let settings = tab_settings(options, looks.appearance());
+        let tui_theme = looks.theme();
         let now = Instant::now();
         let saved = options
             .tabs_file
@@ -214,6 +222,7 @@ impl Shell {
             selection,
             palette: Palette::from_theme(&tui_theme),
             tui_theme,
+            looks,
             font_size,
             scale: 1.0,
             metrics: Metrics::new(font_size),

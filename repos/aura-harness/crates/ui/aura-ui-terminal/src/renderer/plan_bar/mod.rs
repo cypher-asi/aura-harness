@@ -18,7 +18,7 @@
 //! pointer both take the hover color; a click opens the plan over the
 //! chat. The bar records where it went on the [`App`] for the mouse.
 
-use super::chrome::border_color;
+use super::chrome::stacked_block;
 use super::input::join_divider;
 use crate::components::{
     cell_style, content_text, detail_row, list_secondary, wrap_name, wrapped_list_row, CellState,
@@ -30,7 +30,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::Line,
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -70,9 +70,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         app.set_plan_bar_row(None);
         return;
     }
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(theme)));
+    let block = stacked_block(theme);
     let inner = block.inner(area);
     let lines = plan_lines(
         plan,
@@ -83,7 +81,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let path = plan.path.clone();
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
-    join_divider(frame, area);
+    join_divider(frame, area, theme);
     let lit = app
         .plan_bar_hovered()
         .then(|| Style::default().bg(theme.colors.surface_hover));

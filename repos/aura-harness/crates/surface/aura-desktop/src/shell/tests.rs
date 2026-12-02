@@ -14,7 +14,8 @@ pub(super) struct Stage {
 pub(super) fn stage() -> Stage {
     let (events, events_rx) = mpsc::channel(64);
     let options = Options {
-        theme: "cyber".into(),
+        theme: None,
+        appearance_file: None,
         verbose: false,
         tabs_file: None,
         selection_file: None,

@@ -172,6 +172,7 @@ fn test_custom_theme() {
         on_selection: Color::Black,
         list_primary: Color::Gray,
         list_secondary: Color::DarkGray,
+        syntax_keyword: Color::Magenta,
     };
 
     let theme = Theme::new("custom", colors);
@@ -258,4 +259,83 @@ fn test_border_style_roundtrip_serde() {
         let back: BorderStyle = serde_json::from_str(&json).unwrap();
         assert_eq!(style, back);
     }
+}
+
+#[test]
+fn the_appearance_picks_the_palette_and_the_borders() {
+    let night = Theme::for_appearance(&Appearance::default());
+    assert_eq!(night, Theme::cyber());
+    assert!(!night.fills_background());
+
+    let day = Theme::for_appearance(&Appearance {
+        mode: ThemeMode::Day,
+        panel_borders: false,
+    });
+    assert_eq!(day.name, "day");
+    assert_eq!(day.mode, ThemeMode::Day);
+    assert!(!day.panel_borders);
+    assert!(day.fills_background());
+}
+
+#[test]
+fn a_named_palette_wins_over_the_mode_but_keeps_the_borders() {
+    let appearance = Appearance {
+        mode: ThemeMode::Day,
+        panel_borders: false,
+    };
+    let matrix = Theme::chosen(&appearance, Some("matrix"));
+    assert_eq!(matrix.name, "matrix");
+    assert!(!matrix.panel_borders);
+    assert_eq!(Theme::chosen(&appearance, None).name, "day");
+}
+
+#[test]
+fn mode_words_name_the_mode_palettes() {
+    for (name, expected) in [
+        ("day", "day"),
+        ("Light", "day"),
+        ("night", "cyber"),
+        ("dark", "cyber"),
+    ] {
+        assert_eq!(Theme::by_name(name).name, expected, "{name}");
+    }
+}
+
+#[test]
+fn the_day_palette_reads_on_its_page() {
+    let theme = Theme::day();
+    let colors = &theme.colors;
+    for (what, bg) in [
+        ("background", colors.background),
+        ("surface", colors.surface),
+        ("hover", colors.surface_hover),
+    ] {
+        for (role, fg) in [
+            ("foreground", colors.foreground),
+            ("text", colors.text),
+            ("list_primary", colors.list_primary),
+        ] {
+            let ratio = contrast(fg, bg);
+            assert!(ratio >= 4.5, "{role}: {ratio:.1}:1 on {what}");
+        }
+        let meta = contrast(colors.list_secondary, bg);
+        assert!(meta >= 3.0, "list_secondary: {meta:.1}:1 on {what}");
+        let accent = contrast(colors.success, bg);
+        assert!(accent >= 3.0, "accent: {accent:.1}:1 on {what}");
+    }
+    let on_fill = contrast(colors.on_selection, colors.selection);
+    assert!(on_fill >= 4.5, "selection text: {on_fill:.1}:1");
+    // Tiers run the other way by day: each step down is lighter.
+    for (lower, upper, what) in [
+        (colors.list_secondary, colors.list_primary, "second tier"),
+        (colors.list_primary, colors.text, "first tier"),
+        (colors.text, colors.foreground, "chat"),
+    ] {
+        assert!(
+            luminance(lower) > luminance(upper),
+            "the {what} a step down"
+        );
+    }
+    assert!(luminance(colors.background) > luminance(colors.surface));
+    assert_eq!(colors.warning, colors.success);
 }

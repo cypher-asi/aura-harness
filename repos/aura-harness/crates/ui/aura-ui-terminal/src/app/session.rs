@@ -169,14 +169,14 @@ impl App {
         self.ticks.animation_frame
     }
 
-    /// Current frame of the ring shown beside thinking agents.
+    /// Current frame of the ring shown beside thinking agents, drawn in
+    /// the theme's accent.
     #[must_use]
-    pub fn aura_frame(&self) -> (String, ratatui::style::Color) {
-        let (glyph, color) = crate::animation::aura_ring(self.ticks.animation_frame);
+    pub fn aura_frame(&self) -> String {
         if self.ticks.instanced {
-            return (crate::animation::HELD_AURA_MARK.to_string(), color);
+            return crate::animation::HELD_AURA_MARK.to_string();
         }
-        (glyph, color)
+        crate::animation::aura_ring(self.ticks.animation_frame)
     }
 
     /// Get the records list.

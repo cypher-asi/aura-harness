@@ -17,6 +17,8 @@ impl Shell {
     /// Render the UI of the tab in front into the grid, then act on what
     /// the tabs asked for.
     pub(super) fn refresh(&mut self, now: Instant) {
+        // Before anything is drawn: `/theme` repaints the whole window.
+        self.follow_appearance();
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
         // Before the draw replaces the grid: a chevron this press flips

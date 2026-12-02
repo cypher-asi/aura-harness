@@ -2,6 +2,7 @@
 //!
 //! Provides a high-level interface for terminal operations using ratatui and crossterm.
 
+mod appearance;
 pub mod frames;
 mod keyboard;
 
@@ -33,6 +34,8 @@ use tracing::{error, warn};
 pub struct Terminal {
     inner: RatatuiTerminal<CrosstermBackend<Stdout>>,
     theme: Theme,
+    /// What `theme` follows: the user's day or night and borders
+    looks: appearance::Looks,
     width: u16,
     height: u16,
     /// Whether mouse capture is currently enabled
@@ -76,6 +79,7 @@ impl Terminal {
 
         Ok(Self {
             inner,
+            looks: appearance::Looks::of(&theme),
             theme,
             width: size.width,
             height: size.height,
@@ -146,9 +150,15 @@ impl Terminal {
     /// Draw `app`'s cells, copy what it asked to, and lay its images over
     /// the cells.
     fn draw_cells(&mut self, app: &mut App) -> io::Result<()> {
+        self.follow_appearance(app);
         let theme = self.theme.clone();
         let frame = self.inner.draw(|frame| {
             renderer::render(frame, app, &theme);
+            // Here and not in `render`: the desktop finds empty bars by
+            // their unpainted cells.
+            if theme.fills_background() {
+                appearance::fill_background(frame.buffer_mut(), &theme);
+            }
         })?;
         if let Some(text) = app.take_copy_text(frame.buffer) {
             let result = clipboard::copy(self.inner.backend_mut(), &text);
