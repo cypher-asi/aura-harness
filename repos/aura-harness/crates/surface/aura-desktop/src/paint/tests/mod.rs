@@ -54,6 +54,7 @@ impl Stage {
             canvas: None,
             workflow: None,
             context: None,
+            fold: None,
         }
     }
 }

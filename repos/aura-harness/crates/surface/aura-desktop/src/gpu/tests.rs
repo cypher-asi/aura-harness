@@ -309,6 +309,38 @@ fn grid_window(metrics: &Metrics) -> Size {
     )
 }
 
+/// The grid at `metrics`, with the cursor on a glyph.
+fn zoomed<'a>(
+    metrics: Metrics,
+    buffer: &'a Buffer,
+    palette: Palette,
+    bar: &'a Bar,
+    chrome: &'a Chrome,
+) -> View<'a> {
+    View {
+        size: grid_window(&metrics),
+        cells: &buffer.content,
+        cols: COLS,
+        rows: ROWS,
+        prose: &[],
+        content: &[],
+        panes: &[],
+        bands: &[],
+        lists: &[],
+        cursor: Some(ratatui::layout::Position::new(3, 2)),
+        metrics,
+        palette,
+        bar,
+        chrome,
+        slide: None,
+        slides: &[],
+        canvas: None,
+        workflow: None,
+        context: None,
+        fold: None,
+    }
+}
+
 #[test]
 #[ignore = "needs a graphics adapter: cargo test -p aura-desktop -- --ignored gpu"]
 fn the_gpu_paints_the_grid_at_every_zoom() {
@@ -321,28 +353,7 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
     let mut painter = Painter::default();
     let mut generations = Vec::new();
     for size in [14.0, 15.0, 8.0, 21.5, 40.0, 14.0] {
-        let metrics = Metrics::new(size);
-        let view = View {
-            size: grid_window(&metrics),
-            cells: &buffer.content,
-            cols: COLS,
-            rows: ROWS,
-            prose: &[],
-            content: &[],
-            panes: &[],
-            bands: &[],
-            lists: &[],
-            cursor: Some(ratatui::layout::Position::new(3, 2)),
-            metrics,
-            palette,
-            bar: &bar,
-            chrome: &chrome,
-            slide: None,
-            slides: &[],
-            canvas: None,
-            workflow: None,
-            context: None,
-        };
+        let view = zoomed(Metrics::new(size), &buffer, palette, &bar, &chrome);
         painter.paint_with(&view, &mut text);
         generations.push(text.atlas().generation());
         same(

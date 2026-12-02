@@ -181,6 +181,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         canvas: super::refresh::canvas_of(shell.tabs.front(), &shell.tui_theme, shell.palette),
         workflow: None,
         context: shell.context.as_ref(),
+        fold: None,
     };
     let mut pixels = Vec::new();
     text::with(|text| {

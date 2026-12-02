@@ -7,6 +7,7 @@
 //! Ctrl held the wheel zooms around it, as a pinch does.
 
 mod canvas;
+mod fold;
 mod press;
 #[cfg(test)]
 mod tests;

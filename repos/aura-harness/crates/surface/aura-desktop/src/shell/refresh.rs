@@ -19,8 +19,11 @@ impl Shell {
     pub(super) fn refresh(&mut self, now: Instant) {
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
+        // Before the draw replaces the grid: a chevron this press flips
+        // opens or closes against the rows that were here.
+        let prior = self.fold_prior();
         self.render_front(area, cols, rows);
-        self.turn_chevrons(now);
+        self.turn_chevrons(now, prior.as_ref());
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();
@@ -111,6 +114,7 @@ impl Shell {
                 &self.metrics,
             ),
             context: self.context.as_ref(),
+            fold: self.pointer.turning.list(now),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);

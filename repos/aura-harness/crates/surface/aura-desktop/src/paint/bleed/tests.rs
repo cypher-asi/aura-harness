@@ -69,6 +69,7 @@ fn paint(buffer: &Buffer, panes: &[Rect], bands: &[ListBand]) -> (Vec<Quad>, i32
         canvas: None,
         workflow: None,
         context: None,
+        fold: None,
     };
     let mut text = TextSystem::new();
     let quads = Painter::default()

@@ -127,6 +127,7 @@ fn paint_view(
         canvas: None,
         workflow: None,
         context: None,
+        fold: None,
     };
     let mut text = TextSystem::new();
     let quads = Painter::default()

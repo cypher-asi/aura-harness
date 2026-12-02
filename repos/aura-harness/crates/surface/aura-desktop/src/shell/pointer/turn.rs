@@ -1,8 +1,12 @@
-//! A fold chevron turning on a click. When a click on a grid row flips
-//! the arrow on it between `▸` and `▾`, the window draws the chevron
-//! turning from the one to the other over [`TURN`], easing out, instead
-//! of switching at once. Rows folded with keys switch at once.
+//! A fold chevron turning on a click, and the list under it opening or
+//! closing with the turn. When a click on a grid row flips the arrow on
+//! it between `▸` and `▾`, the window draws the chevron turning from the
+//! one to the other over [`TURN`], easing out, and the rows it reveals
+//! grow or shrink with it, instead of switching at once. Rows folded
+//! with keys switch at once.
 
+use super::fold::{ListFold, Prior};
+use crate::paint::Fold;
 use crate::shapes;
 use crate::shell::Shell;
 use ratatui::buffer::Cell;
@@ -47,17 +51,40 @@ impl Turn {
     }
 }
 
-/// The press watched for an arrow it flips, and the chevron turning.
+/// The press watched for an arrow it flips, the chevron turning, and the
+/// rows moving under it.
 #[derive(Debug, Default)]
 pub(in crate::shell) struct Turning {
     press: Option<Press>,
     turn: Option<Turn>,
+    fold: Option<ListFold>,
 }
 
 impl Turning {
     /// Whether a chevron is turning, so frames are to keep coming.
     pub(in crate::shell) const fn active(&self) -> bool {
         self.turn.is_some()
+    }
+
+    /// Whether a press is watched for an arrow it flips.
+    pub(in crate::shell) const fn watching(&self) -> bool {
+        self.press.is_some()
+    }
+
+    /// The cell whose chevron is turning.
+    pub(in crate::shell) fn chevron(&self) -> Option<Position> {
+        self.turn.map(|turn| turn.cell)
+    }
+
+    /// How open the list is, 0 shut and 1 open, while a chevron turns.
+    fn openness(&self, now: Instant) -> Option<f32> {
+        Some((self.turn?.degrees(now) / 90.0).clamp(0.0, 1.0))
+    }
+
+    /// The list moving under the chevron, drawn as open as it is now.
+    pub(in crate::shell) fn list(&self, now: Instant) -> Option<Fold<'_>> {
+        let open = self.openness(now)?;
+        self.fold.as_ref().map(|fold| fold.view(open))
     }
 }
 
@@ -96,8 +123,10 @@ impl Shell {
 
     /// The grid was drawn at `now`: an arrow the watched press flipped
     /// starts turning, and a chevron turning is drawn part way round in
-    /// its cell until it is done.
-    pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant) {
+    /// its cell until it is done. `prior` is the grid before this draw,
+    /// when a press is being watched.
+    pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant, prior: Option<&Prior>) {
+        let mut began = None;
         if let Some(press) = self.pointer.turning.press.take() {
             if let Some((col, opens)) = self.flipped(&press) {
                 let cell = Position::new(col, press.row);
@@ -110,12 +139,19 @@ impl Shell {
                     to: if opens { 90.0 } else { 0.0 },
                     started: now,
                 });
+                began = Some(opens);
             } else if now.saturating_duration_since(press.at) < WATCH {
                 self.pointer.turning.press = Some(press);
             }
         }
+        if let Some(opens) = began {
+            self.pointer.turning.fold = prior.and_then(|prior| ListFold::build(self, prior, opens));
+        }
         let turning = &mut self.pointer.turning.turn;
         *turning = turning.filter(|turn| now.saturating_duration_since(turn.started) < TURN);
+        if turning.is_none() {
+            self.pointer.turning.fold = None;
+        }
         let Some(turn) = *turning else {
             return;
         };

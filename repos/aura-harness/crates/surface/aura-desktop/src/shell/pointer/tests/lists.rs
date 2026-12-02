@@ -98,6 +98,146 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     assert!(!stage.shell.dirty(), "and the frames stop");
 }
 
+#[test]
+fn a_click_that_folds_an_agent_closes_its_list_as_the_chevron_turns() {
+    let mut stage = stage();
+    let (parent, child) = parent_over_child(&mut stage);
+    let open = marks(&stage, child);
+    assert!(!open.is_empty(), "the child is on screen");
+
+    click_glyph(&mut stage, parent, "▾");
+    stage.draw();
+    assert_eq!(
+        marks(&stage, child),
+        open,
+        "at the start of the turn the child is still in place"
+    );
+
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    assert_ne!(marks(&stage, child), open, "the child is closing");
+
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert!(
+        !stage.shell.text().contains("Agent a1"),
+        "folded, the child is gone"
+    );
+    assert!(!stage.shell.dirty(), "and the frames stop");
+
+    click_glyph(&mut stage, parent, "▸");
+    stage.draw();
+    let child = row_of(&stage, "Agent a1");
+    let opening = marks(&stage, child);
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_ne!(marks(&stage, child), opening, "the child grows into place");
+    assert!(stage.shell.text().contains("Agent a1"));
+    assert!(!stage.shell.dirty(), "and the frames stop");
+}
+
+/// `a0` open over `a1`: the parent's row and the child's.
+fn parent_over_child(stage: &mut Stage) -> (u16, u16) {
+    use aura_ui::events::AgentSummary;
+
+    let agents = [("a0", 0), ("a1", 1)]
+        .map(|(id, depth)| AgentSummary {
+            id: id.to_string(),
+            name: format!("Agent {id}"),
+            zns_id: format!("0://terminal/{id}"),
+            depth,
+            ..AgentSummary::default()
+        })
+        .to_vec();
+    stage.shell.commands([
+        UiCommand::SetAgents(agents),
+        UiCommand::SetActiveAgent("a0".to_string()),
+    ]);
+    stage.draw();
+    (row_of(stage, "Agent a0"), row_of(stage, "Agent a1"))
+}
+
+/// The grid row whose shown text contains `needle`.
+fn row_of(stage: &Stage, needle: &str) -> u16 {
+    let row = stage
+        .shell
+        .text()
+        .lines()
+        .position(|text| text.contains(needle));
+    u16::try_from(row.expect(needle)).unwrap()
+}
+
+/// A left click on `glyph` in grid row `row`.
+fn click_glyph(stage: &mut Stage, row: u16, glyph: &str) {
+    let on_row = stage.shell.shown_row(row);
+    let col = on_row.iter().position(|cell| cell.symbol() == glyph);
+    let col = u16::try_from(col.expect(glyph)).unwrap();
+    stage.shell.pointer_moved(cell_point(stage, col, row));
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+}
+
+/// Quads whose center sits on grid row `y`, as `(y, h)`, ignoring a
+/// scrollbar or a border that runs the whole panel.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn marks(stage: &Stage, y: u16) -> Vec<(i32, u32)> {
+    let shell = &stage.shell;
+    let metrics = shell.metrics;
+    let bar = crate::tab_bar::height(&metrics);
+    let origin = metrics.origin(shell.grid_area(), shell.cols);
+    let grid = (bar + origin.y) as i32;
+    let cell = metrics.cell.height as i32;
+    let (top, bottom) = row_span(shell, grid, cell, y);
+    let scene = shell.painter.scene();
+    let mut found: Vec<(i32, u32)> = scene
+        .quads
+        .iter()
+        .filter(|quad| on_row(quad, top, bottom, cell))
+        .map(|quad| (quad.y, quad.h))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// The painted top and bottom of grid row `y`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn row_span(shell: &crate::shell::Shell, grid: i32, cell: i32, y: u16) -> (i32, i32) {
+    let plain = grid + i32::from(y) * cell;
+    let Some(band) = shell.tabs.front().tui.list_bands().iter().find(|band| {
+        band.rows.contains(&y) && (f32::from(band.tall) - shell.metrics.cell.height).abs() >= 0.5
+    }) else {
+        return (plain, plain + cell);
+    };
+    let k = y - band.rows.start;
+    let rel = if k < band.shown {
+        f32::from(k) * f32::from(band.tall)
+    } else {
+        f32::from(band.shown) * f32::from(band.tall)
+            + f32::from(k - band.shown) * shell.metrics.cell.height
+    };
+    let next = if k + 1 < band.shown {
+        f32::from(k + 1) * f32::from(band.tall)
+    } else {
+        f32::from(band.shown) * f32::from(band.tall)
+            + f32::from(k + 1 - band.shown) * shell.metrics.cell.height
+    };
+    let band_top = plain - (f32::from(k) * shell.metrics.cell.height).round() as i32;
+    (
+        band_top + rel.round() as i32,
+        band_top + next.round() as i32,
+    )
+}
+
+/// Whether `quad` is a piece of one list row, centered between `top` and
+/// `bottom`.
+fn on_row(quad: &crate::scene::Quad, top: i32, bottom: i32, cell: i32) -> bool {
+    if quad.h == 0 || quad.h > u32::try_from(cell).unwrap_or(u32::MAX).saturating_add(20) {
+        return false;
+    }
+    let cy = quad.y + i32::try_from(quad.h / 2).unwrap_or(0);
+    cy >= top && cy < bottom
+}
+
 /// The agent on grid row `y` of `band`, as the window shows it: `a01`
 /// for `Agent 01`.
 fn agent_on(stage: &Stage, band: &aura_ui_terminal::ListBand, y: u16) -> String {

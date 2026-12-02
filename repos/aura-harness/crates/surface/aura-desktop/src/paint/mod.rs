@@ -23,10 +23,12 @@
 mod bands;
 mod bleed;
 mod brush;
+mod fold;
 mod motion;
 pub mod panels;
 
 pub use bands::cell_in_bands;
+pub(crate) use fold::{children_of, Fold};
 pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;
@@ -84,6 +86,8 @@ pub struct View<'a> {
     /// The context ring and its card, over the blank cells at the right
     /// end of the footer
     pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
+    /// A list opening or closing under its chevron, drawn part way
+    pub fold: Option<Fold<'a>>,
 }
 
 /// The chat's body, part of a row up from where its cells are.
@@ -154,6 +158,9 @@ impl Painter {
         self.scene.quads.extend_from_slice(&self.frame.over);
         self.scene.quads.extend_from_slice(&self.top.under);
         self.scene.quads.extend_from_slice(&self.top.over);
+        if let Some(fold) = view.fold.as_ref() {
+            fold::apply(&mut self.scene.quads, view, fold);
+        }
         &self.scene
     }
 

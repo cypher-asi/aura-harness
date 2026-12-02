@@ -74,6 +74,7 @@ fn paint_on(
         canvas: None,
         workflow: None,
         context: None,
+        fold: None,
     };
     let quads = painter.paint_with(&view, text).quads.clone();
     let bar = tab_bar::height(&metrics);
