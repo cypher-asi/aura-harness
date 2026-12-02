@@ -47,6 +47,7 @@ pub(crate) mod integrations;
 mod projects;
 mod remembered;
 mod roster;
+pub(crate) mod vault;
 pub(crate) mod workflows;
 
 pub use agents_tab::AgentsTab;

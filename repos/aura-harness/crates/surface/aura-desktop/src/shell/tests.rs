@@ -183,6 +183,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         workflow: None,
         context: shell.context.as_ref(),
         fold: None,
+        chat: None,
     };
     let mut pixels = Vec::new();
     text::with(|text| {
@@ -442,4 +443,26 @@ fn a_bell_asks_for_attention() {
         alerts.bell,
         "{effects:?}"
     );
+}
+
+#[test]
+fn the_attach_button_opens_the_file_picker_and_picked_files_attach() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.frame(stage.now);
+    stage.shell.take_effects();
+    let tab = stage.shell.tabs.front().id;
+    stage.shell.tabs.front_mut().tui.request_attach();
+    stage.shell.frame(stage.now);
+    assert!(stage
+        .shell
+        .take_effects()
+        .contains(&Effect::PickFiles { tab }));
+    let dir = std::env::temp_dir().join(format!("aura-picker-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "hello").unwrap();
+    stage.shell.files_picked(tab, &[file]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(stage.shell.tabs.front().tui.input().contains("[file 1]"));
 }

@@ -25,6 +25,7 @@ use aura_engine_integrations::{
 use aura_exec_tools::{Tool, ToolExecutor};
 use aura_model::ToolDefinition;
 use aura_store_db::RocksStore;
+use aura_store_vault::{SystemClock, Vault};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -34,7 +35,9 @@ pub mod cloud;
 mod credit;
 mod secrets;
 mod ui;
+mod vault_ui;
 pub(crate) use ui::act;
+pub(crate) use vault_ui::act as act_on_vault;
 
 /// The folder in the data directory integrations keep their files in.
 pub const DIR: &str = "integrations";
@@ -58,6 +61,11 @@ pub struct Integrations {
     credit: RwLock<credit::CreditState>,
     /// The cloud hub credit is handed to, once attached
     cloud_hub: RwLock<Option<std::sync::Weak<aura_engine_cloud::hub::CloudHub>>>,
+    /// The vault the VAULT screen shows: the sealed store's, else one in
+    /// memory for the session ([`vault_ui`])
+    vault: Arc<Vault>,
+    /// How many vault actions have finished, numbering their notes
+    vault_notes: std::sync::atomic::AtomicU64,
 }
 
 /// Open this process's integrations under `data_dir`, once; later calls
@@ -105,7 +113,12 @@ impl Integrations {
     /// `store`'s vault when it has one (blocking IO; see [`secrets`]).
     pub fn new(data_dir: &Path, store: Option<&RocksStore>) -> Self {
         let path = data_dir.join(DIR).join(SECRETS_FILE);
-        Self::with_secrets(data_dir, secrets::secret_store(data_dir, &path, store))
+        let stores = secrets::secret_store(data_dir, &path, store);
+        let service = Self::with_secrets(data_dir, stores.secrets);
+        match stores.vault {
+            Some(vault) => service.with_vault(vault),
+            None => service,
+        }
     }
 
     /// The built-in integrations under `data_dir` for a reader outside the
@@ -149,7 +162,17 @@ impl Integrations {
             boxd_stored: std::sync::atomic::AtomicBool::new(false),
             credit: RwLock::default(),
             cloud_hub: RwLock::default(),
+            vault: Arc::new(Vault::in_memory(Arc::new(SystemClock))),
+            vault_notes: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// The same, the VAULT screen showing `vault`: the one the
+    /// credentials are kept in, when the store is sealed.
+    #[must_use]
+    pub fn with_vault(mut self, vault: Arc<Vault>) -> Self {
+        self.vault = vault;
+        self
     }
 
     /// The registry.

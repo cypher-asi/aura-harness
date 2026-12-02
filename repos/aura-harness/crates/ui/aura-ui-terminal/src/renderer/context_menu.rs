@@ -80,6 +80,7 @@ fn entry_label(app: &App, target: &MenuTarget, entry: &SubmenuEntry) -> (String,
     match entry {
         SubmenuEntry::Workspace(to) => workspace_label(app.workspace_labels(), *to),
         SubmenuEntry::Setting(key) => setting_label(app, target, key),
+        SubmenuEntry::Vault(pick) => app.vault_pick_label(pick, target),
     }
 }
 
