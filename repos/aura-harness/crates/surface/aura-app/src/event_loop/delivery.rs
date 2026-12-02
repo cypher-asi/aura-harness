@@ -6,7 +6,7 @@ use super::steering::SteerSource;
 use super::turns::{Prompt, Work};
 use super::{attachments, cloud, gather, hud, LoopState};
 use aura_core_types::AgentId;
-use aura_ui::events::ImageAttachment;
+use aura_ui::events::Attachment;
 use tracing::info;
 
 /// Give `text` from `source` to `agent_id`. A harness notice goes into its
@@ -20,22 +20,22 @@ pub(super) async fn deliver(
     text: String,
     shown: bool,
 ) {
-    deliver_with_images(state, agent_id, source, text, Vec::new(), shown).await;
+    deliver_with_attachments(state, agent_id, source, text, Vec::new(), shown).await;
 }
 
-/// [`deliver`] for a user message with pasted `images`. A running turn
-/// only takes text, so a message with images waits for the next turn.
-pub(crate) async fn deliver_with_images(
+/// [`deliver`] for a user message with `attachments`. A running turn
+/// only takes text, so a message with attachments waits for the next turn.
+pub(crate) async fn deliver_with_attachments(
     state: &mut LoopState<'_>,
     agent_id: AgentId,
     source: SteerSource,
     text: String,
-    images: Vec<ImageAttachment>,
+    attachments: Vec<Attachment>,
     shown: bool,
 ) {
-    if !images.is_empty() {
+    if !attachments.is_empty() {
         let work = Work::Prompt {
-            prompt: Prompt::typed(text, images),
+            prompt: Prompt::typed(text, attachments),
             shown,
         };
         submit(state, agent_id, work).await;

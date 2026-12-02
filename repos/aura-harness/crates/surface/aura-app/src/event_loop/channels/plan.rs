@@ -10,8 +10,8 @@ use super::*;
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::steering::SteerSource;
-use crate::event_loop::{agents, deliver_with_images, modes};
-use aura_ui::events::ImageAttachment;
+use crate::event_loop::{agents, deliver_with_attachments, modes};
+use aura_ui::events::Attachment;
 
 /// The permanent agent a planner is an instance of: the default agent,
 /// which can build the plan it writes.
@@ -35,7 +35,7 @@ pub(crate) fn is_coordinator_agent(hub: &AgentHub, agent_id: AgentId) -> bool {
 }
 
 /// Plan `text` in a new member of the channel `coordinator` runs: add the
-/// member, put its chat on screen, and give it `text` with `images` as
+/// member, put its chat on screen, and give it `text` with `attachments` as
 /// its task, which plans first in plan mode, then is built and shipped
 /// without anyone asking; the member is archived once it is done. An
 /// empty `text` leaves it waiting in plan mode for the request. Plan mode
@@ -50,7 +50,7 @@ pub(crate) async fn start_planner(
     state: &mut LoopState<'_>,
     coordinator: AgentId,
     text: String,
-    images: Vec<ImageAttachment>,
+    attachments: Vec<Attachment>,
 ) {
     let planner = match add_planner(&state.hub, coordinator).await {
         Ok(planner) => planner.agent_id(),
@@ -84,7 +84,7 @@ pub(crate) async fn start_planner(
         // Kept for the channel's HISTORY, which the planner's chat is not.
         // Its work switches it to plan mode as it starts.
         post_plan_request(state, coordinator, planner, &text).await;
-        deliver_with_images(state, planner, SteerSource::User, text, images, false).await;
+        deliver_with_attachments(state, planner, SteerSource::User, text, attachments, false).await;
     }
 }
 

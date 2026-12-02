@@ -12,7 +12,11 @@ fn paste_image(app: &mut App) {
 
 fn sent_images(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, usize)> {
     match rx.try_recv() {
-        Ok(UiEvent::UserMessage { text, images, .. }) => Some((text, images.len())),
+        Ok(UiEvent::UserMessage {
+            text,
+            attachments: images,
+            ..
+        }) => Some((text, images.len())),
         _ => None,
     }
 }
@@ -105,7 +109,7 @@ fn test_images_for_a_busy_agent_are_queued() {
         .starts_with("Queued: the agent gets the images"));
     assert!(matches!(
         rx.try_recv(),
-        Ok(UiEvent::UserMessage { shown: false, images, .. }) if images.len() == 1
+        Ok(UiEvent::UserMessage { shown: false, attachments: images, .. }) if images.len() == 1
     ));
 }
 

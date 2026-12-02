@@ -81,7 +81,7 @@ fn test_ui_event_variants() {
         agent_id: "aa".to_string(),
         text: "hello".to_string(),
         shown: true,
-        images: Vec::new(),
+        attachments: Vec::new(),
     };
     assert!(matches!(event, UiEvent::UserMessage { .. }));
 

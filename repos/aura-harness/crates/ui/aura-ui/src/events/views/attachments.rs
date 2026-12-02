@@ -1,0 +1,150 @@
+//! Files and images attached to a user message: what the input sends
+//! ([`Attachment`]) and what the chat shows ([`AttachmentView`]).
+
+pub use aura_core_types::attachments::AttachmentKind;
+use aura_core_types::attachments::AttachmentRef;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// A file or image the user attached to a message, with its bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Attachment {
+    /// Image (shown to the model) or file (put in the agent's workspace)
+    pub kind: AttachmentKind,
+    /// File name as picked; sanitized when it is stored
+    pub name: String,
+    /// MIME type: `image/png`, `image/jpeg`, `image/gif` or `image/webp`
+    /// for an image, else the file's (or `application/octet-stream`)
+    pub media_type: String,
+    /// The bytes, shared so the event can be cloned cheaply
+    pub data: Arc<[u8]>,
+    /// Number of its chip in the message's text (`[image 2]`)
+    pub label: usize,
+}
+
+impl Attachment {
+    /// Size in bytes.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Its chip in the message's text: `[image N]` or `[file N]`.
+    #[must_use]
+    pub fn chip(&self) -> String {
+        self.kind.chip(self.label)
+    }
+}
+
+impl std::fmt::Debug for Attachment {
+    // The data is megabytes; logging it would bury everything else.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attachment")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("media_type", &self.media_type)
+            .field("bytes", &self.data.len())
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An attachment as a sent message in the chat shows it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentView {
+    /// Image or file
+    pub kind: AttachmentKind,
+    /// Its stored (sanitized) name
+    pub name: String,
+    /// MIME type
+    pub media_type: String,
+    /// Size in bytes
+    pub bytes: u64,
+    /// Number of its chip in the message's text, or 0
+    #[serde(default)]
+    pub label: usize,
+    /// Where the agent finds it, relative to its workspace
+    pub workspace_path: String,
+    /// The app's own copy, when it still has it
+    #[serde(skip)]
+    pub local_path: Option<PathBuf>,
+    /// An image's bytes, for its thumbnail, when they were read
+    #[serde(skip)]
+    pub preview: Option<Arc<[u8]>>,
+}
+
+impl From<&AttachmentRef> for AttachmentView {
+    fn from(reference: &AttachmentRef) -> Self {
+        Self {
+            kind: reference.kind,
+            name: reference.name.clone(),
+            media_type: reference.media_type.clone(),
+            bytes: reference.bytes,
+            label: reference.label,
+            workspace_path: reference.workspace_path(),
+            local_path: None,
+            preview: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for AttachmentView {
+    // The preview is megabytes; show its size only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AttachmentView")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("media_type", &self.media_type)
+            .field("bytes", &self.bytes)
+            .field("label", &self.label)
+            .field("workspace_path", &self.workspace_path)
+            .field("local_path", &self.local_path)
+            .field("preview", &self.preview.as_ref().map(|p| p.len()))
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_core_types::attachments::UploadId;
+
+    #[test]
+    fn a_view_comes_from_a_reference_and_round_trips_without_local_state() {
+        let reference = AttachmentRef {
+            upload_id: UploadId::parse("1-abcdef").unwrap(),
+            name: "a.pdf".to_string(),
+            media_type: "application/pdf".to_string(),
+            kind: AttachmentKind::File,
+            bytes: 10,
+            label: 2,
+        };
+        let mut view = AttachmentView::from(&reference);
+        assert_eq!(view.workspace_path, ".aura/uploads/1-abcdef/a.pdf");
+        view.local_path = Some(PathBuf::from("/tmp/x"));
+        view.preview = Some(Arc::from(vec![1_u8; 4]));
+        let json = serde_json::to_string(&view).unwrap();
+        let back: AttachmentView = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.local_path, None);
+        assert_eq!(back.preview, None);
+        assert_eq!(back.name, "a.pdf");
+        assert_eq!(back.label, 2);
+        assert!(format!("{view:?}").contains("preview: Some(4)"));
+    }
+
+    #[test]
+    fn attachment_debug_hides_the_data() {
+        let attachment = Attachment {
+            kind: AttachmentKind::Image,
+            name: "a.png".to_string(),
+            media_type: "image/png".to_string(),
+            data: Arc::from(vec![7_u8; 1000]),
+            label: 1,
+        };
+        let debug = format!("{attachment:?}");
+        assert!(debug.contains("bytes: 1000"));
+        assert!(!debug.contains("7, 7"));
+        assert_eq!(attachment.chip(), "[image 1]");
+    }
+}

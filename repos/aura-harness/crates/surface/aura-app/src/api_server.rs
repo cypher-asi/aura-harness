@@ -185,6 +185,7 @@ fn announce_listening(
             usage: None,
             sources: Vec::new(),
             boot: None,
+            attachments: Vec::new(),
         }));
     }
 

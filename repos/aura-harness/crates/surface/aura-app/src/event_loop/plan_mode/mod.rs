@@ -294,7 +294,7 @@ const BUILD_PHRASES: [&str; 8] = [
 /// images, or one that says more is a prompt for the model.
 pub(super) fn asks_to_build(prompt: &Prompt, active_plan: Option<&str>, building: bool) -> bool {
     // Only text the user typed has mentions; the harness writes the rest.
-    if !prompt.mentions || !prompt.images.is_empty() || building || active_plan.is_none() {
+    if !prompt.mentions || !prompt.attachments.is_empty() || building || active_plan.is_none() {
         return false;
     }
     is_build_phrase(&prompt.text)
