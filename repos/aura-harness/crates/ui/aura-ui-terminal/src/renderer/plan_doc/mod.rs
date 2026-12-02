@@ -218,7 +218,12 @@ fn push_body(laid: &mut Laid, doc: &PlanDoc, (width, measure): (usize, Measure),
                 let mut lines = Vec::new();
                 // The copy button is the chat's; here the block is
                 // only read, so its hit is not kept.
-                let _ = render_code_segment(&mut lines, &language, &code, width, theme);
+                let _ = render_code_segment(
+                    &mut lines,
+                    (&language, &code),
+                    (width, measure.icons()),
+                    theme,
+                );
                 laid.extend(lines, Vec::new());
             }
         }
@@ -280,7 +285,7 @@ pub(super) fn draw_plan(
     app: &mut App,
     theme: &Theme,
 ) -> Option<DrawnPlan> {
-    let measure = Measure::prose(app.prose_measure(), theme);
+    let measure = Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
     let rows = text_column(area, rows, hosted, theme);
     let facts = app.plan_view().map(|doc| {
         let now = doc

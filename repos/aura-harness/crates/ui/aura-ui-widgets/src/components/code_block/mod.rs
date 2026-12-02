@@ -9,6 +9,7 @@
 
 use super::syntax::{self, highlight_line, plain_spans, role_spans, syntax_for_token};
 use crate::themes::Theme;
+use aura_ui::icon::Icon;
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -88,30 +89,32 @@ impl CodeBlock {
     /// below it, so text never runs into or past the right border.
     #[must_use]
     pub fn render(&self, theme: &Theme, max_width: usize) -> Vec<Line<'static>> {
-        self.layout(theme, max_width, false).0
+        self.layout(theme, max_width, None).0
     }
 
-    /// [`Self::render`] with a [`COPY_BUTTON`] at the right end of the top
+    /// [`Self::render`] with a [`copy_button`] at the right end of the top
     /// border, for a caller that acts on a click there. A short block is
     /// widened to make room for it, as far as `max_width` allows; when the
     /// button still does not fit it is left out.
     ///
     /// Returns the lines and the columns the button takes on the first of
-    /// them, counted from the box's left edge, when it was drawn.
+    /// them, counted from the box's left edge, when it was drawn. `hosted`
+    /// draws the button's icon as the front end's own.
     #[must_use]
     pub fn render_copyable(
         &self,
         theme: &Theme,
         max_width: usize,
+        hosted: bool,
     ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
-        self.layout(theme, max_width, true)
+        self.layout(theme, max_width, Some(hosted))
     }
 
     fn layout(
         &self,
         theme: &Theme,
         max_width: usize,
-        copyable: bool,
+        copyable: Option<bool>,
     ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
         let roles =
             syntax_for_token(&self.language).and_then(|syntax| syntax::roles(syntax, &self.lines));
@@ -138,12 +141,12 @@ fn untabbed(line: &str) -> String {
 }
 
 /// The box a code block is drawn in: the label of its language, whether
-/// its top border carries the [`COPY_BUTTON`], and the columns of text
-/// between its borders.
+/// its top border carries the [`copy_button`] (`Some(hosted)`), and the
+/// columns of text between its borders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CodeBox {
     label: &'static str,
-    copyable: bool,
+    copyable: Option<bool>,
     inner: usize,
 }
 
@@ -151,11 +154,11 @@ impl CodeBox {
     /// The box of `language` lines whose widest takes `widest` columns:
     /// its text plus a border and a space on each side, wide enough for
     /// what its top border carries, and at most `max_width`.
-    fn new(language: &str, widest: usize, max_width: usize, copyable: bool) -> Self {
+    fn new(language: &str, widest: usize, max_width: usize, copyable: Option<bool>) -> Self {
         let label = get_language_label(language);
         let label_width = display_width(label) + 2;
-        let top_width = if copyable {
-            label_width + display_width(COPY_BUTTON) + 1
+        let top_width = if copyable.is_some() {
+            label_width + display_width(&copy_button(false)) + 1
         } else {
             label_width + 2
         };
@@ -205,33 +208,39 @@ impl CodeBox {
     }
 }
 
-/// The button a copyable code block draws in its top border.
-pub const COPY_BUTTON: &str = " ⧉ Copy ";
+/// The button a copyable code block draws in its top border: the copy
+/// icon, [`Icon::hosted`] when the front end draws icons itself, and
+/// `Copy`. It takes the same columns either way.
+#[must_use]
+pub fn copy_button(hosted: bool) -> String {
+    format!(" {} Copy ", Icon::Copy.glyph(hosted))
+}
 
 /// A `box_width` wide top border: `╭─ Label ───╮`, with the
-/// [`COPY_BUTTON`] before its right corner when `copyable` and there is
+/// [`copy_button`] before its right corner when `copyable` and there is
 /// room (`╭─ Label ── ⧉ Copy ─╮`), and plain when even the label does not
 /// fit. Returns the columns the button takes, when drawn.
 fn top_border(
     label: &str,
     box_width: usize,
-    copyable: bool,
+    copyable: Option<bool>,
     theme: &Theme,
 ) -> (Line<'static>, Option<Range<usize>>) {
     let border = Style::default().fg(theme.colors.faint);
     let muted = Style::default().fg(theme.colors.muted);
     let label_str = format!(" {label} ");
     let label_width = display_width(&label_str);
-    let button_width = display_width(COPY_BUTTON);
     // `╭─`, the label, at least one `─`, the button, then `─╮`
-    if copyable && label_width + button_width + 5 <= box_width {
+    let button = copyable.map(copy_button);
+    let button_width = button.as_deref().map_or(0, display_width);
+    if let Some(button) = button.filter(|_| label_width + button_width + 5 <= box_width) {
         let fill = box_width - label_width - button_width - 4;
         let start = 2 + label_width + fill;
         let line = Line::from(vec![
             Span::styled("╭─", border),
             Span::styled(label_str, muted),
             Span::styled("─".repeat(fill), border),
-            Span::styled(COPY_BUTTON, muted),
+            Span::styled(button, muted),
             Span::styled("─╮", border),
         ]);
         return (line, Some(start..start + button_width));

@@ -3,7 +3,7 @@
 use super::super::benchmarks::fit;
 use super::super::text::display_width;
 use super::rows::columns;
-use super::{COLUMN_HEADS, COPIED_BUTTON, COPY_BUTTON};
+use super::{copy_button, COLUMN_HEADS, COPIED_BUTTON};
 use crate::app::run_log::LogState;
 use crate::events::{LogStatus, LogView};
 use crate::Theme;
@@ -16,12 +16,13 @@ use unicode_width::UnicodeWidthChar;
 
 /// The header's three lines, and where `Copy log` was drawn: the run's
 /// status and title with the button, its totals with where the log is
-/// stored, and a rule.
+/// stored, and a rule. `look` is the spinner's frame and whether the
+/// front end draws icons itself.
 pub(super) fn header_lines(
     state: &LogState,
     view: &LogView,
     area: Rect,
-    spinner: &'static str,
+    look: (&'static str, bool),
     theme: &Theme,
 ) -> (Vec<Line<'static>>, Option<Rect>) {
     let width = usize::from(area.width);
@@ -29,7 +30,7 @@ pub(super) fn header_lines(
     let status = root.map_or(LogStatus::Ok, |r| r.status);
     let title = root.map_or("Run log", |r| r.title.as_str());
     let detail = root.map_or("", |r| r.detail.as_str());
-    let (title_line, lead, button) = title_line(state, (status, title), area, spinner, theme);
+    let (title_line, lead, button) = title_line(state, (status, title), area, look, theme);
     let info = info_line(view, (status, detail), lead, width, theme);
     (vec![title_line, info, rule(width, theme)], button)
 }
@@ -40,17 +41,17 @@ fn title_line(
     state: &LogState,
     (status, title): (LogStatus, &str),
     area: Rect,
-    spinner: &'static str,
+    (spinner, hosted): (&'static str, bool),
     theme: &Theme,
 ) -> (Line<'static>, usize, Option<Rect>) {
     let width = usize::from(area.width);
     let bold = Style::default().fg(theme.colors.text);
     let (label, color) = if state.just_copied() {
-        (COPIED_BUTTON, theme.colors.success)
+        (COPIED_BUTTON.to_owned(), theme.colors.success)
     } else {
-        (COPY_BUTTON, theme.colors.text)
+        (copy_button(hosted), theme.colors.text)
     };
-    let button_width = display_width(label);
+    let button_width = display_width(&label);
     let mut spans = vec![root_glyph(status, spinner, theme), Span::raw(" ")];
     let lead: usize = spans.iter().map(|s| display_width(&s.content)).sum();
     let room = width.saturating_sub(lead + button_width + 2);

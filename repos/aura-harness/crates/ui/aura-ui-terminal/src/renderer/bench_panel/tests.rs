@@ -98,7 +98,7 @@ fn a_running_benchmark_shows_its_progress_above_the_input_from_any_tab() {
     app.process_command(UiCommand::BenchUpsert(Box::new(bench("1", "Compare #1"))));
     let rows = rows(&mut app);
 
-    let (header, tabs) = find(&rows, "COMPARE #1 ×").expect("the tab");
+    let (header, tabs) = find(&rows, "COMPARE #1 ✕").expect("the tab");
     assert!(tabs.contains('—'), "{tabs:?}");
     let (work, line) = find(&rows, "├ Work").expect("work");
     assert!(line.contains("2 example tasks · swe"), "{line:?}");
@@ -160,7 +160,7 @@ fn a_finished_benchmark_keeps_a_full_bar_until_its_tab_is_closed() {
     let (_, bar) = find(&shown, "100%").expect("bar");
     assert!(!bar.contains('░'), "{bar:?}");
 
-    let close = app.bench_panel_areas().tabs[0].close.expect("the ×");
+    let close = app.bench_panel_areas().tabs[0].close.expect("the ✕");
     click(&mut app, close.x + 1, close.y);
     assert!(find(&rows(&mut app), "COMPARE #1").is_none());
 }
@@ -172,18 +172,18 @@ fn tabs_pick_and_the_toggle_folds_to_the_tabs_and_the_bar() {
     app.process_command(UiCommand::BenchUpsert(Box::new(bench("2", "Compare #2"))));
     let shown = rows(&mut app);
     assert!(
-        find(&shown, "COMPARE #1   COMPARE #2 ×").is_some(),
+        find(&shown, "COMPARE #1   COMPARE #2 ✕").is_some(),
         "the newest is picked"
     );
 
     let first = app.bench_panel_areas().tabs[0].tab;
     click(&mut app, first.x, first.y);
-    assert!(find(&rows(&mut app), "COMPARE #1 ×   COMPARE #2").is_some());
+    assert!(find(&rows(&mut app), "COMPARE #1 ✕   COMPARE #2").is_some());
 
     let toggle = app.bench_panel_areas().toggle.expect("toggle");
     click(&mut app, toggle.x + 1, toggle.y);
     let shown = rows(&mut app);
-    let (header, tabs) = find(&shown, "COMPARE #1 ×").expect("tabs");
+    let (header, tabs) = find(&shown, "COMPARE #1 ✕").expect("tabs");
     assert!(tabs.contains(" + "), "{tabs:?}");
     assert!(find(&shown, "├ Work").is_none());
     assert!(shown[header + 1].contains("25%"), "{:?}", shown[header + 1]);
@@ -224,6 +224,27 @@ fn only_the_benchmarks_of_the_tree_on_screen_have_tabs() {
     other.root = "elsewhere".to_string();
     app.process_command(UiCommand::BenchUpsert(Box::new(other)));
     let shown = rows(&mut app);
-    assert!(find(&shown, "COMPARE #1 ×").is_some());
+    assert!(find(&shown, "COMPARE #1 ✕").is_some());
     assert!(find(&shown, "COMPARE #2").is_none());
+}
+
+#[test]
+fn a_front_end_that_draws_icons_gets_the_tabs_close_and_the_toggle_in_place() {
+    use crate::Icon;
+    let mut plain = App::new();
+    let mut hosted = App::new();
+    hosted.set_host_icons(true);
+    for app in [&mut plain, &mut hosted] {
+        app.process_command(UiCommand::BenchUpsert(Box::new(bench("1", "Compare #1"))));
+    }
+    let (plain, hosted) = (rows(&mut plain), rows(&mut hosted));
+    let (at, _) = find(&plain, "COMPARE #1 ✕").expect("the tab");
+    let tab = format!("COMPARE #1 {}", Icon::Close.hosted());
+    assert_eq!(find(&hosted, &tab).map(|(row, _)| row), Some(at));
+    let column = |row: &str, glyph: &str| row.chars().position(|c| glyph.starts_with(c));
+    let close = column(&plain[at], Icon::Close.fallback());
+    assert_eq!(column(&hosted[at], Icon::Close.hosted()), close);
+    let toggle = column(&plain[at], Icon::Subtract.fallback());
+    assert!(toggle.is_some(), "{:?}", plain[at]);
+    assert_eq!(column(&hosted[at], Icon::Subtract.hosted()), toggle);
 }

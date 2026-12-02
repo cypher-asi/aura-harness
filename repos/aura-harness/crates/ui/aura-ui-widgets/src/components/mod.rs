@@ -39,8 +39,8 @@ pub use boot::{
     boot_duration, wait_clock, BootConsole, BootOutcome, BootStep, BootWait, LIVE_BOOT_LOG_LINES,
     MAX_BOOT_LOG_LINES,
 };
+pub use code_block::{copy_button, unframe_code};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
-pub use code_block::{unframe_code, COPY_BUTTON};
 pub use detail_row::detail_row;
 pub use diff::{DiffLine, DiffLineType, DiffView};
 pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};

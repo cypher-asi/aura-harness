@@ -8,7 +8,7 @@
 //! │ ▾  3 queued · 2 from agents          +1 more  —  │
 //! │ ●  RE36 replied: Parser done                  │
 //! │    reply from RE36, Reviewer                  │
-//! │ ●  Fix the footer   Send Now ⏎  ✎  ✕         │
+//! │ ●  Fix the footer   Send Now →  ✎  ✕         │
 //! │    your message                               │
 //! ├──────────────────────────────────────────────┤
 //! ```
@@ -38,7 +38,7 @@ use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
 use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -50,14 +50,14 @@ use ratatui::{
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
 const BORDER_ROWS: u16 = 1;
-/// The send-now action's label.
-const SEND_NOW: &str = "Send Now ⏎";
-/// The edit action's glyph.
-const EDIT: &str = "✎";
-/// The remove action's glyph.
-const REMOVE: &str = "✕";
+/// The send-now action's label, its send icon the front end's own when
+/// `hosted`.
+fn send_now(hosted: bool) -> String {
+    format!("Send Now {}", Icon::Send.glyph(hosted))
+}
 /// Columns from the send-now label's start to the row's end: the label,
-/// two spaces, `✎`, two spaces, `✕` and the closing pad.
+/// two spaces, the edit icon, two spaces, the remove icon and the closing
+/// pad. Each icon takes a column, hosted or not.
 const ACTIONS_WIDTH: u16 = 17;
 /// Narrowest text the row keeps beside its actions; narrower rows leave
 /// the actions to the keyboard.
@@ -89,6 +89,8 @@ struct RowLook {
     lit: bool,
     drop_target: bool,
     hovered_part: Option<QueuePart>,
+    /// Whether the front end draws the icons itself
+    icons: bool,
 }
 
 /// Render the panel into `area`, which [`height`] sized, and record where
@@ -182,7 +184,11 @@ fn header_line(
             Style::default().fg(colors.muted),
         ));
     }
-    let toggle = if app.queue_collapsed() { "+" } else { "—" };
+    let toggle = app.icon(if app.queue_collapsed() {
+        Icon::Add
+    } else {
+        Icon::Subtract
+    });
     let toggle_color = if app.queue_hover() == Some(QueueSpot::Header) {
         colors.foreground
     } else {
@@ -208,6 +214,7 @@ fn row_look(app: &App, index: usize, id: u64) -> RowLook {
         lit: hovered_part.is_some() || drag.is_some_and(|d| d.from == index),
         drop_target: drag.is_some_and(|d| d.to == index && d.from != index),
         hovered_part,
+        icons: app.host_icons(),
     }
 }
 
@@ -357,14 +364,18 @@ fn action_spans<'a>(look: RowLook, base: Style, editable: bool, theme: &Theme) -
         };
         base.fg(color)
     };
-    let edit = if editable { EDIT } else { " " };
+    let edit = if editable {
+        Icon::Edit.glyph(look.icons)
+    } else {
+        " "
+    };
     [
         Span::styled(" ", base),
-        Span::styled(SEND_NOW, action(QueuePart::SendNow)),
+        Span::styled(send_now(look.icons), action(QueuePart::SendNow)),
         Span::styled("  ", base),
         Span::styled(edit, action(QueuePart::Edit)),
         Span::styled("  ", base),
-        Span::styled(REMOVE, action(QueuePart::Remove)),
+        Span::styled(Icon::Close.glyph(look.icons), action(QueuePart::Remove)),
     ]
 }
 

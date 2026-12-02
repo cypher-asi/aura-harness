@@ -56,6 +56,7 @@ impl App {
             return;
         };
         let first = self.chat.first_line;
+        let button = crate::components::copy_button(self.host_icons());
         self.chat.code_copy_hits.retain(|hit| {
             let Some(y) = hit
                 .line
@@ -69,7 +70,7 @@ impl App {
             let drawn: String = (x..x.saturating_add(hit.width))
                 .filter_map(|x| buffer.cell((x, y)).map(ratatui::buffer::Cell::symbol))
                 .collect();
-            drawn == crate::components::COPY_BUTTON
+            drawn == button
         });
     }
 

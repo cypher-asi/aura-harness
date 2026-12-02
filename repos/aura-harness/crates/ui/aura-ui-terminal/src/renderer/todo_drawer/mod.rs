@@ -45,7 +45,7 @@ use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
 use crate::app::AppState;
 use crate::events::TodoState;
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -57,11 +57,11 @@ use ratatui::{
 /// The maximize button's glyph, `⤡` while maximized, and its color:
 /// `foreground` under the pointer, else `muted`.
 fn maximize_button(app: &App, theme: &Theme) -> (&'static str, ratatui::style::Color) {
-    let glyph = if app.todo_drawer_maximized() {
-        RESTORE_GLYPH
+    let glyph = app.icon(if app.todo_drawer_maximized() {
+        Icon::Restore
     } else {
-        MAXIMIZE_GLYPH
-    };
+        Icon::Maximize
+    });
     let color = if app.todo_maximize_hovered() {
         theme.colors.foreground
     } else {
@@ -69,10 +69,6 @@ fn maximize_button(app: &App, theme: &Theme) -> (&'static str, ratatui::style::C
     };
     (glyph, color)
 }
-
-/// The maximize button, and the same while maximized.
-const MAXIMIZE_GLYPH: &str = "⤢";
-const RESTORE_GLYPH: &str = "⤡";
 
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
@@ -326,7 +322,7 @@ fn header_line(
         crate::components::StatusIcon::new(if folded { "▸" } else { "▾" }, theme.colors.muted);
     let mut lead = crate::components::icon_lead(icon, Style::default());
     lead.extend(rows::count_spans(app, theme, working, shimmer));
-    let toggle = if folded { "+" } else { "—" };
+    let toggle = app.icon(if folded { Icon::Add } else { Icon::Subtract });
     let toggle_color = if app.todo_drawer_hovered() {
         theme.colors.foreground
     } else {

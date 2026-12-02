@@ -15,7 +15,7 @@ mod rows;
 use super::chrome::{body_block, PAD_SIDE};
 use crate::animation::fade_in;
 use crate::app::run_log::{LogPanel, LogState};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use body::prose_wrap;
 use header::{column_heads, header_lines};
 use ratatui::{
@@ -30,8 +30,11 @@ use rows::document;
 /// Lines of a section shown before the rest is cut.
 const SECTION_LINES: usize = 400;
 
-/// The button on top that copies the whole log.
-const COPY_BUTTON: &str = " ⧉ Copy log ";
+/// The button on top that copies the whole log, its copy icon the front
+/// end's own when `hosted`; as wide either way.
+fn copy_button(hosted: bool) -> String {
+    format!(" {} Copy log ", Icon::Copy.glyph(hosted))
+}
 
 /// The button a moment after it copied, as wide.
 const COPIED_BUTTON: &str = "  ✓ Copied  ";
@@ -69,6 +72,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
     }
     let width = usize::from(padded.width);
     let spinner = app.spinner_char();
+    let hosted = app.host_icons();
     let state = app.run_log();
     let fade = state.fading();
     let Some(view) = state.shown(app.active_agent_id()) else {
@@ -84,7 +88,8 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
         return;
     };
 
-    let (mut top, button) = header_lines(state, view, heading_area(padded), spinner, theme);
+    let heading = heading_area(padded);
+    let (mut top, button) = header_lines(state, view, heading, (spinner, hosted), theme);
     top.push(column_heads(width, theme));
     let (mut lines, owners, selected_line) = document(state, width, spinner, theme);
     if let Some(progress) = fade {

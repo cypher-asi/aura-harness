@@ -49,7 +49,7 @@ fn update(states: &[(&str, BootStageState)]) -> BootConsole {
 }
 
 fn bar_of(console: &BootConsole) -> String {
-    let lines = boot_lines(console, false, "⠋", 80, &Theme::cyber()).0;
+    let lines = boot_lines(console, false, "⠋", (80, false), &Theme::cyber()).0;
     text(&lines[1..2])
 }
 
@@ -82,7 +82,7 @@ fn the_bar_fills_with_finished_steps_and_the_uploads_bytes() {
     let solid = bar.chars().filter(|c| *c == SOLID).count();
     let cells = bar.chars().filter(|c| *c == SOLID || *c == EMPTY).count();
     assert_eq!(solid, cells * 37 / 100, "{bar}");
-    let shown = text(&boot_lines(&console, false, "⠋", 100, &Theme::cyber()).0);
+    let shown = text(&boot_lines(&console, false, "⠋", (100, false), &Theme::cyber()).0);
     assert!(
         shown.contains("Uploading build  50% · 4.0 KiB of 8.0 KiB"),
         "{shown}"
@@ -97,7 +97,7 @@ fn a_quiet_console_names_the_step_it_waits_on_and_a_slow_one() {
         ("check_build", BootStageState::Running),
     ]);
     console.last_update = Instant::now() - Duration::from_secs(20);
-    let header = text(&boot_lines(&console, false, "⠋", 140, &Theme::cyber()).0[..1]);
+    let header = text(&boot_lines(&console, false, "⠋", (140, false), &Theme::cyber()).0[..1]);
     assert!(
         header.contains("no news for 20.0s from Checking the build starts"),
         "{header}"
@@ -106,7 +106,7 @@ fn a_quiet_console_names_the_step_it_waits_on_and_a_slow_one() {
     if let Some(step) = console.steps.iter_mut().find(|s| s.key == "check_build") {
         step.started = Some(Instant::now() - Duration::from_secs(120));
     }
-    let shown = text(&boot_lines(&console, false, "⠋", 140, &Theme::cyber()).0);
+    let shown = text(&boot_lines(&console, false, "⠋", (140, false), &Theme::cyber()).0);
     assert!(
         shown.contains("from Checking the build starts, longer than usual"),
         "{shown}"
@@ -124,7 +124,7 @@ fn a_failed_step_shows_its_reason_in_the_failure_red() {
             BootStageState::Failed("no space left on the machine".into()),
         ),
     ]);
-    let lines = boot_lines(&console, false, "⠋", 120, &theme).0;
+    let lines = boot_lines(&console, false, "⠋", (120, false), &theme).0;
     let reason = lines
         .iter()
         .flat_map(|line| line.spans.iter())

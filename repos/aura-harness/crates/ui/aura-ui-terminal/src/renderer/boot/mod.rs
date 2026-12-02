@@ -10,8 +10,8 @@ use super::text::{display_width, wrap_words};
 use super::MoreRows;
 use crate::app::{CodeCopyHit, CopyText};
 use crate::components::{
-    boot_duration as duration, wait_clock, BootConsole, BootStep, BootWait, MoreSection,
-    COPY_BUTTON,
+    boot_duration as duration, copy_button, wait_clock, BootConsole, BootStep, BootWait,
+    MoreSection,
 };
 use crate::events::BootStageState;
 use crate::Theme;
@@ -41,7 +41,8 @@ const QUIET_WARN_MS: u64 = 60_000;
 
 /// The copy button on `console`'s header, drawn `width` columns wide.
 pub(super) fn boot_copy(console: &BootConsole, width: usize) -> Option<CodeCopyHit> {
-    let button = display_width(COPY_BUTTON);
+    // The button takes the same columns whether its icon is hosted.
+    let button = display_width(&copy_button(false));
     (width >= MIN_COPY_WIDTH).then(|| CodeCopyHit {
         line: 0,
         x: u16::try_from(width - button).unwrap_or(0),
@@ -65,24 +66,26 @@ pub(super) fn boot_fold_rows(console: &BootConsole, width: usize) -> std::ops::R
     0..1 + summary_rows(&outcome.summary, width).len()
 }
 
-/// The header, with the copy button at its right end when there is room.
+/// The header, with the copy button at its right end when there is room,
+/// its icon the front end's own when `hosted`.
 fn header_line(
     console: &BootConsole,
     expanded: bool,
     spinner: &str,
-    width: usize,
+    (width, hosted): (usize, bool),
     theme: &Theme,
 ) -> Line<'static> {
     let header = header(console, expanded, spinner, theme);
     if width < MIN_COPY_WIDTH {
         return clip(header, width);
     }
-    let room = width - display_width(COPY_BUTTON);
+    let button = copy_button(hosted);
+    let room = width - display_width(&button);
     let mut header = clip(header, room - 1);
     let pad = room - header.width();
     header.spans.push(Span::raw(" ".repeat(pad)));
     header.spans.push(Span::styled(
-        COPY_BUTTON,
+        button,
         Style::default().fg(theme.colors.muted),
     ));
     header
@@ -138,10 +141,16 @@ pub(super) fn boot_lines(
     console: &BootConsole,
     expanded: bool,
     spinner: &str,
-    width: usize,
+    (width, hosted): (usize, bool),
     theme: &Theme,
 ) -> (Vec<Line<'static>>, MoreRows) {
-    let mut lines = vec![header_line(console, expanded, spinner, width, theme)];
+    let mut lines = vec![header_line(
+        console,
+        expanded,
+        spinner,
+        (width, hosted),
+        theme,
+    )];
     if console.is_running() {
         lines.push(bar_line(console, width, theme));
     }

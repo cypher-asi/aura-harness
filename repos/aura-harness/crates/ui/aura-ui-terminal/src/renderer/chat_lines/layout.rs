@@ -281,7 +281,12 @@ impl Layout<'_> {
         let reply = block.members[0];
         let render =
             |text: &str| content_lines(text, MessageRole::Assistant, (width, measure), theme);
-        state.extend(reply.content(), &mut laid, render, (width, theme));
+        state.extend(
+            reply.content(),
+            &mut laid,
+            render,
+            ((width, measure.icons()), theme),
+        );
         if state.plain().is_some() {
             syntax::drew_plain();
         }

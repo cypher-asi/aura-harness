@@ -12,7 +12,7 @@ use crate::renderer::activity::{
 use crate::renderer::boot::boot_fold_rows;
 use crate::renderer::text::{display_width, Measure};
 use crate::renderer::MoreRows;
-use crate::Theme;
+use crate::{Icon, Theme};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::collections::HashMap;
@@ -242,8 +242,11 @@ pub(super) fn single_lines(
     (Laid::of(lines), toggles)
 }
 
-/// Before an inbox message folded to its `summary`.
-const INBOX_PROMPT: &str = "✉ ";
+/// Before an inbox message folded to its `summary`: the inbox icon, the
+/// front end's own when it draws icons itself, and a space.
+fn inbox_prompt(hosted: bool) -> String {
+    format!("{} ", Icon::Inbox.glyph(hosted))
+}
 
 /// A message another agent sent through the inbox: one row, `✉ ` and its
 /// `summary` (who sent it, what about), until opened in full. It opens
@@ -268,9 +271,10 @@ fn inbox_lines(
         return (laid, toggles);
     }
     let muted = Style::default().fg(theme.colors.muted);
-    let room = width.saturating_sub(display_width(INBOX_PROMPT));
+    let prompt = inbox_prompt(measure.icons());
+    let room = width.saturating_sub(display_width(&prompt));
     let line = Line::from(vec![
-        Span::styled(INBOX_PROMPT, muted),
+        Span::styled(prompt, muted),
         Span::styled(truncate_line(summary, room), muted),
     ]);
     (Laid::of(vec![line]), vec![toggle])

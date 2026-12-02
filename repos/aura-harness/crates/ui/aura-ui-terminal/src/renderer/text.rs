@@ -17,16 +17,33 @@ pub fn display_width(s: &str) -> usize {
 pub(crate) struct Measure {
     /// The face's measure, and the background of inline code
     prose: Option<(ProseMeasure, Color)>,
+    /// Whether the front end draws icons itself, so lines carry
+    /// [`crate::Icon::hosted`] rather than the plain glyphs
+    icons: bool,
 }
 
 impl Measure {
-    pub(crate) const GRID: Self = Self { prose: None };
+    pub(crate) const GRID: Self = Self {
+        prose: None,
+        icons: false,
+    };
 
     /// Prose in `measure`'s face, or on the grid without one.
     pub(crate) fn prose(measure: Option<ProseMeasure>, theme: &Theme) -> Self {
         Self {
             prose: measure.map(|measure| (measure, theme.colors.surface)),
+            icons: false,
         }
+    }
+
+    /// The same, with icons the front end draws itself when `icons`.
+    pub(crate) const fn with_icons(self, icons: bool) -> Self {
+        Self { icons, ..self }
+    }
+
+    /// Whether lines carry the icons a front end draws itself.
+    pub(crate) const fn icons(self) -> bool {
+        self.icons
     }
 
     pub(crate) const fn is_grid(self) -> bool {

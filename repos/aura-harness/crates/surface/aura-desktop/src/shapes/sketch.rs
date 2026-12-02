@@ -173,28 +173,8 @@ fn symbol(pen: &mut Pen, c: char, cell: Rectangle) {
         '▰' | '▱' => progress(pen, c, cell, g, thin),
         '☐' | '☒' | '▣' => to_do(pen, c, g, thin),
         '⬢' => hexagon(pen, g),
-        '⤢' | '⤡' => diagonal_arrows(pen, c == '⤢', g, thin),
         _ => {}
     }
-}
-
-/// A diagonal line with a head at each end: up to the right for `⤢`
-/// (maximize), down to the right for `⤡` (restore). Each head is two
-/// strokes along the box's edges, as the expand box's corners are.
-fn diagonal_arrows(pen: &mut Pen, rising: bool, g: Grid, thin: f32) {
-    let (reach, head) = (0.32, 0.2);
-    let up = if rising { -1.0 } else { 1.0 };
-    let mut path = Outline::new();
-    path.move_to(g.p(-reach, -up * reach));
-    path.line_to(g.p(reach, up * reach));
-    for (x, y) in [(reach, up * reach), (-reach, -up * reach)] {
-        let back = if x > 0.0 { -head } else { head };
-        let along = if y > 0.0 { -head } else { head };
-        path.move_to(g.p(x + back, y));
-        path.line_to(g.p(x, y));
-        path.line_to(g.p(x, y + along));
-    }
-    stroke(pen, path, thin * 1.4);
 }
 
 /// Checks and crosses.
