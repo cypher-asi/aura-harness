@@ -289,9 +289,8 @@ fn plain_lines(text: &str, width: usize, style: Style, measure: Measure) -> Vec<
 /// `lines`.
 pub(super) fn render_code_segment(
     lines: &mut Vec<Line<'_>>,
-    language: &str,
-    code: &str,
-    width: usize,
+    (language, code): (&str, &str),
+    (width, hosted): (usize, bool),
     theme: &Theme,
 ) -> Option<CodeCopyHit> {
     lines.push(Line::from(""));
@@ -301,7 +300,7 @@ pub(super) fn render_code_segment(
     let (rendered, button) = if code.is_empty() {
         (code_block.render(theme, width), None)
     } else {
-        code_block.render_copyable(theme, width)
+        code_block.render_copyable(theme, width, hosted)
     };
     lines.extend(rendered);
     lines.push(Line::from(""));

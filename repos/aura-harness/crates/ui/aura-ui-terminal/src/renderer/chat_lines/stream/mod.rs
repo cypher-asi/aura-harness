@@ -132,7 +132,8 @@ pub(super) fn is_reply(message: &Message) -> bool {
 impl Settled {
     /// Lay `content` out as `render` would in one go, calling it only for
     /// what was not settled before; a code block still being written is
-    /// drawn `width` columns wide in `theme`, as `render` draws it. `laid`
+    /// drawn `width` columns wide in `theme`, as `render` draws it, its
+    /// copy button's icon the front end's own when `hosted`. `laid`
     /// is the block's as the last call left it, with whatever was put
     /// after it since.
     pub(super) fn extend(
@@ -140,7 +141,7 @@ impl Settled {
         content: &str,
         laid: &mut Laid,
         render: impl Fn(&str) -> Laid,
-        look: (usize, &Theme),
+        look: ((usize, bool), &Theme),
     ) {
         if !content.starts_with(self.text.as_str()) {
             // The reply was replaced, not added to

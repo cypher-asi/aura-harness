@@ -6,7 +6,7 @@ use super::*;
 use crate::app::TODO_PAGE;
 
 /// `count` open to-dos, the first in progress.
-fn open_list(count: usize) -> UiCommand {
+pub(super) fn open_list(count: usize) -> UiCommand {
     UiCommand::SetTodos(
         (0..count)
             .map(|i| {
@@ -21,11 +21,11 @@ fn open_list(count: usize) -> UiCommand {
     )
 }
 
-fn tall(app: &mut App) -> Vec<String> {
+pub(super) fn tall(app: &mut App) -> Vec<String> {
     rows_of(app, 60)
 }
 
-fn alt(app: &mut App, code: KeyCode) {
+pub(super) fn alt(app: &mut App, code: KeyCode) {
     app.handle_key(KeyEvent::new(code, KeyModifiers::ALT));
 }
 
@@ -37,7 +37,7 @@ fn on_rows(rows: &[String]) -> (usize, usize) {
 }
 
 /// Turn the wheel down over the drawer until it stops moving.
-fn scroll_to_end(app: &mut App) -> Vec<String> {
+pub(super) fn scroll_to_end(app: &mut App) -> Vec<String> {
     let mut before = tall(app);
     loop {
         wheel(app, on_rows(&before), MouseEventKind::ScrollDown);

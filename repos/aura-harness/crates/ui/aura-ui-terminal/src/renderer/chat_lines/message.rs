@@ -45,7 +45,9 @@ pub(super) fn message_lines(
         return with_more(diff_message_lines(block, more, width, theme));
     }
     if let Some(console) = message.boot_console() {
-        let (lines, more) = boot_lines(console, message.is_expanded(), spinner, width, theme);
+        let expanded = message.is_expanded();
+        let size = (width, measure.icons());
+        let (lines, more) = boot_lines(console, expanded, spinner, size, theme);
         let copy = boot_copy(console, width).into_iter().collect();
         let laid = Laid {
             codes: copy,
@@ -112,9 +114,8 @@ pub(super) fn content_lines(
                 }
                 part.codes.extend(render_code_segment(
                     &mut part.lines,
-                    &language,
-                    &code,
-                    width,
+                    (&language, &code),
+                    (width, measure.icons()),
                     theme,
                 ));
             }

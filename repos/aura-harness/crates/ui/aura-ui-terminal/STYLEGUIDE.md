@@ -1050,7 +1050,11 @@ under a fold arrow, then the timeline, newest first.
   items left out. A click on it, or `Alt+M`, loads the next 20 items
   still open (`TODO_PAGE`): the drawer then lists them in order from
   where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
-  counts the rest until nothing is left. The item under the pointer
+  counts the rest until nothing is left. Under the last item loaded, a
+  `muted` `Show less` row where the items' text starts (`foreground`
+  under the pointer) goes back to the first view, the same rows with
+  `+N more` again; `Alt+L` does the same. A maximized drawer, which
+  loads its items itself, has no `Show less`. The item under the pointer
   fills all its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so

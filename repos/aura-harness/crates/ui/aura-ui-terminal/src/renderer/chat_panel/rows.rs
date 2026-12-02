@@ -47,7 +47,7 @@ pub(super) fn render_chat_lines(
         Some(HoverTarget::Activity(target)) => Some(target),
         _ => None,
     };
-    let measure = Measure::prose(app.prose_measure(), theme);
+    let measure = Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
     let layout = layout_rows(app, padded, (measure, spinner), theme, tail);
     let height = padded.height as usize;
     let smooth = app.smooth_scroll();

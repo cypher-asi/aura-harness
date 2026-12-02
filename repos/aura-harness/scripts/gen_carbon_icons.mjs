@@ -48,6 +48,7 @@ const ICONS = [
   ["KEY", "password"],
   ["POWER", "power"],
   ["USER", "user"],
+  ["SUBTRACT", "subtract"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
