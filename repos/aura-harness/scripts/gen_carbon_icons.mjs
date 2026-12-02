@@ -6,10 +6,12 @@
 //
 // It fetches the 32-unit SVGs of the pinned @carbon/icons from jsDelivr and
 // keeps only their path data, so nothing but strings is bundled. An icon
-// drawn with anything other than plain `<path d>` (a circle, a rect, a
-// transform, a fill rule or an opacity) stops it: the Rust side fills
+// drawn with anything other than plain `<path d>` or a plain `<circle>`,
+// which becomes the same circle as two arcs (a rect, a transform, a fill
+// rule or an opacity), stops it: the Rust side fills
 // paths with the nonzero rule and nothing else.
 
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +45,7 @@ const ICONS = [
   ["SETTINGS", "settings"],
   ["SEARCH", "search"],
   ["AGENT", "bot"],
+  ["KEY", "password"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -63,6 +66,12 @@ function paths(name, svg) {
   const out = [];
   for (const element of elements) {
     if (/^<title/.test(element) || /^<\/title/.test(element)) {
+      continue;
+    }
+    const circle = element.match(/^<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"\s*\/>$/);
+    if (circle) {
+      const [cx, cy, r] = circle.slice(1).map(Number);
+      out.push(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`);
       continue;
     }
     const path = element.match(/^<path d="([^"]+)"\s*\/>$/);
@@ -102,7 +111,10 @@ for (const [constant, name] of ICONS) {
   const svg = await fetchText(`${PACKAGE}/svg/32/${name}.svg`);
   icons.push({ constant, name, data: paths(name, svg) });
 }
-writeFileSync(join(CRATE, "src/icon/carbon.rs"), rust(icons));
+const out = join(CRATE, "src/icon/carbon.rs");
+writeFileSync(out, rust(icons));
+// rustfmt decides which short lists sit on one line, as CI checks.
+execFileSync("rustfmt", ["--edition", "2021", out]);
 mkdirSync(join(CRATE, "assets/carbon"), { recursive: true });
 writeFileSync(join(CRATE, "assets/carbon/LICENSE"), await fetchText(`${PACKAGE}/LICENSE`));
 const bytes = icons.reduce((sum, icon) => sum + icon.data.join("").length, 0);
