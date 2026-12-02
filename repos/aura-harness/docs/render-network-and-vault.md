@@ -1,6 +1,6 @@
 # Render Network and a secrets vault
 
-Status: **R1 and V1 built; the rest is design.**
+Status: **R1, V1 and V3 built; the rest is design.**
 
 - **R1** is built behind a seam that makes no Render call: the token,
   the manifest, the tools, the limits, the ledger and the watchdog,
@@ -12,6 +12,9 @@ Status: **R1 and V1 built; the rest is design.**
   transfers.
 - **V1** is built: `crates/store/aura-store-vault` and the `vault` and
   `vault_audit` families, not yet wired into the app (V2 does that).
+- **V3** is built: the shadow domains `vault` (codes 28-29) and `spend`
+  (code 30, the Render ledger), in `docs/postgres-stores.md`. It went
+  before V2: the two are independent once V1 is in.
 - The open questions of section 7 were answered with their
   recommendations on 2 December 2026, so the remaining phases go ahead
   in section 5's order. Each answer is marked **Chosen** there and can
@@ -728,6 +731,8 @@ store", like every Phase 5 store:
     comparison.
 - **What the Postgres side needs.** This is the exact list for the
   Postgres migration agent:
+  0. **As built (V3):** codes 28, 29 and 30 as proposed below; the
+     domains are `domains/stores/vault/` and `domains/stores/spend.rs`.
   1. **Two codes** in `repos/aura-db/crates/aura-db/src/codes.rs`. The
      proposal is `(28, "vault_entries")` and `(29, "vault_audit")`: 23
      and 24 are free too, but are left for whatever was meant to follow
@@ -801,7 +806,7 @@ days or crosses the hub-node protocol.
 | **0** | S | **The user** requests API access on render.x.io (Permissions > Request API Access) and asks Render support the questions below. No code | — |
 | **V1** (built) | M | `aura-store-vault`: entries, the VK, sealing with checked name/version/kind, policy, audit, `rekey`, limits; the `vault` and `vault_audit` families. Unit tests (round-trips, swapped rows refused, atomic batches, audit has no value, retention), not yet wired into the app. `Access` moved to `aura-core-types` here, since the policy needs it | — |
 | **V2** | M | Integrations move to the vault: `VaultSecrets: SecretStore`; a copy-verify-switch migration of `secrets.sealed` (write each entry, read back, compare fingerprints, then rename the file to `secrets.sealed.migrated`, kept for one release); per-entry policy checked on use; `AuthKind::Login` and Connect's two prompts (`Access` already moved in V1) | V1 |
-| **V3** | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
+| **V3** (built) | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
 | **V4** | M | The VAULT view, terminal and desktop: list, Add, Rotate, Access, Cloud delivery, Audit, Copy value, Delete, Rekey | V1 (V2 for the integration entries to show) |
 | **C1** | M | `CloudDelivery::HostBound` for vault entries: `EntrySync` on the `PlanSync` pattern, attachment at placement by policy, removal on delete, status in the VAULT view | V2 |
 | **C2** | L | Integration tools for cloud agents through the hub: tools listed in the run request, the `IntegrationCall`/`IntegrationResult` mesh frames, `NODE_PROTOCOL` raised, access and limits on the hub. Brings Runpod to cloud agents too | — (independent of the vault) |

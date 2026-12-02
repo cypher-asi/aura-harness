@@ -125,7 +125,7 @@ pub fn chevron(degrees: f32) -> char {
 
 /// How far round from pointing right the fold chevron `c` is, in degrees,
 /// when it is one: `▸`, `▾`, or one turning between them.
-fn chevron_degrees(c: char) -> Option<f32> {
+pub(crate) fn chevron_degrees(c: char) -> Option<f32> {
     match c {
         '▸' => Some(0.0),
         '▾' => Some(90.0),

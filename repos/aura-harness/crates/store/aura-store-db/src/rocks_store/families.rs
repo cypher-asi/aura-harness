@@ -17,11 +17,28 @@ impl RocksStore {
     /// # Errors
     /// No such family, or it can't be read or a value opened.
     pub fn family_values(&self, family: &str) -> Result<FamilyRows, StoreError> {
+        self.family_values_where(family, |_| true)
+    }
+
+    /// [`Self::family_values`] of the rows whose key `keep` accepts. A
+    /// row it refuses is never opened, so its value is never in memory in
+    /// the clear (the vault's key rows).
+    ///
+    /// # Errors
+    /// No such family, or it can't be read or a value opened.
+    pub fn family_values_where(
+        &self,
+        family: &str,
+        keep: impl Fn(&[u8]) -> bool,
+    ) -> Result<FamilyRows, StoreError> {
         let cf = self.cf(family)?;
         let sealed = SEALED_VALUE_CFS.contains(&family);
         let mut rows = Vec::new();
         for row in self.db.iterator_cf(&cf, IteratorMode::Start) {
             let (key, value) = row.map_err(backend)?;
+            if !keep(&key) {
+                continue;
+            }
             let value = if sealed {
                 self.open_value(&value)?.into_owned()
             } else {
@@ -55,6 +72,26 @@ mod tests {
         assert_eq!(keys, [&b"u1"[..], b"u2"]);
         let back: UserToolDefaults = serde_json::from_slice(&rows[0].1).unwrap();
         assert_eq!(back, defaults);
+    }
+
+    #[test]
+    fn a_refused_row_is_never_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let cipher = Arc::new(SealCipher::new(&[4; 32]));
+        let store = RocksStore::open_sealed(dir.path(), false, Some(cipher)).unwrap();
+        store
+            .put_user_tool_defaults("u1", &UserToolDefaults::default())
+            .unwrap();
+        let db = store.db_handle();
+        let family = db.cf_handle(cf::USER_TOOL_DEFAULTS).unwrap();
+        db.put_cf(&family, b"skip/raw", b"not sealed").unwrap();
+        drop(family);
+        assert!(store.family_values(cf::USER_TOOL_DEFAULTS).is_err());
+        let kept = store
+            .family_values_where(cf::USER_TOOL_DEFAULTS, |key| !key.starts_with(b"skip/"))
+            .unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, b"u1");
     }
 
     #[test]

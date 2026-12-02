@@ -36,6 +36,8 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 zstd = { workspace = true }
 # 22: file checkpoints
 # 25-27: cloud state
+# 28-29: secrets vault
+# 30: spend ledgers
 # 40-41: merge queue
 # 110-112: traces
 
@@ -62,6 +64,11 @@ aura-engine-integrations = { path = "../../engine/aura-engine-integrations" }
 # 20-21: sessions and chat notes
 # 22: file checkpoints
 # 25-27: cloud state
+# 28-29: secrets vault
+# Writing entries the way the app does, so a change to the vault's rows
+# fails the vault domain's tests.
+aura-store-vault = { path = "../aura-store-vault" }
+# 30: spend ledgers
 # 40-41: merge queue
 # The merge queue's own writer, so the copy's tests read files exactly as
 # the queue keeps them. A dev-dependency only: the store layer can't use

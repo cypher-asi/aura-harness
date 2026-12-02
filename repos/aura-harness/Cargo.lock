@@ -1409,6 +1409,7 @@ dependencies = [
  "aura-exec-merge-queue",
  "aura-store-db",
  "aura-store-record",
+ "aura-store-vault",
  "chrono",
  "serde_json",
  "sqlx",

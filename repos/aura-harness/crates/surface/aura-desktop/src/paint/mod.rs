@@ -28,9 +28,10 @@ mod motion;
 mod notice;
 pub mod panels;
 
+#[cfg(test)]
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
-pub(crate) use fold::{children_of, Fold};
+pub(crate) use fold::{rows_of, Fold};
 pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;
