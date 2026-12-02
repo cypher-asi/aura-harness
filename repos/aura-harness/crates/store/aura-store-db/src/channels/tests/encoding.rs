@@ -168,6 +168,37 @@ fn a_cloud_placement_is_stored_and_changed_on_its_own() {
 }
 
 #[test]
+fn a_members_own_placement_is_left_out_when_unset_and_survives_a_round_trip() {
+    let follows = member(derive_agent_id("zns-a"), MemberRole::Agent, None, 1);
+    let json = serde_json::to_value(&follows).unwrap();
+    assert!(
+        !json.as_object().unwrap().contains_key("placement"),
+        "a member following its channel leaves the key out, as rows before it did"
+    );
+    assert_eq!(
+        serde_json::from_value::<MemberRecord>(json).unwrap(),
+        follows
+    );
+
+    for (mode, store, _dir) in stores() {
+        let channels = ChannelStore::for_store(&store);
+        let ch = create_channel(&channels, "zode", "zns-coord", 0);
+        for (name, placement) in [
+            ("zns-cloud", ChannelPlacement::Cloud),
+            ("zns-local", ChannelPlacement::Local),
+        ] {
+            let chosen = MemberRecord {
+                placement: Some(placement),
+                ..member(derive_agent_id(name), MemberRole::Agent, None, 2)
+            };
+            channels.add_member(&ch.id, &chosen).unwrap();
+            let read = channels.members(&ch.id).unwrap();
+            assert!(read.contains(&chosen), "{mode} {name}: {read:?}");
+        }
+    }
+}
+
+#[test]
 fn channel_update_json_tells_absent_from_null() {
     let absent: ChannelUpdate = serde_json::from_str(r#"{"title":"T"}"#).unwrap();
     assert_eq!(absent.project_id, None);
