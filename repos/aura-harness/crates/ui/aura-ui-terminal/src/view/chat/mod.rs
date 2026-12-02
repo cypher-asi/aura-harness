@@ -211,6 +211,8 @@ pub struct HostedChat {
     pub following: bool,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
+    /// The block a jump from HISTORY just landed on, lit while it flashes
+    pub flash: Option<u64>,
 }
 
 /// Where the chat is scrolled to: a block and a distance into it.
@@ -218,8 +220,24 @@ pub struct HostedChat {
 pub struct ChatAnchor {
     /// The block's id
     pub block: u64,
-    /// The grid rows of it above the top of the body
+    /// The grid rows of it above the top of the body, the gap above it
+    /// (between it and the block before) counted as its own
     pub rows: usize,
+    /// The grid rows the block takes, with the gap above it, so a front
+    /// end that lays it out at another height scrolls through it in step
+    pub of: usize,
+}
+
+impl ChatAnchor {
+    /// How far into its block the top of the body is, from 0 to 1.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn share(&self) -> f32 {
+        if self.of == 0 {
+            return 0.0;
+        }
+        (self.rows as f32 / self.of as f32).clamp(0.0, 1.0)
+    }
 }
 
 /// What the front end asks of the chat it draws.

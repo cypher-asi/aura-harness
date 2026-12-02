@@ -177,3 +177,25 @@ fn scroll_requests_move_the_chat() {
         Some(view.doc.blocks[0].id)
     );
 }
+
+#[test]
+fn the_anchor_says_how_far_into_its_block_the_top_is_and_a_jump_lights_its_block() {
+    let mut app = App::new();
+    for i in 0..60 {
+        let text = format!("reply {i}\n\nwith a second paragraph\n\nand a third");
+        app.add_message(Message::new(MessageRole::Assistant, &text));
+    }
+    app.set_host_chat(true);
+    draw(&mut app);
+    app.chat_action(ChatAction::Scroll(ChatScrollRequest::PageUp));
+    draw(&mut app);
+    let anchor = app.chat_view().unwrap().anchor.expect("scrolled up");
+    assert!(anchor.of > 1, "{anchor:?}");
+    assert!(anchor.rows < anchor.of, "{anchor:?}");
+    assert!((0.0..1.0).contains(&anchor.share()));
+
+    let block = app.chat_view().unwrap().doc.blocks[3].id;
+    app.land_chat_jump(block, 0, (100, 20));
+    draw(&mut app);
+    assert_eq!(app.chat_view().unwrap().flash, Some(block));
+}

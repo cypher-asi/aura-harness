@@ -80,6 +80,8 @@ impl Integrations {
         *super::write(&self.cloud_hub) = Some(Arc::downgrade(hub));
         let state = super::read(&self.credit).clone();
         hub.set_commit_user(state.account, state.mode);
+        let vault = super::vault_cloud::VaultDelivery(Arc::clone(&self.vault));
+        hub.set_vault_deliveries(Arc::new(vault));
         let (service, hub) = (Arc::clone(self), Arc::clone(hub));
         tokio::spawn(async move {
             let bot = hub.bot_email().await;

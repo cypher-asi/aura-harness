@@ -70,6 +70,7 @@ impl CloudHub {
             traces_copied: Mutex::new(HashSet::new()),
             sync: Mutex::new(HashMap::new()),
             plans: Mutex::new(None),
+            vault: Mutex::new(None),
             repos: Mutex::new(parts.repos),
             sessions: Mutex::new(None),
             current_owner: Mutex::new(Owner::Local),
@@ -372,6 +373,7 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
                 if let Some(sync) = hub.plan_sync() {
                     sync.tick(&hub.owners()).await;
                 }
+                hub.sync_vault().await;
                 let repos = hub.placed_repos();
                 if !repos.is_empty() {
                     hub.repo_sync().tick(&repos).await;

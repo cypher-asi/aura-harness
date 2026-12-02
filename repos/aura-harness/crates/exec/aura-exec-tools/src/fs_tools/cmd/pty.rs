@@ -253,6 +253,9 @@ fn apply_terminal_env(builder: &mut CommandBuilder, cols: u16) {
     for (key, value) in crate::build_env::cloud_build_env() {
         builder.env(key, value);
     }
+    for (key, value) in crate::build_env::vault_env() {
+        builder.env(key, value);
+    }
 }
 
 fn read_until_closed(mut reader: Box<dyn Read + Send>, tx: &mpsc::Sender<Vec<u8>>) {
