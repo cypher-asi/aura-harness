@@ -149,8 +149,16 @@ async fn shell_command_runs_through_the_kernel() {
     assert!(output.content.contains("marker.txt"), "{}", output.content);
 }
 
+/// Not with `dhat-heap`: dhat is then the allocator of the whole test
+/// binary and spin-locks every allocation, and the terminal's child
+/// allocates between fork and exec, so it spins forever if another test
+/// held the lock as it forked.
 #[cfg(unix)]
 #[tokio::test]
+#[cfg_attr(
+    feature = "dhat-heap",
+    ignore = "dhat's allocator lock can hang the terminal's forked child"
+)]
 async fn command_with_width_runs_in_a_terminal() {
     let (kernel, _store, _db, ws) = tool_kernel();
     std::fs::write(ws.path().join("alpha.txt"), "").unwrap();
