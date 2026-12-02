@@ -46,6 +46,16 @@ pub fn data_dir(options: &super::SessionOptions) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("./aura_data"))
 }
 
+/// Where the user's appearance (day or night, panel borders) is kept:
+/// in `AURA_HOME`, as it is the user's choice rather than a project's, so
+/// the terminal and the desktop share it; in the data directory when
+/// there is no home to resolve.
+#[must_use]
+pub fn appearance_file(options: &super::SessionOptions) -> PathBuf {
+    let home = aura_config::AuraHome::resolve().map(|home| home.path);
+    aura_ui::Appearance::file_in(&home.unwrap_or_else(|_| data_dir(options)))
+}
+
 /// The agent to open on: `open_on`'s, made the registry's active one,
 /// when it is a listed agent (or a listed channel's coordinator); else
 /// the registry's active agent.

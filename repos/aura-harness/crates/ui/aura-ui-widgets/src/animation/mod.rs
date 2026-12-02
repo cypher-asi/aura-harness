@@ -31,7 +31,7 @@ pub fn unhold(text: String, frame: usize) -> String {
     if !text.contains(held) {
         return text;
     }
-    let (ring, _) = aura_ring(frame);
+    let ring = aura_ring(frame);
     let ring: Vec<char> = ring.chars().collect();
     text.chars()
         .map(|c| match c {
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn copied_text_holds_the_glyphs_not_their_marks() {
         let frame = 7;
-        let (ring, _) = aura_ring(frame);
+        let ring = aura_ring(frame);
         let shown = format!("{HELD_SPINNER_MARK} Thinking… {HELD_AURA_MARK} task");
         assert_eq!(
             unhold(shown, frame),

@@ -240,13 +240,25 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The window's colors for `theme`. A token a theme leaves to the
+    /// terminal (`Reset`) falls back to a light or dark one by the theme's
+    /// mode, so text never sits on a background of its own shade.
     pub fn from_theme(theme: &aura_ui_terminal::Theme) -> Self {
-        let fg = color(theme.colors.foreground, Color::from_rgb8(0xe6, 0xe6, 0xe6));
+        let (light, dark) = (
+            Color::from_rgb8(0xe6, 0xe6, 0xe6),
+            Color::from_rgb8(0x0d, 0x0d, 0x0d),
+        );
+        let (ink, paper) = if theme.fills_background() {
+            (dark, light)
+        } else {
+            (light, dark)
+        };
+        let fg = color(theme.colors.foreground, ink);
         let muted = color(theme.colors.muted, Color::from_rgb8(0x88, 0x88, 0x88));
         let faint = color(theme.colors.faint, muted);
         Self {
             fg,
-            bg: color(theme.colors.background, Color::from_rgb8(0x0d, 0x0d, 0x0d)),
+            bg: color(theme.colors.background, paper),
             accent: color(theme.colors.success, fg),
             text: color(theme.colors.text, fg),
             muted,

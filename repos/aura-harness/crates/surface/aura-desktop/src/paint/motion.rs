@@ -85,7 +85,6 @@ fn glyph_char(kind: GlyphKind, frame: usize) -> char {
     match kind {
         GlyphKind::Spinner => braille_frame(frame),
         GlyphKind::Aura(slot) => aura_ring(frame)
-            .0
             .chars()
             .nth(usize::from(slot))
             .unwrap_or('\u{2800}'),
