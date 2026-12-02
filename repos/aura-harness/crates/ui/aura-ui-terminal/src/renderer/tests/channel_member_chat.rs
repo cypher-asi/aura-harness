@@ -104,7 +104,7 @@ fn test_a_hosted_member_chat_bar_is_closable() {
     render_rows(&mut app, 140);
     let bar = chat_bar(&app);
     assert!(!bar.closable);
-    assert_eq!(bar.title.as_deref(), Some("#ZODE"));
+    assert_eq!(bar.title, None, "no #channel tag before the tabs");
 }
 
 /// Click the worker's row on the side panel's MEMBERS tab, which names

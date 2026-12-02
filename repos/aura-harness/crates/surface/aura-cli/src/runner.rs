@@ -4,6 +4,7 @@
 //! entrypoint lives in `aura_node::run_node` and is re-exported from
 //! this crate root.
 
+use crate::appearance;
 use crate::auth_commands;
 use crate::cli::{
     Cli, Commands, DesktopArgs, MigrateArgs, PluginsCommand, PluginsSubcommand, RunArgs, UiMode,
@@ -12,7 +13,7 @@ use crate::last_selection;
 
 use anyhow::Context;
 use aura_app::session;
-use aura_ui_terminal::{components::syntax, AlertSettings, App, Terminal, Theme};
+use aura_ui_terminal::{components::syntax, AlertSettings, App};
 use clap::Parser;
 use tracing::{info, warn};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
@@ -414,7 +415,6 @@ async fn run_terminal(
     approval: Option<aura_core_modes::ApprovalLevel>,
 ) -> anyhow::Result<()> {
     aura_app::app_log::start();
-    let theme = Theme::by_name(&args.theme);
     let mut options = session::SessionOptions {
         approval,
         ..args.session_options()
@@ -439,7 +439,7 @@ async fn run_terminal(
     app.set_verbose(args.verbose);
 
     syntax::on_thread_start(aura_app::priority::helper_thread_start());
-    let mut terminal = Terminal::new(theme)?;
+    let mut terminal = appearance::terminal(&options, args.theme.as_deref(), &mut app).await?;
     let ran = terminal.run(&mut app);
     let selection = app.last_selection();
     // Shutting down can take a few seconds while running turns end and
