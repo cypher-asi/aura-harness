@@ -10,6 +10,7 @@
 
 use super::block::{Painted, Pen};
 use super::hits::{hit_in, mark_in, ChatHit};
+use super::input::{InputCanvas, InputPainted, InputPen};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::scroll::{place, Scroll};
@@ -35,6 +36,8 @@ pub struct ChatCanvas<'a> {
     pub slide: f32,
     /// The text selected, its first and last place
     pub selection: Option<(Mark, Mark)>,
+    /// The input box's text and the strip's thumbnails, when handed over
+    pub input: Option<InputCanvas<'a>>,
 }
 
 /// Pixels the light of a block a jump landed on reaches past it, and how
@@ -68,6 +71,8 @@ pub struct ChatPainter {
     open: Vec<[i32; 4]>,
     /// The top and bottom of the body last frame, in the window
     body: (f32, f32),
+    /// The input as last painted
+    input: InputPainted,
 }
 
 impl ChatPainter {
@@ -143,6 +148,7 @@ impl ChatPainter {
         self.light(canvas, &placed, &mut drawn);
         self.body = (top, bottom);
         self.cut(canvas.clip, (origin, &metrics), &drawn, out);
+        self.paint_input(canvas, (text, metrics), origin, out);
         self.shown = placed;
         self.forget_gone(&canvas.view.doc.blocks);
     }
@@ -213,6 +219,33 @@ impl ChatPainter {
     /// The top and bottom of the body as last painted, in the window.
     pub const fn body(&self) -> (f32, f32) {
         self.body
+    }
+
+    /// The input box's text and the strip's thumbnails, when handed over.
+    fn paint_input(
+        &mut self,
+        canvas: &ChatCanvas<'_>,
+        (text, metrics): (&mut TextSystem, Metrics),
+        origin: Point,
+        out: &mut Layers,
+    ) {
+        self.input = InputPainted::default();
+        if let Some(input) = &canvas.input {
+            let mut pen = InputPen {
+                text,
+                layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
+                thumbs: &mut self.thumbs,
+                metrics,
+                colors: canvas.colors,
+                origin,
+            };
+            self.input = super::input::paint(&mut pen, input, out);
+        }
+    }
+
+    /// The input as last painted.
+    pub const fn input(&self) -> &InputPainted {
+        &self.input
     }
 
     /// Whether the pointer at `at` is over the chat as last painted.
@@ -372,7 +405,7 @@ fn painted(
 
 /// The pixels of `cells`, the grid's top left at `origin`: left, top,
 /// right and bottom.
-fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
+pub(super) fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
     let (w, h) = (metrics.cell.width, metrics.cell.height);
     let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round();
     [
@@ -384,7 +417,7 @@ fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
 }
 
 /// `drawn` cut to the pixels of `open`, into `out`.
-fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
+pub(super) fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
     let cut = |quads: &[Quad], into: &mut Vec<Quad>| {
         for quad in quads {
             into.extend(
