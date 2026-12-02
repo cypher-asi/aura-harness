@@ -10,6 +10,7 @@ use super::layout::{ElementId, LayoutKey};
 use super::look::{plain, SANS};
 use crate::geom::{Point, Rectangle, Size};
 use crate::scene::{Layers, Quad};
+use aura_ui::events::UploadState;
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::AttachmentItem;
 
@@ -103,11 +104,17 @@ fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Lay
         Some(chip) => format!("{chip} {} \u{b7} {}", item.name, item.size()),
         None => format!("{} \u{b7} {}", item.name, item.size()),
     };
-    let spans = [plain(&label, SANS, pen.colors.text)];
+    let state = item.state_word().map(|word| format!(" \u{b7} {word}"));
+    let state_color = match item.state {
+        UploadState::Failed(_) => pen.colors.error,
+        _ => pen.colors.muted,
+    };
+    let mut spans = vec![plain(&label, SANS, pen.colors.text)];
+    spans.extend(state.as_deref().map(|word| plain(word, SANS, state_color)));
     let metrics = pen.space.prose(f32::INFINITY);
     let element = ElementId {
         block: item_key(item),
-        revision: item.bytes,
+        revision: crate::text::hash_of(&(item.bytes, &state)),
         element: item.index,
     };
     let layout = pen

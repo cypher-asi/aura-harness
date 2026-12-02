@@ -59,7 +59,11 @@ impl App {
     /// it, with its images, once its turn starts.
     pub(in crate::app) fn request_channel_plan(&mut self, message: String) {
         let (images, previews) = self.take_images(&message);
-        self.queue_image_previews(&message, previews);
+        self.queue_attachments(crate::app::images::QueuedAttachments {
+            text: message.clone(),
+            previews,
+            views: crate::app::images::sent_views(&images),
+        });
         self.notifications.show(Some((
             "Starting a planner for the channel".to_string(),
             NotificationType::Success,

@@ -13,7 +13,7 @@ use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_exec_tools::uploads::{place_in_workspace, NewAttachment, UploadStore};
 use aura_model::{ContentBlock, ImageSource};
-use aura_ui::events::Attachment;
+use aura_ui::events::{Attachment, AttachmentView};
 use aura_ui::UiCommand;
 use base64::Engine as _;
 use std::fmt::Write as _;
@@ -44,18 +44,64 @@ pub(super) async fn stage(
     if attachments.is_empty() {
         return Vec::new();
     }
-    match stage_in(&store(&state.hub), attachments).await {
+    let store = store(&state.hub);
+    let staged = stage_in(&store, attachments).await;
+    let ui = AgentUi::new(state.commands.clone(), agent);
+    for command in staged_commands(&store, attachments, &staged) {
+        ui.send(command).await;
+    }
+    match staged {
         Ok(refs) => {
             info!(%agent, count = refs.len(), "Staged attachments");
             refs
         }
-        Err(problem) => {
-            let note = format!("The message was sent without its attachments: {problem}");
-            AgentUi::new(state.commands.clone(), agent)
-                .send(UiCommand::ShowWarning(note))
-                .await;
-            Vec::new()
-        }
+        Err(_) => Vec::new(),
+    }
+}
+
+/// What the chat is told of `attachments` once staging them in `store`
+/// came to `staged`: their chips stop showing them as sending, the
+/// stored ones know where the app's copy is, and a failure is also said
+/// as a warning.
+pub(crate) fn staged_commands(
+    store: &UploadStore,
+    attachments: &[Attachment],
+    staged: &Result<Vec<AttachmentRef>, String>,
+) -> Vec<UiCommand> {
+    match staged {
+        Ok(refs) => vec![UiCommand::AttachmentsStored(
+            refs.iter()
+                .map(|reference| AttachmentView {
+                    // Staged names are sanitized, so this stays in the
+                    // store; no need to look on disk.
+                    local_path: Some(
+                        store
+                            .root()
+                            .join(reference.upload_id.as_str())
+                            .join(&reference.name),
+                    ),
+                    ..AttachmentView::from(reference)
+                })
+                .collect(),
+        )],
+        Err(problem) => vec![
+            UiCommand::AttachmentsFailed {
+                attachments: attachments.iter().map(unsent_without_bytes).collect(),
+                reason: problem.clone(),
+            },
+            UiCommand::ShowWarning(format!(
+                "The message was sent without its attachments: {problem}"
+            )),
+        ],
+    }
+}
+
+/// `attachment` as the chat names it, without its bytes, which the chat
+/// already has.
+fn unsent_without_bytes(attachment: &Attachment) -> AttachmentView {
+    AttachmentView {
+        preview: None,
+        ..AttachmentView::unsent(attachment)
     }
 }
 

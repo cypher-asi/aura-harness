@@ -63,4 +63,12 @@ impl Message {
     pub fn attachments(&self) -> &[AttachmentView] {
         &self.attached.views
     }
+
+    /// Show `views` as the message's attachments now, with `files` the
+    /// terminal's chips for them, as when their upload state changes.
+    pub fn set_attachments(&mut self, files: Vec<String>, views: Vec<AttachmentView>) {
+        self.attached.files = files;
+        self.attached.views = views;
+        self.touch();
+    }
 }

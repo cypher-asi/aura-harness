@@ -102,6 +102,6 @@ pub(super) fn preview_texts(app: &App) -> Vec<&str> {
     app.chat
         .queued_images
         .iter()
-        .map(|(t, _)| t.as_str())
+        .map(|queued| queued.text.as_str())
         .collect()
 }

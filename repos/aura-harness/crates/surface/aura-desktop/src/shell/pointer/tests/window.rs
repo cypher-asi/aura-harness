@@ -234,3 +234,18 @@ fn clicking_a_panel_tab_swipes_its_accent_frame_by_frame_until_it_rests() {
     assert_eq!(stage.chat().accent, Some(AccentSpan::on(1)));
     assert!(!stage.shell.dirty(), "at rest, no more frames");
 }
+
+#[test]
+fn a_file_dropped_on_the_window_attaches_to_the_message() {
+    let dir = std::env::temp_dir().join(format!("aura-desktop-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("notes.md");
+    std::fs::write(&path, "# notes").unwrap();
+    let mut stage = stage();
+    stage.draw();
+    stage.shell.path_dropped(&path);
+    let tui = &stage.shell.tabs.front_mut().tui;
+    assert_eq!(tui.attached_count(), 1);
+    assert_eq!(tui.input(), "[file 1] ");
+    std::fs::remove_dir_all(dir).unwrap();
+}

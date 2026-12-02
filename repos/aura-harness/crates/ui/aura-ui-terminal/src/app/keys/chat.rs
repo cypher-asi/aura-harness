@@ -227,29 +227,7 @@ impl App {
             return KeyResult::continue_running();
         }
 
-        // A busy agent reads the message before its next step, or once its
-        // current work ends; the chat shows it at that point, so it lands
-        // in order with the reply still streaming.
-        if busy && !images.is_empty() {
-            self.queue_image_previews(&text, previews);
-            self.notifications.show(Some((
-                "Queued: the agent gets the images when its current work ends".to_string(),
-                NotificationType::Success,
-            )));
-        } else if busy {
-            self.notifications.show(Some((
-                "Queued: sent when the current work ends. Enter on an empty prompt sends it now"
-                    .to_string(),
-                NotificationType::Success,
-            )));
-        } else {
-            let files = crate::app::images::file_chips(&images);
-            let views = crate::app::images::sent_views(&images);
-            let message = Message::new(MessageRole::User, &text).with_images(previews);
-            self.add_message(message.with_files(files).with_attachments(views));
-            self.chat_state = AppState::Processing;
-            self.status = "Thinking...".to_string();
-        }
+        self.show_or_queue_sent(&text, busy, &images, previews);
 
         if let Some(tx) = &self.link.event_tx {
             let _ = tx.try_send(UiEvent::UserMessage {
@@ -263,5 +241,43 @@ impl App {
             self.pending.just_queued = Some(agent_id);
         }
         KeyResult::continue_running()
+    }
+
+    /// Show the message `text` just sent with `images` in the chat, or
+    /// keep it, and what it carries, until a `busy` agent's turn shows it.
+    fn show_or_queue_sent(
+        &mut self,
+        text: &str,
+        busy: bool,
+        images: &[crate::events::Attachment],
+        previews: Vec<std::sync::Arc<crate::app::image_preview::ImagePreview>>,
+    ) {
+        // A busy agent reads the message before its next step, or once its
+        // current work ends; the chat shows it at that point, so it lands
+        // in order with the reply still streaming.
+        let views = crate::app::images::sent_views(images);
+        if busy && !images.is_empty() {
+            self.queue_attachments(crate::app::images::QueuedAttachments {
+                text: text.to_string(),
+                previews,
+                views,
+            });
+            self.notifications.show(Some((
+                "Queued: the agent gets the images when its current work ends".to_string(),
+                NotificationType::Success,
+            )));
+        } else if busy {
+            self.notifications.show(Some((
+                "Queued: sent when the current work ends. Enter on an empty prompt sends it now"
+                    .to_string(),
+                NotificationType::Success,
+            )));
+        } else {
+            let files = crate::app::images::file_captions(&views);
+            let message = Message::new(MessageRole::User, text).with_images(previews);
+            self.add_message(message.with_files(files).with_attachments(views));
+            self.chat_state = AppState::Processing;
+            self.status = "Thinking...".to_string();
+        }
     }
 }
