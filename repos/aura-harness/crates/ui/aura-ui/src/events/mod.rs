@@ -35,7 +35,9 @@ pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary,
     SpawnedByView, StartStep,
 };
-pub use views::attachments::{Attachment, AttachmentKind, AttachmentView, UploadState};
+pub use views::attachments::{
+    Attachment, AttachmentKind, AttachmentView, UploadOutcome, UploadState,
+};
 pub use views::boot::{BootHistory, BootLogLine, BootPlanStep, BootStageState, BootUpdate};
 pub use views::channels::{
     is_typed_prompt, merge_timeline, nest_members, prompt_key, wants_summary, ChannelPostAuthor,

@@ -2,7 +2,9 @@
 
 use crate::app::{App, AppState, NotificationType, MAX_MESSAGES};
 use crate::components::{Activity, BootConsole, Message, MessageRole};
-use crate::events::{MessageData, UiCommand, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
+use crate::events::{
+    MessageData, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX,
+};
 
 impl App {
     /// Apply a command about the turn, a notice or the whole
@@ -24,11 +26,11 @@ impl App {
             UiCommand::ClearConversation => self.cmd_clear_conversation(),
             UiCommand::LoadConversation(history) => self.cmd_load_conversation(history),
             UiCommand::ChatReady => self.reveal_chat(),
-            UiCommand::AttachmentsStored(stored) => self.attachments_stored(&stored),
-            UiCommand::AttachmentsFailed {
+            UiCommand::Uploads(UploadOutcome::Stored(stored)) => self.attachments_stored(&stored),
+            UiCommand::Uploads(UploadOutcome::Failed {
                 attachments,
                 reason,
-            } => self.attachments_failed(&attachments, &reason),
+            }) => self.attachments_failed(&attachments, &reason),
             other => return Some(other),
         }
         None

@@ -394,9 +394,9 @@ the reason is given.
     (`UploadState`: pending, stored, failed with why) is never saved, so
     a message read back from history is stored. A message goes out with
     its attachments pending; the app says how staging them went with
-    `UiCommand::AttachmentsStored` (the stored views, upload ids and the
-    app's copy included) or `UiCommand::AttachmentsFailed` (the warning
-    note still comes too). The App settles the agent's oldest message,
+    `UiCommand::Uploads(UploadOutcome::Stored)` (the stored views, upload
+    ids and the app's copy included) or `UploadOutcome::Failed` (the
+    warning note still comes too). The App settles the agent's oldest message,
     shown or still queued for a busy agent, whose pending attachments
     match by kind and chip number in order: the event loop stages each
     agent's messages in order, and staging may rename a file, so the

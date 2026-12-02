@@ -1,5 +1,5 @@
 use super::*;
-use crate::events::{AttachmentKind, AttachmentView, UploadState};
+use crate::events::{AttachmentKind, AttachmentView, UploadOutcome, UploadState};
 use aura_core_types::attachments::UploadId;
 
 // ========================================================================
@@ -56,11 +56,11 @@ fn a_sent_file_is_pending_until_it_is_stored() {
     );
     assert_eq!(states(&app), [[UploadState::Pending]]);
 
-    app.process_command(UiCommand::AttachmentsStored(vec![stored(
+    app.process_command(UiCommand::Uploads(UploadOutcome::Stored(vec![stored(
         "notes.txt",
         1,
         "1-abcdef",
-    )]));
+    )])));
 
     let sent = app.messages.back().unwrap();
     assert_eq!(sent.files(), ["[file 1] notes.txt \u{b7} 4 B"]);
@@ -82,10 +82,10 @@ fn a_failed_upload_says_so_on_its_chip() {
     send_with_file(&mut app, dir.path(), "read ", "notes.txt");
     let sent = app.messages.back().unwrap().attachments().to_vec();
 
-    app.process_command(UiCommand::AttachmentsFailed {
+    app.process_command(UiCommand::Uploads(UploadOutcome::Failed {
         attachments: sent,
         reason: "disk full".to_string(),
-    });
+    }));
 
     let message = app.messages.back().unwrap();
     assert_eq!(
@@ -107,17 +107,17 @@ fn word_of_an_upload_settles_the_oldest_message_still_sending() {
     send_with_file(&mut app, dir.path(), "two ", "b.txt");
     assert_eq!(states(&app).len(), 2);
 
-    app.process_command(UiCommand::AttachmentsStored(vec![stored(
+    app.process_command(UiCommand::Uploads(UploadOutcome::Stored(vec![stored(
         "a.txt", 1, "1-aaaaaa",
-    )]));
+    )])));
     assert_eq!(
         states(&app),
         [[UploadState::Stored], [UploadState::Pending]],
         "the first one sent is stored first"
     );
-    app.process_command(UiCommand::AttachmentsStored(vec![stored(
+    app.process_command(UiCommand::Uploads(UploadOutcome::Stored(vec![stored(
         "b.txt", 1, "2-bbbbbb",
-    )]));
+    )])));
     assert_eq!(states(&app), [[UploadState::Stored], [UploadState::Stored]]);
     let names: Vec<_> = app
         .messages
@@ -133,10 +133,10 @@ fn word_for_no_message_still_sending_changes_nothing() {
     let mut app = App::new();
     send_with_file(&mut app, dir.path(), "one ", "a.txt");
     let before = app.messages.back().unwrap().version();
-    app.process_command(UiCommand::AttachmentsStored(vec![
+    app.process_command(UiCommand::Uploads(UploadOutcome::Stored(vec![
         stored("a.txt", 1, "1-aaaaaa"),
         stored("b.txt", 2, "1-aaaaaa"),
-    ]));
+    ])));
     assert_eq!(
         app.messages.back().unwrap().version(),
         before,
@@ -153,9 +153,9 @@ fn a_message_queued_for_a_busy_agent_shows_its_files_as_they_stand() {
     send_with_file(&mut app, dir.path(), "later ", "a.txt");
     assert!(states(&app).is_empty(), "not shown while queued");
 
-    app.process_command(UiCommand::AttachmentsStored(vec![stored(
+    app.process_command(UiCommand::Uploads(UploadOutcome::Stored(vec![stored(
         "a.txt", 1, "1-aaaaaa",
-    )]));
+    )])));
     app.process_command(UiCommand::TurnStarted {
         prompt: Some("later [file 1] ".to_string()),
     });

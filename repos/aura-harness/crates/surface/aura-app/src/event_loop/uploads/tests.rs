@@ -166,7 +166,7 @@ async fn the_chat_is_told_when_attachments_are_stored_or_fail() {
     let staged = stage_in(&store, &sent).await;
 
     let commands = staged_commands(&store, &sent, &staged);
-    let [UiCommand::AttachmentsStored(views)] = commands.as_slice() else {
+    let [UiCommand::Uploads(UploadOutcome::Stored(views))] = commands.as_slice() else {
         panic!("one stored command");
     };
     assert_eq!(views.len(), 2);
@@ -177,10 +177,10 @@ async fn the_chat_is_told_when_attachments_are_stored_or_fail() {
 
     let failed = Err("disk full".to_string());
     let commands = staged_commands(&store, &sent, &failed);
-    let [UiCommand::AttachmentsFailed {
+    let [UiCommand::Uploads(UploadOutcome::Failed {
         attachments,
         reason,
-    }, UiCommand::ShowWarning(warning)] = commands.as_slice()
+    }), UiCommand::ShowWarning(warning)] = commands.as_slice()
     else {
         panic!("a failure and a warning: {commands:?}");
     };

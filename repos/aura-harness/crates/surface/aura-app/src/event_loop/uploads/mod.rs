@@ -13,7 +13,7 @@ use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_exec_tools::uploads::{place_in_workspace, NewAttachment, UploadStore};
 use aura_model::{ContentBlock, ImageSource};
-use aura_ui::events::{Attachment, AttachmentView};
+use aura_ui::events::{Attachment, AttachmentView, UploadOutcome};
 use aura_ui::UiCommand;
 use base64::Engine as _;
 use std::fmt::Write as _;
@@ -69,7 +69,7 @@ pub(crate) fn staged_commands(
     staged: &Result<Vec<AttachmentRef>, String>,
 ) -> Vec<UiCommand> {
     match staged {
-        Ok(refs) => vec![UiCommand::AttachmentsStored(
+        Ok(refs) => vec![UiCommand::Uploads(UploadOutcome::Stored(
             refs.iter()
                 .map(|reference| AttachmentView {
                     // Staged names are sanitized, so this stays in the
@@ -83,12 +83,12 @@ pub(crate) fn staged_commands(
                     ..AttachmentView::from(reference)
                 })
                 .collect(),
-        )],
+        ))],
         Err(problem) => vec![
-            UiCommand::AttachmentsFailed {
+            UiCommand::Uploads(UploadOutcome::Failed {
                 attachments: attachments.iter().map(unsent_without_bytes).collect(),
                 reason: problem.clone(),
-            },
+            }),
             UiCommand::ShowWarning(format!(
                 "The message was sent without its attachments: {problem}"
             )),

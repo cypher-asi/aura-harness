@@ -24,6 +24,7 @@
 //! the tab in front or the tab bar's marks: thirty agents streaming
 //! behind the chat on screen cost no frames.
 
+mod answers;
 mod appearance;
 #[cfg(test)]
 mod bench;
@@ -357,33 +358,6 @@ impl Shell {
             self.pointer.tab_drag = None;
         }
         self.blink_from = now;
-        self.dirty = true;
-    }
-
-    /// The editor a tab (by id) opened on `path` exited.
-    pub fn editor_closed(&mut self, tab: u64, path: PathBuf, result: Result<(), String>) {
-        if let Some(tab) = self.tabs.by_id_mut(tab) {
-            tab.tui
-                .editor_closed(path, &result.map_err(std::io::Error::other));
-        }
-        self.dirty = true;
-    }
-
-    /// The files the picker opened for `tab` gave back, attached to the
-    /// message its input holds; none when the picker was closed.
-    pub fn files_picked(&mut self, tab: u64, paths: &[PathBuf]) {
-        if let Some(tab) = self.tabs.by_id_mut(tab) {
-            if !paths.is_empty() {
-                tab.tui.attach_paths(paths);
-            }
-        }
-        self.dirty = true;
-    }
-
-    /// How putting `chars` characters on the clipboard went.
-    pub fn copied(&mut self, chars: usize, result: Result<(), String>) {
-        let result = result.map_err(std::io::Error::other);
-        self.tabs.front_mut().tui.notify_copied(chars, &result);
         self.dirty = true;
     }
 

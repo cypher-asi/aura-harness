@@ -65,6 +65,20 @@ pub enum UploadState {
     Failed(String),
 }
 
+/// How storing the attachments of a message went, for its chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadOutcome {
+    /// They were stored as these, in the order they were sent
+    Stored(Vec<AttachmentView>),
+    /// They could not be stored, and the message went without them
+    Failed {
+        /// What was sent, in order
+        attachments: Vec<AttachmentView>,
+        /// Why, for the user
+        reason: String,
+    },
+}
+
 /// An attachment as a sent message in the chat shows it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentView {

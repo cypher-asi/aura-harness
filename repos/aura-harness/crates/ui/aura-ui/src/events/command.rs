@@ -186,18 +186,9 @@ pub enum UiCommand {
     /// A message the user sent to a busy agent went into its running turn
     UserSteered(String),
 
-    /// The attachments of the user's oldest message still sending were
-    /// stored, in the order they were sent
-    AttachmentsStored(Vec<AttachmentView>),
-
-    /// The attachments of the user's oldest message still sending could
-    /// not be stored, and the message went without them
-    AttachmentsFailed {
-        /// What was sent, in order
-        attachments: Vec<AttachmentView>,
-        /// Why, for the user
-        reason: String,
-    },
+    /// How storing the attachments of the user's oldest message still
+    /// sending went
+    Uploads(UploadOutcome),
 
     /// Usage of one model call, added to the agent's session totals
     CallStats(CallStats),

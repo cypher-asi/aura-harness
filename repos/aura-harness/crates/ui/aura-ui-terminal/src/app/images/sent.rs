@@ -3,14 +3,12 @@
 //!
 //! A message goes out with its attachments pending. The app stages them
 //! in its upload store and says how it went for the agent's oldest
-//! message still sending ([`UiCommand::AttachmentsStored`] or
-//! [`UiCommand::AttachmentsFailed`]); the event loop stages each agent's
+//! message still sending ([`UiCommand::Uploads`]); the event loop stages each agent's
 //! messages in order, so that is the one. A message sent to a busy agent
 //! waits in [`QueuedAttachments`] until its turn shows it, and is
 //! settled there when the word comes first.
 //!
-//! [`UiCommand::AttachmentsStored`]: crate::events::UiCommand::AttachmentsStored
-//! [`UiCommand::AttachmentsFailed`]: crate::events::UiCommand::AttachmentsFailed
+//! [`UiCommand::Uploads`]: crate::events::UiCommand::Uploads
 
 use super::super::image_preview::ImagePreview;
 use crate::app::App;
