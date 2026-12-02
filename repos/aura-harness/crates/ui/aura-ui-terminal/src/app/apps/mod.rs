@@ -56,13 +56,14 @@ pub use bench::{
     BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice, AUTO_CLASSIFIER,
     BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
+pub(crate) use channels::folds::{DayList, InfoSection};
+pub(crate) use channels::queue_rows::{queue_line_of, queue_row_lines};
 pub(super) use channels::ChannelState;
 #[cfg(test)]
 pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
-    entry_actions, queue_line_of, queue_row_lines, ChannelWelcome, DayList, HistoryItem,
-    HistoryKind, InfoSection, QueueLink, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS,
-    QUEUE_BACK_LINK, QUEUE_ROWS,
+    entry_actions, ChannelWelcome, HistoryItem, HistoryKind, QueueLink, CHANNEL_MEMBER_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
@@ -78,6 +79,12 @@ pub(super) struct AppMemory {
     /// The last run's selection, until the session first puts an agent
     /// on screen and it can be brought back
     restore: Option<LastSelection>,
+    /// The selection last handed out by `take_selection_change`, so only
+    /// a change is handed out again
+    taken: Option<LastSelection>,
+    /// Where each change of the selection goes to be saved, for a front
+    /// end that saves it as it changes (see `remembered`)
+    saver: Option<std::sync::mpsc::Sender<LastSelection>>,
     /// The archived agent ARCHIVE was left on
     archive: Option<String>,
     /// The permanent agent whose latest instance AGENTS shows

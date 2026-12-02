@@ -1,6 +1,7 @@
 //! Chat lines for each message, kept between frames.
 
 mod codes;
+pub(crate) mod doc;
 mod group;
 mod header;
 mod layout;

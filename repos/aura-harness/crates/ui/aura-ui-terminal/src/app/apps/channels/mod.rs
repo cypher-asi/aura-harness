@@ -45,21 +45,21 @@
 mod archive;
 mod drag;
 mod fold;
-mod folds;
+pub(crate) mod folds;
+mod groups;
 mod history;
 mod info;
+mod layout;
 mod list;
 mod queue;
-mod queue_rows;
+pub(crate) mod queue_rows;
 mod side;
 mod welcome;
 
-pub(crate) use folds::{DayList, InfoSection};
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
-pub(crate) use queue_rows::{queue_line_of, queue_row_lines};
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 
@@ -125,6 +125,8 @@ pub(crate) struct ChannelState {
     /// The order the user dragged the list into, by id; every list that
     /// arrives is shown in it, channels it does not know last
     saved_order: Vec<String>,
+    /// The user's groups of channels (see `groups`)
+    groups: groups::ChannelGroups,
     /// The side tab shown before the channel opened, shown again when it
     /// closes
     side_tab_before: Option<SidePanelTab>,
@@ -223,7 +225,6 @@ impl ChannelState {
         self.member_rows_area = None;
         self.queue.forget_area();
         self.history.forget_area();
-        self.info.forget_area();
     }
 
     /// Posts of channel `channel_id`, oldest first.
@@ -322,14 +323,14 @@ impl App {
         (!codes.is_empty()).then_some(codes)
     }
 
-    /// The chat panel's title in the channel app: `#slug`, with the
-    /// channel's title as its info. `None` with no channel open. Over a
-    /// member's chat the panel draws [`Self::member_chat_title`] instead,
-    /// with its close button.
+    /// What the chat panel's bar says in the channel app: the open
+    /// channel's title, as its info beside CHAT and TERMINAL. The bar has
+    /// no title of its own; the channel list already names the channel.
+    /// `None` with no channel open. Over a member's chat the panel draws
+    /// [`Self::member_chat_title`] instead, with its close button.
     #[must_use]
-    pub(crate) fn channel_chat_title(&self) -> Option<(String, String)> {
-        self.open_channel()
-            .map(|channel| (format!("#{}", channel.slug), channel.title.clone()))
+    pub(crate) fn channel_chat_info(&self) -> Option<String> {
+        self.open_channel().map(|channel| channel.title.clone())
     }
 
     /// What the empty input says in the channel app: who a message goes

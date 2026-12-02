@@ -13,9 +13,6 @@
 //! `shell` holds what the window shows and decides when a frame is due.
 
 mod canvas;
-// Laid out but not drawn from until the native chat paints (phase 4 of
-// `docs/desktop-native-chat.md`).
-#[allow(dead_code)]
 mod chat;
 mod chrome;
 mod context;
@@ -52,8 +49,9 @@ pub struct DesktopOptions {
     /// Model provider: `anthropic` (local Ollama models + aura-router) or
     /// `mock`
     pub provider: String,
-    /// Theme (cyber, matrix, synthwave, minimal)
-    pub theme: String,
+    /// Theme for this run: `day` or `night`, or a palette (`matrix`,
+    /// `synthwave`, `minimal`); `None` shows the one chosen with `/theme`
+    pub theme: Option<String>,
     /// Log debug output to stderr
     pub verbose: bool,
     /// Permit FullAccess sessions to bypass command allowlists
@@ -71,7 +69,7 @@ impl Default for DesktopOptions {
             workspace: None,
             dir: None,
             provider: "anthropic".to_string(),
-            theme: "cyber".to_string(),
+            theme: None,
             verbose: false,
             allow_unrestricted_full_access: false,
             demo: false,
@@ -124,6 +122,7 @@ pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> 
 
     let tabs_file = (!args.demo).then(|| router::arrangement_file(args.dir.as_deref()));
     let mut selection_file = None;
+    let mut appearance_file = None;
     let (handles, task) = if args.demo {
         (demo::start(&runtime), None)
     } else {
@@ -137,6 +136,7 @@ pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> 
         let file = open_on_last(&mut options);
         let session = runtime.block_on(aura_app::session::start(&options, mode))?;
         selection_file = Some(file);
+        appearance_file = Some(aura_app::session::appearance_file(&options));
         let handles = shell::Handles {
             events: session.events,
             commands: session.commands,
@@ -146,6 +146,7 @@ pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> 
 
     let options = shell::Options {
         theme: args.theme,
+        appearance_file,
         verbose: args.verbose,
         tabs_file,
         selection_file,

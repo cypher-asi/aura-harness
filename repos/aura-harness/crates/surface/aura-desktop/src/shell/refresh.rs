@@ -17,6 +17,8 @@ impl Shell {
     /// Render the UI of the tab in front into the grid, then act on what
     /// the tabs asked for.
     pub(super) fn refresh(&mut self, now: Instant) {
+        // Before anything is drawn: `/theme` repaints the whole window.
+        self.follow_appearance();
         let area = self.grid_area();
         let (cols, rows) = self.metrics.grid(area);
         // Before the draw replaces the grid: a chevron this press flips
@@ -29,7 +31,7 @@ impl Shell {
         self.open_editors(now);
         self.update_bar(area, cols);
         self.save_tabs();
-        self.tabs.share_channel_order();
+        self.tabs.share_channel_layout();
         self.selection.keep(self.tabs.last_selection());
     }
 
@@ -41,10 +43,10 @@ impl Shell {
         if tab.tui.take_paste_request() {
             tab.tui.paste_from_clipboard();
         }
-        // The `+`, Alt+A or `/attach`: the input asks for a path, as in
-        // the terminal, until a native file picker is wired in.
+        // The `+`, Alt+A or `/attach`: the system's file picker, on a
+        // thread of its own. The terminal asks for a path instead.
         if tab.tui.take_attach_request() {
-            tab.tui.ask_attach_path();
+            self.effects.push(Effect::PickFiles { tab: tab.id });
         }
         let drawn = tab.terminal.backend().buffer().area;
         if (drawn.width, drawn.height) != (cols, rows) {
@@ -122,6 +124,11 @@ impl Shell {
             ),
             context: self.context.as_ref(),
             fold: self.pointer.turning.list(now),
+            chat: front.tui.chat_view().map(|view| crate::chat::ChatCanvas {
+                view,
+                clip: front.tui.chat_clip(),
+                colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
+            }),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);

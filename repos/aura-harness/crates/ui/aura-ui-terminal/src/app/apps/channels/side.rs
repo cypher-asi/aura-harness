@@ -83,14 +83,27 @@ impl App {
         self.channels.unfolded_members.extend(ids);
     }
 
-    /// MEMBERS' rows as drawn last frame and the row of the list on its
-    /// top row: each member takes [`CHANNEL_MEMBER_ROWS`] rows.
-    pub(in crate::app) const fn channel_members_view(&self) -> (Option<Rect>, usize) {
+    /// Grid rows MEMBERS index `index` takes: a group heading is one, a
+    /// member is [`CHANNEL_MEMBER_ROWS`].
+    pub(crate) fn channel_member_span(&self, index: usize) -> usize {
+        if self.channels.section_header(index) {
+            1
+        } else {
+            CHANNEL_MEMBER_ROWS
+        }
+    }
+
+    /// MEMBERS' rows as drawn last frame, and the grid row of the list on
+    /// its top row.
+    pub(in crate::app) fn channel_members_view(&self) -> (Option<Rect>, usize) {
         let state = &self.channels;
-        (
-            state.member_rows_area,
-            state.member_scroll * CHANNEL_MEMBER_ROWS,
-        )
+        let first = state
+            .shown_members()
+            .iter()
+            .take(state.member_scroll)
+            .map(|&index| self.channel_member_span(index))
+            .sum();
+        (state.member_rows_area, first)
     }
 
     /// Keep the highlighted member among the `visible_members` that fit,
@@ -128,8 +141,32 @@ impl App {
         let rows = state
             .member_rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let at = state.member_scroll + usize::from(row - rows.y) / CHANNEL_MEMBER_ROWS;
-        state.shown_members().get(at).copied()
+        let offset = usize::from(row - rows.y);
+        let mut line = 0;
+        for &index in state.shown_members().iter().skip(state.member_scroll) {
+            let height = self.channel_member_span(index);
+            if offset < line + height {
+                return Some(index);
+            }
+            line += height;
+        }
+        None
+    }
+
+    /// Which line of the member at grid offset `offset` that is: `0` is
+    /// its name, or the heading.
+    fn member_line_within(&self, offset: u16) -> Option<usize> {
+        let state = &self.channels;
+        let offset = usize::from(offset);
+        let mut line = 0;
+        for &index in state.shown_members().iter().skip(state.member_scroll) {
+            let height = self.channel_member_span(index);
+            if offset < line + height {
+                return Some(offset - line);
+            }
+            line += height;
+        }
+        None
     }
 
     /// Member whose fold marker is at a screen cell: the `▸` or `▾` of a
@@ -139,7 +176,7 @@ impl App {
     fn channel_fold_marker_at(&self, column: u16, row: u16) -> Option<usize> {
         let index = self.channel_member_row_at(column, row)?;
         let rows = self.channels.member_rows_area?;
-        let name_row = usize::from(row - rows.y) % CHANNEL_MEMBER_ROWS == 0;
+        let name_row = self.member_line_within(row - rows.y) == Some(0);
         let depth = self.channels.members().get(index)?.depth;
         let start = ROW_INSET + depth * (AURA_WIDTH + 2);
         let offset = usize::from(column.checked_sub(rows.x)?);

@@ -269,10 +269,12 @@ width and leaves the rest to the info cell, which shows the open tab's
 count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
 threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
-without tabs (a record or file shown over the chat, a channel, a
-member's chat, a benchmark or a workflow) show a title on the left of
-the info cell. A title reads like a tab label, in capitals
-(`header::Title::Name`): `#ZODE`, `REVIEWER`, `RECORD #60`. A file's or
+without tabs (a record or file shown over the chat, a member's chat, a
+benchmark or a workflow) show a title on the left of the info cell. An
+open channel's bar shows CHAT and TERMINAL from its left edge, with no
+`#channel` title before them, and the channel's title in its info cell.
+A title reads like a tab label, in capitals
+(`header::Title::Name`): `REVIEWER`, `COMPARE 2`, `RECORD #60`. A file's or
 an image's path is the one title kept as it is (`Title::Path`), since
 case matters in a path.
 
@@ -1161,6 +1163,19 @@ column with its panel; the agents panel stays.
   or workflow); the RECORD and side panels light the row whose menu is
   open and the row whose view is open over the chat
 - **Hover state**: `surface_hover` fill
+- **Right-click menus** are one component (`components::menu`, in
+  `aura-ui-widgets`), used by every menu: a bordered box below and right
+  of the cell clicked, moved up or left to stay on screen; each row a
+  label in `list_primary` and what it adds in `list_secondary`, the
+  highlighted row lit across in `surface_hover`; `›` ends a row with a
+  submenu, which opens beside it. Up and Down wrap, Enter runs, Esc
+  closes, a click outside closes. A new menu adds its items to the app's
+  `ContextMenu` and never draws a box of its own.
+- **List headings** are one component (`components::ListHeading`): a
+  plain one is a label in capitals from the icon column (a day in
+  ARCHIVE or TASKS); a foldable one has its chevron in the icon column
+  and its label where names start (MEMBERS' ACTIVE and ARCHIVED). Either
+  may take a blank row above or below and fills across on hover.
 - **The wheel** scrolls a list's rows and never moves its highlight, so it
   never opens a channel or an agent; clicks do. A list scrolled past its
   highlight stays put until the highlight moves (a click, a menu item,
@@ -1281,9 +1296,9 @@ pointer is on the row, the row under its name, its tree lines in a list
 drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
 the rows it takes, as TASKS wraps one, struck through when the work was
 cancelled, and whether it is selected or hovered), a heading, as
-ARCHIVE heads each day, a section, a blank row then its name, as a
-channel's MEMBERS heads its ARCHIVE, a blank row, a mail row, as INBOX
-draws a thread or a message,
+ARCHIVE heads each day and a channel's MEMBERS heads ACTIVE and
+ARCHIVED, each on one row, a blank row, a mail row, as INBOX draws a
+thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, the item pinned under it

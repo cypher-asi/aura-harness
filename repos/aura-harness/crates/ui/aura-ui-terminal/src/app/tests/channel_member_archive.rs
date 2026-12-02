@@ -94,36 +94,36 @@ fn test_archived_members_are_grouped_by_day_newest_first_and_each_day_folds() {
     );
 
     app.set_channel_member_rows_area(Rect::new(81, 5, 28, 30));
-    // ACTIVE, `co`, `re`, `sb`, ARCHIVED: two rows each, then the newer
-    // day's heading on rows 15 and 16.
-    app.click_channel_member(85, 16);
+    // ACTIVE on row 5, `co`, `re`, `sb` two rows each, ARCHIVED on row
+    // 12, then the newer day's heading on row 13.
+    app.click_channel_member(85, 13);
     assert_eq!(app.shown_channel_members()[4..], [3, newer, older, 4]);
-    app.click_channel_member(85, 16);
+    app.click_channel_member(85, 13);
     assert_eq!(app.shown_channel_members()[4..], [3, newer, 5, older, 4]);
 }
 
 #[test]
 fn test_clicking_a_header_folds_its_section_and_an_archived_member_opens() {
     let (_dir, mut app, mut rx) = app_with_archive();
-    // From row 5: ACTIVE, `co`, `re`, `sb`, then the ARCHIVED header on
-    // rows 13 and 14. Opening it puts its day's heading on rows 15 and 16
-    // and `old` on rows 17 and 18.
-    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 18));
+    // From row 5: ACTIVE, then `co`, `re`, `sb` on two rows each, then
+    // the ARCHIVED header on row 12. Opening it puts its day's heading on
+    // row 13 and `old` on row 14.
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 16));
     app.click_channel_member(85, 5);
     assert!(!app.channel_active_open());
     assert_eq!(switch_request(&mut rx), None, "a header is no member");
     app.click_channel_member(85, 5);
     assert!(app.channel_active_open());
-    app.click_channel_member(85, 14);
+    app.click_channel_member(85, 12);
     assert!(app.channel_archive_open());
-    app.click_channel_member(85, 15);
+    app.click_channel_member(85, 13);
     assert_eq!(
         switch_request(&mut rx),
         None,
         "a day's heading is no member"
     );
-    app.click_channel_member(85, 15);
-    app.click_channel_member(85, 17);
+    app.click_channel_member(85, 13);
+    app.click_channel_member(85, 14);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("old"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("old"));
     assert_eq!(app.selected_channel_member(), 4);

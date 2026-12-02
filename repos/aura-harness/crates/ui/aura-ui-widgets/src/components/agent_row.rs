@@ -4,6 +4,7 @@
 
 use super::list_row::TIME_COLUMNS;
 use crate::animation::AURA_WIDTH;
+use aura_ui::icon::Icon;
 use unicode_width::UnicodeWidthStr;
 
 /// Columns of a cloud agent's cloud column: a blank, then its cloud and
@@ -12,9 +13,9 @@ use unicode_width::UnicodeWidthStr;
 pub const CLOUD_COLUMNS: usize = 4;
 
 /// Glyph of the archive button drawn on a hovered agent's row in the
-/// projects list. The desktop draws it as a shape, so it lines up with the
-/// cell grid there as well.
-pub const AGENT_ARCHIVE_GLYPH: &str = "✕";
+/// projects list: [`Icon::Close`]'s plain glyph. The desktop draws it as
+/// a shape, so it lines up with the cell grid there as well.
+pub const AGENT_ARCHIVE_GLYPH: &str = Icon::Close.fallback();
 
 /// A button drawn on a hovered agent's row in the projects list. Clicking
 /// elsewhere on the row already shows the agent, so there is no button

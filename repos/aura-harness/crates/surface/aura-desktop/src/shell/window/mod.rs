@@ -19,6 +19,7 @@
 
 mod inbox;
 mod pacing;
+mod picker;
 
 use super::keys::Press;
 use super::screen::{Screen, Showing};
@@ -58,6 +59,9 @@ pub enum Wake {
     SessionEnded,
     /// Ctrl+C reached the process, or the system asked it to stop.
     Quit,
+    /// The file picker a tab (by id) opened was closed, with the files
+    /// picked, if any.
+    FilesPicked { tab: u64, paths: Vec<PathBuf> },
     /// The editor a tab (by id) opened on a file exited.
     EditorClosed {
         tab: u64,
@@ -227,6 +231,7 @@ impl Handler {
                     self.shell.copied(chars, result);
                 }
                 Effect::Edit { tab, editor, path } => self.edit(tab, &editor, path),
+                Effect::PickFiles { tab } => picker::open(tab, self.proxy.clone()),
                 Effect::Drag => self.on_window(|window| {
                     let _ = window.drag_window();
                 }),
@@ -319,6 +324,7 @@ impl ApplicationHandler<Wake> for Handler {
             Wake::Commands => {}
             Wake::SessionEnded => self.shell.session_ended(),
             Wake::Quit => event_loop.exit(),
+            Wake::FilesPicked { tab, paths } => self.shell.files_picked(tab, &paths),
             Wake::EditorClosed { tab, path, result } => {
                 self.shell.editor_closed(tab, path, result);
             }

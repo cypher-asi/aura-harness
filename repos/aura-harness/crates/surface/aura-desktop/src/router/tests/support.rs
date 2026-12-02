@@ -8,6 +8,7 @@ pub(super) fn tabs_with(restore: &[&[&str]]) -> (Tabs, mpsc::Receiver<UiEvent>) 
     let (session, events) = mpsc::channel(64);
     let settings = Settings {
         verbose: false,
+        appearance: aura_ui_terminal::Appearance::default(),
         alerts: AlertSettings::from_env(),
         measure: crate::text::prose_cells,
     };

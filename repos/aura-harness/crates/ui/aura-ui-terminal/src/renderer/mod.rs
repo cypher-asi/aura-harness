@@ -71,6 +71,7 @@ mod tests;
 
 pub(crate) use crate::components::format_ago;
 pub use app_header::header_status_spans;
+pub(crate) use chat_lines::doc::DocBuilder;
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;
@@ -311,6 +312,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.trim_covered_scrollbar(frame.buffer_mut());
     hud::drop_covered_lift(frame.buffer_mut(), app);
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
+    app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
 }
@@ -327,6 +329,7 @@ fn render_content_panels(
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
+    app.clear_hosted_chat();
     if app.open_workflow_state().is_some() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);
     }

@@ -23,6 +23,25 @@ use zeroize::Zeroizing;
 /// The sealed credentials' file name, in the integrations folder.
 pub const SECRETS_FILE: &str = "secrets.sealed";
 
+/// What [`SECRETS_FILE`] is renamed to once its credentials moved into
+/// the vault ([`crate::migrate_sealed_file`]); kept for one release.
+pub const MIGRATED_FILE: &str = "secrets.sealed.migrated";
+
+/// Who a credential is read for: the user (Test, Connect, status) or an
+/// agent's tool call, which a store with per-entry policy checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reader {
+    /// The user, or the hub acting for them.
+    User,
+    /// An agent's tool call.
+    Agent {
+        /// The agent (hex id)
+        agent: String,
+        /// Its channel, if any
+        channel: Option<String>,
+    },
+}
+
 /// A credential. Its `Debug` and `Display` never show it; read it with
 /// [`Self::expose`] only to send it to its service.
 #[derive(Clone)]
@@ -69,6 +88,29 @@ pub trait SecretStore: Send + Sync {
     /// # Errors
     /// The store can't be read.
     fn get(&self, id: &IntegrationId) -> Result<Option<Secret>, IntegrationError>;
+
+    /// The credential stored for `id`, read for `reader`; [`Self::get`]
+    /// unless the store checks who reads.
+    ///
+    /// # Errors
+    /// The store can't be read, or refuses `reader`
+    /// ([`IntegrationError::Denied`]).
+    fn get_for(
+        &self,
+        id: &IntegrationId,
+        reader: &Reader,
+    ) -> Result<Option<Secret>, IntegrationError> {
+        let _ = reader;
+        self.get(id)
+    }
+
+    /// Whether a credential is stored for `id`, without using it.
+    ///
+    /// # Errors
+    /// The store can't be read.
+    fn has(&self, id: &IntegrationId) -> Result<bool, IntegrationError> {
+        Ok(self.get(id)?.is_some())
+    }
 
     /// Store `secret` for `id`, replacing any.
     ///
@@ -133,6 +175,20 @@ impl SealedSecrets {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Every credential in the file, by integration id; none when there
+    /// is no file.
+    ///
+    /// # Errors
+    /// The file can't be read, isn't sealed or doesn't open.
+    pub fn entries(&self) -> Result<Vec<(String, Secret)>, IntegrationError> {
+        let _one = lock(&self.lock);
+        Ok(self
+            .load()?
+            .into_iter()
+            .map(|(id, value)| (id, Secret(value)))
+            .collect())
     }
 
     fn load(&self) -> Result<Map, IntegrationError> {

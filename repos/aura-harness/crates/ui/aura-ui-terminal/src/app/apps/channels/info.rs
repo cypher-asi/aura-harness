@@ -24,10 +24,6 @@ impl InfoState {
         self.scroll = InfoScroll::default();
         self.headings.clear();
     }
-
-    pub(super) fn forget_area(&mut self) {
-        self.headings.clear();
-    }
 }
 
 impl App {

@@ -80,15 +80,16 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
 fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
     let hosted = app.host_chrome();
     let [leads @ .., last] = AgentsTab::ICON_TABS;
-    let lead_glyphs: Vec<&str> = leads.iter().filter_map(|tab| tab.icon()).collect();
+    let lead_glyphs: Vec<&str> = leads.iter().filter_map(|tab| tab.icon_glyph()).collect();
     let end = header::bar_end_led(
         bar,
         &lead_glyphs,
-        (last.icon(), false, false),
+        (last.icon_glyph(), false, false),
         AgentsTab::layout,
     );
-    let icon_tab =
-        |(tab, cell): (AgentsTab, Option<Rect>)| tab.icon().map(|icon| IconTab { tab, icon, cell });
+    let icon_tab = |(tab, cell): (AgentsTab, Option<Rect>)| {
+        tab.icon_glyph().map(|icon| IconTab { tab, icon, cell })
+    };
     let mut cells = [None; AgentsTab::ICON_TABS.len()];
     for (slot, cell) in cells.iter_mut().zip(end.leads.iter().copied().map(Some)) {
         *slot = cell;
@@ -214,7 +215,7 @@ pub(in crate::renderer) fn cloud_mark(
 ) -> Option<CloudMark> {
     let owner = app.cloud_owner(&agent.id)?;
     let update_failed = agent.update_failed.is_some();
-    let mut text = PlacementView::Cloud.mark().to_string();
+    let mut text = PlacementView::Cloud.mark(app.host_icons());
     if update_failed {
         text.push_str(UPDATE_FAILED_MARK);
     }
@@ -230,9 +231,8 @@ pub(in crate::renderer) fn cloud_mark(
 /// node, in the failure color with it.
 pub(in crate::renderer) const UPDATE_FAILED_MARK: &str = "!";
 
-pub(super) fn aura_icon(app: &App) -> StatusIcon {
-    let (glyph, color) = app.aura_frame();
-    StatusIcon::new(&glyph, color)
+pub(super) fn aura_icon(app: &App, theme: &Theme) -> StatusIcon {
+    StatusIcon::new(&app.aura_frame(), theme.colors.success)
 }
 
 /// The icon of an agent whose work failed, in the Stop button's red.

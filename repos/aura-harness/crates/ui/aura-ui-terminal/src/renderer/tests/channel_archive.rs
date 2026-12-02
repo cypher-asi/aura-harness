@@ -41,14 +41,18 @@ fn test_archived_members_show_under_their_header_below_the_members() {
         "its day, archived at no known time: {}",
         rows[archived - 1]
     );
-    let header = archived - 3;
-    let column = rows[header].find("ARCHIVED").map_or_else(
-        || panic!("no header over REN9 in:\n{}", rows.join("\n")),
-        |at| rows[header][..at].chars().count(),
+    let header = archived - 2;
+    assert!(
+        rows[header].contains("ARCHIVED"),
+        "no header over REN9's day in:\n{}",
+        rows.join("\n")
     );
     assert!(at("Coordinator") < header, "below the members");
-    let above: String = rows[header - 1].chars().skip(column).take(7).collect();
-    assert_eq!(above.trim(), "", "a blank row over the header");
+    assert!(
+        rows[header - 1].chars().any(|c| c.is_ascii_alphabetic()),
+        "the member above, with no blank row: {}",
+        rows[header - 1]
+    );
     assert!(rows[header].contains('▸') || rows[header].contains('▾'));
     assert!(
         rows[archived].contains('●'),
@@ -79,7 +83,7 @@ fn test_an_archived_members_row_is_lit_while_its_chat_is_on_screen() {
     // Under the header and its day's: the chat's bar names REN9 too once
     // it is shown.
     let name_bg = |buffer: &ratatui::buffer::Buffer| {
-        let row = row_of(buffer, "ARCHIVED") + 3;
+        let row = row_of(buffer, "ARCHIVED") + 2;
         let (x, _) = find_cell(buffer, row, "rust-engineer").unwrap();
         buffer[(x, row)].bg
     };
@@ -128,7 +132,7 @@ fn test_a_hovered_section_header_fills_the_row_like_a_member() {
     );
     assert!(
         hover_span(&buffer, active + 1, hover).is_none(),
-        "the blank row under ACTIVE stays blank"
+        "the member under ACTIVE is not filled with the heading"
     );
 
     let archived = row_of(&buffer, "ARCHIVED");
@@ -138,6 +142,6 @@ fn test_a_hovered_section_header_fills_the_row_like_a_member() {
     assert_eq!(hover_span(&buffer, archived, hover), Some(member_span));
     assert!(
         hover_span(&buffer, archived - 1, hover).is_none(),
-        "the blank row over ARCHIVED stays blank"
+        "the member above ARCHIVED is not filled with the heading"
     );
 }

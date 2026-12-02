@@ -12,7 +12,13 @@ use super::*;
 use aura_ui_terminal::animation::HELD_SPINNER_MARK;
 
 /// One element of a row: its text and the columns it starts at.
-const PARTS: [(&str, u16); 5] = [("H", 1), ("●", 4), ("◐", 6), ("(P)", 8), ("☁", 12)];
+const PARTS: [(&str, u16); 5] = [
+    ("H", 1),
+    ("●", 4),
+    ("◐", 6),
+    ("(P)", 8),
+    (aura_ui::icon::Icon::Cloud.hosted(), 12),
+];
 
 /// A single-line list's line, and each line of a two-line item, in pixels
 /// at the 14 pt grid.
@@ -78,6 +84,7 @@ fn paint_on(
         workflow: None,
         context: None,
         fold: None,
+        chat: None,
     };
     let quads = painter.paint_with(&view, text).quads.clone();
     let bar = tab_bar::height(&metrics);

@@ -7,7 +7,7 @@ use crate::components::{CellState, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::renderer::text::display_width;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// Draw the AGENTS tab into `body`, the inside of the panel bordered by
@@ -75,7 +75,7 @@ pub(in crate::renderer) fn roster_list(
         .collect();
     let new_agent = ListItem::new(
         CellState::of(false, hovered(definitions.len())),
-        StatusIcon::new("+", theme.colors.muted),
+        StatusIcon::new(app.icon(Icon::Add), theme.colors.muted),
         "New agent",
     );
     ListView {

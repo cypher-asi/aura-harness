@@ -1,5 +1,12 @@
 //! Theme struct definition and loading.
+//!
+//! [`Theme`] is the one place the UI's colors and visual choices come
+//! from: widgets read its tokens and never name a color themselves. A
+//! theme is picked from what the user chose ([`Theme::for_appearance`]);
+//! another palette is one more file beside `cyber.rs` and `day.rs` and an
+//! arm in [`Theme::by_name`], with no widget touched.
 
+use aura_ui::{Appearance, ThemeMode};
 use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
 
@@ -8,10 +15,15 @@ use serde::{Deserialize, Serialize};
 pub struct Theme {
     /// Theme name
     pub name: String,
+    /// Whether the palette is light or dark
+    pub mode: ThemeMode,
     /// Color palette
     pub colors: ThemeColors,
     /// Border style preference
     pub border_style: BorderStyle,
+    /// Whether the main panels draw their border lines; off, the lines are
+    /// blank and the panels keep their size
+    pub panel_borders: bool,
     /// Whether to show icons
     pub show_icons: bool,
     /// Whether to animate spinners
@@ -21,23 +33,60 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Create a new theme with the given name and colors.
+    /// Create a new dark theme with the given name and colors.
     #[must_use]
     pub fn new(name: impl Into<String>, colors: ThemeColors) -> Self {
         Self {
             name: name.into(),
+            mode: ThemeMode::Night,
             colors,
             border_style: BorderStyle::Rounded,
+            panel_borders: true,
             show_icons: true,
             animate_spinners: true,
             show_timestamps: true,
         }
     }
 
+    /// The theme for what the user chose: the cyber palette at night, the
+    /// day palette by day, with the panels' borders as chosen.
+    #[must_use]
+    pub fn for_appearance(appearance: &Appearance) -> Self {
+        let theme = match appearance.mode {
+            ThemeMode::Night => Self::cyber(),
+            ThemeMode::Day => Self::day(),
+        };
+        theme.with_panel_borders(appearance.panel_borders)
+    }
+
+    /// [`Self::for_appearance`], or the palette named `palette` when a run
+    /// asked for one (`--theme matrix`), with the borders as chosen. A
+    /// name that is a mode (`day`, `dark`) gives that mode's palette.
+    #[must_use]
+    pub fn chosen(appearance: &Appearance, palette: Option<&str>) -> Self {
+        match palette {
+            Some(name) => Self::by_name(name).with_panel_borders(appearance.panel_borders),
+            None => Self::for_appearance(appearance),
+        }
+    }
+
+    /// Whether empty cells must be filled with the theme's background: a
+    /// light theme on a terminal whose own background is likely dark.
+    #[must_use]
+    pub fn fills_background(&self) -> bool {
+        self.mode == ThemeMode::Day
+    }
+
     /// Create the default cyber theme.
     #[must_use]
     pub fn cyber() -> Self {
         super::cyber::cyber_theme()
+    }
+
+    /// Create the light day theme.
+    #[must_use]
+    pub fn day() -> Self {
+        super::day::day_theme()
     }
 
     /// Create a minimal theme.
@@ -63,6 +112,7 @@ impl Theme {
                 on_selection: Color::Rgb(26, 26, 26),
                 list_primary: Color::Rgb(168, 168, 168),
                 list_secondary: Color::Rgb(136, 136, 136),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
@@ -90,6 +140,7 @@ impl Theme {
                 on_selection: Color::Black,
                 list_primary: Color::Rgb(0, 170, 0),
                 list_secondary: Color::Rgb(0, 128, 0),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
@@ -117,20 +168,30 @@ impl Theme {
                 on_selection: Color::Rgb(26, 26, 46),
                 list_primary: Color::Rgb(176, 176, 196),
                 list_secondary: Color::Rgb(136, 136, 136),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
 
-    /// Get a theme by name.
+    /// Get a theme by name: a palette (`cyber`, `day`, `matrix`,
+    /// `synthwave`, `minimal`) or a mode (`night`, `dark`, `light`).
     #[must_use]
     pub fn by_name(name: &str) -> Self {
-        match name.to_lowercase().as_str() {
+        match name.trim().to_lowercase().as_str() {
             "matrix" => Self::matrix(),
             "synthwave" => Self::synthwave(),
             "minimal" => Self::minimal(),
-            // Default to cyber for unknown themes
+            "day" | "light" => Self::day(),
+            // Default to cyber for night, dark and unknown themes
             _ => Self::cyber(),
         }
+    }
+
+    /// Set whether the main panels draw their border lines.
+    #[must_use]
+    pub const fn with_panel_borders(mut self, on: bool) -> Self {
+        self.panel_borders = on;
+        self
     }
 
     /// Set the border style.
@@ -213,6 +274,9 @@ pub struct ThemeColors {
     /// A list item's second tier, what is said about it: its status, its
     /// task, who and when (#808080 gray)
     pub list_secondary: Color,
+    /// Keywords and tags in highlighted code, the one hue beside the
+    /// accent there (#cb01f4 purple)
+    pub syntax_keyword: Color,
 }
 
 /// Border style for UI elements.

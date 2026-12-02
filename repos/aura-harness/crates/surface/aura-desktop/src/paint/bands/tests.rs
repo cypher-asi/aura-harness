@@ -137,6 +137,7 @@ fn paint_view(
         workflow: None,
         context: None,
         fold: None,
+        chat: None,
     };
     let mut text = TextSystem::new();
     let quads = Painter::default()

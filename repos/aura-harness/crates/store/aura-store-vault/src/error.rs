@@ -96,6 +96,9 @@ pub enum VaultError {
         /// The entry
         name: EntryName,
     },
+    /// The vault was opened read-only.
+    #[error("the vault is open read-only here; change it in the running app")]
+    ReadOnly,
     /// A stored row doesn't decode.
     #[error("a vault row ({row}) doesn't decode: {detail}")]
     Corrupt {

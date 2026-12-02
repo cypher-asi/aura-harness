@@ -33,6 +33,9 @@ wgpu = { version = "27", default-features = false, features = ["std", "parking_l
 winit = "0.30"
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+# The system's file picker for the input's `+`, through the desktop
+# portal on Linux (ashpd and zbus), opened on a thread of its own.
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 # Hashes every row and run drawn each frame, faster than the default
 rustc-hash = { workspace = true }
 

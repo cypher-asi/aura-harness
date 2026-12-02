@@ -1,23 +1,20 @@
 //! The ACTIVE and ARCHIVED sections of a channel's MEMBERS. ACTIVE is one
-//! header row and a blank row under it, and starts open. ARCHIVED, once a
-//! member is archived, is a blank row then its header, and starts folded;
-//! opened, it lists the archived members under a heading for each day
-//! they were archived on, the newest first (see `day_heading`), each
-//! archived member two rows as a member does, in gray: the gray dot of an
-//! agent row, the cloud when it had a cloud machine, the permanent agent
-//! it was an instance of, with its code at the right in the members' code
+//! header row and starts open. ARCHIVED, once a member is archived, is
+//! its header on the next row and starts folded. Opened, it lists the
+//! archived members under a one-row heading for each day they were
+//! archived on, the newest first (see `day_heading`), each archived
+//! member two rows as a member does, in gray: the gray dot of an agent
+//! row, the cloud when it had a cloud machine, the permanent agent it was
+//! an instance of, with its code at the right in the members' code
 //! column, then the task it did. A click on a header folds or opens its
 //! section or day. A click on an archived member shows its chat, and it
 //! stays archived.
 //!
 //! ```text
 //!  ▾  ACTIVE
-//!
 //!  ●  rust-engineer             REN4
 //!     Working…
-//!
 //!  ▾  ARCHIVED
-//!
 //!  ▾  YESTERDAY
 //!  ●  reviewer                  REV2
 //!     Review the parser
@@ -27,8 +24,7 @@ use super::channel_side::{member_code, member_name};
 use super::day_heading::day_heading;
 use super::text::display_width;
 use crate::app::{DayList, HoverTarget};
-use crate::components::{CellState, StatusDot, StatusIcon};
-use crate::components::{HeadingGap, ListHeading};
+use crate::components::{CellState, HeadingGap, ListHeading, StatusDot, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
 use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow};
@@ -59,28 +55,17 @@ pub(super) fn row(
     theme: &Theme,
 ) -> Option<ListRow> {
     if index == app.channel_active_header() {
-        return Some(section(
-            app,
-            index,
-            "ACTIVE",
-            app.channel_active_open(),
-            true,
-        ));
+        return Some(section(app, index, "ACTIVE", app.channel_active_open()));
     }
     if let Some(day) = app.channel_archive_day_at(index) {
         let open = app.channel_day_open(DayList::Archived, day);
         let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
-        return Some(ListRow::Heading(day_heading(day, open, false, hovered)));
+        let heading = day_heading(day, open, false, hovered).with_gap(HeadingGap::None);
+        return Some(ListRow::Heading(heading));
     }
     let header = app.channel_archive_header()?;
     if index == header {
-        return Some(section(
-            app,
-            index,
-            "ARCHIVED",
-            app.channel_archive_open(),
-            false,
-        ));
+        return Some(section(app, index, "ARCHIVED", app.channel_archive_open()));
     }
     let member = channel
         .archived_members
@@ -90,20 +75,11 @@ pub(super) fn row(
     )))
 }
 
-/// A section header: its chevron, lit while the pointer is on it, and
-/// its blank row below the name (ACTIVE) or above it (ARCHIVED).
-fn section(app: &App, index: usize, label: &str, open: bool, name_first: bool) -> ListRow {
-    let gap = if name_first {
-        HeadingGap::Below
-    } else {
-        HeadingGap::Above
-    };
+/// A section header on one row: its chevron, lit while the pointer is on
+/// it.
+fn section(app: &App, index: usize, label: &str, open: bool) -> ListRow {
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
-    ListRow::Heading(
-        ListHeading::foldable(label, open)
-            .with_gap(gap)
-            .with_hover(hovered),
-    )
+    ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
 }
 
 /// An archived member, in gray, with the dot of an agent row and the cloud
@@ -128,7 +104,7 @@ fn archived_item(
             column: code_width,
         }),
         cloud: member.cloud_machine.then(|| ItemCloud {
-            text: PlacementView::Cloud.mark().to_string(),
+            text: PlacementView::Cloud.mark(app.host_icons()),
             color: muted,
         }),
         second: Some(SecondRow {

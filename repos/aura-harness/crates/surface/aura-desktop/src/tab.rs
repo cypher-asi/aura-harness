@@ -15,6 +15,8 @@ const EVENT_QUEUE: usize = 256;
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
     pub verbose: bool,
+    /// Day or night and the panels' borders, as every tab shows them
+    pub appearance: aura_ui_terminal::Appearance,
     pub alerts: aura_ui_terminal::AlertSettings,
     /// How wide chat prose is in the proportional face, in cells: asked
     /// of the fonts of whichever renderer draws the window
@@ -56,9 +58,11 @@ impl Tab {
         tui.set_host_rings(true);
         tui.set_host_icons(true);
         tui.set_host_panels(crate::paint::panels::enabled());
+        tui.set_host_chat(crate::chat::enabled());
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
         tui.set_instanced_motion(true);
+        tui.restore_appearance(settings.appearance);
         tui.set_animation_pace(aura_ui_terminal::AnimationPace::Twice);
         if settings.verbose {
             tui.set_verbose(true);

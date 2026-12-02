@@ -44,6 +44,15 @@ pub fn cell_size(cell: Rectangle) -> f32 {
     ((cell.width * 2.0).min(cell.height) / 2.0).floor().max(1.0) * 2.0
 }
 
+/// The size of an icon in a title bar's box `rect`, its strokes `line`
+/// pixels thick: as big as makes Carbon's 2-unit lines `line` pixels
+/// thick (16 px at the default font), smaller in a box without room for
+/// that and a `line` around it.
+pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
+    let room = ((rect.width.min(rect.height) - 2.0 * line) / 2.0).floor() * 2.0;
+    (16.0 * line).min(room).max(2.0)
+}
+
 /// Stamp `icon`, `size` pixels square, in the middle of `rect`.
 pub fn icon_in(
     out: &mut Vec<Quad>,
@@ -153,6 +162,28 @@ mod tests {
             }
         }
         pixels
+    }
+
+    #[test]
+    fn the_keys_circle_fills_its_hole_and_the_ring_stays_hollow() {
+        // At 32 px a grid unit is a pixel: the dot is centred on
+        // (22, 10), inside the head's ring, whose hole is empty around it.
+        let mut text = TextSystem::new();
+        let mut quads = Vec::new();
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 32.0,
+            height: 32.0,
+        };
+        icon_in(&mut quads, text.atlas_mut(), Icon::Key, rect, 32.0, WHITE);
+        let pixels = coverage(&quads, text.atlas());
+        let at = |x: i32, y: i32| {
+            let found = pixels.iter().find(|(p, _)| *p == (x, y));
+            found.map_or(0, |(_, alpha)| *alpha)
+        };
+        assert!(at(21, 9).min(at(22, 10)) > 200, "the dot is filled");
+        assert_eq!(at(18, 13), 0, "the hole around it is empty");
     }
 
     #[test]

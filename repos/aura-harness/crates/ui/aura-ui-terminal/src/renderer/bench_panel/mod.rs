@@ -19,7 +19,7 @@
 //! each border, with no blank row on top.
 
 use super::benchmarks::{fit, money, setup_counts, short_model, task_prefix, under_way};
-use super::chrome::{border_color, pad_sides, PAD_SIDE};
+use super::chrome::{pad_sides, stacked_block, PAD_SIDE};
 use super::input::join_divider;
 use super::text::display_width;
 use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
@@ -29,7 +29,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -102,13 +102,11 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 /// Clear `area` and draw its border, joined to the Chat body's above;
 /// returns what is inside.
 fn draw_border(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(theme)));
+    let block = stacked_block(theme);
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
-    join_divider(frame, area);
+    join_divider(frame, area, theme);
     inner
 }
 

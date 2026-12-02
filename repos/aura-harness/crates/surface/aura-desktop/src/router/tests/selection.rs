@@ -258,3 +258,24 @@ fn an_answer_to_an_earlier_ask_does_not_take_the_screen() {
         Some("c1")
     );
 }
+
+#[test]
+fn a_group_made_in_one_tab_shows_in_every_tab_and_is_saved() {
+    let (mut tabs, _events) = tabs_with(&[&["a1"], &["p2"]]);
+    start(&mut tabs, ONE, "p2");
+    tabs.apply(two_channels());
+    assert_eq!(tabs.len(), 2);
+    let tui = &mut tabs.front_mut().tui;
+    let id = tui.add_channel_group().expect("room for a group");
+    assert!(tui.rename_channel_group(&id, "companies"));
+    assert!(tui.move_channel_to_group("c1", Some(&id)));
+    tabs.share_channel_layout();
+    let made = tabs.front().tui.channel_groups().to_vec();
+    for (index, tab) in tabs.iter().enumerate() {
+        assert_eq!(tab.tui.channel_groups(), made.as_slice(), "tab {index}");
+    }
+    let saved = tabs.last_selection().channel_groups;
+    assert_eq!(saved, made);
+    assert_eq!(saved[0].name, "companies");
+    assert_eq!(saved[0].channels, ["c1"]);
+}

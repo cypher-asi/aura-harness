@@ -1,0 +1,146 @@
+//! How the native chat looks: its colors, sizes and spacing, and a doc
+//! span as a span of rich text.
+
+use crate::geom::rgba;
+use crate::grid::{color, Metrics, Palette};
+use crate::text::{Face, Family, RichMetrics, RichSpan};
+use crate::theme;
+use aura_ui_terminal::view::chat::{Span, SpanStyle};
+use aura_ui_terminal::Theme;
+use ratatui::style::Color as TermColor;
+
+/// The theme's colors the chat draws with, as pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatColors {
+    /// The agent's text
+    pub text: [u8; 4],
+    /// The user's text
+    pub fg: [u8; 4],
+    /// Headers, markers, links, meta
+    pub muted: [u8; 4],
+    /// Rules and quote bars
+    pub faint: [u8; 4],
+    /// The user's band, code boxes, inline code
+    pub surface: [u8; 4],
+    /// File cards and image placeholders
+    pub card: [u8; 4],
+    pub accent: [u8; 4],
+    pub error: [u8; 4],
+}
+
+impl ChatColors {
+    pub fn of(theme: &Theme, palette: Palette) -> Self {
+        let term = |c: TermColor, default| rgba(color(c, default));
+        Self {
+            text: rgba(palette.text),
+            fg: rgba(palette.fg),
+            muted: rgba(palette.muted),
+            faint: rgba(palette.faint),
+            surface: term(theme.colors.surface, palette.hover),
+            card: rgba(palette.hover),
+            accent: rgba(palette.accent),
+            error: term(theme.colors.error, palette.accent),
+        }
+    }
+
+    /// A doc color as pixels; `None` is `default`.
+    pub fn term(fg: Option<TermColor>, default: [u8; 4]) -> [u8; 4] {
+        fg.map_or(default, |fg| {
+            rgba(color(fg, crate::geom::Color::from_rgb8(255, 255, 255)))
+        })
+    }
+}
+
+/// Sizes and spacing, in pixels, from the grid's metrics.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing {
+    /// The grid's cell
+    pub cell_w: f32,
+    pub cell_h: f32,
+    /// Monospace text
+    pub mono: f32,
+    /// Prose
+    pub prose: f32,
+    /// A line of prose
+    pub line: f32,
+    /// Room left and right of the text
+    pub pad: f32,
+    /// Between two blocks
+    pub gap: f32,
+}
+
+impl Spacing {
+    pub fn of(metrics: &Metrics) -> Self {
+        let (cell_w, cell_h) = (metrics.cell.width, metrics.cell.height);
+        Self {
+            cell_w,
+            cell_h,
+            mono: metrics.font_size,
+            prose: theme::prose_size(metrics.font_size),
+            line: cell_h,
+            pad: (cell_w * 2.0).round(),
+            gap: cell_h,
+        }
+    }
+
+    /// Prose wrapped to `width`.
+    pub const fn prose(&self, width: f32) -> RichMetrics {
+        RichMetrics {
+            size: self.prose,
+            line_height: self.line,
+            width,
+        }
+    }
+
+    /// Monospace lines kept whole.
+    pub const fn mono(&self) -> RichMetrics {
+        RichMetrics {
+            size: self.mono,
+            line_height: self.cell_h,
+            width: f32::INFINITY,
+        }
+    }
+}
+
+/// The face a span is set in: inline code monospace, the rest prose.
+pub const fn face_of(style: &SpanStyle) -> Face {
+    Face {
+        family: if style.code {
+            Family::Mono
+        } else {
+            Family::Sans
+        },
+        bold: style.bold,
+        italic: style.italic,
+    }
+}
+
+/// `spans` as rich text, `default` the color of spans with none.
+pub fn rich_spans(spans: &[Span], default: [u8; 4]) -> Vec<RichSpan<'_>> {
+    spans
+        .iter()
+        .map(|span| RichSpan {
+            text: &span.text,
+            face: face_of(&span.style),
+            color: ChatColors::term(span.style.fg, default),
+            link: span.link,
+        })
+        .collect()
+}
+
+/// One span of `text` in `face` and `color`.
+pub const fn plain(text: &str, face: Face, color: [u8; 4]) -> RichSpan<'_> {
+    RichSpan {
+        text,
+        face,
+        color,
+        link: None,
+    }
+}
+
+/// The prose face.
+pub const SANS: Face = Face {
+    family: Family::Sans,
+    bold: false,
+    italic: false,
+};

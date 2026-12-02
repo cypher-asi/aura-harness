@@ -208,3 +208,33 @@ fn the_bar_notices_what_the_pointer_is_over() {
     bar.update(model, Some(at));
     assert_eq!(bar.hover(), Some(Hit::SideToggle));
 }
+
+#[test]
+fn the_plus_and_menu_boxes_hold_carbon_icons_in_their_middles() {
+    use crate::scene::{Fill, Layers};
+    use crate::text::TextSystem;
+    let mut bar = Bar::default();
+    bar.update(model(2, "AURA-HARNESS", 1300.0), None);
+    let mut text = TextSystem::new();
+    let mut out = Layers::default();
+    bar.quads(&mut text, &mut out);
+    let layout = &bar.layout;
+    for rect in [layout.plus, layout.side_toggle] {
+        let icon = out
+            .under
+            .iter()
+            .find(|q| q.fill == Fill::Mask && rect.contains(Point::new(q.x as f32, q.y as f32)))
+            .unwrap_or_else(|| panic!("an icon in {rect:?}"));
+        let (w, h) = (icon.w as f32, icon.h as f32);
+        assert!(w <= rect.width && h <= rect.height, "{icon:?} in {rect:?}");
+        let centre = (icon.x as f32 + w / 2.0, icon.y as f32 + h / 2.0);
+        assert!(
+            (centre.0 - rect.center_x()).abs() <= 1.0,
+            "{icon:?} in {rect:?}"
+        );
+        assert!(
+            (centre.1 - rect.center_y()).abs() <= 1.0,
+            "{icon:?} in {rect:?}"
+        );
+    }
+}

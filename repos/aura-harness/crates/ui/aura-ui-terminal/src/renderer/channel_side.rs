@@ -100,10 +100,11 @@ pub(super) fn render_channel_members(
         total: shown.len(),
         ..ListView::default()
     };
+    let lines = |index| app.channel_member_span(index);
     let scroll = ScrollView {
-        total: shown.len() * CHANNEL_MEMBER_ROWS,
+        total: shown.iter().copied().map(lines).sum(),
         visible,
-        first: first * CHANNEL_MEMBER_ROWS,
+        first: shown.iter().copied().take(first).map(lines).sum(),
     };
     let tab = PaneTab::Side(SidePanelTab::ChannelMembers);
     body.draw_rows(frame, app, (tab, list), scroll, theme);
@@ -126,9 +127,8 @@ fn rows_on_screen(
             break;
         }
         if let Some(row) = channel_archive::row(app, channel, code_width, index, theme) {
-            // ACTIVE sits above the members, so the status line below it
-            // starts after the section's two rows.
-            let take = CHANNEL_MEMBER_ROWS.min(visible - drawn);
+            // A heading is one row, so the member under it starts on the next.
+            let take = app.channel_member_span(index).min(visible - drawn);
             drawn += take;
             y = y.saturating_add(u16::try_from(take).unwrap_or(0));
             lines.push(row);

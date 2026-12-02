@@ -67,7 +67,7 @@ impl Default for SessionOptions {
     }
 }
 
-pub use opening::{data_dir, OpenOn};
+pub use opening::{appearance_file, data_dir, OpenOn};
 
 /// A running agent session, as seen by the UI driving it.
 pub struct UiSession {
@@ -202,8 +202,13 @@ async fn open_workspace(
     let store = crate::local_store::open(&data_dir, &store_path)
         .await
         .with_context(|| format!("opening {}", store_path.display()))?;
-    // After the store: it made the key the integrations seal with.
-    crate::integrations::open(&data_dir);
+    // After the store: their credentials are in its vault. Blocking IO.
+    let (dir, rocks) = (data_dir.clone(), Arc::clone(&store));
+    tokio::task::spawn_blocking(move || {
+        crate::integrations::open(&dir, Some(rocks.as_ref()));
+    })
+    .await
+    .context("the task opening the integrations stopped")?;
     let agents = aura_store_db::AgentStore::for_store(&store);
     let mut registry =
         AgentRegistry::open(agents, &data_dir, &root).context("loading agent registry")?;
