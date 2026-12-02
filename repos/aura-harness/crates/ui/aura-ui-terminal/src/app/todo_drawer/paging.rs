@@ -4,7 +4,8 @@
 use super::super::App;
 use ratatui::layout::Rect;
 
-/// Open to-dos each click on `+N more` (or `Alt+M`) loads.
+/// Open to-dos each click on `+N more` (or `Alt+M`) loads; `Show less`
+/// (or `Alt+L`) goes back to the view before the first.
 pub(crate) const TODO_PAGE: usize = 20;
 
 /// How far the user loaded one agent's open to-dos past the drawer's
@@ -29,6 +30,8 @@ pub(super) struct Drawn {
     pub(super) open: usize,
     /// Entries shown
     pub(super) page: usize,
+    /// Where the `Show less` row went, if it was drawn
+    pub(super) less: Option<Rect>,
 }
 
 impl App {
@@ -127,13 +130,55 @@ impl App {
     }
 
     /// Record what the drawer showed this frame: its first entry, the
-    /// open to-dos among them, how many entries, and where its `+N more`
+    /// open to-dos among them, how many entries, and where its `Show less`
     /// row went.
     pub(crate) fn note_todo_window(
         &mut self,
         (first, open, page): (usize, usize, usize),
-        _more: Option<Rect>,
+        less: Option<Rect>,
     ) {
-        self.todo_drawer.drawn = Drawn { first, open, page };
+        self.todo_drawer.drawn = Drawn {
+            first,
+            open,
+            page,
+            less,
+        };
+        if less.is_none() {
+            self.todo_drawer.less_hovered = false;
+        }
+    }
+
+    /// Back to the view the drawer had before `+N more` loaded more
+    /// (`Show less`, `Alt+L`), with `+N more` again. Returns whether more
+    /// were loaded; a maximized drawer, which loads them itself, keeps them.
+    pub(crate) fn show_less_todos(&mut self) -> bool {
+        if self.todo_loaded().is_none() || self.todo_drawer_maximized() {
+            return false;
+        }
+        self.reset_todo_paging();
+        self.todo_drawer.less_hovered = false;
+        true
+    }
+
+    /// A left press on `Show less`. Returns whether it was one.
+    pub(super) fn click_todo_less(&mut self, column: u16, row: u16) -> bool {
+        if !super::super::contains(self.todo_drawer.drawn.less, column, row) {
+            return false;
+        }
+        self.clear_selection();
+        self.show_less_todos();
+        true
+    }
+
+    /// Note whether the pointer at `column`, `row` is on `Show less`.
+    pub(super) fn hover_todo_less(&mut self, column: u16, row: u16) {
+        self.todo_drawer.less_hovered =
+            super::super::contains(self.todo_drawer.drawn.less, column, row);
+    }
+
+    /// Whether the pointer is on `Show less`.
+    #[must_use]
+    pub(crate) const fn todo_less_hovered(&self) -> bool {
+        self.todo_drawer.less_hovered
     }
 }

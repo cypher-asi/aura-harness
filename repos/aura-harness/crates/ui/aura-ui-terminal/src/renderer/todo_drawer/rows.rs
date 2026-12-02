@@ -33,7 +33,7 @@
 mod item;
 
 use crate::components::{
-    as_content, cell_style, content_text, list_row_with_detail, CellState, StatusIcon,
+    as_content, cell_style, content_text, icon_lead, list_row_with_detail, CellState, StatusIcon,
 };
 use crate::events::{TodoState, TodoView};
 use crate::{App, Theme};
@@ -47,6 +47,8 @@ use ratatui::text::{Line, Span};
 pub(super) const MAX_LOADED_ROWS: usize = 20;
 /// What the history row is called.
 pub(super) const HISTORY: &str = "Finished to-dos";
+/// What the row that goes back to the first view says.
+pub(super) const SHOW_LESS: &str = "Show less";
 
 /// One entry of the drawer under its header: an item, on its rows,
 /// or the history row.
@@ -59,6 +61,9 @@ pub(super) enum Entry<'a> {
     History { open: bool, gap: bool },
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
+    /// `Show less`, after the open items loaded past the first view: a
+    /// click on it goes back to that view
+    ShowLess,
 }
 
 impl Entry<'_> {
@@ -68,14 +73,17 @@ impl Entry<'_> {
         match self {
             Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
             Self::History { gap, .. } => 1 + usize::from(gap),
+            Self::ShowLess => 1,
         }
     }
 }
 
 /// Every entry the drawer has for `app`'s list, before it is fitted to
-/// the screen: the items still open, then the history row when an item is
-/// closed, a blank row under anything above it, then the closed items
-/// when the history is open (always, for a list with nothing left open).
+/// the screen: the items still open, `Show less` after them once more
+/// were loaded (not while maximized, which loads them itself), then the
+/// history row when an item is closed, a blank row under anything above
+/// it, then the closed items when the history is open (always, for a list
+/// with nothing left open).
 pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     let todos = &app.hud().todos;
     let mut rows: Vec<Entry<'_>> = todos
@@ -86,6 +94,9 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     // Those past the pages loaded are counted in the header instead.
     if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
+        if !app.todo_drawer_maximized() {
+            rows.push(Entry::ShowLess);
+        }
     }
     let closed: Vec<&TodoView> = todos.iter().filter(|t| t.state.is_closed()).collect();
     // A finished list `/todos` brought back has only its history to show.
@@ -368,7 +379,21 @@ pub(super) fn entry_lines(
             lines.push(history_line(app, open, room, theme));
             lines
         }
+        Entry::ShowLess => vec![show_less_line(app.todo_less_hovered(), theme)],
     }
+}
+
+/// `Show less`, where the items' text starts, `muted` as `+N more` is and
+/// `foreground` under the pointer.
+fn show_less_line(hovered: bool, theme: &Theme) -> Line<'static> {
+    let color = if hovered {
+        theme.colors.foreground
+    } else {
+        theme.colors.muted
+    };
+    let mut spans = icon_lead(StatusIcon::new("", color), Style::default());
+    spans.push(Span::styled(SHOW_LESS, Style::default().fg(color)));
+    Line::from(spans)
 }
 
 /// `▸  Finished to-dos  5` folded, `▾  Finished to-dos` open. The chevron
