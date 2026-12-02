@@ -3,7 +3,8 @@
 //! up and sets the cursor, and a click on a link, a copy button, a group
 //! of steps or an attachment goes to the App as a `ChatAction`, which
 //! keeps the App's rules (only web and mail links open; a file is shown
-//! in its folder, never run). Over the chat the terminal UI hears
+//! in its folder, never run); a group of steps then folds open or shut
+//! over a turn (`chat/fold.rs`). Over the chat the terminal UI hears
 //! nothing of the pointer: its cells there are blank, and its hit tables
 //! are for rows the window does not draw. Menus drawn over the chat are
 //! outside what the chat covers and still get the pointer.
@@ -12,6 +13,7 @@ use super::super::Shell;
 use crate::chat::hits::ChatHit;
 use crate::geom::Point;
 use crate::tab_bar;
+use aura_ui_terminal::view::chat::ChatAction;
 use std::time::Instant;
 use winit::window::CursorIcon;
 
@@ -62,7 +64,10 @@ impl Shell {
         }
         if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
             self.clear_chat_selection();
-            self.tabs.front_mut().tui.chat_action(action);
+            let done = self.tabs.front_mut().tui.chat_action(action);
+            if let (true, ChatAction::ToggleGroup { block }) = (done, action) {
+                self.painter.chat_mut().fold(block);
+            }
             self.dirty = true;
         } else {
             self.select_chat_from(in_grid, now);

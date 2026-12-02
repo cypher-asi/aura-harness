@@ -525,6 +525,40 @@ the reason is given.
     here: the two blank columns beside the chat's scrollbar, which take
     hold of it, were taken by the native chat's selection; the chat now
     leaves the pointer to the scrollbar there (`App::on_scrollbar`).
+22. **A run of notices keeps its links.** The chat puts notices that
+    follow one another (successes, warnings, errors, `policy:` lines)
+    in one block. The doc made any block of more than one message
+    `Rows`, one `Mono` element of cells, which carry no links, and gave
+    its first row a step toggle: a URL in a warning was a link on its
+    own but not after another notice, and a click on the run's first
+    row asked to fold it. Now a block whose members are all notices is
+    `System`, each member's lines `Notice` elements (an error `Error`),
+    its links numbered on across the members as the grid numbers them
+    (`renderer/chat_lines/doc/mod.rs`). The painter needed no change.
+    The grid's own test reads cells, so a native one covers a warning
+    alone and after a success
+    (`a_url_in_a_warning_is_a_link_alone_or_after_another_notice`), and
+    an App test opens it through `ChatAction::OpenLink`.
+23. **The fold of a group of steps.** A click on a group's or a
+    step's row opens or closes it over the grid's `TURN` (150 ms),
+    easing out by the grid's `eased`, both now in `paint/fold.rs` so
+    the two chats keep one time and curve. The block as painted before
+    the click is taken from the painter's kept blocks; the block after
+    it is painted once, as any block whose revision moved, so nothing
+    is laid out again and phase 8's layouts by content stay as they
+    are. While it folds the block is placed at a height eased from the
+    one it was drawn at to its new one, so the blocks around it move
+    with it; opening, its new rows are cut to that height; closing,
+    the rows going are drawn from the block before the click, cut to
+    the gap closing under the rows that stay. The fold arrow on its
+    first row turns as the grid's chevrons do, drawn through the grid's
+    brush (`Pen::mono`) in its cell, the painted arrow left out; an
+    arrow in Carbon's face (`shapes::fold_arrow`) turns as Carbon's
+    chevron (`shapes::chevron_in`). A fold turned back midway goes on
+    from the height and angle shown. Folds
+    with keys switch at once, as in the grid (`desktop/chat/fold.rs`).
+    The shell asks for frames while a fold is asked for or under way;
+    any other frame checks one `Option`.
 
 ## 7. Progress
 
@@ -536,8 +570,9 @@ the reason is given.
 | 4 | Landed: `AURA_DESKTOP_NATIVE_CHAT=1` turns on `set_host_chat` and paints the conversation from the doc (`desktop/chat/{block,code,attach,paint}.rs`): prose, headings, lists, quotes and notices as rich text wrapped in pixels with inline code shaded, code in a rounded box with its language and a Carbon copy icon, tables in monospace columns, the user's messages on a rounded band, steps, diffs and the working line through the grid's brush (`paint::paint_cells`), file cards (Carbon file icon, chip, name, size) and image placeholders of the thumbnail's size. Only the blocks on screen are laid out (following the end, or from the grid's anchor block when scrolled up); each block's quads are kept by id and revision and cut to `chat_clip`. A CPU-raster snapshot (`shell/snapshot/native_chat.rs`) covers a message with an image and a file |
 | 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13) |
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
-| 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles is not built yet |
+| 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles came with the follow-ups (decision 23) |
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
 | 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |
 | 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
-| 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: the fold animation on step toggles (phase 6), and removing the prose-packing path after the release |
+| 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: removing the prose-packing path after the release |
+| Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms |

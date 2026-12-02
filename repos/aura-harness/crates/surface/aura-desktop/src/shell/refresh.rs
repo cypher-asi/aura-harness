@@ -104,6 +104,7 @@ impl Shell {
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
             caret_on: self.cursor_shown,
+            now,
         };
         let view = View {
             size: self.window,
@@ -269,6 +270,7 @@ struct ChatInputs<'a> {
     colors: crate::chat::ChatColors,
     slide: f32,
     caret_on: bool,
+    now: Instant,
 }
 
 /// The chat the window draws in `front`, its input included, if any.
@@ -290,5 +292,6 @@ fn chat_of<'a>(front: &'a Tab, with: ChatInputs<'a>) -> Option<crate::chat::Chat
         slide: with.slide,
         selection: with.selection,
         input,
+        now: with.now,
     })
 }
