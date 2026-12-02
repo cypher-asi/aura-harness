@@ -288,8 +288,9 @@ fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook
     marks.into_doc(info.into_parts())
 }
 
-/// `MERGES INTO  main`, then the repo's folder under it and BROKEN;
-/// nothing for a queue whose target is not known yet.
+/// `MERGES INTO  main`, then the repo's folder under it, where its cloud
+/// runner lands merges (or why they wait), and BROKEN; nothing for a
+/// queue whose target is not known yet.
 fn target_section(info: &mut Info<'_>, queue: &MergeQueueView) {
     let target = queue.target.trim();
     if target.is_empty() {
@@ -298,6 +299,9 @@ fn target_section(info: &mut Info<'_>, queue: &MergeQueueView) {
     info.section("MERGES INTO", Some(target));
     if !queue.repo.trim().is_empty() {
         info.item(queue.repo.trim(), None);
+    }
+    if let Some(runner) = queue.runner.as_deref().filter(|r| !r.trim().is_empty()) {
+        info.text(runner.trim(), Value::Plain);
     }
     broken_section(info, queue);
 }

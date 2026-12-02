@@ -239,7 +239,11 @@ impl RemoteLease {
     async fn try_claim(&self, held: &mut Option<Held>) -> Result<Ownership, QueueError> {
         let now = (self.clock)();
         let current = self.read().await?;
-        let epoch = match self.next_epoch(current.as_ref(), now) {
+        let holding = matches!(
+            (held.as_ref(), current.as_ref()),
+            (Some(mine), Some(found)) if mine.sha == found.sha
+        );
+        let epoch = match self.next_epoch(current.as_ref(), holding, now) {
             Ok(epoch) => epoch,
             Err(ownership) => {
                 *held = None;
@@ -272,23 +276,32 @@ impl RemoteLease {
     }
 
     /// The epoch this queue would hold the lease `current` at, at `now`;
-    /// or why it may not take it.
-    fn next_epoch(&self, current: Option<&Held>, now: DateTime<Utc>) -> Result<u64, Ownership> {
+    /// or why it may not take it. `holding`: this queue took `current`
+    /// itself, in this process.
+    fn next_epoch(
+        &self,
+        current: Option<&Held>,
+        holding: bool,
+        now: DateTime<Utc>,
+    ) -> Result<u64, Ownership> {
         let live = |found: &Held| now < found.record.expires_at + self.times.skew;
+        let own = |found: &Held| found.record.owner == self.owner;
         let held_by = |found: &Held| Ownership::HeldBy {
             owner: found.record.owner.clone(),
             until: found.record.expires_at,
         };
         match current {
-            // Its own lease, still live (a renewal), or expired while this
-            // queue may take leases (a runner after a restart).
+            // Its own lease: renewed while this queue holds it and it is
+            // live, or taken back while this queue may take leases (a
+            // runner after a restart). A hub whose gate is shut leaves the
+            // lease an earlier run of it held to expire: its runner lands.
             Some(found)
-                if found.record.owner == self.owner
-                    && (now < found.record.expires_at || self.may_take()) =>
+                if own(found)
+                    && (self.may_take() || (holding && now < found.record.expires_at)) =>
             {
                 Ok(found.record.epoch)
             }
-            Some(found) if live(found) => Err(held_by(found)),
+            Some(found) if !own(found) && live(found) => Err(held_by(found)),
             _ if !self.may_take() => Err(Ownership::Standby),
             None => Ok(1),
             Some(found) => Ok(found.record.epoch + 1),
