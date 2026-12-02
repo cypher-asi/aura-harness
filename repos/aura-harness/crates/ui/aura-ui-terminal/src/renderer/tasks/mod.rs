@@ -152,8 +152,10 @@ fn task_rows(
 fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &Theme) -> ListRow {
     let depth = row.depth();
     match row {
-        TaskRow::Day { day } => {
-            ListRow::Heading(ListHeading::plain(day_name(day, Local::now().date_naive())))
+        TaskRow::Day { day, open } => {
+            let label = day_name(day, Local::now().date_naive());
+            let hovered = state == CellState::Hovered;
+            ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
         }
         TaskRow::Plan { plan, open, .. } => {
             let fold = fold_icon(open, theme);

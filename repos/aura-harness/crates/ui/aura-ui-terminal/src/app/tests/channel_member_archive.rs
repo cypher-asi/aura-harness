@@ -62,15 +62,53 @@ fn test_an_archived_members_chat_keeps_the_channel_and_it_has_nothing_to_fold() 
     assert_eq!(app.selected_channel_member(), 5);
     app.toggle_members_section(true);
     let active = app.channel_active_header();
-    assert_eq!(app.shown_channel_members(), [active, 0, 1, 2, 3, 4, 5]);
+    let shown = app.shown_channel_members();
+    let day = shown[5];
+    assert_eq!(shown, [active, 0, 1, 2, 3, day, 4, 5]);
+    assert_eq!(
+        app.channel_archive_day_at(day),
+        Some(None),
+        "archived at no known time: one Earlier heading"
+    );
+    assert!(
+        app.channel_member_at(day).is_none(),
+        "a heading is no member"
+    );
+}
+
+#[test]
+fn test_archived_members_are_grouped_by_day_newest_first_and_each_day_folds() {
+    let (_dir, mut app, _rx) = app_with_archive();
+    let day_ms = 86_400_000;
+    let mut channels = app.channels().to_vec();
+    channels[0].archived_members[0].archived_at_ms = Some(10 * day_ms);
+    channels[0].archived_members[1].archived_at_ms = Some(20 * day_ms);
+    app.process_command(UiCommand::SetChannels(channels));
+    app.toggle_members_section(true);
+    let shown = app.shown_channel_members();
+    let (newer, older) = (shown[5], shown[7]);
+    assert_eq!(shown[4..], [3, newer, 5, older, 4], "the newest day first");
+    assert_ne!(
+        app.channel_archive_day_at(newer),
+        app.channel_archive_day_at(older)
+    );
+
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 30));
+    // ACTIVE, `co`, `re`, `sb`, ARCHIVED: two rows each, then the newer
+    // day's heading on rows 15 and 16.
+    app.click_channel_member(85, 16);
+    assert_eq!(app.shown_channel_members()[4..], [3, newer, older, 4]);
+    app.click_channel_member(85, 16);
+    assert_eq!(app.shown_channel_members()[4..], [3, newer, 5, older, 4]);
 }
 
 #[test]
 fn test_clicking_a_header_folds_its_section_and_an_archived_member_opens() {
     let (_dir, mut app, mut rx) = app_with_archive();
     // From row 5: ACTIVE, `co`, `re`, `sb`, then the ARCHIVED header on
-    // rows 13 and 14. Opening it puts `old` on rows 15 and 16.
-    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 14));
+    // rows 13 and 14. Opening it puts its day's heading on rows 15 and 16
+    // and `old` on rows 17 and 18.
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 18));
     app.click_channel_member(85, 5);
     assert!(!app.channel_active_open());
     assert_eq!(switch_request(&mut rx), None, "a header is no member");
@@ -79,6 +117,13 @@ fn test_clicking_a_header_folds_its_section_and_an_archived_member_opens() {
     app.click_channel_member(85, 14);
     assert!(app.channel_archive_open());
     app.click_channel_member(85, 15);
+    assert_eq!(
+        switch_request(&mut rx),
+        None,
+        "a day's heading is no member"
+    );
+    app.click_channel_member(85, 15);
+    app.click_channel_member(85, 17);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("old"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("old"));
     assert_eq!(app.selected_channel_member(), 4);

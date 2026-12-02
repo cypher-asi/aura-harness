@@ -1,4 +1,4 @@
-//! The open channel's side panel: the MEMBERS and INFO tabs. QUEUE is
+//! The open channel's side panel: the MEMBERS tab. INFO is `info`'s, QUEUE
 //! `queue`'s.
 //! MEMBERS folds each member over its subagents (see `fold`), and lists
 //! the members archived once their task was done below them (see
@@ -201,19 +201,5 @@ impl App {
                 self.open_channel_member(index);
             }
         }
-    }
-
-    // ---- The INFO side tab ---------------------------------------------
-
-    /// Keep the INFO side tab's scroll inside a document `total` lines
-    /// long shown `visible` lines at a time, returning the first line to
-    /// show.
-    pub(crate) fn sync_channel_info_scroll(&mut self, total: usize, visible: usize) -> usize {
-        self.channels.info_scroll.sync(total, visible)
-    }
-
-    /// Scroll the INFO side tab by `delta` lines, as the wheel does.
-    pub(in crate::app) fn scroll_channel_info(&mut self, delta: isize) {
-        self.channels.info_scroll.by(delta);
     }
 }

@@ -8,13 +8,18 @@
 //! [`POST_SUMMARY_MIN_CHARS`] shows the one-line summary the session
 //! sends for it ([`App::set_post_summaries`]), else it is cut at a word.
 //!
-//! Each item takes [`HISTORY_ROWS`] rows. The wheel scrolls the list. A
-//! click on an item jumps the chat to the message
+//! The items are listed under the day each was sent on, a heading that
+//! folds the day (see `renderer::day_heading`). Each item, and each
+//! heading, takes [`HISTORY_ROWS`] rows. The wheel scrolls the list. A
+//! click on a heading folds or opens its day; a click on an item jumps
+//! the chat to the message
 //! ([`App::request_chat_jump`]), going back from a member's chat to the
 //! channel's first, or for a `/plan` request opening its planner's chat.
 //!
 //! [`POST_SUMMARY_MIN_CHARS`]: crate::events::POST_SUMMARY_MIN_CHARS
 
+use super::folds::DayList;
+use crate::app::days::{day_of, day_rows, row_of_item, DayRow, DAY_HEADING_ROWS};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use crate::events::{ChannelPostAuthor, ChannelPostView};
@@ -27,15 +32,16 @@ mod plan;
 pub(crate) use plan::PLANNER_GONE;
 mod typed;
 
-/// Rows each item takes: the message, then when it was sent.
-pub(crate) const HISTORY_ROWS: usize = 2;
+/// Rows each item takes: the message, then when it was sent. A day's
+/// heading takes as many.
+pub(crate) const HISTORY_ROWS: usize = DAY_HEADING_ROWS;
 
 /// Where the HISTORY tab is, and the summaries it shows.
 #[derive(Debug, Default)]
 pub(crate) struct HistoryState {
     /// Highlighted item, counted from the newest
     selected: usize,
-    /// First item on screen
+    /// First row on screen, a day heading or an item
     scroll: usize,
     /// Where the items' rows were drawn this frame
     rows_area: Option<Rect>,
@@ -117,21 +123,43 @@ impl App {
         self.channels.history.selected
     }
 
-    /// Keep the HISTORY tab's first item inside its `len` items, `visible`
-    /// of them fitting; returns it.
-    pub(crate) fn sync_channel_history_scroll(&mut self, len: usize, visible: usize) -> usize {
+    /// HISTORY's rows for its `items`: each day's heading, then its items
+    /// while it is open. A message with no time is on an unknown day.
+    #[must_use]
+    pub(crate) fn channel_history_rows(&self, items: &[HistoryItem]) -> Vec<DayRow> {
+        day_rows(&history_days(items), |day| {
+            self.channel_day_open(DayList::History, day)
+        })
+    }
+
+    /// Keep the HISTORY tab's first row inside its `rows`, `visible` of
+    /// them fitting, the highlighted of its `items` (or the folded day it
+    /// is in) on screen; returns it.
+    pub(crate) fn sync_channel_history_scroll(
+        &mut self,
+        rows: &[DayRow],
+        items: &[HistoryItem],
+        visible: usize,
+    ) -> usize {
+        let chosen = self
+            .channels
+            .history
+            .selected
+            .min(items.len().saturating_sub(1));
+        let open = |day| self.channel_day_open(DayList::History, day);
+        let selected = row_of_item(&history_days(items), open, chosen).unwrap_or(0);
         let state = &mut self.channels.history;
-        state.selected = state.selected.min(len.saturating_sub(1));
-        let at = (state.scroll, state.selected);
-        state.scroll = self
-            .panels
-            .wheel
-            .place(WheelList::ChannelHistory, at, (visible, len));
+        state.selected = chosen;
+        let at = (state.scroll, selected);
+        state.scroll =
+            self.panels
+                .wheel
+                .place(WheelList::ChannelHistory, at, (visible, rows.len()));
         state.scroll
     }
 
     /// HISTORY's rows as drawn last frame and the row of the list on its
-    /// top row: each item takes [`HISTORY_ROWS`] rows.
+    /// top row: each row takes [`HISTORY_ROWS`] screen rows.
     pub(in crate::app) const fn channel_history_view(&self) -> (Option<Rect>, usize) {
         let state = &self.channels.history;
         (state.rows_area, state.scroll * HISTORY_ROWS)
@@ -156,14 +184,27 @@ impl App {
             .extend(summaries);
     }
 
-    /// Item of the HISTORY tab drawn at a screen cell, on either row.
-    pub(in crate::app) fn channel_history_row_at(&self, column: u16, row: u16) -> Option<usize> {
+    /// Row of the HISTORY tab drawn at a screen cell, on either of its
+    /// screen rows: its index in the list, and what it is.
+    pub(in crate::app) fn channel_history_hit(
+        &self,
+        column: u16,
+        row: u16,
+    ) -> Option<(usize, DayRow)> {
         let state = &self.channels.history;
-        let rows = state
+        let area = state
             .rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = state.scroll + usize::from(row - rows.y) / HISTORY_ROWS;
-        (index < self.channel_history().len()).then_some(index)
+        let index = state.scroll + usize::from(row - area.y) / HISTORY_ROWS;
+        let rows = self.channel_history_rows(&self.channel_history());
+        Some((index, *rows.get(index)?))
+    }
+
+    /// Row of the HISTORY tab drawn at a screen cell, a day heading or an
+    /// item, by its index in the list.
+    pub(in crate::app) fn channel_history_row_at(&self, column: u16, row: u16) -> Option<usize> {
+        self.channel_history_hit(column, row)
+            .map(|(index, _)| index)
     }
 
     /// Scroll the HISTORY tab `delta` items, as the wheel does, leaving
@@ -173,11 +214,16 @@ impl App {
         self.channels.history.scroll = self.wheel_list(WheelList::ChannelHistory, scroll, delta);
     }
 
-    /// Clicking an item highlights it and jumps the chat to its message.
+    /// Clicking an item highlights it and jumps the chat to its message;
+    /// clicking a day's heading folds or opens the day.
     pub(in crate::app) fn click_channel_history(&mut self, column: u16, row: u16) {
-        if let Some(index) = self.channel_history_row_at(column, row) {
-            self.channels.history.selected = index;
-            self.jump_to_history_item(index);
+        match self.channel_history_hit(column, row) {
+            Some((_, DayRow::Day(day))) => self.toggle_channel_day(DayList::History, day),
+            Some((_, DayRow::Item(index))) => {
+                self.channels.history.selected = index;
+                self.jump_to_history_item(index);
+            }
+            None => {}
         }
     }
 
@@ -196,6 +242,14 @@ impl App {
             HistoryKind::Plan => self.jump_to_plan_request(&item),
         }
     }
+}
+
+/// The day each of `items` was sent on; a message with no time is on an
+/// unknown day.
+fn history_days(items: &[HistoryItem]) -> Vec<Option<chrono::NaiveDate>> {
+    (items.iter())
+        .map(|item| day_of(Some(item.at_ms).filter(|&ms| ms > 0)))
+        .collect()
 }
 
 /// `post` as an item, with its summary from `summaries` when it has one.

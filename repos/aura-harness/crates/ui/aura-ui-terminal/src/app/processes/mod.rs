@@ -287,7 +287,7 @@ impl App {
             SidePanelTab::ChannelMembers => self.click_channel_member(column, row),
             SidePanelTab::ChannelHistory => self.click_channel_history(column, row),
             SidePanelTab::ChannelQueue => self.click_channel_queue(column, row),
-            SidePanelTab::ChannelInfo => {}
+            SidePanelTab::ChannelInfo => self.click_channel_info(column, row),
         }
     }
 
@@ -359,7 +359,7 @@ impl App {
                 .channel_history_row_at(column, row)
                 .map(HoverTarget::ChannelHistoryRow),
             SidePanelTab::ChannelQueue => self.hovered_channel_queue(column, row),
-            SidePanelTab::ChannelInfo => None,
+            SidePanelTab::ChannelInfo => self.hovered_channel_info(column, row),
         }
     }
 }

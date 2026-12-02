@@ -45,20 +45,25 @@
 mod archive;
 mod drag;
 mod fold;
+mod folds;
 mod history;
+mod info;
 mod list;
 mod queue;
+mod queue_rows;
 mod side;
 mod welcome;
 
+pub(crate) use folds::{DayList, InfoSection};
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
+pub(crate) use queue_rows::{queue_line_of, queue_row_lines};
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 
-use crate::app::scroll::{ChatPlace, InfoScroll};
+use crate::app::scroll::ChatPlace;
 use crate::app::wheel_views::WheelList;
 use crate::app::{AgentsTab, App, ChatTab, SidePanelTab};
 use crate::events::{ChannelPostView, ChannelSummary, MergeQueueView, UiEvent};
@@ -105,8 +110,10 @@ pub(crate) struct ChannelState {
     archive_open: HashSet<String>,
     /// Where the MEMBERS side tab's rows were drawn this frame
     member_rows_area: Option<Rect>,
-    /// How far the INFO side tab is scrolled
-    info_scroll: InfoScroll,
+    /// The INFO side tab: its scroll and where its headings are
+    info: info::InfoState,
+    /// Which day groups and INFO sections each channel has folded
+    folds: folds::SectionFolds,
     /// The merge queue of each channel's repo, by channel id
     merge_queues: HashMap<String, MergeQueueView>,
     /// The QUEUE side tab: where it is, and what it drew
@@ -216,6 +223,7 @@ impl ChannelState {
         self.member_rows_area = None;
         self.queue.forget_area();
         self.history.forget_area();
+        self.info.forget_area();
     }
 
     /// Posts of channel `channel_id`, oldest first.
@@ -411,7 +419,7 @@ impl App {
         if self.apps.channel.as_deref() != Some(id) {
             self.channels.member_selected = 0;
             self.channels.member_scroll = 0;
-            self.channels.info_scroll = InfoScroll::default();
+            self.channels.info.reset();
             self.channels.queue.reset();
             self.channels.history.reset();
             self.panels.wheel.release(WheelList::ChannelHistory);

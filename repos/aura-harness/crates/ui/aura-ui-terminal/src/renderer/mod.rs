@@ -20,6 +20,7 @@ mod command;
 mod context_indicator;
 mod context_menu;
 mod context_popup;
+mod day_heading;
 mod detail;
 mod diff;
 mod flow;

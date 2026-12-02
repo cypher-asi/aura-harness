@@ -94,8 +94,8 @@ mod selection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskRow {
     /// The header of the local day the groups under it last moved on;
-    /// `None` for work of no known time
-    Day { day: Option<NaiveDate> },
+    /// `None` for work of no known time. `open` while its groups show.
+    Day { day: Option<NaiveDate>, open: bool },
     /// A group's header, under `day`: a plan, or `None` for that day's
     /// No Plan group
     Plan {
@@ -185,8 +185,9 @@ impl TaskRow {
         }
     }
 
-    /// Whether what is under the row shows; `None` when nothing is, as
-    /// under a day's header, which does not fold.
+    /// Whether what is under the row shows; `None` when nothing is, and
+    /// on a day's header, which folds by a click of its own
+    /// ([`TaskList::toggle_day`]) as it is never highlighted.
     #[must_use]
     pub const fn fold(self) -> Option<bool> {
         match self {
@@ -232,6 +233,8 @@ pub struct TaskList {
     /// No Plan groups the user folded (`false`) or opened (`true`), by
     /// day
     no_plan_folds: HashMap<Option<NaiveDate>, bool>,
+    /// Days the user folded (`false`) or opened (`true`)
+    day_folds: HashMap<Option<NaiveDate>, bool>,
     /// Which of `plans` are listed for the scoped tasks
     plans_shown: Vec<bool>,
     /// Todos the user folded (`false`) or opened (`true`), by plan path
