@@ -35,7 +35,7 @@ fn threads_highlighting_code_later_run_below_the_ui() {
             &theme,
         );
     }
-    block.draw(&mut Vec::new(), 0, (&[], false), (&theme, 100));
+    block.draw(&mut Vec::new(), 0, (&[], None), (&theme, 100));
     syntax::highlight_later(false);
     syntax::wait_for_colors();
 
