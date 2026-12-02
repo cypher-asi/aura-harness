@@ -328,6 +328,164 @@ fn low_on(stage: &Stage, band: &aura_ui_terminal::ListBand, k: u16) -> Point {
 }
 
 #[test]
+fn folding_the_chat_lists_turns_their_chevrons_and_moves_the_rows() {
+    use aura_ui::events::{PlanView, QueuedItemView, TodoState, TodoView};
+
+    let todo = |content: &str, state| TodoView {
+        content: content.to_string(),
+        state,
+        assignee: None,
+        task: None,
+        proof: None,
+    };
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.commands([
+        UiCommand::SetPlan(Some(PlanView {
+            path: ".aura/plans/footer.plan.md".into(),
+            name: "Fix the footer links".into(),
+            todos: vec![todo("Write the lexer", TodoState::InProgress)],
+            ..PlanView::default()
+        })),
+        UiCommand::SetTodos(vec![
+            todo("Read the parser", TodoState::Completed),
+            todo("Write the lexer", TodoState::InProgress),
+        ]),
+        UiCommand::SetQueue(vec![QueuedItemView {
+            id: 1,
+            text: "Fix the header too".into(),
+            editable: true,
+        }]),
+    ]);
+    stage.draw();
+
+    // A dot opens nothing, so a click leaves it a dot.
+    let item = row_of(&stage, "Write the lexer");
+    click_glyph(&mut stage, item, "◐");
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    let cells = stage.shell.shown_row(item);
+    let folding = |symbol: &str| {
+        symbol == "▸"
+            || symbol == "▾"
+            || symbol
+                .chars()
+                .any(|glyph| ('\u{10FE00}'..='\u{10FE2D}').contains(&glyph))
+    };
+    assert!(
+        cells.iter().any(|cell| cell.symbol() == "◐"),
+        "a to-do stays a dot"
+    );
+    assert!(
+        cells.iter().all(|cell| !folding(cell.symbol())),
+        "a dot does not turn"
+    );
+    let turned = |degrees: f32| crate::shapes::chevron(degrees).to_string();
+    // The chat column shares its grid rows with the side panels, so the
+    // chevron is the one just before the header's words.
+    let glyph = |stage: &Stage, row: u16, needle: &str| {
+        let cells = stage.shell.shown_row(row);
+        let text: String = cells.iter().map(|cell| cell.symbol()).collect();
+        let at = text.find(needle).unwrap_or(cells.len());
+        cells[..at]
+            .iter()
+            .rev()
+            .find(|cell| folding(cell.symbol()))
+            .map(|cell| cell.symbol().to_string())
+            .unwrap_or_default()
+    };
+
+    // Finished to-dos opens. The column reflows, so the header is found
+    // again after the draw. The chevron leaves ▸ and the item under it moves.
+    let history = row_of(&stage, "Finished to-dos");
+    click_glyph(&mut stage, history, "▸");
+    stage.draw();
+    let history = row_of(&stage, "Finished to-dos");
+    assert_eq!(
+        glyph(&stage, history, "Finished"),
+        turned(0.0),
+        "the turn starts from pointing right"
+    );
+    let placed = |stage: &Stage| {
+        let mut ys: Vec<i32> = stage
+            .shell
+            .painter
+            .scene()
+            .quads
+            .iter()
+            .map(|quad| quad.y)
+            .collect();
+        ys.sort_unstable();
+        ys
+    };
+    let parked = placed(&stage);
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    let history = row_of(&stage, "Finished to-dos");
+    assert_eq!(
+        glyph(&stage, history, "Finished"),
+        turned(64.0),
+        "part way open"
+    );
+    assert_ne!(placed(&stage), parked, "the rows under it move");
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_eq!(
+        glyph(&stage, row_of(&stage, "Finished to-dos"), "Finished"),
+        "▾"
+    );
+
+    // The queue header folds. Same turn, the other way.
+    let queue = row_of(&stage, "queued");
+    click_glyph(&mut stage, queue, "▾");
+    stage.draw();
+    let queue = row_of(&stage, "queued");
+    assert_eq!(glyph(&stage, queue, "queued"), turned(90.0));
+    let parked = placed(&stage);
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    let queue = row_of(&stage, "queued");
+    assert_eq!(
+        glyph(&stage, queue, "queued"),
+        turned(26.0),
+        "part way shut"
+    );
+    assert_ne!(placed(&stage), parked, "the queued rows move");
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_eq!(glyph(&stage, row_of(&stage, "queued"), "queued"), "▸");
+
+    // The to-do header folds the drawer.
+    let drawer = row_of(&stage, "active");
+    click_glyph(&mut stage, drawer, "▾");
+    stage.draw();
+    let drawer = row_of(&stage, "active");
+    assert_eq!(glyph(&stage, drawer, "active"), turned(90.0));
+    let parked = placed(&stage);
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    let drawer = row_of(&stage, "active");
+    assert_eq!(glyph(&stage, drawer, "active"), turned(26.0));
+    assert_ne!(placed(&stage), parked, "the to-dos move");
+    stage.now += Duration::from_millis(150);
+    stage.draw();
+    assert_eq!(glyph(&stage, row_of(&stage, "active"), "active"), "▸");
+
+    let plan = row_of(&stage, "Fix the footer links");
+    click_glyph(&mut stage, plan, "●");
+    stage.now += Duration::from_millis(50);
+    stage.draw();
+    assert!(
+        stage
+            .shell
+            .shown_row(plan)
+            .iter()
+            .any(|cell| cell.symbol() == "●"),
+        "a plan stays a dot"
+    );
+}
+
+#[test]
 fn a_channel_dragged_by_pixels_lands_on_the_taller_row_under_the_pointer() {
     use aura_ui::events::ChannelSummary;
     use aura_ui_terminal::{AgentsTab, PaneTab};

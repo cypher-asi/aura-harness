@@ -21,7 +21,7 @@ fn row_below<'a>(rows: &'a [String], needle: &str) -> &'a str {
 fn todo_box_above(rows: &[String], end: usize) -> bool {
     rows[..end]
         .iter()
-        .any(|row| row.contains('☐') || row.contains('◐') || row.contains('✓'))
+        .any(|row| row.contains("◐  ") || row.contains("●  ") || row.contains("○  "))
 }
 
 #[test]
@@ -39,20 +39,20 @@ fn the_todo_list_shows_in_the_drawer_and_never_in_the_chat() {
     let header = todo_drawer_header(&rows)
         .unwrap_or_else(|| panic!("no drawer while idle:\n{}", rows.join("\n")));
     assert!(
-        rows[header].contains("⬢ 2 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("2 active · 1 done"),
         "{:?}",
         rows[header]
     );
     assert!(rows[header - 1].contains('├'), "{:?}", rows[header - 1]);
     assert!(!todo_box_above(&rows, header - 1), "{}", rows.join("\n"));
-    assert!(rows[header + 1].contains("◐ Write the lexer"));
+    assert!(rows[header + 1].contains("◐  Write the lexer"));
 
     submit_message(&mut app, "go on");
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
     let header = todo_drawer_header(&rows).unwrap_or_else(|| panic!("no drawer:\n{screen}"));
     assert!(
-        rows[header].contains("⬢ Working on 2 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("Working on 2 active · 1 done"),
         "{:?}",
         rows[header]
     );
@@ -98,7 +98,7 @@ fn a_todo_list_with_every_item_closed_hides_the_drawer() {
     let header =
         todo_drawer_header(&rows).unwrap_or_else(|| panic!("no drawer:\n{}", rows.join("\n")));
     assert!(
-        rows[header].contains("⬢ Working on 1 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("Working on 1 active · 1 done"),
         "{:?}",
         rows[header]
     );
@@ -129,7 +129,7 @@ fn test_todos_command_folds_the_drawer_and_brings_back_a_finished_list() {
 
     run_slash(&mut app, "/todos");
     let screen = render_rows(&mut app, 160).join("\n");
-    assert!(screen.contains("☐ Run the tests"), "open again: {screen}");
+    assert!(screen.contains("●  Run the tests"), "open again: {screen}");
 
     // A finished list hides the drawer; `/todos` brings its closed items
     // back, its history open, and puts them away again.
@@ -142,11 +142,11 @@ fn test_todos_command_folds_the_drawer_and_brings_back_a_finished_list() {
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
     assert!(todo_drawer_header(&rows).is_some(), "{screen}");
-    assert!(screen.contains("▾ Finished to-dos"), "{screen}");
-    let done = row_below(&rows, "✓ Read the parser");
-    assert!(done.contains("│   Done"), "{done:?}");
-    let dropped = row_below(&rows, "⊘ Drop the old lexer");
-    assert!(dropped.contains("│   Cancelled"), "{dropped:?}");
+    assert!(screen.contains("▾  Finished to-dos"), "{screen}");
+    let done = row_below(&rows, "●  Read the parser");
+    assert!(done.contains("│    Done"), "{done:?}");
+    let dropped = row_below(&rows, "○  Drop the old lexer");
+    assert!(dropped.contains("│    Cancelled"), "{dropped:?}");
     run_slash(&mut app, "/todos");
     let rows = render_rows(&mut app, 160);
     assert!(todo_drawer_header(&rows).is_none(), "{}", rows.join("\n"));
@@ -185,12 +185,12 @@ fn test_an_open_channel_shows_its_coordinators_todos_in_the_drawer() {
     let screen = rows.join("\n");
     let header = todo_drawer_header(&rows).unwrap_or_else(|| panic!("no drawer:\n{screen}"));
     assert!(
-        rows[header].contains("⬢ 1 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("1 active · 1 done"),
         "{:?}",
         rows[header]
     );
     assert!(
-        rows[header + 1].contains("◐ Review the worker's patch"),
+        rows[header + 1].contains("◐  Review the worker's patch"),
         "{screen}"
     );
     assert!(
@@ -277,12 +277,12 @@ fn test_each_assigned_todo_names_its_member_with_its_status() {
     });
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
-    let fixing = row_below(&rows, "◐ Fix the redirect");
-    assert!(fixing.contains("│   WK7 · working 0s"), "{fixing}");
+    let fixing = row_below(&rows, "◐  Fix the redirect");
+    assert!(fixing.contains("│    WK7 · working 0s"), "{fixing}");
     assert!(
-        row_below(&rows, "☐ Style the footer").contains("│   WK7 · working"),
+        row_below(&rows, "●  Style the footer").contains("│    WK7 · working"),
         "{screen}"
     );
-    assert!(screen.contains("▸ Finished to-dos  1"), "{screen}");
+    assert!(screen.contains("▸  Finished to-dos  1"), "{screen}");
     assert!(!screen.contains("Read the parser"), "{screen}");
 }

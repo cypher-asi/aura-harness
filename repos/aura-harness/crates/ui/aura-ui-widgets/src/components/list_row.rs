@@ -43,6 +43,20 @@ impl StatusIcon {
     }
 }
 
+/// The icon column of a [`list_row`]: the inset, the glyph, and the pad
+/// that brings the column to [`AURA_WIDTH`] plus the space before the
+/// name. `fill` is the row's background, when it has one. The glyph keeps
+/// its own color and stays off the content face, so a chevron can turn.
+pub fn icon_lead(icon: StatusIcon, fill: Style) -> Vec<Span<'static>> {
+    let icon_width = display_width(&icon.glyph);
+    let icon_pad = AURA_WIDTH.saturating_sub(icon_width) + 1;
+    vec![
+        Span::styled(INSET, fill),
+        Span::styled(icon.glyph, fill.fg(icon.color)),
+        Span::styled(" ".repeat(icon_pad), fill),
+    ]
+}
+
 /// ` icon name      time `, filled with the row's background (if it has
 /// one) from one panel border to the other. The icon column is wide enough
 /// for the aura ring, so names line up whatever icon a row shows. `depth`

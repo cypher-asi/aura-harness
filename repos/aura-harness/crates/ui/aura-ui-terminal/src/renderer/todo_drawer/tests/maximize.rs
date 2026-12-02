@@ -131,7 +131,7 @@ fn scrolling_a_maximized_drawer_loads_the_rest_as_it_comes_into_view() {
     let mut rows = screen(&mut app);
     let x = rows[header(&rows).unwrap().0]
         .chars()
-        .position(|c| c == '⬢')
+        .position(|c| c == '▾')
         .unwrap();
     for _ in 0..200 {
         if row_with(&rows, "Item 149 ").is_some() {

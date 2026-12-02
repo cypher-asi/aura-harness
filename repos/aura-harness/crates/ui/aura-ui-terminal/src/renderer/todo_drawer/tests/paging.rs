@@ -32,7 +32,7 @@ fn alt(app: &mut App, code: KeyCode) {
 /// Where the wheel scrolls the drawer: on its first item.
 fn on_rows(rows: &[String]) -> (usize, usize) {
     let (at, row) = header(rows).expect("header");
-    let x = row.chars().position(|c| c == '⬢').expect("the count");
+    let x = row.chars().position(|c| c == '▾').expect("the count");
     (x, at + 1)
 }
 

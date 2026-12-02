@@ -5,11 +5,11 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────┤
-//! │  ⏵ 3 queued · 2 from agents          +1 more  —  │
-//! │ › RE36 replied: Parser done                   │
-//! │   reply from RE36, Reviewer                    │
-//! │ › Fix the footer   Send Now ⏎  ✎  ✕          │
-//! │   your message                                 │
+//! │ ▾  3 queued · 2 from agents          +1 more  —  │
+//! │ ●  RE36 replied: Parser done                  │
+//! │    reply from RE36, Reviewer                  │
+//! │ ●  Fix the footer   Send Now ⏎  ✎  ✕         │
+//! │    your message                               │
 //! ├──────────────────────────────────────────────┤
 //! ```
 //!
@@ -30,12 +30,14 @@
 mod rows;
 
 use super::agents::projects::DROP_RAIL;
-use super::chrome::{border_color, PAD_SIDE};
+use super::chrome::border_color;
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, ITEM_ROWS};
 use super::text::display_width;
+use crate::animation::AURA_WIDTH;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
+use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -159,7 +161,7 @@ fn render_entries(
     drawn
 }
 
-/// `  ⏵ 3 queued · 2 from agents` at the left; at the right `+N more`
+/// ` ▾  3 queued · 2 from agents` at the left; at the right `+N more`
 /// while `hidden` entries are off screen, then the toggle. Also returns
 /// where `+N more` went.
 fn header_line(
@@ -168,16 +170,14 @@ fn header_line(
     hidden: usize,
     theme: &Theme,
 ) -> (Line<'static>, list_drawer::HeaderCells) {
-    let pad = " ".repeat(usize::from(PAD_SIDE));
     let colors = &theme.colors;
-    let mut lead = vec![
-        Span::raw(pad),
-        Span::styled("⏵ ", Style::default().fg(colors.faint)),
-        Span::styled(
-            format!("{} queued", app.queue().len()),
-            Style::default().fg(colors.list_primary),
-        ),
-    ];
+    let open = !app.queue_collapsed();
+    let icon = StatusIcon::new(if open { "▾" } else { "▸" }, colors.muted);
+    let mut lead = icon_lead(icon, Style::default());
+    lead.push(Span::styled(
+        format!("{} queued", app.queue().len()),
+        list_primary(theme),
+    ));
     for count in rows::counts(app.queue()) {
         lead.push(Span::styled(
             format!(" · {count}"),
@@ -242,41 +242,47 @@ fn render_entry(
         remove,
     };
 
-    let lead = |base: Style| {
-        if look.drop_target {
-            Span::styled(DROP_RAIL, base.fg(colors.success))
-        } else {
-            Span::styled(" ", base)
-        }
+    let dot = StatusDot::Waiting;
+    let dot_color = if look.selected {
+        colors.on_selection
+    } else {
+        dot.color(theme)
     };
-    let tail = if show_actions { ACTIONS_WIDTH + 1 } else { 1 };
-    let text_width =
-        usize::from(area.width.saturating_sub(1 + tail)).saturating_sub(display_width(rows::MARK));
+    let icon = StatusIcon::new(dot.glyph(), dot_color);
+    let mut first = icon_lead(icon, base);
+    if look.drop_target {
+        first[0] = Span::styled(DROP_RAIL, base.fg(colors.success));
+    }
+    let lead_width = ROW_INSET + AURA_WIDTH + 1;
+    let tail = if show_actions {
+        usize::from(ACTIONS_WIDTH + 1)
+    } else {
+        ROW_INSET
+    };
+    let text_width = usize::from(area.width).saturating_sub(lead_width + tail);
     let text = truncate(&rows::headline(item), text_width);
     let pad = text_width.saturating_sub(display_width(&text));
-    let mut first = vec![
-        lead(base),
-        Span::styled(rows::MARK, base.fg(colors.faint)),
+    first.extend([
         Span::styled(text, crate::components::as_content(theme, base.fg(text_fg))),
         Span::styled(" ".repeat(pad), base),
-    ];
+    ]);
     if show_actions {
         first.extend(action_spans(look, base, item.editable, theme));
     }
     first.push(Span::styled(" ", base));
 
-    let detail = detail_line(item, look, (base, lead(base)), area.width, theme);
+    let detail = detail_line(item, look, base, area.width, theme);
     list_drawer::draw_item(frame, area, (Line::from(first), detail), bg, area.bottom());
     Some(drawn)
 }
 
 /// An entry's second row: what it is and who sent it, in the list's
-/// second tier, indented under its headline, after the same `lead` (the
-/// drop rail or a space) on `base`.
+/// second tier, under the headline. A drop paints its rail in the first
+/// column, where the row's inset was.
 fn detail_line(
     item: &crate::events::QueuedItemView,
     look: RowLook,
-    (base, lead): (Style, Span<'static>),
+    base: Style,
     width: u16,
     theme: &Theme,
 ) -> Line<'static> {
@@ -285,16 +291,21 @@ fn detail_line(
     } else {
         theme.colors.list_secondary
     };
-    let indent = display_width(rows::MARK);
-    let room = usize::from(width).saturating_sub(1 + indent + 1);
-    Line::from(vec![
-        lead,
-        Span::styled(" ".repeat(indent), base),
-        Span::styled(
-            truncate(&rows::detail(item), room),
-            crate::components::as_content(theme, base.fg(fg)),
-        ),
-    ])
+    let bg = base.bg;
+    let mut line = detail_row(
+        usize::from(width),
+        "",
+        &rows::detail(item),
+        (bg, base.fg(fg)),
+        theme,
+    );
+    if look.drop_target {
+        if let Some(span) = line.spans.first_mut() {
+            let rest: String = span.content.chars().skip(1).collect();
+            *span = Span::styled(format!("{DROP_RAIL}{rest}"), base.fg(theme.colors.success));
+        }
+    }
+    line
 }
 
 /// The row's background, if any, and its text color.

@@ -128,8 +128,7 @@ impl Shell {
     pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant, prior: Option<&Prior>) {
         let mut began = None;
         if let Some(press) = self.pointer.turning.press.take() {
-            if let Some((col, opens)) = self.flipped(&press) {
-                let cell = Position::new(col, press.row);
+            if let Some((cell, opens)) = self.flipped(&press, prior) {
                 let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
                 let from =
                     under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
@@ -172,14 +171,49 @@ impl Shell {
         }
     }
 
-    /// The first arrow on the row of `press` that points the other way
-    /// now: its column, and whether it points down.
-    fn flipped(&self, press: &Press) -> Option<(u16, bool)> {
+    /// The arrow `press` flipped. Usually it is still on that row. A chat
+    /// list grows upward into the column, so the header can leave the row
+    /// the press was on; then it is the nearest arrow in the same column
+    /// that points the other way and did not already.
+    fn flipped(&self, press: &Press, prior: Option<&Prior>) -> Option<(Position, bool)> {
         let cells = self.row_cells(press.row);
-        press.arrows.iter().find_map(|&(col, down)| {
+        if let Some((col, opens)) = press.arrows.iter().find_map(|&(col, down)| {
             let now_down = arrow(cells.get(usize::from(col))?.symbol())?;
             (now_down != down).then_some((col, now_down))
-        })
+        }) {
+            return Some((Position::new(col, press.row), opens));
+        }
+        let prior = prior?;
+        let mut best: Option<(u16, Position, bool)> = None;
+        for &(col, down) in &press.arrows {
+            if arrow(cells.get(usize::from(col))?.symbol()).is_some() {
+                continue;
+            }
+            for row in 0..self.rows {
+                if row == press.row {
+                    continue;
+                }
+                let Some(now_down) = arrow(
+                    self.row_cells(row)
+                        .get(usize::from(col))
+                        .map(|cell| cell.symbol())
+                        .unwrap_or(""),
+                ) else {
+                    continue;
+                };
+                if now_down == down {
+                    continue;
+                }
+                if prior.arrow_down(col, row) == Some(now_down) {
+                    continue;
+                }
+                let distance = row.abs_diff(press.row);
+                if best.as_ref().is_none_or(|(near, _, _)| distance < *near) {
+                    best = Some((distance, Position::new(col, row), now_down));
+                }
+            }
+        }
+        best.map(|(_, at, opens)| (at, opens))
     }
 
     /// The cells of grid row `row`, as last shown: a hosted panel's arrows

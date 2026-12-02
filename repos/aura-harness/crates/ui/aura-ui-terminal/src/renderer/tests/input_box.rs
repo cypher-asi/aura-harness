@@ -37,7 +37,7 @@ fn test_typing_sits_in_a_box_under_the_chat_panel() {
     let typed: String = chars[typing..typing + 5].iter().collect();
     let lead: String = chars[chat_border..typing].iter().collect();
     assert_eq!(typed, "hello", "{input_row:?}");
-    assert_eq!(lead, "│  → ", "{input_row:?}");
+    assert_eq!(lead, "│ →  ", "{input_row:?}");
     assert_eq!(chars[chat_right], '│', "{input_row:?}");
 }
 
@@ -79,7 +79,7 @@ fn test_prompt_pushes_typing_right_without_gutter() {
     let rows = render_rows(&mut app, 120);
     let input_row = &rows[rows.len() - INPUT_FROM_BOTTOM];
 
-    assert!(input_row.starts_with(" │  → hello"), "{input_row:?}");
+    assert!(input_row.starts_with(" │ →  hello"), "{input_row:?}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn test_busy_input_shows_a_stop_button_at_the_right_edge() {
     let chars: Vec<char> = rows[y].chars().collect();
     let in_box = columns(&chars, chat_left, chat_right + 1);
     assert!(in_box.ends_with(" ■ Stop  │"), "{in_box:?}");
-    assert!(in_box.starts_with("│  → "), "{in_box:?}");
+    assert!(in_box.starts_with("│ →  "), "{in_box:?}");
 
     let stop = app.input_stop_area().expect("the button's cells");
     assert_eq!((usize::from(stop.y), stop.width, stop.height), (y, 6, 1));
@@ -178,7 +178,7 @@ fn test_typed_newlines_grow_the_input_box_a_row_each() {
         let chars: Vec<char> = row.chars().collect();
         columns(&chars, chat_left, chat_right + 1)
     };
-    assert!(in_box(&rows[n - 5]).starts_with("│  → a "), "{rows:#?}");
+    assert!(in_box(&rows[n - 5]).starts_with("│ →  a "), "{rows:#?}");
     assert!(in_box(&rows[n - 4]).starts_with("│    b "), "{rows:#?}");
     assert!(in_box(&rows[n - 3]).starts_with("│    c "), "{rows:#?}");
     let divider: Vec<char> = rows[n - 6].chars().collect();

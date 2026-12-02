@@ -54,7 +54,10 @@ pub(super) const BOX_ROWS: u16 = 1;
 /// panels.
 const PAD: u16 = super::chrome::PAD_SIDE;
 /// Prompt before a chat message.
-const CHAT_PROMPT: &str = "→ ";
+/// The chat prompt: the arrow in the list row's icon column, the rest of
+/// that column, then the space before the title, so what is typed starts
+/// where a plan name and a to-do title start.
+const CHAT_PROMPT: &str = "→  ";
 /// Most rows the input grows to; past this it scrolls with the cursor,
 /// or with the wheel until the draft or the cursor changes.
 const MAX_INPUT_ROWS: u16 = 8;
@@ -64,7 +67,9 @@ const FIRST_PLACEHOLDER: &str = "Ask anything";
 const FOLLOW_UP_PLACEHOLDER: &str = "Add a follow-up";
 /// Blank columns between the cursor and the placeholder, so the cursor
 /// does not sit on top of the placeholder's first letter.
-const PLACEHOLDER_GAP: u16 = 1;
+/// No gap: the placeholder starts where typed text does, the same column
+/// as a plan name and a to-do title.
+const PLACEHOLDER_GAP: u16 = 0;
 /// Label of the button that stops the running turn.
 const STOP_LABEL: &str = "■ Stop";
 /// Blank columns between the typed text and the stop button.
@@ -160,7 +165,11 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let prompt_width = u16::try_from(display_width(prompt)).unwrap_or(u16::MAX);
     let placeholder = placeholder(app, input, prompt);
 
-    let prompt_x = area.x + 1 + PAD;
+    let prompt_x = if prompt == CHAT_PROMPT {
+        area.x + 1 + u16::try_from(crate::components::ROW_INSET).unwrap_or(1)
+    } else {
+        area.x + 1 + PAD
+    };
     let typing_x = prompt_x.saturating_add(prompt_width);
     let full_right = (area.x + area.width).saturating_sub(1 + PAD);
     let stop_x = stop_button_x(app, typing_x, full_right);

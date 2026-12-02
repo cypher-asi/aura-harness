@@ -105,15 +105,18 @@ fn the_drawer_lists_only_open_items_and_folds_the_rest_into_history() {
     app.process_command(three_todos());
     let rows = rows(&mut app);
     let (at, header_row) = header(&rows).expect("header");
-    assert!(header_row.contains("⬢ 2 active · 1 done"), "{header_row:?}");
+    assert!(
+        header_row.contains("▾") && header_row.contains("2 active · 1 done"),
+        "{header_row:?}"
+    );
     assert!(rows[at - 1].contains('├'), "{:?}", rows[at - 1]);
     let expected = [
-        "│ ◐ Write the lexer",
-        "│   In progress",
-        "│ ☐ Run the tests",
-        "│   Pending",
+        "│ ◐  Write the lexer",
+        "│    In progress",
+        "│ ●  Run the tests",
+        "│    Pending",
         "│      ",
-        "│ ▸ Finished to-dos  1",
+        "│ ▸  Finished to-dos  1",
     ];
     for (row, expected) in rows[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
@@ -137,7 +140,7 @@ fn the_blank_row_before_the_history_is_not_part_of_its_click() {
     let mut app = App::new();
     app.process_command(three_todos());
     let rows = rows(&mut app);
-    let (history, _) = row_with(&rows, "▸ Finished to-dos").expect("the history row");
+    let (history, _) = row_with(&rows, "▸  Finished to-dos").expect("the history row");
     let column = rows[history]
         .find('▸')
         .map_or(0, |x| rows[history][..x].chars().count());
@@ -165,7 +168,7 @@ fn the_header_says_working_during_a_turn() {
     let rows = rows(&mut app);
     let (_, header_row) = header(&rows).expect("header");
     assert!(
-        header_row.contains("⬢ Working on 2 active · 1 done"),
+        header_row.contains('▾') && header_row.contains("Working on 2 active · 1 done"),
         "{header_row:?}"
     );
 }
@@ -183,12 +186,12 @@ fn a_click_on_the_history_row_opens_and_folds_it() {
     click_on(&mut app, &before, "Finished to-dos");
     assert!(app.todo_history_open());
     let open = rows(&mut app);
-    let (at, _) = row_with(&open, "▾ Finished to-dos").expect("open history");
+    let (at, _) = row_with(&open, "▾  Finished to-dos").expect("open history");
     let expected = [
-        "│ ✓ Read the parser",
-        "│   Done",
-        "│ ⊘ Drop the old lexer",
-        "│   Cancelled",
+        "│ ●  Read the parser",
+        "│    Done",
+        "│ ○  Drop the old lexer",
+        "│    Cancelled",
     ];
     for (row, expected) in open[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
@@ -205,7 +208,7 @@ fn alt_h_and_the_todos_command_open_and_fold_the_history() {
     app.process_command(three_todos());
     alt_h(&mut app);
     assert!(app.todo_history_open());
-    assert!(row_with(&rows(&mut app), "✓ Read the parser").is_some());
+    assert!(row_with(&rows(&mut app), "●  Read the parser").is_some());
     alt_h(&mut app);
     assert!(!app.todo_history_open());
 
@@ -229,7 +232,7 @@ fn a_click_on_the_header_folds_the_drawer_to_one_row() {
     let mut app = App::new();
     app.process_command(three_todos());
     let before = rows(&mut app);
-    click_on(&mut app, &before, "⬢");
+    click_on(&mut app, &before, "▾");
     assert!(app.todo_drawer_folded());
 
     let rows = rows(&mut app);
@@ -253,7 +256,7 @@ fn hovering_the_header_lights_its_toggle() {
     app.process_command(three_todos());
     let rows = rows(&mut app);
     let (at, header_row) = header(&rows).expect("header");
-    let column = header_row.chars().position(|c| c == '⬢').unwrap();
+    let column = header_row.chars().position(|c| c == '▾').unwrap();
     let moved = app.handle_mouse(MouseEvent {
         kind: MouseEventKind::Moved,
         column: u16::try_from(column).unwrap(),
@@ -286,11 +289,11 @@ fn a_long_list_keeps_the_item_in_progress_and_the_history_in_view() {
     let rows = rows(&mut app);
     let (at, header_row) = header(&rows).expect("header");
     assert!(header_row.contains("12 active · 3 done"), "{header_row:?}");
-    assert!(rows[at + 1].contains("◐ Step 3 "), "{:?}", rows[at + 1]);
+    assert!(rows[at + 1].contains("◐  Step 3 "), "{:?}", rows[at + 1]);
     assert!(rows[at + 2].contains("In progress"), "{:?}", rows[at + 2]);
-    assert!(rows[at + 7].contains("☐ Step 6 "), "{:?}", rows[at + 7]);
+    assert!(rows[at + 7].contains("●  Step 6 "), "{:?}", rows[at + 7]);
     assert!(
-        rows[at + 10].contains("▸ Finished to-dos  3"),
+        rows[at + 10].contains("▸  Finished to-dos  3"),
         "a blank row under the items: {:?}",
         rows[at + 10]
     );
@@ -313,13 +316,17 @@ fn a_short_screen_squeezes_the_drawer_and_counts_the_rest() {
     app.process_command(long_list());
     let rows = rows_of(&mut app, 16);
     let (at, header_row) = header(&rows).expect("header");
-    assert!(row_with(&rows, "◐ Step 3").is_some(), "{}", rows.join("\n"));
+    assert!(
+        row_with(&rows, "◐  Step 3").is_some(),
+        "{}",
+        rows.join("\n")
+    );
     let (prompt, _) = row_with(&rows, "→ ").expect("the input");
     // An item's first row has its marker; the header counts the open
     // items left out.
     let shown = rows[at + 1..prompt]
         .iter()
-        .filter(|row| row.contains('◐') || row.contains('☐'))
+        .filter(|row| row.contains('◐') || row.contains('●'))
         .count();
     assert!(
         header_row.contains(&format!("+{} more", 12 - shown)),
@@ -361,13 +368,13 @@ fn an_opened_history_lists_its_items_even_under_four_open_ones() {
     let mut app = App::new();
     app.process_command(busy_list());
     let folded = rows(&mut app);
-    assert!(row_with(&folded, "▸ Finished to-dos  29").is_some());
+    assert!(row_with(&folded, "▸  Finished to-dos  29").is_some());
     click_on(&mut app, &folded, "Finished to-dos");
     let open = rows(&mut app);
-    let (at, _) = row_with(&open, "▾ Finished to-dos").expect("the history row first");
-    assert!(open[at + 1].contains("│ ✓ Step 0 "), "{}", open.join("\n"));
+    let (at, _) = row_with(&open, "▾  Finished to-dos").expect("the history row first");
+    assert!(open[at + 1].contains("│ ●  Step 0 "), "{}", open.join("\n"));
     assert!(open[at + 2].contains("RUS3 · done"), "{:?}", open[at + 2]);
-    assert!(open[at + 3].contains("✓ Step 1 "), "{:?}", open[at + 3]);
+    assert!(open[at + 3].contains("●  Step 1 "), "{:?}", open[at + 3]);
     assert!(
         row_with(&open, " more").is_none(),
         "the wheel reaches the rest"
@@ -379,21 +386,25 @@ fn an_opened_history_lists_its_items_even_under_four_open_ones() {
         wheel(&mut app, (x, at + 2), MouseEventKind::ScrollDown);
     }
     let scrolled = rows(&mut app);
-    assert!(row_with(&scrolled, "▾ Finished to-dos").is_none());
+    assert!(row_with(&scrolled, "▾  Finished to-dos").is_none());
     let (head, _) = header(&scrolled).expect("header");
     let first = &scrolled[head + 1];
-    assert!(first.contains("✓ Step 1 "), "step 1 first: {first:?}");
+    assert!(first.contains("●  Step 1 "), "step 1 first: {first:?}");
 
     // Far past the end it stops at the last page, the last item in view.
     for _ in 0..60 {
         wheel(&mut app, (x, at + 2), MouseEventKind::ScrollDown);
     }
     let end = rows(&mut app);
-    assert!(row_with(&end, "✓ Step 28 ").is_some(), "{}", end.join("\n"));
+    assert!(
+        row_with(&end, "●  Step 28 ").is_some(),
+        "{}",
+        end.join("\n")
+    );
     wheel(&mut app, (x, at + 2), MouseEventKind::ScrollUp);
     let back = rows(&mut app);
     assert!(
-        row_with(&back, "✓ Step 27 ").is_some(),
+        row_with(&back, "●  Step 27 ").is_some(),
         "one notch back from the end"
     );
 }
@@ -404,7 +415,7 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
     app.process_command(busy_list());
     let before = rows(&mut app);
     let (at, row) = header(&before).expect("header");
-    let x = row.chars().position(|c| c == '⬢').unwrap();
+    let x = row.chars().position(|c| c == '▾').unwrap();
     wheel(&mut app, (x, at + 2), MouseEventKind::ScrollDown);
     assert_eq!(rows(&mut app), before, "the drawer did not move");
 }
@@ -430,7 +441,7 @@ fn finished_to_dos_tell_done_from_closed() {
     let folded = rows(&mut app);
     let (_, header_row) = header(&folded).expect("header");
     assert!(
-        header_row.contains("⬢ 1 active · 1 done · 2 closed · 1 dropped"),
+        header_row.contains('▾') && header_row.contains("1 active · 1 done · 2 closed · 1 dropped"),
         "{header_row:?}"
     );
     alt_h(&mut app);
@@ -439,11 +450,11 @@ fn finished_to_dos_tell_done_from_closed() {
         let (at, _) = row_with(&open, needle).unwrap_or_else(|| panic!("no {needle:?}"));
         open[at + 1].clone()
     };
-    assert!(below("│ ✓ Read the parser").contains("│   Done"));
+    assert!(below("│ ●  Read the parser").contains("│    Done"));
     assert!(
-        below("│ – Tidy the docs").contains("│   Closed"),
+        below("│ ○  Tidy the docs").contains("│    Closed"),
         "unproved"
     );
-    assert!(below("│ – Left open when superseded").contains("│   Closed"));
-    assert!(below("│ ⊘ Drop the old lexer").contains("│   Cancelled"));
+    assert!(below("│ ○  Left open when superseded").contains("│    Closed"));
+    assert!(below("│ ○  Drop the old lexer").contains("│    Cancelled"));
 }

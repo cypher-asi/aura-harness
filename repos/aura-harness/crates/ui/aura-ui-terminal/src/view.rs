@@ -15,11 +15,10 @@
 //! The terminal UI still lays a hosted panel out in the grid, so clicks,
 //! the wheel and text selection keep working on its cells.
 
-use crate::animation::AURA_WIDTH;
 use crate::app::content_runs_in;
 use crate::components::{
-    cell_style, content_text, mark_drop, truncate_record_info, CellState, DropLine, InfoDoc,
-    ROW_INSET,
+    cell_style, content_text, list_row, mark_drop, truncate_record_info, CellState, DropLine,
+    InfoDoc, StatusIcon, ROW_INSET,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
@@ -217,7 +216,7 @@ impl ListRow {
     pub fn lines(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
         match self {
             Self::Item(item) => item.lines(width, theme),
-            Self::Section(section) => section_lines(section, theme),
+            Self::Section(section) => section_lines(section, width, theme),
             Self::Blank => vec![Line::default()],
             Self::Mail(row) => vec![row.line(width, theme)],
             Self::Lines(lines) => lines.clone(),
@@ -252,25 +251,25 @@ impl ListRow {
     }
 }
 
-/// A section header's two rows: the chevron in the icon column, then the
-/// name, with the blank row above ARCHIVED and below ACTIVE.
-fn section_lines(section: &SectionRow, theme: &Theme) -> Vec<Line<'static>> {
+/// A section header's two rows: the same row as the items under it, its
+/// chevron in the icon column and its name where theirs start, with the
+/// blank row above ARCHIVED and below ACTIVE. A hover fills the header
+/// from one border to the other, as a member's row does. The blank row
+/// stays blank.
+fn section_lines(section: &SectionRow, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let chevron = if section.open { "▾" } else { "▸" };
-    let title = format!("{:ROW_INSET$}{chevron:<AURA_WIDTH$} {}", "", section.label);
+    let icon = StatusIcon::new(chevron, theme.colors.muted);
     let cell = cell_style(
         theme,
         CellState::of(false, section.hovered),
         content_text(theme),
     );
-    let style = match cell.bg {
-        Some(bg) => cell.text.bg(bg),
-        None => cell.text,
-    };
-    let title = Line::from(Span::styled(title, style));
+    let title = list_row(width, 0, icon, &section.label, cell, None);
+    let blank = Line::default();
     if section.name_first {
-        vec![title, Line::default()]
+        vec![title, blank]
     } else {
-        vec![Line::default(), title]
+        vec![blank, title]
     }
 }
 

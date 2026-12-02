@@ -2,84 +2,59 @@
 //! wrapped, then the agent it was given to and how that agent is doing,
 //! else the item's state.
 
-use super::super::super::hud::truncate;
-use super::super::super::plans::{marker, marker_color};
-use super::super::super::side_list::{name_style, Tone};
-use super::super::super::tasks::CLOSED_MARK;
-use super::super::super::text::display_width;
 use crate::app::TodoAgent;
-use crate::components::{list_secondary, wrap_title, MAX_NAME_ROWS};
+use crate::components::{
+    cell_style, content_text, detail_row, list_secondary, wrap_name, wrapped_list_row, CellState,
+    StatusDot, StatusIcon,
+};
 use crate::events::{TodoState, TodoView};
 use crate::Theme;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use std::time::Duration;
 
-/// An item's rows, each at most `room` columns wide: `◐ Fix the
-/// redirect`, its text wrapped under itself, then under its text and in
-/// the second tier, [`detail`]: `FEN6 · working 4m`.
+/// An item's rows, each `room` columns wide, on the list row the members
+/// use: ` ◐  Fix the redirect`, its text wrapped under the title, then
+/// under the title and in the second tier, [`detail`]: `FEN6 · working 4m`.
 pub(super) fn item_lines(
     todo: &TodoView,
     agent: Option<&TodoAgent>,
     room: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let (mark, color) = item_marker(todo, theme);
-    let indent = display_width(mark) + 1;
-    let text_room = room.saturating_sub(indent).max(1);
-    let name = name_style(Tone::active_if(!todo.state.is_closed()), theme);
-    let mut lines: Vec<Line<'static>> = item_text(todo, room)
-        .into_iter()
-        .enumerate()
-        .map(|(at, text)| {
-            let lead = if at == 0 {
-                Span::styled(format!("{mark} "), Style::default().fg(color))
-            } else {
-                Span::raw(" ".repeat(indent))
-            };
-            Line::from(vec![lead, Span::styled(truncate(&text, text_room), name)])
-        })
-        .collect();
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(indent)),
-        Span::styled(
-            truncate(&detail(todo, agent), text_room),
-            list_secondary(theme),
-        ),
-    ]));
+    let dot = item_dot(todo);
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    let names = item_text(todo, room);
+    let cell = cell_style(theme, CellState::Normal, content_text(theme));
+    let mut lines = wrapped_list_row(room, 0, icon, &names, cell, None);
+    lines.push(detail_row(
+        room,
+        "",
+        &detail(todo, agent),
+        (None, list_secondary(theme)),
+        theme,
+    ));
     lines
 }
 
 /// An item's text wrapped beside its marker, in `room` columns: at least
 /// one row, at most [`MAX_NAME_ROWS`].
 pub(super) fn item_text(todo: &TodoView, room: usize) -> Vec<String> {
-    let indent = display_width(item_mark(todo)) + 1;
-    wrap_title(&todo.content, room.saturating_sub(indent), MAX_NAME_ROWS)
+    wrap_name(room, 0, &todo.content, 0)
 }
 
-/// An item's marker: the state's while it is open or dropped, `✓` when
-/// done and `–` when only closed.
-fn item_mark(todo: &TodoView) -> &'static str {
+/// A to-do does not fold, so its mark is a status dot: half-filled while
+/// under way, filled when proved done, filled and muted while it waits,
+/// hollow when it was closed or dropped.
+fn item_dot(todo: &TodoView) -> StatusDot {
     if todo.is_done() {
-        marker(TodoState::Completed)
-    } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
-        CLOSED_MARK
+        StatusDot::Ok
     } else {
-        marker(todo.state)
+        match todo.state {
+            TodoState::Pending => StatusDot::Waiting,
+            TodoState::InProgress => StatusDot::Busy,
+            TodoState::Cancelled | TodoState::Completed | TodoState::Closed => StatusDot::Off,
+        }
     }
-}
-
-/// An item's marker and its color: the state's while it is open or
-/// dropped, `success` when done and `muted` when only closed.
-fn item_marker(todo: &TodoView, theme: &Theme) -> (&'static str, ratatui::style::Color) {
-    let color = if todo.is_done() {
-        theme.colors.success
-    } else if matches!(todo.state, TodoState::Completed | TodoState::Closed) {
-        theme.colors.muted
-    } else {
-        marker_color(todo.state, theme)
-    };
-    (item_mark(todo), color)
 }
 
 /// What an item's second row says: the agent it was given to and how that

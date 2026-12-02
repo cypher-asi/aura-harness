@@ -2,19 +2,16 @@
 //! line saying what it is and who sent it.
 //!
 //! ```text
-//!  › RE36 replied: Parser done
-//!    reply from RE36, Reviewer
-//!  › Fix the footer links
-//!    your message · 3 lines
-//!  › ! cargo test
-//!    command
+//!  ●  RE36 replied: Parser done
+//!     reply from RE36, Reviewer
+//!  ●  Fix the footer links
+//!     your message · 3 lines
+//!  ●  ! cargo test
+//!     command
 //! ```
 
 use crate::events::QueuedItemView;
 use aura_ui::inbox;
-
-/// The marker before each entry's headline.
-pub(super) const MARK: &str = "› ";
 
 /// An entry's first row: an inbox message's folded summary, the first
 /// line of the user's message, or the label of other work.

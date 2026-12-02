@@ -32,8 +32,22 @@ fn agent(working: Option<bool>, secs: Option<u64>) -> TodoAgent {
 fn texts(lines: &[Line<'_>]) -> Vec<String> {
     lines
         .iter()
-        .map(|line| line.spans.iter().map(|s| &*s.content).collect())
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|s| &*s.content)
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
         .collect()
+}
+
+fn glyph_span<'a>(line: &'a Line<'a>) -> &'a ratatui::text::Span<'a> {
+    line.spans
+        .iter()
+        .find(|span| !span.content.trim().is_empty())
+        .expect("a mark")
 }
 
 #[test]
@@ -41,22 +55,25 @@ fn a_short_item_takes_two_rows_its_text_then_its_agent_and_status() {
     let theme = Theme::default();
     let busy = agent(Some(true), Some(250));
     let lines = item_lines(&todo(TodoState::InProgress), Some(&busy), 60, &theme);
-    assert_eq!(texts(&lines), ["◐ Fix the redirect", "  FEN6 · working 4m"]);
+    assert_eq!(
+        texts(&lines),
+        [" ◐  Fix the redirect", "    FEN6 · working 4m"]
+    );
     let idle = agent(Some(false), None);
     let lines = item_lines(&todo(TodoState::Pending), Some(&idle), 60, &theme);
-    assert_eq!(texts(&lines), ["☐ Fix the redirect", "  FEN6 · idle"]);
+    assert_eq!(texts(&lines), [" ●  Fix the redirect", "    FEN6 · idle"]);
     let unlisted = agent(None, None);
     let lines = item_lines(&todo(TodoState::Pending), Some(&unlisted), 60, &theme);
-    assert_eq!(texts(&lines)[1], "  FEN6");
+    assert_eq!(texts(&lines)[1], "    FEN6");
 }
 
 #[test]
 fn an_item_given_to_no_agent_says_its_state() {
     let theme = Theme::default();
     let doing = item_lines(&todo(TodoState::InProgress), None, 60, &theme);
-    assert_eq!(texts(&doing)[1], "  In progress");
+    assert_eq!(texts(&doing)[1], "    In progress");
     let waiting = item_lines(&todo(TodoState::Pending), None, 60, &theme);
-    assert_eq!(texts(&waiting)[1], "  Pending");
+    assert_eq!(texts(&waiting)[1], "    Pending");
 }
 
 #[test]
@@ -71,16 +88,27 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
         };
         let mut spans = text.spans.iter().chain(&detail.spans);
         assert!(spans.all(|s| !s.style.add_modifier.contains(Modifier::BOLD)));
-        assert_eq!(text.spans[0].style.fg, Some(marker_color(state, &theme)));
-        assert_eq!(
-            text.spans[1].style.fg,
-            Some(colors.list_primary),
-            "{state:?}"
-        );
-        assert_eq!(detail.spans[1].style.fg, Some(colors.list_secondary));
+        assert_eq!(glyph_span(text).style.fg, Some(marker_color(state, &theme)));
+        let name = text
+            .spans
+            .iter()
+            .find(|span| span.content.contains("Fix"))
+            .expect("the name");
+        assert_eq!(name.style.fg, Some(colors.list_primary), "{state:?}");
+        let detail_text = detail
+            .spans
+            .iter()
+            .find(|span| span.content.contains("FEN6"))
+            .expect("the detail");
+        assert_eq!(detail_text.style.fg, Some(colors.list_secondary));
     }
     let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
-    assert_eq!(dropped[0].spans[1].style, name_style(Tone::Settled, &theme));
+    let name = dropped[0]
+        .spans
+        .iter()
+        .find(|span| span.content.contains("Fix"))
+        .expect("the name");
+    assert_eq!(name.style, name_style(Tone::Settled, &theme));
 }
 
 #[test]
@@ -107,8 +135,24 @@ fn a_narrow_drawer_wraps_the_text_under_itself_and_cuts_the_detail() {
     let busy = agent(Some(true), Some(250));
     let current = todo(TodoState::InProgress);
     let lines = item_lines(&current, Some(&busy), 12, &theme);
-    assert_eq!(texts(&lines), ["◐ Fix the", "  redirect", "  FEN6 · wo…"]);
-    assert_eq!(lines[1].spans[1].style, lines[0].spans[1].style, "one tier");
+    assert_eq!(texts(&lines)[0], " ◐  Fix the");
+    assert!(
+        texts(&lines)[1].trim().starts_with("redire"),
+        "{:?}",
+        texts(&lines)
+    );
+    assert!(texts(&lines)[2].contains('…'), "{:?}", texts(&lines));
+    let name = lines[0]
+        .spans
+        .iter()
+        .find(|span| span.content.contains("Fix"))
+        .expect("the name");
+    let wrapped = lines[1]
+        .spans
+        .iter()
+        .find(|span| span.content.contains("redire"))
+        .expect("the wrap");
+    assert_eq!(wrapped.style, name.style, "one tier");
     assert_eq!(Entry::Open(&current).rows(12), lines.len());
     assert_eq!(Entry::Open(&current).rows(60), 2);
 }
@@ -131,13 +175,16 @@ fn a_closed_item_says_how_it_ended() {
     let theme = Theme::default();
     let by = agent(Some(false), None);
     let done = item_lines(&todo(TodoState::Completed), Some(&by), 60, &theme);
-    assert_eq!(texts(&done), ["✓ Fix the redirect", "  FEN6 · done"]);
-    assert_eq!(done[0].spans[0].style.fg, Some(theme.colors.success));
+    assert_eq!(texts(&done), [" ●  Fix the redirect", "    FEN6 · done"]);
+    assert_eq!(glyph_span(&done[0]).style.fg, Some(theme.colors.success));
     let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
-    assert_eq!(texts(&dropped), ["⊘ Fix the redirect", "  Cancelled"]);
+    assert_eq!(texts(&dropped), [" ○  Fix the redirect", "    Cancelled"]);
     let closed = item_lines(&todo(TodoState::Closed), Some(&by), 60, &theme);
-    assert_eq!(texts(&closed), ["– Fix the redirect", "  FEN6 · closed"]);
-    assert_eq!(closed[0].spans[0].style.fg, Some(theme.colors.muted));
+    assert_eq!(
+        texts(&closed),
+        [" ○  Fix the redirect", "    FEN6 · closed"]
+    );
+    assert_eq!(glyph_span(&closed[0]).style.fg, Some(theme.colors.muted));
 }
 
 #[test]
@@ -149,10 +196,10 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
         ..todo(TodoState::Completed)
     };
     let lines = item_lines(&marked, Some(&by), 60, &theme);
-    assert_eq!(texts(&lines), ["– Fix the redirect", "  FEN6 · closed"]);
-    assert_eq!(lines[0].spans[0].style.fg, Some(theme.colors.muted));
+    assert_eq!(texts(&lines), [" ○  Fix the redirect", "    FEN6 · closed"]);
+    assert_eq!(glyph_span(&lines[0]).style.fg, Some(theme.colors.muted));
     let alone = item_lines(&marked, None, 60, &theme);
-    assert_eq!(texts(&alone), ["– Fix the redirect", "  Closed"]);
+    assert_eq!(texts(&alone), [" ○  Fix the redirect", "    Closed"]);
     let unlanded = TodoView {
         proof: Some(crate::events::TodoProof::Reported {
             pushed: Some(vec!["aura/fix-fen6".into()]),
@@ -160,7 +207,10 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
         ..todo(TodoState::Completed)
     };
     let waiting = item_lines(&unlanded, Some(&by), 60, &theme);
-    assert_eq!(texts(&waiting), ["– Fix the redirect", "  FEN6 · closed"]);
+    assert_eq!(
+        texts(&waiting),
+        [" ○  Fix the redirect", "    FEN6 · closed"]
+    );
 }
 
 #[test]

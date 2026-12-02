@@ -27,6 +27,15 @@ impl Shell {
     }
 }
 
+/// Whether `symbol` is a fold arrow, and whether it points down.
+fn arrow_of(symbol: &str) -> Option<bool> {
+    match symbol {
+        "▸" => Some(false),
+        "▾" => Some(true),
+        _ => None,
+    }
+}
+
 /// The grid as it was drawn before the click, which is the list's other
 /// length.
 pub(in crate::shell) struct Prior {
@@ -41,6 +50,14 @@ pub(in crate::shell) struct Prior {
 }
 
 impl Prior {
+    /// Whether the arrow at `x`, `y` pointed down before the click.
+    pub(in crate::shell) fn arrow_down(&self, x: u16, y: u16) -> Option<bool> {
+        let index = usize::from(y) * usize::from(self.cols) + usize::from(x);
+        self.cells
+            .get(index)
+            .and_then(|cell| arrow_of(cell.symbol()))
+    }
+
     pub(in crate::shell) fn capture(shell: &Shell) -> Self {
         Self {
             cells: shell.cells.clone(),

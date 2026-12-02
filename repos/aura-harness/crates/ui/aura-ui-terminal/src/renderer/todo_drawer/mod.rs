@@ -4,19 +4,18 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────┤
-//! │  ⬢ Working on 2 active · 1 done           —  │
-//! │ ◐ Write the lexer                            │
-//! │   FEN6 · working 4m                          │
-//! │ ☐ Run the tests                              │
-//! │   REV6 · idle                                │
-//! │ ▸ Finished to-dos  1                         │
+//! │ ▾  Working on 2 active · 1 done           —  │
+//! │ ◐  Write the lexer                           │
+//! │    FEN6 · working 4m                         │
+//! │ ●  Run the tests                             │
+//! │    REV6 · idle                               │
+//! │ ▸  Finished to-dos  1                        │
 //! ├──────────────────────────────────────────────┤
-//! │  → Add a follow-up                           │
+//! │ →   Add a follow-up                          │
 //! ```
 //!
-//! The header keeps the side padding of a panel's headings, the items a
-//! list's column at the left, and neither a blank row on top: the drawer
-//! is as tall as its rows.
+//! The header, the items, and the input share one list column, and the
+//! drawer has no blank row on top: it is as tall as its rows.
 //!
 //! The header counts the items still open and those done, then a toggle,
 //! `—` to fold the drawer to the header, `+` to open it. Folded, the item
@@ -85,7 +84,8 @@ const MIN_FOLDED_TEXT: usize = 8;
 /// Columns an entry's text has in a drawer `width` columns wide: inside
 /// its borders, a column clear of each.
 fn text_columns(width: u16) -> usize {
-    usize::from(width.saturating_sub(4))
+    // Inside the borders. The list row keeps its own inset.
+    usize::from(width.saturating_sub(2))
 }
 
 /// Rows the drawer wants, `width` columns wide: none when it has nothing
@@ -178,7 +178,7 @@ fn draw_rows(
 ) {
     let entries = rows::entries(app);
     // A column clear of each border.
-    let text_room = usize::from(header.width.saturating_sub(2));
+    let text_room = usize::from(header.width);
     let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, (room, text_room));
     let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
@@ -287,11 +287,10 @@ impl Drawn {
     ) -> Option<Rect> {
         let top = self.y;
         let bg = lit.map(|theme| Style::default().bg(theme.colors.surface_hover));
-        for mut line in lines {
+        for line in lines {
             if self.y >= bottom {
                 break;
             }
-            line.spans.insert(0, Span::raw(" "));
             let paragraph = Paragraph::new(line);
             let paragraph = match bg {
                 Some(bg) => paragraph.style(bg),
@@ -312,7 +311,7 @@ impl Drawn {
     }
 }
 
-/// `  ⬢ Working on 2 active · 5 done` at the left, with the item in
+/// ` ▾  Working on 2 active · 5 done` at the left, with the item in
 /// progress when folded; at the right `+N more` while items are left out,
 /// then the maximize button (`⤢`, `⤡` while maximized) and the fold
 /// toggle ([`list_drawer::Header`]). Also returns where those went.
@@ -324,10 +323,11 @@ fn header_line(
 ) -> (Line<'static>, HeaderCells) {
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
-    let pad = " ".repeat(usize::from(PAD_SIDE));
-    let mut lead = vec![Span::raw(pad)];
-    lead.extend(rows::count_spans(app, theme, working, shimmer));
     let folded = app.todo_drawer_folded();
+    let icon =
+        crate::components::StatusIcon::new(if folded { "▸" } else { "▾" }, theme.colors.muted);
+    let mut lead = crate::components::icon_lead(icon, Style::default());
+    lead.extend(rows::count_spans(app, theme, working, shimmer));
     let toggle = if folded { "+" } else { "—" };
     let toggle_color = if app.todo_drawer_hovered() {
         theme.colors.foreground
@@ -355,7 +355,7 @@ fn header_line(
             lead.push(Span::raw("  "));
             lead.push(Span::styled(
                 truncate(&todo.content.replace('\n', " "), room),
-                Style::default().fg(theme.colors.muted),
+                crate::components::as_content(theme, Style::default().fg(theme.colors.muted)),
             ));
         }
     }

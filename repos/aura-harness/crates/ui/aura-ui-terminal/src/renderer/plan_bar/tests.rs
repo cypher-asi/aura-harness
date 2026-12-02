@@ -79,9 +79,42 @@ fn rows(app: &mut App) -> Vec<String> {
 fn plan_rows(rows: &[String]) -> Vec<usize> {
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| row.contains("▤ Fix the footer links"))
+        .filter(|(_, row)| row.contains("Fix the footer links"))
         .map(|(at, _)| at)
         .collect()
+}
+
+/// Column where `needle` starts, on the row that holds it.
+fn text_column(rows: &[String], needle: &str) -> usize {
+    let row = rows
+        .iter()
+        .find(|row| row.contains(needle))
+        .unwrap_or_else(|| panic!("no {needle:?}:\n{}", rows.join("\n")));
+    row.find(needle).map_or(0, |at| row[..at].chars().count())
+}
+
+#[test]
+fn the_stack_shares_one_text_column() {
+    let mut app = App::new();
+    app.process_command(plan(Some("building")));
+    app.process_command(UiCommand::SetTodos(vec![
+        todo("Read the parser", TodoState::Completed),
+        todo("Write the lexer", TodoState::InProgress),
+    ]));
+    app.process_command(queued());
+    let rows = rows(&mut app);
+    let column = text_column(&rows, "Fix the footer links");
+    for needle in [
+        "plan · building",
+        "Write the lexer",
+        "In progress",
+        "Finished to-dos",
+        "Fix the header too",
+        "your message",
+        "Ask anything",
+    ] {
+        assert_eq!(text_column(&rows, needle), column, "{needle}");
+    }
 }
 
 fn row_with(rows: &[String], needle: &str) -> Option<usize> {
@@ -105,10 +138,10 @@ fn mouse(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) {
     });
 }
 
-/// What the plan's second row says: the bordered cell under the `▤`.
+/// What the plan's second row says: the bordered cell under the `●`.
 fn plan_detail(rows: &[String], title_at: usize) -> String {
     let title: Vec<char> = rows[title_at].chars().collect();
-    let column = title.iter().position(|&c| c == '▤').expect("the plan row");
+    let column = title.iter().position(|&c| c == '●').expect("the plan row");
     let detail: Vec<char> = rows[title_at + 1].chars().collect();
     let start = detail[..column]
         .iter()
@@ -168,7 +201,7 @@ fn a_plan_the_user_builds_says_plan_and_no_plan_shows_no_row() {
 
     app.process_command(UiCommand::SetPlan(None));
     let rows = self::rows(&mut app);
-    assert!(row_with(&rows, "▤").is_none(), "no plan, no row");
+    assert!(plan_rows(&rows).is_empty(), "no plan, no row");
     assert!(row_with(&rows, "2 active").is_some(), "the drawer stays");
 }
 
@@ -195,7 +228,7 @@ fn the_plan_heads_queued_messages_without_to_dos() {
         panic!("one plan row:\n{}", rows.join("\n"));
     };
     assert!(
-        rows[at + 3].contains("⏵ 1 queued"),
+        rows[at + 3].contains("1 queued"),
         "the queue follows the bar:\n{}",
         rows.join("\n")
     );
@@ -213,9 +246,9 @@ fn one_plan_row_heads_to_dos_and_queued_messages_alike() {
     let [at] = plan_rows(&rows)[..] else {
         panic!("one plan row, not two:\n{}", rows.join("\n"));
     };
-    assert_eq!(rows.iter().filter(|row| row.contains('▤')).count(), 1);
+    assert!(rows[at].contains('●'), "a dot, not a chevron: {}", rows[at]);
     let drawer = row_with(&rows, "2 active").expect("the drawer");
-    let queue = row_with(&rows, "⏵ 1 queued").expect("the queue");
+    let queue = row_with(&rows, "1 queued").expect("the queue");
     assert!(at < drawer && drawer < queue, "{at} {drawer} {queue}");
 }
 
@@ -226,7 +259,12 @@ fn a_plan_without_a_name_shows_no_row() {
         name: "  ".to_string(),
         ..plan_view(None)
     })));
-    assert!(row_with(&rows(&mut app), "▤").is_none());
+    let mut bare = App::new();
+    assert_eq!(
+        rows(&mut app).len(),
+        rows(&mut bare).len(),
+        "a nameless plan draws no bar"
+    );
 }
 
 #[test]

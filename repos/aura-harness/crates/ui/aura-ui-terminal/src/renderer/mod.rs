@@ -217,7 +217,7 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     };
     let queue_rows = take(queue_panel::height(app));
     let bench_rows = take(bench_panel::height(app));
-    let plan_rows = take(plan_bar::height(app));
+    let plan_rows = take(plan_bar::height(app, column.width));
     let drawer_rows = take(todo_drawer::height(app, column.width));
     let max_input_rows = left.saturating_add(1);
     // The terminal's prompt follows its output inside the chat, so it

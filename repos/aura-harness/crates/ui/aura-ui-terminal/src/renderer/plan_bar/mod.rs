@@ -7,10 +7,10 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────┤
-//! │ ▤ Fix the footer links                   3/5 │
-//! │   plan · building                            │
+//! │ ●  Fix the footer links                  3/5 │
+//! │    plan · building                           │
 //! ├──────────────────────────────────────────────┤
-//! │  ⬢ Working on 2 active · 1 done           —  │
+//! │ ▾  Working on 2 active · 1 done           —  │
 //! ```
 //!
 //! Its two rows give the plan's name and progress, then `plan`, with
@@ -19,36 +19,43 @@
 //! chat. The bar records where it went on the [`App`] for the mouse.
 
 use super::chrome::border_color;
-use super::hud::truncate;
 use super::input::join_divider;
-use super::text::display_width;
+use crate::components::{
+    cell_style, content_text, detail_row, list_secondary, wrap_name, wrapped_list_row, CellState,
+    StatusDot, StatusIcon,
+};
 use crate::events::PlanView;
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
-    text::{Line, Span},
+    text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
     Frame,
 };
 
-/// The plan row's mark.
-const MARK: &str = "▤";
-/// Rows the plan takes: its name, then where the factory stands with it.
-const PLAN_ROWS: u16 = 2;
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
 const BORDER_ROWS: u16 = 1;
 
-/// Rows the bar wants: its two and its bottom border while there is a
-/// plan to show, else none.
+/// Rows the bar wants for a column `width` wide: the name, wrapped, then
+/// where the factory stands with it, and the bottom border. None when
+/// there is no plan to show.
 #[must_use]
-pub(super) fn height(app: &App) -> u16 {
-    if app.plan_bar_plan().is_some() {
-        PLAN_ROWS + BORDER_ROWS
-    } else {
-        0
-    }
+pub(super) fn height(app: &App, width: u16) -> u16 {
+    let Some(plan) = app.plan_bar_plan() else {
+        return 0;
+    };
+    let rows = row_count(plan, usize::from(width.saturating_sub(2)));
+    u16::try_from(rows).unwrap_or(u16::MAX) + BORDER_ROWS
+}
+
+/// Name rows plus the detail row. The progress keeps the same room on
+/// every name row, so a long name wraps once.
+fn row_count(plan: &PlanView, width: usize) -> usize {
+    let (closed, total) = plan.progress();
+    let end = format!("{closed}/{total}").len() + 2;
+    wrap_name(width, 0, &plan.name, end).len() + 1
 }
 
 /// Render the bar into `area`, which [`height`] sized, and record where
@@ -67,8 +74,12 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
         .border_style(Style::default().fg(border_color(theme)));
     let inner = block.inner(area);
-    // A column clear of each border.
-    let lines = plan_lines(plan, usize::from(inner.width.saturating_sub(2)), theme);
+    let lines = plan_lines(
+        plan,
+        usize::from(inner.width),
+        theme,
+        app.plan_bar_hovered(),
+    );
     let path = plan.path.clone();
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -76,8 +87,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let lit = app
         .plan_bar_hovered()
         .then(|| Style::default().bg(theme.colors.surface_hover));
-    for (mut line, y) in lines.into_iter().zip(inner.y..inner.bottom()) {
-        line.spans.insert(0, Span::raw(" "));
+    for (line, y) in lines.into_iter().zip(inner.y..inner.bottom()) {
         let paragraph = Paragraph::new(line);
         let paragraph = match lit {
             Some(bg) => paragraph.style(bg),
@@ -95,34 +105,30 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     app.set_plan_bar_row(Some((inner, path)));
 }
 
-/// The plan's two rows, each at most `room` columns wide: its mark, name
-/// and progress, then `plan`, with the factory's stage when it builds it.
-fn plan_lines(plan: &PlanView, room: usize, theme: &Theme) -> [Line<'static>; 2] {
-    let colors = &theme.colors;
+/// The plan's rows, each `width` columns wide: a dot, since a click opens
+/// the plan and does not fold a list, then the name wrapped under itself
+/// with the progress at the right of the first row, then `plan`.
+fn plan_lines(plan: &PlanView, width: usize, theme: &Theme, hovered: bool) -> Vec<Line<'static>> {
     let (closed, total) = plan.progress();
     let count = format!("{closed}/{total}");
-    let name_room = room.saturating_sub(display_width(MARK) + 1 + count.len() + 2);
-    let name = truncate(&plan.name, name_room);
-    let fill =
-        room.saturating_sub(display_width(MARK) + 1 + display_width(&name) + count.len() + 1);
-    let first = Line::from(vec![
-        Span::styled(format!("{MARK} "), Style::default().fg(colors.faint)),
-        Span::styled(name, crate::components::content_text(theme)),
-        Span::raw(" ".repeat(fill)),
-        Span::styled(count, Style::default().fg(colors.muted)),
-    ]);
+    let dot = StatusDot::Waiting;
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    let cell = cell_style(theme, CellState::of(false, hovered), content_text(theme));
+    let names = wrap_name(width, 0, &plan.name, count.len() + 2);
+    let mut lines = wrapped_list_row(width, 0, icon, &names, cell, Some(&count));
     let detail = match plan.stage.as_deref() {
         Some(stage) => format!("plan · {}", stage.to_lowercase()),
         None => "plan".to_string(),
     };
-    let second = Line::from(vec![
-        Span::raw(" ".repeat(display_width(MARK) + 1)),
-        Span::styled(
-            truncate(&detail, room.saturating_sub(2)),
-            crate::components::list_secondary(theme),
-        ),
-    ]);
-    [first, second]
+    let bg = hovered.then_some(theme.colors.surface_hover);
+    lines.push(detail_row(
+        width,
+        "",
+        &detail,
+        (bg, list_secondary(theme)),
+        theme,
+    ));
+    lines
 }
 
 #[cfg(test)]

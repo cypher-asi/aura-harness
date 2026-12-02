@@ -9,20 +9,20 @@
 //! panel's MEMBERS.
 //!
 //! ```text
-//! ⬢ 2 active · 1 done · 3 closed · 1 dropped
-//! ◐ Fix the redirect
-//!   FEN6 · working 4m
-//! ☐ Run the tests
-//!   Pending
+//! ▾  2 active · 1 done · 3 closed · 1 dropped
+//! ◐  Fix the redirect
+//!    FEN6 · working 4m
+//! ●  Run the tests
+//!    Pending
 //!
-//! ▸ Finished to-dos  5
+//! ▸  Finished to-dos  5
 //! ```
 //!
 //! A finished item is done only with evidence: a landed queue entry, its
 //! agent's ok report of work that needed no code, or its coordinator
-//! marking it completed in a turn that ended well (`✓` in `success`,
-//! `done`). One dropped on purpose stays `⊘` and `cancelled`. Any other is
-//! only closed: no longer tracked and not claimed done (`–` and `closed`,
+//! marking it completed in a turn that ended well (`●` in `success`,
+//! `done`). One dropped on purpose stays `○` and `cancelled`. Any other is
+//! only closed: no longer tracked and not claimed done (`○` and `closed`,
 //! both muted).
 //!
 //! Nothing is bold. As on the side panel, only the marker has the item's
@@ -32,6 +32,9 @@
 
 mod item;
 
+use crate::components::{
+    as_content, cell_style, content_text, list_row_with_detail, CellState, StatusIcon,
+};
 use crate::events::{TodoState, TodoView};
 use crate::{App, Theme};
 use item::item_lines;
@@ -316,27 +319,27 @@ pub(super) fn count_spans(
         .filter(|t| t.state.is_closed() && !t.is_done())
         .count()
         - dropped;
-    let lit = Style::default().fg(theme.colors.list_primary);
-    let mut spans = vec![Span::styled("⬢ ", Style::default().fg(theme.colors.faint))];
+    let lit = content_text(theme);
+    let mut spans = Vec::new();
     let count = format!("{active} active");
     if working {
         match frame {
             Some(frame) => spans.extend(crate::animation::shimmer_spans(
                 "Working",
                 frame,
-                Style::default(),
+                lit,
                 (theme.colors.muted, theme.colors.foreground),
             )),
             None => spans.push(Span::styled("Working", lit)),
         }
         spans.push(Span::styled(
             format!(" on {count}"),
-            Style::default().fg(theme.colors.muted),
+            as_content(theme, Style::default().fg(theme.colors.muted)),
         ));
     } else {
         spans.push(Span::styled(count, lit));
     }
-    let muted = Style::default().fg(theme.colors.muted);
+    let muted = as_content(theme, Style::default().fg(theme.colors.muted));
     if done > 0 {
         spans.push(Span::styled(format!(" · {done} done"), muted));
     }
@@ -362,31 +365,26 @@ pub(super) fn entry_lines(
         }
         Entry::History { open, gap } => {
             let mut lines = vec![Line::default(); usize::from(gap)];
-            lines.push(history_line(app, open, theme));
+            lines.push(history_line(app, open, room, theme));
             lines
         }
     }
 }
 
-/// `▸ Finished to-dos  5` folded, `▾ Finished to-dos` `open`, in `muted`.
-fn history_line(app: &App, open: bool, theme: &Theme) -> Line<'static> {
+/// `▸  Finished to-dos  5` folded, `▾  Finished to-dos` open. The chevron
+/// is the row's icon; the words are the list's first tier. The count,
+/// while folded, follows the name.
+fn history_line(app: &App, open: bool, room: usize, theme: &Theme) -> Line<'static> {
     let closed = app
         .hud()
         .todos
         .iter()
         .filter(|t| t.state.is_closed())
         .count();
-    let muted = Style::default().fg(theme.colors.muted);
-    let (arrow, count) = if open {
-        ("▾", String::new())
-    } else {
-        ("▸", format!("  {closed}"))
-    };
-    Line::from(vec![
-        Span::styled(format!("{arrow} "), muted),
-        Span::styled(HISTORY, muted),
-        Span::styled(count, Style::default().fg(theme.colors.faint)),
-    ])
+    let icon = StatusIcon::new(if open { "▾" } else { "▸" }, theme.colors.muted);
+    let count = (!open).then(|| closed.to_string());
+    let cell = cell_style(theme, CellState::Normal, content_text(theme));
+    list_row_with_detail(room, 0, icon, (HISTORY, count.as_deref()), cell, None)
 }
 
 #[cfg(test)]

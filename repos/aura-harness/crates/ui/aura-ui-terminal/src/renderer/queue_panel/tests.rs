@@ -45,13 +45,13 @@ fn the_panel_shows_the_count_and_the_entries_above_the_input() {
 
     let (header, header_row) = row_with(&rows, "3 queued").expect("header");
     assert!(
-        header_row.contains("⏵ 3 queued · 1 command"),
+        header_row.contains('▾') && header_row.contains("3 queued · 1 command"),
         "{header_row:?}"
     );
     assert!(header_row.contains(" —  │"), "{header_row:?}");
-    let (first, _) = row_with(&rows, "› first message").expect("first entry");
-    let (second, _) = row_with(&rows, "› second message").expect("second entry");
-    let (third, _) = row_with(&rows, "› /compact").expect("third entry");
+    let (first, _) = row_with(&rows, "first message").expect("first entry");
+    let (second, _) = row_with(&rows, "second message").expect("second entry");
+    let (third, _) = row_with(&rows, "/compact").expect("third entry");
     assert_eq!(
         [first, second, third],
         [header + 1, header + 3, header + 5],
@@ -101,8 +101,8 @@ fn long_queues_show_five_rows_and_count_the_rest() {
     let rows = rows(&mut app);
 
     let (header, header_row) = row_with(&rows, "7 queued").expect("header");
-    assert!(row_with(&rows, "› m5 ").is_some());
-    assert!(row_with(&rows, "› m6 ").is_none());
+    assert!(row_with(&rows, "m5 ").is_some());
+    assert!(row_with(&rows, "m6 ").is_none());
     assert!(
         header_row.contains("+2 more  —"),
         "right-aligned in the header: {header_row:?}"
@@ -130,7 +130,7 @@ fn the_hovered_row_shows_its_actions_and_long_text_is_cut() {
     let shown = &rows[row];
     assert!(shown.contains("…"), "{shown:?}");
     assert!(shown.contains("Send Now ⏎  ✎  ✕"), "{shown:?}");
-    let (_, label) = row_with(&rows, "› /compact").expect("label row");
+    let (_, label) = row_with(&rows, "/compact").expect("label row");
     assert!(!label.contains("Send Now"), "{label:?}");
 }
 
@@ -141,7 +141,7 @@ fn the_keyboard_row_shows_actions_without_a_pencil_for_labels() {
     app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
     let rows = rows(&mut app);
 
-    let (_, label) = row_with(&rows, "› /compact").expect("label row");
+    let (_, label) = row_with(&rows, "/compact").expect("label row");
     assert!(label.contains("Send Now ⏎     ✕"), "{label:?}");
     assert!(
         row_with(&rows, "Esc back").is_none(),
@@ -205,7 +205,7 @@ fn an_inbox_message_shows_its_summary_and_who_sent_it() {
         editable: true,
     }]));
     let rows = rows(&mut app);
-    let (at, first) = row_with(&rows, "› RE36 replied: Parser done").expect("the summary");
+    let (at, first) = row_with(&rows, "RE36 replied: Parser done").expect("the summary");
     assert!(!first.contains("(inbox"), "{first:?}");
     assert!(
         rows[at + 1].contains("reply from RE36, Reviewer"),
@@ -303,8 +303,8 @@ fn more_in_the_header_and_the_wheel_show_the_next_entries() {
         (more.x, more.y),
     );
     let rows_now = rows(&mut app);
-    assert!(row_with(&rows_now, "› m8 ").is_some(), "the next page");
-    assert!(row_with(&rows_now, "› m1 ").is_none());
+    assert!(row_with(&rows_now, "m8 ").is_some(), "the next page");
+    assert!(row_with(&rows_now, "m1 ").is_none());
 
     let entries = app.queue_areas().rows[0].row;
     press(
@@ -319,10 +319,7 @@ fn more_in_the_header_and_the_wheel_show_the_next_entries() {
         (entries.x + 4, entries.y),
     );
     let back = rows(&mut app);
-    assert!(
-        row_with(&back, "› m2 ").is_some(),
-        "the wheel scrolled back"
-    );
+    assert!(row_with(&back, "m2 ").is_some(), "the wheel scrolled back");
 }
 
 #[test]
