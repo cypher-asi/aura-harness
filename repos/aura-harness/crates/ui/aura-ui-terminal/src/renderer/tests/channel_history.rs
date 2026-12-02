@@ -118,9 +118,10 @@ fn test_history_rows_read_like_members_rows() {
     let rows = panel(&render_rows_sized(&mut app, 160, 50));
     let oldest = row_with(&rows, "Kick off the footer work");
     let text = &rows[oldest];
-    let mark = text.find('#').expect("the kind in the icon column");
+    let mark = text.find('●').expect("the dot in the icon column");
+    assert!(!text.contains('→') && !text.contains('#'), "{text:?}");
     let words = text.find("Kick off").unwrap();
-    assert_eq!(text[mark + 1..words].trim(), "", "{text:?}");
+    assert_eq!(text[mark + '●'.len_utf8()..words].trim(), "", "{text:?}");
     let detail = &rows[oldest + 1];
     assert!(detail.contains("· to members"), "{detail:?}");
     let when = detail.find("01-02").expect("the time");
