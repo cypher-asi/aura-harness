@@ -46,6 +46,7 @@ fn with_view<R>(
         workflow: None,
         context: None,
         fold,
+        chat: None,
     };
     then(&view)
 }
