@@ -67,22 +67,71 @@ fn the_inbox_bar_counts_unread_threads() {
     assert!(!screen.contains("⏎ open"), "no keys: {screen}");
 }
 
+/// Columns before the first cell of `text` in `row`.
+fn column_of(row: &str, text: &str) -> usize {
+    let at = row
+        .find(text)
+        .unwrap_or_else(|| panic!("{text} not in {row}"));
+    row[..at].chars().count()
+}
+
+/// The drawn row that holds `text`.
+fn row_with<'a>(rows: &'a [String], text: &str) -> &'a str {
+    rows.iter()
+        .find(|row| row.contains(text))
+        .unwrap_or_else(|| panic!("{text} not on screen:\n{}", rows.join("\n")))
+}
+
+/// The three cells of `row` before `subject`, where a thread row draws
+/// its unread dot. Other panels share the screen row, so only this
+/// stretch says whether the thread row has a chevron.
+fn before_subject(row: &str, subject: &str) -> String {
+    let column = column_of(row, subject);
+    row.chars().skip(column - 3).take(3).collect()
+}
+
 #[test]
-fn thread_rows_show_their_dot_arrow_subject_count_and_participants() {
+fn thread_rows_show_their_dot_subject_count_and_participants() {
     let mut app = app_with_two_threads();
     app.select_pane_tab(PaneTab::Records(RecordsTab::Inbox));
     let rows = render_rows(&mut app);
-    let thread = rows
-        .iter()
-        .find(|row| row.contains("Tokenizer review"))
-        .unwrap();
-    for part in ["● ▸ Tokenizer review (2)", "Lead ↔ Scout"] {
+    let thread = row_with(&rows, "Tokenizer review");
+    for part in [" ● Tokenizer review (2)", "Lead ↔ Scout"] {
         assert!(thread.contains(part), "{part} in {thread}");
     }
-    let other = rows.iter().find(|row| row.contains("Benchmark")).unwrap();
+    let other = row_with(&rows, "Benchmark");
     assert!(
-        other.contains("(1)") && other.contains("Lead → Bench"),
+        other.contains(" ● Benchmark run (1)") && other.contains("Lead → Bench"),
         "{other}"
+    );
+}
+
+#[test]
+fn thread_rows_line_up_without_a_chevron() {
+    let mut app = app_with_two_threads();
+    app.select_pane_tab(PaneTab::Records(RecordsTab::Inbox));
+    let rows = render_rows(&mut app);
+    // Opening it marks it read, so its dot column turns blank while the
+    // other thread keeps its dot.
+    click(&mut app, &rows, "Tokenizer review");
+    let rows = render_rows(&mut app);
+    let read = row_with(&rows, "Tokenizer review (2)");
+    let unread = row_with(&rows, "Benchmark run (1)");
+    assert_eq!(before_subject(read, "Tokenizer review"), "   ", "{read}");
+    assert_eq!(before_subject(unread, "Benchmark run"), " ● ", "{unread}");
+    assert_eq!(
+        column_of(read, "Tokenizer review"),
+        column_of(unread, "Benchmark run"),
+        "subjects line up:\n{read}\n{unread}"
+    );
+    let end = |row: &str, participants: &str, ms: u64| {
+        let tail = format!("{participants}  {}", super::clock(ms));
+        column_of(row, &tail) + tail.chars().count()
+    };
+    assert_eq!(
+        end(read, "Lead ↔ Scout", 1_700_000_000_002),
+        end(unread, "Lead → Bench", 1_600_000_000_000),
+        "times line up:\n{read}\n{unread}"
     );
 }
 
@@ -95,20 +144,28 @@ fn unfolding_a_thread_lists_its_messages_under_it() {
     press(&mut app, &rows, "Tokenizer review", MouseButton::Right);
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     let rows = render_rows(&mut app);
-    let screen = rows.join("\n");
-    assert!(screen.contains("▾ Tokenizer review (2)"), "{screen}");
-    let first = rows
-        .iter()
-        .find(|row| row.contains("Lead → Scout   Please check"))
-        .unwrap_or_else(|| panic!("{screen}"));
-    assert!(first.contains("       Lead → Scout"), "indented: {first}");
-    let reply = rows
-        .iter()
-        .find(|row| row.contains("Scout → Lead"))
-        .unwrap_or_else(|| panic!("{screen}"));
+    let thread = row_with(&rows, "Tokenizer review (2)");
+    assert_eq!(
+        before_subject(thread, "Tokenizer review"),
+        " ● ",
+        "{thread}"
+    );
+    let subject = column_of(thread, "Tokenizer review");
+    let first = row_with(&rows, "Lead → Scout   Please check");
+    assert_eq!(
+        column_of(first, "Lead → Scout"),
+        subject + 2,
+        "names sit past the reply column:\n{thread}\n{first}"
+    );
+    let reply = row_with(&rows, "Scout → Lead");
     assert!(
         reply.contains("↩ Scout → Lead   Found two issues:"),
         "{reply}"
+    );
+    assert_eq!(
+        column_of(reply, "↩"),
+        subject,
+        "the reply marker sits under the subject:\n{thread}\n{reply}"
     );
 }
 
