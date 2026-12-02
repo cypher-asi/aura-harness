@@ -86,8 +86,8 @@ impl BarParts {
             .into_iter()
             .flatten()
             .map(|cell| cell.x.saturating_sub(bar.x).saturating_sub(1))
-                .filter(|&column| column > 0 && column < last)
-                .collect()
+            .filter(|&column| column > 0 && column < last)
+            .collect()
         };
         let limit = button_dividers.iter().copied().min().unwrap_or(last);
         let dividers: Vec<u16> = tabs

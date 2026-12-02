@@ -452,5 +452,8 @@ fn test_a_channel_groups_heading_ends_in_its_channel_count_folded_or_not() {
     };
     assert!(heading(&mut app).ends_with(" 2"), "{:?}", heading(&mut app));
     app.toggle_channel_group(&id);
-    assert!(heading(&mut app).ends_with(" 2"), "folded, it says what it hides");
+    assert!(
+        heading(&mut app).ends_with(" 2"),
+        "folded, it says what it hides"
+    );
 }

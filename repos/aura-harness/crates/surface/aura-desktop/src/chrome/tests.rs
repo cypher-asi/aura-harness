@@ -376,27 +376,27 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
     chrome.update(model, None);
     let (mut text, mut out) = (TextSystem::new(), Layers::default());
     chrome.quads(&mut text, &mut out, 0.0);
-    let icons: Vec<Rectangle> = chrome.layout.bars[3].tabs.icon.map(|(r, _)| r).into_iter().collect();
-    assert_eq!(icons.len(), 1, "room for HOST's box");
-    for rect in icons {
-        let inside = |q: &&Quad| rect.contains(Point::new(q.x as f32, q.y as f32));
-        let icon = out
-            .under
-            .iter()
-            .filter(|q| q.fill == Fill::Mask)
-            .find(inside);
-        let icon = icon.unwrap_or_else(|| panic!("an icon in {rect:?}"));
-        let centre = Point::new(
-            icon.x as f32 + icon.w as f32 / 2.0,
-            icon.y as f32 + icon.h as f32 / 2.0,
-        );
-        assert!(
-            (centre.x - rect.center_x()).abs() <= 1.5,
-            "{icon:?} {rect:?}"
-        );
-        assert!(
-            (centre.y - rect.center_y()).abs() <= 1.5,
-            "{icon:?} {rect:?}"
-        );
-    }
+    let (rect, _) = chrome.layout.bars[3]
+        .tabs
+        .icon
+        .expect("room for HOST's box");
+    let inside = |q: &&Quad| rect.contains(Point::new(q.x as f32, q.y as f32));
+    let icon = out
+        .under
+        .iter()
+        .filter(|q| q.fill == Fill::Mask)
+        .find(inside);
+    let icon = icon.unwrap_or_else(|| panic!("an icon in {rect:?}"));
+    let centre = Point::new(
+        icon.x as f32 + icon.w as f32 / 2.0,
+        icon.y as f32 + icon.h as f32 / 2.0,
+    );
+    assert!(
+        (centre.x - rect.center_x()).abs() <= 1.5,
+        "{icon:?} {rect:?}"
+    );
+    assert!(
+        (centre.y - rect.center_y()).abs() <= 1.5,
+        "{icon:?} {rect:?}"
+    );
 }

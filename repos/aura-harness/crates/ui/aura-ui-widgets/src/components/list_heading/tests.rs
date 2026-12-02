@@ -201,7 +201,10 @@ fn a_long_label_is_cut_so_the_count_stays() {
 fn a_hovered_heading_fills_under_its_count_too() {
     let theme = Theme::cyber();
     let hover = Some(theme.colors.surface_hover);
-    for heading in [ListHeading::plain("today"), ListHeading::foldable("x", true)] {
+    for heading in [
+        ListHeading::plain("today"),
+        ListHeading::foldable("x", true),
+    ] {
         let line = heading.with_count(3).with_hover(true).title(24, &theme);
         assert_eq!(line.width(), 24);
         assert!(text(&line).ends_with(" 3 "), "{line:?}");

@@ -13,7 +13,11 @@ fn test_placement_switch_lights_under_the_pointer_and_turns_once_clicked() {
     // `💻 local`: the laptop takes two cells, then a blank and the word.
     let (word, _) = find_cell(&buffer, footer, "local").expect("the switch ends the footer");
     let laptop = word - 3;
-    assert_eq!(buffer[(laptop, footer)].symbol(), "💻", "this machine's mark");
+    assert_eq!(
+        buffer[(laptop, footer)].symbol(),
+        "💻",
+        "this machine's mark"
+    );
     let idle = buffer[(laptop, footer)].style();
     assert_eq!(idle.fg, Some(colors.muted));
     assert_ne!(idle.bg, Some(colors.surface_hover));

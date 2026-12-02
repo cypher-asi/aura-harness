@@ -162,7 +162,10 @@ fn test_active_and_archived_end_in_how_many_members_they_hold() {
     let mut app = archive_app();
     let rows = render_rows(&mut app, 140);
     let active = heading_text(&rows, "ACTIVE");
-    assert!(active.ends_with(" 2"), "the coordinator and the worker: {active:?}");
+    assert!(
+        active.ends_with(" 2"),
+        "the coordinator and the worker: {active:?}"
+    );
     let archived = heading_text(&rows, "ARCHIVED");
     assert!(archived.ends_with(" 1"), "REN9, folded: {archived:?}");
 }
