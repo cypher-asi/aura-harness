@@ -180,7 +180,8 @@ fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Lay
     let metrics = pen.space.prose(f32::INFINITY);
     let element = ElementId {
         block: item_key(item),
-        revision: crate::text::hash_of(&(item.bytes, &state)),
+        content: crate::text::hash_of(&(item.bytes, &state)),
+        bytes: label.len(),
         element: item.index,
         part: 0,
     };

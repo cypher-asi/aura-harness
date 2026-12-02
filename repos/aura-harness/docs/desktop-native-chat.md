@@ -465,6 +465,23 @@ the reason is given.
     list mark and its words with a space, lines of code and rows with a
     newline), elements on lines of their own and blocks parted by a
     blank line.
+18. **Streaming (phase 8).** A text's layout is kept by what it says
+    (a hash of its spans' text, faces, colors and links, and their
+    length) instead of its block's revision, so while a reply streams
+    only its open end is laid out again; the paragraphs and code lines
+    before it are laid out once. A streamed 2,000-line reply makes one
+    layout per line plus about two per frame
+    (`shell/bench/stream.rs::a_streamed_reply_lays_out_each_line_once`;
+    keyed by revision it made 104,283). The block's glyphs are still
+    written again each frame it changes, which the bench shows is within
+    decision 6, so the cache of written quads the plan held in reserve
+    was not built: `native_chat_stream_timings` (release, 4 cores) puts a
+    chunk on screen in p50 0.97 ms and p99 1.5 ms for a 200-line reply,
+    and p50 4.3 ms, p99 9.5 ms, max 12.1 ms at the end of a 2,000-line
+    one. Should longer replies miss 16 ms, the next step is keeping each
+    written layout's quads by its `Arc` and the atlas's generation. The
+    spinner and the working line are painted from `HostedChat::tail`
+    each frame and cost nothing measurable.
 
 ## 7. Progress
 
@@ -478,3 +495,4 @@ the reason is given.
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
 | 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles is not built yet |
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
+| 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |

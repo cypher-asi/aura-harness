@@ -82,6 +82,13 @@ impl ChatPainter {
         self.laid
     }
 
+    /// Text layouts made since the theme last changed, not taken from
+    /// those kept.
+    #[cfg(test)]
+    pub fn layouts_made(&self) -> usize {
+        self.layouts.as_ref().map_or(0, ChatLayouts::made)
+    }
+
     /// Paint `canvas` into `out`, the grid's top left at `origin`.
     pub fn paint(
         &mut self,
