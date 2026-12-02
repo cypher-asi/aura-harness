@@ -145,3 +145,27 @@ fn test_a_hovered_section_header_fills_the_row_like_a_member() {
         "the member above ARCHIVED is not filled with the heading"
     );
 }
+
+/// What the MEMBERS heading `label` reads, from its label to the panel's
+/// right border, its end trimmed.
+fn heading_text(rows: &[String], label: &str) -> String {
+    let row = rows
+        .iter()
+        .find(|row| row.contains(&format!("  {label}")))
+        .unwrap_or_else(|| panic!("no {label:?} in:\n{}", rows.join("\n")));
+    let from = &row[row.find(label).unwrap_or(0)..];
+    from.split('│').next().unwrap_or("").trim_end().to_string()
+}
+
+#[test]
+fn test_active_and_archived_end_in_how_many_members_they_hold() {
+    let mut app = archive_app();
+    let rows = render_rows(&mut app, 140);
+    let active = heading_text(&rows, "ACTIVE");
+    assert!(
+        active.ends_with(" 2"),
+        "the coordinator and the worker: {active:?}"
+    );
+    let archived = heading_text(&rows, "ARCHIVED");
+    assert!(archived.ends_with(" 1"), "REN9, folded: {archived:?}");
+}

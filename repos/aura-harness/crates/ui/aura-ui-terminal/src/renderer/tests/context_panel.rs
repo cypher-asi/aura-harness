@@ -60,7 +60,7 @@ fn test_the_ring_ends_the_footer_past_the_placement_switch() {
         "◔ 25%"
     );
     assert!(
-        rows[footer].contains("● Ready  ⌂ local  ◔ 25%"),
+        rows[footer].contains("● Ready  💻  local  ◔ 25%"),
         "two columns past the switch: {:?}",
         rows[footer]
     );

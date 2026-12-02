@@ -16,13 +16,12 @@
 //!
 //! A panel too short for every heading keeps the ones that fit, from
 //! the top, and shows no list. Each heading is the shared
-//! [`ListHeading`], with the section's count at its right end.
+//! [`ListHeading`], ending in the section's count.
 
 use crate::app::{AgentsTab, HoverTarget};
-use crate::components::{ListHeading, ROW_INSET};
-use crate::renderer::text::display_width;
+use crate::components::ListHeading;
 use crate::{App, Theme};
-use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+use ratatui::{buffer::Buffer, layout::Rect};
 
 /// Where the sections go in a panel's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,8 +74,7 @@ pub(super) fn layout(inner: Rect, open: AgentsTab) -> SectionLayout {
 
 /// Draw a section's heading into `row`: the shared [`ListHeading`], a
 /// foldable one (chevron and label, lit under the pointer, the chevron the
-/// front end's when it draws `icons`), with the section's count in muted
-/// at the right end.
+/// front end's when it draws `icons`) ending in the section's count.
 pub(super) fn section_heading(
     buffer: &mut Buffer,
     row: Rect,
@@ -85,24 +83,11 @@ pub(super) fn section_heading(
     theme: &Theme,
 ) {
     let heading = ListHeading::foldable(label, open)
+        .with_count(count)
         .with_hover(hovered)
         .with_icons(icons);
     let line = heading.title(usize::from(row.width), theme);
     buffer.set_line(row.x, row.y, &line, row.width);
-    let count = count.to_string();
-    let count_width = display_width(&count);
-    let inset = u16::try_from(ROW_INSET).unwrap_or(1);
-    let Some(x) = row
-        .right()
-        .checked_sub(inset + u16::try_from(count_width).unwrap_or(u16::MAX))
-    else {
-        return;
-    };
-    if x > row.x + row.width / 2 {
-        let fill = buffer[(x, row.y)].bg;
-        let style = Style::default().fg(theme.colors.muted).bg(fill);
-        buffer.set_stringn(x, row.y, &count, count_width, style);
-    }
 }
 
 /// Draw every section's heading, and record where they went for the
@@ -170,5 +155,17 @@ mod tests {
         );
         let text: String = (0..20).map(|x| buffer[(x, 0)].symbol()).collect();
         assert_eq!(text, " ▾  AGENTS       12 ");
+    }
+
+    #[test]
+    fn a_long_label_is_cut_and_the_count_kept() {
+        let theme = Theme::cyber();
+        let row = Rect::new(0, 0, 14, 1);
+        let mut buffer = Buffer::empty(row);
+        let shown = ("INTEGRATIONS", 128, false);
+        section_heading(&mut buffer, row, shown, (false, false), &theme);
+        let text: String = (0..14).map(|x| buffer[(x, 0)].symbol()).collect();
+        assert!(text.ends_with(" 128 "), "{text:?}");
+        assert!(text.contains('…'), "{text:?}");
     }
 }

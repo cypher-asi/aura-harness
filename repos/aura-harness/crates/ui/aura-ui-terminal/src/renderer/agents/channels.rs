@@ -101,8 +101,8 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
 }
 
 /// Row `row` of the list, row `index` drawn in `state`: a channel's item,
-/// a blank gap, or a group's heading with its fold chevron, lit while the
-/// pointer is on it.
+/// a blank gap, or a group's heading with its fold chevron and how many
+/// channels it holds, lit while the pointer is on it.
 fn list_row(
     app: &App,
     row: &ChannelRow,
@@ -120,6 +120,7 @@ fn list_row(
             };
             let hovered = app.hover() == Some(HoverTarget::ChannelRow(index));
             let mut heading = ListHeading::foldable(group.name.clone(), !group.folded)
+                .with_count(app.channel_group_count(id))
                 .with_hover(hovered || state == CellState::Selected);
             heading.edit = app
                 .group_rename()

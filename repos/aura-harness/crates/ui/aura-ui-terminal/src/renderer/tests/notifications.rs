@@ -329,5 +329,5 @@ fn test_notification_uses_the_footer_gap_without_a_right_column() {
     assert!(footer.contains("✓ Copied 4 characters"), "{footer:?}");
     assert!(footer.contains("qwen3:4b"), "the stats stay: {footer:?}");
     assert!(footer.contains("Ready"), "{footer:?}");
-    assert!(footer.trim_end().ends_with("⌂ local"), "{footer:?}");
+    assert!(footer.trim_end().ends_with("💻  local"), "{footer:?}");
 }
