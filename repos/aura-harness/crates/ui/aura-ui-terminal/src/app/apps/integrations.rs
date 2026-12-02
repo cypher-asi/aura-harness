@@ -29,6 +29,18 @@ use ratatui::layout::{Position, Rect};
 enum Asking {
     /// A key for integration `id`
     Key { id: String, prompt: String },
+    /// The username of integration `id`'s login, then its password
+    LoginUsername {
+        id: String,
+        prompt: String,
+        password_prompt: String,
+    },
+    /// The password of integration `id`'s login, after `username`
+    LoginPassword {
+        id: String,
+        username: String,
+        prompt: String,
+    },
     /// A value for setting `key` of `id`
     Setting {
         id: String,
@@ -198,6 +210,14 @@ impl App {
     }
 
     fn ask_integration_key(&mut self, row: &IntegrationView) {
+        if let Some(labels) = &row.takes_login {
+            self.ask_integration(Asking::LoginUsername {
+                id: row.id.clone(),
+                prompt: format!("{} {}: ", row.name, labels.username),
+                password_prompt: format!("{} {}: ", row.name, labels.password),
+            });
+            return;
+        }
         let Some(label) = &row.takes_key else {
             self.notify_integration(match &row.login {
                 Some(login) => format!("Run {login} in a terminal, then Test"),
@@ -264,6 +284,25 @@ impl App {
                 self.mark_integration_busy(&id);
                 self.act_on_integration(&id, IntegrationAction::Connect { secret: value });
             }
+            Some(Asking::LoginUsername {
+                id,
+                password_prompt,
+                ..
+            }) if !value.trim().is_empty() => {
+                self.ask_integration(Asking::LoginPassword {
+                    id,
+                    username: value.trim().to_string(),
+                    prompt: password_prompt,
+                });
+            }
+            Some(Asking::LoginPassword { id, username, .. }) if !value.is_empty() => {
+                self.mark_integration_busy(&id);
+                let password = value;
+                self.act_on_integration(
+                    &id,
+                    IntegrationAction::ConnectLogin { username, password },
+                );
+            }
             Some(Asking::Setting { id, key, .. }) => {
                 let value = value.trim().to_string();
                 self.act_on_integration(&id, IntegrationAction::Configure { key, value });
@@ -276,7 +315,12 @@ impl App {
     #[must_use]
     pub fn integration_prompt(&self) -> &str {
         match &self.integrations.asking {
-            Some(Asking::Key { prompt, .. } | Asking::Setting { prompt, .. }) => prompt,
+            Some(
+                Asking::Key { prompt, .. }
+                | Asking::LoginUsername { prompt, .. }
+                | Asking::LoginPassword { prompt, .. }
+                | Asking::Setting { prompt, .. },
+            ) => prompt,
             None => "",
         }
     }
@@ -284,7 +328,10 @@ impl App {
     /// Whether the input holds a key, drawn masked.
     #[must_use]
     pub const fn integration_input_is_secret(&self) -> bool {
-        matches!(self.integrations.asking, Some(Asking::Key { .. }))
+        matches!(
+            self.integrations.asking,
+            Some(Asking::Key { .. } | Asking::LoginPassword { .. })
+        )
     }
 
     fn mark_integration_busy(&mut self, id: &str) {

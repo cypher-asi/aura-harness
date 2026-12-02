@@ -182,7 +182,7 @@ impl App {
         let offered = [
             (
                 MenuItem::Connect,
-                view.takes_key.is_some() || view.login.is_some(),
+                view.takes_key.is_some() || view.takes_login.is_some() || view.login.is_some(),
             ),
             (MenuItem::Settings, !view.config.is_empty()),
             (MenuItem::Test, true),

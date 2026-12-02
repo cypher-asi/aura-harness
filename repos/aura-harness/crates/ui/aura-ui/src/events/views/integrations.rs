@@ -53,6 +53,10 @@ pub struct IntegrationView {
     /// no key
     #[serde(default)]
     pub takes_key: Option<String>,
+    /// What Connect asks for when it signs in with a username and
+    /// password: the two prompts' labels
+    #[serde(default)]
+    pub takes_login: Option<LoginLabels>,
     /// The command that signs in, for a CLI login (`gh auth login`)
     #[serde(default)]
     pub login: Option<String>,
@@ -71,6 +75,15 @@ pub struct IntegrationView {
     /// What its last action said
     #[serde(default)]
     pub note: Option<IntegrationNote>,
+}
+
+/// The labels of a username-and-password Connect's two prompts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginLabels {
+    /// What the username is called (`OTOY username`)
+    pub username: String,
+    /// What the password is called (`Password`)
+    pub password: String,
 }
 
 /// What an integration's last action said.
@@ -97,6 +110,13 @@ pub enum IntegrationAction {
         /// The key; never shown in `Debug`
         secret: String,
     },
+    /// Check a username and password and store them
+    ConnectLogin {
+        /// The username; never shown in `Debug`
+        username: String,
+        /// The password; never shown in `Debug`
+        password: String,
+    },
     /// Set a setting
     Configure {
         /// Its key
@@ -115,6 +135,7 @@ impl std::fmt::Debug for IntegrationAction {
         match self {
             Self::Refresh => f.write_str("Refresh"),
             Self::Connect { .. } => f.write_str("Connect { secret: … }"),
+            Self::ConnectLogin { .. } => f.write_str("ConnectLogin { username: …, password: … }"),
             Self::Configure { key, value } => f
                 .debug_struct("Configure")
                 .field("key", key)
@@ -136,5 +157,18 @@ mod tests {
             secret: "ghp_secret".to_string(),
         };
         assert!(!format!("{action:?}").contains("ghp_secret"));
+    }
+
+    #[test]
+    fn a_login_connect_shows_neither_half() {
+        let action = IntegrationAction::ConnectLogin {
+            username: "alice".to_string(),
+            password: "hunter2".to_string(),
+        };
+        let shown = format!("{action:?}");
+        assert!(
+            !shown.contains("alice") && !shown.contains("hunter2"),
+            "{shown}"
+        );
     }
 }

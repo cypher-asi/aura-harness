@@ -11,6 +11,8 @@
 //!   threads (`spawn_blocking`).
 //! - Every status, health check and tool call has a time limit.
 
+mod connect;
+
 use crate::context::{IntegrationContext, SecretSource};
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
@@ -209,48 +211,6 @@ impl Registry {
         let integration = self.find(id)?;
         let ctx = self.context(id).await?;
         ctx.timed(integration.health(&ctx)).await
-    }
-
-    /// Connect `id` with `secret`: check its health with it, and only
-    /// then store it, sealed.
-    ///
-    /// # Errors
-    /// `id` takes no key or token, `secret` is empty, the health check
-    /// failed, or the store can't be written. Nothing is stored then.
-    pub async fn connect(
-        &self,
-        id: &str,
-        secret: Secret,
-    ) -> Result<HealthReport, IntegrationError> {
-        let integration = self.find(id)?;
-        let manifest = integration.manifest();
-        let Some(key) = manifest.auth.key() else {
-            return Err(IntegrationError::BadConfig {
-                id: manifest.id.clone(),
-                key: "connect".to_string(),
-                message: format!(
-                    "{} takes no key: {}",
-                    manifest.name,
-                    how_to_sign_in(manifest)
-                ),
-            });
-        };
-        if secret.is_empty() {
-            return Err(IntegrationError::BadConfig {
-                id: manifest.id.clone(),
-                key: "connect".to_string(),
-                message: format!("the {} is empty", key.label.to_lowercase()),
-            });
-        }
-        let ctx = self
-            .context(id)
-            .await?
-            .with_secret(secret.clone(), SecretSource::Candidate);
-        let report = ctx.timed(integration.health(&ctx)).await?;
-        let (secrets, id) = (Arc::clone(&self.secrets), manifest.id.clone());
-        blocking(move || secrets.put(&id, &secret)).await?;
-        tracing::info!(integration = %manifest.id, "Integration connected");
-        Ok(report)
     }
 
     /// Forget `id`'s stored credential; whether there was one. A
@@ -482,6 +442,7 @@ fn how_to_sign_in(manifest: &Manifest) -> String {
     match &manifest.auth {
         crate::AuthKind::CliLogin { login, .. } => format!("run {login}"),
         crate::AuthKind::OAuth { .. } => "OAuth sign-in is not available yet".to_string(),
+        crate::AuthKind::Login(_) => "Connect it with a username and password".to_string(),
         crate::AuthKind::None | crate::AuthKind::ApiKey(_) => "it needs no sign-in".to_string(),
     }
 }
