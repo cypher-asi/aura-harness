@@ -149,7 +149,7 @@ impl App {
     /// `/thinking`: show the thinking level and the others;
     /// `/thinking <level>`: pin it for every turn, or `auto` to let each
     /// model pick its own.
-    fn handle_thinking_command(&mut self, arg: &str) {
+    pub(in crate::app) fn handle_thinking_command(&mut self, arg: &str) {
         if arg.is_empty() {
             let current = self.account.thinking.as_deref().unwrap_or("auto");
             let mut report = format!("Thinking: {current}");
@@ -202,7 +202,7 @@ impl App {
 
 /// What `/thinking` takes, in the order Alt+T cycles through them. The
 /// names past `auto` are the wire names of `aura_model::ThinkingEffort`.
-const THINKING_LEVELS: [(&str, &str); 8] = [
+pub(in crate::app) const THINKING_LEVELS: [(&str, &str); 8] = [
     ("auto", "Each model picks its own (the default)"),
     ("off", "No extended thinking"),
     ("minimal", "The least the model does"),

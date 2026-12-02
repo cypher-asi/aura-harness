@@ -49,15 +49,25 @@ impl Stage {
     }
 }
 
-/// The window point at the middle of cell `(col, row)` of the grid.
+/// The window point at the middle of cell `(col, row)` of the grid, as
+/// it is painted: a list row at a taller pitch is pointed at in its band.
 pub(super) fn cell_point(stage: &Stage, col: u16, row: u16) -> Point {
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);
-    Point::new(
-        origin.x + (f32::from(col) + 0.5) * cell.width,
-        origin.y + (f32::from(row) + 0.5) * cell.height + bar,
-    )
+    let x = origin.x + (f32::from(col) + 0.5) * cell.width;
+    let bands = stage.shell.tabs.front().tui.list_bands();
+    let band = bands
+        .iter()
+        .find(|band| band.rows.contains(&row) && band.columns.contains(&col));
+    if let Some(band) = band {
+        let grid = (stage.shell.cells.as_slice(), usize::from(stage.shell.cols));
+        let k = row - band.rows.start;
+        let (top, next) = crate::paint::band_row_span(band, stage.shell.metrics, grid, k);
+        let band_top = origin.y + bar + f32::from(band.rows.start) * cell.height;
+        return Point::new(x, band_top + (top + next) / 2.0);
+    }
+    Point::new(x, origin.y + (f32::from(row) + 0.5) * cell.height + bar)
 }
 
 /// The grid row whose shown text contains `needle`.

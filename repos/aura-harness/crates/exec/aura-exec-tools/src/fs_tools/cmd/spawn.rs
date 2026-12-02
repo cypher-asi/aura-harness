@@ -151,6 +151,7 @@ fn apply_plain_output_env(cmd: &mut std::process::Command) {
         cmd.env(BUILD_JOBS_VAR, jobs);
     }
     cmd.envs(crate::build_env::cloud_build_env().iter().copied());
+    cmd.envs(crate::build_env::vault_env());
 }
 
 pub(super) const BUILD_JOBS_VAR: &str = "CARGO_BUILD_JOBS";

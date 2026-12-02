@@ -121,7 +121,15 @@ fn the_drawer_lists_only_open_items_and_folds_the_rest_into_history() {
     for (row, expected) in rows[at + 1..].iter().zip(expected) {
         assert!(row.contains(expected), "{expected:?} in {row:?}");
     }
-    let blank = &rows[at + 5];
+    // The drawer's own columns: the projects list's pinned row may sit
+    // beside it in the agents column.
+    let first: Vec<char> = rows[at + 1].chars().collect();
+    let start = first
+        .iter()
+        .position(|&c| c == '◐')
+        .expect("the first item")
+        - 2;
+    let blank: String = rows[at + 5].chars().skip(start).take(30).collect();
     assert!(
         blank.trim_matches(|c| c == '│' || c == ' ').is_empty(),
         "a blank row before the history: {blank:?}"

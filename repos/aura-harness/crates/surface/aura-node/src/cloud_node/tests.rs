@@ -19,6 +19,7 @@ fn bearer(token: &str) -> HeaderMap {
 
 fn claim(seal: Vec<String>) -> NodeClaim {
     NodeClaim {
+        vault_env: Vec::new(),
         node_id: "aura-re36-3f9c".into(),
         node_token: "node-token-0123456789".into(),
         mesh_token: "mesh-token-0123456789".into(),
@@ -114,6 +115,7 @@ async fn claims_travel_over_the_socket() {
 
 fn claim_with(owner: &str, env: &str) -> NodeClaim {
     NodeClaim {
+        vault_env: Vec::new(),
         node_id: "aura-x".into(),
         node_token: "t".into(),
         mesh_token: "m".into(),
@@ -363,4 +365,29 @@ fn the_hubs_commit_credit_is_kept_from_the_claim() {
     claimed.git = Some(git);
     node.apply_claim(claimed, 8080);
     assert_eq!(node.git_credit(), Some(credit));
+}
+
+#[test]
+fn a_vault_entry_keeps_only_its_owners_placeholder() {
+    let owner = "3f9c0a1b";
+    let secret = aura_engine_cloud::names::vault_secret(owner, "inst01", "RENDER_TRANSFER");
+    let entry = |secret: &str| aura_core_protocol::cloud::VaultEnv {
+        env: "RENDER_TRANSFER".into(),
+        secret: secret.into(),
+        placeholder: None,
+    };
+    let mut ok = NodeClaim {
+        owner: Some(owner.into()),
+        vault_env: vec![entry(&secret)],
+        ..claim(Vec::new())
+    };
+    fill_placeholders(&mut ok, |_| Some("bxds_abc".into())).expect("filled");
+    assert_eq!(ok.vault_env[0].placeholder.as_deref(), Some("bxds_abc"));
+    let mut leaked = ok.clone();
+    fill_placeholders(&mut leaked, |_| Some("rt_real_token".into())).expect_err("a real value");
+    let mut foreign = NodeClaim {
+        vault_env: vec![entry("AURA_3F9C0A1B_INST01_CLAUDE")],
+        ..ok
+    };
+    fill_placeholders(&mut foreign, |_| Some("bxds_abc".into())).expect_err("not a vault secret");
 }

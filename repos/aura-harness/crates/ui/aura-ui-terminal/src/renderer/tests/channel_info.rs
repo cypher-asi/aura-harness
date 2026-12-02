@@ -110,7 +110,9 @@ fn test_channel_info_top_is_a_foldable_heading_with_its_details_under_its_label(
     let mut app = channel_info_app(None);
     let rows = render_rows(&mut app, 140);
     let header = info_row(&rows, "▾  CHANNEL ");
-    let column = char_column(&rows[header], "CHANNEL");
+    // The last: the left panel's CHANNELS heading may share the row.
+    let bytes = rows[header].rfind("CHANNEL").unwrap();
+    let column = rows[header][..bytes].chars().count();
     let at = |row: usize| -> String {
         let text: String = rows[row].chars().skip(column).collect();
         text.split('│').next().unwrap_or("").to_string()
@@ -175,7 +177,10 @@ fn test_a_click_on_an_info_heading_folds_its_section() {
     let mut app = channel_info_app(None);
     let rows = render_rows(&mut app, 140);
     let header = info_row(&rows, "CHANNEL ");
-    let x = char_column(&rows[header], "CHANNEL");
+    // The last: the left panel's CHANNELS heading may share the row.
+    let x = rows[header][..rows[header].rfind("CHANNEL").unwrap()]
+        .chars()
+        .count();
     let at = (u16::try_from(x).unwrap(), u16::try_from(header).unwrap());
     mouse_at(&mut app, MouseEventKind::Moved, at);
     assert_eq!(

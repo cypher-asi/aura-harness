@@ -1,6 +1,6 @@
 ---
 name: batch-renders
-description: "Load when rendering animations, many shots or many files headless: Blender's command line, frame ranges and output paths, resuming, splitting across machines, and renting GPUs on RunPod within its spending limits. Blender 4.2+ LTS."
+description: "Load when rendering animations, many shots or many files headless: Blender's command line, frame ranges and output paths, resuming, splitting across machines, Render Network jobs (packing, test frame, estimate, approval, download, assisted mode), and renting GPUs on RunPod within their spending limits. Blender 4.2+ LTS."
 ---
 # Batch renders (Blender 4.2+ LTS)
 
@@ -28,3 +28,6 @@ When the project has the RunPod integration connected and the user wants a GPU r
 - Use `runpod_list_gpu_types` to pick a GPU, then `runpod_create_pod` with an image that has Blender (or install it in the pod). Copy the `.blend` and its textures over (pack them: `bpy.ops.file.pack_all()`), render with `--cycles-device OPTIX`, and copy the frames back.
 - The integration's spending limits apply (by default about $1/hour per pod, 1 GPU, 2 pods): a call over them is refused. Say what it would cost and ask before going past them; never work around them.
 - Stop the pod (`runpod_pod_action` stop) as soon as the frames are back, and terminate it when the user is done with it. A running pod bills by the hour.
+
+## Render Network
+For Cycles, Octane and Redshift on Render Network, and assisted mode while its API isn't open, follow `references/render-network.md`: pack, test a frame from the package, estimate, say it, stay within the limits, approve, download.

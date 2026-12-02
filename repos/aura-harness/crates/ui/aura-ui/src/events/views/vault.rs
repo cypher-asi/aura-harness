@@ -58,6 +58,8 @@ pub enum VaultEntryState {
     Expired,
     /// Not used in 90 days
     Unused,
+    /// Its delivery to cloud machines, or its removal, failed; retried
+    DeliveryFailing,
 }
 
 /// How an entry may reach a cloud machine.

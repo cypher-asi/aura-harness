@@ -62,6 +62,7 @@ pub mod plans;
 mod policies;
 mod power;
 mod processes;
+mod profile;
 mod project_drag;
 mod project_list;
 mod prose;
@@ -82,6 +83,7 @@ mod context_panel;
 mod detail;
 mod detail_state;
 mod drag_scroll;
+pub(crate) mod help_text;
 mod hit_targets;
 mod init;
 mod panel_areas;
@@ -91,6 +93,8 @@ pub(crate) mod scrollbar;
 mod selection;
 mod selection_state;
 mod session;
+mod settings;
+pub(crate) mod shell;
 pub(crate) mod shell_input;
 mod shell_prompt;
 mod side_panel;
@@ -129,6 +133,8 @@ mod detail_tests;
 mod queue_panel_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_support;
 
 use crate::{
     alerts::AlertSettings,
@@ -201,6 +207,8 @@ use record_list::RecordList;
 use sandbox::{SandboxEntryKind, SandboxTree};
 pub use selection::Selection;
 use selection_state::SelectionState;
+pub use settings::SettingsArea;
+pub use shell::{DockCell, ShellApp};
 use side_panel::SidePanel;
 pub use side_scope::SideScope;
 pub use smooth::ChatScroll;
@@ -393,6 +401,10 @@ pub struct App {
     now: now_line::NowState,
     /// The accents of the panels' tab bars, swiping between tabs
     tab_swipes: tab_swipe::TabSwipes,
+    /// The app in front (Home, Profile or Settings) and the dock
+    pub(super) shell: shell::ShellState,
+    /// What the Settings app holds itself
+    pub(super) settings: settings::SettingsState,
 }
 
 /// Columns of the " + " at the right end of a project's row, which adds an

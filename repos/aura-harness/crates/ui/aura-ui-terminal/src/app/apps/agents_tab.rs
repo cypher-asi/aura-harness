@@ -1,8 +1,5 @@
-//! The agents panel's tabs: which app is in front, how its header bar
-//! lays them out, and the order keys move through them.
-
-use super::super::tab_bar::TabLayout;
-use crate::icon::Icon;
+//! The agents panel's lists: which app is in front, the order its
+//! sections stack in, and the order keys move through them.
 
 /// Views of the agents panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,8 +26,8 @@ pub enum AgentsTab {
 
 impl AgentsTab {
     /// Every tab, in the order Alt+digit numbers them. A tab keeps its
-    /// digit when its place on the bar changes (BENCH, ARCHIVE and
-    /// INTEGRATIONS are icons now), and tabs added later come last.
+    /// digit when its place in the panel changes, and tabs added later
+    /// come last.
     pub const ALL: [Self; 7] = [
         Self::Channels,
         Self::Projects,
@@ -41,21 +38,26 @@ impl AgentsTab {
         Self::Workflows,
     ];
 
-    /// The tabs the header bar labels; the icon tabs follow them.
-    pub const LABELLED: [Self; 4] = [
+    /// The agents panel's sections, from top to bottom: the lists used
+    /// most first, BENCH and ARCHIVE last.
+    pub const SECTIONS: [Self; 7] = [
         Self::Channels,
         Self::Projects,
         Self::Roster,
         Self::Workflows,
+        Self::Integrations,
+        Self::Bench,
+        Self::Archive,
     ];
 
-    /// The tabs the header bar draws as icons after its labels, from left
-    /// to right: ARCHIVE's box, INTEGRATIONS' plug, BENCH's wrench.
-    pub const ICON_TABS: [Self; 3] = [Self::Archive, Self::Integrations, Self::Bench];
-
-    /// The tab drawn as an icon at the bar's end, after the others in
-    /// [`Self::ICON_TABS`].
-    pub const ICON_TAB: Self = Self::Bench;
+    /// Its place in [`Self::SECTIONS`].
+    #[must_use]
+    pub fn section_index(self) -> usize {
+        Self::SECTIONS
+            .iter()
+            .position(|&tab| tab == self)
+            .unwrap_or(0)
+    }
 
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -84,42 +86,11 @@ impl AgentsTab {
         }
     }
 
-    /// The icon a tab drawn as an icon shows instead of its label:
-    /// ARCHIVE's box, INTEGRATIONS' plug or BENCH's tools.
-    #[must_use]
-    pub const fn icon(self) -> Option<Icon> {
-        match self {
-            Self::Archive => Some(Icon::Archive),
-            Self::Bench => Some(Icon::Tools),
-            Self::Integrations => Some(Icon::Plug),
-            _ => None,
-        }
-    }
-
-    /// What the terminal draws for [`Self::icon`], two columns wide. The
-    /// desktop window draws its own title bars, so this is always the
-    /// plain glyph.
-    #[must_use]
-    pub const fn icon_glyph(self) -> Option<&'static str> {
-        match self.icon() {
-            Some(icon) => Some(icon.fallback()),
-            None => None,
-        }
-    }
-
     /// The tab Alt+`digit` brings to the front: 1 to 7, in [`Self::ALL`]'s
     /// order.
     #[must_use]
     pub fn numbered(digit: char) -> Option<Self> {
         let index = digit.to_digit(10)?.checked_sub(1)?;
         Self::ALL.get(usize::try_from(index).ok()?).copied()
-    }
-
-    /// The labelled tabs' cells in a header bar `width` columns wide: the
-    /// width the bar leaves them beside the icon tabs. The renderer draws
-    /// the bar with this layout and clicks are mapped back through it.
-    #[must_use]
-    pub fn layout(width: u16) -> TabLayout<Self> {
-        TabLayout::new(Self::LABELLED, Self::label, Self::short_label, width)
     }
 }

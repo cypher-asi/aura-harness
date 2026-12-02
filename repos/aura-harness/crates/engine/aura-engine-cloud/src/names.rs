@@ -130,6 +130,39 @@ pub fn is_plan_secret_of(name: &str, owner_tag: &str) -> bool {
             .any(|suffix| name.ends_with(suffix))
 }
 
+/// Name of the boxd secret holding `owner_tag`'s host-bound vault entry
+/// exported as `env`, for install `install`: `AURAV_<owner8>_<install6>_<ENV>`.
+/// Its own prefix keeps it apart from plan secrets whatever `env` ends
+/// in.
+#[must_use]
+pub fn vault_secret(owner_tag: &str, install: &str, env: &str) -> String {
+    let clean = |raw: &str, len: usize| -> String {
+        raw.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(len)
+            .collect::<String>()
+            .to_ascii_uppercase()
+    };
+    let env: String = env
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect::<String>()
+        .to_ascii_uppercase();
+    format!("AURAV_{}_{}_{env}", clean(owner_tag, 8), clean(install, 6))
+}
+
+/// Whether `name` is one of `owner_tag`'s vault secrets (any install).
+#[must_use]
+pub fn is_vault_secret_of(name: &str, owner_tag: &str) -> bool {
+    let owner: String = owner_tag
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(8)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    name.starts_with(&format!("AURAV_{owner}_"))
+}
+
 /// The repository as it may appear outside this machine: 8 hex
 /// characters of `blake3("aura-repo:" + owner/name)`, case-insensitive
 /// (GitHub names are).

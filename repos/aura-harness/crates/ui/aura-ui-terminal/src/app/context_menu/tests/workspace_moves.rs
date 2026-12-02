@@ -193,15 +193,16 @@ fn left_or_esc_closes_only_the_submenu() {
 #[test]
 fn the_submenu_stays_on_screen_near_the_edges() {
     let (mut app, _rx) = workspace_app();
-    let rows = screen(&mut app, 12);
+    // Just tall enough for the projects list under the folded headings.
+    let rows = screen(&mut app, 17);
     press(&mut app, MouseButton::Right, cell_of(&rows, "BB"));
     app.handle_key(key(KeyCode::End));
     app.handle_key(key(KeyCode::Up));
     app.handle_key(key(KeyCode::Right));
-    screen(&mut app, 12);
+    screen(&mut app, 17);
     let menu = app.context_menu().and_then(|m| m.area).expect("drawn");
     let sub = submenu(&app).and_then(|s| s.area).expect("drawn");
-    assert!(sub.bottom() <= 12, "{sub:?}");
+    assert!(sub.bottom() <= 17, "{sub:?}");
     assert_eq!(sub.x, menu.right(), "right of the menu");
 
     // Opened near the right edge, it goes left of the menu.

@@ -19,7 +19,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use super::Integrations;
+use super::{read, Integrations};
 use aura_engine_integrations::Secret;
 use aura_store_vault::{
     AuditFilter, EntryName, NewMeta, Policy, Principal, RevealGrant, SecretValue, Vault, VaultError,
@@ -134,9 +134,16 @@ impl Integrations {
             ok,
             seq: self.vault_notes.fetch_add(1, Ordering::Relaxed) + 1,
         });
+        let failing = read(&self.cloud_hub)
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(|hub| hub.vault_delivery_failing())
+            .unwrap_or_default();
+        let mut entries = view::entries(&entries, aura_core_types::time::now_ms());
+        view::mark_failing(&mut entries, &failing);
         VaultView {
             persistent: self.vault.is_persistent(),
-            entries: view::entries(&entries, aura_core_types::time::now_ms()),
+            entries,
             audit,
             note,
         }

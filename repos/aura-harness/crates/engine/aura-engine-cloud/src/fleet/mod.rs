@@ -56,7 +56,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aura_config::{BoxdToken, CloudConfig, MachineSize};
-use aura_core_protocol::cloud::{GitClaim, PlanTemplate};
+use aura_core_protocol::cloud::{GitClaim, PlanTemplate, VaultEnv};
 use aura_core_types::{VmEvent, VmPayload, VmResources};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -223,6 +223,9 @@ pub struct ProvisionRequest {
     pub secrets: Vec<String>,
     /// How the machine's node calls the owner's plans (sent in its claim).
     pub plans: Vec<PlanTemplate>,
+    /// The owner's host-bound vault entries the machine lists and its
+    /// node exports (C1)
+    pub vault_env: Vec<VaultEnv>,
     /// The project's repository secret the machine lists too
     /// ([`names::repo_secret`]), when the project is on GitHub.
     pub repo_secret: Option<String>,
@@ -241,6 +244,8 @@ struct Entry {
     /// Whether its node holds `plans`: not until a claim sends them, and
     /// not again once they change ([`VmFleet::set_plans`]).
     plans_sent: bool,
+    /// The vault entries its node exports ([`VmFleet::set_vault_env`])
+    vault_env: Vec<VaultEnv>,
     /// The secrets the machine lists, as boxd last said; empty until
     /// looked up at its first claim that names plan secrets.
     attached: Vec<String>,

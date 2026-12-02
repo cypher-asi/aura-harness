@@ -7,6 +7,28 @@
 //! builds would fill the machine's disk with `target/*/incremental`.
 
 use std::ffi::OsStr;
+use std::sync::{PoisonError, RwLock};
+
+/// The host-bound vault entries a cloud node exports to every process it
+/// starts for an agent: each variable and its boxd placeholder, never a
+/// value (`docs/render-network-and-vault.md`, C1). Process-wide, since a
+/// node holds one claim; set at each claim.
+static VAULT_ENV: RwLock<Vec<(String, String)>> = RwLock::new(Vec::new());
+
+/// Export `exports` (variable, placeholder) from now on, replacing those
+/// before.
+pub fn set_vault_env(exports: Vec<(String, String)>) {
+    *VAULT_ENV.write().unwrap_or_else(PoisonError::into_inner) = exports;
+}
+
+/// What [`set_vault_env`] set last.
+#[must_use]
+pub fn vault_env() -> Vec<(String, String)> {
+    VAULT_ENV
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
 
 /// Variable a cloud node is started with (see `aura-engine-cloud`'s
 /// `machine_env`).
