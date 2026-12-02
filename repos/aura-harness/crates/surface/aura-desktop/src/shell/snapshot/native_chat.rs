@@ -1,0 +1,50 @@
+//! The chat painted natively (`AURA_DESKTOP_NATIVE_CHAT`), with a sent
+//! message carrying an image and a file.
+
+use super::fixtures::seed;
+use super::support::snapshot;
+use crate::shell::tests::stage;
+use aura_core_types::attachments::AttachmentKind;
+use aura_ui::events::{AttachmentView, MessageData, MessageRole, UiCommand};
+use std::sync::Arc;
+
+fn attachment(kind: AttachmentKind, name: &str, label: usize) -> AttachmentView {
+    AttachmentView {
+        upload_id: None,
+        kind,
+        name: name.to_string(),
+        media_type: "image/png".to_string(),
+        bytes: 120_000,
+        label,
+        workspace_path: String::new(),
+        local_path: None,
+        preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![0_u8; 8])),
+    }
+}
+
+#[test]
+fn the_native_chat_paints_messages_code_and_attachments() {
+    let mut h = stage();
+    seed(&mut h);
+    h.shell.tabs.front_mut().tui.set_host_chat(true);
+    let mut sent = MessageData::new(MessageRole::User, "What is in [image 1] and [file 1]?");
+    sent.attachments = vec![
+        attachment(AttachmentKind::Image, "screen.png", 1),
+        attachment(AttachmentKind::File, "report.pdf", 1),
+    ];
+    let reply = MessageData::new(
+        MessageRole::Assistant,
+        "The screenshot shows the **build** passing.\n\n- `cargo test` ran 1,902 tests\n- \
+         the report lists [three issues](https://example.com/issues)\n\n```rust\nfn main() {\n    \
+         println!(\"hello\");\n}\n```\n\n| file | lines |\n|---|--:|\n| a.rs | 12 |",
+    );
+    h.apply([UiCommand::LoadConversation(vec![sent, reply])]);
+    let text = h.screen();
+    assert!(
+        !text.contains("The screenshot shows"),
+        "the grid leaves it blank: {text}"
+    );
+    let view = h.shell.tabs.front().tui.chat_view().expect("handed over");
+    assert_eq!(view.doc.blocks.len(), 2);
+    snapshot("native_chat", &mut h);
+}

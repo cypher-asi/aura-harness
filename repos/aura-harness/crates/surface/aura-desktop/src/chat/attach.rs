@@ -1,0 +1,124 @@
+//! Attachments as the native chat shows them under a sent message: a
+//! file as a card with its icon, name and size; an image as a rounded
+//! placeholder of its thumbnail's size, until thumbnails are decoded
+//! (phase 6 of `docs/desktop-native-chat.md`).
+//!
+//! The input box's chips are drawn with the same look (phase 9).
+
+use super::block::Pen;
+use super::layout::{ElementId, LayoutKey};
+use super::look::{plain, SANS};
+use crate::geom::{Point, Rectangle, Size};
+use crate::scene::{Layers, Quad};
+use aura_ui::icon::Icon;
+use aura_ui_terminal::view::chat::AttachmentItem;
+
+/// A thumbnail's box, in grid rows tall and as wide as it is tall times
+/// this.
+const THUMB_ROWS: f32 = 6.0;
+const THUMB_ASPECT: f32 = 4.0 / 3.0;
+/// A file card's width, in cells.
+const CARD_CELLS: f32 = 28.0;
+
+/// The size of what `item` is shown as.
+pub fn size_of(item: &AttachmentItem, pen: &Pen<'_>) -> Size {
+    let space = pen.space;
+    if item.has_thumbnail() {
+        let height = (space.cell_h * THUMB_ROWS).round();
+        Size::new((height * THUMB_ASPECT).round(), height)
+    } else {
+        let width = (space.cell_w * CARD_CELLS).min(pen.width).round();
+        Size::new(width, (space.cell_h * 2.0).round())
+    }
+}
+
+/// Paint `items` from `y`, side by side as long as they fit; returns the
+/// height they took.
+pub fn paint(pen: &mut Pen<'_>, items: &[AttachmentItem], y: f32, out: &mut Layers) -> f32 {
+    let gap = pen.space.cell_w.round();
+    let top = y + pen.space.line / 2.0;
+    let (mut x, mut row_top, mut row_height) = (0.0_f32, top, 0.0_f32);
+    for item in items {
+        let size = size_of(item, pen);
+        if x > 0.0 && x + size.width > pen.width {
+            x = 0.0;
+            row_top += row_height + gap;
+            row_height = 0.0;
+        }
+        let rect = Rectangle::new(Point::new(pen.left + x, row_top), size);
+        if item.has_thumbnail() {
+            placeholder(pen, rect, out);
+        } else {
+            card(pen, item, rect, out);
+        }
+        x += size.width + gap;
+        row_height = row_height.max(size.height);
+    }
+    row_top + row_height - y
+}
+
+/// Where a thumbnail goes, before its pixels are there.
+fn placeholder(pen: &mut Pen<'_>, rect: Rectangle, out: &mut Layers) {
+    let fill = Quad::solid(
+        rect.x,
+        rect.y,
+        rect.x + rect.width,
+        rect.y + rect.height,
+        pen.colors.card,
+    );
+    out.under.extend(fill.map(|quad| quad.rounded(6)));
+    let size = (pen.space.cell_h * 1.5).round();
+    crate::shapes::icon::icon_in(
+        &mut out.over,
+        pen.text.atlas_mut(),
+        Icon::Image,
+        rect,
+        size,
+        pen.colors.muted,
+    );
+}
+
+/// A file's card: its icon, its name and its size.
+fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Layers) {
+    let fill = Quad::solid(
+        rect.x,
+        rect.y,
+        rect.x + rect.width,
+        rect.y + rect.height,
+        pen.colors.card,
+    );
+    out.under.extend(fill.map(|quad| quad.rounded(6)));
+    let side = rect.height;
+    let icon = Rectangle::new(Point::new(rect.x, rect.y), Size::new(side, side));
+    let size = (pen.space.cell_h * 0.9).round();
+    crate::shapes::icon::icon_in(
+        &mut out.over,
+        pen.text.atlas_mut(),
+        Icon::File,
+        icon,
+        size,
+        pen.colors.muted,
+    );
+    let label = match item.chip() {
+        Some(chip) => format!("{chip} {} \u{b7} {}", item.name, item.size()),
+        None => format!("{} \u{b7} {}", item.name, item.size()),
+    };
+    let spans = [plain(&label, SANS, pen.colors.text)];
+    let metrics = pen.space.prose(f32::INFINITY);
+    let element = ElementId {
+        block: item_key(item),
+        revision: item.bytes,
+        element: item.index,
+    };
+    let layout = pen
+        .layouts
+        .layout(LayoutKey::new(element, metrics, 1), || spans.to_vec());
+    let text_y = rect.y + ((rect.height - layout.height) / 2.0).round();
+    pen.text
+        .write_rich(&mut out.over, &layout, Point::new(rect.x + side, text_y));
+}
+
+/// A key for an attachment's label, from what tells it apart.
+fn item_key(item: &AttachmentItem) -> u64 {
+    crate::text::hash_of(&item.key)
+}

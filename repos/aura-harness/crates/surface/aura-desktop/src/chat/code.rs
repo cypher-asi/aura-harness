@@ -1,0 +1,131 @@
+//! Code blocks and tables in the native chat: a code block in a rounded
+//! box with its language and a copy button, each line highlighted as the
+//! terminal highlights it; a table set out in monospace columns.
+
+use super::block::Cursor;
+use super::look::{plain, rich_spans};
+use crate::geom::{Point, Rectangle, Size};
+use crate::scene::Quad;
+use crate::text::{Face, Family};
+use aura_ui::icon::Icon;
+use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
+use unicode_width::UnicodeWidthStr;
+
+/// Bit an element's index is marked with for the parts of it laid out
+/// on their own: a code line or table row in the bits above.
+const PART: usize = 1 << 20;
+
+impl Cursor<'_, '_> {
+    /// A fenced code block.
+    pub(super) fn code(&mut self, index: usize, code: &CodeView) {
+        let (space, colors) = (self.pen.space, self.pen.colors);
+        let pad = space.cell_w;
+        self.y += space.line / 2.0;
+        let top = self.y;
+        let (left, width) = (self.pen.left, self.pen.width);
+        if !code.language.is_empty() {
+            let label = [plain(&code.language, Face::mono(false), colors.muted)];
+            let layout = self.lay(index | PART, &label, space.mono());
+            self.write(&layout, pad);
+        }
+        self.copy_button(Point::new(left + width - pad - space.cell_h, top));
+        self.y = top + space.line;
+        for (row, line) in code.lines.iter().enumerate() {
+            let mut spans = rich_spans(line, colors.text);
+            for span in &mut spans {
+                span.face.family = Family::Mono;
+            }
+            if !spans.is_empty() {
+                let layout = self.lay(index | (PART * (row + 2)), &spans, space.mono());
+                self.write(&layout, pad);
+            }
+            self.y += space.cell_h;
+        }
+        let bottom = self.y + pad / 2.0;
+        let shade = Quad::solid(left, top, left + width, bottom, colors.surface);
+        if let Some(shade) = shade {
+            self.out.under.insert(0, shade.rounded(6));
+        }
+        self.y = bottom + space.line / 2.0;
+    }
+
+    /// The copy button, its top left at `at`.
+    fn copy_button(&mut self, at: Point) {
+        let side = self.pen.space.cell_h;
+        let rect = Rectangle::new(at, Size::new(side, side));
+        let size = crate::shapes::icon::cell_size(Rectangle::new(
+            at,
+            Size::new(self.pen.space.cell_w, side),
+        ));
+        crate::shapes::icon::icon_in(
+            &mut self.out.over,
+            self.pen.text.atlas_mut(),
+            Icon::Copy,
+            rect,
+            size,
+            self.pen.colors.muted,
+        );
+    }
+
+    /// A table, its header row first.
+    pub(super) fn table(&mut self, index: usize, table: &TableView) {
+        let colors = self.pen.colors;
+        let face = Face::mono(false);
+        for (row, text) in table_rows(table).iter().enumerate() {
+            let color = if row == 0 { colors.text } else { colors.muted };
+            let spans = [plain(text, face, color)];
+            let layout = self.lay(index | (PART * (row + 1)), &spans, self.pen.space.mono());
+            self.y += self.write(&layout, 0.0);
+        }
+    }
+}
+
+/// The rows of `table` as monospace lines: the header, a rule, the body
+/// rows, each column as wide as its widest cell.
+pub(super) fn table_rows(table: &TableView) -> Vec<String> {
+    let text = |cell: &[aura_ui_terminal::view::chat::Span]| -> String {
+        cell.iter().map(|span| span.text.as_str()).collect()
+    };
+    let header: Vec<String> = table.header.iter().map(|cell| text(cell)).collect();
+    let body: Vec<Vec<String>> = table
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|cell| text(cell)).collect())
+        .collect();
+    let widths: Vec<usize> = (0..header.len())
+        .map(|col| {
+            std::iter::once(&header)
+                .chain(&body)
+                .filter_map(|row| row.get(col))
+                .map(|cell| cell.width())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let line = |row: &[String]| -> String {
+        let cells: Vec<String> = widths
+            .iter()
+            .enumerate()
+            .map(|(col, width)| {
+                let cell = row.get(col).map_or("", String::as_str);
+                let room = width.saturating_sub(cell.width());
+                match table.alignments.get(col) {
+                    Some(ColumnAlign::Right) => format!("{}{cell}", " ".repeat(room)),
+                    Some(ColumnAlign::Center) => {
+                        let left = room / 2;
+                        format!("{}{cell}{}", " ".repeat(left), " ".repeat(room - left))
+                    }
+                    _ => format!("{cell}{}", " ".repeat(room)),
+                }
+            })
+            .collect();
+        cells.join(" \u{2502} ")
+    };
+    let rule: Vec<String> = widths
+        .iter()
+        .map(|width| "\u{2500}".repeat(*width))
+        .collect();
+    let mut rows = vec![line(&header), rule.join("\u{2500}\u{253c}\u{2500}")];
+    rows.extend(body.iter().map(|row| line(row)));
+    rows
+}

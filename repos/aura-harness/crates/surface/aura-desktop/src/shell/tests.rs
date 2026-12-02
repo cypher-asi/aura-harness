@@ -183,6 +183,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         workflow: None,
         context: shell.context.as_ref(),
         fold: None,
+        chat: None,
     };
     let mut pixels = Vec::new();
     text::with(|text| {
