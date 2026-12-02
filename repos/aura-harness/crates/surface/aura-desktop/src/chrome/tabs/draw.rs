@@ -8,7 +8,7 @@ use crate::scene::{fill, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
 use crate::tab_bar::quads::outline;
 use crate::text::{Label, TextSystem};
-use aura_ui_terminal::{AgentsTab, Icon, PaneTab};
+use aura_ui_terminal::{Icon, PaneTab};
 
 impl TabStrip {
     /// The tabs' quads, `hover` the tab under the pointer.
@@ -36,11 +36,10 @@ impl TabStrip {
         for (rect, tab) in self.icons() {
             let rect = lowered(rect, pen);
             let ink = self.tab_box(&mut out.under, rect, (tab, hover), pen);
+            // The one icon tab left is HOST's computer, the side panel's:
+            // the agents panel's lists are sections with no tab bar.
             let icon = match tab {
-                PaneTab::Agents(AgentsTab::Bench) => Icon::Tools,
-                PaneTab::Agents(AgentsTab::Integrations) => Icon::Plug,
-                PaneTab::Agents(AgentsTab::Archive) => Icon::Archive,
-                // HOST's computer, the side panel's icon tab.
+                PaneTab::Side(side) => side.icon().unwrap_or(Icon::Computer),
                 _ => Icon::Computer,
             };
             let size = boxed_size(rect, pen.line);

@@ -361,10 +361,11 @@ fn l_shows_a_run_s_log_under_its_benchmark() {
     assert_eq!(highlighted(&app), "a-2");
 }
 
-/// The screen at `width` columns, a line per row.
+/// The screen at `width` columns, a line per row; tall enough for the
+/// open BENCH section's tree under the folded section headings.
 fn screen(app: &mut App, width: u16) -> Vec<String> {
     use ratatui::{backend::TestBackend, Terminal};
-    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
     let theme = crate::Theme::cyber();
     terminal
         .draw(|frame| crate::renderer::render(frame, app, &theme))

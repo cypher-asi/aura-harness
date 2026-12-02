@@ -11,6 +11,7 @@
 use super::block::{Painted, Pen};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
+use super::scroll::{place, Scroll};
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
@@ -27,7 +28,14 @@ pub struct ChatCanvas<'a> {
     /// The cells of the body to paint in
     pub clip: &'a [Rect],
     pub colors: ChatColors,
+    /// Pixels the glide draws the chat higher than its rows, under a row
+    pub slide: f32,
 }
+
+/// Pixels the light of a block a jump landed on reaches past it, and how
+/// opaque it is.
+const FLASH_MARGIN: f32 = 6.0;
+const FLASH_ALPHA: u8 = 48;
 
 /// A block as painted, and what it was painted for.
 struct Kept {
@@ -93,13 +101,15 @@ impl ChatPainter {
         };
         let mut drawn = Layers::default();
         let tail = pen.mono(&canvas.view.tail, 0.0, &mut Layers::default());
-        let placed = place(
-            &mut self.blocks,
-            &mut self.laid,
-            &mut pen,
-            canvas.view,
-            (top, bottom - tail),
-        );
+        let scroll = Scroll {
+            top,
+            bottom: bottom - tail,
+            slide: canvas.slide,
+        };
+        let (blocks, laid) = (&mut self.blocks, &mut self.laid);
+        let placed = place(canvas.view, space, scroll, &mut |block| {
+            painted(blocks, laid, &mut pen, block)
+        });
         for (id, block_top) in &placed {
             if let Some(kept) = self.blocks.get(id) {
                 #[allow(clippy::cast_possible_truncation)]
@@ -112,6 +122,7 @@ impl ChatPainter {
             .unwrap_or(top)
             .min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
+        self.flash(canvas, &placed, &mut drawn);
         clip_into(&drawn, canvas.clip, (origin, &metrics), out);
         self.forget_gone(&canvas.view.doc.blocks);
     }
@@ -130,6 +141,25 @@ impl ChatPainter {
         self.basis = Some(basis);
     }
 
+    /// Light the block a jump just landed on, under its text.
+    fn flash(&self, canvas: &ChatCanvas<'_>, placed: &[(u64, f32)], drawn: &mut Layers) {
+        let Some(id) = canvas.view.flash else {
+            return;
+        };
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, *top)))
+        else {
+            return;
+        };
+        let [r, g, b, _] = canvas.colors.accent;
+        let (left, width) = (f32::from_bits(kept.frame.0), f32::from_bits(kept.frame.1));
+        let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
+        let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
+        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
+        drawn.under.extend(band.map(|quad| quad.rounded(6)));
+    }
+
     /// Drop the blocks the doc no longer has.
     fn forget_gone(&mut self, blocks: &[Arc<ChatBlock>]) {
         if self.blocks.len() > blocks.len() {
@@ -137,59 +167,6 @@ impl ChatPainter {
             self.blocks.retain(|id, _| ids.contains(id));
         }
     }
-}
-
-/// The blocks on screen and the top of each, between `top` and `bottom`.
-fn place(
-    kept: &mut FxHashMap<u64, Kept>,
-    laid: &mut usize,
-    pen: &mut Pen<'_>,
-    view: &HostedChat,
-    (top, bottom): (f32, f32),
-) -> Vec<(u64, f32)> {
-    let blocks = &view.doc.blocks;
-    let space = pen.space;
-    let gap = space.gap;
-    let mut height_of = |block: &ChatBlock| painted(kept, laid, pen, block);
-    let anchor = view.anchor.filter(|_| !view.following).and_then(|anchor| {
-        Some((
-            blocks.iter().position(|b| b.id == anchor.block)?,
-            anchor.rows,
-        ))
-    });
-    let mut placed = Vec::new();
-    match anchor {
-        Some((first, rows)) => {
-            let mut y = top + space.pad / 2.0;
-            for (index, block) in blocks.iter().enumerate().skip(first) {
-                let height = height_of(block);
-                if index == first {
-                    #[allow(clippy::cast_precision_loss)]
-                    let into = (rows as f32 * space.cell_h).min(height);
-                    y -= into;
-                }
-                placed.push((block.id, y));
-                y += height + gap;
-                if y >= bottom {
-                    break;
-                }
-            }
-        }
-        None => {
-            let mut y = bottom - space.pad / 2.0;
-            for block in blocks.iter().rev() {
-                let height = height_of(block);
-                y -= height;
-                placed.push((block.id, y));
-                y -= gap;
-                if y <= top {
-                    break;
-                }
-            }
-            placed.reverse();
-        }
-    }
-    placed
 }
 
 /// The height of `block`, painting it unless it was painted as it is.

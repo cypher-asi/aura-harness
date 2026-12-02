@@ -280,38 +280,33 @@ fn test_the_coordinator_opens_its_latest_and_offers_no_start() {
     assert!(!app.app_empty());
 }
 
+/// Section headings on rows `rows`, one per section in order, across
+/// columns 0 to 24.
+fn headings_on(app: &mut App, rows: [u16; 7]) {
+    app.set_section_headings(rows.map(|y| Some(Rect::new(0, y, 24, 1))));
+}
+
 #[test]
-fn test_clicking_tab_bar_switches_tabs() {
+fn test_clicking_a_section_heading_opens_it() {
     let (mut app, _rx) = app_with_agents();
-    app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
-    app.set_agent_tabs_area(Rect::new(0, 0, 24, 3));
-    let start = |tab: AgentsTab| {
-        AgentsTab::layout(24)
-            .cells
-            .into_iter()
-            .find(|cell| cell.tab == tab)
-            .unwrap()
-            .start
-    };
+    app.areas.swarm = Some(Rect::new(0, 0, 24, 30));
+    headings_on(&mut app, [1, 2, 3, 24, 25, 26, 27]);
+    let row = |tab: AgentsTab| [1, 2, 3, 24, 25, 26, 27][tab.section_index()];
 
     app.handle_mouse(mouse(
         MouseEventKind::Down(MouseButton::Left),
-        start(AgentsTab::Roster),
-        0,
+        5,
+        row(AgentsTab::Roster),
     ));
     assert_eq!(app.agents_tab(), AgentsTab::Roster);
-
-    let divider = start(AgentsTab::Roster) - 1;
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), divider, 1));
+    // A click on the open heading changes nothing.
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 9, 3));
     assert_eq!(app.agents_tab(), AgentsTab::Roster);
 
-    let projects = start(AgentsTab::Projects);
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), projects, 2));
-    assert_eq!(app.agents_tab(), AgentsTab::Projects);
-
-    let channels = start(AgentsTab::Channels);
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), channels, 1));
-    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+    for tab in [AgentsTab::Archive, AgentsTab::Bench, AgentsTab::Channels] {
+        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, row(tab)));
+        assert_eq!(app.agents_tab(), tab);
+    }
 }
 
 #[test]
@@ -319,7 +314,7 @@ fn test_mouse_move_hovers_clickable_items() {
     use crossterm::event::{MouseButton, MouseEventKind};
 
     let (mut app, _rx) = app_with_agent_areas();
-    app.set_agent_tabs_area(Rect::new(0, 0, 24, 3));
+    headings_on(&mut app, [0, 1, 2, 16, 17, 18, 19]);
 
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 4));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(0)));
@@ -333,18 +328,13 @@ fn test_mouse_move_hovers_clickable_items() {
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 8));
     assert_eq!(app.hover(), None);
 
-    let projects = AgentsTab::layout(24)
-        .cells
-        .into_iter()
-        .find(|cell| cell.tab == AgentsTab::Projects)
-        .unwrap();
-    app.handle_mouse(mouse(MouseEventKind::Moved, projects.start, 1));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 5, 1));
     assert_eq!(
         app.hover(),
         Some(HoverTarget::AgentTab(AgentsTab::Projects))
     );
 
-    app.handle_mouse(mouse(MouseEventKind::Moved, 0, 0));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 30, 0));
     assert_eq!(app.hover(), None);
 
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 5));
@@ -382,7 +372,7 @@ fn test_mouse_move_hovers_clickable_items() {
 fn test_hidden_tab_ignores_clicks_on_its_old_rows() {
     let (mut app, mut rx) = app_with_definitions();
     app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
-    app.set_agent_tabs_area(Rect::new(0, 0, 24, 3));
+    headings_on(&mut app, [0, 1, 2, 16, 17, 18, 19]);
     app.set_agent_rows_area(Rect::new(1, 3, 22, 10));
     app.set_definition_rows_area(Rect::new(1, 3, 22, 10));
 

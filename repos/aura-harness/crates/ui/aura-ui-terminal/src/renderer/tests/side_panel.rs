@@ -49,7 +49,7 @@ fn test_sandbox_panel_sits_below_record() {
 }
 
 #[test]
-fn test_side_panel_header_matches_the_agents_header() {
+fn test_side_panel_header_lines_up_with_the_agents_title() {
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 150);
     let (tabs, widths) = header_bar(&rows, "SBX");
@@ -68,13 +68,8 @@ fn test_side_panel_header_matches_the_agents_header() {
         widths[..5].iter().all(|w| w.abs_diff(widths[0]) <= 1),
         "{widths:?}"
     );
-    let projects = if rows.iter().any(|row| row.contains("PROJECTS")) {
-        "PROJECTS"
-    } else {
-        "PRJ"
-    };
     assert_eq!(
-        header_bar(&rows, projects).0,
+        header_bar(&rows, "HOME").0,
         header_bar(&rows, "KRN").0,
         "top bars line up"
     );

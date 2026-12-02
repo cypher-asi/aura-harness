@@ -233,14 +233,21 @@ fn esc_or_a_click_elsewhere_closes_the_menu() {
 #[test]
 fn the_menu_stays_on_screen_near_the_bottom() {
     let (mut app, _rx) = app();
-    let rows = screen(&mut app, 12);
+    // Just tall enough for the projects list's three rows under the
+    // folded section headings.
+    let rows = screen(&mut app, 17);
     let at = cell_of(&rows, "BB");
     press(&mut app, MouseButton::Right, at);
-    let rows = screen(&mut app, 12);
+    // Opened on the screen's last rows, as on a row near the bottom.
+    let near_bottom = 15;
+    if let Some(open) = app.context_menu.as_mut() {
+        open.anchor = ratatui::layout::Position::new(at.0, near_bottom);
+    }
+    let rows = screen(&mut app, 17);
     let area = app.context_menu().and_then(|m| m.area).expect("drawn");
-    assert!(area.bottom() <= 12, "{area:?}");
+    assert!(area.bottom() <= 17, "{area:?}");
     assert!(
-        area.bottom() <= at.1,
+        area.bottom() <= near_bottom,
         "opens upward over the list: {area:?}"
     );
     assert!(rows.iter().any(|row| row.contains("Remove project…")));
