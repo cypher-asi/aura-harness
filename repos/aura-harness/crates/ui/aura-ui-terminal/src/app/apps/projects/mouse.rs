@@ -51,7 +51,7 @@ impl App {
                 .projects
                 .get(project)
                 .map(|p| p.id.clone()),
-            ProjectListRow::Agent { .. } | ProjectListRow::NewProject | ProjectListRow::Gap => None,
+            ProjectListRow::Agent { .. } | ProjectListRow::NewProject => None,
         }
     }
 

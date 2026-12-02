@@ -326,8 +326,11 @@ fn test_mouse_move_hovers_clickable_items() {
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)));
 
+    // The next project's header sits right under the first project's
+    // agent, with no blank row between; below the list nothing is hovered.
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 6));
-    assert_eq!(app.project_rows()[2], ProjectListRow::Gap);
+    assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(2)));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 5, 8));
     assert_eq!(app.hover(), None);
 
     let projects = AgentsTab::layout(24)

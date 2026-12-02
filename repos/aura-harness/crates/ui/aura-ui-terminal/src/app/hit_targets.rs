@@ -233,6 +233,4 @@ pub(crate) enum ProjectListRow {
     Agent { index: usize },
     /// The "+ New project" row.
     NewProject,
-    /// Blank row between two projects. Never selected.
-    Gap,
 }

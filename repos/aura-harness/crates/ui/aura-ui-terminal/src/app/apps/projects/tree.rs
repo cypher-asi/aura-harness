@@ -12,15 +12,11 @@ impl App {
     }
 
     /// Visible projects-list rows. Every project contributes a header and,
-    /// while expanded, its agents with the agents they spawned.
-    /// A gap row separates each project from the one above it.
+    /// while expanded, its agents with the agents they spawned. Each
+    /// project's header comes right after the last row of the one above
+    /// it, with no blank row between them.
     #[must_use]
     pub(crate) fn project_rows(&self) -> Vec<ProjectListRow> {
-        let gap = |rows: &mut Vec<ProjectListRow>| {
-            if !rows.is_empty() {
-                rows.push(ProjectListRow::Gap);
-            }
-        };
         let mut empty = empty_projects(&self.project_list.projects, &self.agents)
             .into_iter()
             .peekable();
@@ -29,11 +25,9 @@ impl App {
         while index < self.agents.len() {
             if starts_project(&self.agents, index) {
                 while let Some((_, project)) = empty.next_if(|&(before, _)| before <= index) {
-                    gap(&mut rows);
                     rows.push(ProjectListRow::EmptyProject { project });
                 }
                 let root = index;
-                gap(&mut rows);
                 let end = self.project_end(root);
                 let expanded = !self
                     .project_list
@@ -54,7 +48,6 @@ impl App {
             }
         }
         for (_, project) in empty {
-            gap(&mut rows);
             rows.push(ProjectListRow::EmptyProject { project });
         }
         rows.push(ProjectListRow::NewProject);
@@ -269,9 +262,7 @@ impl App {
         let selected_inside = before.is_some_and(|row| match row {
             ProjectListRow::Project { root: found, .. } => found == root,
             ProjectListRow::Agent { index } => span.contains(&index),
-            ProjectListRow::EmptyProject { .. }
-            | ProjectListRow::NewProject
-            | ProjectListRow::Gap => false,
+            ProjectListRow::EmptyProject { .. } | ProjectListRow::NewProject => false,
         });
         let opened = self.project_list.collapsed_projects.remove(&id);
         if !opened {

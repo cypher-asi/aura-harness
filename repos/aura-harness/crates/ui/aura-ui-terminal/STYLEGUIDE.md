@@ -1119,9 +1119,9 @@ column with its panel; the agents panel stays.
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
   its row, then a drag: the item moves live under the pointer, its rows
-  lit as if hovered, and the edge it goes to drawn in the accent, a `─`
-  rule across a gap between projects or an underline along the row
-  above. Held past the list's top or bottom the list scrolls, a row per
+  lit as if hovered, and the edge it goes to drawn in the accent, an
+  underline along the row above it. Held past the list's top or bottom
+  the list scrolls, a row per
   row past the edge up to three, every 40 ms, carrying the item on. Esc
   puts the list back as it was and saves nothing. On release the order
   is saved: projects and agents by the session, CHANNELS in the user's
@@ -1220,8 +1220,8 @@ drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
 the rows it takes, as TASKS wraps one, struck through when the work was
 cancelled, and whether it is selected or hovered), a heading, as
 ARCHIVE heads each day, a section, a blank row then its name, as a
-channel's MEMBERS heads its ARCHIVE, a blank row, as PROJECTS leaves
-between projects, a mail row, as INBOX draws a thread or a message,
+channel's MEMBERS heads its ARCHIVE, a blank row, a mail row, as INBOX
+draws a thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, the item pinned under it

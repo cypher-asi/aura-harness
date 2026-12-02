@@ -43,14 +43,14 @@ fn test_agents_header_is_a_bar_of_equal_tabs() {
 }
 
 /// Rows of the project list: the first project, its selected agent, the
-/// gap, then the next project and its agent.
+/// next project right under it and its agent, then a row past the list.
 #[derive(Clone, Copy)]
 struct ProjectRows {
     project_row: u16,
     selected_row: u16,
-    gap_row: u16,
     researcher_project: u16,
     researcher_agent: u16,
+    past_list: u16,
 }
 
 /// Two agents in two projects, the first active.
@@ -82,15 +82,15 @@ fn project_list_rows(app: &mut crate::App) -> ProjectRows {
         app.project_rows()[selected],
         ProjectListRow::Agent { index: 0 }
     );
-    // Lines from the first project: the selected agent, the gap, then the
-    // next project and its agent.
+    // Lines from the first project: the selected agent, then the next
+    // project right under it, with no blank row between, and its agent.
     let project_row = row_of(&buffer, "TERMINAL AGENT");
     let rows = ProjectRows {
         project_row,
         selected_row: project_row + 1,
-        gap_row: project_row + 2,
-        researcher_project: project_row + 3,
-        researcher_agent: project_row + 4,
+        researcher_project: project_row + 2,
+        researcher_agent: project_row + 3,
+        past_list: project_row + 4,
     };
     assert!(find_cell(&buffer, rows.selected_row, "Terminal Agent").is_some());
     assert!(find_cell(&buffer, rows.researcher_project, "RESEARCHER").is_some());
@@ -132,7 +132,7 @@ fn check_selection_spans_the_panel(app: &mut crate::App, r: ProjectRows) -> (u16
 
     let colors = test_theme().colors;
     // Move off the list so the checks below see no hover.
-    hover(app, r.gap_row);
+    hover(app, r.past_list);
     let buffer = render_buffer(app, 120);
 
     // The selected cell runs from one panel border to the other; nothing
@@ -148,17 +148,18 @@ fn check_selection_spans_the_panel(app: &mut crate::App, r: ProjectRows) -> (u16
         assert_eq!(bg(x, r.selected_row), Some(colors.selection), "column {x}");
         for y in [
             r.project_row,
-            r.gap_row,
             r.researcher_project,
             r.researcher_agent,
+            r.past_list,
         ] {
             assert_eq!(bg(x, y), Some(Color::Reset), "column {x}, row {y}");
         }
     }
-    assert_eq!(
+    // The next project's header comes right after the selected agent.
+    assert!(matches!(
         app.project_rows()[app.selected_agent() + 1],
-        ProjectListRow::Gap
-    );
+        ProjectListRow::Project { root: 1, .. }
+    ));
     (left, right)
 }
 

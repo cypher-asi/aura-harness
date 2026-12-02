@@ -31,33 +31,45 @@ fn test_a_dragged_project_shows_its_hit_area() {
         });
     };
     press(&mut app, MouseEventKind::Down(MouseButton::Left), alpha);
-    // A rule cell in the list's columns, clear of the other panels.
-    let rule_at = |buffer: &ratatui::buffer::Buffer, y: u16| {
-        let cell = &buffer[(column, y)];
-        (cell.symbol() == "─").then(|| cell.style())
-    };
+    let line_at = |buffer: &ratatui::buffer::Buffer, y| underline_at(buffer, column, y);
     let buffer = render_buffer(&mut app, 120);
-    assert!(rule_at(&buffer, beta - 1).is_none(), "no line on a press");
+    assert!(line_at(&buffer, beta - 1).is_none(), "no line on a press");
 
     press(&mut app, MouseEventKind::Drag(MouseButton::Left), beta);
     let buffer = render_buffer(&mut app, 120);
-    // Alpha took Beta's place under the pointer: lifted, with a line in
-    // the gap between Beta and itself, where it went.
+    // Alpha took Beta's place under the pointer, right under Beta's last
+    // row: lifted, with a line under that row, where it went.
     let moved = row_of(&buffer, "ALPHA");
     assert_eq!(moved, beta);
-    let line = rule_at(&buffer, moved - 1).expect("line above the dragged rows");
-    assert_eq!(line.fg, Some(theme.colors.success));
+    assert!(find_cell(&buffer, moved - 1, "Agent b").is_some());
+    let line = line_at(&buffer, moved - 1).expect("line above the dragged rows");
+    assert_eq!(line, theme.colors.success);
     let (_, name) = find_cell(&buffer, moved, "ALPHA").unwrap();
     assert_eq!(name.bg, Some(theme.colors.surface_hover));
     assert!(
         find_cell(&buffer, moved, "▎").is_none(),
         "no rail beside the rows"
     );
-    assert!(rule_at(&buffer, moved + 2).is_none(), "one line only");
+    assert!(line_at(&buffer, moved).is_none(), "one line only");
+    assert!(line_at(&buffer, moved + 1).is_none(), "one line only");
 
     press(&mut app, MouseEventKind::Up(MouseButton::Left), beta);
     let buffer = render_buffer(&mut app, 120);
-    assert!(rule_at(&buffer, beta - 1).is_none(), "gone on drop");
+    assert!(line_at(&buffer, beta - 1).is_none(), "gone on drop");
+}
+
+/// The color of the drop line underlining row `y` at `column`, one of
+/// the list's columns clear of the other panels; `None` when the cell is
+/// not underlined.
+fn underline_at(
+    buffer: &ratatui::buffer::Buffer,
+    column: u16,
+    y: u16,
+) -> Option<ratatui::style::Color> {
+    let cell = &buffer[(column, y)];
+    cell.modifier
+        .contains(ratatui::style::Modifier::UNDERLINED)
+        .then_some(cell.underline_color)
 }
 
 #[test]

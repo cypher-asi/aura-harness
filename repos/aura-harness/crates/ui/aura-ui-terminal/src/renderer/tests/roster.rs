@@ -173,7 +173,8 @@ fn test_default_layout_lines_up_icons_and_names() {
     let (_app, rows) = drawn_layout();
     let r = layout_rows(&rows);
     let ring_col = char_column(&rows[r.terminal_project], "🗁");
-    // Icons and names line up down the list, with a blank row between projects.
+    // Icons and names line up down the list, projects stacked with no
+    // blank row between them.
     assert_eq!(
         char_column(&rows[r.terminal_project], "🗁"),
         char_column(&rows[r.new_project], "+")
@@ -183,11 +184,10 @@ fn test_default_layout_lines_up_icons_and_names() {
         char_column(&rows[r.new_project], "New project"),
         char_column(&rows[r.researcher_project], "RESEARCHER")
     );
-    // Projects and agents are one line each, with one blank line between projects.
+    // Projects and agents are one line each, and the next project's
+    // header comes right after the previous project's last row.
     assert_eq!(r.terminal_agent, r.terminal_project + 1);
-    assert_eq!(r.researcher_project, r.terminal_agent + 2);
-    let panel_text = |row: usize| rows[row].chars().skip(2).take(20).collect::<String>();
-    assert_eq!(panel_text(r.terminal_agent + 1).trim(), "");
+    assert_eq!(r.researcher_project, r.terminal_agent + 1);
     assert_eq!(r.researcher_agent, r.researcher_project + 1);
 }
 

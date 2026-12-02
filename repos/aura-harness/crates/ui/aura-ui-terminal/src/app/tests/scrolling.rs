@@ -2,19 +2,19 @@ use super::*;
 
 #[test]
 fn test_agents_scroll_keeps_selection_visible() {
-    // Rows: project 0, agent 1, gap 2, project 3, agent 4.
+    // Rows: project 0, agent 1, project 2, agent 3.
     let (mut app, _rx) = app_with_agents();
     app.project_list.selected = 1;
     app.sync_agents_scroll(2);
     assert_eq!(app.agents_scroll(), 0);
 
-    app.project_list.selected = 4;
-    app.sync_agents_scroll(2);
-    assert_eq!(app.agents_scroll(), 3);
-
     app.project_list.selected = 3;
     app.sync_agents_scroll(2);
-    assert_eq!(app.agents_scroll(), 3);
+    assert_eq!(app.agents_scroll(), 2);
+
+    app.project_list.selected = 2;
+    app.sync_agents_scroll(2);
+    assert_eq!(app.agents_scroll(), 2);
 
     app.project_list.selected = 0;
     app.sync_agents_scroll(2);
