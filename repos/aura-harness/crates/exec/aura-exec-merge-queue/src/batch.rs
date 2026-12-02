@@ -1,4 +1,6 @@
-//! Batches: several waiting entries tested as one combined merge.
+//! Batches: several waiting entries tested as one combined merge, when a
+//! repo's config asks for them (`batch` above 1). By default every entry
+//! is built, tested and landed on its own, one at a time.
 //!
 //! The integrator builds a chain on the target's tip `T`, each link a
 //! merge commit as a single landing makes one (`Mi = merge(M(i-1), ei)`),
@@ -20,8 +22,9 @@ use crate::state::RunOutcome;
 
 /// Largest batch, whatever the config says.
 pub const MAX_BATCH: usize = 8;
-/// Batch size when the config sets none.
-pub const DEFAULT_BATCH: usize = 4;
+/// Batch size when the config sets none: one entry at a time, so each
+/// merge's own checks pass before it lands.
+pub const DEFAULT_BATCH: usize = 1;
 
 /// The batch size a config's `batch` value asks for: `None` is the
 /// default, and anything else is kept between 1 (no batches) and

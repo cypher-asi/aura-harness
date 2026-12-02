@@ -318,6 +318,8 @@ mod tests {
             "landing",
             "idle",
             "hibernated",
+            "unreachable: merges wait",
+            "can't start: merges wait",
             "fallback: the hub lands",
             "stopped: the hub lands",
         ] {

@@ -1,5 +1,5 @@
-//! What the HOST tab shows of a repo's runner: its machine, size, state
-//! and costs, kept as its polls find them.
+//! What the HOST tab shows of a repo's runner (its machine, size, state
+//! and costs) and the QUEUE tab says of it, kept as its polls find them.
 
 use aura_config::MachineSize;
 use aura_core_types::PriceRates;
@@ -18,6 +18,8 @@ pub(super) struct Shown {
     meter: Option<SpendMeter>,
     currency: String,
     since: Instant,
+    /// Whether its last start failed
+    failed: bool,
 }
 
 impl Shown {
@@ -31,6 +33,7 @@ impl Shown {
             meter: None,
             currency: "eur".to_string(),
             since: Instant::now(),
+            failed: false,
         }
     }
 
@@ -45,16 +48,27 @@ impl Shown {
         self.size = Some(size);
         self.meter = Some(SpendMeter::new(size, rates));
         self.currency.clone_from(&rates.currency);
+        self.failed = false;
+    }
+
+    /// Its start failed; it is tried again later.
+    pub(super) fn start_failed(&mut self) {
+        self.failed = true;
+        self.observe(RunnerState::StartFailed);
     }
 
     /// A poll found it in `state`: the time since the last one is billed
-    /// at the state it was in then.
+    /// at the state it was in then. A runner still not up after a failed
+    /// start shows that failure.
     pub(super) fn observe(&mut self, state: RunnerState) {
         if self.state == RunnerState::Stopped {
             return;
         }
         self.bill();
-        self.state = state;
+        self.state = match state {
+            RunnerState::Starting if self.failed => RunnerState::StartFailed,
+            state => state,
+        };
     }
 
     /// The user stopped it.
@@ -97,6 +111,38 @@ impl Shown {
             today,
         }
     }
+
+    /// What the QUEUE tab says of it: where merges are tested and land,
+    /// or why they wait and how to land them here instead.
+    pub(super) fn line(&self) -> String {
+        let machine = self.machine.as_deref().unwrap_or_default();
+        let here = "Stop it on the HOST tab (/cloud stop-runner) to land them on this computer.";
+        match self.state {
+            RunnerState::Starting => {
+                "Merges are tested and land on a cloud runner, which is starting; they wait for it."
+                    .to_string()
+            }
+            RunnerState::Landing | RunnerState::Idle => {
+                format!("Merges are tested and land on the cloud runner {machine}.")
+            }
+            RunnerState::Hibernated => format!(
+                "Merges are tested and land on the cloud runner {machine}, asleep until the next push."
+            ),
+            RunnerState::Unreachable => {
+                format!("The cloud runner {machine} can't be reached; merges wait for it. {here}")
+            }
+            RunnerState::StartFailed => {
+                format!("The cloud runner can't start; merges wait for its next try. {here}")
+            }
+            RunnerState::Fallback => {
+                "The cloud runner can't be reached; merges land on this computer until it answers."
+                    .to_string()
+            }
+            RunnerState::Stopped => {
+                "The cloud runner is stopped; merges land on this computer.".to_string()
+            }
+        }
+    }
 }
 
 /// The state a poll's `link` answer means: `None` before the runner was
@@ -105,7 +151,8 @@ pub(super) fn state_of(link: Option<LinkState>, busy: bool, asleep: bool) -> Run
     match link {
         None => RunnerState::Starting,
         Some(LinkState::Stopped) => RunnerState::Stopped,
-        Some(LinkState::Fallback | LinkState::Unreachable { .. }) => RunnerState::Fallback,
+        Some(LinkState::Unreachable { .. }) => RunnerState::Unreachable,
+        Some(LinkState::Fallback) => RunnerState::Fallback,
         Some(LinkState::Runner) if busy => RunnerState::Landing,
         Some(LinkState::Runner) if asleep => RunnerState::Hibernated,
         Some(LinkState::Runner) => RunnerState::Idle,
@@ -140,7 +187,7 @@ mod tests {
                 Some(LinkState::Unreachable { misses: 1 }),
                 true,
                 false,
-                RunnerState::Fallback,
+                RunnerState::Unreachable,
             ),
             (
                 Some(LinkState::Fallback),
@@ -183,5 +230,56 @@ mod tests {
         assert!(shown.is_stopped());
         shown.observe(RunnerState::Landing);
         assert_eq!(shown.row().state, "stopped: the hub lands", "a stop sticks");
+    }
+
+    #[test]
+    fn a_failed_start_shows_until_the_runner_is_up() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        shown.start_failed();
+        assert_eq!(shown.row().state, "can't start: merges wait");
+        shown.observe(state_of(None, true, false));
+        assert_eq!(
+            shown.row().state,
+            "can't start: merges wait",
+            "still not up"
+        );
+        assert!(
+            shown.line().contains("/cloud stop-runner"),
+            "{}",
+            shown.line()
+        );
+
+        shown.started(
+            "aura-queue-1a2b3c4d".to_string(),
+            MachineSize::S8x32,
+            &PriceRates::boxd_list(),
+        );
+        shown.observe(state_of(Some(LinkState::Runner), true, false));
+        assert_eq!(shown.row().state, "landing");
+        assert_eq!(
+            shown.line(),
+            "Merges are tested and land on the cloud runner aura-queue-1a2b3c4d."
+        );
+    }
+
+    #[test]
+    fn the_queue_tab_says_why_merges_wait_and_where_they_land() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        assert!(shown.line().contains("starting; they wait for it"));
+        shown.started(
+            "aura-queue-1a2b3c4d".to_string(),
+            MachineSize::S8x32,
+            &PriceRates::boxd_list(),
+        );
+        shown.observe(RunnerState::Unreachable);
+        assert_eq!(shown.row().state, "unreachable: merges wait");
+        assert!(shown.line().starts_with(
+            "The cloud runner aura-queue-1a2b3c4d can't be reached; merges wait for it."
+        ));
+        shown.stopped();
+        assert_eq!(
+            shown.line(),
+            "The cloud runner is stopped; merges land on this computer."
+        );
     }
 }

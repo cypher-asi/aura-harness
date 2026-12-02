@@ -8,7 +8,7 @@
 //! test = "cargo test --workspace"    # "" turns the test check off
 //! check_timeout_secs = 3600          # per check
 //! land = "pull_request"              # or "push"; see [`Landing`]
-//! batch = 4                          # entries tested together; 1 = one at a time
+//! batch = 1                          # entries tested together; 1 (the default) = one at a time
 //! union = ["docs/stores.md"]         # files the queue merges by union
 //! ```
 //!
@@ -314,7 +314,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let base = QueueConfig::unchecked("main");
         let batch = |text: Option<&str>| base.with_checks(text, dir.path()).unwrap().batch;
-        assert_eq!(batch(None), crate::batch::DEFAULT_BATCH);
+        assert_eq!(batch(None), 1, "one at a time unless set");
+        assert_eq!(batch(Some("test = \"make check\"")), 1);
         assert_eq!(batch(Some("batch = 1")), 1);
         assert_eq!(batch(Some("batch = 3")), 3);
         assert_eq!(batch(Some("batch = 99")), crate::batch::MAX_BATCH);

@@ -248,8 +248,18 @@ its own instructions, so the guard isn't built for it.
 
 ## 4. The merge queue
 
-Crate: `crates/exec/aura-exec-merge-queue`. The planned cloud runner and
+Crate: `crates/exec/aura-exec-merge-queue`. The cloud runner and
 batching are designed in [merge-queue-runner.md](../repos/aura-harness/docs/merge-queue-runner.md).
+
+**Where merges land.** For a repo on GitHub, once a boxd key is set, a
+cloud runner runs the queue: one boxd machine per repo builds, tests and
+lands each entry, one at a time, and the user's machine lands nothing
+while it is on. Merges wait while the runner starts, can't start or
+can't be reached; the HOST tab's runner row and the QUEUE tab say why.
+Stopping the runner (HOST tab, `/cloud stop-runner`) lands them on the
+user's machine until the app restarts. `AURA_QUEUE_RUNNER=0` keeps the
+queue on the user's machine, as does a repo that isn't on GitHub or a
+hub without a boxd key.
 
 | Module | Role |
 |---|---|
@@ -447,10 +457,12 @@ build = "cargo build --workspace"  # "" turns the build check off
 test = "cargo test --workspace"    # "" turns the test check off
 check_timeout_secs = 3600
 land = "auto"                      # through the PR (default); "pull_request" requires it; "push" merges straight into the target
-batch = 4                          # entries tested together (default 4, at most 8); 1 = one at a time
+batch = 1                          # entries tested together: 1 (the default) = one at a time; at most 8
 ```
 
-With `batch` above 1, the queue tests up to that many waiting entries as
+By default each entry is built and tested on its own, merged with the
+latest target, and lands only once its own checks pass; then the next
+one starts. With `batch` above 1, the queue tests up to that many waiting entries as
 one combined merge, lands them together at exactly the tested commit, and
 narrows a failing batch down until its culprit fails on its own, so only
 that entry is failed and reported. Checks get the target commit the merge
@@ -1154,7 +1166,9 @@ other coordinator tools they are registered when the app starts.
 | Straight into main, or GitHub PRs and GitHub's merge queue? | GitHub PRs, landed by aura's own queue (the user's choice, replacing an earlier "straight into main"): it opens or updates each branch's PR, tests it merged with main, and merges it with a normal merge commit pinned to the tested head. Not GitHub's merge queue, which needs Actions. Straight into the target (a non-forced push after green checks) stays as the opt-in `land = "push"`, and is how a repo with no GitHub remote lands. |
 | One branch per what? | Per task: `git_start_task` makes `aura/<task>-<code>` off the latest target, never reused. A machine pushes only branches with its own agent's code, never another agent's or the target. |
 | Is each entry gated on build and tests? | Yes. Configured or inferred build and test must pass on the exact commit that lands. A repo with nothing to check merges unchecked, and says so. |
-| How many processors? | One per repo, enforced in the process and across processes. |
+| How many processors? | One per repo, enforced in the process and across processes, and on the repo's remote by the landing lease. |
+| Where does the queue run? | On a cloud runner, one boxd machine per repo, for a repo on GitHub once a boxd key is set; merges wait for it rather than land on the user's machine, until the user stops it. `AURA_QUEUE_RUNNER=0`, or a repo off GitHub, keeps it on the user's machine. |
+| Tested together or one at a time? | One at a time: each entry lands only once its own checks pass. `batch` in `.aura/merge-queue.toml` tests several together. |
 | What happens on failure? | The entry is marked failed with its reason, and the reason goes to the owning agent, which is prompted to fix and re-ship. It also shows in the channel's QUEUE tab. |
 | Which branches are protected? | `main` and `master`. Agents can never push them. |
 | What does a new cloud machine start on? | The hub's HEAD, never its uncommitted changes, with GitHub's latest merge queue target (`main` by default) merged on top. If the merge isn't clean, it starts on the hub's commits alone and says why. |

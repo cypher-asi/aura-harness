@@ -43,7 +43,8 @@ use tracing::{info, warn};
 struct RepoQueue {
     queue: MergeQueue,
     target: String,
-    /// Its cloud runner, when `AURA_QUEUE_RUNNER` is on
+    /// Its cloud runner, unless `AURA_QUEUE_RUNNER` is off, the repo
+    /// isn't on GitHub or no boxd key is set
     runner: Option<Arc<super::runner::RunnerHook>>,
 }
 
@@ -248,7 +249,11 @@ impl QueueService {
         integrator = integrator.with_credit(Arc::new(|code: Option<&str>| {
             crate::integrations::get()?.local_credit(code)
         }));
-        let runner = super::runner::RunnerHook::from_env(&repo, forge.clone().map(|gh| gh as _));
+        // A cloud runner lands a repo on GitHub; any other lands here.
+        let runner = match &forge {
+            Some(forge) => super::runner::RunnerHook::from_env(&repo, Arc::clone(forge) as _).await,
+            None => None,
+        };
         if let Some(runner) = &runner {
             integrator = integrator.with_lease(runner.lease());
         }
@@ -325,6 +330,10 @@ impl QueueService {
         loop {
             let event = tokio::select! {
                 () = self.quit.cancelled() => return,
+                () = runner_changed(repo_queue.runner.as_deref()) => {
+                    self.publish(&repo_queue).await;
+                    continue;
+                }
                 event = events.recv() => event,
             };
             match event {
@@ -355,12 +364,15 @@ impl QueueService {
     }
 
     /// Send `repo_queue` to the QUEUE tab of every channel on its repo,
-    /// each as much of its history as the tab shows.
+    /// each as much of its history as the tab shows, with where its cloud
+    /// runner lands merges.
     async fn publish(&self, repo_queue: &RepoQueue) {
         let queue = &repo_queue.queue;
         let channels = channels_on(&self.hub, &queue.repo().common).await;
         let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
-        for (channel_id, view) in views {
+        let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
+        for (channel_id, mut view) in views {
+            view.runner.clone_from(&runner);
             let command = UiCommand::Channel(ChannelCommand::SetMergeQueue {
                 channel_id,
                 queue: view,
@@ -370,6 +382,14 @@ impl QueueService {
                 return;
             }
         }
+    }
+}
+
+/// Until what the QUEUE tab says of `runner` changed; never, without one.
+async fn runner_changed(runner: Option<&super::runner::RunnerHook>) {
+    match runner {
+        Some(runner) => runner.changed().await,
+        None => std::future::pending().await,
     }
 }
 

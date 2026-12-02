@@ -1,7 +1,8 @@
 //! The hub as the client of its cloud runner: pushes go to the hub's
 //! queue and on to the runner, the hub's queue (which the Queue tab
 //! reads) mirrors the runner's, the hub lands only once the runner is
-//! gone and its lease expired, and hands the queue back when it returns.
+//! gone and its lease expired, and hands the queue back when it returns;
+//! without a fallback, it lands only once the runner is stopped.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -87,6 +88,7 @@ pub(crate) struct Hub {
     pub(crate) integrator: Arc<GitIntegrator>,
     pub(crate) lease: Arc<RemoteLease>,
     pub(crate) clock: Arc<AtomicI64>,
+    pub(crate) gate: Arc<AtomicBool>,
     pub(crate) link: RunnerLink,
 }
 
@@ -124,13 +126,14 @@ pub(crate) async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
         .await
         .unwrap();
     let processor = queue.processor().await.unwrap().unwrap();
-    let link = RunnerLink::new(remote, queue.clone(), Arc::clone(&lease), gate);
+    let link = RunnerLink::new(remote, queue.clone(), Arc::clone(&lease), Arc::clone(&gate));
     Hub {
         queue,
         processor,
         integrator,
         lease,
         clock,
+        gate,
         link,
     }
 }
@@ -265,6 +268,55 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
     assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 2);
     back.stop().await;
+}
+
+#[tokio::test]
+async fn without_a_fallback_the_hub_waits_for_its_runner_until_it_is_stopped() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start_runner(&world).await;
+    let remote = Arc::new(Remote {
+        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
+        down: AtomicBool::new(false),
+    });
+    let hub = hub(&world, Arc::clone(&remote)).await;
+    let link = RunnerLink::new(
+        Arc::clone(&remote) as Arc<dyn RunnerApi>,
+        hub.queue.clone(),
+        Arc::clone(&hub.lease),
+        Arc::clone(&hub.gate),
+    )
+    .without_fallback();
+    link.forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    runner_merged(&runner, "aura/a").await;
+    assert_eq!(link.sync(10).await, LinkState::Runner);
+
+    // The runner's machine goes away with a push waiting.
+    runner.stop().await;
+    remote.down.store(true, Ordering::SeqCst);
+    link.forward(agent_pushes(&world, "aura/b", "b.txt", "b\n"))
+        .await
+        .unwrap();
+    for misses in 1..=5 {
+        assert_eq!(link.sync(10).await, LinkState::Unreachable { misses });
+    }
+    // Long after the runner's lease expired, the hub still doesn't land.
+    hub.clock.store(60, Ordering::SeqCst);
+    assert!(!hub.gate.load(Ordering::SeqCst));
+    assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);
+
+    // Stopped, the runner leaves the queue to the hub, which lands it.
+    assert!(link.stop().await.is_err(), "the runner can't be told");
+    assert_eq!(hub.integrator.own_landing().await, Ownership::Owned);
+    let landed = hub.processor.process_next().await.unwrap().unwrap();
+    assert_eq!(
+        (landed.branch.as_str(), landed.status),
+        ("aura/b", MergeStatus::Merged)
+    );
 }
 
 #[tokio::test]

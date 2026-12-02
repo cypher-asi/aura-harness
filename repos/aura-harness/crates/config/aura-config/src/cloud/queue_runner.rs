@@ -1,10 +1,11 @@
-//! The merge queue's cloud runner (`docs/merge-queue-runner.md`): off
-//! unless the user turns it on, since an always-on machine costs money
-//! with no one around.
+//! The merge queue's cloud runner (`docs/merge-queue-runner.md`): on
+//! unless the user turns it off, so a repo's merges are built, tested and
+//! landed on a machine of its own rather than on the user's. It costs
+//! little while idle, since it hibernates.
 //!
 //! | Env var | Type | Default |
 //! | --- | --- | --- |
-//! | `AURA_QUEUE_RUNNER` | bool | `false`: the hub runs the queue |
+//! | `AURA_QUEUE_RUNNER` | bool | `true`: the runner lands; `0` makes the hub run the queue |
 //! | `AURA_QUEUE_RUNNER_SIZE` | machine size | the largest the org's boxd quota allows |
 //! | `AURA_QUEUE_RUNNER_IDLE` | `hibernate`, `suspend` or `awake` | `hibernate` |
 //! | `AURA_QUEUE_RUNNER_IDLE_SECS` | u64 | `7200` |
@@ -38,7 +39,7 @@ pub enum RunnerIdle {
 /// Settings of the merge queue's cloud runner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueueRunnerConfig {
-    /// Whether the runner lands the queue; off, the hub does as always
+    /// Whether the runner lands the queue; off, the hub does
     pub enabled: bool,
     /// Its machine's size; `None` takes the largest the org's quota
     /// allows, as boxd says at runtime
@@ -52,7 +53,7 @@ pub struct QueueRunnerConfig {
 impl Default for QueueRunnerConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             size: None,
             idle: RunnerIdle::Hibernate,
             idle_secs: 7200,
@@ -131,12 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn the_runner_is_off_unless_turned_on() {
+    fn the_runner_is_on_unless_turned_off() {
         let config = read(&[]).unwrap();
-        assert!(!config.enabled);
+        assert!(config.enabled);
         assert_eq!(config.size, None, "the largest the quota allows");
         assert_eq!(config.idle, RunnerIdle::Hibernate);
         assert_eq!(config.idle_secs, 7200);
+        for off in ["0", "false", "off"] {
+            assert!(!read(&[(AURA_QUEUE_RUNNER, off)]).unwrap().enabled, "{off}");
+        }
     }
 
     #[test]

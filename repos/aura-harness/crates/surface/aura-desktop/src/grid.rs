@@ -126,8 +126,8 @@ impl Backend for GridBackend {
 pub struct Metrics {
     pub font_size: f32,
     pub cell: Size,
-    /// Space kept clear around the grid at the least, and above the tab
-    /// bar's boxes
+    /// Space kept clear beside and below the grid at the least, and above
+    /// the tab bar's boxes. Above the grid the tab bar keeps it clear.
     pub pad: f32,
 }
 
@@ -147,27 +147,41 @@ impl Metrics {
         }
     }
 
-    /// Columns and rows that fit in a window of this size, [`Self::pad`]
-    /// kept clear all around.
+    /// Columns and rows that fit in `area`, the window below the tab
+    /// bar: [`Self::pad`] kept clear beside the grid, and the rows leave
+    /// room for [`Self::top`] to even the space above and below the
+    /// panels out.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub fn grid(&self, window: Size) -> (u16, u16) {
+    pub fn grid(&self, area: Size) -> (u16, u16) {
         let fit =
             |space: f32, cell: f32| (space / cell).floor().clamp(1.0, f32::from(u16::MAX)) as u16;
+        let spare = (2.0 * self.pad).max(self.overhang());
         (
-            fit(window.width - 2.0 * self.pad, self.cell.width),
-            fit(window.height - 2.0 * self.pad, self.cell.height),
+            fit(area.width - 2.0 * self.pad, self.cell.width),
+            fit(area.height - spare, self.cell.height),
         )
     }
 
-    /// Space above the grid: half of what its rows leave of the window's
-    /// height, so the panels' top borders, drawn through the middle of
-    /// the first row, are as far from the tab bar as the side columns'
-    /// bottom borders, through the middle of the last, are from the
-    /// window's bottom edge.
-    fn top(&self, window: Size) -> f32 {
-        let (_, rows) = self.grid(window);
-        let rows = f32::from(rows) * self.cell.height;
-        ((window.height - rows) / 2.0).max(0.0).floor()
+    /// How much farther the panels' top border is from the window's top
+    /// edge than their bottom border is from its bottom edge when the
+    /// grid sits in the middle of `area`: the tab bar above, less the
+    /// rows the terminal UI keeps under the panels.
+    fn overhang(&self) -> f32 {
+        let under = f32::from(aura_ui_terminal::ROWS_UNDER_PANELS) * self.cell.height;
+        crate::tab_bar::height(self) - under
+    }
+
+    /// Space above the grid in `area`, the window below the tab bar.
+    /// The panels' top border runs through the middle of the grid's
+    /// first row, and their bottom border through the middle of the row
+    /// [`aura_ui_terminal::ROWS_UNDER_PANELS`] up from its last; the
+    /// rows' spare height is split so the top border is as far below
+    /// the window's top edge as the bottom border is above its bottom
+    /// edge, to the pixel where the spare height is even.
+    fn top(&self, area: Size) -> f32 {
+        let (_, rows) = self.grid(area);
+        let spare = area.height - f32::from(rows) * self.cell.height;
+        ((spare - self.overhang()) / 2.0).max(0.0).floor()
     }
 
     /// How tall a cell is and how much more each list item gets, for the
@@ -181,14 +195,12 @@ impl Metrics {
         }
     }
 
-    /// Top-left corner of a `cols` × `rows` grid centered across the
-    /// window and [`Self::top`] down it, on a whole pixel.
-    pub fn origin(&self, window: Size, cols: u16) -> Point {
+    /// Top-left corner of a `cols` × `rows` grid in `area`, the window
+    /// below the tab bar: centered across it and [`Self::top`] down it,
+    /// on a whole pixel.
+    pub fn origin(&self, area: Size, cols: u16) -> Point {
         let w = f32::from(cols) * self.cell.width;
-        Point::new(
-            ((window.width - w) / 2.0).max(0.0).floor(),
-            self.top(window),
-        )
+        Point::new(((area.width - w) / 2.0).max(0.0).floor(), self.top(area))
     }
 
     /// The cell under a window position, clamped into the grid so drags
@@ -351,13 +363,6 @@ mod tests {
         assert_eq!((cols, rows), (119, 40));
         let origin = m.origin(window, cols);
         assert!(origin.x >= PAD);
-        let below = window.height - origin.y - f32::from(rows) * m.cell.height;
-        assert!(origin.y >= PAD && below >= PAD, "{} {below}", origin.y);
-        assert!((origin.y - below).abs() <= 1.0, "as far above as below");
-        let window = Size::new(1012.0, 741.0);
-        let origin = m.origin(window, cols);
-        let below = window.height - origin.y - f32::from(rows) * m.cell.height;
-        assert!(below - origin.y <= 1.0, "{} {below}", origin.y);
         let inside = Point::new(origin.x + 8.4 * 3.5, origin.y + 18.0 * 2.5);
         assert_eq!(m.cell_at(window, cols, rows, inside), Position::new(3, 2));
         assert_eq!(
@@ -368,6 +373,45 @@ mod tests {
             m.cell_at(window, cols, rows, Point::new(5000.0, 5000.0)),
             Position::new(cols - 1, rows - 1)
         );
+    }
+
+    /// The window's top edge to the middle of the grid's first row, and
+    /// the middle of the row the panels' bottom border runs through to
+    /// the window's bottom edge, for a window `height` tall.
+    fn edge_gaps(m: &Metrics, height: f32) -> (f32, f32) {
+        let bar = crate::tab_bar::height(m);
+        let area = Size::new(1200.0, height - bar);
+        let (cols, rows) = m.grid(area);
+        let origin = m.origin(area, cols);
+        let top = bar + origin.y + m.cell.height / 2.0;
+        let under = f32::from(aura_ui_terminal::ROWS_UNDER_PANELS);
+        let bottom_row = f32::from(rows) - under - 1.0;
+        let bottom = height - (top + bottom_row * m.cell.height);
+        assert!(origin.y >= 0.0, "{height}: the grid starts under the bar");
+        let below = area.height - origin.y - f32::from(rows) * m.cell.height;
+        assert!(below >= m.pad, "{height}: {below} px below the grid");
+        (top, bottom)
+    }
+
+    #[test]
+    fn the_panels_are_as_far_from_the_top_edge_as_from_the_bottom() {
+        let sizes = [
+            (14.0, 1.0),
+            (14.0, 2.0),
+            (8.0, 1.0),
+            (40.0, 1.0),
+            (14.0, 1.5),
+        ];
+        for (font_size, scale) in sizes {
+            let m = Metrics::on_display(font_size, scale);
+            for height in (400..2200).map(|h| h as f32) {
+                let (top, bottom) = edge_gaps(&m, height);
+                assert!(
+                    (top - bottom).abs() <= 1.0,
+                    "{font_size} pt at {scale}x, {height} px: {top} above, {bottom} below"
+                );
+            }
+        }
     }
 
     #[test]

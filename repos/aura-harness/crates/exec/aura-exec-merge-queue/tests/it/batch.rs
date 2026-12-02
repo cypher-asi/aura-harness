@@ -1,8 +1,10 @@
-//! Batches on a bare origin: several entries tested as one merge, landed
+//! Batches on a bare origin: by default every entry tested and landed on
+//! its own; with a batch size, several entries tested as one merge, landed
 //! in order at exactly the tested commit; a failing batch narrowed down
 //! until its culprit fails alone and the others land; a conflict ending a
-//! batch; PRs merging together; `batch = 1` turning batches off; and a
-//! batch's checks told to run every test (`AURA_QUEUE_BATCH=1`).
+//! batch; PRs merging together; `batch` in the target's config turning
+//! batches on; and a batch's checks told to run every test
+//! (`AURA_QUEUE_BATCH=1`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -78,6 +80,7 @@ async fn a_batch_of_three_lands_in_order_at_the_one_tested_commit() {
     let world = recorded_world();
     let config = QueueConfig {
         test: Some(recording_test(&world)),
+        batch: 4,
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue(&world, config).await;
@@ -124,6 +127,7 @@ async fn a_batch_with_one_bad_entry_is_narrowed_down_and_the_other_two_land() {
     let world = recorded_world();
     let config = QueueConfig {
         test: Some(recording_test(&world)),
+        batch: 4,
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue(&world, config).await;
@@ -177,6 +181,7 @@ async fn a_conflict_ends_a_batch_and_the_entry_fails_on_its_own() {
     let world = recorded_world();
     let config = QueueConfig {
         test: Some(recording_test(&world)),
+        batch: 4,
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue(&world, config).await;
@@ -210,6 +215,7 @@ async fn a_batch_merges_every_pr_at_its_own_link() {
     let forge = Arc::new(FakeForge::new(world.origin.clone()));
     let config = QueueConfig {
         test: Some(recording_test(&world)),
+        batch: 4,
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue_with_forge(&world, config, Arc::clone(&forge)).await;
@@ -248,7 +254,44 @@ async fn a_batch_merges_every_pr_at_its_own_link() {
 }
 
 #[tokio::test]
-async fn batch_one_in_the_target_config_lands_one_at_a_time() {
+async fn by_default_each_entry_is_tested_and_lands_on_its_own() {
+    if !has_git() {
+        return;
+    }
+    let world = recorded_world();
+    let config = QueueConfig {
+        test: Some(recording_test(&world)),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    let before = origin_main(&world);
+    for (branch, file) in [
+        ("aura/a", "a.txt"),
+        ("aura/bad", "bad.txt"),
+        ("aura/c", "c.txt"),
+    ] {
+        queue
+            .enqueue(agent_pushes(&world, branch, file, "x\n"))
+            .await
+            .unwrap();
+    }
+
+    run_all(&processor).await;
+
+    let entries = queue.entries().await;
+    assert_eq!(by_branch(&entries, "aura/a").status, MergeStatus::Merged);
+    assert_eq!(by_branch(&entries, "aura/bad").status, MergeStatus::Failed);
+    assert_eq!(by_branch(&entries, "aura/c").status, MergeStatus::Merged);
+    // One test run per entry, and main moved once per landed entry, each
+    // time to the commit its own run passed on.
+    let tested: Vec<String> = tested(&world).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(tested.len(), 3, "{tested:?}");
+    let moves = main_moves(&world, &before);
+    assert_eq!(moves, [tested[0].clone(), tested[2].clone()]);
+}
+
+#[tokio::test]
+async fn a_batch_size_in_the_target_config_turns_batches_on() {
     if !has_git() {
         return;
     }
@@ -256,9 +299,11 @@ async fn batch_one_in_the_target_config_lands_one_at_a_time() {
     let agent = &world.agent;
     git(agent, &["checkout", "-q", "-B", "setup", "origin/main"]);
     std::fs::create_dir_all(agent.join(".aura")).unwrap();
-    let file = format!("batch = 1\ntest = '{}'\n", recording_test(&world));
+    let file = format!("batch = 3\ntest = '{}'\n", recording_test(&world));
     commit(agent, ".aura/merge-queue.toml", &file);
     git(agent, &["push", "-q", "origin", "setup:main"]);
+    // The queue reads the size from the target as it last fetched it.
+    git(&world.hub, &["pull", "-q", "--ff-only", "origin", "main"]);
     let (queue, processor) = queue(&world, QueueConfig::unchecked("main")).await;
     for (branch, file) in [
         ("aura/a", "a.txt"),
@@ -271,11 +316,11 @@ async fn batch_one_in_the_target_config_lands_one_at_a_time() {
             .unwrap();
     }
 
-    run_all(&processor).await;
+    let finished = processor.process_step().await.unwrap().unwrap();
 
-    let entries = queue.entries().await;
-    assert!(entries.iter().all(|e| e.status == MergeStatus::Merged));
-    assert_eq!(tested(&world).len(), 3, "one test run per entry");
+    assert_eq!(finished.len(), 3, "the three tested together");
+    assert!(finished.iter().all(|e| e.status == MergeStatus::Merged));
+    assert_eq!(tested(&world).len(), 1, "one test run for the batch");
 }
 
 #[tokio::test]
@@ -290,6 +335,7 @@ async fn a_batchs_checks_run_every_test_and_an_entry_alones_fail_fast() {
             "echo \"[${{AURA_QUEUE_BATCH:-}}]\" >> \"{}\"; test ! -f bad.txt",
             log.display()
         )),
+        batch: 4,
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue(&world, config).await;

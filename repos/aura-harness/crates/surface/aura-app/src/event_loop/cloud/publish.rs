@@ -17,7 +17,11 @@ pub(in crate::event_loop) async fn start(state: &mut LoopState<'_>) {
     if state.cloud.publisher.is_none() {
         start_publisher(state);
     }
-    let configured = crate::integrations::cloud::cloud_configured();
+    // Read now: the integrations' first refresh may not have noted a
+    // stored key yet, and a repo's merge queue runner waits for this hub.
+    let configured = tokio::task::spawn_blocking(crate::integrations::cloud::cloud_configured_now)
+        .await
+        .unwrap_or(false);
     if configured {
         if let Err(err) = ensure_hub(state, &BootReporter::none()).await {
             warn!(error = %err, "cloud agents unavailable");

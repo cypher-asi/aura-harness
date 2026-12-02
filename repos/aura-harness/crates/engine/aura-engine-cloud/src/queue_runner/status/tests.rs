@@ -110,6 +110,16 @@ fn each_state_has_its_label_and_price() {
         (RunnerState::Idle, "idle", cost.idle_awake),
         (RunnerState::Hibernated, "hibernated", cost.asleep),
         (
+            RunnerState::Unreachable,
+            "unreachable: merges wait",
+            cost.idle_awake,
+        ),
+        (
+            RunnerState::StartFailed,
+            "can't start: merges wait",
+            cost.idle_awake,
+        ),
+        (
             RunnerState::Fallback,
             "fallback: the hub lands",
             cost.idle_awake,
