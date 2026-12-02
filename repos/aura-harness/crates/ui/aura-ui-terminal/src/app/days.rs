@@ -1,5 +1,6 @@
-//! The days the Archive and TASKS list their rows under: the local day a
-//! time falls on, and the header naming it.
+//! The days lists group their rows under (the Archive, TASKS, and a
+//! channel's QUEUE, HISTORY and archived members): the local day a time
+//! falls on, the header naming it, and a list split into its days.
 
 use chrono::{DateTime, Local, NaiveDate};
 
@@ -9,6 +10,13 @@ pub(crate) fn day_of(ms: Option<u64>) -> Option<NaiveDate> {
     let at = ms
         .and_then(|ms| i64::try_from(ms).ok())
         .and_then(DateTime::from_timestamp_millis)?;
+    Some(at.with_timezone(&Local).date_naive())
+}
+
+/// The local day an RFC 3339 time falls on; `None` when it is empty or
+/// does not parse.
+pub(crate) fn rfc3339_day(at: &str) -> Option<NaiveDate> {
+    let at = DateTime::parse_from_rfc3339(at.trim()).ok()?;
     Some(at.with_timezone(&Local).date_naive())
 }
 
@@ -25,5 +33,124 @@ pub(crate) fn day_name(day: Option<NaiveDate>, today: NaiveDate) -> String {
         "Yesterday".to_string()
     } else {
         day.format("%A, %B %-d %Y").to_string()
+    }
+}
+
+/// Rows a day heading of a channel side panel's list takes: its own and
+/// its blank row, as MEMBERS' headings do.
+pub(crate) const DAY_HEADING_ROWS: usize = 2;
+
+/// A row of a list grouped by day: the heading of a day, or an item by
+/// its index in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DayRow {
+    /// The heading over the items of a day; `None` for an unknown day
+    Day(Option<NaiveDate>),
+    /// The item at this index of the list
+    Item(usize),
+}
+
+/// A list whose items fall on `days`, in its order, as rows: a heading
+/// wherever the day changes from the item before, then each item. The
+/// items of a day that is not `open` are left out; its heading stays.
+pub(crate) fn day_rows(
+    days: &[Option<NaiveDate>],
+    open: impl Fn(Option<NaiveDate>) -> bool,
+) -> Vec<DayRow> {
+    let mut rows = Vec::with_capacity(days.len() + 1);
+    let mut last: Option<Option<NaiveDate>> = None;
+    let mut shown = true;
+    for (index, &day) in days.iter().enumerate() {
+        if last != Some(day) {
+            last = Some(day);
+            shown = open(day);
+            rows.push(DayRow::Day(day));
+        }
+        if shown {
+            rows.push(DayRow::Item(index));
+        }
+    }
+    rows
+}
+
+/// The row standing for item `item` in the rows [`day_rows`] makes of
+/// `days` and `open`: its own, else the heading of the folded day it is
+/// in. `None` past the items.
+pub(crate) fn row_of_item(
+    days: &[Option<NaiveDate>],
+    open: impl Fn(Option<NaiveDate>) -> bool,
+    item: usize,
+) -> Option<usize> {
+    let (mut row, mut heading) = (0, 0);
+    let mut last: Option<Option<NaiveDate>> = None;
+    let mut shown = true;
+    for (index, &day) in days.iter().enumerate() {
+        if last != Some(day) {
+            last = Some(day);
+            shown = open(day);
+            heading = row;
+            row += 1;
+        }
+        if index == item {
+            return Some(if shown { row } else { heading });
+        }
+        if shown {
+            row += 1;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(d: u32) -> Option<NaiveDate> {
+        NaiveDate::from_ymd_opt(2026, 9, d)
+    }
+
+    #[test]
+    fn a_heading_starts_each_day_and_a_folded_day_keeps_only_it() {
+        let days = [date(16), date(16), date(15), None];
+        let all = day_rows(&days, |_| true);
+        assert_eq!(
+            all,
+            vec![
+                DayRow::Day(date(16)),
+                DayRow::Item(0),
+                DayRow::Item(1),
+                DayRow::Day(date(15)),
+                DayRow::Item(2),
+                DayRow::Day(None),
+                DayRow::Item(3),
+            ]
+        );
+        let open = |day| day != date(16);
+        let folded = day_rows(&days, open);
+        assert_eq!(folded[..2], [DayRow::Day(date(16)), DayRow::Day(date(15))]);
+        assert_eq!(row_of_item(&days, open, 1), Some(0), "under its heading");
+        assert_eq!(row_of_item(&days, open, 2), Some(2));
+        assert_eq!(row_of_item(&days, open, 3), Some(4));
+        assert_eq!(row_of_item(&days, |_| true, 1), Some(2));
+        assert_eq!(row_of_item(&days, open, 4), None);
+        assert!(day_rows(&[], |_| true).is_empty());
+    }
+
+    #[test]
+    fn days_read_today_yesterday_then_the_date() {
+        let today = date(16).unwrap_or_default();
+        assert_eq!(day_name(date(16), today), "Today");
+        assert_eq!(day_name(date(15), today), "Yesterday");
+        assert_eq!(day_name(date(14), today), "Monday, September 14 2026");
+        assert_eq!(day_name(None, today), "Earlier");
+    }
+
+    #[test]
+    fn an_rfc3339_time_falls_on_its_local_day() {
+        let at = "2026-09-16T12:00:00Z";
+        let local = DateTime::parse_from_rfc3339(at).map(|t| t.with_timezone(&Local));
+        assert_eq!(rfc3339_day(at), local.ok().map(|t| t.date_naive()));
+        assert_eq!(rfc3339_day(""), None);
+        assert_eq!(rfc3339_day("soon"), None);
     }
 }

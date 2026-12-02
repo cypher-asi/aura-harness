@@ -270,7 +270,7 @@ fn rows(app: &App) -> Vec<String> {
         .iter()
         .map(|&row| {
             let text = match row {
-                TaskRow::Day { day } => {
+                TaskRow::Day { day, .. } => {
                     day.map_or_else(|| "=Earlier".into(), |day| format!("={day}"))
                 }
                 TaskRow::Plan { plan, .. } => {

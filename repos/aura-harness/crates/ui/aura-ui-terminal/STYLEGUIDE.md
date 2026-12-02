@@ -147,7 +147,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   in an error, or by stalling (the stall sweep gave up on it). All four
   look the same in all three places:
   - On PROJECTS its name is red and its icon column shows `!` in red.
-  - On a channel's MEMBERS the `!` replaces the `@` and its second row
+  - On a channel's MEMBERS (and INFO) its dot turns red, and its second row
     reads `Failed: <why>` in red, cut to fit, in place of its title.
     Pointed at or selected, the whole reason shows under the row,
     wrapped, in red on `surface_hover`.
@@ -178,7 +178,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   A reconnect to a cloud turn, and a wake or node update before one,
   read the same way while their console runs: `Reconnecting 3/9 ·
   Uploading build 40% · 18s` (the percent in steps of five), the spinner
-  in place of the `@` so its time counts up. Once the console ends the
+  in place of the dot so its time counts up. Once the console ends the
   row reads as before.
 - **Cloud**: an agent that runs in the cloud has `☁` on every row it is
   on (PROJECTS, a channel's MEMBERS, its subagents), whatever it is
@@ -550,7 +550,8 @@ What the rows are depends on what the tab shows:
   and the qualifier after a name. Selected rows draw the words and that
   meta in `on_selection` on the slate fill. Hover changes the fill only.
 - **TASKS**: rows as on MEMBERS. A day, a plan and an earlier round are
-  one row each; a task, a to-do and an item take two or more: its mark (the
+  one row each; a day's heading is the foldable `ListHeading`, and a
+  click on it folds the day to its heading or opens it; a task, a to-do and an item take two or more: its mark (the
   shared status dot: `●` pending in `muted`, the aura while a task runs
   and `◐` in `success` while a to-do does, `●` done in `success` only
   when proved done, `●` failed in `error`, `○` in `muted` for a failure
@@ -569,10 +570,11 @@ What the rows are depends on what the tab shows:
   first: those posted to members, those typed to the coordinator
   (read from its chat; a message sent to both is listed once) and its
   `/plan` requests, which the channel's chat never shows. It is drawn
-  like MEMBERS, with no heading and nothing bold. Each message takes two
-  rows: a `list_row` with its kind in the `muted` icon column (`#` a
-  post to members, `→` typed to the coordinator, `P` a `/plan`
-  request) and the message on one line in `list_primary`, line breaks
+  like MEMBERS, under a day heading for each day messages were sent on
+  (see **Channel panel day headings**), and nothing is bold. Each message
+  takes two rows: a `list_row` with the neutral agent dot (`●` in
+  `muted`, see **The agent dot**) in the icon column, never an arrow,
+  and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
   (`components::detail_row`), in `list_secondary` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went
@@ -593,18 +595,42 @@ What the rows are depends on what the tab shows:
   `list_primary` in a side panel (`Info::side_panel()`) and `text` where
   it opens in place of the chat or over it (the RECORD and PROCESS views,
   a project's info box).
-- **A channel's INFO** is sections only: its top is a `CHANNEL` section
-  with the `#slug`, the title and the description on indented lines
-  under it, as COORDINATOR, MEMBERS, PROJECT and AGENTS RUN have theirs.
-  Nothing on it is bold.
+- **A channel's INFO** is sections only, each under the foldable list
+  heading MEMBERS' ACTIVE has (`components::ListHeading`): its chevron
+  in the icon column, its name in capitals where the items' names start,
+  a blank row between sections. Its top is `CHANNEL` with the `#slug`,
+  the title and the description on lines under the heading's name, as
+  COORDINATOR, MEMBERS (`N agents`, then each member), PROJECT and
+  AGENTS RUN have theirs. An agent is a one-row item with the agent dot
+  and its code at the right. A click on a heading folds its section or
+  opens it; each channel remembers which are folded, and all start
+  open. Nothing on it is bold.
+- **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
+  list their items under a heading for the local day each was queued,
+  sent or archived on, newest first, read as `Today`, `Yesterday`, then
+  the date in full (`Wednesday, September 16 2026`), and `Earlier` for
+  no known time. It is the same foldable `ListHeading`: two rows tall
+  on QUEUE and HISTORY, beside their taller items (the list's first with
+  its blank row below, every later one with it above), and one row
+  under ARCHIVED, as MEMBERS' headings are. A click folds the day to its heading
+  or opens it; each channel remembers its folded days, and all start
+  open.
+- **The agent dot**: every agent row of the channel panel (MEMBERS, its
+  archived members, INFO) starts with a `StatusDot` in its icon column:
+  `●` in `error` once its work failed, `◐` in `success` while it
+  works or starts (MEMBERS shows the spinner there instead), else the
+  neutral `●` in `muted`. A member over folded subagents shows its
+  chevron there, and a subagent the line from the member that spawned
+  it.
 - **A channel's QUEUE** lists every merge, newest first, under a
   `MERGES INTO  main` section with the repo's folder, the `BROKEN`
   section when the target fails its own checks, and the hold (`Held by
   …`, then `Hold the queue` or `Resume the queue` as a link), then the
   history (`History cleared by …` after a clear, and `Clear the history`
   as a link while there are finished merges; it asks `y` to confirm),
-  each on a line of its own. Each merge is one list item of four rows
-  (`QUEUE_ROWS`), drawn like MEMBERS:
+  each on a line of its own. The merges are under day headings (see
+  **Channel panel day headings**). Each merge is one list item of four
+  rows (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
     column (`Waiting` queued, `Busy` testing, alone or in a batch,
     `Ok` landed, `Failed` failed, hollow `Off` parked or superseded),

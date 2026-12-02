@@ -37,12 +37,17 @@ pub(crate) enum HoverTarget {
     BenchRow(usize),
     /// A member row of an open channel's MEMBERS side tab.
     ChannelMemberRow(usize),
-    /// An item of a channel's HISTORY side tab
+    /// A row of a channel's HISTORY side tab, a day heading or an item,
+    /// by its row in the list
     ChannelHistoryRow(usize),
     /// A link of a channel's QUEUE tab: a branch, PR, agent or action
     ChannelQueueLink(QueueLink),
     /// An entry of a channel's QUEUE tab, on any of its rows
     ChannelQueueRow(usize),
+    /// A day heading of a channel's QUEUE tab, by its row in the list
+    ChannelQueueDay(usize),
+    /// A section heading of a channel's INFO tab
+    ChannelInfoHeading(InfoSection),
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A row in the Archive.

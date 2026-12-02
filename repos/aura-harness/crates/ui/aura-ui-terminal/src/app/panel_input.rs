@@ -225,6 +225,8 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelHistoryRow(_)
         | HoverTarget::ChannelQueueLink(_)
         | HoverTarget::ChannelQueueRow(_)
+        | HoverTarget::ChannelQueueDay(_)
+        | HoverTarget::ChannelInfoHeading(_)
         | HoverTarget::ChannelQueueTime(_) => Some(Pane::Side),
         _ => None,
     }

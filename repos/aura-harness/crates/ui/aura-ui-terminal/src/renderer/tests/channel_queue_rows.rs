@@ -74,13 +74,17 @@ fn test_the_wheel_scrolls_entries_and_leaves_the_highlight() {
     let top = line_with(&rows, "entry-00");
     let column = u16::try_from(char_column(&rows[top], "entry-00")).unwrap();
     let at = (column, u16::try_from(top).unwrap());
-    mouse_at(&mut app, MouseEventKind::ScrollDown, at);
-    mouse_at(&mut app, MouseEventKind::ScrollDown, at);
+    // A notch a row: the day's heading, two rows over the first entry,
+    // then an entry each.
+    for _ in 0..3 {
+        mouse_at(&mut app, MouseEventKind::ScrollDown, at);
+    }
     let rows = render_rows_sized(&mut app, 140, 30);
+    let list_top = top - 2;
     assert!(
-        rows[top].contains("entry-02"),
-        "two entries a notch each: {}",
-        rows[top]
+        rows[list_top].contains("entry-02"),
+        "the heading, then two entries: {}",
+        rows[list_top]
     );
     assert!(!rows.iter().any(|row| row.contains("entry-00")));
     assert_eq!(app.selected_channel_queue_entry(), 0, "the highlight stays");

@@ -56,10 +56,10 @@ fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
     let coordinator = at("CO");
     assert!(rows[coordinator].contains("coordinator"));
     assert!(rows[coordinator + 1].contains("Idle"));
-    // A member is marked `@` one column in from the border, as AGENTS
-    // marks a permanent agent.
+    // A member is marked by the dot of an agent row one column in from
+    // the border.
     assert!(
-        rows[coordinator].contains("│ @  coordinator"),
+        rows[coordinator].contains("│ ●  coordinator"),
         "{}",
         rows[coordinator]
     );
@@ -76,12 +76,12 @@ fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
         rows[second + 1]
     );
     // One with subagents shows `▾` over them, unfolded, in place of its
-    // `@`; one at work shows the spinner.
+    // dot; one at work shows the spinner.
     assert!(rows[first].contains("▾  rust-engineer"), "{}", rows[first]);
-    assert!(!rows[second].contains('@'), "{}", rows[second]);
+    assert!(!rows[second].contains('●'), "{}", rows[second]);
 
     // A subagent nests under its member, its subtask below its row, with
-    // the line from its member where a member has its `@`.
+    // the line from its member where a member has its dot.
     let subagent = at("SB12");
     assert_eq!(subagent, first + 2);
     assert!(
@@ -89,7 +89,7 @@ fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
         "{}",
         rows[subagent]
     );
-    assert!(!rows[subagent].contains('@'), "{}", rows[subagent]);
+    assert!(!rows[subagent].contains('●'), "{}", rows[subagent]);
     let column = |row: &str, needle: &str| row.find(needle).map(|x| row[..x].chars().count());
     assert_eq!(
         column(&rows[subagent + 1], "Write the escape"),
