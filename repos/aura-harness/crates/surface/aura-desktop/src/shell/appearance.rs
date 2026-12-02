@@ -101,4 +101,26 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn the_title_bars_are_still_found_with_the_borders_off() {
+        use crate::chrome::Divider;
+        use aura_ui_terminal::{ChatTab, PaneTab};
+
+        let mut h = stage();
+        h.seed(false);
+        let chat = PaneTab::Chat(ChatTab::Chat);
+        h.shell.frame(h.now);
+        let framed = h.shell.chrome.spot(chat);
+        assert!(framed.is_some(), "a bar with borders");
+
+        h.shell.tabs.front_mut().tui.set_panel_borders(false);
+        h.shell.frame(h.now);
+        assert_eq!(
+            h.shell.chrome.spot(chat),
+            framed,
+            "the same bar, where it was"
+        );
+        assert!(h.shell.chrome.band(Divider::Agents).is_some());
+    }
 }

@@ -54,10 +54,13 @@ pub(super) fn render_body_block(
     (inner.height > 0).then_some(inner)
 }
 
-/// The border of a panel's body, below its header bar.
+/// The border of a panel's body, below its header bar. With the panels'
+/// borders off its lines are blank, and the body keeps its size.
 pub(super) fn body_block<'a>(hosted: bool, theme: &Theme) -> Block<'a> {
     let border_color = border_color(theme);
-    let border_set = if hosted {
+    let border_set = if !theme.panel_borders {
+        ratatui::symbols::border::EMPTY
+    } else if hosted {
         ratatui::symbols::border::Set {
             top_left: "├",
             top_right: "┤",
@@ -70,6 +73,28 @@ pub(super) fn body_block<'a>(hosted: bool, theme: &Theme) -> Block<'a> {
         .borders(Borders::ALL)
         .border_set(border_set)
         .border_style(Style::default().fg(border_color))
+}
+
+/// The border of a part stacked under the Chat body, the line above it
+/// being the border of the part above: its sides and bottom. With the
+/// panels' borders off only the bottom stays, a rule between the parts,
+/// and the part keeps its size.
+pub(super) fn stacked_block<'a>(theme: &Theme) -> Block<'a> {
+    let border_set = if theme.panel_borders {
+        ratatui::symbols::border::PLAIN
+    } else {
+        ratatui::symbols::border::Set {
+            vertical_left: " ",
+            vertical_right: " ",
+            bottom_left: " ",
+            bottom_right: " ",
+            ..ratatui::symbols::border::PLAIN
+        }
+    };
+    Block::default()
+        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
+        .border_set(border_set)
+        .border_style(Style::default().fg(border_color(theme)))
 }
 
 /// A panel's border is dim gray. The accent outlines the selected tab,
@@ -260,7 +285,8 @@ pub(super) struct ScrollView {
 
 /// A scrollbar on `panel`'s right border, beside the `rows` a list is drawn
 /// in, when the list is longer than fits: a `muted` thumb on a track of
-/// the border's color. A list that fits keeps the plain border.
+/// the border's color. A list that fits keeps the plain border. With the
+/// panels' borders off there is no track, only the thumb.
 pub(super) fn render_scrollbar(
     frame: &mut Frame,
     panel: Rect,
@@ -281,7 +307,7 @@ pub(super) fn render_scrollbar(
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .begin_symbol(None)
         .end_symbol(None)
-        .track_symbol(Some("│"))
+        .track_symbol(theme.panel_borders.then_some("│"))
         .track_style(Style::default().fg(border))
         .thumb_symbol("┃")
         .thumb_style(Style::default().fg(thumb));

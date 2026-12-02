@@ -73,6 +73,24 @@ it in every desktop tab and writes the file:
 The commands `/theme [day|night]` and `/borders [on|off]` go through the
 same calls (`app/slash/appearance.rs`).
 
+## Panel borders
+
+With `panel_borders` off the lines of the main panels go blank and
+nothing else moves: the panels keep their size, so layout, clicks,
+scrollbars and the desktop's bands and folds stay where they were.
+
+- A panel's body (`renderer/chrome.rs`, `body_block`) draws a blank
+  border; its scrollbar keeps its thumb and drops the track.
+- A title bar (`renderer/header/draw.rs`) keeps only the dividers
+  between its tabs and buttons, and the accent outline of the shown
+  tab. A bar the desktop draws sits on blank rows.
+- The parts stacked under the chat (queued messages, bench progress,
+  plan bar, to-do drawer and the input, `chrome::stacked_block`) drop
+  their sides and keep the rule under each.
+
+Popups, menus, notices and dialogs keep their outlines: they float over
+the panels and need an edge.
+
 ## Day in a terminal
 
 A terminal leaves cells drawn without a background (`Color::Reset`) in

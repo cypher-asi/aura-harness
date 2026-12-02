@@ -65,6 +65,7 @@ mod modals;
 mod model_selector;
 mod notice_links;
 mod notifications;
+mod panel_borders;
 mod panel_buttons;
 mod placement_switch;
 mod plan_badge;

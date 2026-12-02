@@ -26,11 +26,14 @@ pub(in crate::renderer) fn render_panel_header<T: Copy + PartialEq>(
     let frame_style = Style::default().fg(super::super::chrome::border_color(theme));
     let buf = frame.buffer_mut();
     if header.hosted {
-        draw_hosted_frame(buf, bar, frame_style);
+        // With the borders off the front end's bar sits on blank rows.
+        if theme.panel_borders {
+            draw_hosted_frame(buf, bar, frame_style);
+        }
         return;
     }
     let parts = BarParts::new(bar, header);
-    draw_frame(buf, &parts, frame_style);
+    draw_frame(buf, &parts, (frame_style, theme.panel_borders));
     draw_tabs(buf, bar, parts.limit, &header.tabs, theme);
     draw_scope_button(buf, &parts, theme);
     if let Some(accent) = accent {
@@ -113,14 +116,21 @@ impl BarParts {
 }
 
 /// The frame's top and bottom edges, when framed, and its sides and
-/// dividers on the labels' row.
-fn draw_frame(buf: &mut Buffer, parts: &BarParts, frame_style: Style) {
+/// dividers on the labels' row. With the panels' borders off, `outlined`
+/// false, only the dividers between the tabs and buttons stay.
+fn draw_frame(buf: &mut Buffer, parts: &BarParts, (frame_style, outlined): (Style, bool)) {
     let BarParts {
         bar,
         last,
         ref dividers,
         ..
     } = *parts;
+    if !outlined {
+        for &column in dividers {
+            buf.set_string(bar.x + column, parts.middle, "│", frame_style);
+        }
+        return;
+    }
     if parts.framed {
         let edge = |left: &str, join: &str, right: &str| -> String {
             (0..bar.width)
