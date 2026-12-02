@@ -57,7 +57,7 @@ fn render() -> EntryName {
 fn context(integration: &str, agent: &str) -> UseContext {
     UseContext {
         integration: integration.to_string(),
-        agent: agent.to_string(),
+        agent: Some(agent.to_string()),
         channel: None,
     }
 }

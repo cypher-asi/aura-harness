@@ -43,6 +43,9 @@ pub struct Vault {
     audit: AuditLog,
     /// Held across each change's reads and its write, uses included.
     write_lock: Mutex<()>,
+    /// Opened over a store this process may not write (a RocksDB
+    /// secondary): changes are refused, and uses aren't audited.
+    read_only: bool,
 }
 
 impl std::fmt::Debug for Vault {
@@ -70,9 +73,33 @@ impl Vault {
             rows: Box::new(rows),
             clock,
             write_lock: Mutex::new(()),
+            read_only: false,
         };
         vault.prune_audit()?;
         Ok(vault)
+    }
+
+    /// The vault in `store` for reading only, beside the process that
+    /// writes it (`store` a RocksDB secondary, as `aura cloud status`
+    /// opens it). Every change is [`VaultError::ReadOnly`]; uses still
+    /// check the policy but aren't audited, since nothing can be written.
+    /// A store without a key has no vault rows: an empty vault.
+    ///
+    /// # Errors
+    /// The store can't be read.
+    pub fn open_read_only(store: &RocksStore, clock: Arc<dyn Clock>) -> Result<Self, VaultError> {
+        let Some(rows) = RocksRows::for_store(store) else {
+            let mut vault = Self::in_memory(clock);
+            vault.read_only = true;
+            return Ok(vault);
+        };
+        Ok(Self {
+            audit: AuditLog::open(&rows)?,
+            rows: Box::new(rows),
+            clock,
+            write_lock: Mutex::new(()),
+            read_only: true,
+        })
     }
 
     /// A vault kept in memory only.
@@ -88,6 +115,7 @@ impl Vault {
             clock,
             audit: AuditLog::fresh(),
             write_lock: Mutex::new(()),
+            read_only: false,
         }
     }
 
@@ -125,6 +153,9 @@ impl Vault {
 
     /// Write `batch` with `event` in it. The caller holds the lock.
     fn commit(&self, mut batch: Batch, event: AuditEvent) -> Result<AuditEvent, VaultError> {
+        if self.read_only {
+            return Err(VaultError::ReadOnly);
+        }
         let event = self.audit.stage(&mut batch, event)?;
         self.rows.write(batch)?;
         self.audit.committed(&event);
@@ -140,7 +171,9 @@ impl Vault {
             self.now_ms(),
         );
         event.reason = Some(reason);
-        if let Err(error) = self.commit(Batch::default(), event) {
+        if self.read_only {
+            // Nothing can be written; the refusal stands.
+        } else if let Err(error) = self.commit(Batch::default(), event) {
             // The refusal stands either way; the caller gets `Denied`.
             warn!(entry = %name, %error, "couldn't audit a refused vault call");
         }

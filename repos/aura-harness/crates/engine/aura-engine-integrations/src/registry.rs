@@ -16,7 +16,7 @@ use crate::error::IntegrationError;
 use crate::id::IntegrationId;
 use crate::integration::{HealthReport, Integration, Status};
 use crate::manifest::{ConfigField, Manifest};
-use crate::secret::{lock, Secret, SecretStore};
+use crate::secret::{lock, Reader, Secret, SecretStore};
 use crate::settings::{Access, Settings};
 use crate::tools::IntegrationTool;
 use std::path::PathBuf;
@@ -122,10 +122,20 @@ impl Registry {
     /// # Errors
     /// `id` is unknown, or the credential store can't be read.
     pub async fn context(&self, id: &str) -> Result<IntegrationContext, IntegrationError> {
+        self.context_for(id, Reader::User).await
+    }
+
+    /// [`Self::context`] with the credential read for `reader`, which the
+    /// store may refuse ([`IntegrationError::Denied`]).
+    async fn context_for(
+        &self,
+        id: &str,
+        reader: Reader,
+    ) -> Result<IntegrationContext, IntegrationError> {
         let manifest = self.find(id)?.manifest().clone();
         let base = IntegrationContext::new(manifest.id.clone(), self.http.clone(), self.timeout)
             .with_config(self.config_of(&manifest));
-        if let Some(stored) = self.stored(&manifest.id).await? {
+        if let Some(stored) = self.stored(&manifest.id, reader).await? {
             return Ok(base.with_secret(stored, SecretSource::Stored));
         }
         let from_env = manifest.auth.key().and_then(|key| {
@@ -165,9 +175,13 @@ impl Registry {
         self.secrets.get(&integration.manifest().id)
     }
 
-    async fn stored(&self, id: &IntegrationId) -> Result<Option<Secret>, IntegrationError> {
+    async fn stored(
+        &self,
+        id: &IntegrationId,
+        reader: Reader,
+    ) -> Result<Option<Secret>, IntegrationError> {
         let (secrets, id) = (Arc::clone(&self.secrets), id.clone());
-        blocking(move || secrets.get(&id)).await
+        blocking(move || secrets.get_for(&id, &reader)).await
     }
 
     /// Whether `id` is ready, within the time limit.
@@ -352,7 +366,10 @@ impl Registry {
                 .map(|field| (field.clone(), config.get(&field.key).cloned()))
                 .collect(),
             access: self.access(&manifest.id),
-            stored: self.stored(&manifest.id).await.ok().flatten().is_some(),
+            stored: {
+                let (secrets, id) = (Arc::clone(&self.secrets), manifest.id.clone());
+                blocking(move || secrets.has(&id)).await.unwrap_or(false)
+            },
             status,
             manifest: manifest.clone(),
         }
@@ -447,7 +464,11 @@ impl Registry {
                 hint,
             });
         }
-        let ctx = self.context(id).await?;
+        let reader = Reader::Agent {
+            agent: agent.to_string(),
+            channel: channel.map(str::to_string),
+        };
+        let ctx = self.context_for(id, reader).await?;
         let ctx = ctx
             .clone()
             .with_timeout(spec.timeout.unwrap_or(ctx.timeout()))

@@ -42,7 +42,7 @@ pub fn put(vault: &Vault, name: &EntryName, value: &SecretValue) {
 pub fn call(id: &str) -> UseContext {
     UseContext {
         integration: id.to_string(),
-        agent: "a".to_string(),
+        agent: Some("a".to_string()),
         channel: None,
     }
 }
