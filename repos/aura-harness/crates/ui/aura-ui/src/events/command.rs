@@ -415,6 +415,8 @@ pub enum UiCommand {
     /// `Database offline, 3 changes waiting to sync`, or `None` to clear
     /// it.
     SetDbSync(Option<String>),
+    /// A power stop moved on (`UiEvent::PowerStop`); every tab shows it
+    PowerProgress(PowerProgress),
 
     /// Update the model selector contents and the current model
     SetModels {
