@@ -55,6 +55,8 @@ repo of projects under `repos/`, each project has its own: a change under `repos
 writes its entry in `repos/<project>/changelog.d/`; a change to several, one in each.
 - When the merge queue says another agent's work changes the same files as yours, agree with it \
 (`send_to_agent`) who lands first before you both ship.
+- When you start a web app or service the user could review, publish its port with \
+`publish_port` and share the link in your report or a message after an update worth looking at.
 </software_factory>";
 
 #[cfg(test)]
@@ -68,5 +70,6 @@ mod tests {
         assert!(rules.contains("send_to_agent"), "{rules}");
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");
+        assert!(rules.contains("publish_port"), "{rules}");
     }
 }

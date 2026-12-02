@@ -27,6 +27,8 @@ pub(super) struct KernelParts {
     pub(super) web_tools: WebTools,
     /// The hub, once built: agents reach their peers and `assign` through it.
     pub(super) hub: event_loop::HubLink,
+    /// This computer's preview links, which the preview tools publish.
+    pub(super) previews: Arc<crate::previews::AppPreviews>,
 }
 
 impl KernelParts {
@@ -40,6 +42,7 @@ impl KernelParts {
     ) -> event_loop::KernelFactory {
         let files = self.files.clone();
         let hub = self.hub.clone();
+        let previews = Arc::clone(&self.previews);
         let build = Box::new(move |agent_id, parent_chain, folder| {
             self.kernel(&dispatcher, agent_id, parent_chain, folder)
         });
@@ -47,10 +50,12 @@ impl KernelParts {
         event_loop::KernelFactory::new(reads, build)
             .with_file_checkpoints(files)
             .with_hub(hub)
+            .with_previews(previews)
     }
 
     /// Register the tools only the app has: todos, `assign`, `load_skill`
-    /// and the memory tools, whose changes are kernel records.
+    /// the memory tools, whose changes are kernel records, and the preview
+    /// tools.
     fn register_own_tools(&self, executor: &mut ToolExecutor) {
         let keeper: Arc<dyn aura_exec_tools::memory::MemoryKeeper> = Arc::new(
             aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(
@@ -59,6 +64,10 @@ impl KernelParts {
             )),
         );
         for tool in aura_exec_tools::memory::memory_tools(&keeper) {
+            executor.register(tool);
+        }
+        let previews: Arc<dyn aura_exec_tools::preview::PreviewKeeper> = self.previews.clone();
+        for tool in aura_exec_tools::preview::preview_tools(&previews) {
             executor.register(tool);
         }
         executor.register(Box::new(TodoWriteTool));

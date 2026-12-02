@@ -380,6 +380,7 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
         approvals: setup.approvals.clone(),
         web_tools: setup.web_tools,
         hub: hub_link.clone(),
+        previews: crate::previews::AppPreviews::new(),
     };
     let check_commands = setup.commands.clone();
     let skills = hub_skills(&setup.data_dir, setup.workspace_root);

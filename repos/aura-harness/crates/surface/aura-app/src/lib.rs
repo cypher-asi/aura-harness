@@ -37,6 +37,7 @@ pub mod isolation;
 pub mod local_store;
 mod long_run;
 pub mod model_selection;
+pub(crate) mod previews;
 pub mod priority;
 pub mod project_instructions;
 pub mod record_loader;

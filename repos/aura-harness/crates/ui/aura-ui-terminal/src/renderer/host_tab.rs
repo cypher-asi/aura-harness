@@ -24,6 +24,7 @@
 //! on to the next.
 
 use super::chrome::{pad_sides, Body};
+use super::host_links::{link_areas, link_section};
 use super::side_list::render_empty;
 use crate::animation::shimmer_spans;
 use crate::app::{
@@ -110,14 +111,21 @@ fn switch_spans(
 
 /// The document of `view`, the agent's host or (in project scope) every
 /// host of the project, for a body `width` columns wide, up to its
-/// buttons.
-fn host_info<'t>(view: &HostView, project: bool, width: usize, theme: &'t Theme) -> Info<'t> {
+/// buttons; with each preview link's line and URL, the one at
+/// `hovered_link` underlined.
+fn host_info<'t>(
+    view: &HostView,
+    project: bool,
+    (width, hovered_link): (usize, Option<usize>),
+    theme: &'t Theme,
+) -> (Info<'t>, Vec<(usize, String)>) {
     let mut info = Info::new(width, theme).side_panel();
     info.title(&view.title);
     info.status(&view.status);
     if let Some(at) = &view.as_of {
         info.note(&format!("asleep · last known at {at}"));
     }
+    let links = link_section(&mut info, view, hovered_link);
     if project && !view.project.is_empty() {
         info.section("PROJECT", None);
         for row in &view.project {
@@ -149,7 +157,7 @@ fn host_info<'t>(view: &HostView, project: bool, width: usize, theme: &'t Theme)
             }
         }
     }
-    info
+    (info, links)
 }
 
 /// The HOST buttons, `[ pull changes ]  [ sleep ]`, by label, the one
@@ -192,6 +200,7 @@ pub(super) fn render_host(
     theme: &Theme,
 ) {
     app.set_host_buttons(Vec::new());
+    app.set_host_links(Vec::new());
     let Some(view) = app.host_view() else {
         render_empty(frame, inner, "Reading the host…", theme);
         return;
@@ -199,11 +208,12 @@ pub(super) fn render_host(
     let body = Body::new(area, inner);
     let project = app.side_scope() == SideScope::Project;
     let actions = view.actions.clone();
-    let mut info = host_info(view, project, body.text_width(), theme);
-    let hovered = match app.hover() {
-        Some(HoverTarget::HostButton(index)) => Some(index),
-        _ => None,
+    let (hovered, hovered_link) = match app.hover() {
+        Some(HoverTarget::HostButton(index)) => (Some(index), None),
+        Some(HoverTarget::HostLink(index)) => (None, Some(index)),
+        _ => (None, None),
     };
+    let (mut info, links) = host_info(view, project, (body.text_width(), hovered_link), theme);
     let spots = info.buttons(&buttons(&actions, hovered));
     let (lines, doc) = info.into_parts();
     let first = app.sync_host_scroll(lines.len(), body.visible());
@@ -225,6 +235,7 @@ pub(super) fn render_host(
             })
         });
     app.set_host_buttons(areas.collect());
+    app.set_host_links(link_areas(links, first, body.visible(), text));
     let tab = PaneTab::Side(SidePanelTab::Host);
     body.draw_doc(frame, app, (tab, first), (lines, doc), theme);
 }
@@ -249,7 +260,9 @@ mod tests {
         width: usize,
         theme: &Theme,
     ) -> Vec<Line<'static>> {
-        host_info(view, project, width, theme).into_lines()
+        host_info(view, project, (width, None), theme)
+            .0
+            .into_lines()
     }
 
     /// The HOST buttons on their own, `width` columns wide, and where each
@@ -291,6 +304,8 @@ mod tests {
             runners: Vec::new(),
             project_total: Some("1 cloud machine".into()),
             as_of: None,
+            links: Vec::new(),
+            links_note: None,
         }
     }
 

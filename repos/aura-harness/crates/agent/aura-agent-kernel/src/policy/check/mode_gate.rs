@@ -46,7 +46,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
     let class = match tool {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
         | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
-        | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" => C::Read,
+        | "queue_status" | "channel_tasks" | "cloud_status" | "member_log"
+        | "published_ports" => C::Read,
 
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 
@@ -71,7 +72,10 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "delete_task"
         | "transition_task"
         | "update_project"
-        | "computer" => C::Network,
+        | "computer"
+        // A preview link opens a port of the host to the user.
+        | "publish_port"
+        | "unpublish_port" => C::Network,
 
         "spawn_agent" | "task" | "assign" | "delegate_task" | "send_to_agent"
         | "queue_requeue" | "queue_cancel" | "queue_prioritize" | "queue_unpark"

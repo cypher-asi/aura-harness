@@ -38,6 +38,7 @@ pub mod commit_credit;
 mod error;
 pub mod hash;
 mod ids;
+pub mod preview;
 mod registry;
 mod serde_helpers;
 #[doc(hidden)]

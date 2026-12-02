@@ -349,9 +349,7 @@ impl App {
             SidePanelTab::Processes => self
                 .process_row_at(column, row)
                 .map(HoverTarget::ProcessRow),
-            SidePanelTab::Host => self
-                .host_button_at(column, row)
-                .map(HoverTarget::HostButton),
+            SidePanelTab::Host => self.hovered_host(column, row),
             SidePanelTab::Trace => self.trace_row_at(column, row).map(HoverTarget::TraceRow),
             SidePanelTab::Tasks => self.task_row_at(column, row).map(HoverTarget::TaskRow),
             SidePanelTab::ChannelMembers => self

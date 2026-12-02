@@ -8,7 +8,7 @@ use crate::geom::Point;
 use crate::shell::tests::{stage, Stage};
 use crate::tab_bar;
 use aura_ui::events::{ChannelSummary, PolicyView, ToolPolicyState, ToolPolicyView, UiCommand};
-use aura_ui::host::{HostAction, HostFact, HostSection, HostView, PlacementView};
+use aura_ui::host::{HostAction, HostFact, HostLink, HostSection, HostView, PlacementView};
 use aura_ui::{ApprovalLevel, PermissionMode};
 use aura_ui_terminal::components::InfoBlock;
 use aura_ui_terminal::view::DocView;
@@ -156,6 +156,13 @@ fn host() -> HostView {
         runners: Vec::new(),
         project_total: None,
         as_of: None,
+        links: vec![HostLink {
+            label: "web".into(),
+            url: "https://web-aura-re36-3f9c.boxd.sh/?aura_preview=0123".into(),
+            port: 5173,
+            by: None,
+        }],
+        links_note: None,
     }
 }
 

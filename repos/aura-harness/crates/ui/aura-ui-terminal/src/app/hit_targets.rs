@@ -81,6 +81,8 @@ pub(crate) enum HoverTarget {
     ProcessRow(usize),
     /// A button of the HOST tab, by its place among them.
     HostButton(usize),
+    /// A preview link of the HOST tab, by its place among them.
+    HostLink(usize),
     /// A row in the Trace tab.
     TraceRow(usize),
     /// A row in the Tasks tab.

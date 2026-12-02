@@ -39,6 +39,7 @@ pub mod memory;
 mod path_locks;
 pub mod permissions;
 pub mod plan_tools;
+pub mod preview;
 pub mod resolver;
 pub mod runpod;
 mod sandbox;

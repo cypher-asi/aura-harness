@@ -18,7 +18,7 @@ pub use switch::{switch_label, switch_rect, SWITCH_GAP};
 use std::collections::HashMap;
 
 use super::scroll::InfoScroll;
-use super::{contains, App, NotificationType, SidePanelTab};
+use super::{contains, App, HoverTarget, NotificationType, SidePanelTab};
 use crate::events::UiEvent;
 use crate::host::{HostAction, HostView, PlacementState, PlacementView};
 use ratatui::layout::Rect;
@@ -34,6 +34,9 @@ pub(crate) struct CloudUi {
     pub(crate) host_scroll: InfoScroll,
     /// The HOST tab's buttons in the last frame, each with its cells.
     buttons: Vec<(Rect, HostAction)>,
+    /// The HOST tab's preview links in the last frame, each with its
+    /// cells and URL.
+    links: Vec<(Rect, String)>,
     /// The switch's button in the last frame: its cells and padding.
     switch: Option<Rect>,
     /// The last move that landed, for the sweep across its new label.
@@ -149,7 +152,7 @@ impl App {
         match (cmd, arg) {
             ("local", "force") => self.request_host_action(HostAction::MoveAnyway),
             ("local", _) => self.request_placement(PlacementView::Local),
-            ("host", _) => self.show_side_tab(SidePanelTab::Host),
+            ("host" | "links", _) => self.show_side_tab(SidePanelTab::Host),
             ("cloud", "") => self.request_placement(PlacementView::Cloud),
             ("cloud", "setup") => {
                 if let Some(tx) = &self.link.event_tx {
@@ -186,11 +189,37 @@ impl App {
             .position(|&(area, _)| contains(Some(area), column, row))
     }
 
-    /// A click on a HOST button works it.
+    /// Record where the HOST tab drew its preview links this frame, each
+    /// with its URL (none while they are scrolled off).
+    pub fn set_host_links(&mut self, links: Vec<(Rect, String)>) {
+        self.host.cloud.links = links;
+    }
+
+    /// The HOST preview link at a screen cell, by its place among them.
+    pub(super) fn host_link_at(&self, column: u16, row: u16) -> Option<usize> {
+        self.host
+            .cloud
+            .links
+            .iter()
+            .position(|(area, _)| contains(Some(*area), column, row))
+    }
+
+    /// What the pointer lights on the HOST tab at a screen cell.
+    pub(super) fn hovered_host(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        self.host_button_at(column, row)
+            .map(HoverTarget::HostButton)
+            .or_else(|| self.host_link_at(column, row).map(HoverTarget::HostLink))
+    }
+
+    /// A click on a HOST button works it; one on a preview link opens it
+    /// in the browser.
     pub(super) fn click_host(&mut self, column: u16, row: u16) {
         if let Some(index) = self.host_button_at(column, row) {
             let (_, action) = self.host.cloud.buttons[index];
             self.request_host_action(action);
+        } else if let Some(index) = self.host_link_at(column, row) {
+            let url = self.host.cloud.links[index].1.clone();
+            self.open_link(&url);
         }
     }
 
