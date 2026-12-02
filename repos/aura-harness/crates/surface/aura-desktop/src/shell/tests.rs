@@ -37,6 +37,9 @@ pub(super) fn stage() -> Stage {
         verbose: false,
         tabs_file: None,
         selection_file: None,
+        // The grid's chat, which most tests read; the native chat's
+        // tests turn it on (`set_host_chat`).
+        native_chat: false,
     };
     let now = Instant::now();
     let mut shell = Shell::new(events, &options, now);

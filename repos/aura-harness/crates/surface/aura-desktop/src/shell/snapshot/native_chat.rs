@@ -18,9 +18,22 @@ fn attachment(kind: AttachmentKind, name: &str, label: usize) -> AttachmentView 
         label,
         workspace_path: String::new(),
         local_path: None,
-        preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![0_u8; 8])),
+        preview: (kind == AttachmentKind::Image).then(png),
         state: aura_ui::events::UploadState::Stored,
     }
+}
+
+/// A small picture, so the snapshot shows a real thumbnail.
+fn png() -> Arc<[u8]> {
+    let image = image::RgbaImage::from_fn(64, 48, |x, y| {
+        let shade = u8::try_from((x * 4) % 256).unwrap_or(0);
+        image::Rgba([shade, 120, u8::try_from(y * 5).unwrap_or(0), 255])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("encode");
+    Arc::from(bytes.into_inner())
 }
 
 #[test]
@@ -47,6 +60,15 @@ fn the_native_chat_paints_messages_code_and_attachments() {
     );
     let view = h.shell.tabs.front().tui.chat_view().expect("handed over");
     assert_eq!(view.doc.blocks.len(), 2);
+    for _ in 0..500 {
+        if !h.shell.painter.chat().waiting() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        h.shell.dirty = true;
+        h.shell.frame(h.now);
+    }
+    h.shell.dirty = true;
     snapshot("native_chat", &mut h);
 }
 

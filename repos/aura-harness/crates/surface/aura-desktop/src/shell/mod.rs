@@ -104,6 +104,8 @@ pub struct Options {
     pub tabs_file: Option<PathBuf>,
     /// Where what the tabs had selected is kept between runs.
     pub selection_file: Option<PathBuf>,
+    /// Whether the window draws the chat itself (`chat::enabled`)
+    pub native_chat: bool,
 }
 
 /// What the shell asks of the window it is in.
@@ -216,6 +218,7 @@ fn tab_settings(options: &Options, appearance: aura_ui_terminal::Appearance) -> 
         appearance,
         alerts: aura_ui_terminal::AlertSettings::from_env(),
         measure: text::prose_cells,
+        native_chat: options.native_chat,
     }
 }
 

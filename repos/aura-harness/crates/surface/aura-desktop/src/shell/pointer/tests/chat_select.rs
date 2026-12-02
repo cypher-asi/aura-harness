@@ -263,3 +263,31 @@ fn the_selected_text_is_shaded_in_the_accent() {
     );
     assert!(shaded(&mut stage) > before, "a shade under the words");
 }
+
+#[test]
+fn the_columns_beside_the_scrollbar_drag_it_rather_than_select() {
+    let mut stage = native();
+    let more: Vec<UiCommand> = (0..60)
+        .map(|i| {
+            let words = format!("more words {i}");
+            UiCommand::ShowMessage(MessageData::new(
+                aura_ui::events::MessageRole::Assistant,
+                &words,
+            ))
+        })
+        .collect();
+    stage.shell.commands(more);
+    stage.draw();
+    let chat = stage.chat().area;
+    let beside = chat.right() - 3;
+    let from = super::support::cell_point(&stage, beside, chat.y + chat.height / 2);
+    let to = super::support::cell_point(&stage, beside, chat.y + 1);
+    let bar = crate::tab_bar::height(&stage.shell.metrics);
+    let on_grid = |at: Point| Point::new(at.x, at.y - bar);
+    stage.drag(on_grid(from), on_grid(to));
+    assert!(
+        stage.shell.tabs.front().tui.scroll_offset() > 0,
+        "it scrolled"
+    );
+    assert_eq!(stage.shell.chat_selection(), None, "nothing selected");
+}
