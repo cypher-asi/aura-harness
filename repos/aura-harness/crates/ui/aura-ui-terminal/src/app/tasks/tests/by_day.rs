@@ -239,3 +239,28 @@ fn selecting_a_task_opens_the_no_plan_group_of_its_day() {
     assert_eq!(list.selected(), 4, "its day's No Plan header is lit");
     assert_eq!(shape(&list)[4], "-No Plan", "and opened");
 }
+
+#[test]
+fn a_day_folds_to_its_header_and_selecting_its_work_opens_it() {
+    let mut app = two_days();
+    app.task_list.toggle_day(0);
+    assert_eq!(
+        shape(app.task_list()),
+        ["=2026-03-04", "=2026-03-02", "-No Plan", "o"],
+        "the newer day folded, the older open"
+    );
+    assert_eq!(app.task_list().selected(), 2, "never on a header");
+    app.task_list.toggle_day(1);
+    assert_eq!(shape(app.task_list()), ["=2026-03-04", "=2026-03-02"]);
+    app.task_list.toggle_day(0);
+    assert_eq!(
+        shape(app.task_list())[..3],
+        ["=2026-03-04", "-No Plan", "n"]
+    );
+    assert!(!app.task_list.select_task("old"), "a request has no row");
+    assert_eq!(
+        shape(app.task_list())[3..],
+        ["=2026-03-02", "-No Plan", "o"],
+        "its folded day opens to its group"
+    );
+}

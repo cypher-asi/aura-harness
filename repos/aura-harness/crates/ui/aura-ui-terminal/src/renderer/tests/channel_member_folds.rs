@@ -48,7 +48,7 @@ fn test_a_member_starts_folded_over_its_subagents_with_a_marker() {
     let rows = render_rows(&mut app, 140);
     assert!(row_with(&rows, "reviewer").contains("▸  reviewer"));
     assert!(!rows.iter().any(|row| row.contains("Read the parser")));
-    assert!(row_with(&rows, "Coordinator").contains("@  Coordinator"));
+    assert!(row_with(&rows, "Coordinator").contains("●  Coordinator"));
 }
 
 #[test]
@@ -75,5 +75,5 @@ fn test_a_folded_member_spins_while_a_subagent_under_it_works() {
         !row.contains('▸'),
         "the spinner stands in for the marker: {row}"
     );
-    assert!(!row.contains('@'), "{row}");
+    assert!(!row.contains('●'), "no dot: {row}");
 }

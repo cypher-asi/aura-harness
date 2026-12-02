@@ -15,6 +15,8 @@ fn containers(rows: &[TaskRow], at: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut depth = row.depth();
     let mut in_round = matches!(row, TaskRow::Item { in_round: true, .. });
+    // Past its group's header, only the day it is under contains it.
+    let mut in_group = false;
     for (i, &above) in rows[..at].iter().enumerate().rev() {
         if depth > 0 {
             if above.depth() < depth {
@@ -29,7 +31,11 @@ fn containers(rows: &[TaskRow], at: usize) -> Vec<usize> {
                 out.push(i);
                 in_round = false;
             }
-            TaskRow::Plan { .. } => {
+            TaskRow::Plan { .. } if !in_group => {
+                out.push(i);
+                in_group = true;
+            }
+            TaskRow::Day { .. } => {
                 out.push(i);
                 break;
             }
@@ -74,6 +80,7 @@ impl TaskList {
             self.rebuild(None);
             return false;
         };
+        self.day_folds.remove(&day);
         let group_key = match group.and_then(|plan| self.plans.get(plan)) {
             Some(plan) => {
                 let path = plan.path.clone();
@@ -156,7 +163,11 @@ impl TaskList {
         let plan_path = |plan: usize| self.plans.get(plan).map(|plan| plan.path.clone());
         let task_id = |task: usize| self.tasks.get(task).map(|task| task.id.clone());
         match row {
-            TaskRow::Day { .. } => None,
+            // The highlight is never on a day, so it stays where it is.
+            TaskRow::Day { day, .. } => {
+                self.day_folds.insert(day, open);
+                self.selected_key()
+            }
             TaskRow::Plan {
                 plan: None, day, ..
             } => {
@@ -218,6 +229,21 @@ impl TaskList {
                 .get(&plan.path)
                 .copied()
                 .unwrap_or_else(|| self.is_current(plan) || plan.has_open_todos() || has_open_task)
+    }
+
+    /// Whether `day`'s groups show: as the user left it, else open.
+    pub(super) fn is_day_open(&self, day: Option<NaiveDate>) -> bool {
+        self.reveal || self.day_folds.get(&day).copied().unwrap_or(true)
+    }
+
+    /// Fold or open the day whose header is row `index`, the highlight
+    /// staying on what it shows; any other row stays as it is.
+    pub fn toggle_day(&mut self, index: usize) {
+        let Some(&row @ TaskRow::Day { open, .. }) = self.rows.get(index) else {
+            return;
+        };
+        let keep = self.set_open(row, !open);
+        self.rebuild(keep);
     }
 
     /// Whether the No Plan group of `day` is open: as the user left it,
