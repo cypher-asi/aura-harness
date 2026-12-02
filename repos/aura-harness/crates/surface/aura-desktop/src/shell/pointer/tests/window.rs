@@ -200,3 +200,37 @@ fn panel_tabs_and_dividers_belong_to_the_window() {
     assert_eq!(after.right(), before.right());
     assert_eq!(after.x, before.x + 10, "{before:?} → {after:?}");
 }
+
+#[test]
+fn clicking_a_panel_tab_swipes_its_accent_frame_by_frame_until_it_rests() {
+    use aura_ui_terminal::animation::{AccentSpan, TAB_SWIPE};
+
+    let mut stage = stage();
+    stage.seed(false);
+    stage.draw();
+    let terminal = PaneTab::Chat(ChatTab::Terminal);
+    let tab = stage.shell.chrome.spot(terminal).expect("the tab is drawn");
+    stage.drag(tab, tab);
+    assert_eq!(
+        stage.chat().active,
+        Some(terminal),
+        "the label is lit at once"
+    );
+    assert_eq!(
+        stage.chat().accent,
+        Some(AccentSpan::on(0)),
+        "the first frame starts on CHAT"
+    );
+    assert!(stage.shell.dirty(), "the swipe asks for the next frame");
+
+    stage.now += Duration::from_millis(40);
+    stage.draw();
+    let midway = stage.chat().accent.expect("a tab shown");
+    assert!(midway.start > 0.0 && midway.start < 1.0, "{midway:?}");
+    assert!(stage.shell.dirty());
+
+    stage.now += TAB_SWIPE;
+    stage.draw();
+    assert_eq!(stage.chat().accent, Some(AccentSpan::on(1)));
+    assert!(!stage.shell.dirty(), "at rest, no more frames");
+}

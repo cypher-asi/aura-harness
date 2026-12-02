@@ -1,4 +1,5 @@
 use super::*;
+use crate::renderer::tabs::IconTab;
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
 
 const TABS: [&str; 2] = ["CHAT", "TERMINAL"];
@@ -8,7 +9,8 @@ fn draw<T: Copy + PartialEq>(width: u16, height: u16, header: &PanelHeader<'_, T
     terminal
         .draw(|frame| {
             let (bar, _) = split(frame.area(), header.hosted);
-            render_panel_header(frame, bar, header, &Theme::cyber());
+            let accent = header.tabs.resting_accent();
+            render_panel_header(frame, bar, header, accent, &Theme::cyber());
         })
         .unwrap();
     terminal.backend().buffer().clone()
@@ -22,16 +24,16 @@ fn row(buffer: &Buffer, y: u16) -> String {
 
 fn chat_header(width: u16, hovered: Option<usize>) -> PanelHeader<'static, usize> {
     PanelHeader {
-        layout: TabLayout::new([0, 1], |i| TABS[i], |i| TABS[i], width),
-        active: Some(0),
-        hovered,
+        tabs: Tabs::new(
+            TabLayout::new([0, 1], |i| TABS[i], |i| TABS[i], width),
+            Some(0),
+            hovered,
+        ),
         title: None,
         info: None,
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     }
 }
@@ -91,19 +93,15 @@ fn hosted_tabbed_bars_tell_the_front_end_their_tabs() {
     let area = Rect::new(4, 1, 30, 12);
     let bar = Rect::new(4, 1, 30, 2);
     let tabs = PanelHeader {
-        layout: ChatTab::layout(30),
-        active: Some(ChatTab::Terminal),
-        hovered: None,
+        tabs: Tabs::new(ChatTab::layout(30), Some(ChatTab::Terminal), None),
         title: None,
         info: None,
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: true,
     };
-    let chrome = tabs.chrome(Pane::Chat, area, bar);
+    let chrome = tabs.chrome((Pane::Chat, area, bar), None);
     assert_eq!(
         chrome.tabs,
         [
@@ -123,26 +121,22 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
     let area = Rect::new(4, 1, 30, 12);
     let bar = Rect::new(4, 1, 30, 2);
     let titled = PanelHeader::<()> {
-        layout: TabLayout::untabbed(30),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(30),
         title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: true,
     };
-    let chrome = titled.chrome(Pane::Records, area, bar);
+    let chrome = titled.chrome((Pane::Records, area, bar), None);
     assert!(!chrome.closable);
     assert!(
         PanelHeader {
             close: Some(false),
             ..titled
         }
-        .chrome(Pane::Chat, area, bar)
+        .chrome((Pane::Chat, area, bar), None)
         .closable
     );
     assert!(chrome.tabs.is_empty());
@@ -155,16 +149,12 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
 #[test]
 fn titles_are_in_capitals_like_the_tab_labels_and_paths_keep_their_case() {
     let header = |title| PanelHeader::<()> {
-        layout: TabLayout::untabbed(30),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(30),
         title: Some(title),
         info: None,
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     };
     let (area, bar) = (Rect::new(0, 0, 30, 10), Rect::new(0, 0, 30, 2));
@@ -175,7 +165,7 @@ fn titles_are_in_capitals_like_the_tab_labels_and_paths_keep_their_case() {
         let header = header(title);
         let drawn = draw(30, 10, &header);
         assert_eq!(row(&drawn, 1), format!("│ {shown:<27}│"));
-        let chrome = header.chrome(Pane::Chat, area, bar);
+        let chrome = header.chrome((Pane::Chat, area, bar), None);
         assert_eq!(chrome.title.as_deref(), Some(shown), "the desktop's");
     }
 }
@@ -183,16 +173,12 @@ fn titles_are_in_capitals_like_the_tab_labels_and_paths_keep_their_case() {
 #[test]
 fn untabbed_bars_show_the_title_and_shorten_the_info() {
     let header = |width| PanelHeader::<()> {
-        layout: TabLayout::untabbed(width),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(width),
         title: Some(Title::Name("KERNEL")),
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     };
     let wide = draw(30, 10, &header(30));
@@ -209,16 +195,16 @@ fn untabbed_bars_show_the_title_and_shorten_the_info() {
 fn tabs_with_an_info_cell_keep_the_count_on_the_right() {
     const LABELS: [&str; 2] = ["KERNEL", "MEMBERS"];
     let header = |width| PanelHeader {
-        layout: TabLayout::with_info([0, 1], |i| LABELS[i], |i| &LABELS[i][..3], width),
-        active: Some(0),
-        hovered: None,
+        tabs: Tabs::new(
+            TabLayout::with_info([0, 1], |i| LABELS[i], |i| &LABELS[i][..3], width),
+            Some(0),
+            None,
+        ),
         title: None,
         info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     };
     let wide = draw(40, 10, &header(40));
@@ -238,16 +224,12 @@ fn tabs_with_an_info_cell_keep_the_count_on_the_right() {
 #[test]
 fn closable_bars_end_in_a_close_button_lit_under_the_pointer() {
     let header = |hovered| PanelHeader::<()> {
-        layout: TabLayout::untabbed(30),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(30),
         title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(hovered),
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     };
     let idle = draw(30, 10, &header(false));
@@ -309,9 +291,14 @@ fn side_header(
 ) -> PanelHeader<'static, SidePanelTab> {
     let end = side_end(width, buttons);
     PanelHeader {
-        layout: SidePanelTab::layout(end.tabs, false),
-        active: Some(active),
-        hovered: None,
+        tabs: Tabs {
+            icon_tab: Some(IconTab {
+                tab: SidePanelTab::Host,
+                icon: SidePanelTab::Host.icon().unwrap(),
+                cell: end.icon,
+            }),
+            ..Tabs::new(SidePanelTab::layout(end.tabs, false), Some(active), None)
+        },
         title: None,
         info: None,
         close: None,
@@ -324,12 +311,6 @@ fn side_header(
             on,
             hovered: false,
             cell: end.scope,
-        }),
-        lead_icons: Vec::new(),
-        icon_tab: Some(IconTab {
-            tab: SidePanelTab::Host,
-            icon: SidePanelTab::Host.icon().unwrap(),
-            cell: end.icon,
         }),
         hosted: false,
     }
@@ -465,9 +446,7 @@ fn tabs_too_many_for_a_tight_button_keep_a_padded_one() {
 #[test]
 fn the_expand_button_sits_left_of_a_close_button() {
     let header = PanelHeader::<()> {
-        layout: TabLayout::untabbed(30),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(30),
         title: Some(Title::Name("RECORD #60")),
         info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
         close: Some(false),
@@ -477,8 +456,6 @@ fn the_expand_button_sits_left_of_a_close_button() {
             cell: expand_cell(Rect::new(0, 0, 30, 3), true),
         }),
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted: false,
     };
     let buffer = draw(30, 10, &header);

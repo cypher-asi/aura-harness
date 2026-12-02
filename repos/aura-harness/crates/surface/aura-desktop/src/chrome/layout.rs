@@ -1,11 +1,12 @@
 //! Where the bars' boxes and the dividers' bands sit, and what a point
 //! is over.
 
-use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Kind, Layout, Model, SIDE};
+use super::tabs::TabStrip;
+use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Layout, Model, SIDE};
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid;
 use crate::tab_bar::unit;
-use aura_ui_terminal::{Pane, PaneChrome, PaneTab, SideScope};
+use aura_ui_terminal::{Pane, PaneChrome, SideScope};
 use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -133,32 +134,25 @@ impl Layout {
         if bar.scope.is_some_and(|(scope, _)| scope.contains(at)) {
             return Some(Hit::Scope(bar.pane));
         }
-        if let Some((_, tab)) = bar.icons().find(|(icon, _)| icon.contains(at)) {
-            return Some(Hit::Tab(tab));
-        }
-        let tab = bar.boxes.iter().find_map(|boxed| match boxed.kind {
-            Kind::Tab(tab) if boxed.rect.contains(at) => Some(tab),
-            _ => None,
-        });
-        Some(tab.map_or(Hit::Bar(bar.pane), Hit::Tab))
+        Some(bar.tabs.hit(at).map_or(Hit::Bar(bar.pane), Hit::Tab))
     }
 }
 
 /// The sizes one bar's boxes are laid out with.
-struct Row {
-    unit: f32,
-    height: f32,
-    top: f32,
-    gap: f32,
-    start: f32,
+pub(super) struct Row {
+    pub unit: f32,
+    pub height: f32,
+    pub top: f32,
+    pub gap: f32,
+    pub start: f32,
     /// Where the room for boxes ends; moves left as boxes take the
     /// right end
-    end: f32,
+    pub end: f32,
 }
 
 impl Row {
     /// How wide the box of `text` is.
-    fn width(&self, text: &str) -> f32 {
+    pub(super) fn width(&self, text: &str) -> f32 {
         ((text.width() as f32 + 2.0 * SIDE) * self.unit).round()
     }
 
@@ -185,19 +179,6 @@ impl Row {
             );
             self.end = rect.x - self.gap;
             (rect, on)
-        })
-    }
-
-    /// The square box of `tab`, drawn as its icon, at the right end,
-    /// when there is room.
-    fn icon_tab(&mut self, tab: PaneTab) -> Option<(Rectangle, PaneTab)> {
-        (self.end - self.start >= 4.0 * self.height).then(|| {
-            let rect = Rectangle::new(
-                Point::new(self.end - self.height, self.top),
-                Size::new(self.height, self.height),
-            );
-            self.end = rect.x - self.gap;
-            (rect, tab)
         })
     }
 }
@@ -233,50 +214,23 @@ fn row(model: &Model, rect: Rectangle) -> Row {
     }
 }
 
-/// The title and tab labels, short or long.
-fn items(pane: &PaneChrome, short: bool) -> Vec<(String, Kind)> {
-    let title = pane.title.iter().map(|t| (t.clone(), Kind::Title));
-    let tabs = pane.tabs.iter().map(|&tab| {
-        let label = if short {
-            tab.short_label()
-        } else {
-            tab.label()
-        };
-        (label.to_string(), Kind::Tab(tab))
-    });
-    title.chain(tabs).collect()
-}
-
-/// The label boxes packed from the left, and where the next would
-/// start: short labels when the long ones don't fit, and boxes that
-/// still don't fit left out.
-fn label_boxes(row: &Row, pane: &PaneChrome) -> (Vec<Boxed>, f32) {
-    let room = |items: &[(String, Kind)]| {
-        items
-            .iter()
-            .map(|(text, _)| row.width(text) + row.gap)
-            .sum::<f32>()
-            - row.gap
-            <= row.end - row.start
+/// The title's box at the left of `row` when there is room for it, and
+/// where the tabs after it start. A title too wide for the bar leaves no
+/// room for them either.
+fn title_box(row: &Row, pane: &PaneChrome) -> (Option<Boxed>, f32) {
+    let Some(text) = &pane.title else {
+        return (None, row.start);
     };
-    let long = items(pane, false);
-    let items = if room(&long) { long } else { items(pane, true) };
-
-    let mut boxes = Vec::with_capacity(items.len());
-    let mut x = row.start;
-    for (text, kind) in items {
-        let w = row.width(&text);
-        if x + w > row.end {
-            break;
-        }
-        boxes.push(Boxed {
-            rect: Rectangle::new(Point::new(x, row.top), Size::new(w, row.height)),
-            text,
-            kind,
-        });
-        x += w + row.gap;
+    let w = row.width(text);
+    if row.start + w > row.end {
+        return (None, row.end + 1.0);
     }
-    (boxes, x)
+    let rect = Rectangle::new(Point::new(row.start, row.top), Size::new(w, row.height));
+    let boxed = Boxed {
+        rect,
+        text: text.clone(),
+    };
+    (Some(boxed), row.start + w + row.gap)
 }
 
 /// The panel's info, long or short, if one fits right of `after`.
@@ -303,18 +257,10 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
         .expand
         .and_then(|expanded| Some((row.square(true)?, expanded)));
     let scope = pane.scope.and_then(|on| row.scope(on));
-    let icon_tab = pane.icon_tab.and_then(|tab| row.icon_tab(tab));
-    // The other icon tabs go left of it, placed from the right: ARCHIVE's
-    // box, then INTEGRATIONS' plug, before BENCH's wrench.
-    let mut lead_icon_tabs: Vec<(Rectangle, PaneTab)> = pane
-        .lead_icon_tabs
-        .iter()
-        .rev()
-        .map_while(|&tab| row.icon_tab(tab))
-        .collect();
-    lead_icon_tabs.reverse();
-    let (boxes, x) = label_boxes(&row, pane);
-    let after = if boxes.is_empty() {
+    let mut tabs = TabStrip::place_icons(&mut row, pane);
+    let (title, x) = title_box(&row, pane);
+    let x = tabs.place_labels(&row, pane, x);
+    let after = if title.is_none() && tabs.labels.is_empty() {
         row.start
     } else {
         x + row.gap
@@ -323,13 +269,11 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
     BarLayout {
         pane: pane.pane,
         rect,
-        active: pane.active,
-        boxes,
+        title,
+        tabs,
         info,
         close,
         expand,
         scope,
-        icon_tab,
-        lead_icon_tabs,
     }
 }

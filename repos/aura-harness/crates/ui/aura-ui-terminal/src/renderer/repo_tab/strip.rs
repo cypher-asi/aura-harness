@@ -4,7 +4,7 @@
 
 use crate::app::repo_tab::RepoFilter;
 use crate::app::HoverTarget;
-use crate::renderer::header::tab_style;
+use crate::renderer::tabs::tab_style;
 use crate::view::{BodyView, ListRow, ListView, PaneView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::text::{Line, Span};
