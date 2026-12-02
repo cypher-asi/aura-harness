@@ -64,7 +64,7 @@ fn stream(content: &str, chunks: impl Iterator<Item = usize>, width: usize) {
         }
         let so_far = &content[..end];
         let render = |text: &str| at_once(text, width, &theme);
-        settled.extend(so_far, &mut laid, render, (width, &theme));
+        settled.extend(so_far, &mut laid, render, ((width, false), &theme));
         let whole = at_once(so_far, width, &theme);
         assert_eq!(laid.lines, whole.lines, "lines after {so_far:?}");
         assert_eq!(laid.codes, whole.codes, "copy buttons after {so_far:?}");
@@ -289,7 +289,7 @@ fn a_reply_that_was_replaced_is_laid_out_again() {
         "```rust\nlet x = 1;\n",
         "```rust\nlet y = 2;\nlet z",
     ] {
-        settled.extend(content, &mut laid, render, (60, &theme));
+        settled.extend(content, &mut laid, render, ((60, false), &theme));
         let whole = render(content);
         assert_eq!(laid.lines, whole.lines, "{content:?}");
         assert_eq!(laid.codes, whole.codes, "{content:?}");
@@ -313,7 +313,7 @@ fn only_what_is_still_being_written_is_laid_out_again() {
             seen.borrow_mut().push(text.len());
             at_once(text, 80, &theme)
         };
-        settled.extend(&so_far, &mut laid, render, (80, &theme));
+        settled.extend(&so_far, &mut laid, render, ((80, false), &theme));
     }
     let longest = seen.borrow().iter().copied().max().unwrap_or(0);
     assert!(reply.len() > 20_000, "{}", reply.len());
@@ -342,7 +342,7 @@ fn a_long_code_block_streamed_highlights_each_line_once() {
     let mut frames = 0;
     for end in (1..=reply.len()).step_by(397).chain([reply.len()]) {
         frames += 1;
-        settled.extend(&reply[..end], &mut laid, render, (80, &theme));
+        settled.extend(&reply[..end], &mut laid, render, ((80, false), &theme));
     }
     // Each line once, and the last two of each frame again.
     let highlighted = settled.highlighted().expect("the block is still open");

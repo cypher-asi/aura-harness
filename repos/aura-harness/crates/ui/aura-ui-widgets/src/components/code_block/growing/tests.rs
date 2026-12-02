@@ -16,7 +16,7 @@ fn at_once(lines: &[String], theme: &Theme) -> (Vec<Line<'static>>, Option<Range
         language: "rust".to_string(),
         lines: lines.to_vec(),
     };
-    block.layout(theme, 80, true)
+    block.layout(theme, 80, Some(false))
 }
 
 /// Draw `block` afresh into `out`, saying whether any of it was plain.
@@ -25,7 +25,7 @@ fn draw(
     out: &mut Vec<Line<'static>>,
     theme: &Theme,
 ) -> (Option<Range<usize>>, bool) {
-    noting_plain(|| block.draw(out, 0, (&[], true), (theme, 80)))
+    noting_plain(|| block.draw(out, 0, (&[], Some(false)), (theme, 80)))
 }
 
 fn text_of(lines: &[Line<'_>]) -> Vec<String> {
@@ -130,7 +130,7 @@ fn the_costs_of_a_long_block() {
     let started = Instant::now();
     let spans: Vec<_> = lines.iter().map(|line| plain_spans(line, &theme)).collect();
     println!("plain spans of every line: {:.2} ms", ms(started));
-    let frame = CodeBox::new("rust", 60, 80, true);
+    let frame = CodeBox::new("rust", 60, 80, Some(false));
     let started = Instant::now();
     let mut rows = Vec::new();
     for spans in &spans {

@@ -209,10 +209,10 @@ fn copy_button_sits_in_the_top_border_of_a_widened_short_block() {
     let theme = Theme::cyber();
     let block = CodeBlock::new("bash", "ls");
     let plain = block.render(&theme, 80);
-    let (lines, button) = block.render_copyable(&theme, 80);
+    let (lines, button) = block.render_copyable(&theme, 80, false);
     assert_boxed(&lines, 80);
     let button = button.expect("the button fits in 80 columns");
-    assert_eq!(columns(&lines[0], button.clone()), COPY_BUTTON);
+    assert_eq!(columns(&lines[0], button.clone()), copy_button(false));
     let top = text_of(&lines[0]);
     assert!(top.starts_with("╭─ Shell ─"), "{top:?}");
     assert!(top.ends_with(" ⧉ Copy ─╮"), "{top:?}");
@@ -225,9 +225,25 @@ fn copy_button_sits_in_the_top_border_of_a_widened_short_block() {
 }
 
 #[test]
+fn a_hosted_copy_button_takes_the_same_columns_with_the_icons_codepoint() {
+    let theme = Theme::cyber();
+    let block = CodeBlock::new("bash", "ls");
+    let (plain, at) = block.render_copyable(&theme, 80, false);
+    let (hosted, hosted_at) = block.render_copyable(&theme, 80, true);
+    assert_eq!(at, hosted_at);
+    let button = hosted_at.expect("the button fits");
+    let drawn = columns(&hosted[0], button);
+    assert_eq!(drawn, format!(" {} Copy ", Icon::Copy.hosted()));
+    assert_eq!(
+        display_width(&text_of(&plain[0])),
+        display_width(&text_of(&hosted[0]))
+    );
+}
+
+#[test]
 fn copy_button_is_left_out_when_the_box_is_too_narrow() {
     let theme = Theme::cyber();
-    let (lines, button) = CodeBlock::new("bash", "ls").render_copyable(&theme, 16);
+    let (lines, button) = CodeBlock::new("bash", "ls").render_copyable(&theme, 16, false);
     assert_boxed(&lines, 16);
     assert_eq!(button, None);
     assert!(
@@ -249,7 +265,7 @@ fn plain_render_never_shows_the_copy_button() {
 #[test]
 fn selecting_a_copyable_block_copies_just_its_code() {
     let theme = Theme::cyber();
-    let (lines, button) = CodeBlock::new("bash", "echo hi\nls").render_copyable(&theme, 80);
+    let (lines, button) = CodeBlock::new("bash", "echo hi\nls").render_copyable(&theme, 80, false);
     assert!(button.is_some());
     let copied = unframe_code(&screen_rows(&lines, "  "));
     assert_eq!(copied, ["echo hi", "ls"]);
@@ -287,7 +303,7 @@ fn a_code_block_grown_a_line_at_a_time_is_drawn_as_at_once() {
                     language: language.to_string(),
                     lines: lines.iter().copied().map(untabbed).collect(),
                 };
-                block.layout(&theme, width, copyable)
+                block.layout(&theme, width, copyable.then_some(false))
             };
             let mut block = GrowingCodeBlock::new(language);
             let mut out = vec![Line::from("above")];
@@ -295,7 +311,12 @@ fn a_code_block_grown_a_line_at_a_time_is_drawn_as_at_once() {
             for (i, line) in GROWING.iter().enumerate() {
                 let next = GROWING.get(i + 1).map_or("", |next| half(next));
                 for after in [&[half(line)][..], &[line], &[line, next]] {
-                    let button = block.draw(&mut out, 1, (after, copyable), (&theme, width));
+                    let button = block.draw(
+                        &mut out,
+                        1,
+                        (after, copyable.then_some(false)),
+                        (&theme, width),
+                    );
                     drawn_after += after.len();
                     let whole = at_once(&[&GROWING[..i], after].concat());
                     assert_eq!(
@@ -307,7 +328,12 @@ fn a_code_block_grown_a_line_at_a_time_is_drawn_as_at_once() {
                 }
                 block.push_line(line, &theme);
             }
-            let button = block.draw(&mut out, 1, (&[], copyable), (&theme, width));
+            let button = block.draw(
+                &mut out,
+                1,
+                (&[], copyable.then_some(false)),
+                (&theme, width),
+            );
             let whole = at_once(&GROWING);
             assert_eq!(
                 (&out[1..], button),

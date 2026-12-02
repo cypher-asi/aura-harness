@@ -78,11 +78,13 @@ pub enum Icon {
     Agent,
     /// A key, for secrets (`password`)
     Key,
+    /// Minus, fold (`subtract`)
+    Subtract,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -108,6 +110,7 @@ impl Icon {
         Self::Search,
         Self::Agent,
         Self::Key,
+        Self::Subtract,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -138,6 +141,7 @@ impl Icon {
             Self::Search => "⌕",
             Self::Agent => "@",
             Self::Key => "⚿",
+            Self::Subtract => "—",
         }
     }
 
@@ -174,6 +178,7 @@ impl Icon {
             Self::Search => "\u{10F016}",
             Self::Agent => "\u{10F017}",
             Self::Key => "\u{10F018}",
+            Self::Subtract => "\u{10F019}",
         }
     }
 
@@ -234,6 +239,7 @@ impl Icon {
             Self::Search => "search",
             Self::Agent => "bot",
             Self::Key => "password",
+            Self::Subtract => "subtract",
         }
     }
 
@@ -265,6 +271,7 @@ impl Icon {
             Self::Search => carbon::SEARCH,
             Self::Agent => carbon::AGENT,
             Self::Key => carbon::KEY,
+            Self::Subtract => carbon::SUBTRACT,
         }
     }
 

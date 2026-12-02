@@ -56,6 +56,7 @@ mod copy_buttons;
 mod day_colors;
 mod drag_scroll;
 mod edge_gaps;
+mod hosted_icons;
 mod input_box;
 mod input_overlays;
 mod list_padding;

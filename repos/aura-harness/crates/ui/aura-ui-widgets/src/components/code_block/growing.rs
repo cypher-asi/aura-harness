@@ -114,7 +114,8 @@ impl GrowingCodeBlock {
     /// Draw the block into `out` from `at` on: its whole lines, then
     /// `after`, the lines not yet added, such as one still being written;
     /// at most `max_width` wide, its top border carrying the copy button
-    /// when `copyable` and there is room. Returns the columns the button
+    /// when `copyable` (`Some(hosted)`, see [`super::copy_button`]) and
+    /// there is room. Returns the columns the button
     /// takes on the top border, `out[at]`, when it was drawn.
     ///
     /// `out[at..]` holds what the last draw from `at` put there, unless
@@ -124,7 +125,7 @@ impl GrowingCodeBlock {
         &mut self,
         out: &mut Vec<Line<'static>>,
         at: usize,
-        (after, copyable): (&[&str], bool),
+        (after, copyable): (&[&str], Option<bool>),
         (theme, max_width): (&Theme, usize),
     ) -> Option<Range<usize>> {
         self.catch_up(theme);

@@ -129,7 +129,7 @@ fn the_hovered_row_shows_its_actions_and_long_text_is_cut() {
 
     let shown = &rows[row];
     assert!(shown.contains("…"), "{shown:?}");
-    assert!(shown.contains("Send Now ⏎  ✎  ✕"), "{shown:?}");
+    assert!(shown.contains("Send Now →  ✎  ✕"), "{shown:?}");
     let (_, label) = row_with(&rows, "/compact").expect("label row");
     assert!(!label.contains("Send Now"), "{label:?}");
 }
@@ -142,7 +142,7 @@ fn the_keyboard_row_shows_actions_without_a_pencil_for_labels() {
     let rows = rows(&mut app);
 
     let (_, label) = row_with(&rows, "/compact").expect("label row");
-    assert!(label.contains("Send Now ⏎     ✕"), "{label:?}");
+    assert!(label.contains("Send Now →     ✕"), "{label:?}");
     assert!(
         row_with(&rows, "Esc back").is_none(),
         "no keys in the header"
