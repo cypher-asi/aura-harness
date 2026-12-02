@@ -218,10 +218,13 @@ async fn opening_200_agents_holds_at_most_the_idle_session_cap() {
 #[cfg(feature = "dhat-heap")]
 const REGISTRY_CHANGE_BYTES: u64 = 64 * 1024;
 
-/// Run with `--features dhat-heap --lib -- registry_changes --test-threads 1`;
-/// dhat counts the bytes, and is only the allocator with that feature.
+/// Run with `--features dhat-heap --lib -- --ignored registry_changes
+/// --test-threads 1`; dhat counts the bytes, and is only the allocator
+/// with that feature. It counts every thread's bytes, so tests running
+/// beside this one (as `--all-features` runs them) add theirs.
 #[cfg(feature = "dhat-heap")]
 #[tokio::test]
+#[ignore = "dhat counts every running test's bytes: run it alone, --ignored --test-threads 1"]
 async fn registry_changes_allocate_little_with_200_agents() {
     let (fixture, _commands) = fixture();
     let mut registry = subagents::lock(&fixture.hub.registry);

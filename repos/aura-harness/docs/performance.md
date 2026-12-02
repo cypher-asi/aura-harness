@@ -166,8 +166,9 @@ and builds rows only for the agents that changed, instead of encoding
 every agent to find them. With 200 agents a change (a title, an
 archive, a new agent) allocates 37 KiB instead of 318 KiB;
 `registry_changes_allocate_little_with_200_agents` in `load/budget.rs`
-holds it under 64 KiB (`--features dhat-heap --lib -- registry_changes
---test-threads 1`). What is written was already only the changed rows,
+holds it under 64 KiB (`--features dhat-heap --lib -- --ignored
+registry_changes --test-threads 1`; ignored otherwise, since dhat would
+count the bytes of every test running beside it). What is written was already only the changed rows,
 in one batch.
 
 ## Responsiveness
