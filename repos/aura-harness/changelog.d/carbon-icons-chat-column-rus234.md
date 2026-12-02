@@ -20,3 +20,5 @@
 
 - The desktop's hand-drawn `⤢` and `⤡`, now Carbon's `maximize` and
   `minimize`.
+- `aura-desktop`'s `shell/mod.rs` was back over 500 lines on main; the
+  power menu's exit and the session's end move to `shell/power.rs`.

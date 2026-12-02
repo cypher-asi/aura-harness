@@ -217,9 +217,16 @@ impl TaskList {
                 None if body.rows.is_empty() => continue,
                 None => self.is_no_plan_open(section.day),
             };
+            let day_open = self.is_day_open(section.day);
             if day != Some(section.day) {
                 day = Some(section.day);
-                rows.push(TaskRow::Day { day: section.day });
+                rows.push(TaskRow::Day {
+                    day: section.day,
+                    open: day_open,
+                });
+            }
+            if !day_open {
+                continue;
             }
             rows.push(TaskRow::Plan {
                 plan: section.group,

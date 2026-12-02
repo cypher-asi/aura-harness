@@ -55,7 +55,8 @@ impl Tabs {
             | UiCommand::SetChannels(_)
             | UiCommand::SetModels { .. }
             | UiCommand::SetApiStatus { .. }
-            | UiCommand::SetDbSync(_) => self.deliver_to_all(command),
+            | UiCommand::SetDbSync(_)
+            | UiCommand::PowerProgress(_) => self.deliver_to_all(command),
             other => self.deliver_to_active(other),
         }
     }

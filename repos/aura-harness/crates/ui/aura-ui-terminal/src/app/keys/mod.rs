@@ -73,6 +73,7 @@ impl App {
     /// A key for the modal on top, which takes every key while it is open.
     fn modal_key(&mut self, modal: ModalKind, key: KeyEvent) {
         match modal {
+            ModalKind::Power => self.power_key(key),
             ModalKind::Approval => self.handle_approval_key(key),
             ModalKind::Dialog(Dialog::Help) => self.help_key(key),
             ModalKind::Dialog(Dialog::ProjectInfo | Dialog::Context) => self.close_dialog(),

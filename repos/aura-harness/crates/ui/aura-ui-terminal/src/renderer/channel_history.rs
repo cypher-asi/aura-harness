@@ -1,22 +1,26 @@
 //! The HISTORY tab of an open channel's side panel: every message the user
-//! sent in the channel, newest first, drawn as MEMBERS draws its members,
-//! two rows each.
+//! sent in the channel, newest first, under a foldable heading for each
+//! day they were sent on (see `day_heading`), drawn as MEMBERS draws its
+//! members, two rows each, as each heading takes. A click on a heading
+//! folds or opens its day.
 //!
 //! ```text
-//!  #  Make the footer links open in a new tab
+//!  ▾  TODAY
+//!
+//!  ●  Make the footer links open in a new tab
 //!     20:31 · to members
-//!  →  Plan the parser rewrite and split it…
+//!  ●  Plan the parser rewrite and split it…
 //!     11-27 09:12 · to the coordinator
-//!  P  Split the lexer from the parser
+//!  ●  Split the lexer from the parser
 //!     11-27 09:05 · plan · RUS3
 //! ```
 //!
-//! The first row is a list row: the kind of message in the icon column
-//! (`#` a post to the members, `→` a message typed to the coordinator,
-//! `P` a `/plan` request), then what it says. The second row is the
-//! muted detail row MEMBERS draws under each member: when it was sent and
-//! where it went, a `/plan` request with the code of the member planning
-//! it. Nothing is bold and only the icon column is gray.
+//! The first row is a list row: the neutral gray dot every agent row of
+//! the channel panel starts with, in the icon column, then what it says.
+//! The second row is the muted detail row MEMBERS draws under each
+//! member: when it was sent and where it went (to the members, to the
+//! coordinator, or a `/plan` request with the code of the member planning
+//! it). Nothing is bold and only the icon column is gray.
 //!
 //! A message longer than [`POST_SUMMARY_MIN_CHARS`] shows its one-line
 //! summary once the session sent one, else the message cut at a word.
@@ -25,11 +29,13 @@
 //! it.
 
 use super::chrome::{Body, ScrollView};
+use super::day_heading::day_heading;
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
-use crate::components::{CellState, StatusIcon, ROW_INSET};
+use crate::app::days::DayRow;
+use crate::app::{DayList, HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
+use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::{wants_summary, ChannelSummary, POST_SUMMARY_MIN_CHARS};
 use crate::view::{ListItem, ListRow, ListView, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -59,33 +65,36 @@ pub(super) fn render_channel_history(
     }
     let body = Body::items(app, (area, inner), HISTORY_ROWS);
     app.set_channel_history_rows(Some(body.rows()));
-    // A panel too short for an item's two rows still shows its text.
+    let all = app.channel_history_rows(&items);
+    // A panel too short for a row's two lines still shows its text.
     let visible = (body.visible() / HISTORY_ROWS).max(1);
-    let first = app.sync_channel_history_scroll(items.len(), visible);
+    let first = app.sync_channel_history_scroll(&all, &items, visible);
     let width = body.width();
-    let mut used = 0;
-    let mut rows = Vec::new();
-    for (index, item) in items.iter().enumerate().skip(first) {
-        if used >= body.visible() {
-            break;
-        }
-        rows.push(ListRow::Item(history_item(
-            app,
-            &channel,
-            (index, item),
-            width,
-            theme,
-        )));
-        used += HISTORY_ROWS;
-    }
+    let rows = all
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(body.visible().div_ceil(HISTORY_ROWS))
+        .map(|(at, &row)| match row {
+            DayRow::Day(day) => {
+                let open = app.channel_day_open(DayList::History, day);
+                let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(at));
+                ListRow::Heading(day_heading(day, open, at == 0, hovered))
+            }
+            DayRow::Item(index) => {
+                let item = (at, &items[index]);
+                ListRow::Item(history_item(app, &channel, item, width, theme))
+            }
+        })
+        .collect();
     let list = ListView {
         rows,
         first,
-        total: items.len(),
+        total: all.len(),
         ..ListView::default()
     };
     let scroll = ScrollView {
-        total: items.len() * HISTORY_ROWS,
+        total: all.len() * HISTORY_ROWS,
         visible: body.visible(),
         first: first * HISTORY_ROWS,
     };
@@ -93,8 +102,8 @@ pub(super) fn render_channel_history(
     body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// Item `index`: its kind and what it says, then, muted, when it was sent
-/// and where it went.
+/// An item on row `index` of the list: the dot and what it says, then,
+/// muted, when it was sent and where it went.
 fn history_item(
     app: &App,
     channel: &ChannelSummary,
@@ -105,7 +114,8 @@ fn history_item(
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(false, hovered);
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
-    let icon = StatusIcon::new(kind_mark(item.kind), theme.colors.muted);
+    let dot = StatusDot::Waiting;
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     ListItem {
         second: Some(SecondRow {
             guides: String::new(),
@@ -113,15 +123,6 @@ fn history_item(
             color: theme.colors.muted,
         }),
         ..ListItem::new(state, icon, shown_text(item, room))
-    }
-}
-
-/// The icon column of an item: where the message went.
-const fn kind_mark(kind: HistoryKind) -> &'static str {
-    match kind {
-        HistoryKind::Post => "#",
-        HistoryKind::Typed => "→",
-        HistoryKind::Plan => "P",
     }
 }
 

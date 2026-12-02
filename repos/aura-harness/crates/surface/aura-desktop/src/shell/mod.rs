@@ -32,6 +32,7 @@ mod glide;
 mod keys;
 mod pacing;
 mod pointer;
+mod power;
 mod present;
 mod refresh;
 mod screen;
@@ -54,7 +55,7 @@ use crate::tab::{Settings, Tab};
 use crate::tab_bar::{self, Bar};
 use crate::{text, theme};
 use aura_ui::events::{UiCommand, UiEvent};
-use aura_ui_terminal::ProseRow;
+use aura_ui_terminal::{PowerExit, ProseRow};
 use pointer::Pointer;
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
@@ -191,7 +192,18 @@ pub struct Shell {
     /// When the last frame was painted, as the time passed to it
     drawn: Instant,
     effects: Vec<Effect>,
+    /// How a tab's power menu said the window ends, once one did
+    power_exit: Option<PowerExit>,
     stats: Stats,
+}
+
+/// The split of projects over tabs kept from the last run, if any.
+fn saved_arrangement(options: &Options) -> Arrangement {
+    options
+        .tabs_file
+        .as_deref()
+        .map(router::load_arrangement)
+        .unwrap_or_default()
 }
 
 /// What every tab's terminal UI is set up with.
@@ -212,11 +224,7 @@ impl Shell {
         let settings = tab_settings(options, looks.appearance());
         let tui_theme = looks.theme();
         let now = Instant::now();
-        let saved = options
-            .tabs_file
-            .as_deref()
-            .map(router::load_arrangement)
-            .unwrap_or_default();
+        let saved = saved_arrangement(options);
         let font_size = theme::initial_font_size();
         let mut tabs = Tabs::new(events, settings, saved.clone());
         let selection = SelectionFile::open(options.selection_file.clone(), &mut tabs);
@@ -256,6 +264,7 @@ impl Shell {
             motion: false,
             drawn: now,
             effects: Vec::new(),
+            power_exit: None,
             stats: Stats::new(launched),
         }
     }
@@ -268,6 +277,7 @@ impl Shell {
 
     /// What the window is asked to do since this was last called.
     pub fn take_effects(&mut self) -> Vec<Effect> {
+        self.note_power_exit();
         std::mem::take(&mut self.effects)
     }
 
@@ -287,12 +297,6 @@ impl Shell {
         }
         self.raise_alerts();
         self.handled(started, &marks);
-    }
-
-    /// The session closed its end of the command channel.
-    #[allow(clippy::unused_self)] // told like everything else
-    pub fn session_ended(&self) {
-        tracing::warn!("the agent session closed its command channel");
     }
 
     /// The window is `size` of the display's pixels, `scale` of them to

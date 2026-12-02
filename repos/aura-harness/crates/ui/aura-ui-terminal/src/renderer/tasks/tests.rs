@@ -115,7 +115,7 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     };
     assert_eq!(
         lines[0].trim_end_matches(['┃', '│', ' ']),
-        " EARLIER",
+        " ▾  EARLIER",
         "{screen}"
     );
     assert!(lines[1].contains("No Plan"), "{screen}");
@@ -342,7 +342,7 @@ fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
     let lines: Vec<&str> = screen.lines().collect();
     assert_eq!(
         lines[0].trim_end_matches(['┃', '│', ' ']),
-        " TODAY",
+        " ▾  TODAY",
         "{screen}"
     );
     let arrow = lines[1].chars().position(|c| c == '▾');
@@ -351,7 +351,12 @@ fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
         Some(1),
         "the header starts where the icons do: {screen}"
     );
-    assert_eq!(buffer[(1, 0)].fg, Theme::default().colors.list_primary);
+    assert_eq!(
+        buffer[(1, 0)].fg,
+        Theme::default().colors.muted,
+        "its chevron"
+    );
+    assert_eq!(buffer[(4, 0)].fg, Theme::default().colors.list_primary);
 }
 
 /// The name row of `task` as the list draws it.

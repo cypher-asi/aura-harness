@@ -2,7 +2,8 @@
 //! newest first, each a list item of [`QUEUE_ROWS`] rows, as MEMBERS
 //! lists its members (see `renderer::channel_queue`).
 //!
-//! The wheel scrolls the list. A click on an entry off its links opens
+//! The merges are listed under the day each was queued on, a heading
+//! that folds the day (see `queue_rows`). The wheel scrolls the list. A click on an entry off its links opens
 //! the entry's full detail, a document that scrolls by lines; a click on
 //! its `← QUEUE` row goes back to the list. An entry that leaves the
 //! queue while shown gives the list back.
@@ -18,6 +19,8 @@
 //! view once the next key is `y` ([`CLEAR_HISTORY`]); waiting and testing
 //! ones stay, and the queue keeps every merge on disk.
 
+use super::folds::DayList;
+use crate::app::days::DayRow;
 use crate::app::scroll::InfoScroll;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, HoverTarget, NotificationType};
@@ -107,11 +110,12 @@ pub(crate) fn entry_actions(entry: &MergeEntryView) -> &'static [EntryAction] {
 #[derive(Debug, Default)]
 pub(crate) struct QueueState {
     /// Highlighted entry, counted from the newest
-    selected: usize,
-    /// First entry on screen
-    scroll: usize,
-    /// Where the entries' rows were drawn this frame
-    rows_area: Option<Rect>,
+    pub(super) selected: usize,
+    /// First row of the list on screen, a day heading or an entry (see
+    /// `queue_rows`)
+    pub(super) scroll: usize,
+    /// Where the list's rows were drawn this frame
+    pub(super) rows_area: Option<Rect>,
     /// The entry whose full detail shows, by id
     detail: Option<String>,
     /// How far the detail, or the note of an empty queue, is scrolled
@@ -190,19 +194,6 @@ impl App {
         self.channels.queue.doc_scroll.sync(total, visible)
     }
 
-    /// Keep QUEUE's first entry inside its `len` entries, `visible` of
-    /// them fitting; returns it.
-    pub(crate) fn sync_channel_queue_rows(&mut self, len: usize, visible: usize) -> usize {
-        let state = &mut self.channels.queue;
-        state.selected = state.selected.min(len.saturating_sub(1));
-        let at = (state.scroll, state.selected);
-        state.scroll = self
-            .panels
-            .wheel
-            .place(WheelList::ChannelQueue, at, (visible, len));
-        state.scroll
-    }
-
     /// Record where QUEUE's entries were drawn this frame, if they were.
     pub(crate) fn set_channel_queue_rows(&mut self, area: Option<Rect>) {
         self.channels.queue.rows_area = area;
@@ -211,10 +202,8 @@ impl App {
     /// QUEUE's entries as drawn last frame and the row of the list on
     /// their top row, while the list shows.
     pub(in crate::app) fn channel_queue_view(&self) -> Option<(Option<Rect>, usize)> {
-        let state = &self.channels.queue;
-        state
-            .rows_area
-            .map(|rows| (Some(rows), state.scroll * QUEUE_ROWS))
+        let rows = self.channels.queue.rows_area?;
+        Some((Some(rows), self.channel_queue_top_line()))
     }
 
     /// The last entry of QUEUE is on screen: when its queue has older
@@ -314,21 +303,9 @@ impl App {
             .map(|(key, _, url)| (*key, url.as_str()))
     }
 
-    /// Entry of QUEUE's list drawn at a screen cell, on any of its rows.
-    pub(in crate::app) fn channel_queue_row_at(&self, column: u16, row: u16) -> Option<usize> {
-        let state = &self.channels.queue;
-        let rows = state
-            .rows_area
-            .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = state.scroll + usize::from(row - rows.y) / QUEUE_ROWS;
-        let len = self
-            .open_channel_queue()
-            .map_or(0, |queue| queue.entries.len());
-        (index < len).then_some(index)
-    }
-
     /// What the pointer lights on QUEUE at a screen cell: a link, which
-    /// underlines, a time, which shows in full, or an entry, which fills.
+    /// underlines, a time, which shows in full, or an entry or a day
+    /// heading, which fills.
     pub(in crate::app) fn hovered_channel_queue(
         &self,
         column: u16,
@@ -347,7 +324,10 @@ impl App {
             return Some(HoverTarget::ChannelQueueTime(*at));
         }
         self.channel_queue_row_at(column, row)
-            .map(HoverTarget::ChannelQueueRow)
+            .map(|(at, row)| match row {
+                DayRow::Day(_) => HoverTarget::ChannelQueueDay(at),
+                DayRow::Item(index) => HoverTarget::ChannelQueueRow(index),
+            })
     }
 
     /// When the soonest time QUEUE showed last frame reads differently.
@@ -369,15 +349,20 @@ impl App {
 
     /// A click on QUEUE: a branch or PR opens its page, an entry's agent
     /// opens that agent, an action runs, `← QUEUE` goes back to the list;
-    /// anywhere else on an entry highlights it and opens its detail.
+    /// anywhere else on an entry highlights it and opens its detail, and
+    /// on a day heading folds or opens that day.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
         let Some(url) = self
             .channel_queue_link(column, row)
             .map(|(_, url)| url.to_string())
         else {
-            if let Some(index) = self.channel_queue_row_at(column, row) {
-                self.select_channel_queue(index);
-                self.open_channel_queue_entry(index);
+            match self.channel_queue_row_at(column, row) {
+                Some((_, DayRow::Day(day))) => self.toggle_channel_day(DayList::Queue, day),
+                Some((_, DayRow::Item(index))) => {
+                    self.select_channel_queue(index);
+                    self.open_channel_queue_entry(index);
+                }
+                None => {}
             }
             return;
         };
