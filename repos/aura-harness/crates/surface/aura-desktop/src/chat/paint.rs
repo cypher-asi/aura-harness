@@ -69,11 +69,7 @@ impl ChatPainter {
         out: &mut Layers,
     ) {
         self.laid = 0;
-        let basis = (metrics, canvas.colors, text.atlas().generation());
-        if self.basis != Some(basis) {
-            self.blocks.clear();
-            self.basis = Some(basis);
-        }
+        self.rebase((metrics, canvas.colors, text.atlas().generation()));
         let space = Spacing::of(&metrics);
         let body = canvas.view.body;
         let pixel = |cells: u16, size: f32, from: f32| (from + f32::from(cells) * size).round();
@@ -118,6 +114,20 @@ impl ChatPainter {
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         clip_into(&drawn, canvas.clip, (origin, &metrics), out);
         self.forget_gone(&canvas.view.doc.blocks);
+    }
+
+    /// Drop the painted blocks unless they were painted with `basis`. A
+    /// layout keeps its spans' colors, so a theme switched while the app
+    /// runs (`/theme`) lays everything out again.
+    fn rebase(&mut self, basis: (Metrics, ChatColors, u64)) {
+        if self.basis == Some(basis) {
+            return;
+        }
+        if self.basis.is_some_and(|(_, colors, _)| colors != basis.1) {
+            self.layouts = None;
+        }
+        self.blocks.clear();
+        self.basis = Some(basis);
     }
 
     /// Drop the blocks the doc no longer has.

@@ -148,3 +148,33 @@ fn steps_keep_their_cells_through_the_grid_brush() {
     let (out, _) = paint(&app, &mut ChatPainter::default());
     assert!(!out.over.is_empty());
 }
+
+#[test]
+fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::Assistant, "plain words"));
+    hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let day = Theme::by_name("minimal");
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    terminal
+        .draw(|frame| aura_ui_terminal::render(frame, &mut app, &day))
+        .unwrap();
+    let palette = Palette::from_theme(&day);
+    let colors = ChatColors::of(&day, palette);
+    let canvas = ChatCanvas {
+        view: app.chat_view().unwrap(),
+        clip: app.chat_clip(),
+        colors,
+    };
+    let mut out = Layers::default();
+    let mut text = TextSystem::new();
+    let style = (&mut text, Metrics::new(14.0), palette);
+    painter.paint(&canvas, style, Point::new(0.0, 0.0), &mut out);
+    let reply = ChatColors::term(Some(day.colors.text), colors.text);
+    assert!(
+        out.over.iter().any(|quad| quad.color == reply),
+        "the new theme's text color"
+    );
+}
