@@ -102,6 +102,10 @@ async fn no_token_or_the_wrong_one_is_refused_before_the_app() {
     ];
     for response in tries {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            !response.headers().contains_key(header::WWW_AUTHENTICATE),
+            "no browser login prompt, ever"
+        );
     }
     assert_eq!(hits.load(Ordering::SeqCst), 0, "the app is never contacted");
 }
@@ -119,7 +123,13 @@ async fn a_query_token_is_traded_for_a_cookie_and_a_clean_address() {
     assert_eq!(response.headers()[header::LOCATION], "/docs?page=2");
     let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.starts_with(&format!("aura_preview={};", token.expose())));
-    for flag in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
+    for flag in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Path=/",
+        "Max-Age=2592000",
+    ] {
         assert!(cookie.contains(flag), "{cookie}");
     }
     assert_eq!(hits.load(Ordering::SeqCst), 0);

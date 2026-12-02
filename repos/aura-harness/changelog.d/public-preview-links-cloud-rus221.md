@@ -9,9 +9,12 @@
   opens it.
 - The proxy reaches a gate the agent's node runs for the link, never the
   app itself. The gate refuses any request without the link's 256-bit
-  token with a 401 that never reaches the app. The first visit trades
-  the token for an HttpOnly, Secure, SameSite=Lax cookie and drops it
-  from the address bar; a bearer token or `X-Aura-Preview` header works
+  token with a 401 that never reaches the app. You never log in or type
+  anything: the token is part of the link, in the HOST tab and in the
+  link the agent shares, and the 401 never raises a browser login
+  prompt. The first visit trades the token for an HttpOnly, Secure,
+  SameSite=Lax cookie kept 30 days, so a reload or bookmark keeps
+  working, and drops it from the address bar; a bearer token or `X-Aura-Preview` header works
   too. Only the token's hash is kept on the gate, the app never sees the
   token, and no log carries it.
 - Links carry WebSockets and server-sent events (Vite's hot reload

@@ -169,7 +169,7 @@ Claude Pro/Max and ChatGPT plans are meant for one person's interactive use: a u
 
 An agent that starts a web app or service publishes its port with `publish_port`, and the HOST tab lists the link (`/links`); a click opens it. Nothing needs setting up: a cloud agent's link is a named boxd proxy the hub opens with the boxd key it already has.
 
-- A cloud link is `https://<proxy domain>/?aura_preview=<token>`. The proxy reaches a gate on the agent's machine that refuses any request without the link's 256-bit token; the first visit trades the token for an HttpOnly, Secure cookie and drops it from the address. Treat the link like a password: anyone holding it can open the app until the link goes.
+- A cloud link is `https://<proxy domain>/?aura_preview=<token>`. The proxy reaches a gate on the agent's machine that refuses any request without the link's 256-bit token; nobody logs in or types anything: one click on the link (in the HOST tab, or as the agent shared it) opens the app, and the first visit trades the token for an HttpOnly, Secure cookie kept 30 days and drops it from the address. Treat the link like a password: anyone holding it can open the app until the link goes.
 - A link goes when the agent unpublishes it, when its port stops answering for about 15 seconds, when the node restarts, and when the machine is recalled, destroyed or replaced. Links are hidden while the machine sleeps.
 - HTTP links carry WebSockets and server-sent events. Raw TCP can't be published.
 - On this computer a link is `http://localhost:<port>`, with no token.

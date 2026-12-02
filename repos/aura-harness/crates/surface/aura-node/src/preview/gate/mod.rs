@@ -6,12 +6,14 @@
 //!
 //! - A valid `aura_preview` query parameter on a GET or HEAD is answered
 //!   with a 303 to the same URL without it, setting an `aura_preview`
-//!   cookie (HttpOnly, Secure, SameSite=Lax, Path=/), so the token leaves
+//!   cookie (HttpOnly, Secure, SameSite=Lax, Path=/, 30 days), so the token leaves
 //!   the address bar and every later request, WebSocket upgrades
 //!   included, carries the cookie.
 //! - The cookie, `Authorization: Bearer <token>` and `X-Aura-Preview`
 //!   pass too.
-//! - Anything else is a 401; the app is never contacted.
+//! - Anything else is a 401; the app is never contacted. The 401 carries
+//!   no `WWW-Authenticate`, so no browser ever shows a login prompt: the
+//!   user never types anything, they open the link they were given.
 //!
 //! Logs name the link, method, path (never the query) and status.
 
@@ -31,6 +33,11 @@ use axum::extract::State;
 use axum::http::{header, HeaderValue, Method, Request, Response, StatusCode, Uri};
 use axum::response::IntoResponse;
 use tokio::net::TcpListener;
+
+/// How long the cookie keeps a browser in, so a page bookmarked or
+/// reloaded after the token left the address still opens. The cookie only
+/// opens its own link, which goes when it is unpublished.
+const COOKIE_MAX_AGE_SECS: u32 = 30 * 24 * 60 * 60;
 
 /// What one gate checks and where it forwards.
 pub(crate) struct GateConfig {
@@ -118,7 +125,8 @@ fn denied() -> Response<Body> {
     (
         StatusCode::UNAUTHORIZED,
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        "This preview link needs its token. Open it from the agent's HOST tab in Aura.\n",
+        "This preview link is incomplete: open the full link the agent shared, or click it \
+         in the agent's HOST tab in Aura.\n",
     )
         .into_response()
 }
@@ -130,7 +138,10 @@ fn set_cookie(path: &str, query: Option<&str>, token: &str) -> Response<Body> {
         Some(query) => format!("{path}?{query}"),
         None => path.to_string(),
     };
-    let cookie = format!("{PREVIEW_TOKEN_PARAM}={token}; Path=/; HttpOnly; Secure; SameSite=Lax");
+    let cookie = format!(
+        "{PREVIEW_TOKEN_PARAM}={token}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; Secure; \
+         SameSite=Lax"
+    );
     let mut response = StatusCode::SEE_OTHER.into_response();
     let headers = response.headers_mut();
     if let (Ok(location), Ok(cookie)) = (
