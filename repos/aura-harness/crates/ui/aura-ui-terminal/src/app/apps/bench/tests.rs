@@ -106,7 +106,7 @@ fn bench_comes_after_agents_and_puts_no_agent_on_screen() {
     assert_eq!(app.selected_bench(), 0);
     assert_eq!(
         app.app_chat_title(),
-        Some(("Compare 2".to_string(), "work 2".to_string()))
+        Some((Some("Compare 2".to_string()), "work 2".to_string()))
     );
     assert_eq!(app.chat_tab(), ChatTab::Chat, "GRAPH is put away");
     assert!(
@@ -198,7 +198,7 @@ fn the_form_opens_from_the_list_and_esc_shows_the_benchmark_before_it() {
     assert_eq!(bench_requests(&mut rx), ["root Sessions"]);
     assert_eq!(
         app.app_chat_title(),
-        Some(("New benchmark".to_string(), String::new()))
+        Some((Some("New benchmark".to_string()), String::new()))
     );
 
     app.handle_key(key(KeyCode::Esc));

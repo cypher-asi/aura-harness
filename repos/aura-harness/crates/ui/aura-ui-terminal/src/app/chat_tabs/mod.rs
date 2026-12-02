@@ -203,7 +203,7 @@ impl App {
     /// The chat panel's tabs in a header bar `width` columns wide.
     /// An open channel keeps its title in the info cell beside CHAT and
     /// TERMINAL. Where the bar shows only CHAT ([`Self::shown_chat_tabs`]),
-    /// it has no tabs and shows a title instead ([`Self::app_chat_title`]).
+    /// it has no tabs and may show a title instead ([`Self::app_chat_title`]).
     #[must_use]
     pub(crate) fn chat_tab_layout(&self, width: u16) -> TabLayout<ChatTab> {
         if self.channel_app() && self.channel_open() {
