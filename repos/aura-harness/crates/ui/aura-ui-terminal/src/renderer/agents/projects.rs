@@ -2,9 +2,9 @@
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
 use super::drop_marks::drop_line_at;
-use super::{agent_badge, agent_cloud, split_pinned, working_icon, FAILED_ICON};
+use super::{agent_badge, agent_cloud, split_pinned, working_icon};
 pub(in crate::renderer) use crate::components::DROP_RAIL;
-use crate::components::{cell_style, format_ago, CellState, RowBadge, StatusIcon};
+use crate::components::{cell_style, format_ago, CellState, RowBadge, StatusDot, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::view::{ItemBadge, ItemButton, ItemCloud, ListItem, ListRow, ListView, RowEnd};
 use crate::{
@@ -330,8 +330,9 @@ impl<'s> Swarm<'s> {
         item
     }
 
-    /// The icon column of the agent at `index`: its fold marker, ▾ over
-    /// its spawns or ▸ folded over them, blank without any.
+    /// The icon column of the agent at `index`: the spinner while it
+    /// works, the red failed dot once its work failed, else its fold
+    /// marker, ▾ over its spawns or ▸ folded over them, blank without any.
     fn agent_icon(&self, index: usize) -> StatusIcon {
         let app = self.app;
         let marker = app.agent_has_spawns(index).then(|| {
@@ -348,7 +349,9 @@ impl<'s> Swarm<'s> {
         if app.agent_row_busy(index) {
             working_icon(app, self.theme)
         } else if failed {
-            StatusIcon::new(FAILED_ICON, crate::renderer::failure_color(self.theme))
+            // The agent dot the channel panel's rows have, in its red.
+            let dot = StatusDot::Failed;
+            StatusIcon::new(dot.glyph(), dot.color(self.theme))
         } else {
             StatusIcon::new(marker.unwrap_or(""), self.theme.colors.muted)
         }

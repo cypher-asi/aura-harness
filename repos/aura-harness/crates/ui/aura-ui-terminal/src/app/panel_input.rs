@@ -201,6 +201,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelRow(_)
         | HoverTarget::BenchRow(_)
         | HoverTarget::ArchivedRow(_)
+        | HoverTarget::ArchiveDay(_)
         | HoverTarget::IntegrationRow(_)
         | HoverTarget::WorkflowRow(_) => Some(Pane::Agents),
         HoverTarget::RecordTab(_)

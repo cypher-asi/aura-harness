@@ -64,8 +64,8 @@ fn every_error_state_reads_in_the_stop_buttons_red_on_its_row_icon_and_chat() {
         let icon = icon_before(&buffer, "Broken agent");
         assert_eq!(
             (icon.symbol(), icon.fg),
-            ("!", stop),
-            "{state}: PROJECTS icon"
+            ("●", stop),
+            "{state}: PROJECTS dot"
         );
         let said = words(why, 3);
         let mark = icon_before(&buffer, &said);
