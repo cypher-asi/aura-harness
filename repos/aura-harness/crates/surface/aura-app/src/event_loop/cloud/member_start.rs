@@ -1,5 +1,5 @@
-//! A new member of a channel whose agents run in the cloud starting on a
-//! machine of its own.
+//! A new member that runs in the cloud, by its channel's placement or
+//! its own, starting on a machine of its own.
 //!
 //! # Invariant
 //!
@@ -178,8 +178,8 @@ pub(in crate::event_loop) async fn fail_cloud_start(
 fn failed_start_note(why: &str) -> String {
     let why = why.trim().trim_end_matches('.');
     format!(
-        "Could not start on a cloud machine: {why}. This channel's agents run only in the \
-         cloud, so it did not start on this computer instead."
+        "Could not start on a cloud machine: {why}. This member runs only in the cloud, \
+         so it did not start on this computer instead."
     )
 }
 
@@ -222,8 +222,8 @@ mod tests {
         assert_eq!(
             note,
             "Could not start on a cloud machine: boxd machine limit reached: 4 of 4 machines \
-             in use. This channel's agents run only in the cloud, so it did not start on this \
-             computer instead."
+             in use. This member runs only in the cloud, so it did not start on this computer \
+             instead."
         );
     }
 }

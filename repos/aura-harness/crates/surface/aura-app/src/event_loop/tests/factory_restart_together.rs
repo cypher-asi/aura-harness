@@ -32,6 +32,7 @@ async fn plain_member_mid_turn(
         todo_id: Some("4".to_string()),
         withdraw: false,
         fresh: None,
+        placement: None,
     };
     assign(&state.hub, coordinator, args).await.unwrap();
     notices::handle_notice(state, notices.try_recv().unwrap()).await;

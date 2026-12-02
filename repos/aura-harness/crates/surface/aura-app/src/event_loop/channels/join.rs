@@ -43,6 +43,7 @@ pub(crate) fn join_parent_channel(
         role,
         parent: Some(parent),
         joined_at: chrono::Utc::now(),
+        placement: None,
     };
     // An agent of a local channel gets a worktree of its own; a subagent
     // works in its member's.
@@ -149,32 +150,57 @@ fn write_member(
 /// Start a new member of the channel the agent `coordinator` runs: an
 /// instance of `definition` at the top of the channel's project, working
 /// in the folder the coordinator works in ([`AgentRegistry::member_draft`]).
+/// It runs where the channel's placement says; see [`add_agent_placed`].
+///
+/// # Errors
+/// As [`add_agent_placed`].
+pub(crate) fn add_agent(
+    hub: &AgentHub,
+    coordinator: AgentId,
+    definition: &str,
+) -> anyhow::Result<RegisteredAgent> {
+    add_agent_placed(hub, coordinator, definition, None)
+}
+
+/// [`add_agent`], the member running where `chosen` says when given, else
+/// where the channel's placement does. A `chosen` placement is kept on
+/// its member row, so it holds for its later work and across restarts.
 ///
 /// Its agent row and its member row land in one batch, and it joins the
 /// registry only once they did. As in [`join_parent_channel`], the
 /// registry lock is held from reading the channel to updating
 /// [`AgentHub::hidden_members`], and the reads and the write are
 /// synchronous: callers on the async runtime run it on a blocking thread.
-/// In a channel whose agents run in the cloud it goes on
-/// [`AgentHub::cloud_starts`], so the loop moves it to a machine before
-/// the work it is started for.
+/// A member that runs in the cloud goes on [`AgentHub::cloud_starts`], so
+/// the loop moves it to a machine before the work it is started for; one
+/// that runs here gets a worktree of its own.
 ///
 /// # Errors
 /// Returns an error if there is no channel store, `coordinator` runs no
-/// channel or an archived one, or the store cannot be read or written.
-/// Nothing is registered on error.
-pub(crate) fn add_agent(
+/// channel or an archived one, the cloud is chosen for a channel without
+/// a project a machine could start from, or the store cannot be read or
+/// written. Nothing is registered on error.
+pub(crate) fn add_agent_placed(
     hub: &AgentHub,
     coordinator: AgentId,
     definition: &str,
+    chosen: Option<ChannelPlacement>,
 ) -> anyhow::Result<RegisteredAgent> {
     let Some(store) = hub.channels.as_ref() else {
         bail!("channels are not available without the agent database");
     };
     let mut registry = lock(&hub.registry);
     let (channel_id, channel) = open_channel_run_by(store, coordinator)?;
+    let placement = chosen.unwrap_or(channel.placement);
+    if chosen == Some(ChannelPlacement::Cloud) && !has_known_project(&registry, &channel) {
+        bail!(
+            "#{} has no project, so a cloud machine has nothing to start from; leave \
+             `placement` out, or give the channel a project first",
+            channel.slug
+        );
+    }
     let mut draft = registry.member_draft(definition, coordinator);
-    if channel.placement != ChannelPlacement::Cloud {
+    if placement != ChannelPlacement::Cloud {
         give_own_folder(&registry, &mut draft, definition);
     }
     let member = MemberRecord {
@@ -182,6 +208,7 @@ pub(crate) fn add_agent(
         role: MemberRole::Agent,
         parent: Some(coordinator),
         joined_at: chrono::Utc::now(),
+        placement: chosen,
     };
     let (agent, ()) = registry.add_with(draft, |agents, row| {
         let mut batch = WriteBatch::default();
@@ -194,23 +221,37 @@ pub(crate) fn add_agent(
             .with_context(|| format!("adding a member to channel {channel_id}"))
     })?;
     let agent_id = agent.agent_id();
-    registry.mark_channel_members([agent_id]);
-    lock(&hub.channel_members).insert(agent_id);
-    if !has_known_project(&registry, &channel) {
-        lock(&hub.hidden_members).insert(agent_id);
-    }
-    if channel.placement == ChannelPlacement::Cloud {
-        lock(&hub.cloud_starts).insert(agent_id);
-        lock(&hub.cloud_members).insert(agent_id);
-    }
+    note_new_member(hub, &mut registry, &channel, agent_id, placement);
     drop(registry);
     info!(
         channel_id = %channel_id,
         agent = %agent_id.to_hex(),
         %definition,
+        ?placement,
+        chosen = chosen.is_some(),
         "Started a new channel member"
     );
     Ok(agent)
+}
+
+/// Keep what the hub holds in memory of `agent`, a new member of
+/// `channel` that runs where `placement` says.
+fn note_new_member(
+    hub: &AgentHub,
+    registry: &mut AgentRegistry,
+    channel: &ChannelRecord,
+    agent: AgentId,
+    placement: ChannelPlacement,
+) {
+    registry.mark_channel_members([agent]);
+    lock(&hub.channel_members).insert(agent);
+    if !has_known_project(registry, channel) {
+        lock(&hub.hidden_members).insert(agent);
+    }
+    if placement == ChannelPlacement::Cloud {
+        lock(&hub.cloud_starts).insert(agent);
+        lock(&hub.cloud_members).insert(agent);
+    }
 }
 
 /// The id and row of the channel `coordinator` runs, when it isn't
