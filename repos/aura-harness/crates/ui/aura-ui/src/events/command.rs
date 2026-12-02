@@ -186,6 +186,10 @@ pub enum UiCommand {
     /// A message the user sent to a busy agent went into its running turn
     UserSteered(String),
 
+    /// How storing the attachments of the user's oldest message still
+    /// sending went
+    Uploads(UploadOutcome),
+
     /// Usage of one model call, added to the agent's session totals
     CallStats(CallStats),
     /// Older history was summarized to free context; the text says how much

@@ -104,6 +104,9 @@ pub(crate) enum HoverTarget {
     PendingImage(usize),
     /// The input's attach button
     AttachButton,
+    /// The remove button of an attachment waiting in the input, by its
+    /// kind and chip number.
+    RemoveAttachment(crate::events::AttachmentKind, usize),
     /// The copy button of a code block in the chat, by the chat line of
     /// the block's top border.
     CopyCode(usize),

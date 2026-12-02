@@ -2,7 +2,9 @@
 
 use crate::app::{App, AppState, NotificationType, MAX_MESSAGES};
 use crate::components::{Activity, BootConsole, Message, MessageRole};
-use crate::events::{MessageData, UiCommand, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
+use crate::events::{
+    MessageData, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX,
+};
 
 impl App {
     /// Apply a command about the turn, a notice or the whole
@@ -24,6 +26,11 @@ impl App {
             UiCommand::ClearConversation => self.cmd_clear_conversation(),
             UiCommand::LoadConversation(history) => self.cmd_load_conversation(history),
             UiCommand::ChatReady => self.reveal_chat(),
+            UiCommand::Uploads(UploadOutcome::Stored(stored)) => self.attachments_stored(&stored),
+            UiCommand::Uploads(UploadOutcome::Failed {
+                attachments,
+                reason,
+            }) => self.attachments_failed(&attachments, &reason),
             other => return Some(other),
         }
         None
@@ -63,8 +70,15 @@ impl App {
 
     fn cmd_turn_started(&mut self, prompt: Option<String>) {
         if let Some(prompt) = prompt {
-            let images = self.take_queued_previews(&prompt);
-            self.add_message(Message::new(MessageRole::User, &prompt).with_images(images));
+            let message = Message::new(MessageRole::User, &prompt);
+            let message = match self.take_queued(&prompt) {
+                Some(queued) => message
+                    .with_images(queued.previews)
+                    .with_files(crate::app::images::file_captions(&queued.views))
+                    .with_attachments(queued.views),
+                None => message,
+            };
+            self.add_message(message);
         }
         // A turn the user did not start (a background completion notice)
         // must not hide a login prompt or an approval on screen.
