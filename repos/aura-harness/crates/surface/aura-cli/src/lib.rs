@@ -36,6 +36,7 @@ use aura_core_modes::{AgentMode, ApprovalLevel};
 use clap::ValueEnum;
 use thiserror::Error;
 
+mod appearance;
 mod auth_commands;
 mod changelog_commands;
 pub mod cli;

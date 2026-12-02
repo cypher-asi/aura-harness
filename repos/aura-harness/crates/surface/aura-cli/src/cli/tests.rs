@@ -347,3 +347,19 @@ fn db_verify_parses_with_and_without_a_dir() {
         _ => panic!("not db verify --dir"),
     }
 }
+
+#[test]
+fn theme_is_the_saved_one_unless_a_run_asks() {
+    let theme = |args: &[&str]| match parse(args).unwrap().command {
+        Some(Commands::Run(run)) => run.theme,
+        Some(Commands::Desktop(desktop)) => desktop.theme,
+        _ => panic!("not run or desktop: {args:?}"),
+    };
+    assert_eq!(theme(&["run"]), None);
+    assert_eq!(theme(&["run", "--theme", "day"]).as_deref(), Some("day"));
+    assert_eq!(theme(&["desktop"]), None);
+    assert_eq!(
+        theme(&["desktop", "--theme", "matrix"]).as_deref(),
+        Some("matrix")
+    );
+}

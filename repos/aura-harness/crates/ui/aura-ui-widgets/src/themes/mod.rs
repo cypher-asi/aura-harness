@@ -1,6 +1,8 @@
 //! Theme system for the terminal UI.
 //!
-//! Provides customizable color schemes and styling options.
+//! Provides customizable color schemes and styling options. The user's
+//! choice of day or night and of panel borders ([`aura_ui::Appearance`])
+//! picks the theme through [`Theme::for_appearance`].
 //!
 //! # Approved Colors (Cyber Theme)
 //!
@@ -15,8 +17,13 @@
 //! | Dim gray    | #5a5a5a  | `DIM_GRAY` | Chrome: borders, rules, guides     |
 //! | Graphite    | #191919  | `BLACK`    | Background                         |
 
+mod choice;
 mod cyber;
+mod day;
 mod theme;
 
+pub use aura_ui::{Appearance, ThemeMode};
+pub use choice::ThemeChoice;
 pub use cyber::{cyber_theme, BLACK, CYAN, DIM_GRAY, GRAY, LIGHT_GRAY, PURPLE, RED, WHITE};
+pub use day::{day_theme, DAY_ACCENT, PAPER};
 pub use theme::{BorderStyle, Theme, ThemeColors};

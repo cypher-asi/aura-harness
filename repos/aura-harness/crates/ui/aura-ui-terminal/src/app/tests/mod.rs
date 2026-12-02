@@ -18,6 +18,7 @@ use support::*;
 mod activity_blocks;
 mod agent_chats;
 mod agent_records;
+mod appearance_commands;
 mod approvals_and_mentions;
 mod attached_files;
 mod basics;

@@ -36,9 +36,7 @@ Options:
           [default: anthropic]
 
       --theme <THEME>
-          Theme (cyber, matrix, synthwave, minimal)
-          
-          [default: cyber]
+          Theme for this run: `day` or `night`, or a palette (`matrix`, `synthwave`, `minimal`). Default: the one chosen with `/theme`
 
   -v, --verbose
           Log debug output to stderr

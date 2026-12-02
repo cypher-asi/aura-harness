@@ -39,7 +39,7 @@
 //! concatenates to exactly that line, so callers can restyle them by
 //! character position (cursor, search matches).
 
-use crate::themes::{Theme, CYAN, GRAY, PURPLE};
+use crate::themes::Theme;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::path::Path;
@@ -177,10 +177,12 @@ impl Role {
         match self {
             Self::Plain | Self::Key | Self::Operator => fg(theme.colors.foreground),
             Self::Marker => fg(theme.colors.muted),
-            Self::Keyword | Self::Tag => fg(PURPLE),
-            Self::String | Self::Type => fg(CYAN),
-            Self::Comment => fg(GRAY),
-            Self::Constant | Self::Function | Self::Property | Self::Link => fg(CYAN),
+            Self::Keyword | Self::Tag => fg(theme.colors.syntax_keyword),
+            Self::String | Self::Type => fg(theme.colors.success),
+            Self::Comment => fg(theme.colors.muted),
+            Self::Constant | Self::Function | Self::Property | Self::Link => {
+                fg(theme.colors.success)
+            }
             Self::Heading | Self::Bold => fg(theme.colors.text),
             Self::Italic => fg(theme.colors.foreground).add_modifier(Modifier::ITALIC),
             Self::Inserted => fg(theme.colors.success),
