@@ -1,7 +1,7 @@
 //! The side panels' lists and documents are painted from their views.
 //! Each screen is drawn, then again from a grid with nothing under the
 //! panels, which must not change a pixel: the view is the picture. A
-//! tall list's row has rounded corners, so it is no longer the grid's.
+//! tall list's row is drawn from its view, so it is no longer the grid's.
 
 use super::fixtures::session;
 use super::support::snapshot;
@@ -31,9 +31,9 @@ pub(super) fn same_both_ways(name: &str, h: &mut Stage) {
         "{name}: no panel drawn from a view"
     );
     let native = afresh_from(shell, (&shell.cells, &shell.lists));
-    // The hosted rows are left blank, and a tall list's row is rounded,
-    // so the picture is the view's. A grid with those rows blanked and
-    // the views painted over it is the same picture.
+    // The hosted rows are left blank, so the picture is the view's. A
+    // grid with those rows blanked and the views painted over it is the
+    // same picture.
     let blank = blank_lists(shell);
     assert!(
         afresh_from(shell, (&blank, &shell.lists)) == native,

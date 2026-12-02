@@ -12,6 +12,7 @@ use aura_ui_terminal::{ContentRun, TextSlide};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color as TermColor, Style};
+use ratatui::widgets::{Block, Widget};
 
 const COLS: u16 = 20;
 const ROWS: u16 = 4;
@@ -227,6 +228,58 @@ fn a_status_line_slides_inside_its_tall_row() {
     assert!(
         sliding.iter().any(|g| g.y > resting[0].y),
         "the new line comes in from below: {sliding:?}"
+    );
+}
+
+/// The solid quads of `color`, in `radius` as painted.
+fn solids(quads: &[Quad], (r, g, b): (u8, u8, u8)) -> Vec<&Quad> {
+    let mut found: Vec<_> = quads
+        .iter()
+        .filter(|quad| quad.fill == Fill::Solid && quad.color[..3] == [r, g, b])
+        .collect();
+    found.sort_by_key(|quad| (quad.y, quad.x));
+    found
+}
+
+#[test]
+fn a_two_line_item_rounds_only_its_outer_corners() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    buffer.set_string(0, 0, "name", Style::default().bg(RED));
+    buffer.set_string(0, 1, "task", Style::default().bg(RED));
+    let mut band = ListBand::new(0..COLS, 0..2, (2, 23));
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, top) = paint(&buffer, &[band]);
+    let red = solids(&quads, (200, 0, 0));
+    assert_eq!(red.len(), 2, "{red:?}");
+    assert_eq!(red[0].radius & 0x0f, 6, "still rounded");
+    assert_eq!(red[0].radius >> 4, 0b0011, "only the top corners");
+    assert_eq!(red[1].radius >> 4, 0b1100, "only the bottom corners");
+    assert_eq!(red[0].y, top);
+    assert_eq!(
+        red[0].y + i32::try_from(red[0].h).unwrap_or(i32::MAX),
+        red[1].y,
+        "the two lines meet"
+    );
+}
+
+#[test]
+fn a_highlighted_row_meets_its_panels_borders_square() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    let pane = Rect::new(2, 0, 12, ROWS);
+    Block::bordered().render(pane, &mut buffer);
+    let shade = Style::default().bg(RED);
+    buffer.set_string(3, 1, " ".repeat(10), shade);
+    buffer.set_string(3, 2, " ".repeat(10), shade);
+    let mut band = ListBand::new(pane.x..pane.right(), 1..3, (2, 23));
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, _) = paint_view(&buffer, &[band], &[], (&[], &[pane], &[]));
+    let red = solids(&quads, (200, 0, 0));
+    assert!(!red.is_empty(), "the highlight is drawn");
+    assert!(
+        red.iter().all(|quad| quad.radius == 0),
+        "no corner cut out against the border: {red:?}"
     );
 }
 

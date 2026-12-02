@@ -20,6 +20,10 @@ fn prose_with_code(text: &mut TextSystem, reversed: bool) -> Layers {
         palette: stage.palette,
         origin: 0.0,
         corner: 0,
+        above: &[],
+        below: &[],
+        square_left: false,
+        square_right: false,
     };
     let cells = &buffer.content;
     let looks = brush.looks(cells);

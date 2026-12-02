@@ -187,17 +187,26 @@ fn paint_round(row: &mut [u8], quad: &Quad, y: i32, left: i32) {
     clippy::cast_sign_loss
 )]
 fn round_cover(quad: &Quad, x: i32, y: i32) -> u32 {
-    let radius = f32::from(quad.radius);
+    let radius = f32::from(quad.radius & 0x0f);
     if radius <= 0.0 {
         return OPAQUE;
     }
     let (w, h) = (quad.w as f32, quad.h as f32);
-    let r = radius.min(w * 0.5).min(h * 0.5);
     let local_x = (x - quad.x) as f32 + 0.5;
     let local_y = (y - quad.y) as f32 + 0.5;
     let (half_w, half_h) = (w * 0.5, h * 0.5);
-    let qx = (local_x - half_w).abs() - (half_w - r);
-    let qy = (local_y - half_h).abs() - (half_h - r);
+    let (from_x, from_y) = (local_x - half_w, local_y - half_h);
+    // Bit 0 is the top-left, then across, then the bottom row.
+    let bit = u32::from(from_x >= 0.0) + u32::from(from_y >= 0.0) * 2;
+    let mask = u32::from(quad.radius >> 4);
+    let round_this = mask == 0 || (mask & (1 << bit)) != 0;
+    let r = if round_this {
+        radius.min(half_w).min(half_h)
+    } else {
+        0.0
+    };
+    let qx = from_x.abs() - (half_w - r);
+    let qy = from_y.abs() - (half_h - r);
     let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
     let inside = qx.max(qy).min(0.0);
     let cover = (0.5 - (outside + inside - r)).clamp(0.0, 1.0);
@@ -428,6 +437,29 @@ mod tests {
         );
         let edge = pixel(&pixels, 28, 5, 5);
         assert!(edge[1] > 0 && edge[1] < 200, "the curve fades: {edge:?}");
+    }
+
+    #[test]
+    fn a_fill_can_round_its_top_and_keep_its_bottom_square() {
+        let mut scene = Scene::default();
+        scene.begin(28, 28, [0, 0, 0, 255]);
+        scene.quads.extend(
+            Quad::solid(4.0, 4.0, 24.0, 24.0, [0, 200, 0, 255])
+                .map(|quad| quad.rounded(6).corners(0b0011)),
+        );
+        let mut pixels = Vec::new();
+        let text = TextSystem::new();
+        paint(&scene, text.atlas(), &mut pixels);
+        assert_eq!(
+            pixel(&pixels, 28, 4, 4),
+            [0, 0, 0, 255],
+            "the top corner is outside"
+        );
+        assert_eq!(
+            pixel(&pixels, 28, 4, 23)[1],
+            200,
+            "the bottom corner is filled"
+        );
     }
 
     #[test]

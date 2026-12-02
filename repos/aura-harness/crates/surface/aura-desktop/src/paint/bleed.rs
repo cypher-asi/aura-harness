@@ -43,6 +43,16 @@ impl Borders {
         borders
     }
 
+    /// Whether the piece runs on to a border on its left.
+    pub(super) const fn square_left(self) -> bool {
+        self.left.is_some()
+    }
+
+    /// Whether the piece runs on to a border on its right.
+    pub(super) const fn square_right(self) -> bool {
+        self.right.is_some()
+    }
+
     /// These borders but the ones beside a cell of the prose `flow`,
     /// which paints its own backgrounds.
     pub(super) fn outside(self, flow: Option<&Range<usize>>) -> Self {
@@ -81,12 +91,14 @@ impl Brush<'_> {
             if bg == self.palette.bg {
                 continue;
             }
+            // Square: the strip is a few pixels wide, and rounding it
+            // would leave the background showing at the row's ends.
             match (self.line(line, border, inner), inner) {
                 (Some((_, x1)), Side::Right) => {
-                    self.background(out, bg, x1, self.x_at(end).round());
+                    self.paint_square(out, bg, x1, self.x_at(end).round());
                 }
                 (Some((x0, _)), Side::Left) => {
-                    self.background(out, bg, self.x_at(end + 1).round(), x0);
+                    self.paint_square(out, bg, self.x_at(end + 1).round(), x0);
                 }
                 (None, _) => {}
             }

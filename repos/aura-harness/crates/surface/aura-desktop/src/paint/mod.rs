@@ -200,6 +200,10 @@ impl Painter {
             palette,
             origin: origin.x,
             corner: 0,
+            above: &[],
+            below: &[],
+            square_left: false,
+            square_right: false,
         };
         self.paint_rows(&mut brush, view, top, height);
 
@@ -275,6 +279,7 @@ impl Painter {
                 bands: view.bands,
                 lists: view.lists,
                 slides: view.slides,
+                grid: view.cells,
             };
             self.paint_row(brush, &row, view.panes, (body, false));
             row_top += height;
@@ -290,6 +295,7 @@ impl Painter {
                     bands: &[],
                     lists: &[],
                     slides: &[],
+                    grid: &[],
                 };
                 self.paint_row(brush, &row, &[], (Some(sliding), true));
             }
@@ -455,6 +461,8 @@ struct Painted<'a> {
     lists: &'a [PanelList],
     /// Status lines sliding through this frame
     slides: &'a [TextSlide],
+    /// The grid's cells, for the rows above and below a list row
+    grid: &'a [Cell],
 }
 
 #[cfg(test)]
