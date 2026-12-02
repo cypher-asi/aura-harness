@@ -88,7 +88,9 @@ impl CloudHub {
         boot: &BootReporter,
     ) -> CloudResult<Prepared> {
         let parent = self.fork_parent(request);
-        let (secrets, plans) = self.share_plans(request, owner_tag, boot).await?;
+        let (mut secrets, plans) = self.share_plans(request, owner_tag, boot).await?;
+        let vault_env = self.share_vault(request, hex).await;
+        secrets.extend(vault_env.iter().map(|env| env.secret.clone()));
         let branch = workspace::agent_branch(&request.name, request.code.as_deref(), hex);
         boot.fact("branch", branch.clone());
         let github = self.share_repo(request, boot).await?;
@@ -111,6 +113,7 @@ impl CloudHub {
             owner: owner_tag.to_string(),
             secrets,
             plans,
+            vault_env,
             repo_secret: github.secret.clone(),
             git,
             update_to: self.build_to_install(start.aura_build.as_deref()).await,

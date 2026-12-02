@@ -83,6 +83,7 @@ pub mod repos;
 pub mod sizes;
 pub mod snapshots;
 pub mod token;
+pub mod vault_sync;
 pub mod workspace;
 
 pub mod proto {

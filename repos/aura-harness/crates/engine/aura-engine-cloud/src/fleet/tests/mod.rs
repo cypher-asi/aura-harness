@@ -87,6 +87,7 @@ fn fleet(idle: Duration) -> (Arc<VmFleet>, FakeProvider, Arc<MemoryLedger>) {
 
 fn request(agent: &str, origin: MachineOrigin) -> ProvisionRequest {
     ProvisionRequest {
+        vault_env: Vec::new(),
         agent: agent.into(),
         agent_zns: format!("0://terminal/{agent}"),
         code: Some("RE36".into()),

@@ -35,6 +35,7 @@ pub mod cloud;
 mod credit;
 mod secrets;
 mod ui;
+mod vault_cloud;
 mod vault_ui;
 pub(crate) use ui::act;
 pub(crate) use vault_ui::act as act_on_vault;
