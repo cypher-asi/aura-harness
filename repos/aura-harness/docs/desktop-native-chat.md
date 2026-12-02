@@ -365,7 +365,12 @@ the reason is given.
 10. **File picker:** `rfd` with its xdg-portal backend (approved by the
     user, ashpd and zbus included), opened as `Effect::PickFiles` on a
     thread of its own the way `Effect::Edit` starts an editor. The
-    terminal keeps its path prompt (`App::ask_attach_path`).
+    terminal keeps its path prompt (`App::ask_attach_path`). Built
+    ahead of phases 5 to 8, as it needs nothing from them: the desktop's
+    `+`, Alt+A and `/attach` now open the picker
+    (`shell/window/picker.rs`), and the files picked attach through
+    `App::attach_paths`. The chip upload state and the hover on the
+    remove buttons are still to be built with phase 9.
 11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
     an image's pixel size is not in the model and is decoded off the
     window thread. `ChatDoc`'s `Attachments` comes from

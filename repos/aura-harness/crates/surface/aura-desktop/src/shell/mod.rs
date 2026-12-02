@@ -114,6 +114,11 @@ pub enum Effect {
         editor: String,
         path: PathBuf,
     },
+    /// Open the system's file picker for the tab with this id, and hand
+    /// the files picked to its input ([`Shell::files_picked`]).
+    PickFiles {
+        tab: u64,
+    },
     /// Ask for the user's attention, as a terminal's bell does.
     Attention,
     /// Move the window with the pointer until its button comes up.
@@ -319,6 +324,17 @@ impl Shell {
         if let Some(tab) = self.tabs.by_id_mut(tab) {
             tab.tui
                 .editor_closed(path, &result.map_err(std::io::Error::other));
+        }
+        self.dirty = true;
+    }
+
+    /// The files the picker opened for `tab` gave back, attached to the
+    /// message its input holds; none when the picker was closed.
+    pub fn files_picked(&mut self, tab: u64, paths: &[PathBuf]) {
+        if let Some(tab) = self.tabs.by_id_mut(tab) {
+            if !paths.is_empty() {
+                tab.tui.attach_paths(paths);
+            }
         }
         self.dirty = true;
     }
