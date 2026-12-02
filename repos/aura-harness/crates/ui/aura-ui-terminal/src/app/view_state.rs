@@ -40,6 +40,11 @@ impl App {
             self.chat.terminal_lines.set_prompt(&self.shell_prompt);
             &mut self.chat.terminal_lines
         } else {
+            let sender = self
+                .channels
+                .coordinated_by(&self.active_agent_id)
+                .map(coordinator_label);
+            self.chat.chat_lines.set_sender(sender);
             &mut self.chat.chat_lines
         };
         let posts = self.channels.coordinator_posts(&self.active_agent_id);
@@ -294,4 +299,21 @@ impl App {
         self.panels.chat_expanded = false;
         self.panels.channel_side_hidden = false;
     }
+}
+
+/// What the header over a reply of `channel`'s coordinator names it: its
+/// code, else its name, else `coordinator` when it isn't among the
+/// members.
+fn coordinator_label(channel: &crate::events::ChannelSummary) -> &str {
+    channel
+        .members
+        .iter()
+        .find(|member| member.id == channel.coordinator_id)
+        .map_or("coordinator", |member| {
+            member
+                .code
+                .as_deref()
+                .filter(|code| !code.is_empty())
+                .unwrap_or(&member.name)
+        })
 }

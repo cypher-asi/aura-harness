@@ -63,6 +63,9 @@ pub(crate) struct ChatView {
     pub(crate) early_policies: Vec<EarlyPolicy>,
     /// A jump to one of the chat's blocks, and the block it lit
     pub(crate) jump: super::chat_jump::ChatJump,
+    /// When a sender and time header on screen in the last frame next
+    /// reads differently, so the chat is drawn again then
+    pub(crate) time_due: Option<std::time::Instant>,
 }
 
 /// A tool call's policy decision that came before the call: a cloud turn's
@@ -103,6 +106,7 @@ impl Default for ChatView {
             queued_images: VecDeque::new(),
             early_policies: Vec::new(),
             jump: super::chat_jump::ChatJump::default(),
+            time_due: None,
         }
     }
 }

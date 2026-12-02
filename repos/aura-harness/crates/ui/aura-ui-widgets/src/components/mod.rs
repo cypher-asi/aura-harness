@@ -61,7 +61,10 @@ pub use notice::{
     fits as notice_fits, layout as notice_layout, render_notice_box, NoticeBox, NoticeLayout,
 };
 pub use progress::ProgressBar;
-pub use relative_time::{exact_time, parse_time, relative_time, relative_time_changes};
+pub use relative_time::{
+    exact_time, parse_time, relative_time, relative_time_changes, short_relative_time,
+    short_relative_time_changes,
+};
 pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
