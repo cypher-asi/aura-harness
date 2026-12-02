@@ -144,9 +144,6 @@ fn is_sketched(c: char) -> bool {
         c,
         '╭' | '╮' | '╯' | '╰' | '\u{2800}'
             ..='\u{28FF}'
-                | '🗀'
-                | '🗁'
-                | '☁'
                 | '✓'
                 | '✔'
                 | '✗'
@@ -194,7 +191,7 @@ fn is_sketched(c: char) -> bool {
 fn stamp_char(out: &mut Vec<Quad>, atlas: &mut Atlas, c: char, cell: Rectangle, color: [u8; 4]) {
     let (left, top) = (cell.x.floor(), cell.y.floor());
     // Room around the cell: strokes are centered on its edges, and the
-    // folders, the cloud and the progress ring are two cells wide.
+    // progress ring is two cells wide.
     let margin = (cell.width / 2.0).ceil().max(4.0);
     let local = Rectangle {
         x: margin + (cell.x - left),

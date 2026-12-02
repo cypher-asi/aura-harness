@@ -1,12 +1,13 @@
 //! The tab bar as quads.
 
 use super::{label_size, unit, Bar, Hit, Status, Title, BRAND, CONTROLS};
-use crate::chrome::glyphs::hamburger;
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
+use crate::shapes::icon::{boxed_size, icon_in};
 use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{Align, Face, Label, ShapeKey, Shaping, TextSystem, LABEL_LINE_EM};
+use aura_ui_terminal::Icon;
 use unicode_width::UnicodeWidthStr;
 
 /// The close box's cross among the shapes in the atlas: past the last
@@ -23,6 +24,18 @@ struct Pen {
     /// How far the glyphs in the boxes reach from their middles
     arm: f32,
     plain: Label<'static>,
+}
+
+/// `icon` in the middle of the box `rect`.
+fn boxed_icon(
+    icon: Icon,
+    rect: Rectangle,
+    pen: &Pen,
+    color: [u8; 4],
+    (text, out): (&mut TextSystem, &mut Layers),
+) {
+    let size = boxed_size(rect, pen.line);
+    icon_in(&mut out.under, text.atlas_mut(), icon, rect, size, color);
 }
 
 /// The middle of `rect`.
@@ -63,14 +76,14 @@ impl Bar {
         };
         text.write(&mut out.over, &brand, self.layout.brand);
         self.tabs_quads(&pen, text, out);
-        self.plus_quads(&pen, out);
+        self.plus_quads(&pen, text, out);
         if let Some(title) = &self.layout.title {
             title_quads(&pen, title, text, out);
         }
         if let Some(status) = &self.layout.status {
             status_quads(&pen, status, text, out);
         }
-        self.side_toggle_quads(&pen, out);
+        self.side_toggle_quads(&pen, text, out);
         self.controls_quads(&pen, text, out);
     }
 
@@ -133,36 +146,18 @@ impl Bar {
         pen.palette.fg
     }
 
-    /// The `+` box that opens a tab.
-    fn plus_quads(&self, pen: &Pen, out: &mut Layers) {
-        let (line, arm, plus) = (pen.line, pen.arm, self.layout.plus);
-        let ink = self.hover_fill(pen, Hit::New, plus, out);
-        let (cx, cy) = (plus.center_x().round(), plus.center_y().round());
-        let half = (line / 2.0).floor();
-        fill(
-            &mut out.under,
-            cx - arm,
-            cy - half,
-            2.0 * arm + line,
-            line,
-            ink,
-        );
-        fill(
-            &mut out.under,
-            cx - half,
-            cy - arm,
-            line,
-            2.0 * arm + line,
-            ink,
-        );
+    /// The `+` box that opens a tab, with Carbon's plus.
+    fn plus_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
+        let rect = self.layout.plus;
+        let ink = self.hover_fill(pen, Hit::New, rect, out);
+        boxed_icon(Icon::Add, rect, pen, rgba(ink), (text, out));
     }
 
-    /// The hamburger box that hides or shows the right column, its bars
-    /// as wide as the window boxes' glyphs.
-    fn side_toggle_quads(&self, pen: &Pen, out: &mut Layers) {
+    /// The menu box that hides or shows the right column.
+    fn side_toggle_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let rect = self.layout.side_toggle;
         let ink = self.hover_fill(pen, Hit::SideToggle, rect, out);
-        hamburger(&mut out.under, rect, (pen.arm, pen.line), ink);
+        boxed_icon(Icon::Menu, rect, pen, rgba(ink), (text, out));
     }
 
     /// The window's minimize, maximize and close boxes.

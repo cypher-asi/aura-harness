@@ -1,6 +1,7 @@
 //! What the agents panel had selected when the app last closed, kept in
 //! a file between runs so the next run opens on it: the channel CHANNELS
-//! had open, and the agent PROJECTS was on in each project.
+//! had open, the agent PROJECTS was on in each project, and how the user
+//! laid CHANNELS out (its order and its groups).
 //!
 //! ## File
 //!
@@ -17,13 +18,20 @@
 //! so a crash mid-write leaves the previous selection, never half of one.
 //! Ids that no longer name a listed channel or agent are skipped when the
 //! selection is brought back (see `apps::remembered`).
+//!
+//! The terminal and the desktop run on one data directory at once each
+//! write the whole file, so the last to write wins, groups included.
 
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod groups;
 #[cfg(test)]
 mod tests;
+
+pub use groups::ChannelGroup;
+pub(crate) use groups::{clean_name, normalized_groups, MAX_GROUPS};
 
 /// Name of the file in the data directory.
 pub const SELECTION_FILE: &str = "ui_selection.json";
@@ -52,6 +60,9 @@ pub struct LastSelection {
     /// The order the user dragged CHANNELS into, by channel id; empty
     /// until a channel is dragged, and in files from before it was kept
     pub channel_order: Vec<String>,
+    /// The user's channel groups, in the order they were made; empty
+    /// until a group is made, and in files from before groups were kept
+    pub channel_groups: Vec<ChannelGroup>,
 }
 
 /// The agent PROJECTS was last on in one project.
@@ -151,6 +162,7 @@ impl LastSelection {
         }
         order.truncate(MAX_CHANNEL_ORDER);
         self.channel_order = order;
+        self.channel_groups = groups::normalized_groups(self.channel_groups);
         self
     }
 }
