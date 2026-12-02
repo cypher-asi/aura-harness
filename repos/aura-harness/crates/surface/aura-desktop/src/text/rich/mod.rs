@@ -26,7 +26,7 @@ use cosmic_text::{Buffer, LayoutGlyph, LayoutRun, LineIter, Metrics, Shaping, Wr
 use std::ops::Range;
 
 /// One stretch of a paragraph in one face and color.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RichSpan<'a> {
     pub text: &'a str,
     pub face: Face,

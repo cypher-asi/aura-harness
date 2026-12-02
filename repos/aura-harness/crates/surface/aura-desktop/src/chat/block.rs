@@ -7,7 +7,7 @@
 
 use super::attach;
 use super::hits::{Spot, SpotKind};
-use super::layout::{ChatLayouts, ElementId, LayoutKey};
+use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, rich_spans, ChatColors, Spacing, SANS};
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -226,7 +226,8 @@ impl Cursor<'_, '_> {
     ) -> Arc<RichLayout> {
         let element = ElementId {
             block: self.block.id,
-            revision: self.block.revision,
+            content: content_of(spans),
+            bytes: spans.iter().map(|span| span.text.len()).sum(),
             element: self.index,
             part,
         };
