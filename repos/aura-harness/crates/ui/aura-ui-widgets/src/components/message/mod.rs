@@ -439,6 +439,12 @@ impl Message {
         local_time.format("%H:%M:%S").to_string()
     }
 
+    /// When the message was written.
+    #[must_use]
+    pub const fn timestamp(&self) -> DateTime<Utc> {
+        self.timestamp
+    }
+
     /// When the message was written, in Unix milliseconds.
     #[must_use]
     pub fn timestamp_ms(&self) -> u64 {

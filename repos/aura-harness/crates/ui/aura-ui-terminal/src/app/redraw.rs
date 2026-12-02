@@ -210,13 +210,38 @@ impl App {
     }
 
     /// What time moves on its own between frames: a drag held past a
-    /// list's edge scrolls it, and a QUEUE time that reads differently by
-    /// now draws the screen again.
+    /// list's edge scrolls it, and a QUEUE time or a chat header's time
+    /// that reads differently by now draws the screen again.
     fn timed_steps(&mut self) {
         self.reorder_tick();
-        if self.take_channel_queue_time_due() {
+        let queue = self.take_channel_queue_time_due();
+        let chat = self.take_chat_time_due();
+        if queue || chat {
             self.ticks.redraw = true;
         }
+    }
+
+    /// Note when a sender and time header on the chat's `rows`, those on
+    /// screen this frame, next reads differently. A chat not drawn notes
+    /// nothing, so headers off screen never wake the UI.
+    pub(crate) fn note_chat_times(&mut self, rows: &std::ops::Range<usize>) {
+        let due = if self.terminal_mode {
+            None
+        } else {
+            self.chat.chat_lines.time_due(rows)
+        };
+        self.chat.time_due = due.map(|left| Instant::now() + left);
+    }
+
+    /// Whether a chat header's time on screen reads differently by now,
+    /// so the screen is drawn again; the next draw notes when the next one
+    /// does.
+    pub(crate) fn take_chat_time_due(&mut self) -> bool {
+        let due = self.chat.time_due.is_some_and(|due| Instant::now() >= due);
+        if due {
+            self.chat.time_due = None;
+        }
+        due
     }
 
     /// Whether the screen may look different since this was last called:

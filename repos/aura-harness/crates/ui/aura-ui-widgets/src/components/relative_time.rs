@@ -18,6 +18,8 @@
 //! A time from the day before that is under 24 hours old still counts in
 //! hours: the hours come first. [`relative_time_changes`] says when the
 //! text next changes, so a view redraws then and not every frame.
+//! [`short_relative_time`] is the same in fewer characters (`15s ago`,
+//! `3m ago`, `2h ago`), for the header line over a chat message.
 //! Everything takes `now`, so nothing here reads the clock.
 
 use chrono::{DateTime, Datelike, Local, TimeZone};
@@ -96,6 +98,56 @@ pub fn relative_time_changes<Tz: TimeZone>(
         _ => return until_midnight(now),
     };
     u64::try_from(secs).ok().map(Duration::from_secs)
+}
+
+/// Below this many seconds a short time says `just now`.
+const SHORT_JUST_NOW: i64 = 10;
+
+/// The seconds a short time counts in, under a minute.
+const SHORT_SECONDS_STEP: i64 = 5;
+
+/// `then` as said at `now` in the fewest characters, for a header line
+/// over a chat message: `just now` under 10 seconds, `15s ago` (in 5 s
+/// steps) under a minute, `3m ago`, `2h ago` under a day, then dated as
+/// [`relative_time`] dates it: `yesterday 14:32`, `Nov 26, 14:32`, or
+/// `Nov 26 2023, 14:32`.
+#[must_use]
+pub fn short_relative_time<Tz: TimeZone>(then: &DateTime<Tz>, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: Display,
+{
+    match seconds_ago(then, now) {
+        s if s < SHORT_JUST_NOW => "just now".to_string(),
+        s if s < MINUTE => format!("{}s ago", s - s % SHORT_SECONDS_STEP),
+        s if s < HOUR => format!("{}m ago", s / MINUTE),
+        s if s < DAY => format!("{}h ago", s / HOUR),
+        _ => dated(then, now),
+    }
+}
+
+/// How long after `now` [`short_relative_time`] says something else for
+/// `then`: the next 5 s step under a minute, then the next minute, hour
+/// or midnight as [`relative_time_changes`] tells. `None` only when the
+/// next midnight can't be told.
+#[must_use]
+pub fn short_relative_time_changes<Tz: TimeZone>(
+    then: &DateTime<Tz>,
+    now: &DateTime<Tz>,
+) -> Option<Duration> {
+    let secs = match seconds_ago(then, now) {
+        s if s < 0 => SHORT_JUST_NOW - s,
+        s if s < SHORT_JUST_NOW => SHORT_JUST_NOW - s,
+        s if s < MINUTE => SHORT_SECONDS_STEP - s % SHORT_SECONDS_STEP,
+        _ => return relative_time_changes(then, now),
+    };
+    u64::try_from(secs).ok().map(Duration::from_secs)
+}
+
+/// Whole seconds from `then` to `now`, negative when `then` is ahead.
+fn seconds_ago<Tz: TimeZone>(then: &DateTime<Tz>, now: &DateTime<Tz>) -> i64 {
+    now.clone()
+        .signed_duration_since(then.clone())
+        .num_seconds()
 }
 
 /// How long from `now` to the start of the next day in its time zone.

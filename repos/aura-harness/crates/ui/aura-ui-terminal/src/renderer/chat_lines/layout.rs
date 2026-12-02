@@ -1,6 +1,7 @@
 //! Laying chat blocks out, across threads when there are many.
 
 use super::group::{group_lines, group_view, more_toggles, single_lines, KeptSteps};
+use super::header::{self, Header};
 use super::message::message_lines;
 use super::stream::{self, Laid, Settled};
 use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
@@ -12,8 +13,7 @@ use crate::renderer::images::message_image_lines;
 use crate::renderer::segments::{reply_footer, reply_meta};
 use crate::renderer::text::Measure;
 use crate::Theme;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use rayon::prelude::*;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
@@ -37,6 +37,10 @@ pub(super) struct Layout<'a> {
     pub(super) spinner: &'a str,
     /// Agent codes to make links of, in prose
     pub(super) codes: &'a crate::app::agent_links::AgentCodes,
+    /// Who the coordinator's replies are headed with, if anyone
+    pub(super) sender: Option<&'a str>,
+    /// The time the headers read at
+    pub(super) now: chrono::DateTime<chrono::FixedOffset>,
 }
 
 /// A block whose lines are out of date.
@@ -137,9 +141,7 @@ impl Layout<'_> {
             steps,
         } = noting_plain(&mut plain, || self.body(block, before));
         let members = block.members;
-        if let Some(author) = members[0].author().filter(|_| members.len() == 1) {
-            put_author_label(author, (&mut laid, &mut toggles), self.theme);
-        }
+        let header = self.put_header(members, (&mut laid, &mut toggles));
         let mut images = self.push_images(members, &mut laid.lines);
         if let Some(reply) = block.place.meta {
             push_footer(&mut laid.lines, reply, self.width, self.theme);
@@ -172,8 +174,28 @@ impl Layout<'_> {
             links,
             prose,
             settled,
+            header,
             steps,
         }
+    }
+
+    /// Put the sender and time line above the block of `members` when it
+    /// has one, or a post's bare author label, and return the header.
+    fn put_header(
+        self,
+        members: &[&Message],
+        laid: (&mut Laid, &mut [ToggleRow]),
+    ) -> Option<Header> {
+        let sender = header::sender_of(members, self.sender).filter(|_| !self.terminal);
+        if let Some(sender) = sender {
+            let (header, line) = Header::new(sender, members[0].timestamp(), &self.now, self.theme);
+            header::put_header(line, laid);
+            return Some(header);
+        }
+        if let Some(author) = members[0].author().filter(|_| members.len() == 1) {
+            header::put_author_label(author, laid, self.theme);
+        }
+        None
     }
 
     /// What `block` is drawn as before its author's label, images, footer
@@ -244,12 +266,16 @@ impl Layout<'_> {
                 .is_none_or(|since| since == syntax::colored())
         });
         let (mut laid, mut state) = before.map_or_else(Default::default, |block| {
-            let laid = Laid {
+            let mut laid = Laid {
                 lines: block.lines,
                 prose: block.prose,
                 codes: block.codes,
                 links: block.links,
             };
+            // The header goes on again once the reply is laid out on.
+            if block.header.is_some() {
+                laid.pull_up(1);
+            }
             (laid, block.settled.unwrap_or_default())
         });
         let reply = block.members[0];
@@ -385,16 +411,5 @@ fn frame_user_block(laid: &mut Laid, toggles: &mut [ToggleRow], images: &mut [Im
     }
     for hit in images {
         hit.line += pad;
-    }
-}
-/// Put a post's `author` label above its lines, moving the rows of its
-/// toggles, copy buttons, links and prose down to match.
-fn put_author_label(author: &str, (laid, toggles): (&mut Laid, &mut [ToggleRow]), theme: &Theme) {
-    let style = Style::default().fg(theme.colors.text);
-    laid.lines
-        .insert(0, Line::from(Span::styled(author.to_string(), style)));
-    laid.push_down(1);
-    for toggle in toggles {
-        toggle.line += 1;
     }
 }
