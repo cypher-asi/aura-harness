@@ -444,3 +444,39 @@ fn the_archive_box_is_the_first_of_three_icon_boxes() {
     let middle = Point::new(boxed.center_x(), boxed.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Tab(archive)));
 }
+
+#[test]
+fn the_icon_tabs_hold_carbon_icons_in_their_middles() {
+    use crate::scene::{Fill, Layers, Quad};
+    use crate::text::TextSystem;
+    let (mut model, _) = agents_with_bench();
+    let lead = [AgentsTab::Archive, AgentsTab::Integrations];
+    model.panes[0].lead_icon_tabs = lead.map(PaneTab::Agents).to_vec();
+    let mut chrome = Chrome::default();
+    chrome.update(model, None);
+    let (mut text, mut out) = (TextSystem::new(), Layers::default());
+    chrome.quads(&mut text, &mut out, 0.0);
+    let icons: Vec<Rectangle> = chrome.layout.bars[0].tabs.icons().map(|(r, _)| r).collect();
+    assert_eq!(icons.len(), 3);
+    for rect in icons {
+        let inside = |q: &&Quad| rect.contains(Point::new(q.x as f32, q.y as f32));
+        let icon = out
+            .under
+            .iter()
+            .filter(|q| q.fill == Fill::Mask)
+            .find(inside);
+        let icon = icon.unwrap_or_else(|| panic!("an icon in {rect:?}"));
+        let centre = Point::new(
+            icon.x as f32 + icon.w as f32 / 2.0,
+            icon.y as f32 + icon.h as f32 / 2.0,
+        );
+        assert!(
+            (centre.x - rect.center_x()).abs() <= 1.5,
+            "{icon:?} {rect:?}"
+        );
+        assert!(
+            (centre.y - rect.center_y()).abs() <= 1.5,
+            "{icon:?} {rect:?}"
+        );
+    }
+}
