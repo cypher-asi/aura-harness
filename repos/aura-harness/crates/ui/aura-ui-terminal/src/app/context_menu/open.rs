@@ -60,6 +60,14 @@ impl App {
             MenuItem::GoToTask => "Go to task",
             MenuItem::OpenInGraph => "Open in graph",
             MenuItem::OpenChat => "Open chat",
+            MenuItem::VaultAdd => "Add",
+            MenuItem::VaultRotate => "Rotate…",
+            MenuItem::VaultAccess => "Access",
+            MenuItem::VaultCloud => "Cloud delivery",
+            MenuItem::VaultAudit => "Audit",
+            MenuItem::VaultCopy => "Copy value…",
+            MenuItem::VaultRekey => "Rekey vault…",
+            MenuItem::VaultBack => "Back to integrations",
         }
     }
 

@@ -480,6 +480,15 @@ pub enum UiCommand {
     Channel(crate::events::ChannelCommand),
     /// Every integration, in the Integrations panel's order
     SetIntegrations(Vec<crate::events::IntegrationView>),
+    /// The VAULT screen: every entry, without values
+    SetVault(Box<crate::events::VaultView>),
+    /// The value of entry `name`, for the clipboard only; never drawn
+    CopySecret {
+        /// The entry
+        name: String,
+        /// Its value
+        value: crate::events::RevealedSecret,
+    },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
     WorkflowUpdate(crate::events::WorkflowUpdate),
 }

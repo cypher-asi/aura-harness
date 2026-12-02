@@ -419,6 +419,9 @@ pub enum UiEvent {
         action: crate::events::IntegrationAction,
     },
 
+    /// The user asked something of the vault on the VAULT screen
+    Vault(crate::events::VaultAction),
+
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
     LoadOlderMerges {
