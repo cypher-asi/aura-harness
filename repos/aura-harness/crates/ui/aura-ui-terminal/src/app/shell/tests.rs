@@ -144,3 +144,16 @@ fn profile_signs_out_when_signed_in() {
     app.handle_key(key(KeyCode::Enter));
     assert!(matches!(rx.try_recv(), Ok(crate::events::UiEvent::Logout)));
 }
+
+#[test]
+fn a_hosted_chat_is_not_handed_over_under_profile_or_settings() {
+    let (mut app, _rx) = app_with_agents();
+    app.set_host_chat(true);
+    screen(&mut app);
+    for shell in [ShellApp::Profile, ShellApp::Settings] {
+        app.switch_shell_app(shell);
+        screen(&mut app);
+        assert!(app.chat_view().is_none(), "{shell:?}");
+        assert!(app.chat_clip().is_empty(), "{shell:?}");
+    }
+}
