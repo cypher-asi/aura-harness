@@ -277,3 +277,39 @@ fn test_a_failure_shows_as_an_error_and_others_results_not_at_all() {
     );
     assert_eq!(app.notification(), Some(&error), "it names itself already");
 }
+
+#[test]
+fn test_a_login_connect_asks_the_username_then_the_masked_password() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut app = App::new().with_event_sender(tx);
+    app.show_agents_tab(AgentsTab::Integrations);
+    let otoy = IntegrationView {
+        takes_login: Some(crate::events::LoginLabels {
+            username: "OTOY username".to_string(),
+            password: "Password".to_string(),
+        }),
+        ..view("otoy", "OTOY")
+    };
+    app.process_command(UiCommand::SetIntegrations(vec![otoy]));
+    while rx.try_recv().is_ok() {}
+    open_menu_on(&mut app, 0);
+    assert_eq!(menu_items(&app), [MenuItem::Connect, MenuItem::Test]);
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.integration_prompt(), "OTOY OTOY username: ");
+    assert!(!app.integration_input_is_secret(), "the username shows");
+    type_keys(&mut app, "alice");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.integration_prompt(), "OTOY Password: ");
+    assert!(app.integration_input_is_secret());
+    type_keys(&mut app, "hunter2");
+    assert!(!drawn_text(&mut app).contains("hunter2"));
+    app.handle_key(key(KeyCode::Enter));
+    let Some((id, IntegrationAction::ConnectLogin { username, password })) = sent(&mut rx) else {
+        panic!("no login sent");
+    };
+    assert_eq!(
+        (id.as_str(), username.as_str(), password.as_str()),
+        ("otoy", "alice", "hunter2")
+    );
+    assert_eq!(app.integrations()[0].state, IntegrationState::Busy);
+}

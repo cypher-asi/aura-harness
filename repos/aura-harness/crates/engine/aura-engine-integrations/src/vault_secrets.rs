@@ -69,7 +69,10 @@ impl SecretStore for VaultSecrets {
     ) -> Result<Option<Secret>, IntegrationError> {
         let name = entry_name(id.as_str())?;
         match self.vault.use_secret(&name, &use_context(id, reader)) {
-            Ok(value) => Ok(Some(Secret::new(value.expose()))),
+            Ok(value) => Ok(Some(match value.username() {
+                Some(username) => Secret::login(username, value.expose()),
+                None => Secret::new(value.expose()),
+            })),
             Err(VaultError::NotFound { .. }) => Ok(None),
             Err(VaultError::Denied { .. }) => Err(IntegrationError::Denied { id: id.clone() }),
             Err(error) => Err(store_error(&error)),
@@ -87,7 +90,10 @@ impl SecretStore for VaultSecrets {
 
     fn put(&self, id: &IntegrationId, secret: &Secret) -> Result<(), IntegrationError> {
         let name = entry_name(id.as_str())?;
-        let value = SecretValue::api_key(secret.expose());
+        let value = match secret.username() {
+            Some(username) => SecretValue::login(username, secret.expose()),
+            None => SecretValue::api_key(secret.expose()),
+        };
         let stored = if self
             .vault
             .entry(&name)

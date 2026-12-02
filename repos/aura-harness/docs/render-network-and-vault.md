@@ -1,6 +1,6 @@
 # Render Network and a secrets vault
 
-Status: **R1, V1, V2 (but `AuthKind::Login`), V3 and V4 built; the rest is design.**
+Status: **R1, V1, V2, V3 and V4 built; the rest is design.**
 
 - **R1** is built behind a seam that makes no Render call: the token,
   the manifest, the tools, the limits, the ledger and the watchdog,
@@ -12,9 +12,9 @@ Status: **R1, V1, V2 (but `AuthKind::Login`), V3 and V4 built; the rest is desig
   transfers.
 - **V1** is built: `crates/store/aura-store-vault` and the `vault` and
   `vault_audit` families, not yet wired into the app (V2 does that).
-- **V2** is built, except `AuthKind::Login` and Connect's two prompts,
-  which no integration needs yet (Render signs in with a token, decision
-  2); they come with the first service that does. Credentials live in
+- **V2** is built, `AuthKind::Login` and Connect's two prompts
+  included (they came after V4; no built-in integration uses them yet,
+  since Render signs in with a token, decision 2). Credentials live in
   the vault, `secrets.sealed` is moved in on first start, and an agent's
   call reads through the entry's policy. The `UseContext` of the user's
   own Test or Connect carries no agent, so only the policy's
@@ -783,11 +783,18 @@ store", like every Phase 5 store:
 - **INTEGRATIONS stays the place for an integration's credential.**
   Connect… keeps its masked input. Behind it, the key now lands in the
   vault as `integration.<id>`, so nothing changes for the user.
-- **Username and password:** a new `AuthKind::Login { username_label,
-  password_label, hint }` makes Connect ask twice: the username in
+- **Username and password (built):** `AuthKind::Login(LoginAuth {
+  username_label, password_label, hint })` makes Connect ask twice: the username in
   plain text, then the password masked. It stores one
   `UsernamePassword` entry. `IntegrationAction`'s `Debug` already hides
-  a Connect's secret and is extended to hide both fields.
+  a Connect's secret and is extended to hide both fields. **As built:**
+  `Secret` carries an optional username, so the login reaches the
+  integration's `IntegrationContext` as one credential;
+  `Registry::connect_login` checks it before storing; `VaultSecrets`
+  keeps it as a `UsernamePassword` entry, and the sealed file refuses
+  one (it holds one string per integration). The panel's action is
+  `IntegrationAction::ConnectLogin { username, password }`, and its view
+  says `takes_login` with the two prompts' labels.
 - **A VAULT view** opens from "Vault ›", pinned under INTEGRATIONS'
   list, in the terminal and the desktop, using the same list and menu
   widgets. **As built (V4):** it is a mode of the Integrations app
@@ -832,7 +839,7 @@ days or crosses the hub-node protocol.
 |---|---|---|---|
 | **0** | S | **The user** requests API access on render.x.io (Permissions > Request API Access) and asks Render support the questions below. No code | — |
 | **V1** (built) | M | `aura-store-vault`: entries, the VK, sealing with checked name/version/kind, policy, audit, `rekey`, limits; the `vault` and `vault_audit` families. Unit tests (round-trips, swapped rows refused, atomic batches, audit has no value, retention), not yet wired into the app. `Access` moved to `aura-core-types` here, since the policy needs it | — |
-| **V2** (built, but `AuthKind::Login`) | M | Integrations move to the vault: `VaultSecrets: SecretStore`; a copy-verify-switch migration of `secrets.sealed` (write each entry, read back, compare fingerprints, then rename the file to `secrets.sealed.migrated`, kept for one release); per-entry policy checked on use; `AuthKind::Login` and Connect's two prompts (`Access` already moved in V1) | V1 |
+| **V2** (built) | M | Integrations move to the vault: `VaultSecrets: SecretStore`; a copy-verify-switch migration of `secrets.sealed` (write each entry, read back, compare fingerprints, then rename the file to `secrets.sealed.migrated`, kept for one release); per-entry policy checked on use; `AuthKind::Login` and Connect's two prompts (`Access` already moved in V1) | V1 |
 | **V3** (built) | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
 | **V4** (built) | M | The VAULT view, terminal and desktop: list, Add, Rotate, Access, Cloud delivery, Audit, Copy value, Delete, Rekey | V1 (V2 for the integration entries to show) |
 | **C1** | M | `CloudDelivery::HostBound` for vault entries: `EntrySync` on the `PlanSync` pattern, attachment at placement by policy, removal on delete, status in the VAULT view | V2 |

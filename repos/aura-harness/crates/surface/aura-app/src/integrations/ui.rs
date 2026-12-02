@@ -6,6 +6,7 @@ use super::{read, write, Integrations};
 use aura_engine_integrations::{AuthKind, IntegrationView as Model, Secret, Status};
 use aura_ui::events::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
+    LoginLabels,
 };
 use aura_ui::UiCommand;
 use std::sync::Arc;
@@ -39,6 +40,10 @@ impl Integrations {
             IntegrationAction::Refresh => return None,
             IntegrationAction::Connect { secret } => registry
                 .connect(id, Secret::new(secret))
+                .await
+                .map(|report| format!("connected: {}", report.summary)),
+            IntegrationAction::ConnectLogin { username, password } => registry
+                .connect_login(id, &username, &password)
                 .await
                 .map(|report| format!("connected: {}", report.summary)),
             IntegrationAction::Test => registry.test(id).await.map(|report| report.summary),
@@ -109,6 +114,10 @@ fn view(model: &Model, note: Option<IntegrationNote>) -> IntegrationView {
         state,
         status,
         takes_key: manifest.auth.key().map(|key| key.label.clone()),
+        takes_login: manifest.auth.login().map(|login| LoginLabels {
+            username: login.username_label.clone(),
+            password: login.password_label.clone(),
+        }),
         login,
         stored: model.stored,
         // An advanced field (an API URL override) shows once it is set
