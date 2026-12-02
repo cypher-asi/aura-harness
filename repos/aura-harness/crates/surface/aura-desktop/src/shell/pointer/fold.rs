@@ -1,11 +1,15 @@
-//! Which rows a fold chevron opened or closed, so they can be drawn part
-//! way while it turns.
+//! Which rows a fold opened or closed, so the list can be drawn part way
+//! while its chevron turns.
 //!
-//! The click is the same one that turns the chevron. The rows under it
-//! are compared with the frame before the click: what appeared, or
-//! disappeared, at the top of that stretch is the part that moves, and
-//! everything below it slides along. A list closing keeps the quads of
-//! the rows it is hiding, painted as they were when it was open.
+//! The rows that move are the panel's, borders included, from under its
+//! title bar to its bottom border. The chat's lists sit under the chat
+//! panel, in its column, and push it up as they grow, so theirs run from
+//! under the chat's title bar to the bottom of the input box. Those rows
+//! are matched with the frame before the click by what they say, in order,
+//! the fold marker's row with the row it was on. A row both frames have is
+//! drawn moving from the one place to the other, and the rows only one of
+//! them has open or close between their neighbours. A row going is kept
+//! from the frame before the click, painted as it was then.
 
 use super::Shell;
 use crate::paint::{self, Fold, Painter};
@@ -14,6 +18,7 @@ use crate::text;
 use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
+use std::borrow::Cow;
 use std::ops::Range;
 
 impl Shell {
@@ -72,81 +77,110 @@ impl Prior {
     }
 }
 
-/// The rows moving under a chevron, for as long as it turns.
+/// The rows moving around a fold, for as long as it opens or closes.
 #[derive(Debug)]
 pub(in crate::shell) struct ListFold {
     columns: Range<usize>,
-    start: u16,
-    end: u16,
-    shift: u16,
-    opening: bool,
-    children: Vec<Quad>,
+    rows: Range<u16>,
+    was: Vec<Option<u16>>,
+    gone: Vec<(u16, Quad)>,
 }
 
 impl ListFold {
-    /// `fold` drawn `open` of the way, 0 shut and 1 open.
-    pub(in crate::shell) fn view(&self, open: f32) -> Fold<'_> {
+    /// The rows drawn `at` of the way from before the click, 0, to now, 1.
+    pub(in crate::shell) fn view(&self, at: f32) -> Fold<'_> {
         Fold {
             columns: self.columns.clone(),
-            start: self.start,
-            end: self.end,
-            shift: self.shift,
-            opening: self.opening,
-            open,
-            children: &self.children,
+            rows: self.rows.clone(),
+            was: &self.was,
+            gone: &self.gone,
+            at,
         }
     }
 
-    /// The rows `shell` just redrew under the chevron that flipped,
-    /// against `prior`. `opening` is the way the chevron is turning.
-    pub(in crate::shell) fn build(shell: &Shell, prior: &Prior, opening: bool) -> Option<Self> {
-        let at = shell.pointer.turning.chevron()?;
-        if !same_band(&prior.bands, shell.tabs.front().tui.list_bands(), at.y) {
+    /// The rows `shell` just redrew around the fold marker at `at`, which
+    /// was on row `from` in `prior`. `None` when nothing moved, or the rows
+    /// cannot be matched: a list whose pitch changed is left to jump.
+    pub(in crate::shell) fn build(
+        shell: &Shell,
+        prior: &Prior,
+        at: Position,
+        from: u16,
+    ) -> Option<Self> {
+        let (columns, rows) = region(shell, at)?;
+        let current = shell.tabs.front().tui.list_bands();
+        if !rows.contains(&from) || !same_bands(&prior.bands, current, &columns, &rows) {
             return None;
         }
-        let (columns, end) = bounds(at, &shell.panes, &shell.lists)?;
-        let start = at.y.saturating_add(1);
-        if start >= end {
-            return None;
-        }
-        let rows = start..end;
+        let inside = columns.start + 1..columns.end.saturating_sub(1);
         let old = keys(
             &prior.cells,
             prior.cols,
             &prior.lists,
-            &columns,
+            &inside,
             rows.clone(),
         );
-        let new = keys(&shell.cells, shell.cols, &shell.lists, &columns, rows);
-        let (closed, open) = if opening { (&old, &new) } else { (&new, &old) };
-        let shift = u16::try_from(shift_between(closed, open)?).ok()?;
-        if start.saturating_add(shift) > end {
+        let new = keys(
+            &shell.cells,
+            shell.cols,
+            &shell.lists,
+            &inside,
+            rows.clone(),
+        );
+        let first = rows.start;
+        let was: Vec<Option<u16>> = align(&old, &new, from - first, at.y - first)
+            .into_iter()
+            .map(|row| row.map(|row| first + row))
+            .collect();
+        if was.iter().zip(rows.clone()).all(|(&was, y)| was == Some(y)) {
             return None;
         }
-        let children = if opening {
+        let mut kept = vec![false; rows.len()];
+        for &row in was.iter().flatten() {
+            kept[usize::from(row - first)] = true;
+        }
+        let gone = if kept.iter().all(|&kept| kept) {
             Vec::new()
         } else {
-            hidden_rows(shell, prior, columns.clone(), start, shift)
+            gone_rows(shell, prior, &columns, rows.clone(), |y| {
+                !kept[usize::from(y - first)]
+            })
         };
         Some(Self {
             columns,
-            start,
-            end,
-            shift,
-            opening,
-            children,
+            rows,
+            was,
+            gone,
         })
     }
 }
 
-/// The quads of the rows `prior` drew from `start`, `shift` of them.
-fn hidden_rows(
+/// How many characters row `from` of `prior` and row `at.y` now start with
+/// in common, inside the box `at` is in and with a fold chevron pointing
+/// either way. The more, the likelier they are the same line, moved: a
+/// header can say more folded than open.
+pub(super) fn likeness(shell: &Shell, prior: &Prior, at: Position, from: u16) -> usize {
+    let columns = region(shell, at).map_or(0..usize::from(shell.cols), |(columns, _)| {
+        columns.start + 1..columns.end.saturating_sub(1)
+    });
+    let old = visual(&prior.cells, prior.cols, &prior.lists, from);
+    let new = visual(&shell.cells, shell.cols, &shell.lists, at.y);
+    let (old, new) = (row_key(&old, &columns), row_key(&new, &columns));
+    old.chars()
+        .zip(new.chars())
+        .take_while(|(old, new)| old == new)
+        .count()
+}
+
+/// The quads `prior` painted on the rows of `rows` that `keep` holds,
+/// inside `columns`, each with its row.
+fn gone_rows(
     shell: &Shell,
     prior: &Prior,
-    columns: Range<usize>,
-    start: u16,
-    shift: u16,
-) -> Vec<Quad> {
+    columns: &Range<usize>,
+    rows: Range<u16>,
+    keep: impl Fn(u16) -> bool,
+) -> Vec<(u16, Quad)> {
     let (bar, chrome) = (&shell.bar, &shell.chrome);
     let view = paint::View {
         size: shell.window,
@@ -171,32 +205,63 @@ fn hidden_rows(
         fold: None,
     };
     text::with(|text| {
-        let painted = Painter::default().paint_with(&view, text).quads.clone();
-        paint::children_of(&painted, &view, columns, start, shift)
+        let mut painter = Painter::default();
+        let quads = &painter.paint_with(&view, text).quads;
+        paint::rows_of(quads, &view, columns, rows, keep)
     })
 }
 
-/// The content columns and the first row that does not move, for the list
-/// the chevron at `at` folds. A hosted list uses its own rows; anything
-/// else, the panel's interior, inside the borders.
-fn bounds(at: Position, panes: &[Rect], lists: &[paint::PanelList]) -> Option<(Range<usize>, u16)> {
-    if let Some(list) = lists.iter().find(|list| list.covers(at.x, at.y)) {
-        return Some((list.columns(), list.rows().end));
+/// The columns, the panel's borders included, and the rows that move when
+/// the list around the fold marker at `at` opens or closes: its panel's,
+/// from under the title bar and the top border to the bottom border. Under
+/// a panel, in its column, they run down to the bottom of the box the
+/// marker is in: the chat's lists, down to the bottom of the input box.
+fn region(shell: &Shell, at: Position) -> Option<(Range<usize>, Range<u16>)> {
+    let pane = shell
+        .tabs
+        .front()
+        .tui
+        .pane_chrome()
+        .iter()
+        .filter(|pane| (pane.area.x..pane.area.right()).contains(&at.x) && pane.area.y <= at.y)
+        .max_by_key(|pane| pane.area.y)?;
+    let area = pane.area;
+    let head = if pane.bar.height > 0 {
+        pane.bar.bottom()
+    } else {
+        area.y
     }
-    let pane = panes.iter().copied().find(|pane| pane.contains(at))?;
-    let columns =
-        usize::from(pane.x.saturating_add(1))..usize::from(pane.right().saturating_sub(1));
-    let end = pane.bottom().saturating_sub(1);
-    (end > at.y.saturating_add(1)).then_some((columns, end))
+    .saturating_add(1);
+    let end = if area.contains(at) {
+        area.bottom().saturating_sub(1)
+    } else {
+        (at.y..shell.rows).find(|&y| {
+            visual(&shell.cells, shell.cols, &shell.lists, y)
+                .get(usize::from(area.x))
+                .is_some_and(|cell| cell.symbol() == "└")
+        })?
+    };
+    (head <= at.y && at.y < end)
+        .then(|| (usize::from(area.x)..usize::from(area.right()), head..end))
 }
 
-/// Whether `y` sits in the same stretched list before the click and after
-/// it. A list whose pitch changed is left to jump, the chevron still turns.
-fn same_band(prior: &[ListBand], current: &[ListBand], y: u16) -> bool {
-    let sig = |bands: &[ListBand]| {
+/// Whether the stretched lists over `columns` and `rows` are the same
+/// before the click and after it, so a row is as tall in both.
+fn same_bands(
+    prior: &[ListBand],
+    current: &[ListBand],
+    columns: &Range<usize>,
+    rows: &Range<u16>,
+) -> bool {
+    let over = |bands: &[ListBand]| {
         bands
             .iter()
-            .find(|band| band.rows.contains(&y))
+            .filter(|band| {
+                usize::from(band.columns.start) < columns.end
+                    && columns.start < usize::from(band.columns.end)
+                    && band.rows.start < rows.end
+                    && rows.start < band.rows.end
+            })
             .map(|band| {
                 (
                     band.columns.clone(),
@@ -205,8 +270,9 @@ fn same_band(prior: &[ListBand], current: &[ListBand], y: u16) -> bool {
                     band.tall,
                 )
             })
+            .collect::<Vec<_>>()
     };
-    sig(prior) == sig(current)
+    over(prior) == over(current)
 }
 
 /// What each row of `rows` says, inside `columns`.
@@ -217,109 +283,172 @@ fn keys(
     columns: &Range<usize>,
     rows: Range<u16>,
 ) -> Vec<String> {
-    rows.map(|y| row_key(visual(cells, cols, lists, y), columns))
+    rows.map(|y| row_key(&visual(cells, cols, lists, y), columns))
         .collect()
 }
 
-/// Row `y` as it was painted: the hosted list's own cells when it has
-/// them, else the grid's.
-fn visual<'a>(cells: &'a [Cell], cols: u16, lists: &'a [paint::PanelList], y: u16) -> &'a [Cell] {
-    if let Some(row) = lists.iter().find_map(|list| list.row(y, usize::from(cols))) {
-        return row;
-    }
+/// Row `y` as it was painted: the grid's, with the hosted lists' own
+/// cells in the columns they left blank on it.
+fn visual<'a>(cells: &'a [Cell], cols: u16, lists: &[paint::PanelList], y: u16) -> Cow<'a, [Cell]> {
     let width = usize::from(cols);
     let start = usize::from(y).saturating_mul(width);
-    cells.get(start..start + width).unwrap_or(&[])
+    paint::panels::shown_row(lists, y, cells.get(start..start + width).unwrap_or(&[]))
 }
 
-/// The text of `row` inside `columns`, with a spinner standing in for
-/// whatever frame it was on, so a tick between the two frames does not
-/// look like the row changed.
+/// The text of `row` inside `columns`, with one mark standing in for
+/// whatever frame a spinner was on, and another for a fold chevron
+/// whichever way it points, so neither looks like the row changed.
 fn row_key(row: &[Cell], columns: &Range<usize>) -> String {
     let mut key = String::new();
     for x in columns.clone() {
         let Some(cell) = row.get(x) else {
             continue;
         };
-        if spinner(cell.symbol()) {
+        let symbol = cell.symbol();
+        if spinner(symbol) {
             key.push('\u{FFFC}');
+        } else if chevron(symbol) {
+            key.push('▸');
         } else {
-            key.push_str(cell.symbol());
+            key.push_str(symbol);
         }
     }
     key.trim_end().to_string()
 }
 
 /// Whether `symbol` is a spinner or a held spinner mark rather than text.
-fn spinner(symbol: &str) -> bool {
+pub(super) fn spinner(symbol: &str) -> bool {
     matches!(symbol, "\u{FDD0}" | "\u{FDD1}" | "\u{FDD2}")
         || symbol
             .chars()
             .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
 }
 
-/// How many rows `open` has above the rows of `closed`: the rows a fold
-/// inserted at the top of the list. The tail of `open` is the head of
-/// `closed`, what slid down. When the closed list is blank below the
-/// chevron, every row that is not blank was inserted.
-fn shift_between(closed: &[String], open: &[String]) -> Option<usize> {
-    let n = closed.len().min(open.len());
-    let (closed, open) = (&closed[..n], &open[..n]);
-    if n == 0 || closed == open {
-        return None;
+/// Whether `symbol` is a fold chevron, pointing either way or part way
+/// round.
+fn chevron(symbol: &str) -> bool {
+    let mut chars = symbol.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if crate::shapes::chevron_degrees(c).is_some())
+}
+
+/// For each row of `new`, the row of `old` it was: as many rows that read
+/// the same as can be paired in order, with the marker's row `from` of
+/// `old` paired with its row `to` of `new`. Rows are counted from the
+/// first that moves.
+fn align(old: &[String], new: &[String], from: u16, to: u16) -> Vec<Option<u16>> {
+    let mut was = vec![None; new.len()];
+    let (from, to) = (usize::from(from), usize::from(to));
+    if from >= old.len() || to >= new.len() {
+        return was;
     }
-    if let Some(shift) = (1..n).find(|&shift| open[shift..] == closed[..n - shift]) {
-        return (open[..shift] != closed[..shift]).then_some(shift);
+    pair(&old[..from], &new[..to], (0, 0), &mut was);
+    was[to] = u16::try_from(from).ok();
+    pair(
+        &old[from + 1..],
+        &new[to + 1..],
+        (from + 1, to + 1),
+        &mut was,
+    );
+    was
+}
+
+/// Pair as many rows of `old` with rows of `new` that read the same as can
+/// be, in order. `old` starts at row `at.0`, `new` at row `at.1`.
+fn pair(old: &[String], new: &[String], at: (usize, usize), was: &mut [Option<u16>]) {
+    let width = new.len() + 1;
+    // How many rows `old[i..]` and `new[j..]` have in common, at
+    // `i * width + j`.
+    let mut common = vec![0_u16; (old.len() + 1) * width];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            common[i * width + j] = if old[i] == new[j] {
+                common[(i + 1) * width + j + 1] + 1
+            } else {
+                common[(i + 1) * width + j].max(common[i * width + j + 1])
+            };
+        }
     }
-    if closed.iter().all(|row| row.trim().is_empty())
-        && open.iter().any(|row| !row.trim().is_empty())
-    {
-        let shift = open
-            .iter()
-            .position(|row| row.trim().is_empty())
-            .unwrap_or(n);
-        return (shift > 0).then_some(shift);
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() && j < new.len() {
+        if old[i] == new[j] {
+            was[at.1 + j] = u16::try_from(at.0 + i).ok();
+            (i, j) = (i + 1, j + 1);
+            continue;
+        }
+        let (without_old, without_new) = (common[(i + 1) * width + j], common[i * width + j + 1]);
+        // Of two ways to pair as many, the one that leaves the blank row to
+        // pair: a list opening puts its rows in ahead of the blank ones it
+        // pushes out, and closing takes them out ahead of the blank ones it
+        // pulls in.
+        if without_old > without_new || (without_old == without_new && !old[i].is_empty()) {
+            i += 1;
+        } else {
+            j += 1;
+        }
     }
-    None
 }
 
 #[cfg(test)]
 mod tests {
-    use super::shift_between;
+    use super::align;
 
     fn rows(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_string()).collect()
     }
 
     #[test]
-    fn the_rows_a_fold_inserts_are_the_ones_above_the_rows_that_slid() {
-        let closed = rows(&["next", "after", ""]);
-        let open = rows(&["child", "next", "after"]);
-        assert_eq!(shift_between(&closed, &open), Some(1));
+    fn a_list_opening_under_its_header_pairs_the_rows_it_pushed_down() {
+        let closed = rows(&["▸ header", "next", "after", "", ""]);
+        let open = rows(&["▸ header", "child", "more", "next", "after"]);
         assert_eq!(
-            shift_between(&open, &closed),
-            None,
-            "swapped, it is not an insert"
+            align(&closed, &open, 0, 0),
+            [Some(0), None, None, Some(1), Some(2)]
         );
-        assert_eq!(shift_between(&closed, &closed), None);
-    }
-
-    #[test]
-    fn rows_opened_into_blank_space_are_the_insert_too() {
-        let closed = rows(&["", "", ""]);
-        let open = rows(&["child", "more", ""]);
-        assert_eq!(shift_between(&closed, &open), Some(2));
         assert_eq!(
-            shift_between(&rows(&["", "", ""]), &rows(&["a", "b", "c"])),
-            Some(3)
+            align(&open, &closed, 0, 0),
+            [Some(0), Some(3), Some(4), None, None],
+            "closing, the rows under it come back up"
         );
     }
 
     #[test]
-    fn a_row_rewritten_in_place_is_not_a_fold() {
+    fn a_list_growing_up_into_the_chat_pairs_the_rows_it_pushed_up() {
+        let closed = rows(&["gone", "chat", "▸ header", "input", "footer"]);
+        let open = rows(&["chat", "▸ header", "child", "input", "footer"]);
         assert_eq!(
-            shift_between(&rows(&["a", "b", ""]), &rows(&["c", "d", ""])),
-            None
+            align(&closed, &open, 2, 1),
+            [Some(1), Some(2), None, Some(3), Some(4)]
+        );
+        assert_eq!(
+            align(&open, &closed, 1, 2),
+            [None, Some(0), Some(1), Some(3), Some(4)],
+            "closing, the chat comes back down"
+        );
+    }
+
+    #[test]
+    fn a_list_with_blank_rows_under_it_pushes_them_out_instead_of_writing_over_one() {
+        let closed = rows(&["▸ a0", "", "", "", "+ New"]);
+        let open = rows(&["▸ a0", "a1", "", "", "+ New"]);
+        assert_eq!(
+            align(&closed, &open, 0, 0),
+            [Some(0), None, Some(1), Some(2), Some(4)],
+            "a1 comes in under a0, and the blank rows slide down"
+        );
+        assert_eq!(
+            align(&open, &closed, 0, 0),
+            [Some(0), Some(2), Some(3), None, Some(4)],
+            "a1 goes, and the blank rows slide up"
+        );
+    }
+
+    #[test]
+    fn the_marker_rows_pair_even_when_they_read_differently() {
+        let before = rows(&["a", "▸ 2 done", "b"]);
+        let after = rows(&["a", "▸ done", "c", "b"]);
+        assert_eq!(
+            align(&before, &after, 1, 1),
+            [Some(0), Some(1), None, Some(2)]
         );
     }
 }
