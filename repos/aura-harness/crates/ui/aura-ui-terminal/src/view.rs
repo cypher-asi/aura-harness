@@ -28,6 +28,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
+pub mod chat;
 mod item;
 mod mail;
 pub use item::{ItemBadge, ItemButton, ItemCloud, ListItem, RowEnd, SecondRow};
