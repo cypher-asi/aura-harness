@@ -56,6 +56,7 @@ fn driver_ctx() -> WsContext {
         agent_host,
         sessions: None,
         cloud: None,
+        previews: None,
     }
 }
 

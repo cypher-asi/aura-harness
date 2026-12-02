@@ -185,6 +185,16 @@ pub enum MeshFrame {
     },
     /// A sample of the node's host.
     HostStats(HostStats),
+    /// From a node: every preview link it wants reachable, the whole set.
+    Previews {
+        /// Its links.
+        links: Vec<super::preview::MeshPreview>,
+    },
+    /// From the hub: where it opened each of a node's links.
+    PreviewRoutes {
+        /// One per link the hub opened.
+        routes: Vec<super::preview::PreviewRoute>,
+    },
     /// Keep-alive, answered with [`Self::Pong`] carrying the same `ms`.
     Ping {
         /// Sender's clock, Unix milliseconds.

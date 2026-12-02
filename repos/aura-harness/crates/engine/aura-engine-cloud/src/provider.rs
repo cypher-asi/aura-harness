@@ -13,6 +13,24 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CloudError, CloudResult};
 use crate::proxy_port::ProxyPort;
 
+/// A named HTTPS proxy of a machine: a preview link's route.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedProxy {
+    /// Its name, unique on the machine.
+    pub name: String,
+    /// The port in the machine it reaches.
+    pub port: u16,
+    /// Its HTTPS domain, without a scheme.
+    pub domain: String,
+}
+
+fn no_named_proxies(op: &'static str, machine: &str) -> CloudError {
+    CloudError::InvalidResponse {
+        op,
+        message: format!("this provider can't give {machine} named proxies"),
+    }
+}
+
 /// boxd's fixed disk size per machine (copy-on-write).
 pub const MACHINE_DISK_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 
@@ -346,6 +364,22 @@ pub trait VmProvider: Send + Sync {
     /// machine takes it ([`crate::proxy_port`]); where it pointed before,
     /// when that could be read.
     async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>>;
+    /// The machine's named proxies: every HTTPS route but its own domain.
+    /// Providers that can't refuse.
+    async fn named_proxies(&self, machine: &str) -> CloudResult<Vec<NamedProxy>> {
+        Err(no_named_proxies("ListProxies", machine))
+    }
+    /// Point the machine's proxy `name` at `port`, making it when there is
+    /// none; its HTTPS domain.
+    async fn open_proxy(&self, machine: &str, name: &str, port: u16) -> CloudResult<String> {
+        let _ = (name, port);
+        Err(no_named_proxies("CreateProxy", machine))
+    }
+    /// Remove the machine's proxy `name`.
+    async fn close_proxy(&self, machine: &str, name: &str) -> CloudResult<()> {
+        let _ = name;
+        Err(no_named_proxies("DeleteProxy", machine))
+    }
     /// Run `command` in the machine's shell with optional stdin.
     async fn exec(
         &self,
@@ -436,59 +470,5 @@ pub trait VmProvider: Send + Sync {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn statuses_parse_boxd_names() {
-        assert_eq!(MachineStatus::parse("suspended"), MachineStatus::Standby);
-        assert_eq!(
-            MachineStatus::parse("Hibernated"),
-            MachineStatus::Hibernated
-        );
-        assert_eq!(MachineStatus::parse("running"), MachineStatus::Running);
-        assert_eq!(
-            MachineStatus::parse("weird"),
-            MachineStatus::Other("weird".into())
-        );
-        assert!(MachineStatus::Standby.is_asleep());
-        assert!(!MachineStatus::Running.is_asleep());
-    }
-
-    #[test]
-    fn urls_get_a_scheme() {
-        let info = MachineInfo {
-            id: "1".into(),
-            name: "m".into(),
-            status: MachineStatus::Running,
-            region: String::new(),
-            vcpu: 4,
-            memory_bytes: 0,
-            disk_bytes: 0,
-            domain: "m.boxd.sh".into(),
-            public_ip: String::new(),
-            ssh_port: 0,
-            isolated: true,
-            labels: BTreeMap::new(),
-            source: None,
-            created_ms: 0,
-            boot_ms: 0,
-            last_connected_ms: 0,
-        };
-        assert_eq!(info.url(), "https://m.boxd.sh");
-        assert_eq!(info.size(), Some(MachineSize::S4x16));
-    }
-
-    #[test]
-    fn limits_and_exec_output() {
-        assert!(MachineLimit { count: 1, max: 2 }.has_room());
-        assert!(!MachineLimit { count: 2, max: 2 }.has_room());
-        let out = ExecOutput {
-            exit_code: 1,
-            stdout: b"ok".to_vec(),
-            stderr: b"0123456789".to_vec(),
-        };
-        assert_eq!(out.stderr_tail(4), "6789");
-        assert!(!out.success());
-    }
-}
+#[path = "provider_tests.rs"]
+mod tests;

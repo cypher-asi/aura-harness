@@ -61,6 +61,10 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 mimalloc = { workspace = true }
 axum = { workspace = true }
+# Preview gates (`src/preview/gate/`) forward each request, WebSocket
+# upgrades included, to an agent's dev server over a plain HTTP/1 client.
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 # Phase C / Commit 4 note: the HTTP `DomainApi` impl moved to
 # `aura-exec-domain-http` (which now owns the domain-call `reqwest`
 # surface the gateway used to import directly). `reqwest` stays as

@@ -47,6 +47,8 @@ struct State {
     /// Where each machine's domain points, by name; unlisted, unpinned
     /// on the node.
     proxy_ports: HashMap<String, crate::proxy_port::ProxyPort>,
+    /// Each machine's named proxies, name to port, by machine name.
+    named_proxies: HashMap<String, BTreeMap<String, u16>>,
     /// Whether pinning a domain fails ([`FakeProvider::refuse_proxy_pins`]).
     refuse_pins: bool,
 }

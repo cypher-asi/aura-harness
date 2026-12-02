@@ -1302,6 +1302,8 @@ dependencies = [
  "dirs",
  "futures-util",
  "governor",
+ "hyper",
+ "hyper-util",
  "insta",
  "mimalloc",
  "parking_lot",

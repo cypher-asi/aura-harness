@@ -247,6 +247,7 @@ pub(super) mod mail;
 mod mail_acks;
 mod node_log;
 mod plan_routes;
+mod previews;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;

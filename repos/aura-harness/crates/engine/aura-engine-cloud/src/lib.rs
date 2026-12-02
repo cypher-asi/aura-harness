@@ -104,7 +104,7 @@ pub use error::{CloudError, CloudResult};
 pub use fake::FakeProvider;
 pub use provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
-    NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
+    NamedProxy, NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
 };
 pub use proxy_port::ProxyPort;
 pub use token::TokenSource;

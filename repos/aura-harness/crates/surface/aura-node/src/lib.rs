@@ -44,6 +44,7 @@ pub mod console_format;
 pub(crate) mod gateway;
 pub mod inbound_console;
 mod node;
+pub(crate) mod preview;
 pub(crate) mod protocol;
 pub mod sealing;
 pub mod state_migration;

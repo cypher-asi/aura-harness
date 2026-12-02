@@ -98,6 +98,7 @@ fn on_frame(
             error,
             ..
         } => mesh.acked(&from_node, id, error.as_deref()),
+        MeshFrame::PreviewRoutes { routes } => mesh.previews.set_routes(routes),
         _ => {}
     }
 }
@@ -141,6 +142,7 @@ async fn run_mesh_socket(state: RouterState, socket: WebSocket) {
     let stats = spawn_host_stats(tx.clone(), Arc::clone(&state.cloud));
     let heads = watch::spawn_head_watch(tx.clone(), state.clone());
     let processes = watch::spawn_process_watch(tx.clone(), state.clone());
+    let previews = watch::spawn_preview_watch(tx.clone(), Arc::clone(&mesh.previews));
 
     while let Some(Ok(message)) = stream.next().await {
         let WsMessage::Text(text) = message else {
@@ -156,6 +158,7 @@ async fn run_mesh_socket(state: RouterState, socket: WebSocket) {
         on_frame(&state, &mesh, &tx, frame);
     }
     processes.abort();
+    previews.abort();
     heads.abort();
     stats.abort();
     writer.abort();

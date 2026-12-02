@@ -79,6 +79,7 @@ mod outcomes;
 mod persist;
 mod place;
 pub mod plans;
+mod previews;
 mod pull;
 pub mod queue_runner;
 mod reach;
@@ -365,6 +366,8 @@ pub struct CloudHub {
     work: Mutex<HashMap<String, machine_work::MachineWork>>,
     /// The chat run each agent's turn is streamed from, by agent hex.
     streaming: Mutex<HashMap<String, String>>,
+    /// Each machine's preview links, by agent hex ([`previews`]).
+    previews: Mutex<HashMap<String, previews::MachinePreviews>>,
     /// Reconnects to running machines under way, at most
     /// [`RECONNECTS_AT_ONCE`].
     reconnects: Arc<tokio::sync::Semaphore>,

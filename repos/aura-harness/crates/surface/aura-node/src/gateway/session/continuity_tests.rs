@@ -114,6 +114,7 @@ fn node<P: ModelProvider + Send + Sync + 'static>(
         agent_host,
         sessions: Some(Checkpoints::new(data_dir)),
         cloud: None,
+        previews: None,
     }
 }
 

@@ -81,6 +81,7 @@ impl VmProvider for FakeProvider {
                 state.retired.insert(info.id, name.clone());
             }
             state.files.retain(|(owner, _), _| *owner != name);
+            state.named_proxies.remove(&name);
         }
         Ok(())
     }
@@ -144,6 +145,20 @@ impl VmProvider for FakeProvider {
     async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
         self.log(format!("PinProxyPort({machine}, {port})"));
         self.pin(machine, port)
+    }
+
+    async fn named_proxies(&self, machine: &str) -> CloudResult<Vec<crate::NamedProxy>> {
+        self.list_named(machine)
+    }
+
+    async fn open_proxy(&self, machine: &str, name: &str, port: u16) -> CloudResult<String> {
+        self.log(format!("OpenProxy({machine}, {name}, {port})"));
+        self.open_named(machine, name, port)
+    }
+
+    async fn close_proxy(&self, machine: &str, name: &str) -> CloudResult<()> {
+        self.log(format!("CloseProxy({machine}, {name})"));
+        self.close_named(machine, name)
     }
 
     async fn exec(

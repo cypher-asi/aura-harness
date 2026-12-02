@@ -19,6 +19,27 @@ pub(super) fn spawn_process_watch(
     tokio::spawn(async move { watch_processes(&state, &tx).await })
 }
 
+/// Tell the hub on `tx` every preview link it should open, the whole set
+/// each time it changes; the first look is always sent, so the hub drops
+/// what an earlier socket or node said.
+pub(super) fn spawn_preview_watch(
+    tx: mpsc::UnboundedSender<MeshFrame>,
+    previews: Arc<crate::preview::NodePreviews>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut changes = previews.subscribe();
+        loop {
+            let links = previews.wanted();
+            if tx.send(MeshFrame::Previews { links }).is_err() {
+                return;
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
 /// Tell the hub on `tx` whenever a hosted agent's record grows, so it
 /// copies the new entries while the machine is awake. The first look
 /// reports every head, which covers what was written while no socket

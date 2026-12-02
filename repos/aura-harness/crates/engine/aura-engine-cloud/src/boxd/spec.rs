@@ -21,6 +21,32 @@ pub(super) fn secrets_request(
 }
 
 impl BoxdProvider {
+    /// [`crate::VmProvider::remove_secret`]: remove an unattached secret;
+    /// one that is gone is not an error.
+    pub(super) async fn remove_unattached(&self, name: &str) -> CloudResult<()> {
+        let org = self.secret_org().await?;
+        let request = proto::RemoveVarRequest {
+            org,
+            kind: "secret".into(),
+            name: name.to_string(),
+            scope: "private-unattached".into(),
+        };
+        match self
+            .unary(
+                "RemoveVar",
+                &self.home(),
+                request,
+                CALL_TIMEOUT,
+                |mut c, r| async move { c.remove_var(r).await },
+            )
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(err) if err.is_not_found() => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
     /// [`crate::VmProvider::attach_secrets`]: read the machine's spec, and
     /// patch its secrets when `names` adds any.
     pub(super) async fn attach(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {

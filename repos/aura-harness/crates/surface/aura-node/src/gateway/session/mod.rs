@@ -119,6 +119,9 @@ pub(crate) struct WsContext {
     /// The cloud node, which traces each agent's conversation as one run
     /// across runs; `None` on other nodes.
     pub(crate) cloud: Option<Arc<crate::cloud_node::CloudNode>>,
+    /// The node's preview links, which the preview tools publish; `None`
+    /// off the cloud.
+    pub(crate) previews: Option<Arc<crate::preview::NodePreviews>>,
 }
 
 impl WsContext {
@@ -157,6 +160,10 @@ impl WsContext {
             agent_host: state.agent_host.clone(),
             sessions: state.cloud.sessions().cloned(),
             cloud: state.cloud.enabled().then(|| Arc::clone(&state.cloud)),
+            previews: state
+                .cloud
+                .enabled()
+                .then(|| Arc::clone(&state.mesh.previews)),
         }
     }
 }
