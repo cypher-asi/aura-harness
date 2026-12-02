@@ -2,6 +2,7 @@
 
 mod codes;
 mod group;
+mod header;
 mod layout;
 mod message;
 mod notes;
@@ -95,6 +96,11 @@ pub struct ChatLineCache {
     order: Vec<u64>,
     /// What the updates laid out since asked, for frame notes
     notes: crate::app::LayoutNotes,
+    /// Who the coordinator's replies are headed with, in the chat of a
+    /// channel's coordinator
+    sender: Option<String>,
+    /// The time headers are read at, set by tests; the clock's otherwise
+    clock: Option<chrono::DateTime<chrono::FixedOffset>>,
 }
 
 /// One block of the chat as drawn.
@@ -128,6 +134,8 @@ pub(crate) struct BlockLines {
     pub prose: Vec<Option<u16>>,
     /// How much of a reply that is still streaming is laid out for good
     settled: Option<Settled>,
+    /// The sender and time line the block starts with, if it has one
+    header: Option<header::Header>,
     /// The steps of a group still running, by the id of each step's
     /// message, so its next frame lays out only the steps that changed
     steps: HashMap<u64, StepLines>,
@@ -262,6 +270,7 @@ impl ChatLineCache {
         let shown = interleave_posts(history, posts, &post_messages);
         let runs = block_runs(&shown);
         let places = self.places(&shown, &runs);
+        let now = self.now();
         let layout = Layout {
             terminal: self.terminal,
             prompt: &self.prompt,
@@ -270,6 +279,8 @@ impl ChatLineCache {
             theme,
             spinner,
             codes: &self.codes,
+            sender: self.sender.as_deref(),
+            now,
         };
         let mut stale = Vec::new();
         self.order.clear();
@@ -293,6 +304,7 @@ impl ChatLineCache {
         let laid = layout.blocks(&stale);
         notes::laid_afresh(&mut self.notes, &laid, stale.len() >= PARALLEL_BLOCKS);
         self.store(&stale, laid);
+        self.refresh_headers(&now);
         self.finish_update(reflowed, started);
         reflowed
     }
@@ -418,6 +430,8 @@ fn noting_plain<R>(plain: &mut Option<u64>, f: impl FnOnce() -> R) -> R {
     result
 }
 
+#[cfg(test)]
+mod header_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]

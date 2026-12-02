@@ -45,6 +45,7 @@ mod channel_side_toggle;
 mod channel_tasks;
 mod channel_welcome;
 mod channels;
+mod chat_headers;
 mod chat_links;
 mod chat_messages;
 mod chat_view;
