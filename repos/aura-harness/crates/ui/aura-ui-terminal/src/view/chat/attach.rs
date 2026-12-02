@@ -5,7 +5,7 @@
 //! has no pixel size here: the front end reads it from the image's bytes
 //! off its window thread.
 
-use crate::events::{AttachmentKind, AttachmentView};
+use crate::events::{AttachmentKind, AttachmentView, UploadState};
 use aura_core_types::attachments::{format_size, UploadId};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,6 +35,8 @@ pub struct AttachmentItem {
     pub local_path: Option<PathBuf>,
     /// An image's bytes, for its thumbnail, when they were read
     pub preview: Option<Arc<[u8]>>,
+    /// Whether it was stored yet, which its chip shows
+    pub state: UploadState,
 }
 
 impl AttachmentItem {
@@ -54,6 +56,7 @@ impl AttachmentItem {
             bytes: view.bytes,
             local_path: view.local_path.clone(),
             preview: view.preview.clone(),
+            state: view.state.clone(),
         }
     }
 
@@ -69,10 +72,24 @@ impl AttachmentItem {
         format_size(self.bytes)
     }
 
-    /// Whether it is an image whose thumbnail can be drawn.
+    /// Whether it is an image whose thumbnail can be drawn. One that
+    /// failed shows as a card that says so.
     #[must_use]
     pub fn has_thumbnail(&self) -> bool {
-        self.kind == AttachmentKind::Image && self.preview.is_some()
+        self.kind == AttachmentKind::Image
+            && self.preview.is_some()
+            && !matches!(self.state, UploadState::Failed(_))
+    }
+
+    /// Where its upload stands, for its chip: `sending…`, `failed` or
+    /// nothing once stored.
+    #[must_use]
+    pub fn state_word(&self) -> Option<&'static str> {
+        match self.state {
+            UploadState::Pending => Some("sending\u{2026}"),
+            UploadState::Failed(_) => Some("failed"),
+            UploadState::Stored => None,
+        }
     }
 }
 

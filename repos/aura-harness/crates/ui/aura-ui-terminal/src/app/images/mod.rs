@@ -9,18 +9,15 @@ use super::agent_views::input_is_prompt_answer;
 use super::image_preview::{ImagePreview, ImageView};
 use super::{App, Dialog, ModalKind, NotificationType};
 use crate::clipboard::Clipboard;
-use crate::components::Message;
-use crate::events::{Attachment, AttachmentKind, AttachmentView};
+use crate::events::{Attachment, AttachmentKind};
 use aura_core_types::attachments::format_size;
 use paths::pasted_image_path;
+pub(crate) use sent::{file_captions, sent_views, with_attachment_views, QueuedAttachments};
 use std::sync::Arc;
 
 /// Largest image accepted, in bytes: 3.75 MiB is 5 MiB once
 /// base64-encoded, the most Anthropic takes per image.
 pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024 + 768 * 1024;
-
-/// Messages with images waiting for a busy agent whose previews are kept.
-const MAX_QUEUED_MESSAGES: usize = 16;
 
 /// An image or file waiting in the input under its chip.
 #[derive(Debug, Clone)]
@@ -46,66 +43,6 @@ impl PendingAttachment {
 pub(crate) fn chip_caption(attachment: &Attachment) -> String {
     let size = format_size(attachment.bytes() as u64);
     format!("{} {} \u{b7} {size}", attachment.chip(), attachment.name)
-}
-
-/// `message` showing `views`, the attachments a sent message came with:
-/// thumbnails of the images whose bytes were read, chips for the rest.
-pub(crate) fn with_attachment_views(message: Message, views: &[AttachmentView]) -> Message {
-    if views.is_empty() {
-        return message;
-    }
-    let mut previews = Vec::new();
-    let mut chips = Vec::new();
-    for view in views {
-        match &view.preview {
-            Some(bytes) if view.kind == AttachmentKind::Image => {
-                previews.push(ImagePreview::new(bytes.to_vec(), &view.media_type));
-            }
-            _ => {
-                let size = format_size(view.bytes);
-                let chip = (view.label > 0).then(|| view.kind.chip(view.label));
-                chips.push(match chip {
-                    Some(chip) => format!("{chip} {} \u{b7} {size}", view.name),
-                    None => format!("{} \u{b7} {size}", view.name),
-                });
-            }
-        }
-    }
-    message
-        .with_images(previews)
-        .with_files(chips)
-        .with_attachments(views.to_vec())
-}
-
-/// `attachments` as the message they are sent with shows them, before
-/// they are stored: no upload id or workspace path yet, and an image's
-/// bytes kept for its thumbnail.
-pub(crate) fn sent_views(attachments: &[Attachment]) -> Vec<AttachmentView> {
-    attachments
-        .iter()
-        .map(|attachment| AttachmentView {
-            upload_id: None,
-            kind: attachment.kind,
-            name: attachment.name.clone(),
-            media_type: attachment.media_type.clone(),
-            bytes: attachment.bytes() as u64,
-            label: attachment.label,
-            workspace_path: String::new(),
-            local_path: None,
-            preview: (attachment.kind == AttachmentKind::Image)
-                .then(|| Arc::clone(&attachment.data)),
-        })
-        .collect()
-}
-
-/// The chips the sent message shows for the files of `attachments`; the
-/// images show as thumbnails.
-pub(crate) fn file_chips(attachments: &[Attachment]) -> Vec<String> {
-    attachments
-        .iter()
-        .filter(|a| a.kind == AttachmentKind::File)
-        .map(chip_caption)
-        .collect()
 }
 
 impl App {
@@ -159,31 +96,6 @@ impl App {
             .filter(|p| p.is_image() && self.input.text.contains(&p.chip()))
             .filter_map(|p| Some((p.label, Arc::clone(p.preview.as_ref()?))))
             .collect()
-    }
-
-    /// Keep the previews of a message sent to a busy agent until the chat
-    /// shows it.
-    pub(super) fn queue_image_previews(&mut self, text: &str, previews: Vec<Arc<ImagePreview>>) {
-        if previews.is_empty() {
-            return;
-        }
-        self.chat
-            .queued_images
-            .push_back((text.to_string(), previews));
-        while self.chat.queued_images.len() > MAX_QUEUED_MESSAGES {
-            self.chat.queued_images.pop_front();
-        }
-    }
-
-    /// The previews queued for a message reading `text`, once.
-    pub(super) fn take_queued_previews(&mut self, text: &str) -> Vec<Arc<ImagePreview>> {
-        self.chat
-            .queued_images
-            .iter()
-            .position(|(queued, _)| queued == text)
-            .and_then(|at| self.chat.queued_images.remove(at))
-            .map(|(_, previews)| previews)
-            .unwrap_or_default()
     }
 
     /// Open `preview` over the chat panel.
@@ -253,6 +165,11 @@ impl App {
 
     /// The thumbnail at a screen cell, for the hover highlight.
     pub(super) fn image_at(&self, column: u16, row: u16) -> Option<super::HoverTarget> {
+        if let Some(&(_, kind, label)) = (self.chat.pending_remove_areas.iter())
+            .find(|(area, _, _)| super::contains(Some(*area), column, row))
+        {
+            return Some(super::HoverTarget::RemoveAttachment(kind, label));
+        }
         if let Some(&(_, label)) = self
             .chat
             .pending_image_areas
@@ -410,5 +327,6 @@ impl App {
 pub(crate) mod attach;
 mod paths;
 mod placements;
+mod sent;
 #[cfg(test)]
 mod tests;

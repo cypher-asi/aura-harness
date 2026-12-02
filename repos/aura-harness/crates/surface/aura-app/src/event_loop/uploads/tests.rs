@@ -154,3 +154,39 @@ async fn a_cloud_turn_gets_its_attachments_read_from_the_store() {
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].0, "gone.md");
 }
+
+#[tokio::test]
+async fn the_chat_is_told_when_attachments_are_stored_or_fail() {
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("uploads"));
+    let sent = [
+        attachment(AttachmentKind::File, "notes.md", b"# hi", 1),
+        attachment(AttachmentKind::Image, "shot.png", b"\x89PNG", 1),
+    ];
+    let staged = stage_in(&store, &sent).await;
+
+    let commands = staged_commands(&store, &sent, &staged);
+    let [UiCommand::Uploads(UploadOutcome::Stored(views))] = commands.as_slice() else {
+        panic!("one stored command");
+    };
+    assert_eq!(views.len(), 2);
+    assert!(views.iter().all(|view| view.upload_id.is_some()));
+    assert_eq!((views[1].kind, views[1].label), (AttachmentKind::Image, 1));
+    let copy = views[0].local_path.as_deref().expect("where the copy is");
+    assert_eq!(std::fs::read(copy).unwrap(), b"# hi");
+
+    let failed = Err("disk full".to_string());
+    let commands = staged_commands(&store, &sent, &failed);
+    let [UiCommand::Uploads(UploadOutcome::Failed {
+        attachments,
+        reason,
+    }), UiCommand::ShowWarning(warning)] = commands.as_slice()
+    else {
+        panic!("a failure and a warning: {commands:?}");
+    };
+    assert_eq!(reason, "disk full");
+    assert!(warning.contains("without its attachments: disk full"));
+    assert_eq!(attachments.len(), 2);
+    assert!(attachments.iter().all(|view| view.preview.is_none()));
+    assert_eq!(attachments[0].name, "notes.md");
+}

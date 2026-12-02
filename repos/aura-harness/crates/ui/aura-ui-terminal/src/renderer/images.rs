@@ -206,9 +206,29 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
     frame.render_widget(Paragraph::new(lines).block(block), area);
 
     let removes = remove_areas(inner, &tiles, &previews, (files_top, &files));
+    light_hovered_remove(frame.buffer_mut(), app, &removes, theme);
     let areas = pending_image_areas(frame, inner, app, &tiles, &previews, theme);
     app.set_pending_image_areas(areas);
     app.set_pending_remove_areas(removes);
+}
+
+/// Light the remove button under the pointer as the input's `+` is lit.
+fn light_hovered_remove(
+    buffer: &mut Buffer,
+    app: &App,
+    removes: &[(Rect, AttachmentKind, usize)],
+    theme: &Theme,
+) {
+    let Some(HoverTarget::RemoveAttachment(kind, label)) = app.hover() else {
+        return;
+    };
+    let hovered = removes.iter().find(|(_, k, l)| (*k, *l) == (kind, label));
+    if let Some((area, _, _)) = hovered {
+        let style = Style::default()
+            .fg(theme.colors.error)
+            .bg(theme.colors.surface_hover);
+        buffer.set_style(area.intersection(buffer.area), style);
+    }
 }
 
 /// The line of a file waiting in the input: its chip and remove button.

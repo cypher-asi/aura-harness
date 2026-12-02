@@ -134,9 +134,9 @@ impl App {
             .chat
             .queued_images
             .iter_mut()
-            .find(|(text, _)| text == old)
+            .find(|queued| queued.text == old)
         {
-            new.clone_into(&mut entry.0);
+            new.clone_into(&mut entry.text);
         }
     }
 
@@ -154,7 +154,7 @@ impl App {
             Some(at) => self.queue_panel.renames.remove(at).old,
             None => text.to_string(),
         };
-        if let Some(at) = self.chat.queued_images.iter().position(|(t, _)| *t == text) {
+        if let Some(at) = self.chat.queued_images.iter().position(|q| q.text == text) {
             self.chat.queued_images.remove(at);
         }
     }

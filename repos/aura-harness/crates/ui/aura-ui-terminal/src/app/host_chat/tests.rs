@@ -143,6 +143,7 @@ fn opening_an_attachment_shows_a_file_in_its_folder_and_never_runs_it() {
         workspace_path: String::new(),
         local_path: Some(std::path::PathBuf::from("/tmp/uploads/run.sh")),
         preview: None,
+        state: aura_ui::events::UploadState::Stored,
     };
     let message = Message::new(MessageRole::User, "[file 1]").with_attachments(vec![file]);
     app.add_message(message);
