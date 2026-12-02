@@ -18,3 +18,6 @@
   `!`. The spinner while a member works and the chevron over folded
   subagents stay. The desktop shows all of this too, because it paints
   the terminal UI's panel views.
+- HISTORY's rows start with the same neutral dot as the agent rows, in
+  place of `#`, `→` and `P`. Where a message went still reads on its
+  second row.

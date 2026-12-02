@@ -572,9 +572,9 @@ What the rows are depends on what the tab shows:
   `/plan` requests, which the channel's chat never shows. It is drawn
   like MEMBERS, under a day heading for each day messages were sent on
   (see **Channel panel day headings**), and nothing is bold. Each message
-  takes two rows: a `list_row` with its kind in the `muted` icon column (`#` a
-  post to members, `→` typed to the coordinator, `P` a `/plan`
-  request) and the message on one line in `list_primary`, line breaks
+  takes two rows: a `list_row` with the neutral agent dot (`●` in
+  `muted`, see **The agent dot**) in the icon column, never an arrow,
+  and the message on one line in `list_primary`, line breaks
   folded into spaces; then MEMBERS' second row
   (`components::detail_row`), in `list_secondary` under the text: its local time
   (`20:31` today, `11-27 20:31` before) and where it went

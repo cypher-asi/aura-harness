@@ -7,20 +7,20 @@
 //! ```text
 //!  ▾  TODAY
 //!
-//!  #  Make the footer links open in a new tab
+//!  ●  Make the footer links open in a new tab
 //!     20:31 · to members
-//!  →  Plan the parser rewrite and split it…
+//!  ●  Plan the parser rewrite and split it…
 //!     11-27 09:12 · to the coordinator
-//!  P  Split the lexer from the parser
+//!  ●  Split the lexer from the parser
 //!     11-27 09:05 · plan · RUS3
 //! ```
 //!
-//! The first row is a list row: the kind of message in the icon column
-//! (`#` a post to the members, `→` a message typed to the coordinator,
-//! `P` a `/plan` request), then what it says. The second row is the
-//! muted detail row MEMBERS draws under each member: when it was sent and
-//! where it went, a `/plan` request with the code of the member planning
-//! it. Nothing is bold and only the icon column is gray.
+//! The first row is a list row: the neutral gray dot every agent row of
+//! the channel panel starts with, in the icon column, then what it says.
+//! The second row is the muted detail row MEMBERS draws under each
+//! member: when it was sent and where it went (to the members, to the
+//! coordinator, or a `/plan` request with the code of the member planning
+//! it). Nothing is bold and only the icon column is gray.
 //!
 //! A message longer than [`POST_SUMMARY_MIN_CHARS`] shows its one-line
 //! summary once the session sent one, else the message cut at a word.
@@ -35,7 +35,7 @@ use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::days::DayRow;
 use crate::app::{DayList, HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
-use crate::components::{CellState, StatusIcon, ROW_INSET};
+use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::{wants_summary, ChannelSummary, POST_SUMMARY_MIN_CHARS};
 use crate::view::{ListItem, ListRow, ListView, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -102,7 +102,7 @@ pub(super) fn render_channel_history(
     body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// An item on row `index` of the list: its kind and what it says, then,
+/// An item on row `index` of the list: the dot and what it says, then,
 /// muted, when it was sent and where it went.
 fn history_item(
     app: &App,
@@ -114,7 +114,8 @@ fn history_item(
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(false, hovered);
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
-    let icon = StatusIcon::new(kind_mark(item.kind), theme.colors.muted);
+    let dot = StatusDot::Waiting;
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     ListItem {
         second: Some(SecondRow {
             guides: String::new(),
@@ -122,15 +123,6 @@ fn history_item(
             color: theme.colors.muted,
         }),
         ..ListItem::new(state, icon, shown_text(item, room))
-    }
-}
-
-/// The icon column of an item: where the message went.
-const fn kind_mark(kind: HistoryKind) -> &'static str {
-    match kind {
-        HistoryKind::Post => "#",
-        HistoryKind::Typed => "→",
-        HistoryKind::Plan => "P",
     }
 }
 

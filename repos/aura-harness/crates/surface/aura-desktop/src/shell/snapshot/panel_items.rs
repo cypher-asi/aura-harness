@@ -96,6 +96,9 @@ fn a_channels_history_paints_from_its_view_under_the_pointer() {
         }],
     })]);
     open(&mut h, HISTORY);
+    let find = |text| super::panel_docs::find_text(&h, text);
+    assert!(find("●  Kick off").is_some(), "the agent rows' dot");
+    assert!(find("#  Kick off").is_none() && find("→  Kick off").is_none());
     same_both_ways("items-history", &mut h);
     hover(&mut h, HISTORY, 0);
     same_both_ways("items-history-hovered", &mut h);
