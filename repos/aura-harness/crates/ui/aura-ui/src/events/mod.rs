@@ -61,6 +61,10 @@ pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
+pub use views::vault::{
+    RevealedSecret, VaultAction, VaultAuditRow, VaultAuditView, VaultCloud, VaultEntryState,
+    VaultEntryView, VaultKind, VaultView,
+};
 pub use views::workflow_api::{
     IgnitionKind, IgnitionSummary, SaveRejection, WorkflowDetail, WorkflowRequest, WorkflowSummary,
     WorkflowUpdate,
