@@ -84,6 +84,9 @@ pub struct Session {
     pub(crate) installed_tools: Vec<InstalledToolDefinition>,
     /// Installed integrations authorized for this session.
     pub(crate) installed_integrations: Vec<InstalledIntegrationDefinition>,
+    /// Integration tools the hub runs for this cloud agent (C2); used
+    /// only on a cloud node ([`crate::hub_tools`]).
+    pub(crate) hub_tools: Vec<aura_core_protocol::cloud::HubTool>,
     /// Conversation history (accumulated across turns).
     pub(crate) messages: Vec<Message>,
     /// Token counts summed across all turns.
@@ -138,14 +141,9 @@ pub struct Session {
     /// assembled [`Self::system_prompt`] from the typed identity /
     /// project_info fields via [`SystemPromptBuilder`].
     pub(crate) typed_chat_prompt: bool,
-    /// Whether this run opted into Anthropic computer-use. Drives both
-    /// the `Capability::ComputerUse` injection (tool visibility) and the
-    /// live `ComputerTool` registration on the session resolver.
-    pub(crate) computer_use: bool,
-    /// Base URL of the desktop computer-use executor the `ComputerTool`
-    /// forwards actions to. `None` disables forwarding even when
-    /// [`Self::computer_use`] is set.
-    pub(crate) computer_executor_url: Option<String>,
+    /// Whether this run opted into Anthropic computer-use, and where its
+    /// executor is.
+    pub(crate) computer: ComputerUse,
     /// Session mode, resolved once from the request and the daemon
     /// default. The kernel policy denies any tool call it does not allow.
     pub(crate) mode: aura_core_types::AgentMode,
@@ -181,6 +179,19 @@ pub(crate) struct CumulativeTokens {
     pub(crate) cache_read_input_tokens: u64,
 }
 
+/// A run's computer-use choice.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ComputerUse {
+    /// Whether the run opted in. Drives both the
+    /// `Capability::ComputerUse` injection (tool visibility) and the live
+    /// `ComputerTool` registration on the session resolver.
+    pub(crate) enabled: bool,
+    /// Base URL of the desktop computer-use executor the `ComputerTool`
+    /// forwards actions to. `None` disables forwarding even when
+    /// [`Self::enabled`] is set.
+    pub(crate) executor_url: Option<String>,
+}
+
 impl Session {
     /// Create a new uninitialized session with defaults.
     pub(super) fn new(default_workspace: PathBuf) -> Self {
@@ -201,6 +212,7 @@ impl Session {
             max_turns: aura_core_types::MAX_TURNS,
             installed_tools: Vec::new(),
             installed_integrations: Vec::new(),
+            hub_tools: Vec::new(),
             messages: Vec::new(),
             cumulative: CumulativeTokens::default(),
             workspace: default_workspace.clone(),
@@ -223,8 +235,7 @@ impl Session {
             tool_permissions: None,
             tool_approval_broker: None,
             typed_chat_prompt: false,
-            computer_use: false,
-            computer_executor_url: None,
+            computer: ComputerUse::default(),
             mode: aura_core_types::AgentMode::Agent,
             agent_mailbox: Arc::default(),
             trace: None,

@@ -115,6 +115,7 @@ fn node<P: ModelProvider + Send + Sync + 'static>(
         sessions: Some(Checkpoints::new(data_dir)),
         cloud: None,
         previews: None,
+        hub_calls: None,
     }
 }
 
