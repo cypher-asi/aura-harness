@@ -32,7 +32,7 @@ pub fn mark_drop(
 /// How the edge a drag's rows go to is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropLine {
-    /// A rule across this gap row, between two projects
+    /// A rule across this blank row, between two groups of a list
     Rule(usize),
     /// An underline along this row, the one just above the edge
     Under(usize),

@@ -11,8 +11,8 @@ fn test_clicking_an_agent_selects_it() {
     let (mut app, mut rx) = app_with_agent_areas();
 
     // bb's row, under its project's header.
-    click_at(&mut app, (5, 8));
-    assert_eq!(app.selected_agent(), 4);
+    click_at(&mut app, (5, 7));
+    assert_eq!(app.selected_agent(), 3);
 
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 }

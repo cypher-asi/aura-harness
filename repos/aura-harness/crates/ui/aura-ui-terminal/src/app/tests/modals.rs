@@ -99,15 +99,15 @@ fn a_press_off_the_approval_denies_it_and_nothing_under_it_takes_the_click() {
     app.process_command(approval_request("req-1", ""));
     app.set_modal_area(Some(box_in_the_middle()));
 
-    // Agent `bb`'s row is on line 8, under the backdrop.
-    press(&mut app, 5, 8);
+    // Agent `bb`'s row is on line 7, under the backdrop.
+    press(&mut app, 5, 7);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Deny(id)) if id == "req-1"));
-    release(&mut app, 5, 8);
+    release(&mut app, 5, 7);
     assert!(rx.try_recv().is_err(), "the row under it is not clicked");
     assert_eq!(app.selected_agent(), selected);
     assert!(app.modal().is_none());
 
-    press(&mut app, 5, 8);
+    press(&mut app, 5, 7);
     assert!(
         matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"),
         "with nothing over it, the row takes the press"

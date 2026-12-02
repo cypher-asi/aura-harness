@@ -1,6 +1,7 @@
 //! PROJECTS paints from its view exactly as from the grid: the tree, the
-//! blank row between projects, the "+" under the pointer and the archive
-//! button that shows while the pointer is on an agent.
+//! projects stacked with no blank row between them, the "+" under the
+//! pointer and the archive button that shows while the pointer is on an
+//! agent.
 
 use super::fixtures::{agent, seed};
 use super::panels::{band_of, list_of, on_row, same_both_ways, view_of};
@@ -59,6 +60,12 @@ fn projects(h: &mut Stage) {
     open(h);
 }
 
+/// Index of the row whose item is named `name`.
+fn row_named(rows: &[ListRow], name: &str) -> Option<usize> {
+    rows.iter()
+        .position(|row| row.item().is_some_and(|item| item.name == name))
+}
+
 #[test]
 fn projects_paint_from_their_view_with_the_button_under_the_pointer() {
     let mut h = stage();
@@ -66,14 +73,16 @@ fn projects_paint_from_their_view_with_the_button_under_the_pointer() {
     projects(&mut h);
     let list = list_of(&h, PROJECTS);
     assert!(
-        list.rows.iter().any(|row| matches!(row, ListRow::Blank)),
-        "a blank row between the projects"
+        !list.rows.iter().any(|row| matches!(row, ListRow::Blank)),
+        "no blank row between the projects"
     );
-    let agent = list
-        .rows
-        .iter()
-        .position(|row| row.item().is_some_and(|item| item.name == "Agent01"))
-        .expect("Agent01");
+    let reviewer = row_named(&list.rows, "Reviewer").expect("Reviewer");
+    assert_eq!(
+        row_named(&list.rows, "WEBSITE"),
+        Some(reviewer + 1),
+        "the next project's header comes right after the last agent"
+    );
+    let agent = row_named(&list.rows, "Agent01").expect("Agent01");
     same_both_ways("projects", &mut h);
 
     hover(&mut h, u16::try_from(agent).unwrap_or(u16::MAX));

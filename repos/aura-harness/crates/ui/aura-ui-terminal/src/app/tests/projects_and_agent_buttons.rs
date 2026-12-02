@@ -110,28 +110,29 @@ fn test_clicking_a_projects_plus_adds_an_agent_to_it() {
     let (mut app, mut rx) = app_with_agent_areas();
 
     // Rows span columns 1..19; the "+" takes the last three. Fold the
-    // second project (line 7) so adding to it opens it again.
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 7));
-    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 7));
+    // second project (line 6, right under the first project's agent) so
+    // adding to it opens it again.
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 6));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 6));
     assert!(matches!(
-        app.project_rows()[3],
+        app.project_rows()[2],
         ProjectListRow::Project {
             expanded: false,
             ..
         }
     ));
 
-    app.handle_mouse(mouse(MouseEventKind::Moved, 15, 7));
-    assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(3)));
-    app.handle_mouse(mouse(MouseEventKind::Moved, 16, 7));
-    assert_eq!(app.hover(), Some(HoverTarget::AddToProject(3)));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 15, 6));
+    assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(2)));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 16, 6));
+    assert_eq!(app.hover(), Some(HoverTarget::AddToProject(2)));
     app.handle_mouse(mouse(MouseEventKind::Moved, 13, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)));
 
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 17, 7));
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 17, 6));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::AddAgentToProject(id)) if id == "bb"));
     assert!(matches!(
-        app.project_rows()[3],
+        app.project_rows()[2],
         ProjectListRow::Project { expanded: true, .. }
     ));
     assert!(rx.try_recv().is_err());
@@ -292,13 +293,13 @@ fn test_clicking_an_agents_archive_button_archives_it() {
     use crossterm::event::{MouseButton, MouseEventKind};
     let (mut app, mut rx) = app_with_agent_areas();
     let selected = app.selected_agent();
-    assert_ne!(selected, 4);
+    assert_ne!(selected, 3);
 
-    // Agent `bb` is row 4, line 8.
-    app.handle_mouse(mouse(MouseEventKind::Moved, 17, 8));
-    assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(4)));
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 17, 8));
-    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 17, 8));
+    // Agent `bb` is row 3, line 7.
+    app.handle_mouse(mouse(MouseEventKind::Moved, 17, 7));
+    assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(3)));
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 17, 7));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 17, 7));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::ArchiveAgent(id)) if id == "bb"));
     assert!(rx.try_recv().is_err(), "the click neither opens nor drags");
     assert_eq!(app.selected_agent(), selected);
@@ -306,7 +307,7 @@ fn test_clicking_an_agents_archive_button_archives_it() {
 }
 
 /// Projects `notes`, with every agent archived, and `site`, holding `a1`.
-/// Rows from line 4: notes 4; gap 5; site 6, a1 7.
+/// Rows from line 4: notes 4; site 5, a1 6.
 fn app_with_an_empty_project() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(16);
     let mut app = App::new();
@@ -335,7 +336,6 @@ fn test_a_project_with_every_agent_archived_keeps_its_header() {
         app.project_rows(),
         [
             ProjectListRow::EmptyProject { project: 0 },
-            ProjectListRow::Gap,
             ProjectListRow::Project {
                 root: 0,
                 expanded: true
@@ -408,9 +408,9 @@ fn test_an_empty_project_keeps_its_place_while_others_are_dragged() {
     };
     assert_eq!(headers(&app), ["aa", "ee", "bb"]);
 
-    // Rows from line 4: aa 4, a1 5; gap 6; ee 7; gap 8; bb 9, b1 10.
+    // Rows from line 4: aa 4, a1 5; ee 6; bb 7, b1 8.
     // bb dragged onto aa takes the first place; ee stays second.
-    left(&mut app, MouseEventKind::Down, 9);
+    left(&mut app, MouseEventKind::Down, 7);
     left(&mut app, MouseEventKind::Drag, 4);
     assert_eq!(headers(&app), ["bb", "ee", "aa"]);
     left(&mut app, MouseEventKind::Up, 4);

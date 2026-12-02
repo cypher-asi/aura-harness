@@ -12,8 +12,8 @@ use ratatui::layout::Rect;
 impl App {
     /// Highlight projects-list row `row`. Landing on an agent switches to it.
     /// Only agents and "+ New project" take the highlight: project headers
-    /// and gaps are stepped over in the direction of travel, or the other
-    /// way at the end of the list.
+    /// are stepped over in the direction of travel, or the other way at
+    /// the end of the list.
     pub(in crate::app) fn select_agent_row(&mut self, row: usize) {
         self.panels
             .wheel
@@ -63,7 +63,7 @@ impl App {
                 self.request_agent_switch(agent_id);
             }
             Some(ProjectListRow::NewProject) | None => self.prompt_new_project(),
-            Some(ProjectListRow::EmptyProject { .. } | ProjectListRow::Gap) => {}
+            Some(ProjectListRow::EmptyProject { .. }) => {}
         }
     }
 
