@@ -1,8 +1,8 @@
 //! The app's right-click menu on screen, through the standard menu
 //! component (`components::menu`), which places, draws and hit-tests
 //! every menu alike. Here the open menu's items and its submenu's entries
-//! become the component's rows: an item's label, `›` on an item with a
-//! submenu, and a submenu entry's label with what it says beside it (a
+//! become the component's rows: an item's label, the submenu mark
+//! (`Icon::Submenu`, `›` in a terminal) on an item with a submenu, and a submenu entry's label with what it says beside it (a
 //! workspace's title, a setting's value).
 //!
 //! Every right-click menu goes through this component; a new menu adds
@@ -44,7 +44,7 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
     // A submenu is only open beside the highlighted item.
     let parent = menu.submenu.is_some().then_some(menu.selected);
     let area = place_menu(anchor, frame.area(), &rows);
-    render_menu(frame, area, &rows, selected, theme);
+    render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
     app.set_context_menu_area(area);
     if let Some(parent) = parent {
         render_submenu(frame, app, theme, area, row_y(area, parent));
@@ -70,7 +70,7 @@ fn render_submenu(frame: &mut Frame, app: &mut App, theme: &Theme, menu: Rect, r
         .collect();
     let selected = submenu.selected;
     let area = place_submenu(menu, row, frame.area(), &entries);
-    render_menu(frame, area, &entries, selected, theme);
+    render_menu(frame, area, &entries, (selected, app.host_icons()), theme);
     app.set_context_submenu_area(area);
 }
 

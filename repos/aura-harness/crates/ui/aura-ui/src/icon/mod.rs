@@ -8,7 +8,12 @@
 //! [`Icon::segments`] there, two cells wide. A terminal, which only has
 //! the user's font, writes [`Icon::fallback`]: the plain Unicode glyph
 //! the UI drew before the icons came. Both take the same columns, so a
-//! layout is the same either way.
+//! layout is the same either way. A terminal whose font draws Carbon's
+//! icons at these codepoints can opt in to [`Icon::hosted`] too (the
+//! appearance's `icon_font`).
+//!
+//! A new icon is appended to [`Icon::ALL`], so no codepoint already
+//! handed out moves: a font mapping them keeps working.
 
 mod arc;
 mod carbon;
@@ -21,8 +26,8 @@ pub const GRID: f32 = 32.0;
 
 /// The first of the private-use characters that stand for an icon, one
 /// for each in [`Icon::ALL`] order. It stays clear of the characters the
-/// desktop's fold chevron (from U+10FE00) and context ring (from
-/// U+10FF00) use.
+/// desktop's turning Carbon chevron (from U+10FD00), sketched fold chevron
+/// (from U+10FE00) and context ring (from U+10FF00) use.
 const FIRST_CODEPOINT: u32 = 0x10_F000;
 
 /// An icon, by what it means.
@@ -84,11 +89,18 @@ pub enum Icon {
     User,
     /// Minus, fold (`subtract`)
     Subtract,
+    /// The fold chevron of a folded heading, pointing right
+    /// (`chevron--right`)
+    FoldClosed,
+    /// The fold chevron of an open heading, pointing down (`chevron--down`)
+    FoldOpen,
+    /// What ends a menu row that opens a submenu (`chevron--right`)
+    Submenu,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -117,6 +129,9 @@ impl Icon {
         Self::Power,
         Self::User,
         Self::Subtract,
+        Self::FoldClosed,
+        Self::FoldOpen,
+        Self::Submenu,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -150,6 +165,9 @@ impl Icon {
             Self::Power => "⏻",
             Self::User => "☺",
             Self::Subtract => "—",
+            Self::FoldClosed => "▸",
+            Self::FoldOpen => "▾",
+            Self::Submenu => "›",
         }
     }
 
@@ -189,6 +207,9 @@ impl Icon {
             Self::Power => "\u{10F019}",
             Self::User => "\u{10F01A}",
             Self::Subtract => "\u{10F01B}",
+            Self::FoldClosed => "\u{10F01C}",
+            Self::FoldOpen => "\u{10F01D}",
+            Self::Submenu => "\u{10F01E}",
         }
     }
 
@@ -252,6 +273,8 @@ impl Icon {
             Self::Power => "power",
             Self::User => "user",
             Self::Subtract => "subtract",
+            Self::FoldClosed | Self::Submenu => "chevron--right",
+            Self::FoldOpen => "chevron--down",
         }
     }
 
@@ -286,6 +309,8 @@ impl Icon {
             Self::Power => carbon::POWER,
             Self::User => carbon::USER,
             Self::Subtract => carbon::SUBTRACT,
+            Self::FoldClosed | Self::Submenu => carbon::CHEVRON_RIGHT,
+            Self::FoldOpen => carbon::CHEVRON_DOWN,
         }
     }
 

@@ -10,8 +10,9 @@
 //! - opening, the new rows are cut to the height reached so far;
 //! - closing, the rows going are kept as they were painted before the
 //!   click and cut to the gap as it closes under the rows that stay;
-//! - the fold arrow turns from `▸` to `▾` or back, drawn through the
-//!   grid's brush like the rest of the rows.
+//! - the fold arrow turns from `▸` to `▾` or back (or between Carbon's
+//!   fold icons), drawn through the grid's brush like the rest of the
+//!   rows.
 //!
 //! Nothing is laid out again for a fold: the block before the click is
 //! the one the painter kept, and the block after it is painted once, as
@@ -20,6 +21,7 @@
 use super::block::{Painted, Pen};
 use crate::paint::{eased, TURN};
 use crate::scene::{Layers, Quad};
+use crate::shapes::{self, ChevronFace};
 use aura_ui_terminal::view::chat::{ChatBlock, Element};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -35,6 +37,8 @@ struct Arrow {
     style: Style,
     /// It points down: the group is open
     down: bool,
+    /// Sketched (`▸`, `▾`) or Carbon's fold icons
+    face: ChevronFace,
 }
 
 /// A block opening or closing.
@@ -148,8 +152,14 @@ impl Folds {
         };
         let (cell_w, cell_h) = (pen.space.cell_w, pen.space.cell_h);
         let skip = (fold.arrow).map(|arrow| {
+            // Carbon's icons are drawn across two cells.
+            let cells = if arrow.face == ChevronFace::Carbon {
+                2.0
+            } else {
+                1.0
+            };
             let x = pen.left + f32::from(arrow.column) * cell_w;
-            [x, 0.0, x + cell_w, cell_h]
+            [x, 0.0, x + cell_w * cells, cell_h]
         });
         let shown = Shown {
             now: (&painted.layers, painted.height),
@@ -217,15 +227,12 @@ fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
     let mut row = Buffer::empty(Rect::new(0, 0, width, 1));
     row.set_line(0, 0, line, width);
     row.content.iter().zip(0..).find_map(|(cell, column)| {
-        let down = match cell.symbol() {
-            "▸" => false,
-            "▾" => true,
-            _ => return None,
-        };
+        let (down, face) = shapes::fold_arrow(cell.symbol())?;
         Some(Arrow {
             column,
             style: cell.style(),
             down,
+            face,
         })
     })
 }
@@ -234,7 +241,10 @@ fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
 fn chevron_row(arrow: Arrow, degrees: f32) -> Line<'static> {
     Line::from(vec![
         Span::raw(" ".repeat(usize::from(arrow.column))),
-        Span::styled(crate::shapes::chevron(degrees).to_string(), arrow.style),
+        Span::styled(
+            shapes::chevron_in(arrow.face, degrees).to_string(),
+            arrow.style,
+        ),
     ])
 }
 

@@ -270,6 +270,7 @@ fn the_appearance_picks_the_palette_and_the_borders() {
     let day = Theme::for_appearance(&Appearance {
         mode: ThemeMode::Day,
         panel_borders: false,
+        icon_font: false,
     });
     assert_eq!(day.name, "day");
     assert_eq!(day.mode, ThemeMode::Day);
@@ -282,6 +283,7 @@ fn a_named_palette_wins_over_the_mode_but_keeps_the_borders() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         panel_borders: false,
+        icon_font: false,
     };
     let matrix = Theme::chosen(&appearance, Some("matrix"));
     assert_eq!(matrix.name, "matrix");

@@ -1,11 +1,12 @@
 //! A fold chevron turning on a click, and the list under it opening or
 //! closing with the turn. When a click on a grid row flips the arrow on
-//! it between `▸` and `▾`, the window draws the chevron turning from the
-//! one to the other over [`TURN`], easing out ([`eased`]), and the list
-//! opens or closes in step, instead of switching at once. A busy agent's
-//! spinner stands in for its fold marker, so a click that folds it has no
-//! arrow to turn; the rows under it open or close the same way. Rows
-//! folded with keys switch at once.
+//! it between `▸` and `▾`, or between Carbon's fold icons where a heading
+//! writes them, the window draws the chevron turning from the one to the
+//! other over [`TURN`], easing out ([`eased`]), and the list opens or
+//! closes in step, instead of switching at once. A busy agent's spinner
+//! stands in for its fold marker, so a click that folds it has no arrow
+//! to turn; the rows under it open or close the same way. Rows folded
+//! with keys switch at once.
 
 use super::fold::{likeness, spinner, ListFold, Prior};
 use crate::paint::{eased, Fold, TURN};
@@ -82,13 +83,10 @@ impl Turning {
     }
 }
 
-/// Whether `symbol` is a fold arrow, and whether it points down.
+/// Whether `symbol` is a fold arrow of either face, and whether it
+/// points down.
 fn arrow(symbol: &str) -> Option<bool> {
-    match symbol {
-        "▸" => Some(false),
-        "▾" => Some(true),
-        _ => None,
-    }
+    shapes::fold_arrow(symbol).map(|(down, _)| down)
 }
 
 impl Shell {
@@ -155,22 +153,33 @@ impl Shell {
         let running = |started: Instant| now.saturating_duration_since(started) < TURN;
         turning.turn = turning.turn.filter(|turn| running(turn.started));
         turning.fold = turning.fold.take().filter(|(_, started)| running(*started));
-        let Some(turn) = turning.turn else {
-            return;
-        };
+        if let Some(turn) = turning.turn {
+            self.draw_turn(turn, now);
+        }
+    }
+
+    /// Draw `turn`'s chevron part way round at `now`, in the face of the
+    /// arrow it turns to, in the grid and in a hosted list.
+    fn draw_turn(&mut self, turn: Turn, now: Instant) {
         if !self.drawn_alone(turn.cell) {
             return;
         }
-        let chevron = shapes::chevron(turn.degrees(now));
-        let flipped = |cell: &&mut Cell| arrow(cell.symbol()) == Some(turn.opens());
+        let degrees = turn.degrees(now);
+        let turned = |cell: &mut Cell| {
+            if let Some((down, face)) = shapes::fold_arrow(cell.symbol()) {
+                if down == turn.opens() {
+                    cell.set_char(shapes::chevron_in(face, degrees));
+                }
+            }
+        };
         let at = usize::from(turn.cell.y) * usize::from(self.cols) + usize::from(turn.cell.x);
-        if let Some(cell) = self.cells.get_mut(at).filter(flipped) {
-            cell.set_char(chevron);
+        if let Some(cell) = self.cells.get_mut(at) {
+            turned(cell);
         }
         let (x, y) = (turn.cell.x, turn.cell.y);
         for list in &mut self.lists {
-            if let Some(cell) = list.cell_mut(x, y).filter(flipped) {
-                cell.set_char(chevron);
+            if let Some(cell) = list.cell_mut(x, y) {
+                turned(cell);
             }
         }
     }

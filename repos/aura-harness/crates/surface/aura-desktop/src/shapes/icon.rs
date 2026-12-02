@@ -7,6 +7,11 @@
 //! grid, so at most sizes they fall between pixels; each icon is drawn
 //! at whichever half-pixel nudge leaves the most of its pixels fully
 //! inked, which keeps its lines sharp rather than grey.
+//!
+//! Carbon's fold chevron turning on a click is [`Icon::FoldClosed`]'s
+//! outline turned about the grid's centre: Carbon's `chevron--down` is
+//! its `chevron--right` turned a quarter, so the turn starts and ends on
+//! the two icons.
 
 use super::outline::Outline;
 use super::pen::stamp;
@@ -26,15 +31,40 @@ pub(super) fn draw_char(
     cell: Rectangle,
     color: [u8; 4],
 ) -> bool {
-    let Some(icon) = Icon::from_char(c) else {
-        return false;
-    };
     let two_cells = Rectangle {
         width: cell.width * 2.0,
         ..cell
     };
-    icon_in(out, atlas, icon, two_cells, cell_size(cell), color);
+    let size = cell_size(cell);
+    if let Some(icon) = Icon::from_char(c) {
+        icon_in(out, atlas, icon, two_cells, size, color);
+    } else if let Some(degrees) = super::carbon_turn_degrees(c) {
+        let segments = turned(&Icon::FoldClosed.segments(), degrees);
+        let shape = (u32::from(c), segments);
+        stamp_segments(out, atlas, &shape, (two_cells, size), color);
+    } else {
+        return false;
+    }
     true
+}
+
+/// `segments` turned `degrees` clockwise about the grid's centre.
+fn turned(segments: &[Segment], degrees: f32) -> Vec<Segment> {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let middle = GRID / 2.0;
+    let turn = |p: aura_ui::icon::Point| {
+        let (dx, dy) = (p.x - middle, p.y - middle);
+        aura_ui::icon::Point::new(middle + dx * cos - dy * sin, middle + dx * sin + dy * cos)
+    };
+    segments
+        .iter()
+        .map(|segment| match *segment {
+            Segment::MoveTo(p) => Segment::MoveTo(turn(p)),
+            Segment::LineTo(p) => Segment::LineTo(turn(p)),
+            Segment::CubicTo(a, b, c) => Segment::CubicTo(turn(a), turn(b), turn(c)),
+            Segment::Close => Segment::Close,
+        })
+        .collect()
 }
 
 /// The size an icon is drawn at from a cell: the largest even number of
@@ -62,11 +92,24 @@ pub fn icon_in(
     size: f32,
     color: [u8; 4],
 ) {
+    let shape = (u32::from(icon.codepoint()), icon.segments());
+    stamp_segments(out, atlas, &shape, (rect, size), color);
+}
+
+/// Stamp the outline `segments`, kept in the atlas as `shape`, `size`
+/// pixels square in the middle of `rect`.
+fn stamp_segments(
+    out: &mut Vec<Quad>,
+    atlas: &mut Atlas,
+    (shape, segments): &(u32, Vec<Segment>),
+    (rect, size): (Rectangle, f32),
+    color: [u8; 4],
+) {
     let size = size.round().max(1.0);
     let left = (rect.x + (rect.width - size) / 2.0).round();
     let top = (rect.y + (rect.height - size) / 2.0).round();
     let key = ShapeKey {
-        shape: u32::from(icon.codepoint()),
+        shape: *shape,
         width: size.to_bits(),
         height: size.to_bits(),
         phase: [0, 0],
@@ -75,9 +118,8 @@ pub fn icon_in(
     let pixels = size as u32 + 1;
     let at = (left as i32, top as i32);
     stamp(out, atlas, key, at, (pixels, pixels), color, |pen| {
-        let segments = icon.segments();
-        let nudge = sharpest_nudge(&segments, size);
-        pen.fill(outline(&segments, size, nudge));
+        let nudge = sharpest_nudge(segments, size);
+        pen.fill(outline(segments, size, nudge));
     });
 }
 
@@ -227,6 +269,52 @@ mod tests {
                     );
                     assert!(y >= cell.y - 1.0 && y < cell.y + height + 1.0, "{icon:?}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn carbons_turning_chevron_starts_and_ends_on_the_fold_icons_inside_its_cells() {
+        use super::super::{chevron_in, ChevronFace};
+        let cell = Rectangle {
+            x: 40.3,
+            y: 20.6,
+            width: 8.4,
+            height: 18.2,
+        };
+        let inked = |c: char| {
+            let mut text = TextSystem::new();
+            let mut quads = Vec::new();
+            assert!(super::super::draw(
+                &mut quads,
+                text.atlas_mut(),
+                c,
+                cell,
+                WHITE
+            ));
+            let mut pixels = coverage(&quads, text.atlas());
+            pixels.retain(|(_, alpha)| *alpha > 0);
+            pixels.sort_unstable();
+            pixels
+        };
+        let turn = |degrees| inked(chevron_in(ChevronFace::Carbon, degrees));
+        assert_eq!(
+            turn(0.0),
+            inked(Icon::FoldClosed.codepoint()),
+            "it starts right"
+        );
+        assert_eq!(
+            turn(90.0),
+            inked(Icon::FoldOpen.codepoint()),
+            "and ends down"
+        );
+        for degrees in [10.0, 46.0, 70.0] {
+            let pixels = turn(degrees);
+            assert!(pixels.len() > 8, "{degrees}°");
+            for ((x, y), _) in pixels {
+                let (x, y) = (x as f32, y as f32);
+                assert!(x >= cell.x - 1.0 && x < cell.x + 2.0 * cell.width + 1.0);
+                assert!(y >= cell.y - 1.0 && y < cell.y + cell.height + 1.0);
             }
         }
     }

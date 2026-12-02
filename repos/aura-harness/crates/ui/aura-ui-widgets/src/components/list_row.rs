@@ -187,7 +187,7 @@ pub fn list_row_ending<'a>(
         badge: None,
         detail,
     };
-    indented_row(width, indent, icon, label, cell, (end, None), &[])
+    indented_row(width, indent, icon, label, cell, (end, None), (&[], false))
 }
 
 /// [`list_row`] for an agent in a project's tree: indented by `guides`,
@@ -195,8 +195,9 @@ pub fn list_row_ending<'a>(
 /// spawn with no icon has its elbow run on through the icon column. The
 /// `badge`, if any, is drawn right after the name (see [`RowBadge`]). The
 /// `buttons`, each with its color, are drawn left of `end`, the time,
-/// where `agent_button_offset` says they are. `cloud`, if any, is drawn
-/// into `end`'s cloud column ([`AgentRowEnd::with_cloud`]).
+/// where `agent_button_offset` says they are, as their icons when `icons`
+/// ([`AgentButton::drawn`]). `cloud`, if any, is drawn into `end`'s cloud
+/// column ([`AgentRowEnd::with_cloud`]).
 pub fn tree_row<'a>(
     width: usize,
     (guides, color): (&str, Color),
@@ -204,7 +205,7 @@ pub fn tree_row<'a>(
     (name, badge): (&str, Option<RowBadge<'_>>),
     mut cell: CellStyle,
     end: (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
-    buttons: &[(AgentButton, Color)],
+    buttons: (&[(AgentButton, Color)], bool),
 ) -> Line<'a> {
     let fill = cell
         .bg
@@ -240,7 +241,7 @@ fn indented_row<'a>(
     label: RowLabel<'_>,
     cell: CellStyle,
     end: (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
-    buttons: &[(AgentButton, Color)],
+    buttons: (&[(AgentButton, Color)], bool),
 ) -> Line<'a> {
     let fill = cell
         .bg
@@ -261,11 +262,12 @@ fn indented_row<'a>(
     Line::from(spans)
 }
 
-/// What a row draws right of its label: its buttons, then `end`'s cloud
-/// column with `cloud` in it, its time and its code.
+/// What a row draws right of its label: its buttons, as their icons when
+/// `icons`, then `end`'s cloud column with `cloud` in it, its time and its
+/// code.
 fn end_spans<'a>(
     (end, cloud): (&AgentRowEnd<'_>, Option<RowCloud<'_>>),
-    buttons: &[(AgentButton, Color)],
+    (buttons, icons): (&[(AgentButton, Color)], bool),
     cell: CellStyle,
     fill: Style,
 ) -> Vec<Span<'a>> {
@@ -274,7 +276,7 @@ fn end_spans<'a>(
     // same cloud, time and code, so none moves when the pointer comes.
     let mut spans: Vec<Span<'a>> = buttons
         .iter()
-        .map(|&(button, color)| Span::styled(button.label(), fill.fg(color)))
+        .map(|&(button, color)| Span::styled(button.drawn(icons), fill.fg(color)))
         .collect();
     let column = end.cloud_cell();
     if !column.is_empty() {

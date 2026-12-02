@@ -88,6 +88,13 @@ fn the_arrows_cell_is_left_to_the_turning_chevron() {
 fn the_arrow_is_found_on_the_first_row() {
     let arrow = arrow_of(&steps(1, "    3 ▾ Read main.rs")).expect("an arrow");
     assert_eq!((arrow.column, arrow.down), (6, true));
+    assert_eq!(arrow.face, ChevronFace::Sketched);
+    let carbon = format!(
+        "  {} Explored a.rs",
+        aura_ui::icon::Icon::FoldClosed.codepoint()
+    );
+    let arrow = arrow_of(&steps(1, &carbon)).expect("Carbon's arrow");
+    assert_eq!((arrow.down, arrow.face), (false, ChevronFace::Carbon));
     assert_eq!(arrow_of(&steps(1, "  ⠋ Reading")), None);
 }
 

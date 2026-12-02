@@ -49,6 +49,7 @@ fn borders_toggle_or_set_and_keep_the_mode() {
     app.restore_appearance(Appearance {
         mode: ThemeMode::Day,
         panel_borders: true,
+        icon_font: false,
     });
     submit(&mut app, "/borders");
     assert!(!app.appearance().panel_borders);
@@ -64,6 +65,7 @@ fn borders_toggle_or_set_and_keep_the_mode() {
         Some(Appearance {
             mode: ThemeMode::Day,
             panel_borders: false,
+            icon_font: false,
         })
     );
 }

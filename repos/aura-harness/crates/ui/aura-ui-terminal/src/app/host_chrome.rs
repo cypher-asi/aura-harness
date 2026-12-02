@@ -55,15 +55,24 @@ impl App {
         self.host.icons = on;
     }
 
+    /// Whether the UI writes the icons' private-use characters: the front
+    /// end draws them itself ([`Self::set_host_icons`]), or the user said
+    /// the terminal's font draws them (the appearance's `icon_font`).
     #[must_use]
     pub const fn host_icons(&self) -> bool {
+        self.host.icons || self.appearance().icon_font
+    }
+
+    /// Whether the front end draws the icons itself, whatever the font.
+    #[must_use]
+    pub(crate) const fn front_end_draws_icons(&self) -> bool {
         self.host.icons
     }
 
-    /// What the UI writes for `icon`: see [`Self::set_host_icons`].
+    /// What the UI writes for `icon`: see [`Self::host_icons`].
     #[must_use]
     pub const fn icon(&self, icon: Icon) -> &'static str {
-        icon.glyph(self.host.icons)
+        icon.glyph(self.host_icons())
     }
 }
 
@@ -87,5 +96,18 @@ mod tests {
         app.set_host_icons(true);
         assert!(app.host_icons());
         assert_eq!(app.icon(Icon::Folder), Icon::Folder.hosted());
+    }
+
+    #[test]
+    fn a_terminal_with_the_icon_font_writes_the_icons_characters() {
+        let mut app = App::new();
+        assert!(!app.host_icons(), "off by default");
+        app.set_icon_font(true);
+        assert!(app.host_icons());
+        assert_eq!(app.icon(Icon::FoldOpen), Icon::FoldOpen.hosted());
+        let kept = app.take_appearance_change().expect("kept for the next run");
+        assert!(kept.icon_font);
+        app.set_icon_font(false);
+        assert_eq!(app.icon(Icon::FoldOpen), "▾");
     }
 }

@@ -552,7 +552,9 @@ the reason is given.
     the rows going are drawn from the block before the click, cut to
     the gap closing under the rows that stay. The fold arrow on its
     first row turns as the grid's chevrons do, drawn through the grid's
-    brush (`Pen::mono`) in its cell, the painted arrow left out. A fold
+    brush (`Pen::mono`) in its cell, the painted arrow left out; an
+    arrow in Carbon's face (`shapes::fold_arrow`) turns as Carbon's
+    chevron (`shapes::chevron_in`). A fold
     turned back midway goes on from the height and angle shown. Folds
     with keys switch at once, as in the grid (`desktop/chat/fold.rs`).
     The shell asks for frames while a fold is asked for or under way;

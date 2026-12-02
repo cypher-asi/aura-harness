@@ -82,7 +82,9 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
-    let turned = |degrees: f32| crate::shapes::chevron(degrees).to_string();
+    let turned = |degrees: f32| {
+        crate::shapes::chevron_in(crate::shapes::ChevronFace::Sketched, degrees).to_string()
+    };
     assert_eq!(shown(&stage), turned(90.0), "it starts from pointing down");
     stage.now += Duration::from_millis(50);
     stage.draw();

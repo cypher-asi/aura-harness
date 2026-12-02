@@ -8,9 +8,10 @@
 //! like list rows in the two list grays: a label in the first tier, what
 //! it says beside it in the second, and the highlighted row, under the
 //! pointer or the keyboard cursor, lit across. A row that opens a submenu
-//! ends in [`SUBMENU_MARK`]; its submenu is a second box with its first
-//! entry on that row, right of the menu or left of it when there is no
-//! room on the right ([`place_submenu`]).
+//! ends in [`Icon::Submenu`] (`›` in a terminal, Carbon's chevron where the
+//! front end draws icons itself, in the same cell); its submenu is a second
+//! box with its first entry on that row, right of the menu or left of it
+//! when there is no room on the right ([`place_submenu`]).
 //!
 //! Up and Down move the highlight, wrapping at the ends, Home and End
 //! jump to the first and last row ([`step`]); the pointer finds its row
@@ -26,6 +27,7 @@
 
 use super::{fill_style, popup_block, CellState};
 use crate::themes::Theme;
+use aura_ui::icon::Icon;
 use ratatui::{
     layout::{Position, Rect},
     style::Style,
@@ -40,9 +42,7 @@ mod tests;
 
 /// Blank space on each side of a label.
 const GUTTER: &str = " ";
-/// What ends the row of an item that opens a submenu.
-pub const SUBMENU_MARK: &str = "›";
-/// Least space between a label and [`SUBMENU_MARK`].
+/// Least space between a label and the submenu mark ([`Icon::Submenu`]).
 const MARK_GAP: usize = 2;
 
 /// One row of a menu or submenu.
@@ -53,7 +53,7 @@ pub struct MenuRow {
     /// What it says beside the label, in the second tier, such as a
     /// setting's value; empty for none
     pub detail: String,
-    /// Whether it opens a submenu, and so ends in [`SUBMENU_MARK`]
+    /// Whether it opens a submenu, and so ends in [`Icon::Submenu`]
     pub opens_submenu: bool,
 }
 
@@ -197,17 +197,24 @@ pub fn row_y(area: Rect, index: usize) -> u16 {
         .saturating_add(u16::try_from(index).unwrap_or(u16::MAX))
 }
 
-/// The lines of a menu of `rows` with row `selected` lit across.
+/// The lines of a menu of `rows` with row `selected` lit across, the
+/// submenu mark the icon's private-use character when the front end draws
+/// `icons` ([`Icon::hosted`]).
 #[must_use]
-pub fn menu_lines(rows: &[MenuRow], selected: usize, theme: &Theme) -> Vec<Line<'static>> {
+pub fn menu_lines(
+    rows: &[MenuRow],
+    (selected, icons): (usize, bool),
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let inner = inner_width(rows);
+    let mark = Icon::Submenu.glyph(icons);
     rows.iter()
         .enumerate()
         .map(|(index, row)| {
             let label = format!("{GUTTER}{}", row.label);
             let rest = if row.opens_submenu {
                 let pad = inner.saturating_sub(row.label.width() + 2 * GUTTER.len() + 1);
-                format!("{}{SUBMENU_MARK}{GUTTER}", " ".repeat(pad))
+                format!("{}{mark}{GUTTER}", " ".repeat(pad))
             } else {
                 let used = row.label.width() + row.detail.width() + GUTTER.len();
                 format!("{}{}", row.detail, " ".repeat(inner.saturating_sub(used)))
@@ -232,18 +239,18 @@ fn row_line(theme: &Theme, (label, rest): (String, String), selected: bool) -> L
 }
 
 /// Draw a menu of `rows` in `area`, row `selected` lit, over whatever
-/// was drawn there.
+/// was drawn there; its submenu marks are the front end's when `icons`.
 pub fn render_menu(
     frame: &mut Frame,
     area: Rect,
     rows: &[MenuRow],
-    selected: usize,
+    (selected, icons): (usize, bool),
     theme: &Theme,
 ) {
     let block = popup_block(None, None, theme);
     frame.render_widget(Clear, area);
     frame.render_widget(
-        Paragraph::new(menu_lines(rows, selected, theme)).block(block),
+        Paragraph::new(menu_lines(rows, (selected, icons), theme)).block(block),
         area,
     );
 }

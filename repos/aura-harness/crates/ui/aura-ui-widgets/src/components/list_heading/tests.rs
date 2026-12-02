@@ -31,13 +31,41 @@ fn a_foldable_heading_draws_its_chevron_then_its_label_in_capitals() {
     let theme = Theme::cyber();
     let open = text(&ListHeading::foldable("companies", true).title(30, &theme));
     let folded = text(&ListHeading::foldable("companies", false).title(30, &theme));
-    assert!(open.starts_with(&format!(" {CHEVRON_OPEN}")), "{open:?}");
-    assert!(
-        folded.starts_with(&format!(" {CHEVRON_FOLDED}")),
-        "{folded:?}"
-    );
+    assert!(open.starts_with(" ▾"), "{open:?}");
+    assert!(folded.starts_with(" ▸"), "{folded:?}");
     assert!(open.contains("COMPANIES"), "{open:?}");
     assert_eq!(UnicodeWidthStr::width(open.as_str()), 30, "filled across");
+}
+
+/// The heading drawn plain and with the front end's icons, as text.
+fn plain_and_hosted(heading: &ListHeading) -> (String, String) {
+    let theme = Theme::cyber();
+    let plain = text(&heading.title(30, &theme));
+    let hosted = text(&heading.clone().with_icons(true).title(30, &theme));
+    (plain, hosted)
+}
+
+#[test]
+fn a_hosted_chevron_takes_the_glyphs_cell_and_nothing_else_moves() {
+    let mut edited = ListHeading::foldable("old", false);
+    edited.edit = Some(HeadingEdit {
+        text: "new".into(),
+        caret: 1,
+    });
+    for (heading, icon) in [
+        (ListHeading::foldable("companies", true), Icon::FoldOpen),
+        (ListHeading::foldable("companies", false), Icon::FoldClosed),
+        (edited, Icon::FoldClosed),
+    ] {
+        let (plain, hosted) = plain_and_hosted(&heading);
+        assert_eq!(plain.replace(icon.fallback(), icon.hosted()), hosted);
+        assert_eq!(
+            UnicodeWidthStr::width(plain.as_str()),
+            UnicodeWidthStr::width(hosted.as_str())
+        );
+    }
+    let (plain, hosted) = plain_and_hosted(&ListHeading::plain("today"));
+    assert_eq!(plain, hosted, "a plain heading has no chevron");
 }
 
 #[test]

@@ -165,6 +165,17 @@ fn queue_paints_from_its_view() {
     same_both_ways("rest-queue", &mut h);
 }
 
+/// A day heading `day` reads, its chevron Carbon's, open or folded.
+fn day(open: bool, day: &str) -> String {
+    use aura_ui::icon::Icon;
+    let chevron = if open {
+        Icon::FoldOpen
+    } else {
+        Icon::FoldClosed
+    };
+    format!("{}  {day}", chevron.hosted())
+}
+
 #[test]
 fn queue_days_fold_on_a_click_in_the_window() {
     use super::panel_docs::{find_text, point_of};
@@ -191,15 +202,16 @@ fn queue_days_fold_on_a_click_in_the_window() {
         },
     })]);
     open(&mut h, QUEUE);
-    assert!(find_text(&h, "▾  TUESDAY").is_some());
+    assert!(find_text(&h, &day(true, "TUESDAY")).is_some());
     assert!(find_text(&h, "fix-parser").is_some());
     same_both_ways("rest-queue-days", &mut h);
 
-    h.shell.pointer_moved(point_of(&h, "▾  MONDAY"));
+    h.shell.pointer_moved(point_of(&h, &day(true, "MONDAY")));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
     h.shell.frame(h.now);
-    assert!(find_text(&h, "▸  MONDAY").is_some(), "its chevron turns");
+    let folded = find_text(&h, &day(false, "MONDAY"));
+    assert!(folded.is_some(), "its chevron turns");
     assert!(
         find_text(&h, "fix-parser").is_none(),
         "its merge folds away"

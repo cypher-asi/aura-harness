@@ -65,3 +65,36 @@ fn a_name_past_the_most_rows_is_cut_on_the_last_and_one_with_no_room_is_whole() 
     assert_eq!(wrap_name(0, 0, "Fix\nthe parser", 0), ["Fix the parser"]);
     assert_eq!(wrap_name(24, 0, "", 0), [""]);
 }
+
+#[test]
+fn a_hosted_archive_button_takes_the_glyphs_cell_and_nothing_else_moves() {
+    let theme = Theme::default();
+    let cell = cell_style(&theme, CellState::Hovered, list_primary(&theme));
+    let buttons = [(AgentButton::Archive, theme.colors.muted)];
+    for cloud in [false, true] {
+        for ago in [Some("5m"), None] {
+            let end = AgentRowEnd::agent(ago).with_cloud(cloud);
+            let row = |icons| {
+                let icon = StatusIcon::new(" ", theme.colors.muted);
+                let name = ("Agent", None);
+                text(&tree_row(
+                    30,
+                    ("", theme.colors.faint),
+                    icon,
+                    name,
+                    cell,
+                    (&end, None),
+                    (&buttons, icons),
+                ))
+            };
+            let (plain, hosted) = (row(false), row(true));
+            let archive = aura_ui::icon::Icon::Archive.hosted().trim_end();
+            assert_eq!(plain.replace(AgentButton::Archive.glyph(), archive), hosted);
+            assert_eq!(plain.width(), hosted.width(), "{hosted:?}");
+            assert!(
+                hosted.contains(&format!("{archive} ")),
+                "a blank after it: {hosted:?}"
+            );
+        }
+    }
+}

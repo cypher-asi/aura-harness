@@ -33,8 +33,15 @@ user's choice, with nothing about how it is drawn:
 pub struct Appearance {
     pub mode: ThemeMode,      // Night (default) or Day
     pub panel_borders: bool,  // true by default
+    pub icon_font: bool,      // false by default: the terminal's font
+                              // draws Carbon at the icons' codepoints
 }
 ```
+
+`icon_font` changes no colour: a terminal that turns it on (Settings ›
+Appearance › Icons) writes the icons' private-use characters
+(`Icon::hosted`) instead of their plain glyphs, as the desktop does.
+`App::host_icons` reads it.
 
 `Theme::for_appearance(&appearance)` turns it into the theme to draw
 with. `ThemeChoice` adds the palette a run asked for with `--theme`,
@@ -62,6 +69,7 @@ On `aura_ui_terminal::App`, the state every front end shares:
 | `set_theme_mode(ThemeMode)` | Day or night. |
 | `toggle_theme_mode() -> ThemeMode` | Switch, returning the new mode. |
 | `set_panel_borders(bool)` | Borders on or off. |
+| `set_icon_font(bool)` | Whether the terminal's font draws Carbon's icons. |
 | `restore_appearance(Appearance)` | Show it without counting it as a change (startup, other tabs). |
 | `take_appearance_change() -> Option<Appearance>` | For front ends: the change since the last call. |
 
