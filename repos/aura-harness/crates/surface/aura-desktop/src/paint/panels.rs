@@ -2,19 +2,21 @@
 //! than from the grid's cells.
 //!
 //! The terminal UI hands over a view of each list or info document it
-//! draws in a side panel ([`aura_ui_terminal::App::pane_views`]) and still
-//! lays it out in the grid, where the pointer and text selection find it.
-//! A [`PanelList`] is that body drawn from its view, as the terminal draws
-//! it ([`PaneView::draw`]), and its band ([`super::bands`]) paints these
-//! rows in place of the grid's: what a panel shows no longer depends on
-//! the cells under it. What was drawn over it afterwards, a menu or a
-//! notice, still comes from the grid.
+//! draws in a side panel ([`aura_ui_terminal::App::pane_views`]) and
+//! leaves those rows of the grid blank, marked `skip`, once the frame is
+//! captured. A [`PanelList`] is that body drawn from its view, as the
+//! terminal draws it ([`PaneView::draw`]), and its band ([`super::bands`])
+//! paints these rows in place of the grid's. What was drawn over it
+//! afterwards, a menu or a notice, still comes from the grid. Whatever
+//! reads what the window shows, such as a chevron that turns on a click,
+//! reads [`shown_row`].
 //!
 //! `AURA_DESKTOP_NATIVE_PANELS=0` paints every list from the grid.
 
 use aura_ui_terminal::view::PaneView;
 use aura_ui_terminal::{ListBand, Theme};
 use ratatui::buffer::Cell;
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -80,7 +82,7 @@ impl PanelList {
     }
 
     /// The content-face columns of screen row `y`.
-    pub(super) fn content(&self, y: u16) -> &[Range<usize>] {
+    pub(crate) fn content(&self, y: u16) -> &[Range<usize>] {
         y.checked_sub(self.rows.start)
             .and_then(|k| self.content.get(usize::from(k)))
             .map_or(&[], Vec::as_slice)
@@ -103,6 +105,30 @@ pub fn lists(views: &[PaneView], cols: u16, theme: &Theme) -> Vec<PanelList> {
         .iter()
         .map(|view| PanelList::new(view, cols, theme))
         .collect()
+}
+
+/// Screen row `y` of the grid, `cells`, as the window shows it: where a
+/// hosted list left its cells blank, the cells its view drew. Cells drawn
+/// over the list, a menu's, stay the grid's.
+#[must_use]
+pub fn shown_row<'a>(lists: &[PanelList], y: u16, cells: &'a [Cell]) -> Cow<'a, [Cell]> {
+    let mut row = Cow::Borrowed(cells);
+    for list in lists {
+        let Some(drawn) = list.row(y, cells.len()) else {
+            continue;
+        };
+        for x in list.columns.clone() {
+            let (Some(cell), Some(view)) = (cells.get(x), drawn.get(x)) else {
+                continue;
+            };
+            if cell.skip {
+                if let Some(slot) = row.to_mut().get_mut(x) {
+                    slot.clone_from(view);
+                }
+            }
+        }
+    }
+    row
 }
 
 /// Whether side-panel lists are painted from their views: unless

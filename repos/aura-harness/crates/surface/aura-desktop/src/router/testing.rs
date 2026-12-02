@@ -4,20 +4,28 @@
 use aura_ui_terminal::App;
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-/// `tui`, drawn 120 columns by 30 rows, a line per row.
+/// `tui`, drawn 120 columns by 30 rows, a line per row, as the window
+/// shows it: a hosted panel's rows from its view.
 pub fn screen(tui: &mut App) -> Vec<String> {
     use ratatui::{backend::TestBackend, Terminal};
     let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("never fails");
     let theme = aura_ui_terminal::Theme::cyber();
-    terminal
+    // The frame's own buffer: the backend never receives the cells a
+    // hosted panel marked to skip.
+    let frame = terminal
         .draw(|frame| aura_ui_terminal::render(frame, tui, &theme))
         .expect("a test backend draws");
-    let buffer = terminal.backend().buffer();
-    let width = usize::from(buffer.area.width);
+    let buffer = frame.buffer;
+    let width = buffer.area.width;
+    let lists = crate::paint::panels::lists(tui.pane_views(), width, &theme);
     buffer
         .content
-        .chunks(width)
-        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+        .chunks(usize::from(width))
+        .zip(0..)
+        .map(|(row, y)| {
+            let row = crate::paint::panels::shown_row(&lists, y, row);
+            row.iter().map(ratatui::buffer::Cell::symbol).collect()
+        })
         .collect()
 }
 
