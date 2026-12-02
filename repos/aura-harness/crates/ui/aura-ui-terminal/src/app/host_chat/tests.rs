@@ -131,6 +131,32 @@ fn actions_open_only_safe_links_and_copy_code() {
 }
 
 #[test]
+fn a_url_in_a_warning_opens_alone_or_after_another_notice() {
+    use crate::events::UiCommand;
+    const URL: &str = "https://example.com/limits";
+    for before in [None, Some(UiCommand::ShowSuccess("saved".to_string()))] {
+        let mut app = App::new();
+        app.set_host_chat(true);
+        let warning = UiCommand::ShowWarning(format!("rate limited, see {URL}."));
+        for command in before.into_iter().chain([warning]) {
+            app.process_command(command);
+        }
+        draw(&mut app);
+        let block = Arc::clone(app.chat_view().unwrap().doc.blocks.last().unwrap());
+        let link = block
+            .links
+            .iter()
+            .position(|url| url.as_ref() == URL)
+            .expect("the warning's address is a link");
+        assert!(app.chat_action(ChatAction::OpenLink {
+            block: block.id,
+            link
+        }));
+        assert_eq!(app.chat.opened_links, [URL], "the full stop left out");
+    }
+}
+
+#[test]
 fn opening_an_attachment_shows_a_file_in_its_folder_and_never_runs_it() {
     let mut app = App::new();
     let file = AttachmentView {

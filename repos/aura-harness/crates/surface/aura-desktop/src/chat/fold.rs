@@ -1,0 +1,242 @@
+//! A group of steps opening or closing in the native chat, as the grid's
+//! lists do (`paint/fold.rs`, decision 23 of `docs/desktop-native-chat.md`).
+//!
+//! A click on a group's row asks the App to open or close it, and the
+//! App draws the group's rows anew at their other length in the next
+//! frame. Instead of switching at once, the block grows or shrinks to its
+//! new height over [`TURN`], easing out as the grid's chevrons do, and
+//! the blocks around it move with it:
+//!
+//! - opening, the new rows are cut to the height reached so far;
+//! - closing, the rows going are kept as they were painted before the
+//!   click and cut to the gap as it closes under the rows that stay;
+//! - the fold arrow turns from `▸` to `▾` or back, drawn through the
+//!   grid's brush like the rest of the rows.
+//!
+//! Nothing is laid out again for a fold: the block before the click is
+//! the one the painter kept, and the block after it is painted once, as
+//! any block whose revision moved. Folds made with keys switch at once.
+
+use super::block::{Painted, Pen};
+use crate::paint::{eased, TURN};
+use crate::scene::{Layers, Quad};
+use aura_ui_terminal::view::chat::{ChatBlock, Element};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use std::time::Instant;
+
+/// The fold arrow on a block's first row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Arrow {
+    /// Its cell from the row's left
+    column: u16,
+    style: Style,
+    /// It points down: the group is open
+    down: bool,
+}
+
+/// A block opening or closing.
+#[derive(Debug)]
+struct Folding {
+    block: u64,
+    started: Instant,
+    /// The block as painted before the click
+    before: Layers,
+    /// The height it starts from
+    from: f32,
+    /// The arrow's turn, in degrees from pointing right
+    degrees: (f32, f32),
+    arrow: Option<Arrow>,
+}
+
+impl Folding {
+    fn along(&self, now: Instant) -> f32 {
+        eased(now.saturating_duration_since(self.started))
+    }
+
+    fn running(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) < TURN
+    }
+
+    /// Its height at `now`, on its way to `to`.
+    fn height(&self, to: f32, now: Instant) -> f32 {
+        self.from + (to - self.from) * self.along(now)
+    }
+
+    /// How far round its arrow is at `now`.
+    fn degrees(&self, now: Instant) -> f32 {
+        let (from, to) = self.degrees;
+        from + (to - from) * self.along(now)
+    }
+}
+
+/// The fold a click asked for, and the one under way.
+#[derive(Debug, Default)]
+pub struct Folds {
+    pending: Option<u64>,
+    running: Option<Folding>,
+}
+
+impl Folds {
+    /// A click asked to open or close block `block`.
+    pub const fn request(&mut self, block: u64) {
+        self.pending = Some(block);
+    }
+
+    /// Drop the fold under way, as the atlas its quads point into
+    /// changed.
+    pub fn clear(&mut self) {
+        self.running = None;
+    }
+
+    /// Whether a fold is asked for or under way at `now`, so frames are
+    /// to keep coming.
+    pub fn active(&self, now: Instant) -> bool {
+        self.pending.is_some() || self.running.as_ref().is_some_and(|f| f.running(now))
+    }
+
+    /// The block a click asked to fold, taken; a fold over by `now` is
+    /// dropped.
+    pub fn take_request(&mut self, now: Instant) -> Option<u64> {
+        if self.running.as_ref().is_some_and(|f| !f.running(now)) {
+            self.running = None;
+        }
+        self.pending.take()
+    }
+
+    /// Start folding `block`, painted as `old` before the click, at
+    /// `now`. A fold of it still under way goes on from where it is.
+    pub fn start(&mut self, block: &ChatBlock, old: Painted, now: Instant) {
+        let arrow = arrow_of(block);
+        let opens = arrow.is_none_or(|arrow| arrow.down);
+        let under_way = self.current(block.id, now);
+        let from = under_way.map_or(old.height, |f| f.height(old.height, now));
+        let start = under_way.map_or(if opens { 0.0 } else { 90.0 }, |f| f.degrees(now));
+        self.running = Some(Folding {
+            block: block.id,
+            started: now,
+            before: old.layers,
+            from,
+            degrees: (start, if opens { 90.0 } else { 0.0 }),
+            arrow,
+        });
+    }
+
+    /// The fold of block `id` under way at `now`.
+    fn current(&self, id: u64, now: Instant) -> Option<&Folding> {
+        (self.running.as_ref()).filter(|f| f.block == id && f.running(now))
+    }
+
+    /// How tall block `id`, `to` tall once it is done, is drawn at `now`.
+    pub fn height(&self, id: u64, to: f32, now: Instant) -> f32 {
+        self.current(id, now).map_or(to, |f| f.height(to, now))
+    }
+
+    /// Draw block `id`, painted as `painted`, with its top at `top` into
+    /// `out` when it is folding at `now`, its arrow turned part way.
+    /// Returns whether it was.
+    pub fn draw(
+        &self,
+        (id, painted, top): (u64, &Painted, f32),
+        (pen, now): (&mut Pen<'_>, Instant),
+        out: &mut Layers,
+    ) -> bool {
+        let Some(fold) = self.current(id, now) else {
+            return false;
+        };
+        let (cell_w, cell_h) = (pen.space.cell_w, pen.space.cell_h);
+        let skip = (fold.arrow).map(|arrow| {
+            let x = pen.left + f32::from(arrow.column) * cell_w;
+            [x, 0.0, x + cell_w, cell_h]
+        });
+        let shown = Shown {
+            now: (&painted.layers, painted.height),
+            before: &fold.before,
+            height: fold.height(painted.height, now),
+            skip,
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        shown.draw(top.round() as i32, out);
+        if let Some(arrow) = fold.arrow {
+            pen.mono(&[chevron_row(arrow, fold.degrees(now))], top, out);
+        }
+        true
+    }
+}
+
+/// What of a folding block is drawn.
+struct Shown<'a> {
+    /// The block as painted now, and its height
+    now: (&'a Layers, f32),
+    /// The block as painted before the click
+    before: &'a Layers,
+    /// How tall it is drawn
+    height: f32,
+    /// A cell of the block whose quads are left out: the arrow's
+    skip: Option<[f32; 4]>,
+}
+
+impl Shown<'_> {
+    /// The quads drawn into `out`, the block's top at `top`: the block as
+    /// it is now cut to the height reached, the arrow's cell left out,
+    /// then the rows going, from under it to that height.
+    #[allow(clippy::cast_possible_truncation)]
+    fn draw(&self, top: i32, out: &mut Layers) {
+        let (now, now_height) = self.now;
+        let rows = |y0: f32, y1: f32| top + y0.round() as i32..top + y1.round() as i32;
+        let kept = |quad: &&Quad| !self.skip.is_some_and(|cell| centred_in(quad, cell));
+        let clip = rows(0.0, self.height);
+        let cut = |quad: &Quad| quad.lowered(top).clipped(clip.start, clip.end);
+        out.under
+            .extend(now.under.iter().filter(kept).filter_map(cut));
+        out.over
+            .extend(now.over.iter().filter(kept).filter_map(cut));
+        if self.height > now_height {
+            out.extend_clipped(self.before, top, rows(now_height, self.height));
+        }
+    }
+}
+
+/// Whether the middle of `quad` is inside `[left, top, right, bottom]`.
+#[allow(clippy::cast_precision_loss)]
+fn centred_in(quad: &Quad, [x0, y0, x1, y1]: [f32; 4]) -> bool {
+    let x = quad.x as f32 + quad.w as f32 / 2.0;
+    let y = quad.y as f32 + quad.h as f32 / 2.0;
+    (x0..x1).contains(&x) && (y0..y1).contains(&y)
+}
+
+/// The fold arrow on the first row of `block`'s steps, if it has one.
+fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
+    let Some(Element::Mono(lines)) = block.elements.first() else {
+        return None;
+    };
+    let line = lines.first()?;
+    let width = u16::try_from(line.width()).unwrap_or(u16::MAX).max(1);
+    let mut row = Buffer::empty(Rect::new(0, 0, width, 1));
+    row.set_line(0, 0, line, width);
+    row.content.iter().zip(0..).find_map(|(cell, column)| {
+        let down = match cell.symbol() {
+            "▸" => false,
+            "▾" => true,
+            _ => return None,
+        };
+        Some(Arrow {
+            column,
+            style: cell.style(),
+            down,
+        })
+    })
+}
+
+/// A row with only `arrow`, turned `degrees` from pointing right.
+fn chevron_row(arrow: Arrow, degrees: f32) -> Line<'static> {
+    Line::from(vec![
+        Span::raw(" ".repeat(usize::from(arrow.column))),
+        Span::styled(crate::shapes::chevron(degrees).to_string(), arrow.style),
+    ])
+}
+
+#[cfg(test)]
+mod tests;

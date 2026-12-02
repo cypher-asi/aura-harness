@@ -10,6 +10,7 @@
 mod attach;
 mod block;
 mod code;
+mod fold;
 pub mod hits;
 pub mod input;
 pub mod layout;

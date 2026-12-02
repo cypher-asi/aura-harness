@@ -277,6 +277,72 @@ fn steps_and_notices_and_errors() {
     assert_eq!(outline(&doc.blocks[2]), ["error it broke"]);
 }
 
+/// The doc of `chat` as the line cache lays it out, 60 cells wide.
+fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
+    let theme = Theme::default();
+    let open = HashMap::new();
+    let groups = GroupState {
+        open: &open,
+        expand_all: false,
+        turn_live: false,
+    };
+    let mut cache = ChatLineCache::default();
+    cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
+    cache.chat_doc((chat, &[]), &mut DocBuilder::default(), &theme)
+}
+
+#[test]
+fn a_run_of_notices_is_one_block_of_notices_with_their_links() {
+    use crate::events::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
+    let chat: VecDeque<Message> = [
+        format!("{SUCCESS_PREFIX}saved"),
+        format!("{WARNING_PREFIX}rate limited, see https://example.com/limits."),
+        format!("{ERROR_PREFIX}failed: details at https://example.com/e"),
+    ]
+    .iter()
+    .map(|line| Message::new(MessageRole::System, line))
+    .collect();
+    let doc = laid_out(&chat);
+    let [block] = doc.blocks.as_slice() else {
+        panic!("one block: {:?}", doc.blocks.len());
+    };
+    assert_eq!(block.role, BlockRole::System);
+    let shown: Vec<String> = outline(block)
+        .into_iter()
+        .filter(|line| !line.starts_with("header"))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            format!("notice {SUCCESS_PREFIX}saved"),
+            format!("notice {WARNING_PREFIX}rate limited, see https://example.com/limits."),
+            "error failed: details at https://example.com/e".to_string(),
+        ]
+    );
+    let links: Vec<&str> = block.links.iter().map(AsRef::as_ref).collect();
+    assert_eq!(
+        links,
+        ["https://example.com/limits", "https://example.com/e"]
+    );
+    let linked: Vec<(usize, &str)> = block
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            Element::Notice(spans) | Element::Error(spans) => Some(spans),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|span| Some((span.link?, span.text.as_str())))
+        .collect();
+    assert_eq!(
+        linked,
+        [
+            (0, "https://example.com/limits"),
+            (1, "https://example.com/e")
+        ]
+    );
+}
+
 #[test]
 fn a_block_is_built_again_only_when_its_revision_or_the_theme_moves() {
     let message = Message::new(MessageRole::Assistant, "kept");

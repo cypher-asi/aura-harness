@@ -2,9 +2,11 @@
 //! (see [`crate::view::chat`]).
 //!
 //! A block of the user's or the agent's text becomes elements read with
-//! the parsers the terminal's chat uses. Every other block (steps, diffs,
-//! shell runs, boot consoles, inbox messages folded short) keeps the
-//! rows the terminal laid it out in, as one [`Element::Mono`].
+//! the parsers the terminal's chat uses, and a run of the harness's
+//! notices one notice or error a line, each keeping its links. Every
+//! other block (steps, diffs, shell runs, boot consoles, inbox messages
+//! folded short) keeps the rows the terminal laid it out in, as one
+//! [`Element::Mono`].
 //!
 //! Blocks are kept by id and revision, so a frame builds only the ones
 //! that changed, and a reply being written builds only what is new
@@ -16,6 +18,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
+use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::components::{Message, MessageRole};
 use crate::renderer::markdown::{Breaks, DocText};
@@ -112,22 +115,32 @@ impl DocBuilder {
 }
 
 /// Who `members` are from, as a block: rows unless it is one message of
-/// text.
+/// text or a run of notices, whose web addresses stay links.
 fn role_of(members: &[&Message]) -> BlockRole {
-    let [message] = members else {
-        return BlockRole::Rows;
-    };
-    let rows = message.activity_step().is_some()
+    match members {
+        [message] if !is_rows(message) => match message.role() {
+            MessageRole::User => BlockRole::User,
+            MessageRole::Assistant => BlockRole::Agent,
+            MessageRole::System => BlockRole::System,
+        },
+        [_, _, ..]
+            if members
+                .iter()
+                .all(|message| is_notice(message) && !is_rows(message)) =>
+        {
+            BlockRole::System
+        }
+        _ => BlockRole::Rows,
+    }
+}
+
+/// Whether `message` keeps the rows the terminal laid it out in.
+fn is_rows(message: &Message) -> bool {
+    message.activity_step().is_some()
         || message.shell_run().is_some()
         || message.diff_block().is_some()
         || message.boot_console().is_some()
-        || message.inbox_fold().is_some();
-    match message.role() {
-        _ if rows => BlockRole::Rows,
-        MessageRole::User => BlockRole::User,
-        MessageRole::Assistant => BlockRole::Agent,
-        MessageRole::System => BlockRole::System,
-    }
+        || message.inbox_fold().is_some()
 }
 
 /// The block `source` shows, a reply being written going on from
@@ -142,7 +155,7 @@ fn build_block(
     let (elements, links) = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => (vec![Element::Mono(source.rows.to_vec())], Vec::new()),
         (_, [message, ..]) => {
-            let mut text = body(message, role, settled, theme);
+            let mut text = body(source.members, role, settled, theme);
             if matches!(role, BlockRole::User | BlockRole::Agent) {
                 codes::link_codes(&mut text, codes, theme);
             }
@@ -171,13 +184,24 @@ fn build_block(
     }
 }
 
-/// What `message`, of `role`, says, as elements.
+/// What `members`, of `role`, say, as elements: a run of notices each in
+/// turn, any other block its first message.
 fn body(
-    message: &Message,
+    members: &[&Message],
     role: BlockRole,
     settled: &mut Option<Settled>,
     theme: &Theme,
 ) -> DocText {
+    let mut text = DocText::default();
+    if role == BlockRole::System {
+        for member in members {
+            notice(&mut text, member.content(), theme);
+        }
+        return text;
+    }
+    let Some(message) = members.first() else {
+        return text;
+    };
     let content = message.content();
     let style = |color, breaks| TextStyle {
         base: Style::default().fg(color),
@@ -185,7 +209,6 @@ fn body(
         breaks,
     };
     match role {
-        BlockRole::System => notice(content, theme),
         BlockRole::Agent if message.is_streaming() => {
             let style = style(theme.colors.text, Breaks::Paragraphs);
             settled
@@ -199,27 +222,25 @@ fn body(
                 _ => style(theme.colors.text, Breaks::Paragraphs),
             };
             let lines: Vec<&str> = content.lines().collect();
-            let mut text = DocText::default();
             content::build(&mut text, &lines, style, false);
             text
         }
     }
 }
 
-/// A message from the harness: an error it showed, else a notice a line,
-/// each web address in it a link.
-fn notice(content: &str, theme: &Theme) -> DocText {
-    let mut text = DocText::default();
+/// A message from the harness, added to `text`: an error it showed, else
+/// a notice a line, each web address in it a link numbered after those
+/// `text` holds.
+fn notice(text: &mut DocText, content: &str, theme: &Theme) {
     let link = Style::default().fg(theme.colors.muted);
     if let Some(why) = content.strip_prefix(crate::events::ERROR_PREFIX) {
         let red = Style::default().fg(crate::renderer::failure_color(theme));
         let spans = text.plain_linked(why, (red, link), theme);
         text.elements.push(Element::Error(spans));
-        return text;
+        return;
     }
     for line in content.lines().filter(|line| !line.trim().is_empty()) {
         let spans = text.plain_linked(line, (link, link), theme);
         text.elements.push(Element::Notice(spans));
     }
-    text
 }

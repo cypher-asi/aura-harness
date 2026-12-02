@@ -50,6 +50,7 @@ pub(super) fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) 
         slide: 0.0,
         selection: None,
         input: None,
+        now: std::time::Instant::now(),
     };
     let mut text = TextSystem::new();
     let mut out = Layers::default();
@@ -174,6 +175,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         slide: 0.0,
         selection: None,
         input: None,
+        now: std::time::Instant::now(),
     };
     let mut out = Layers::default();
     let mut text = TextSystem::new();

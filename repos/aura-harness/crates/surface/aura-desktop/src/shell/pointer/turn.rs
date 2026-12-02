@@ -1,14 +1,14 @@
 //! A fold chevron turning on a click, and the list under it opening or
 //! closing with the turn. When a click on a grid row flips the arrow on
 //! it between `▸` and `▾`, the window draws the chevron turning from the
-//! one to the other over [`TURN`], easing out, and the list opens or
-//! closes in step, instead of switching at once. A busy agent's spinner
-//! stands in for its fold marker, so a click that folds it has no arrow
-//! to turn; the rows under it open or close the same way. Rows folded
-//! with keys switch at once.
+//! one to the other over [`TURN`], easing out ([`eased`]), and the list
+//! opens or closes in step, instead of switching at once. A busy agent's
+//! spinner stands in for its fold marker, so a click that folds it has no
+//! arrow to turn; the rows under it open or close the same way. Rows
+//! folded with keys switch at once.
 
 use super::fold::{likeness, spinner, ListFold, Prior};
-use crate::paint::Fold;
+use crate::paint::{eased, Fold, TURN};
 use crate::shapes;
 use crate::shell::Shell;
 use ratatui::buffer::Cell;
@@ -16,17 +16,9 @@ use ratatui::layout::Position;
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
-/// How long a chevron takes to turn, and a list to open or close.
-const TURN: Duration = Duration::from_millis(150);
 /// How long after a press its row is watched for an arrow that flips: a
 /// click may fold a row only once the button comes up.
 const WATCH: Duration = Duration::from_millis(500);
-
-/// How far along a turn is `since` it started, 0 to 1, easing out.
-fn eased(since: Duration) -> f32 {
-    let t = since.as_secs_f32() / TURN.as_secs_f32();
-    1.0 - (1.0 - t.min(1.0)).powi(3)
-}
 
 /// A press on a grid cell, and the arrows its row held then.
 #[derive(Debug)]
