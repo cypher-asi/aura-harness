@@ -16,16 +16,13 @@
 //! the wheel and text selection keep working on its cells.
 
 use crate::app::content_runs_in;
-use crate::components::{
-    cell_style, content_text, list_row, mark_drop, truncate_record_info, CellState, DropLine,
-    InfoDoc, StatusIcon, ROW_INSET,
-};
+use crate::components::{mark_drop, CellState, DropLine, InfoDoc, ListHeading};
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
 use crate::{ContentRun, PaneTab, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 
 pub mod chat;
@@ -149,13 +146,12 @@ pub struct ListView {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ListRow {
     Item(ListItem),
-    /// A header over the items under it, as ARCHIVE heads each day
-    Heading(String),
+    /// A header over the items under it, as ARCHIVE heads each day and
+    /// MEMBERS heads ACTIVE and ARCHIVED: the one list heading
+    /// ([`ListHeading`]), with its blank row when it has one
+    Heading(ListHeading),
     /// A kernel record, in KERNEL's columns
     Record(RecordRow),
-    /// A header on two rows, its fold chevron and name with a blank row,
-    /// as MEMBERS heads ACTIVE and ARCHIVED. The name is written as given.
-    Section(SectionRow),
     /// A blank row, as PROJECTS leaves between one project and the next.
     Blank,
     /// A thread or a message of INBOX.
@@ -163,18 +159,6 @@ pub enum ListRow {
     /// Rows already laid out, as QUEUE's entries are, each the lines the
     /// terminal draws for that row.
     Lines(Vec<Line<'static>>),
-}
-
-/// A list section on two rows: its chevron and name, and a blank row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SectionRow {
-    pub label: String,
-    /// Open shows `▾`, folded shows `▸`.
-    pub open: bool,
-    /// The name leads, then the blank row. Otherwise the blank row leads.
-    pub name_first: bool,
-    /// Lit while the pointer is on the header.
-    pub hovered: bool,
 }
 
 /// A kernel record as KERNEL lists it: its number, status and kind, what
@@ -196,51 +180,40 @@ pub struct RecordRow {
 }
 
 impl ListRow {
-    /// The item on the row, unless it is a heading, a record, a section
-    /// or a blank row.
+    /// The item on the row, unless it is a heading, a record or a blank
+    /// row.
     #[must_use]
     pub const fn item(&self) -> Option<&ListItem> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Heading(_)
-            | Self::Record(_)
-            | Self::Section(_)
-            | Self::Blank
-            | Self::Mail(_)
-            | Self::Lines(_) => None,
+            Self::Heading(_) | Self::Record(_) | Self::Blank | Self::Mail(_) | Self::Lines(_) => {
+                None
+            }
         }
     }
 
     /// The row's lines `width` columns wide. An item with a row under its
-    /// name, and a section, take two.
+    /// name, and a heading with a blank row, take two.
     #[must_use]
     pub fn lines(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
         match self {
             Self::Item(item) => item.lines(width, theme),
-            Self::Section(section) => section_lines(section, width, theme),
+            Self::Heading(heading) => heading.lines(width, theme),
             Self::Blank => vec![Line::default()],
             Self::Mail(row) => vec![row.line(width, theme)],
             Self::Lines(lines) => lines.clone(),
-            Self::Record(_) | Self::Heading(_) => vec![self.line(width, theme)],
+            Self::Record(_) => vec![self.line(width, theme)],
         }
     }
 
-    /// The row's first line `width` columns wide; a heading is in capitals
-    /// from the icon column on, in the names' gray.
+    /// The row's first line `width` columns wide; a heading with its blank
+    /// row above starts with that blank.
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
         match self {
             Self::Item(item) => item.line(width, theme),
             Self::Record(record) => record_line(record, width, theme),
-            Self::Heading(label) => {
-                let room = width.saturating_sub(2 * ROW_INSET);
-                let label = truncate_record_info(&label.to_uppercase(), room);
-                Line::from(Span::styled(
-                    format!("{:ROW_INSET$}{label}", ""),
-                    content_text(theme),
-                ))
-            }
-            Self::Section(_) => self
+            Self::Heading(heading) => heading
                 .lines(width, theme)
                 .into_iter()
                 .next()
@@ -249,28 +222,6 @@ impl ListRow {
             Self::Mail(row) => row.line(width, theme),
             Self::Lines(lines) => lines.first().cloned().unwrap_or_default(),
         }
-    }
-}
-
-/// A section header's two rows: the same row as the items under it, its
-/// chevron in the icon column and its name where theirs start, with the
-/// blank row above ARCHIVED and below ACTIVE. A hover fills the header
-/// from one border to the other, as a member's row does. The blank row
-/// stays blank.
-fn section_lines(section: &SectionRow, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let chevron = if section.open { "▾" } else { "▸" };
-    let icon = StatusIcon::new(chevron, theme.colors.muted);
-    let cell = cell_style(
-        theme,
-        CellState::of(false, section.hovered),
-        content_text(theme),
-    );
-    let title = list_row(width, 0, icon, &section.label, cell, None);
-    let blank = Line::default();
-    if section.name_first {
-        vec![title, blank]
-    } else {
-        vec![blank, title]
     }
 }
 
