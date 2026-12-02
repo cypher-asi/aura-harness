@@ -51,7 +51,7 @@ const NO_PLAN: &str = "No Plan";
 /// ([`TaskMark::of_task`]).
 fn task_icon(task: &TaskView, stale: bool, app: &App, theme: &Theme) -> StatusIcon {
     if task.state == TaskState::Running {
-        return aura_icon(app);
+        return aura_icon(app, theme);
     }
     TaskMark::of_task(task.state, stale).icon(theme)
 }

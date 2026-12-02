@@ -67,7 +67,7 @@ impl Default for SessionOptions {
     }
 }
 
-pub use opening::{data_dir, OpenOn};
+pub use opening::{appearance_file, data_dir, OpenOn};
 
 /// A running agent session, as seen by the UI driving it.
 pub struct UiSession {

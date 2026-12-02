@@ -53,8 +53,9 @@ pub struct DesktopOptions {
     /// Model provider: `anthropic` (local Ollama models + aura-router) or
     /// `mock`
     pub provider: String,
-    /// Theme (cyber, matrix, synthwave, minimal)
-    pub theme: String,
+    /// Theme for this run: `day` or `night`, or a palette (`matrix`,
+    /// `synthwave`, `minimal`); `None` shows the one chosen with `/theme`
+    pub theme: Option<String>,
     /// Log debug output to stderr
     pub verbose: bool,
     /// Permit FullAccess sessions to bypass command allowlists
@@ -72,7 +73,7 @@ impl Default for DesktopOptions {
             workspace: None,
             dir: None,
             provider: "anthropic".to_string(),
-            theme: "cyber".to_string(),
+            theme: None,
             verbose: false,
             allow_unrestricted_full_access: false,
             demo: false,
@@ -143,6 +144,7 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
 
     let tabs_file = (!args.demo).then(|| router::arrangement_file(args.dir.as_deref()));
     let mut selection_file = None;
+    let mut appearance_file = None;
     let (handles, task) = if args.demo {
         (demo::start(&runtime), None)
     } else {
@@ -156,6 +158,7 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
         let file = open_on_last(&mut options);
         let session = runtime.block_on(aura_app::session::start(&options, mode))?;
         selection_file = Some(file);
+        appearance_file = Some(aura_app::session::appearance_file(&options));
         let handles = shell::Handles {
             events: session.events,
             commands: session.commands,
@@ -165,21 +168,27 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
 
     let options = shell::Options {
         theme: args.theme,
+        appearance_file,
         verbose: args.verbose,
         tabs_file,
         selection_file,
     };
     let result = shell::run(handles, &options, launched);
-    if matches!(result, Ok(Some(PowerExit::Force))) {
-        // Force quit stops nothing: no session shutdown, and no runtime
-        // teardown, which would wait for the threads still working.
-        tracing::warn!("Force quit");
-        std::process::exit(0);
-    }
+    leave_on_force_quit(&result);
     if let Some(task) = task {
         runtime.block_on(task.finish())?;
     }
     result.context("desktop window failed")
+}
+
+/// Exit the process at once when the window closed for a force quit,
+/// which stops nothing: no session shutdown, and no runtime teardown,
+/// which would wait for the threads still working.
+fn leave_on_force_quit(closed: &anyhow::Result<Option<PowerExit>>) {
+    if matches!(closed, Ok(Some(PowerExit::Force))) {
+        tracing::warn!("Force quit");
+        std::process::exit(0);
+    }
 }
 
 fn init_tracing(verbose: bool) {

@@ -4,6 +4,7 @@
 //! entrypoint lives in `aura_node::run_node` and is re-exported from
 //! this crate root.
 
+use crate::appearance;
 use crate::auth_commands;
 use crate::cli::{
     Cli, Commands, DesktopArgs, MigrateArgs, PluginsCommand, PluginsSubcommand, RunArgs, UiMode,
@@ -12,7 +13,7 @@ use crate::last_selection;
 
 use anyhow::Context;
 use aura_app::session;
-use aura_ui_terminal::{components::syntax, AlertSettings, App, PowerExit, Terminal, Theme};
+use aura_ui_terminal::{components::syntax, AlertSettings, App, PowerExit};
 use clap::Parser;
 use tracing::{info, warn};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
@@ -416,15 +417,14 @@ async fn run_terminal(
     aura_app::app_log::start();
     // A restart from the power menu starts the app as it started now.
     let relaunch = aura_app::power::Relaunch::capture();
-    let theme = Theme::by_name(&args.theme);
     let mut options = session::SessionOptions {
         approval,
         ..args.session_options()
     };
     // Read before the session starts, so it opens on the chat the user
     // was in: that chat comes first, and once.
-    let selection_file = aura_ui_terminal::LastSelection::file_in(&session::data_dir(&options));
-    let saved = last_selection::load(selection_file.clone()).await;
+    let mut keeper = last_selection::Keeper::in_dir(&session::data_dir(&options));
+    let saved = keeper.load().await;
     options.open_on = session::OpenOn::from_last(
         saved.channels_in_front,
         saved.channel.as_deref(),
@@ -435,14 +435,13 @@ async fn run_terminal(
     let mut app = App::new()
         .with_event_sender(session.events.clone())
         .with_command_receiver(session.commands)
-        .with_alert_settings(AlertSettings::from_env());
+        .with_alert_settings(AlertSettings::from_env())
+        .with_selection_saver(keeper.saver());
     app.restore_selection(saved);
-    if args.verbose {
-        app.set_verbose(true);
-    }
+    app.set_verbose(args.verbose);
 
     syntax::on_thread_start(aura_app::priority::helper_thread_start());
-    let mut terminal = Terminal::new(theme)?;
+    let mut terminal = appearance::terminal(&options, args.theme.as_deref(), &mut app).await?;
     let ran = terminal.run(&mut app);
     let selection = app.last_selection();
     let exit = app.power_exit();
@@ -457,7 +456,7 @@ async fn run_terminal(
         warn!("Force quit");
         std::process::exit(0);
     }
-    last_selection::save(selection_file, selection).await;
+    keeper.finish(selection).await;
     let finished = session.task.finish().await;
     ran?;
     finished?;

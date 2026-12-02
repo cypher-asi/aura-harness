@@ -30,7 +30,7 @@
 mod rows;
 
 use super::agents::projects::DROP_RAIL;
-use super::chrome::border_color;
+use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, ITEM_ROWS};
@@ -43,7 +43,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -99,13 +99,11 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         app.set_queue_areas(QueueAreas::default());
         return;
     }
-    let block = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_style(Style::default().fg(border_color(theme)));
+    let block = stacked_block(theme);
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
-    join_divider(frame, area);
+    join_divider(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
     let room = usize::from(inner.height.saturating_sub(1)) / ITEM_ROWS;

@@ -11,7 +11,8 @@
 //!
 //! - **Cyber Aesthetic**: Neon colors, ASCII art, box-drawing UI
 //! - **Rich Components**: Messages, tool cards, diffs, modals
-//! - **Themes**: Cyber (default), Matrix, Synthwave, Minimal
+//! - **Themes**: Night (cyber, the default) and Day, chosen with `/theme`
+//!   and kept between runs; Matrix, Synthwave and Minimal by name
 //! - **Animations**: Spinners, progress bars, streaming text
 //! - **Responsive Layout**: Adapts from 40-char to 200-char terminals
 //! - **Input System**: History, autocomplete, slash commands
@@ -66,14 +67,17 @@ pub use app::flow::{
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
-    AgentsTab, App, AppState, ArchiveRow, ChatScroll, ChatTab, ContentRun, ContextIndicator,
-    ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
-    NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink, PowerExit,
-    ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide,
+    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
+    ContextIndicator, ContextShare, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch,
+    MemberRow, NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
+    PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SidePanelTab, SideScope, TextSlide,
     WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
+/// What the user chose about how the app looks, and the file it is kept
+/// in between runs: day or night, and the panels' borders.
+pub use aura_ui::{Appearance, AppearanceFile, ThemeMode, APPEARANCE_FILE};
 pub use events::{UiCommand, UiEvent};
 pub use icon::Icon;
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};

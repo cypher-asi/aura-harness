@@ -1,4 +1,5 @@
 use super::*;
+use crate::themes::{CYAN, GRAY, PURPLE};
 
 fn text_of(spans: &[Span<'_>]) -> String {
     spans.iter().map(|s| s.content.as_ref()).collect()

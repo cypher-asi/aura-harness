@@ -6,6 +6,7 @@
 mod account;
 mod agent_switch;
 mod agent_views;
+mod appearance;
 mod approval;
 mod apps;
 mod areas;
@@ -24,6 +25,7 @@ pub mod folder_picker;
 mod frame_notes;
 #[doc(hidden)]
 pub use frame_notes::{FrameNotes, LayoutNotes};
+mod host_chat;
 mod host_chrome;
 mod host_tab;
 pub(crate) use aura_ui::format;
@@ -169,7 +171,7 @@ use hud::Hud;
 pub use inbox::{InboxRow, ThreadView};
 use input_state::InputState;
 use kernel_link::KernelLink;
-pub use last_selection::{LastSelection, ProjectPick, SELECTION_FILE};
+pub use last_selection::{ChannelGroup, LastSelection, ProjectPick, SELECTION_FILE};
 pub use list_bands::{ListBand, ListPitch};
 use list_state::ListState;
 pub use members::{MemberRow, RecordsTab};
@@ -320,6 +322,9 @@ pub struct App {
     pub(super) areas: PanelAreas,
     /// What the front end draws or decides itself
     pub(super) host: HostChrome,
+    /// Day or night and the panels' borders, and whether the user changed
+    /// them since the front end last looked
+    appearance: appearance::AppearanceState,
     /// Clickable item under the mouse pointer
     hover: Option<HoverTarget>,
     /// `[user@host dir]$ ` shown before the input line at the terminal prompt
