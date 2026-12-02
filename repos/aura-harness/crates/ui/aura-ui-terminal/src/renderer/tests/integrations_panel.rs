@@ -66,7 +66,9 @@ fn clicking_the_heading_opens_integrations_under_it() {
         .map(|x| buffer[(x, row)].symbol())
         .collect();
     assert!(heading.contains('▾'), "open: {heading}");
-    assert_eq!(buffer[(column, row)].fg, test_theme().colors.muted);
+    // Drawn by the shared heading, in its gray.
+    let gray = crate::components::content_text(&test_theme()).fg;
+    assert_eq!(Some(buffer[(column, row)].fg), gray);
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     assert_eq!(
         app.hover(),

@@ -15,10 +15,11 @@
 //! ```
 //!
 //! A panel too short for every heading keeps the ones that fit, from
-//! the top, and shows no list.
+//! the top, and shows no list. Each heading is the shared
+//! [`ListHeading`], with the section's count at its right end.
 
 use crate::app::{AgentsTab, HoverTarget};
-use crate::components::ROW_INSET;
+use crate::components::{ListHeading, ROW_INSET};
 use crate::renderer::text::display_width;
 use crate::{App, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
@@ -72,11 +73,9 @@ pub(super) fn layout(inner: Rect, open: AgentsTab) -> SectionLayout {
     }
 }
 
-/// Draw a section's heading into `row`: the chevron, the label in muted
-/// capitals and the count at the right end. Hover changes the fill only.
-///
-/// Kept in one place to be swapped for the shared section heading
-/// component once it lands.
+/// Draw a section's heading into `row`: the shared [`ListHeading`], a
+/// foldable one (chevron and label, lit under the pointer), with the
+/// section's count in muted at the right end.
 pub(super) fn section_heading(
     buffer: &mut Buffer,
     row: Rect,
@@ -84,22 +83,21 @@ pub(super) fn section_heading(
     hovered: bool,
     theme: &Theme,
 ) {
-    let colors = &theme.colors;
-    let mut style = Style::default().fg(colors.muted);
-    if hovered {
-        style = style.bg(colors.surface_hover);
-    }
-    buffer.set_style(row, style);
-    let inset = u16::try_from(ROW_INSET).unwrap_or(1).min(row.width);
-    let chevron = if open { "▾" } else { "▸" };
-    let text = format!("{chevron}  {label}");
+    let heading = ListHeading::foldable(label, open).with_hover(hovered);
+    let line = heading.title(usize::from(row.width), theme);
+    buffer.set_line(row.x, row.y, &line, row.width);
     let count = count.to_string();
-    let room = usize::from(row.width.saturating_sub(inset + 1));
     let count_width = display_width(&count);
-    let label_room = room.saturating_sub(count_width + 1);
-    buffer.set_stringn(row.x + inset, row.y, &text, label_room, style);
-    if count_width < room {
-        let x = row.right() - 1 - u16::try_from(count_width).unwrap_or(0);
+    let inset = u16::try_from(ROW_INSET).unwrap_or(1);
+    let Some(x) = row
+        .right()
+        .checked_sub(inset + u16::try_from(count_width).unwrap_or(u16::MAX))
+    else {
+        return;
+    };
+    if x > row.x + row.width / 2 {
+        let fill = buffer[(x, row.y)].bg;
+        let style = Style::default().fg(theme.colors.muted).bg(fill);
         buffer.set_stringn(x, row.y, &count, count_width, style);
     }
 }
