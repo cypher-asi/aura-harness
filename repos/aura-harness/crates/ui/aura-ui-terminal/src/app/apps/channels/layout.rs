@@ -19,6 +19,7 @@ impl App {
     /// two groups) are fixed as a saved file's are.
     pub fn set_channel_groups(&mut self, groups: Vec<ChannelGroup>) {
         self.channels.groups = ChannelGroups::from_saved(normalized_groups(groups));
+        self.channels.arrange();
     }
 
     /// Make a group called "New group" (or "New group 2", …), last.
@@ -26,6 +27,7 @@ impl App {
     pub fn add_channel_group(&mut self) -> Option<String> {
         let name = self.channels.groups.default_name();
         let added = self.channels.groups.add(&name);
+        self.channels.arrange();
         self.refuse_group_name(added)
     }
 
@@ -39,18 +41,35 @@ impl App {
     /// Remove group `id`. Its channels stay, ungrouped. Returns whether
     /// there was one.
     pub fn remove_channel_group(&mut self, id: &str) -> bool {
-        self.channels.groups.remove(id)
+        let removed = self.channels.groups.remove(id);
+        if self.channels.renaming.as_ref().is_some_and(|r| r.id == id) {
+            self.channels.renaming = None;
+        }
+        self.channels.arrange();
+        removed
     }
 
-    /// Put channel `channel` in group `group`, or in none. Returns
-    /// whether it moved.
+    /// Put channel `channel` in group `group`, or in none, last there.
+    /// Returns whether it moved.
     pub fn move_channel_to_group(&mut self, channel: &str, group: Option<&str>) -> bool {
-        self.channels.groups.move_channel(channel, group)
+        if !self.channels.groups.move_channel(channel, group) {
+            return false;
+        }
+        // Last in its new section: last in the whole order, which keeps
+        // the rest where they were.
+        let mut order: Vec<String> = (self.channels.list.iter())
+            .map(|c| c.id.clone())
+            .filter(|id| id != channel)
+            .collect();
+        order.push(channel.to_owned());
+        self.set_channel_order(order);
+        true
     }
 
     /// Fold group `id` over its channels, or open it.
     pub fn toggle_channel_group(&mut self, id: &str) {
         self.channels.groups.toggle_fold(id);
+        self.channels.arrange();
     }
 
     /// What `result` held, or `None` after saying why it failed.

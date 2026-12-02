@@ -279,3 +279,34 @@ fn a_group_made_in_one_tab_shows_in_every_tab_and_is_saved() {
     assert_eq!(saved[0].name, "companies");
     assert_eq!(saved[0].channels, ["c1"]);
 }
+
+#[test]
+fn a_group_heading_is_renamed_in_place_from_its_menu_and_kept() {
+    use crate::router::testing::{cell_of, click, screen};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton};
+    let (mut tabs, _events) = tabs_with(&[&["a1"], &["p2"]]);
+    start(&mut tabs, ONE, "p2");
+    tabs.apply(two_channels());
+    let tui = &mut tabs.front_mut().tui;
+    tui.select_pane_tab(aura_ui_terminal::PaneTab::Agents(AgentsTab::Channels));
+    let id = tui.add_channel_group().expect("room for a group");
+    assert!(tui.move_channel_to_group("c2", Some(&id)));
+    let at = cell_of(&screen(tui), "NEW GROUP");
+    click(tui, MouseButton::Right, at);
+    let at = cell_of(&screen(tui), "Rename…");
+    click(tui, MouseButton::Left, at);
+    tui.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    for c in "Clients".chars() {
+        tui.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert!(screen(tui).iter().any(|row| row.contains("Clients")));
+    tui.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(screen(tui).iter().any(|row| row.contains("▾  CLIENTS")));
+    tabs.share_channel_layout();
+    let saved = tabs.last_selection().channel_groups;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(
+        (saved[0].name.as_str(), saved[0].channels.as_slice()),
+        ("Clients", ["c2".to_string()].as_slice())
+    );
+}

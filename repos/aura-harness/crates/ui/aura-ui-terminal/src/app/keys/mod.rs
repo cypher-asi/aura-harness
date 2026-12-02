@@ -50,6 +50,9 @@ impl App {
         if self.context_menu.is_some() && self.handle_context_menu_key(key) {
             return KeyResult::continue_running();
         }
+        if self.group_rename_key(key) {
+            return KeyResult::continue_running();
+        }
         if self.shell_key(key) || self.workflow_key(key) {
             return KeyResult::continue_running();
         }

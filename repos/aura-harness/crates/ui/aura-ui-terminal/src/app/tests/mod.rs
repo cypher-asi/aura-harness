@@ -24,6 +24,7 @@ mod attached_files;
 mod basics;
 mod channel_chat;
 mod channel_form;
+mod channel_groups;
 mod channel_history_plan;
 mod channel_member_archive;
 mod channel_member_chat;

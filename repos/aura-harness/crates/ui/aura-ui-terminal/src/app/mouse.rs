@@ -114,7 +114,7 @@ impl App {
         if let Some(modal) = self.modal() {
             self.modal_mouse(modal, mouse);
             return true;
-        } else if self.shell_mouse(mouse) || self.workflow_mouse(mouse) {
+        } else if self.mouse_before_panels(mouse) {
             return true;
         }
         // An open context menu takes the click instead, as it may cover
