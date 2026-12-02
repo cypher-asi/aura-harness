@@ -26,19 +26,21 @@ fn channel_cache() -> ChatLineCache {
 }
 
 fn lay_out(cache: &mut ChatLineCache, chat: &VecDeque<Message>, posts: &[ChannelPostView]) {
+    lay_out_in(cache, (chat, posts), &Theme::cyber());
+}
+
+fn lay_out_in(
+    cache: &mut ChatLineCache,
+    shown: (&VecDeque<Message>, &[ChannelPostView]),
+    theme: &Theme,
+) {
     let open = HashMap::new();
     let groups = GroupState {
         open: &open,
         expand_all: false,
         turn_live: false,
     };
-    cache.update(
-        (chat, posts),
-        (60, Measure::GRID),
-        &Theme::cyber(),
-        "*",
-        &groups,
-    );
+    cache.update(shown, (60, Measure::GRID), theme, "*", &groups);
 }
 
 /// The first line of every block, as text.
@@ -76,20 +78,48 @@ fn a_coordinator_reply_is_headed_with_its_sender_and_time() {
 }
 
 #[test]
-fn the_header_is_muted_with_only_the_sender_in_bold() {
-    let theme = Theme::cyber();
-    let line = header::header_line("CO1", "just now", &theme);
-    assert!(line
-        .spans
-        .iter()
-        .all(|span| span.style.fg == Some(theme.colors.muted)));
-    let bold: Vec<&str> = line
-        .spans
-        .iter()
-        .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))
-        .map(|span| span.content.as_ref())
-        .collect();
-    assert_eq!(bold, ["CO1"]);
+fn every_header_is_all_in_the_secondary_text_color_and_not_bold() {
+    let chat = VecDeque::from([sent(Message::new(MessageRole::Assistant, "Done."), 200)]);
+    let at_ms = u64::try_from((now() - Span::seconds(130)).timestamp_millis());
+    let posts = [ChannelPostView {
+        seq: 1,
+        author: ChannelPostAuthor::Agent {
+            id: "re".to_string(),
+            code: Some("RE36".to_string()),
+            name: "Reviewer".to_string(),
+        },
+        text: "looks good".to_string(),
+        reply_to: Some(1),
+        at_ms: at_ms.expect("after 1970"),
+        ..ChannelPostView::default()
+    }];
+    // Matrix's secondary differs from its muted, so the right one is
+    // checked, not one that happens to match.
+    for theme in [Theme::cyber(), Theme::matrix()] {
+        let mut cache = channel_cache();
+        lay_out_in(&mut cache, (&chat, &posts), &theme);
+        let headers: Vec<&Line<'static>> = cache
+            .blocks()
+            .map(|block| &block.lines[0])
+            .filter(|line| line.to_string().starts_with("@ "))
+            .collect();
+        assert_eq!(headers.len(), 2, "the post's and the reply's");
+        for span in headers.iter().flat_map(|line| &line.spans) {
+            assert_eq!(
+                span.style.fg,
+                Some(theme.colors.secondary),
+                "{:?} in {}",
+                span.content,
+                theme.name
+            );
+            assert!(
+                !span.style.add_modifier.contains(Modifier::BOLD),
+                "{:?} in {}",
+                span.content,
+                theme.name
+            );
+        }
+    }
 }
 
 #[test]
