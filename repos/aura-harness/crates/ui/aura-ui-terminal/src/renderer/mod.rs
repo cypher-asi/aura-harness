@@ -54,6 +54,7 @@ mod sandbox;
 mod segments;
 mod side_list;
 mod slash_menu;
+mod tabs;
 mod tasks;
 mod text;
 pub(crate) use text::display_width;
@@ -141,6 +142,7 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
     app.stage_notification();
+    app.begin_tab_frame();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);

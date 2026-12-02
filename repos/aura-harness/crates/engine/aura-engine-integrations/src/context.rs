@@ -31,6 +31,7 @@ pub struct IntegrationContext {
     config: BTreeMap<String, String>,
     http: reqwest::Client,
     timeout: Duration,
+    caller: Option<String>,
 }
 
 impl IntegrationContext {
@@ -44,6 +45,7 @@ impl IntegrationContext {
             config: BTreeMap::new(),
             http,
             timeout,
+            caller: None,
         }
     }
 
@@ -66,6 +68,20 @@ impl IntegrationContext {
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    /// This context for a tool call by agent `agent` (hex id).
+    #[must_use]
+    pub fn with_caller(mut self, agent: &str) -> Self {
+        self.caller = Some(agent.to_string());
+        self
+    }
+
+    /// The agent whose tool call this is, if it is one: for records
+    /// that say who spent what.
+    #[must_use]
+    pub fn caller(&self) -> Option<&str> {
+        self.caller.as_deref()
     }
 
     /// The integration.

@@ -8,6 +8,7 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         area,
         bar: Rect::new(area.x, area.y, area.width, 2),
         active: tabs.first().copied(),
+        accent: None,
         tabs,
         icon_tab: None,
         lead_icon_tabs: Vec::new(),
@@ -63,7 +64,7 @@ fn tabs_are_packed_left_and_as_wide_as_their_labels() {
     let layout = Layout::of(&four_panes());
     let chat = &layout.bars[1];
     assert_eq!(chat.pane, Pane::Chat);
-    let [first, second] = [&chat.boxes[0], &chat.boxes[1]];
+    let [first, second] = [&chat.tabs.labels[0], &chat.tabs.labels[1]];
     assert!(first.rect.x > chat.rect.x && first.rect.x < chat.rect.x + 12.0);
     assert!(second.rect.x > first.rect.x + first.rect.width);
     assert!(second.rect.x < first.rect.x + first.rect.width + 6.0);
@@ -77,9 +78,9 @@ fn tabs_are_packed_left_and_as_wide_as_their_labels() {
 fn untabbed_panels_show_a_title_box_and_their_info() {
     let layout = Layout::of(&four_panes());
     let records = &layout.bars[2];
-    assert_eq!(records.boxes.len(), 1);
-    assert_eq!(records.boxes[0].text, "KERNEL");
-    assert_eq!(records.boxes[0].kind, Kind::Title);
+    assert!(records.tabs.labels.is_empty());
+    let title = records.title.as_ref().expect("room for the title");
+    assert_eq!(title.text, "KERNEL");
     let info = records.info.as_ref().expect("room for the info");
     assert_eq!(info.text, "12 records");
     assert!(info.end.x <= records.rect.x + records.rect.width);
@@ -98,22 +99,22 @@ fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
     records.info = Some("3 AGENTS".into());
     let layout = Layout::of(&model(vec![records]));
     let bar = &layout.bars[0];
-    let kinds: Vec<Kind> = bar.boxes.iter().map(|boxed| boxed.kind.clone()).collect();
+    let tabs: Vec<PaneTab> = bar.tabs.labels.iter().map(|label| label.tab).collect();
     assert_eq!(
-        kinds,
+        tabs,
         [
-            Kind::Tab(PaneTab::Records(RecordsTab::Kernel)),
-            Kind::Tab(PaneTab::Records(RecordsTab::Members)),
-            Kind::Tab(PaneTab::Records(RecordsTab::Policies)),
-            Kind::Tab(PaneTab::Records(RecordsTab::Inbox)),
+            PaneTab::Records(RecordsTab::Kernel),
+            PaneTab::Records(RecordsTab::Members),
+            PaneTab::Records(RecordsTab::Policies),
+            PaneTab::Records(RecordsTab::Inbox),
         ]
     );
-    assert_eq!(bar.boxes[1].text, "MEMBERS");
-    assert_eq!(bar.boxes[2].text, "POLICIES");
-    assert_eq!(bar.boxes[3].text, "INBOX");
+    assert_eq!(bar.tabs.labels[1].text, "MEMBERS");
+    assert_eq!(bar.tabs.labels[2].text, "POLICIES");
+    assert_eq!(bar.tabs.labels[3].text, "INBOX");
     let info = bar.info.as_ref().expect("room for the count");
     assert_eq!(info.text, "3 AGENTS");
-    assert!(info.end.x > bar.boxes[3].rect.x + bar.boxes[3].rect.width);
+    assert!(info.end.x > bar.tabs.labels[3].rect.x + bar.tabs.labels[3].rect.width);
 }
 
 #[test]
@@ -123,7 +124,7 @@ fn narrow_bars_fall_back_to_short_labels_and_drop_what_still_does_not_fit() {
     narrow.info_short = Some("info".into());
     let layout = Layout::of(&model(vec![narrow]));
     let bar = &layout.bars[0];
-    let labels: Vec<&str> = bar.boxes.iter().map(|b| b.text.as_str()).collect();
+    let labels: Vec<&str> = bar.tabs.labels.iter().map(|b| b.text.as_str()).collect();
     assert_eq!(
         labels,
         [ChatTab::Chat.short_label(), ChatTab::Terminal.short_label()]
@@ -193,7 +194,7 @@ fn expandable_bars_end_in_an_expand_box_left_of_any_close_box() {
     let (expand, expanded) = bar.expand.expect("room for the expand box");
     assert!(!expanded);
     assert!(expand.x + expand.width <= bar.rect.x + bar.rect.width);
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < expand.x);
     let middle = Point::new(expand.center_x(), expand.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Expand(Pane::Chat)));
@@ -225,7 +226,7 @@ fn scoped_bars_end_in_a_star_box_after_their_tabs() {
     assert!(on);
     assert!(scope.width >= scope.height, "at least square: {scope:?}");
     assert!(scope.x + scope.width <= bar.rect.x + bar.rect.width);
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < scope.x);
     let middle = Point::new(scope.center_x(), scope.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Scope(Pane::Side)));
@@ -265,7 +266,7 @@ fn the_side_bar_ends_in_a_star_box_then_an_expand_box() {
     assert!(!on && !expanded);
     assert!(scope.x + scope.width < expand.x, "{scope:?} {expand:?}");
     assert!(expand.x + expand.width <= bar.rect.x + bar.rect.width);
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < scope.x);
     let hit = |rect: Rectangle| layout.hit(Point::new(rect.center_x(), rect.center_y()));
     assert_eq!(hit(scope), Some(Hit::Scope(Pane::Side)));
@@ -281,7 +282,7 @@ fn hosts_icon_is_a_square_tab_box_left_of_the_star_box() {
     model.panes[3].icon_tab = Some(host);
     let layout = Layout::of(&model);
     let bar = &layout.bars[3];
-    let (icon, tab) = bar.icon_tab.expect("room for the icon box");
+    let (icon, tab) = bar.tabs.icon.expect("room for the icon box");
     assert_eq!(tab, host);
     assert!(
         (icon.width - icon.height).abs() < f32::EPSILON,
@@ -289,10 +290,10 @@ fn hosts_icon_is_a_square_tab_box_left_of_the_star_box() {
     );
     let (scope, _) = bar.scope.expect("room for the * box");
     assert!(icon.x + icon.width < scope.x, "{icon:?} {scope:?}");
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < icon.x);
     assert!(
-        bar.boxes.iter().all(|boxed| boxed.kind != Kind::Tab(host)),
+        bar.tabs.labels.iter().all(|label| label.tab != host),
         "it has no label's box"
     );
     let middle = Point::new(icon.center_x(), icon.center_y());
@@ -318,18 +319,18 @@ fn benchs_wrench_is_a_square_tab_box_at_the_agents_bars_right_end() {
     let (model, bench) = agents_with_bench();
     let layout = Layout::of(&model);
     let bar = &layout.bars[0];
-    let (icon, tab) = bar.icon_tab.expect("room for the icon box");
+    let (icon, tab) = bar.tabs.icon.expect("room for the icon box");
     assert_eq!(tab, bench);
     assert!(
         (icon.width - icon.height).abs() < f32::EPSILON,
         "square: {icon:?}"
     );
-    let last = bar.boxes.last().expect("the tabs are drawn");
-    assert_eq!(last.kind, Kind::Tab(PaneTab::Agents(AgentsTab::Workflows)));
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
+    assert_eq!(last.tab, PaneTab::Agents(AgentsTab::Workflows));
     assert!(last.rect.x + last.rect.width < icon.x);
     assert!(icon.x + icon.width <= bar.rect.x + bar.rect.width);
     assert!(
-        bar.boxes.iter().all(|boxed| boxed.kind != Kind::Tab(bench)),
+        bar.tabs.labels.iter().all(|label| label.tab != bench),
         "it has no label's box"
     );
     let middle = Point::new(icon.center_x(), icon.center_y());
@@ -406,12 +407,12 @@ fn the_integrations_plug_is_a_box_just_left_of_benchs_wrench() {
     model.panes[0].lead_icon_tabs = vec![integrations];
     let layout = Layout::of(&model);
     let bar = &layout.bars[0];
-    let (wrench, _) = bar.icon_tab.expect("room for the wrench");
-    let &(plug, tab) = bar.lead_icon_tabs.first().expect("room for the plug");
+    let (wrench, _) = bar.tabs.icon.expect("room for the wrench");
+    let &(plug, tab) = bar.tabs.lead_icons.first().expect("room for the plug");
     assert_eq!(tab, integrations);
     assert!((plug.width - wrench.width).abs() < f32::EPSILON, "same box");
     assert!(plug.x + plug.width < wrench.x, "left of the wrench");
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < plug.x);
     let middle = Point::new(plug.center_x(), plug.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Tab(integrations)));
@@ -427,7 +428,7 @@ fn the_archive_box_is_the_first_of_three_icon_boxes() {
     model.panes[0].lead_icon_tabs = vec![archive, integrations];
     let layout = Layout::of(&model);
     let bar = &layout.bars[0];
-    let icons: Vec<(Rectangle, PaneTab)> = bar.icons().collect();
+    let icons: Vec<(Rectangle, PaneTab)> = bar.tabs.icons().collect();
     let tabs: Vec<PaneTab> = icons.iter().map(|&(_, tab)| tab).collect();
     assert_eq!(tabs, [archive, integrations, bench], "left to right");
     for pair in icons.windows(2) {
@@ -438,7 +439,7 @@ fn the_archive_box_is_the_first_of_three_icon_boxes() {
         );
     }
     let (boxed, _) = icons[0];
-    let last = bar.boxes.last().expect("the tabs are drawn");
+    let last = bar.tabs.labels.last().expect("the tabs are drawn");
     assert!(last.rect.x + last.rect.width < boxed.x, "after the labels");
     let middle = Point::new(boxed.center_x(), boxed.center_y());
     assert_eq!(layout.hit(middle), Some(Hit::Tab(archive)));

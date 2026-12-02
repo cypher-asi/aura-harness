@@ -356,8 +356,8 @@ move between messages, ⏎ or Space folds one, `e`/`c` unfold or fold
 them all, and Esc closes the view.
 
 - **Frame and dividers**: `faint`
-- **Selected tab**: an accent border around the cell. The label is
-  `text`, with no fill and no bold
+- **Selected tab**: an accent border around the cell, from divider to
+  divider. The label is `text`, with no fill and no bold
 - **Hovered inactive tab**: `surface_hover` fill with a `muted` label
 - **Other tabs**: `muted` label, no fill
 - **Title**: `text` in capitals, no fill and no bold, like the selected
@@ -368,6 +368,43 @@ them all, and Esc closes the view.
 Narrow bars drop the tab padding, then switch to three-letter labels
 (`short_label`), and give the info cell's room to the tabs when it would be
 under three columns.
+
+#### Tabs
+
+Every tabbed panel bar draws its tabs with one component, nested in the
+panel's header: `renderer::tabs::Tabs` in the terminal, and
+`chrome::tabs::TabStrip` in the desktop, which draws over the frame the
+terminal UI leaves it. No panel draws tabs of its own: the tab layout,
+the shown and hovered styles and the accent border all live there. The
+agents, chat (its app bar and a channel member's bar), Kernel and side
+panels use it. The BENCH run chips, the model picker's Ready/Sign in
+toggle and the REPO filters are selectors, not panel tabs, and keep no
+accent border.
+
+When another tab is shown, by a click, a key (Alt+digit, Shift+Left/Right)
+or the front end, the accent swipes from the old tab to the new one
+(`animation::TabSwipe`). Both ends of the border move together: the old
+tab drains toward the new one while the new one fills from the side the
+light comes from, so the lit border is always one tab long, with no gap
+and never two tabs lit whole. The swipe takes `TAB_SWIPE`, 150 ms, eased
+out (cubic): it moves on the first frame and settles softly. A switch
+during a swipe goes on from where the border is. The label's color
+follows the shown tab at once; only the border moves. A bar that was not
+on screen the frame before, or whose tabs changed, shows the border at
+rest.
+
+```text
+┌──────────┬──────────┬──────────┐
+│   CHAT   │ TERMINAL │ PLANNER  │
+└──────────┴──────────┴──────────┘
+      ^^^^^^^^^^^^                  swiping right: CHAT drains, TERMINAL fills
+```
+
+The terminal moves the border a whole cell at a time, a column or two a
+frame: a cell has one color, and half-line glyphs would leave a hole in
+the frame's line. The desktop moves each box's top and bottom strokes to
+the pixel and lights a side while the border still reaches it; the gap
+between two boxes never lights.
 
 The side panel's bar ends in buttons, each a cell after a divider of its
 own: `⤢` against the border, `*` (`ALL`) left of it, and left of that
@@ -1119,9 +1156,9 @@ column with its panel; the agents panel stays.
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
   its row, then a drag: the item moves live under the pointer, its rows
-  lit as if hovered, and the edge it goes to drawn in the accent, a `─`
-  rule across a gap between projects or an underline along the row
-  above. Held past the list's top or bottom the list scrolls, a row per
+  lit as if hovered, and the edge it goes to drawn in the accent, an
+  underline along the row above it. Held past the list's top or bottom
+  the list scrolls, a row per
   row past the edge up to three, every 40 ms, carrying the item on. Esc
   puts the list back as it was and saves nothing. On release the order
   is saved: projects and agents by the session, CHANNELS in the user's
@@ -1220,8 +1257,8 @@ drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
 the rows it takes, as TASKS wraps one, struck through when the work was
 cancelled, and whether it is selected or hovered), a heading, as
 ARCHIVE heads each day, a section, a blank row then its name, as a
-channel's MEMBERS heads its ARCHIVE, a blank row, as PROJECTS leaves
-between projects, a mail row, as INBOX draws a thread or a message,
+channel's MEMBERS heads its ARCHIVE, a blank row, a mail row, as INBOX
+draws a thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, the item pinned under it
@@ -1273,7 +1310,8 @@ hovered or selected row spans its panel from line to line, beside the
 scrollbar too, and its text stays where its cells are.
 
 The panels' title bars outline their boxes in `faint`, and a shown
-tab's in the accent; the box under the pointer lights up. The window
+tab's in the accent, which swipes stroke by stroke to the next tab shown
+(see Tabs under Panel Headers); the box under the pointer lights up. The window
 draws `⬢ ☐ ☒ ▣` itself, since Geist
 Mono has no glyphs for them, and HOST's `🖥` as a square box left of the
 `*` box with a screen on a stand centered in it, across and down, and

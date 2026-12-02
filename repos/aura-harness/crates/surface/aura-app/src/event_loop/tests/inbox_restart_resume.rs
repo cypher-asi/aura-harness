@@ -11,10 +11,10 @@ use crate::event_loop::inbox::{self as owed, HubLink, PeerHooks, THREAD_REQUESTS
 use crate::event_loop::subagents::lock;
 use crate::event_loop::turns::{Prompt, Work};
 use aura_agent::checkpoint::{SessionCheckpoint, SessionUsage};
+use aura_core_types::attachments::{AttachmentKind, AttachmentRef, UploadId};
 use aura_exec_tools::todo::task_report_line;
 use aura_exec_tools::{AgentControlHook, AgentMessage};
 use aura_model::{ContentBlock, Message, Role};
-use aura_ui::events::ImageAttachment;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The saved file of `state`'s hub, as text.
@@ -190,17 +190,11 @@ async fn an_idle_member_owing_a_report_in_a_version_1_file_carries_on_at_once() 
     assert!(saved_text(&state).contains("\"version\":2"), "saved anew");
 }
 
-/// A message with `small` and an image too large to keep, a command, a
-/// `/build` and a `/compact`.
-fn every_kind(small: &ImageAttachment) -> [Work; 4] {
-    let huge = ImageAttachment {
-        media_type: "image/png".into(),
-        data: "a".repeat(5 * 1024 * 1024),
-        bytes: 1,
-    };
+/// A message with `attachments`, a command, a `/build` and a `/compact`.
+fn every_kind(attachments: &[AttachmentRef]) -> [Work; 4] {
     [
         Work::Prompt {
-            prompt: Prompt::typed("Look at these".into(), vec![small.clone(), huge]),
+            prompt: Prompt::typed("Look at these".into(), attachments.to_vec()),
             shown: true,
         },
         Work::Command {
@@ -212,6 +206,18 @@ fn every_kind(small: &ImageAttachment) -> [Work; 4] {
         },
         Work::Compact { focus: None },
     ]
+}
+
+/// `name`, staged under upload `1-abcdef`.
+fn staged(kind: AttachmentKind, name: &str, label: usize) -> AttachmentRef {
+    AttachmentRef {
+        upload_id: UploadId::parse("1-abcdef").unwrap(),
+        name: name.into(),
+        media_type: "image/png".into(),
+        kind,
+        bytes: 8,
+        label,
+    }
 }
 
 /// What `commands` showed as messages.
@@ -226,18 +232,17 @@ fn shown(commands: &mut mpsc::Receiver<UiCommand>) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn every_kind_of_queued_work_comes_back_and_too_large_images_are_said() {
+async fn every_kind_of_queued_work_comes_back_and_inline_images_are_said() {
     let (fixture, mut commands) = fixture();
     let agent = fixture.second;
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
     owed::restore_saved(&mut state).await;
-    let small = ImageAttachment {
-        media_type: "image/png".into(),
-        data: "iVBORw0KGgo=".into(),
-        bytes: 8,
-    };
-    for work in every_kind(&small) {
+    let attachments = [
+        staged(AttachmentKind::Image, "shot.png", 1),
+        staged(AttachmentKind::File, "notes.md", 1),
+    ];
+    for work in every_kind(&attachments) {
         state.queued.push_back(agent, work);
     }
     let mut notices = fixture.hub.take_notices();
@@ -261,16 +266,36 @@ async fn every_kind_of_queued_work_comes_back_and_too_large_images_are_said() {
     let Some((_, Work::Prompt { prompt, .. })) = state.queued.items().into_iter().next() else {
         panic!("the message comes first");
     };
-    assert_eq!(prompt.images, [small], "the small image is kept");
+    assert_eq!(prompt.attachments, attachments, "the attachments are kept");
     assert!(prompt.mentions, "typed: its mentions attach");
-
+    assert!(
+        !saved_text(&state).contains("\"data\""),
+        "no bytes are saved"
+    );
     drain(&mut commands);
     owed::resume_saved(&mut state, resume).await;
+    assert!(!shown(&mut commands).iter().any(|t| t.contains("image(s)")));
+
+    restore_with_an_inline_image(&mut state).await;
     let said = shown(&mut commands);
     assert!(
         said.iter().any(|text| text.contains("without 1 image(s)")),
         "{said:?}"
     );
+}
+
+/// Restart from the saved file with an image put inline in its first
+/// queued message, as files from before attachments were staged kept it.
+async fn restore_with_an_inline_image(state: &mut LoopState<'_>) {
+    let path = lock(&state.hub.registry).data_dir().join(owed::SAVED_FILE);
+    let mut file: serde_json::Value = serde_json::from_str(&saved_text(state)).unwrap();
+    file["queued"][0]["images"] =
+        serde_json::json!([{"media_type": "image/png", "data": "aGk=", "bytes": 2}]);
+    std::fs::write(&path, file.to_string()).unwrap();
+    state.hub.inbox.forget_all();
+    state.queued.clear();
+    let resume = owed::restore_saved(state).await;
+    owed::resume_saved(state, resume).await;
 }
 
 #[tokio::test]

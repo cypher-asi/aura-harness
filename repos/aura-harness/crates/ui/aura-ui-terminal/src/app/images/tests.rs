@@ -1,3 +1,4 @@
+use super::paths::media_type_of;
 use super::*;
 
 #[test]
@@ -41,7 +42,7 @@ fn pending_placements_cover_the_picture_not_its_caption() {
     img.write_to(&mut png, image::ImageFormat::Png).unwrap();
     let mut app = App::new();
     app.attach_image(png.get_ref()).unwrap();
-    let preview = Arc::clone(&app.input.images[0].preview);
+    let preview = Arc::clone(app.input.images[0].preview.as_ref().unwrap());
     let cols = preview.thumbnail_width();
     let rows = u16::try_from(preview.thumbnail().len()).unwrap();
     // The tile is wider than the picture for its caption, and a row
@@ -72,7 +73,7 @@ fn a_modal_hides_the_pictures_under_it() {
     img.write_to(&mut png, image::ImageFormat::Png).unwrap();
     let mut app = App::new();
     app.attach_image(png.get_ref()).unwrap();
-    let preview = Arc::clone(&app.input.images[0].preview);
+    let preview = Arc::clone(app.input.images[0].preview.as_ref().unwrap());
     let tile = ratatui::layout::Rect {
         x: 3,
         y: 5,

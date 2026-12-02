@@ -81,6 +81,8 @@ pub struct PanelAreas {
     /// Stop button at the right end of the input box's first row, drawn
     /// while the agent on screen is busy
     pub input_stop: Option<Rect>,
+    /// The input's attach button, the `+` of the chat prompt
+    pub input_attach: Option<Rect>,
     /// Columns the input box wrapped its text at, which Up and Down
     /// follow to move between the rows drawn
     pub input_wrap: Option<usize>,

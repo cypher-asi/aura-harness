@@ -73,10 +73,10 @@ fn a_click_low_on_a_taller_list_row_opens_the_agent_drawn_there() {
         f32::from(band.tall) > stage.shell.metrics.cell.height,
         "rows are taller"
     );
-    // The fifth row the list drew, the agent under the second project's
-    // header, near its bottom: on the plain grid that pixel is on a
-    // lower row.
-    let k = 4;
+    // The sixth row the list drew, the agent under the third project's
+    // header (projects follow each other with no blank row), near its
+    // bottom: on the plain grid that pixel is on a lower row.
+    let k = 5;
     let id = agent_on(&stage, &band, band.rows.start + k);
     let at = low_on(&stage, &band, k);
     let shell = &stage.shell;

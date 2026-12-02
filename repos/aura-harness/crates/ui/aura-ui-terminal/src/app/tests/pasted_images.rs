@@ -12,7 +12,11 @@ fn paste_image(app: &mut App) {
 
 fn sent_images(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, usize)> {
     match rx.try_recv() {
-        Ok(UiEvent::UserMessage { text, images, .. }) => Some((text, images.len())),
+        Ok(UiEvent::UserMessage {
+            text,
+            attachments: images,
+            ..
+        }) => Some((text, images.len())),
         _ => None,
     }
 }
@@ -83,11 +87,14 @@ fn test_images_that_are_too_big_or_too_many_are_refused() {
         .0
         .contains("PNG, JPEG, GIF and WebP"));
 
-    for _ in 0..images::MAX_IMAGES {
+    for _ in 0..aura_core_types::attachments::MAX_IMAGES {
         paste_image(&mut app);
     }
     paste_image(&mut app);
-    assert_eq!(app.attached_images(), images::MAX_IMAGES);
+    assert_eq!(
+        app.attached_images(),
+        aura_core_types::attachments::MAX_IMAGES
+    );
     assert!(app.notification().unwrap().0.contains("at most 5 images"));
 }
 
@@ -105,7 +112,7 @@ fn test_images_for_a_busy_agent_are_queued() {
         .starts_with("Queued: the agent gets the images"));
     assert!(matches!(
         rx.try_recv(),
-        Ok(UiEvent::UserMessage { shown: false, images, .. }) if images.len() == 1
+        Ok(UiEvent::UserMessage { shown: false, attachments: images, .. }) if images.len() == 1
     ));
 }
 

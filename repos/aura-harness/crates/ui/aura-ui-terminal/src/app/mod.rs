@@ -97,11 +97,13 @@ mod smooth;
 mod status;
 mod switching;
 pub mod tab_bar;
+mod tab_swipe;
 mod ticks;
 pub(crate) mod todo_drawer;
 pub(crate) use chat_waiting::{ChatWaiting, LOADING};
 #[cfg(test)]
 pub(crate) use chat_waiting::{EMPTY_CHAT, LOADING_HISTORY, RECONNECTING, RESTORING, STARTING};
+pub use images::attach::ATTACH_PROMPT;
 pub(crate) use todo_drawer::TodoAgent;
 #[cfg(test)]
 pub(crate) use todo_drawer::TODO_PAGE;
@@ -244,6 +246,8 @@ pub enum AppState {
     IntegrationInput,
     /// The WORKFLOWS app asked for a name, or whether to delete one
     WorkflowInput,
+    /// The input asks for the path of a file to attach
+    AttachPath,
     /// Model selector overlay is open
     SelectingModel,
     /// Folder browser for a new project is open
@@ -376,6 +380,8 @@ pub struct App {
     pub(super) log: run_log::LogState,
     /// What working members are doing, and the swipes between those lines
     now: now_line::NowState,
+    /// The accents of the panels' tab bars, swiping between tabs
+    tab_swipes: tab_swipe::TabSwipes,
 }
 
 /// Columns of the " + " at the right end of a project's row, which adds an

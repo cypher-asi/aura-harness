@@ -64,7 +64,6 @@ pub(super) fn render_projects(
 ///  ⢎⡱ Agent            1m AGE1
 ///      reviewer #1     2d REV1
 ///     Agent 2          5m AGE2
-///
 ///  🗀  RESEARCH                +
 ///  …
 ///  +  New project
@@ -90,7 +89,7 @@ fn build_swarm_rows(
     let drop_line = drag
         .as_ref()
         .and_then(|drag| drag.edge)
-        .and_then(|edge| drop_line_at(&rows, edge));
+        .and_then(drop_line_at);
     let listed = rows.len().saturating_sub(1);
     let roots = project_roots(&rows);
     let swarm = Swarm::new(app, theme, &roots, drag.map(|drag| drag.dragged));
@@ -128,7 +127,6 @@ fn build_swarm_rows(
                 shown.push(ListRow::Item(swarm.agent_line(index, row_index, state)));
             }
             ProjectListRow::NewProject => new_project = swarm.new_project_line(state),
-            ProjectListRow::Gap => shown.push(ListRow::Blank),
         }
     }
     (shown, new_project, listed, drop_line)

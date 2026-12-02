@@ -31,7 +31,8 @@ mod wrap_tests;
 
 pub(super) use draw::join_divider;
 use draw::{
-    place_cursor, render_box, render_placeholder, render_prompt, render_rows, render_stop_button,
+    place_cursor, render_attach_button, render_box, render_placeholder, render_prompt, render_rows,
+    render_stop_button,
 };
 pub(super) use inline::show_input;
 pub(in crate::renderer) use ring::{alarm_color, render_ring, Indicator};
@@ -57,7 +58,8 @@ const PAD: u16 = super::chrome::PAD_SIDE;
 /// The chat prompt: the arrow in the list row's icon column, the rest of
 /// that column, then the space before the title, so what is typed starts
 /// where a plan name and a to-do title start.
-const CHAT_PROMPT: &str = "→  ";
+/// Its first column is the attach button: a `+` that asks for files.
+const CHAT_PROMPT: &str = "+  ";
 /// Most rows the input grows to; past this it scrolls with the cursor,
 /// or with the wheel until the draft or the cursor changes.
 const MAX_INPUT_ROWS: u16 = 8;
@@ -221,6 +223,11 @@ fn prompt_and_display(app: &App, command: bool) -> (&str, String, usize) {
             };
             (prompt, shown, before_cursor.chars().count())
         }
+        AppState::AttachPath => (
+            crate::app::ATTACH_PROMPT,
+            input.to_string(),
+            before_cursor.chars().count(),
+        ),
         AppState::WorkflowInput => (
             app.workflow_prompt(),
             input.to_string(),
@@ -293,6 +300,8 @@ pub(super) fn input_rows(area: Rect, app: &App, max_rows: u16) -> u16 {
 pub(super) struct InputDrawn {
     /// Cells of the stop button, if it was drawn
     pub(super) stop: Option<Rect>,
+    /// Cell of the attach button, the `+` of the chat prompt, if drawn
+    pub(super) attach: Option<Rect>,
     /// Columns the text wraps at, if the box was drawn
     pub(super) wrap_width: Option<usize>,
     /// Rows of text and which of them were shown, if the box was drawn
@@ -326,6 +335,8 @@ pub(super) fn render_text(
     let wrap_width = plan.width;
     let right = inner.x + inner.width;
     render_prompt(frame, &plan, inner, right, theme);
+    let attach = (plan.prompt == CHAT_PROMPT && plan.prompt_x < right)
+        .then(|| render_attach_button(frame, plan.prompt_x, inner, app, theme));
 
     let typing_right = text_right(plan.stop_x, right).min(right);
     let text = TextArea {
@@ -345,6 +356,7 @@ pub(super) fn render_text(
     place_cursor(frame, app, plan.cursor, &rows, &text);
     InputDrawn {
         stop,
+        attach,
         wrap_width: Some(wrap_width),
         rows: Some(rows),
     }

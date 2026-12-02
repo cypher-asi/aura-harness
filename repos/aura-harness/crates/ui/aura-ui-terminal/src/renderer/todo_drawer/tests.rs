@@ -131,7 +131,7 @@ fn the_drawer_lists_only_open_items_and_folds_the_rest_into_history() {
         row_with(&rows, "Read the parser").is_none(),
         "done stays in the history"
     );
-    let (prompt, _) = row_with(&rows, "→ ").expect("the input");
+    let (prompt, _) = row_with(&rows, "│ +  ").expect("the input");
     assert!(prompt > at + 7, "the drawer sits above the input");
 }
 
@@ -321,7 +321,7 @@ fn a_short_screen_squeezes_the_drawer_and_counts_the_rest() {
         "{}",
         rows.join("\n")
     );
-    let (prompt, _) = row_with(&rows, "→ ").expect("the input");
+    let (prompt, _) = row_with(&rows, "│ +  ").expect("the input");
     // An item's first row has its marker; the header counts the open
     // items left out.
     let shown = rows[at + 1..prompt]

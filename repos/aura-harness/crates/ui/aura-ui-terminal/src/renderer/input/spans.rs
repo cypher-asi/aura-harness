@@ -26,6 +26,7 @@ pub(in crate::renderer) fn chat_spans<'a>(text: &'a str, theme: &Theme) -> Vec<S
 }
 
 /// Typed text in the reply color, with `@path` mentions and `[image N]`
+/// (or `[file N]`)
 /// chips picked out so it is clear what will be attached.
 pub(in crate::renderer) fn prose_spans<'a>(text: &'a str, theme: &Theme) -> Vec<Span<'a>> {
     let plain = Style::default().fg(theme.colors.text);
@@ -60,17 +61,17 @@ pub(in crate::renderer) fn prose_spans<'a>(text: &'a str, theme: &Theme) -> Vec<
     spans
 }
 
-/// Length of an `[image N]` chip at the start of `text`, or 0.
+/// Length of an `[image N]` or `[file N]` chip at the start of `text`,
+/// or 0.
 fn image_chip_len(text: &str) -> usize {
-    let Some(rest) = text.strip_prefix("[image ") else {
-        return 0;
-    };
-    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && rest[digits..].starts_with(']') {
-        "[image ".len() + digits + 1
-    } else {
-        0
-    }
+    ["[image ", "[file "]
+        .iter()
+        .find_map(|prefix| {
+            let rest = text.strip_prefix(prefix)?;
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            (digits > 0 && rest[digits..].starts_with(']')).then(|| prefix.len() + digits + 1)
+        })
+        .unwrap_or(0)
 }
 
 /// `[user@host dir]$ ` with the user in the success color and `@host` muted;

@@ -18,6 +18,7 @@ pub(in crate::event_loop) fn system_message(content: String) -> UiCommand {
         usage: None,
         sources: Vec::new(),
         boot: None,
+        attachments: Vec::new(),
     })
 }
 

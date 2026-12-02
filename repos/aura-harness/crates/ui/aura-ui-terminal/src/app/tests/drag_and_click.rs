@@ -5,21 +5,21 @@ fn test_dragging_a_project_reorders_the_list_live() {
     let mut app = app_with_three_projects();
     left(&mut app, MouseEventKind::Down, 4);
 
-    // Onto bb: aa, with its child, takes bb's place at once.
-    left(&mut app, MouseEventKind::Drag, 8);
+    // Onto bb's header: aa, with its child, takes bb's place at once.
+    left(&mut app, MouseEventKind::Drag, 7);
     assert_eq!(agent_ids(&app), ["bb", "aa", "aa1", "cc"]);
     assert!(app.project_dragging());
     assert_eq!(app.project_order(), ["bb", "aa", "cc"]);
 
     // Onto cc, and back up to the top, still before the button is up.
-    left(&mut app, MouseEventKind::Drag, 12);
+    left(&mut app, MouseEventKind::Drag, 9);
     assert_eq!(agent_ids(&app), ["bb", "cc", "aa", "aa1"]);
     left(&mut app, MouseEventKind::Drag, 4);
     assert_eq!(agent_ids(&app), ["aa", "aa1", "bb", "cc"]);
 
-    left(&mut app, MouseEventKind::Drag, 11);
+    left(&mut app, MouseEventKind::Drag, 10);
     assert_eq!(agent_ids(&app), ["bb", "cc", "aa", "aa1"]);
-    left(&mut app, MouseEventKind::Up, 11);
+    left(&mut app, MouseEventKind::Up, 10);
     assert!(!app.project_dragging());
     assert_eq!(agent_ids(&app), ["bb", "cc", "aa", "aa1"]);
     // Dropping a project does not fold it.
@@ -35,9 +35,9 @@ fn test_dropping_a_dragged_project_sends_the_new_order() {
     let mut app = app_with_three_projects();
     app.link.event_tx = Some(tx);
     left(&mut app, MouseEventKind::Down, 4);
-    left(&mut app, MouseEventKind::Drag, 8);
+    left(&mut app, MouseEventKind::Drag, 7);
     assert!(rx.try_recv().is_err(), "nothing is sent mid-drag");
-    left(&mut app, MouseEventKind::Up, 8);
+    left(&mut app, MouseEventKind::Up, 7);
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::ReorderProjects(order)) if order == ["bb", "aa", "cc"]
@@ -51,7 +51,7 @@ fn test_dropping_a_dragged_project_sends_the_new_order() {
 
 /// Project `site` with `a1` (which spawned `a1c`), `a2` and `a3`, then
 /// project `notes` with `n1`. Rows from line 4: site 4, a1 5, a1c 6, a2 7,
-/// a3 8; gap 9; notes 10, n1 11.
+/// a3 8; notes 9, n1 10.
 fn app_with_agents_to_drag() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(16);
     let mut app = App::new();
@@ -82,10 +82,10 @@ fn test_dragging_an_agent_reorders_its_project_and_sends_the_order() {
     assert_eq!(agent_ids(&app), ["a2", "a3", "a1", "a1c", "n1"]);
     assert!(app.project_dragging());
     // It never leaves its project.
-    left(&mut app, MouseEventKind::Drag, 11);
+    left(&mut app, MouseEventKind::Drag, 10);
     assert_eq!(agent_ids(&app), ["a2", "a3", "a1", "a1c", "n1"]);
 
-    left(&mut app, MouseEventKind::Up, 11);
+    left(&mut app, MouseEventKind::Up, 10);
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::ReorderAgents { project_id, order })
@@ -114,18 +114,18 @@ fn test_a_project_drag_reports_the_rows_under_the_pointer() {
     use crate::app::project_drag::ProjectDragHit;
 
     let mut app = app_with_three_projects();
-    left(&mut app, MouseEventKind::Down, 8);
+    left(&mut app, MouseEventKind::Down, 7);
     assert_eq!(app.project_drag_hit(), None, "a press is not a drag");
 
     // Onto aa's child: bb would not land under the pointer, so it stays,
-    // and aa is the hit area. List rows: aa 0..3, gap, bb 4..6.
+    // and aa is the hit area. List rows: aa 0..3, bb 3..5.
     let redraw = app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 5, 6));
     assert!(redraw, "a new hit area is drawn even without a move");
     assert_eq!(agent_ids(&app), ["aa", "aa1", "bb", "cc"]);
     assert_eq!(
         app.project_drag_hit(),
         Some(ProjectDragHit {
-            dragged: 4..6,
+            dragged: 3..5,
             target: Some(0..3),
             edge: Some(0),
         })
@@ -152,7 +152,7 @@ fn test_a_project_drag_reports_the_rows_under_the_pointer() {
 fn test_an_agent_drag_has_no_hit_area_outside_its_project() {
     let (mut app, _rx) = app_with_agents_to_drag();
     left(&mut app, MouseEventKind::Down, 5);
-    left(&mut app, MouseEventKind::Drag, 11);
+    left(&mut app, MouseEventKind::Drag, 10);
     let hit = app.project_drag_hit().expect("dragging");
     // a1 and the agent it spawned, still in place.
     assert_eq!(hit.dragged, 1..3);
@@ -167,7 +167,7 @@ fn test_an_agent_drag_has_no_hit_area_outside_its_project() {
 fn test_a_redraw_is_asked_for_each_move_of_a_dragged_project() {
     let mut app = app_with_three_projects();
     left(&mut app, MouseEventKind::Down, 4);
-    let moved = app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 5, 8));
+    let moved = app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 5, 7));
     assert!(moved);
     assert_eq!(agent_ids(&app), ["bb", "aa", "aa1", "cc"]);
 }
@@ -197,13 +197,13 @@ fn test_a_dragged_project_does_not_swap_back_under_a_still_pointer() {
     let mut app = app_with_three_projects();
     // cc is one row tall once folded; dragging it up over the taller aa
     // must not flip between the two on the way.
-    left(&mut app, MouseEventKind::Down, 11);
-    left(&mut app, MouseEventKind::Drag, 8);
+    left(&mut app, MouseEventKind::Down, 9);
+    left(&mut app, MouseEventKind::Drag, 7);
     let once = agent_ids(&app).join(",");
-    left(&mut app, MouseEventKind::Drag, 9);
     left(&mut app, MouseEventKind::Drag, 8);
+    left(&mut app, MouseEventKind::Drag, 7);
     assert_eq!(agent_ids(&app).join(","), once);
-    left(&mut app, MouseEventKind::Up, 8);
+    left(&mut app, MouseEventKind::Up, 7);
     let mut order = app.project_order();
     order.sort();
     assert_eq!(order, ["aa", "bb", "cc"]);
@@ -219,7 +219,7 @@ fn test_dragging_keeps_the_highlight_on_its_agent() {
     };
     assert_eq!(highlighted(&app), "bb");
     left(&mut app, MouseEventKind::Down, 4);
-    left(&mut app, MouseEventKind::Drag, 8);
+    left(&mut app, MouseEventKind::Drag, 7);
     assert_eq!(agent_ids(&app), ["bb", "aa", "aa1", "cc"]);
     assert_eq!(highlighted(&app), "bb");
 }
@@ -263,12 +263,13 @@ fn test_click_agent_row_switches_and_new_row_creates() {
     use crossterm::event::{MouseButton, MouseEventKind};
     let (mut app, mut rx) = app_with_agent_areas();
 
-    // Projects take lines 4 and 7, agents 5 and 8, the gap 6.
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 8));
+    // Projects take lines 4 and 6, agents 5 and 7, with no gap between.
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 7));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 6));
-    assert_eq!(app.selected_agent(), 4);
+    // Below the last listed row a click does nothing.
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 8));
+    assert_eq!(app.selected_agent(), 3);
 
     // Clicking a project folds it and leaves the highlighted agent alone.
     let bb = ProjectListRow::Agent { index: 1 };
@@ -285,18 +286,18 @@ fn test_click_agent_row_switches_and_new_row_creates() {
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(0)));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 4));
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 4));
-    assert_eq!(app.selected_agent(), 4);
-    assert_eq!(app.project_rows()[4], bb);
+    assert_eq!(app.selected_agent(), 3);
+    assert_eq!(app.project_rows()[3], bb);
     assert!(rx.try_recv().is_err());
 
     // "+ New project" is pinned to the bottom, not drawn after the last agent.
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 13));
-    assert_eq!(app.selected_agent(), 4);
+    assert_eq!(app.selected_agent(), 3);
     assert_ne!(app.state(), AppState::SelectingFolder);
     assert!(rx.try_recv().is_err());
 
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 14));
-    assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(5)));
+    assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(4)));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 14));
     assert_eq!(app.state(), AppState::SelectingFolder);
     assert!(rx.try_recv().is_err());
@@ -365,16 +366,16 @@ fn test_click_without_drag_selects_nothing() {
 fn test_wheel_over_agents_scrolls_without_switching() {
     use crossterm::event::MouseEventKind;
     let (mut app, mut rx) = app_with_agent_areas();
-    // Two lines of a five-line list: project, agent, gap, project, agent.
+    // Two lines of a four-line list: project, agent, project, agent.
     app.set_agent_rows_area(Rect::new(1, 4, 18, 2));
     let selected = app.selected_agent();
 
     for _ in 0..5 {
         app.handle_mouse(mouse(MouseEventKind::ScrollDown, 5, 5));
     }
-    assert_eq!(app.agents_scroll(), 3);
+    assert_eq!(app.agents_scroll(), 2);
     app.sync_agents_scroll(2);
-    assert_eq!(app.agents_scroll(), 3);
+    assert_eq!(app.agents_scroll(), 2);
     assert_eq!(app.selected_agent(), selected);
     assert!(rx.try_recv().is_err());
     assert_eq!(app.scroll_offset(), 0);
@@ -388,7 +389,7 @@ fn test_wheel_over_agents_scrolls_without_switching() {
     app.process_command(UiCommand::SetActiveAgent("bb".to_string()));
     assert_ne!(app.selected_agent(), selected);
     app.sync_agents_scroll(2);
-    assert_eq!(app.agents_scroll(), 3);
+    assert_eq!(app.agents_scroll(), 2);
 }
 
 #[test]
@@ -397,12 +398,12 @@ fn test_esc_puts_a_dragged_project_back_and_sends_no_order() {
     let mut app = app_with_three_projects();
     app.link.event_tx = Some(tx);
     left(&mut app, MouseEventKind::Down, 4);
-    left(&mut app, MouseEventKind::Drag, 8);
+    left(&mut app, MouseEventKind::Drag, 7);
     assert_eq!(agent_ids(&app), ["bb", "aa", "aa1", "cc"]);
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()));
     assert_eq!(agent_ids(&app), ["aa", "aa1", "bb", "cc"], "back as it was");
     assert!(!app.list_dragging());
-    left(&mut app, MouseEventKind::Up, 8);
+    left(&mut app, MouseEventKind::Up, 7);
     assert!(rx.try_recv().is_err(), "nothing saved");
 }
 

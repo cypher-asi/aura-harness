@@ -1,182 +1,128 @@
-//! Images pasted into the input, and pasting in general.
+//! Images and files attached to the input, and pasting in general.
 //!
-//! Each image puts an `[image N]` chip in the input. Deleting the chip
-//! drops the image, so what is sent is exactly what the input shows.
+//! Each attachment puts a chip in the input: `[image N]` or `[file N]`.
+//! Deleting the chip drops the attachment, so what is sent is exactly
+//! what the input shows. The `+` at the left of the input, Alt+A and
+//! `/attach` ask for files to attach (see [`attach`]).
 
 use super::agent_views::input_is_prompt_answer;
 use super::image_preview::{ImagePreview, ImageView};
 use super::{App, Dialog, ModalKind, NotificationType};
 use crate::clipboard::Clipboard;
-use crate::events::ImageAttachment;
-use base64::Engine;
-use std::path::PathBuf;
+use crate::components::Message;
+use crate::events::{Attachment, AttachmentKind, AttachmentView};
+use aura_core_types::attachments::format_size;
+use paths::pasted_image_path;
 use std::sync::Arc;
 
 /// Largest image accepted, in bytes: 3.75 MiB is 5 MiB once
 /// base64-encoded, the most Anthropic takes per image.
 pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024 + 768 * 1024;
 
-/// Most images in one message, which keeps a request well under the
-/// provider's total size limit.
-pub const MAX_IMAGES: usize = 5;
-
 /// Messages with images waiting for a busy agent whose previews are kept.
 const MAX_QUEUED_MESSAGES: usize = 16;
 
-/// File extensions a pasted path must have to be read as an image.
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
-
-/// An image waiting in the input under its `[image N]` chip.
+/// An image or file waiting in the input under its chip.
 #[derive(Debug, Clone)]
-pub(crate) struct PendingImage {
+pub(crate) struct PendingAttachment {
     label: usize,
-    image: ImageAttachment,
-    preview: Arc<ImagePreview>,
+    attachment: Attachment,
+    /// An image's thumbnail
+    preview: Option<Arc<ImagePreview>>,
 }
 
-/// The chip shown in the input and the chat for image `label`.
-#[must_use]
-pub fn image_chip(label: usize) -> String {
-    format!("[image {label}]")
-}
+impl PendingAttachment {
+    fn chip(&self) -> String {
+        self.attachment.chip()
+    }
 
-/// Media type of `bytes`, from the file signature.
-fn media_type_of(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        None
+    fn is_image(&self) -> bool {
+        self.attachment.kind == AttachmentKind::Image
     }
 }
 
-/// `2.4 MiB`, for size messages.
-fn mib(bytes: usize) -> String {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "two decimal places of a file size"
-    )]
-    let mib = bytes as f64 / (1024.0 * 1024.0);
-    format!("{mib:.2} MiB")
+/// How the chat and the ATTACHED strip name `attachment`:
+/// `[file 1] report.pdf · 120 KB`.
+pub(crate) fn chip_caption(attachment: &Attachment) -> String {
+    let size = format_size(attachment.bytes() as u64);
+    format!("{} {} \u{b7} {size}", attachment.chip(), attachment.name)
 }
 
-/// The image file a paste names, if it is one: a single line holding a
-/// path (quoted, `file://`, or with `\ `-escaped blanks, as terminals
-/// paste dropped files) to an existing file with an image extension.
-fn pasted_image_path(text: &str) -> Option<PathBuf> {
-    let text = text.trim();
-    if text.is_empty() || text.contains('\n') {
-        return None;
+/// `message` showing `views`, the attachments a sent message came with:
+/// thumbnails of the images whose bytes were read, chips for the rest.
+pub(crate) fn with_attachment_views(message: Message, views: &[AttachmentView]) -> Message {
+    if views.is_empty() {
+        return message;
     }
-    let unquoted = ['\'', '"']
-        .iter()
-        .find_map(|q| text.strip_prefix(*q)?.strip_suffix(*q))
-        .unwrap_or(text);
-    let path = match unquoted.strip_prefix("file://") {
-        Some(url) => percent_decode(url),
-        None => unquoted.replace("\\ ", " "),
-    };
-    let path = match path.strip_prefix("~/") {
-        Some(rest) => dirs::home_dir()?.join(rest),
-        None => PathBuf::from(path),
-    };
-    let extension = path.extension()?.to_str()?.to_lowercase();
-    (IMAGE_EXTENSIONS.contains(&extension.as_str()) && path.is_file()).then_some(path)
-}
-
-/// `%20`-style escapes of a `file://` URL decoded; bad escapes are kept.
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let escaped = (bytes[i] == b'%')
-            .then(|| text.get(i + 1..i + 3))
-            .flatten()
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        if let Some(byte) = escaped {
-            out.push(byte);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
+    let mut previews = Vec::new();
+    let mut chips = Vec::new();
+    for view in views {
+        match &view.preview {
+            Some(bytes) if view.kind == AttachmentKind::Image => {
+                previews.push(ImagePreview::new(bytes.to_vec(), &view.media_type));
+            }
+            _ => {
+                let size = format_size(view.bytes);
+                let chip = (view.label > 0).then(|| view.kind.chip(view.label));
+                chips.push(match chip {
+                    Some(chip) => format!("{chip} {} \u{b7} {size}", view.name),
+                    None => format!("{} \u{b7} {size}", view.name),
+                });
+            }
         }
     }
-    String::from_utf8_lossy(&out).into_owned()
+    message.with_images(previews).with_files(chips)
+}
+
+/// The chips the sent message shows for the files of `attachments`; the
+/// images show as thumbnails.
+pub(crate) fn file_chips(attachments: &[Attachment]) -> Vec<String> {
+    attachments
+        .iter()
+        .filter(|a| a.kind == AttachmentKind::File)
+        .map(chip_caption)
+        .collect()
 }
 
 impl App {
-    /// Attach image `bytes` to the message being typed and put its chip
-    /// at the cursor.
-    ///
-    /// # Errors
-    /// Returns why the image was refused: not a PNG, JPEG, GIF or WebP,
-    /// too large, or one too many.
-    pub fn attach_image(&mut self, bytes: &[u8]) -> Result<(), String> {
-        if self.editing_queued() {
-            return Err("Images can't be added to a queued message".to_string());
-        }
-        let media_type =
-            media_type_of(bytes).ok_or("Only PNG, JPEG, GIF and WebP images can be attached")?;
-        if bytes.len() > MAX_IMAGE_BYTES {
-            return Err(format!(
-                "Image is {}; the limit is {}",
-                mib(bytes.len()),
-                mib(MAX_IMAGE_BYTES)
-            ));
-        }
-        self.prune_images();
-        if self.input.images.len() >= MAX_IMAGES {
-            return Err(format!("A message holds at most {MAX_IMAGES} images"));
-        }
-        let label = self.input.images.iter().map(|p| p.label).max().unwrap_or(0) + 1;
-        self.input.images.push(PendingImage {
-            label,
-            image: ImageAttachment {
-                media_type: media_type.to_string(),
-                data: base64::engine::general_purpose::STANDARD.encode(bytes),
-                bytes: bytes.len(),
-            },
-            preview: ImagePreview::new(bytes.to_vec(), media_type),
-        });
-        self.insert_chip(&image_chip(label));
-        Ok(())
-    }
-
     /// Images whose chip is still in the input.
     #[must_use]
     pub fn attached_images(&self) -> usize {
         self.input
             .images
             .iter()
-            .filter(|p| self.input.text.contains(&image_chip(p.label)))
+            .filter(|p| p.is_image() && self.input.text.contains(&p.chip()))
+            .count()
+    }
+
+    /// Images and files whose chip is still in the input.
+    #[must_use]
+    pub fn attached_count(&self) -> usize {
+        self.input
+            .images
+            .iter()
+            .filter(|p| self.input.text.contains(&p.chip()))
             .count()
     }
 
     /// Forget images whose chip was deleted from the input.
     fn prune_images(&mut self) {
         let input = &self.input.text;
-        self.input
-            .images
-            .retain(|p| input.contains(&image_chip(p.label)));
+        self.input.images.retain(|p| input.contains(&p.chip()));
     }
 
-    /// The images to send with `text`, and their previews for the chat,
-    /// emptying the list either way.
-    pub(super) fn take_images(
-        &mut self,
-        text: &str,
-    ) -> (Vec<ImageAttachment>, Vec<Arc<ImagePreview>>) {
+    /// The attachments to send with `text`, and the images' previews for
+    /// the chat, emptying the list either way.
+    pub(super) fn take_images(&mut self, text: &str) -> (Vec<Attachment>, Vec<Arc<ImagePreview>>) {
         std::mem::take(&mut self.input.images)
             .into_iter()
-            .filter(|p| text.contains(&image_chip(p.label)))
-            .map(|p| (p.image, p.preview))
-            .unzip()
+            .filter(|p| text.contains(&p.chip()))
+            .map(|p| (p.attachment, p.preview))
+            .fold((Vec::new(), Vec::new()), |(mut sent, mut shown), (a, p)| {
+                sent.push(a);
+                shown.extend(p);
+                (sent, shown)
+            })
     }
 
     /// Images waiting in the input whose chip is still there, with their
@@ -186,8 +132,8 @@ impl App {
         self.input
             .images
             .iter()
-            .filter(|p| self.input.text.contains(&image_chip(p.label)))
-            .map(|p| (p.label, Arc::clone(&p.preview)))
+            .filter(|p| p.is_image() && self.input.text.contains(&p.chip()))
+            .filter_map(|p| Some((p.label, Arc::clone(p.preview.as_ref()?))))
             .collect()
     }
 
@@ -253,8 +199,8 @@ impl App {
                 .input
                 .images
                 .iter()
-                .find(|p| p.label == label)
-                .map(|p| Arc::clone(&p.preview));
+                .find(|p| p.is_image() && p.label == label)
+                .and_then(|p| p.preview.clone());
             if let Some(preview) = preview {
                 self.open_image(preview, label);
                 return true;
@@ -423,21 +369,7 @@ impl App {
     }
 
     fn attach_image_file(&mut self, path: &std::path::Path) {
-        let too_big = std::fs::metadata(path)
-            .ok()
-            .and_then(|meta| usize::try_from(meta.len()).ok())
-            .filter(|&len| len > MAX_IMAGE_BYTES);
-        let result = match too_big {
-            Some(len) => Err(format!(
-                "Image is {}; the limit is {}",
-                mib(len),
-                mib(MAX_IMAGE_BYTES)
-            )),
-            None => std::fs::read(path)
-                .map_err(|e| format!("Cannot read {}: {e}", path.display()))
-                .and_then(|bytes| self.attach_image(&bytes)),
-        };
-        if let Err(problem) = result {
+        if let Err(problem) = self.attach_path(path) {
             self.notifications
                 .show(Some((problem, NotificationType::Warning)));
         }
@@ -451,6 +383,8 @@ impl App {
     }
 }
 
+pub(crate) mod attach;
+mod paths;
 mod placements;
 #[cfg(test)]
 mod tests;

@@ -1,11 +1,12 @@
 //! UI events that send an agent work or stop it.
 
 use crate::event_loop::agent_events::AgentUi;
-use crate::event_loop::delivery::{deliver_with_images, submit};
+use crate::event_loop::delivery::{deliver_with_attachments, submit};
 use crate::event_loop::steering::SteerSource;
 use crate::event_loop::turns::Work;
 use crate::event_loop::{channels, LoopState};
 use aura_core_types::AgentId;
+use aura_ui::events::Attachment;
 use aura_ui::{UiCommand, UiEvent};
 use tracing::debug;
 
@@ -16,12 +17,10 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             agent_id,
             text,
             shown,
-            images,
+            attachments,
         } => {
             let agent_id = state.agent_or_active(&agent_id);
-            if !channels::route_user_message(state, agent_id, &text, &images, shown).await {
-                deliver_with_images(state, agent_id, SteerSource::User, text, images, shown).await;
-            }
+            user_message(state, agent_id, text, attachments, shown).await;
         }
         UiEvent::RunCommand {
             agent_id,
@@ -102,4 +101,19 @@ async fn stop_command(state: &LoopState<'_>, agent_id: AgentId) {
     AgentUi::new(state.commands.clone(), agent_id)
         .send(UiCommand::SetStatus(status))
         .await;
+}
+
+/// A message the user typed to `agent_id`: to the members it mentions
+/// when it is a channel's coordinator, else to the agent.
+async fn user_message(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    text: String,
+    attachments: Vec<Attachment>,
+    shown: bool,
+) {
+    if !channels::route_user_message(state, agent_id, &text, &attachments, shown).await {
+        let source = SteerSource::User;
+        deliver_with_attachments(state, agent_id, source, text, attachments, shown).await;
+    }
 }

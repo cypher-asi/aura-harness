@@ -40,6 +40,7 @@ mod path_locks;
 pub mod permissions;
 pub mod plan_tools;
 pub mod preview;
+pub mod render_network;
 pub mod resolver;
 pub mod runpod;
 mod sandbox;
@@ -47,6 +48,7 @@ pub mod schema;
 pub mod skills;
 pub mod todo;
 pub(crate) mod tool;
+pub mod uploads;
 pub mod web;
 
 pub use aura_exec_traits::{priority, RunScratch};

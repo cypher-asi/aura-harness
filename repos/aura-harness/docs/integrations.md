@@ -397,6 +397,83 @@ Runpod.
 `runpod_terminate_pod` also needs the pod id repeated in
 `confirm_pod_id`. Stopping a pod is never limited: it ends GPU billing.
 
+## Render Network
+
+Render Network ([rendernetwork.com](https://rendernetwork.com)) renders
+Blender Cycles, Octane and Redshift jobs on rented GPUs, paid in prepaid
+Render Credits (1 credit = 1 EUR). It isn't Render, the hosting service;
+its id is `render-network`. This is phase R1 of
+[render-network-and-vault.md](render-network-and-vault.md): the tools
+live in `aura-exec-tools/src/render_network`, the adapter in
+`aura-engine-integrations/src/builtin/render_network.rs`.
+
+### The token
+
+In Render's web app (render.x.io), open Access Tokens and create a token
+with the **Scenes, Jobs, Frames and Frame Outputs** permissions, not All.
+Paste it under Integrations > Render Network > Connect…. It is sealed in
+`secrets.sealed` next to the other integration keys; without one there,
+`RENDER_NETWORK_TOKEN` is read. It never goes to a cloud machine, and
+aura never asks for the OTOY username and password.
+
+### Waiting on Render's API reference
+
+Render's job API is approval-only and its reference isn't published (no
+base URL, endpoints or response shapes). So every call goes through one
+seam, `RenderApi`, and aura ships `UnpublishedApi`, which makes no call.
+Until a client speaking Render's API replaces it:
+
+- **Test and Connect check only the token's shape** (one word, no
+  spaces), and say "not checked with Render". For this integration a
+  passing Test doesn't yet prove the token works.
+- **Agents get only `render_network_estimate`**, which works locally.
+  The other tools are built and tested against a fake backend, but a
+  tool is offered only when the backend can make every call it needs.
+  Nothing billable can be submitted.
+
+To get the rest, request API access on render.x.io (Permissions >
+Request API Access) and ask Render support for the reference.
+
+### Tools
+
+| Tool | What it does | Effect |
+|---|---|---|
+| `render_network_account` | Account, credit balance and this month's spend against its limit | read |
+| `render_network_list_scenes` | Uploaded scenes with renderer, readiness and targets | read |
+| `render_network_list_jobs` | Jobs with state, frames done and cost so far | read |
+| `render_network_job_status` | One job, and whether aura created it | read |
+| `render_network_estimate` | A job's cost: Render's estimate, else OB score × hours per frame × frames × the tier's rate | read |
+| `render_network_cancel_job` | Cancel a job; rendered frames are still billed. Never limited | changes |
+| `render_network_create_job` | Submit a job on an uploaded scene | spends money |
+| `render_network_approve_frames` | Approve frames of a job aura created | spends money |
+
+### Spending limits
+
+Checked inside the tools before anything that spends is sent, at every
+approval level, `yolo` included. An unknown estimate or balance is
+refused. Set them under Integrations > Render Network > Settings:
+
+| Setting | Default | Bounds |
+|---|---|---|
+| `max_credits_per_job` | 25 | A job's estimate |
+| `max_credits_per_month` | 100 | This calendar month's jobs, from the spend ledger, plus this one |
+| `max_frames_per_job` | 250 | Frames in one job |
+| `allowed_tiers` | `economy` | Tiers a job may use |
+| `max_gpus` | 2 | GPUs per node (also within the tier's own range) |
+| `max_vram_gb` | 11 | The minimum VRAM a job asks for (one of the tier's choices) |
+| `auto_approve` | false | Whether a job may approve its frames without review |
+| `ob_score` | none | Your OctaneBench score, for local estimates |
+| `economy_credits_per_obh`, `priority_credits_per_obh` | none | Each tier's rate as its card in the web app shows it; Render publishes no rates |
+
+Every job aura creates is a row in the spend ledger,
+`render-network-ledger.json` in the integrations folder: job, agent,
+estimate, reported cost and month. One lock covers the checks and the
+submit, so two agents can't both pass the month's limit. A ledger that
+can't be read refuses spending rather than forgetting the month. A job
+aura created whose reported cost passes 1.5 × `max_credits_per_job` is
+cancelled when a tool next reads it; jobs from the web app are never
+cancelled.
+
 ## Later
 
 These are not done yet:
@@ -417,3 +494,8 @@ These are not done yet:
   `Access::Only { channels }` only applies where a caller passes one.
 - **OAuth sign-in flows** (`AuthKind::OAuth` is declared only), and
   **GitHub agent tools** (pull requests, issues).
+- **Render Network's API client, transfers, skills and cloud agents,
+  and a secrets vault** (usernames and passwords, per-secret access,
+  audit, rotation, host-bound delivery to cloud machines, the Postgres
+  copy) are designed in
+  [render-network-and-vault.md](render-network-and-vault.md).

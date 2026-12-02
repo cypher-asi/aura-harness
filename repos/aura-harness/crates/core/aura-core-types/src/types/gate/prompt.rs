@@ -4,6 +4,7 @@ use super::assessment::Assessment;
 use super::category::{stored_category, Difficulty, PromptCategory};
 use super::route::Route;
 use super::to_json;
+use crate::attachments::AttachmentRef;
 use serde::{Deserialize, Serialize};
 
 /// Payload of a `UserPrompt` transaction.
@@ -41,6 +42,10 @@ pub struct PromptPayload {
     /// local model answering in text), and for prompts recorded before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assessment: Option<Assessment>,
+    /// Files and images the user attached, without their bytes (see
+    /// [`crate::attachments`]). Empty for prompts recorded before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AttachmentRef>,
 }
 
 impl PromptPayload {
@@ -56,6 +61,7 @@ impl PromptPayload {
             led: None,
             difficulty: None,
             assessment: None,
+            attachments: Vec::new(),
         }
     }
 

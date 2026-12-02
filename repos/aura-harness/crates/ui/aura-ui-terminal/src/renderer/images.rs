@@ -6,6 +6,7 @@ use super::text::display_width;
 use crate::app::image_preview::ImagePreview;
 use crate::app::{HoverTarget, ImageHit};
 use crate::components::Message;
+use crate::events::AttachmentKind;
 use crate::{App, Theme};
 use ratatui::{
     buffer::Buffer,
@@ -93,6 +94,20 @@ pub(super) fn tile(
     (lines, tiles)
 }
 
+/// The chips of the files sent with `message`, one a line under its
+/// text: `▸ [file 1] report.pdf · 120 KB`.
+pub(in crate::renderer) fn message_file_lines(
+    message: &Message,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let style = Style::default().fg(theme.colors.muted);
+    message
+        .files()
+        .iter()
+        .map(|chip| Line::from(Span::styled(format!("  \u{25b8} {chip}"), style)))
+        .collect()
+}
+
 /// Thumbnails of the images sent with `message`, under its text after
 /// the `> ` prompt, and where each was drawn.
 pub(super) fn message_image_lines(
@@ -141,20 +156,33 @@ pub(super) fn highlight_caption(buffer: &mut Buffer, area: Rect, theme: &Theme) 
     );
 }
 
-/// The images waiting in the input, over the bottom of the chat panel
-/// `chat`, recording where each thumbnail went for clicks.
+/// What takes an attachment off the input when clicked.
+const REMOVE: &str = "\u{2715}";
+
+/// The images and files waiting in the input, over the bottom of the chat
+/// panel `chat`: the images as thumbnails, the files as chips, each with
+/// a remove button. Records where each went for clicks.
 pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     let previews = app.pending_previews();
-    if previews.is_empty() || app.detail_view().is_some() || chat.width < 8 || chat.height < 4 {
+    let files = app.pending_file_chips();
+    let nothing = previews.is_empty() && files.is_empty();
+    if nothing || app.detail_view().is_some() || chat.width < 8 || chat.height < 4 {
         app.set_pending_image_areas(Vec::new());
+        app.set_pending_remove_areas(Vec::new());
         return;
     }
     let inner_width = usize::from(chat.width.saturating_sub(2));
     let images: Vec<(String, &Arc<ImagePreview>)> = previews
         .iter()
-        .map(|(label, p)| (format!("[image {label}]"), p))
+        .map(|(label, p)| (format!("[image {label}] {REMOVE}"), p))
         .collect();
-    let (lines, tiles) = tile(&images, 1, inner_width, theme);
+    let (mut lines, tiles) = tile(&images, 1, inner_width, theme);
+    let files_top = lines.len();
+    lines.extend(
+        files
+            .iter()
+            .map(|(_, _, caption)| file_line(caption, theme)),
+    );
     let height = u16::try_from(lines.len())
         .unwrap_or(u16::MAX)
         .saturating_add(2)
@@ -177,8 +205,53 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines).block(block), area);
 
+    let removes = remove_areas(inner, &tiles, &previews, (files_top, &files));
     let areas = pending_image_areas(frame, inner, app, &tiles, &previews, theme);
     app.set_pending_image_areas(areas);
+    app.set_pending_remove_areas(removes);
+}
+
+/// The line of a file waiting in the input: its chip and remove button.
+fn file_line(caption: &str, theme: &Theme) -> Line<'static> {
+    let muted = Style::default().fg(theme.colors.muted);
+    Line::from(vec![
+        Span::raw(" "),
+        Span::styled(caption.to_string(), muted),
+        Span::raw("  "),
+        Span::styled(REMOVE, muted),
+    ])
+}
+
+/// Where the remove buttons went inside `inner`: on each thumbnail's
+/// caption, after its chip, and at the end of each file's line from
+/// `files_top`.
+fn remove_areas(
+    inner: Rect,
+    tiles: &[Tile],
+    previews: &[(usize, Arc<ImagePreview>)],
+    (files_top, files): (usize, &[(AttachmentKind, usize, String)]),
+) -> Vec<(Rect, AttachmentKind, usize)> {
+    let cell = |x: usize, line: usize| {
+        Rect {
+            x: inner.x + u16::try_from(x).unwrap_or(u16::MAX),
+            y: inner.y + u16::try_from(line).unwrap_or(u16::MAX),
+            width: 1,
+            height: 1,
+        }
+        .intersection(inner)
+    };
+    let images = tiles.iter().zip(previews).map(|(t, (label, _))| {
+        let x = t.x + display_width(&format!("[image {label}] "));
+        (cell(x, t.line + t.rows - 1), AttachmentKind::Image, *label)
+    });
+    let files = files.iter().enumerate().map(|(i, (kind, label, caption))| {
+        let x = 1 + display_width(caption) + 2;
+        (cell(x, files_top + i), *kind, *label)
+    });
+    images
+        .chain(files)
+        .filter(|(area, _, _)| !area.is_empty())
+        .collect()
 }
 
 /// Where each pending image's thumbnail went inside `inner`, lighting the

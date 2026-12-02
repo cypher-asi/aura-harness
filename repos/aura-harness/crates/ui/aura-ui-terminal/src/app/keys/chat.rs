@@ -221,7 +221,7 @@ impl App {
                     agent_id,
                     text,
                     shown: true,
-                    images,
+                    attachments: images,
                 });
             }
             return KeyResult::continue_running();
@@ -243,7 +243,9 @@ impl App {
                 NotificationType::Success,
             )));
         } else {
-            self.add_message(Message::new(MessageRole::User, &text).with_images(previews));
+            let files = crate::app::images::file_chips(&images);
+            let message = Message::new(MessageRole::User, &text).with_images(previews);
+            self.add_message(message.with_files(files));
             self.chat_state = AppState::Processing;
             self.status = "Thinking...".to_string();
         }
@@ -253,7 +255,7 @@ impl App {
                 agent_id: agent_id.clone(),
                 text,
                 shown: !busy,
-                images,
+                attachments: images,
             });
         }
         if busy {

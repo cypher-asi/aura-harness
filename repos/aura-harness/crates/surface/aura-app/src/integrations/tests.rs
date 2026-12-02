@@ -60,7 +60,10 @@ async fn the_built_ins_are_listed_after_the_service_own_integrations() {
         .iter()
         .map(|m| m.id.as_str())
         .collect();
-    assert_eq!(ids, ["echo-svc", "github", "boxd", "runpod"]);
+    assert_eq!(
+        ids,
+        ["echo-svc", "github", "boxd", "runpod", "render-network"]
+    );
 }
 
 fn offered(service: &Integrations, agent: &str) -> Vec<String> {
@@ -175,6 +178,15 @@ async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
     assert_eq!(runpod.takes_key.as_deref(), Some("API key"));
     assert_eq!(runpod.tools.len(), 10);
     assert!(runpod.tools.iter().any(|tool| tool == "runpod_create_pod"));
+}
+
+#[tokio::test]
+async fn render_network_takes_an_access_token_and_offers_only_the_estimate() {
+    let panel = service(Arc::default()).panel().await;
+    let render = panel.iter().find(|view| view.id == "render-network");
+    let render = render.unwrap();
+    assert_eq!(render.takes_key.as_deref(), Some("Access token"));
+    assert_eq!(render.tools, ["render_network_estimate"]);
 }
 
 #[tokio::test]

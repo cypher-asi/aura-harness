@@ -9,13 +9,16 @@
 
 mod draw;
 
+use super::tabs::Tabs;
+use crate::animation::AccentSpan;
 use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
 use crate::app::SideScope;
 use crate::app::{AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
 use crate::renderer::text::display_width;
 use crate::{App, Theme};
-pub(super) use draw::{render_panel_header, tab_style};
+pub(in crate::renderer) use draw::draw_centered;
+pub(super) use draw::render_panel_header;
 use ratatui::{layout::Rect, style::Color, Frame};
 
 /// Rows of a framed header bar.
@@ -247,19 +250,6 @@ pub(super) struct ScopeButton {
     pub cell: Option<Rect>,
 }
 
-/// A tab a bar draws as its icon, after its other tabs: lit as they are
-/// when shown or under the pointer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct IconTab<T> {
-    pub tab: T,
-    /// Two columns: HOST's computer and a blank (see
-    /// [`SidePanelTab::icon`]), or BENCH's wrench (see [`AgentsTab::icon`])
-    pub icon: &'static str,
-    /// Where it is drawn, from [`bar_end`]; `None` on a bar too narrow
-    /// for it
-    pub cell: Option<Rect>,
-}
-
 /// Text for a header's info cell. `short` stands in when `text` does not
 /// fit.
 pub(super) struct HeaderInfo {
@@ -302,9 +292,8 @@ impl Title<'_> {
 
 /// What a panel shows in its header bar.
 pub(super) struct PanelHeader<'a, T> {
-    pub layout: TabLayout<T>,
-    pub active: Option<T>,
-    pub hovered: Option<T>,
+    /// The bar's tabs, none for a bar with a title
+    pub tabs: Tabs<T>,
     /// Drawn on the left of the info cell, for panels without tabs
     pub title: Option<Title<'a>>,
     pub info: Option<HeaderInfo>,
@@ -318,11 +307,6 @@ pub(super) struct PanelHeader<'a, T> {
     /// A scope button at the right end of a tabbed bar, left of any
     /// expand button; the bar lays out its tabs in [`bar_end`]'s columns.
     pub scope: Option<ScopeButton>,
-    /// A tab drawn as its icon, left of any scope button
-    pub icon_tab: Option<IconTab<T>>,
-    /// More tabs drawn as their icons, left of `icon_tab`, from left to
-    /// right
-    pub lead_icons: Vec<IconTab<T>>,
     /// Whether the front end draws the bar: the grid keeps only its frame
     pub hosted: bool,
 }
@@ -362,33 +346,33 @@ impl HostTab for SidePanelTab {
     }
 }
 
-impl<T: Copy> PanelHeader<'_, T> {
-    /// Every tab drawn as its icon, from left to right.
-    pub(super) fn icons(&self) -> impl Iterator<Item = IconTab<T>> + '_ {
-        self.lead_icons.iter().copied().chain(self.icon_tab)
-    }
-}
-
 impl<T: HostTab> PanelHeader<'_, T> {
-    /// What the front end draws for this bar of `pane`, which covers `area`.
-    pub(super) fn chrome(&self, pane: Pane, area: Rect, bar: Rect) -> PaneChrome {
+    /// What the front end draws for this bar of `pane`, which covers
+    /// `area`, the accent where `accent` puts it.
+    pub(super) fn chrome(
+        &self,
+        (pane, area, bar): (Pane, Rect, Rect),
+        accent: Option<AccentSpan>,
+    ) -> PaneChrome {
+        let tabs = &self.tabs;
         PaneChrome {
             pane,
             area,
             bar,
-            tabs: self
+            tabs: tabs
                 .layout
                 .cells
                 .iter()
                 .filter_map(|cell| cell.tab.pane_tab())
                 .collect(),
-            icon_tab: self.icon_tab.and_then(|icon| icon.tab.pane_tab()),
-            lead_icon_tabs: self
+            icon_tab: tabs.icon_tab.and_then(|icon| icon.tab.pane_tab()),
+            lead_icon_tabs: tabs
                 .lead_icons
                 .iter()
                 .filter_map(|icon| icon.tab.pane_tab())
                 .collect(),
-            active: self.active.and_then(HostTab::pane_tab),
+            active: tabs.active.and_then(HostTab::pane_tab),
+            accent,
             title: self.title.map(Title::shown),
             info: self.info.as_ref().map(|info| info.text.clone()),
             info_short: self.info.as_ref().map(|info| info.short.clone()),
@@ -401,7 +385,9 @@ impl<T: HostTab> PanelHeader<'_, T> {
 }
 
 /// Draw the header of `pane`, which covers `area`, into `bar`; a hosted
-/// one is also handed to the front end to draw over its frame.
+/// one is also handed to the front end to draw over its frame. The
+/// accent swipes to a tab shown since the last frame, and the screen is
+/// drawn again until it rests.
 pub(super) fn show<T: HostTab>(
     frame: &mut Frame,
     app: &mut App,
@@ -409,9 +395,20 @@ pub(super) fn show<T: HostTab>(
     header: &PanelHeader<'_, T>,
     theme: &Theme,
 ) {
-    render_panel_header(frame, bar, header, theme);
+    let tabs = &header.tabs;
+    let order: Vec<PaneTab> = tabs
+        .order()
+        .into_iter()
+        .filter_map(HostTab::pane_tab)
+        .collect();
+    let active = tabs.active.and_then(HostTab::pane_tab);
+    let accent = app.tab_accent(pane, &order, active);
+    if accent != tabs.resting_accent() {
+        app.request_redraw();
+    }
+    render_panel_header(frame, bar, header, accent, theme);
     if header.hosted {
-        app.push_pane_chrome(header.chrome(pane, area, bar));
+        app.push_pane_chrome(header.chrome((pane, area, bar), accent));
     }
 }
 

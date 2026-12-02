@@ -160,7 +160,7 @@ fn merged_text(work: &Work) -> Option<String> {
         return None;
     };
     let carries_on = !prompt.mentions
-        && prompt.images.is_empty()
+        && prompt.attachments.is_empty()
         && prompt.request == Request::Resume
         && prompt.preamble.is_none();
     carries_on.then(|| prompt.text.clone())

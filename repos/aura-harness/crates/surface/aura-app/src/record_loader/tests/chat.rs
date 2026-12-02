@@ -352,3 +352,39 @@ fn reasoning_completed_and_failed() {
     );
     assert_eq!(summarize_record(&failed), "failed: rate limited");
 }
+
+#[test]
+fn a_prompt_with_attachments_reloads_with_its_chips() {
+    use aura_core_types::attachments::{AttachmentKind, AttachmentRef, UploadId};
+    let dir = tempfile::tempdir().unwrap();
+    let store = RocksStore::open(dir.path(), false).unwrap();
+    let agent = AgentId::generate();
+    let prompt = aura_core_types::PromptPayload {
+        attachments: vec![AttachmentRef {
+            upload_id: UploadId::parse("1-abcdef").unwrap(),
+            name: "shot.png".into(),
+            media_type: "image/png".into(),
+            kind: AttachmentKind::Image,
+            bytes: 2048,
+            label: 1,
+        }],
+        ..aura_core_types::PromptPayload::new("what is [image 1]?")
+    };
+    append(&store, 1, Transaction::user_prompt_with(agent, &prompt));
+
+    let history = conversation_history(&store, agent).unwrap();
+    let [message] = history.as_slice() else {
+        panic!("one message: {history:?}");
+    };
+    assert_eq!(
+        message.content, "what is [image 1]?",
+        "the chat keeps the text as typed"
+    );
+    let [view] = message.attachments.as_slice() else {
+        panic!("one attachment: {:?}", message.attachments);
+    };
+    assert_eq!(view.name, "shot.png");
+    assert_eq!(view.kind, AttachmentKind::Image);
+    assert_eq!(view.label, 1);
+    assert_eq!(view.workspace_path, ".aura/uploads/1-abcdef/shot.png");
+}

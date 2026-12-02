@@ -359,6 +359,10 @@ impl frames::Screen for Terminal {
         if app.take_paste_request() {
             app.paste_clipboard(clipboard::read());
         }
+        // A terminal has no file picker: the input asks for a path.
+        if app.take_attach_request() {
+            app.ask_attach_path();
+        }
         Ok(false)
     }
 

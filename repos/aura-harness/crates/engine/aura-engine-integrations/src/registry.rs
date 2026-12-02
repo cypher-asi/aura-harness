@@ -450,7 +450,8 @@ impl Registry {
         let ctx = self.context(id).await?;
         let ctx = ctx
             .clone()
-            .with_timeout(spec.timeout.unwrap_or(ctx.timeout()));
+            .with_timeout(spec.timeout.unwrap_or(ctx.timeout()))
+            .with_caller(agent);
         ctx.timed(integration.call_tool(&ctx, tool, args)).await
     }
 }
