@@ -3,6 +3,7 @@
 
 use super::Message;
 use crate::components::image_preview::ImagePreview;
+use aura_ui::events::AttachmentView;
 use std::sync::Arc;
 
 /// A message's attachments, as the chat draws them.
@@ -13,6 +14,9 @@ pub(super) struct Attached {
     /// Chips of the files and of images without a thumbnail, such as
     /// `[file 1] report.pdf · 120 KB`
     files: Vec<String>,
+    /// Every attachment as sent, images and files alike, for a front
+    /// end that draws them itself
+    views: Vec<AttachmentView>,
 }
 
 impl Message {
@@ -42,5 +46,21 @@ impl Message {
     #[must_use]
     pub fn files(&self) -> &[String] {
         &self.attached.files
+    }
+
+    /// The message carrying `views`, its attachments as sent. The
+    /// terminal draws [`Self::images`] and [`Self::files`]; a front end
+    /// that draws the chat itself draws these.
+    #[must_use]
+    pub fn with_attachments(mut self, views: Vec<AttachmentView>) -> Self {
+        self.attached.views = views;
+        self.touch();
+        self
+    }
+
+    /// The attachments the message was sent with.
+    #[must_use]
+    pub fn attachments(&self) -> &[AttachmentView] {
+        &self.attached.views
     }
 }

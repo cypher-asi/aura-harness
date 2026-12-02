@@ -1138,6 +1138,19 @@ column with its panel; the agents panel stays.
   or workflow); the RECORD and side panels light the row whose menu is
   open and the row whose view is open over the chat
 - **Hover state**: `surface_hover` fill
+- **Right-click menus** are one component (`components::menu`, in
+  `aura-ui-widgets`), used by every menu: a bordered box below and right
+  of the cell clicked, moved up or left to stay on screen; each row a
+  label in `list_primary` and what it adds in `list_secondary`, the
+  highlighted row lit across in `surface_hover`; `›` ends a row with a
+  submenu, which opens beside it. Up and Down wrap, Enter runs, Esc
+  closes, a click outside closes. A new menu adds its items to the app's
+  `ContextMenu` and never draws a box of its own.
+- **List headings** are one component (`components::ListHeading`): a
+  plain one is a label in capitals from the icon column (a day in
+  ARCHIVE or TASKS); a foldable one has its chevron in the icon column
+  and its label where names start (MEMBERS' ACTIVE and ARCHIVED). Either
+  may take a blank row above or below and fills across on hover.
 - **The wheel** scrolls a list's rows and never moves its highlight, so it
   never opens a channel or an agent; clicks do. A list scrolled past its
   highlight stays put until the highlight moves (a click, a menu item,
