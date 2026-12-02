@@ -609,9 +609,10 @@ What the rows are depends on what the tab shows:
   list their items under a heading for the local day each was queued,
   sent or archived on, newest first, read as `Today`, `Yesterday`, then
   the date in full (`Wednesday, September 16 2026`), and `Earlier` for
-  no known time. It is the same foldable `ListHeading`, two rows tall
-  as MEMBERS' headings are: the list's first with its blank row below,
-  every later one with it above. A click folds the day to its heading
+  no known time. It is the same foldable `ListHeading`: two rows tall
+  on QUEUE and HISTORY, beside their taller items (the list's first with
+  its blank row below, every later one with it above), and one row
+  under ARCHIVED, as MEMBERS' headings are. A click folds the day to its heading
   or opens it; each channel remembers its folded days, and all start
   open.
 - **The agent dot**: every agent row of the channel panel (MEMBERS, its
