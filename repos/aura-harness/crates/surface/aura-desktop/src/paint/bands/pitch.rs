@@ -12,8 +12,9 @@ use ratatui::buffer::Cell;
 
 /// Where a band's lines go, the one place every part of a list row is
 /// placed by. Text, glyphs, spinners, badges and highlights are drawn by
-/// one brush whose cell is a line tall, so each is centred in its line
-/// the same way, and the pointer is mapped back through the same lines.
+/// one brush whose cell is as tall as the row, so each is centred in its
+/// line the same way, and the pointer is mapped back through the same
+/// lines.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RowPitch {
     /// A grid row's height
@@ -80,20 +81,28 @@ impl RowPitch {
         }
     }
 
-    /// The metrics of the brush that paints a drawn row: a cell a line
-    /// tall, so its text, glyphs and background fill the line, centred.
-    pub(super) fn metrics(self, metrics: Metrics) -> Metrics {
+    /// The whole pixels the drawn row `k` is tall, from its top to the
+    /// next row's, both rounded as the rows are placed. A line of part of
+    /// a pixel painted at its own height would leave the screen showing
+    /// between two rows.
+    fn height(self, k: u16) -> f32 {
+        self.top(k + 1).round() - self.top(k).round()
+    }
+
+    /// The metrics of the brush that paints the drawn row `k`: a cell as
+    /// tall as the row, so its text, glyphs and background fill it,
+    /// centred.
+    pub(super) fn metrics(self, metrics: Metrics, k: u16) -> Metrics {
         Metrics {
-            cell: crate::geom::Size::new(metrics.cell.width, self.line),
+            cell: crate::geom::Size::new(metrics.cell.width, self.height(k)),
             ..metrics
         }
     }
 
-    /// Cache key for quads built at this line height. Heights within a
-    /// sixty-fourth of a pixel share a cache.
+    /// Cache key for quads built for the drawn row `k`, by its height.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub(super) fn key(self) -> u32 {
-        (self.line * 64.0).round() as u32
+    pub(super) fn key(self, k: u16) -> u32 {
+        (self.height(k) * 64.0).round() as u32
     }
 }
 

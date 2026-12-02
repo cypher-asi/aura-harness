@@ -115,11 +115,12 @@ fn paint_view(
     let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
     let (bar, chrome) = (Bar::default(), Chrome::default());
     let metrics = metrics();
+    let rows = buffer.area.height;
     let view = View {
-        size: Size::new(168.0, 29.0 + 9.0 + 72.0 + 9.0),
+        size: Size::new(168.0, 29.0 + 9.0 + f32::from(rows) * 18.0 + 9.0),
         cells: &buffer.content,
         cols: COLS,
-        rows: ROWS,
+        rows,
         prose: &[],
         content,
         panes,
@@ -327,6 +328,38 @@ fn a_band_between_horizontal_borders_runs_to_the_strokes() {
     };
     assert_eq!(at(9.0), 1, "the top stroke is the first row");
     assert_eq!(at(60.0), 2, "the bottom stroke is the last row");
+}
+
+#[test]
+fn a_bands_lines_meet_at_a_pitch_of_part_of_a_pixel() {
+    // Six rows under a stroke: four lines share their 108 px and the
+    // stroke's 9, 29.25 px each.
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, 7));
+    buffer.set_string(0, 0, "─".repeat(usize::from(COLS)), Style::default());
+    for y in 1..5 {
+        buffer.set_string(
+            0,
+            y,
+            " ".repeat(usize::from(COLS)),
+            Style::default().bg(RED),
+        );
+    }
+    let mut band = ListBand::new(0..COLS, 1..7, (4, 23));
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, top) = paint(&buffer, &[band]);
+    let red = solids(&quads, (200, 0, 0));
+    assert_eq!(red.len(), 4, "{red:?}");
+    let bottom = |quad: &Quad| quad.y + i32::try_from(quad.h).unwrap_or(i32::MAX);
+    assert_eq!(red[0].y, top + 9, "from the stroke");
+    for pair in red.windows(2) {
+        assert_eq!(
+            bottom(pair[0]),
+            pair[1].y,
+            "no pixel between lines: {red:?}"
+        );
+    }
+    assert_eq!(bottom(red[3]), top + 18 + 108, "to the band's foot");
 }
 
 mod centring;

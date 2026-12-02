@@ -264,7 +264,7 @@ impl Painter {
             let ends = row_ends(brush, row, band, borders);
             let mut stretched = Brush {
                 text: &mut *brush.text,
-                metrics: pitch.metrics(brush.metrics),
+                metrics: pitch.metrics(brush.metrics, k),
                 palette: brush.palette,
                 origin: brush.origin,
                 corner: ROW_CORNER,
@@ -273,7 +273,7 @@ impl Painter {
                 square_left: ends.square_left,
                 square_right: ends.square_right,
             };
-            let cache = self.tall_rows.at(pitch.key());
+            let cache = self.tall_rows.at(pitch.key(k));
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
