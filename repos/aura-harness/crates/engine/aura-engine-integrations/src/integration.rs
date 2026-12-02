@@ -115,6 +115,16 @@ pub fn default_status(manifest: &Manifest, ctx: &IntegrationContext) -> Status {
             why: format!("set {}", field.label),
         };
     }
+    if let Some(login) = manifest.auth.login() {
+        return match ctx.secret_source() {
+            Some(_) => Status::Connected {
+                via: "stored username and password".to_string(),
+            },
+            None => Status::NotConnected {
+                hint: format!("add a username and password: {}", login.hint),
+            },
+        };
+    }
     let Some(key) = manifest.auth.key() else {
         return match &manifest.auth {
             AuthKind::CliLogin { login, .. } => Status::NotConnected {
@@ -123,7 +133,7 @@ pub fn default_status(manifest: &Manifest, ctx: &IntegrationContext) -> Status {
             AuthKind::OAuth { .. } => Status::NotConnected {
                 hint: "OAuth sign-in is not available yet".to_string(),
             },
-            AuthKind::None | AuthKind::ApiKey(_) => Status::Connected {
+            AuthKind::None | AuthKind::ApiKey(_) | AuthKind::Login(_) => Status::Connected {
                 via: "no sign-in needed".to_string(),
             },
         };

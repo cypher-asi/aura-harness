@@ -48,6 +48,7 @@ pub use views::hud::{
 };
 pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
+    LoginLabels,
 };
 pub use views::mail::MailView;
 pub use views::merge_queue::{
