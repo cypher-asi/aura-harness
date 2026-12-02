@@ -33,7 +33,7 @@ pub mod panels;
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
 pub use cells::paint_cells;
-pub(crate) use fold::{rows_of, Fold};
+pub(crate) use fold::{eased, rows_of, Fold, TURN};
 pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;
@@ -145,6 +145,11 @@ impl Painter {
     /// The chat the window draws, as last painted.
     pub const fn chat(&self) -> &crate::chat::ChatPainter {
         &self.chat
+    }
+
+    /// The chat the window draws, to ask a group of steps to fold.
+    pub const fn chat_mut(&mut self) -> &mut crate::chat::ChatPainter {
+        &mut self.chat
     }
 
     /// The scene of `view`, with the process's fonts and atlas.

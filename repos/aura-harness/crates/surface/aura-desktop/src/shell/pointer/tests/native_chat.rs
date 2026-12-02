@@ -158,3 +158,89 @@ fn a_sent_images_thumbnail_is_decoded_and_painted() {
         .count();
     assert_eq!(images, 1, "the thumbnail, fitted to its box");
 }
+
+#[test]
+fn a_url_in_a_warning_is_a_link_alone_or_after_another_notice() {
+    const URL: &str = "https://example.com/limits";
+    for before in [None, Some(UiCommand::ShowSuccess("saved".to_string()))] {
+        let mut stage = stage();
+        stage.seed(false);
+        stage.shell.tabs.front_mut().tui.set_host_chat(true);
+        let warning = UiCommand::ShowWarning(format!("rate limited, see {URL}."));
+        stage.shell.commands(before.into_iter().chain([warning]));
+        stage.draw();
+        stage.draw();
+        let notices = (stage.shell.tabs.front().tui.chat_view())
+            .and_then(|view| view.doc.blocks.last().cloned())
+            .expect("the notices are drawn");
+        let link = spot(
+            &stage,
+            |hit| matches!(hit, ChatHit::Link { block, .. } if *block == notices.id),
+        );
+        stage.shell.pointer_moved(link);
+        assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
+        let Some(ChatHit::Link { link, .. }) = stage.shell.painter.chat().hit(link) else {
+            panic!("a link under the pointer");
+        };
+        assert_eq!(notices.links[link].as_ref(), URL, "the full stop left out");
+
+        let words = spot(
+            &stage,
+            |hit| matches!(hit, ChatHit::Text { block, .. } if *block == notices.id),
+        );
+        stage.shell.pointer_moved(words);
+        assert_eq!(stage.shell.cursor_icon(), CursorIcon::Text);
+    }
+}
+
+/// Where the last block's top is drawn now and after a turn's third and
+/// a whole turn, after a click on its toggle at `stage.now`.
+fn fold_tops(stage: &mut Stage, id: u64) -> [f32; 3] {
+    let top = |stage: &Stage| stage.shell.painter.chat().top_of(id).expect("on screen");
+    let toggle = spot(
+        stage,
+        |hit| matches!(hit, ChatHit::Toggle { block } if *block == id),
+    );
+    click(stage, toggle);
+    stage.draw();
+    let start = top(stage);
+    assert!(stage.shell.dirty, "frames keep coming while it folds");
+    stage.now += crate::paint::TURN / 3;
+    stage.draw();
+    let middle = top(stage);
+    stage.now += crate::paint::TURN;
+    stage.draw();
+    assert!(!stage.shell.painter.chat().folding(stage.now), "done");
+    [start, middle, top(stage)]
+}
+
+#[test]
+fn a_group_of_steps_folds_open_and_shut_over_the_turn() {
+    let mut stage = native();
+    for (call, path) in [("c1", "a.rs"), ("c2", "b.rs")] {
+        let input = format!("{{\"path\":\"{path}\"}}");
+        let tool = aura_ui_terminal::Activity::tool(call, "read_file", &input);
+        let mut step = aura_ui_terminal::Message::activity(tool, false);
+        step.update_activity(|activity| activity.finish("read"));
+        stage.shell.tabs.front_mut().tui.add_message(step);
+    }
+    stage.draw();
+    let id = (stage.shell.tabs.front().tui.chat_view())
+        .and_then(|view| Some(view.doc.blocks.last()?.id))
+        .unwrap();
+    let closed = stage.shell.painter.chat().top_of(id).unwrap();
+
+    // Sitting on the end, the group grows upward as it opens.
+    let [start, middle, open] = fold_tops(&mut stage, id);
+    assert!((start - closed).abs() < 0.5, "{start} from {closed}");
+    assert!(open < middle && middle < start, "{start} {middle} {open}");
+    stage.shell.dirty = true;
+    stage.draw();
+    let still = stage.shell.painter.chat().top_of(id).unwrap();
+    assert!((still - open).abs() < 0.5, "lands where it is drawn after");
+
+    let [start, middle, shut] = fold_tops(&mut stage, id);
+    assert!((start - open).abs() < 0.5, "{start} from {open}");
+    assert!(start < middle && middle < shut, "{start} {middle} {shut}");
+    assert!((shut - closed).abs() < 0.5, "{shut} back at {closed}");
+}

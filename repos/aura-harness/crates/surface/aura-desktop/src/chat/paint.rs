@@ -9,6 +9,7 @@
 //! downward.
 
 use super::block::{Painted, Pen};
+use super::fold::Folds;
 use super::hits::{hit_in, mark_in, ChatHit};
 use super::input::{InputCanvas, InputPainted, InputPen};
 use super::layout::ChatLayouts;
@@ -24,6 +25,7 @@ use aura_ui_terminal::view::chat::{ChatBlock, HostedChat};
 use ratatui::layout::Rect;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// The chat to paint this frame.
 #[derive(Clone, Copy)]
@@ -38,6 +40,8 @@ pub struct ChatCanvas<'a> {
     pub selection: Option<(Mark, Mark)>,
     /// The input box's text and the strip's thumbnails, when handed over
     pub input: Option<InputCanvas<'a>>,
+    /// When the frame is drawn, for a group of steps opening or closing
+    pub now: Instant,
 }
 
 /// Pixels the light of a block a jump landed on reaches past it, and how
@@ -73,12 +77,27 @@ pub struct ChatPainter {
     body: (f32, f32),
     /// The input as last painted
     input: InputPainted,
+    /// A group of steps opening or closing
+    folds: Folds,
 }
 
 impl ChatPainter {
     /// Forget every painted block, as the atlas they point into changed.
     pub fn clear(&mut self) {
         self.blocks.clear();
+        self.folds.clear();
+    }
+
+    /// A click asked to open or close the group of steps that is block
+    /// `block`: it folds open or shut in the frames to come.
+    pub const fn fold(&mut self, block: u64) {
+        self.folds.request(block);
+    }
+
+    /// Whether a group of steps is opening or closing at `now`, so frames
+    /// are to keep coming.
+    pub fn folding(&self, now: Instant) -> bool {
+        self.folds.active(now)
     }
 
     /// Blocks painted anew in the last frame.
@@ -108,6 +127,7 @@ impl ChatPainter {
             // Blocks painted with a placeholder get their thumbnail.
             self.blocks.clear();
         }
+        self.start_fold(canvas);
         let space = Spacing::of(&metrics);
         let [left, top, right, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
         let mut pen = Pen {
@@ -128,21 +148,18 @@ impl ChatPainter {
             bottom: bottom - tail,
             slide: canvas.slide,
         };
-        let (blocks, laid) = (&mut self.blocks, &mut self.laid);
+        let (blocks, laid, folds, now) =
+            (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
         let placed = place(canvas.view, space, scroll, &mut |block| {
-            painted(blocks, laid, &mut pen, block)
+            folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
-        for (id, block_top) in &placed {
-            if let Some(kept) = self.blocks.get(id) {
-                #[allow(clippy::cast_possible_truncation)]
-                drawn.extend_lowered(&kept.painted.layers, block_top.round() as i32);
-            }
-        }
-        let tail_top = placed
-            .last()
-            .and_then(|(id, at)| Some(at + self.blocks.get(id)?.painted.height + space.gap))
-            .unwrap_or(top)
-            .min(bottom - tail);
+        let end = draw_placed(
+            (&self.blocks, &self.folds),
+            &placed,
+            (&mut pen, now),
+            &mut drawn,
+        );
+        let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         self.flash(canvas, &placed, &mut drawn);
         self.light(canvas, &placed, &mut drawn);
@@ -214,6 +231,12 @@ impl ChatPainter {
             _ => return None,
         };
         Some(Point::new(x0 + x + 0.5, top + y0 + y))
+    }
+
+    /// The top of block `id` as last painted, in the window.
+    #[cfg(test)]
+    pub fn top_of(&self, id: u64) -> Option<f32> {
+        (self.shown.iter()).find_map(|(shown, top)| (*shown == id).then_some(*top))
     }
 
     /// The top and bottom of the body as last painted, in the window.
@@ -298,6 +321,7 @@ impl ChatPainter {
             self.layouts = None;
         }
         self.blocks.clear();
+        self.folds.clear();
         self.basis = Some(basis);
     }
 
@@ -367,6 +391,28 @@ impl ChatPainter {
         }
     }
 
+    /// Start the fold a click asked for, when the block it is on was
+    /// painted at another revision than the doc's: the block as painted
+    /// before the click goes to the fold, and is painted anew.
+    fn start_fold(&mut self, canvas: &ChatCanvas<'_>) {
+        let Some(id) = self.folds.take_request(canvas.now) else {
+            return;
+        };
+        let blocks = &canvas.view.doc.blocks;
+        let Some(block) = blocks.iter().find(|block| block.id == id) else {
+            return;
+        };
+        if self
+            .blocks
+            .get(&id)
+            .is_some_and(|kept| kept.revision != block.revision)
+        {
+            if let Some(old) = self.blocks.remove(&id) {
+                self.folds.start(block, old.painted, canvas.now);
+            }
+        }
+    }
+
     /// Drop the blocks the doc no longer has.
     fn forget_gone(&mut self, blocks: &[Arc<ChatBlock>]) {
         if self.blocks.len() > blocks.len() {
@@ -401,6 +447,29 @@ fn painted(
         },
     );
     height
+}
+
+/// Draw the blocks `placed` into `drawn` as `kept` holds them, one
+/// folding part way. Returns where the last of them ends.
+fn draw_placed(
+    (kept, folds): (&FxHashMap<u64, Kept>, &Folds),
+    placed: &[(u64, f32)],
+    (pen, now): (&mut Pen<'_>, Instant),
+    drawn: &mut Layers,
+) -> Option<f32> {
+    let mut end = None;
+    for &(id, top) in placed {
+        let Some(kept) = kept.get(&id) else {
+            continue;
+        };
+        let painted = &kept.painted;
+        if !folds.draw((id, painted, top), (pen, now), drawn) {
+            #[allow(clippy::cast_possible_truncation)]
+            drawn.extend_lowered(&painted.layers, top.round() as i32);
+        }
+        end = Some(top + folds.height(id, painted.height, now));
+    }
+    end
 }
 
 /// The pixels of `cells`, the grid's top left at `origin`: left, top,
