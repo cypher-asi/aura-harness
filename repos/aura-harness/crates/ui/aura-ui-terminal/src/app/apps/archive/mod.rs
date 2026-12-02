@@ -1,19 +1,20 @@
 //! The agents panel's Archive tab, and moving agents and projects out of
 //! the projects list.
 //!
-//! The Archive lists archived agents newest-archived first, under a header
-//! for the day each was archived. Clicking an archived agent, or Enter on
-//! it, opens its chat and stays on the Archive; only the row's right-click
-//! "Unarchive" or `/unarchive` brings it back to the projects list.
+//! The Archive lists archived agents newest-archived first, under a
+//! foldable heading for the day each was archived (see `days`). Clicking
+//! an archived agent opens its chat and stays on the Archive; only the
+//! row's right-click "Unarchive" or `/unarchive` brings it back to the
+//! projects list. Clicking a day's heading folds or opens the day.
 //!
 //! The highlight (`archived.selected`) is an index into the archived
-//! agents, never a header; the scroll (`archived.scroll`) counts drawn
-//! rows, headers included.
+//! agents, never a heading; the scroll (`archived.scroll`) counts drawn
+//! rows, headings included.
 //!
 //! An archived agent with agents under it starts folded over them each
 //! time the Archive is entered, so the tab lists one row per archived
-//! agent. Space on it, or a click on its ▸ marker, opens it; the
-//! highlight only ever rests on a row that is drawn, so folding an agent
+//! agent. A click on its ▸ marker opens it; the highlight only ever rests
+//! on an agent that is drawn while its day is open, so folding an agent
 //! moves a highlight inside it onto the agent.
 //!
 //! Archiving is reversible, so it asks no confirmation: Delete on an agent
@@ -21,21 +22,21 @@
 //! its agents from the list for good (their records and folder stay on
 //! disk), so it waits for `y`: Shift+Delete, or `/remove-project`.
 
-use crate::app::days::{day_name, day_of};
-use crate::app::wheel_views::WheelList;
-use crate::app::{contains, App, NotificationType, ProjectListRow};
+mod days;
+
+use crate::app::{App, NotificationType, ProjectListRow};
 use crate::events::{AgentSummary, UiEvent};
-use chrono::{DateTime, Local};
+use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
-/// A row of the Archive as drawn: a day header or an archived agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A row of the Archive as drawn: a day's heading or an archived agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveRow {
-    /// The day the agents below it were archived: `Today`, `Yesterday`,
-    /// a date such as `Wednesday, September 16 2026`, or `Earlier` when
-    /// the time is unknown.
-    Day(String),
+    /// The heading of the local day the agents below it were archived
+    /// on, read as `Today`, `Yesterday`, a date such as `Wednesday,
+    /// September 16 2026`, or `Earlier` for `None`, an unknown time.
+    Day(Option<NaiveDate>),
     /// The archived agent at `index` in [`App::archived`].
     Agent {
         /// Index into [`App::archived`].
@@ -43,44 +44,11 @@ pub enum ArchiveRow {
     },
 }
 
-/// Header of the day an agent archived at `ms` (Unix milliseconds) falls
-/// on, as seen at `now`, named as [`day_name`] names it.
-pub(crate) fn archive_day(ms: Option<u64>, now: DateTime<Local>) -> String {
-    day_name(day_of(ms), now.date_naive())
-}
-
 impl App {
     /// Archived agents, each followed by the agents under it.
     #[must_use]
     pub fn archived(&self) -> &[AgentSummary] {
         &self.archived.items
-    }
-
-    /// The Archive as drawn: each archived agent, after a header for its
-    /// day whenever that day differs from the previous head's. Agents
-    /// under a head stay with it, and are left out while an agent above
-    /// them is folded.
-    #[must_use]
-    pub fn archive_rows(&self) -> Vec<ArchiveRow> {
-        self.archive_rows_at(Local::now())
-    }
-
-    /// [`Self::archive_rows`] with the day headers read at `now`.
-    fn archive_rows_at(&self, now: DateTime<Local>) -> Vec<ArchiveRow> {
-        let mut rows = Vec::with_capacity(self.archived.len() + 1);
-        let mut last_day: Option<String> = None;
-        for index in self.shown_archived() {
-            let agent = &self.archived.items[index];
-            if agent.depth == 0 {
-                let day = archive_day(agent.archived_at_ms, now);
-                if last_day.as_ref() != Some(&day) {
-                    rows.push(ArchiveRow::Day(day.clone()));
-                    last_day = Some(day);
-                }
-            }
-            rows.push(ArchiveRow::Agent { index });
-        }
-        rows
     }
 
     /// Indices of the archived agents that have a row, in order: all but
@@ -183,38 +151,6 @@ impl App {
         self.archived.scroll
     }
 
-    /// Keep the highlighted agent inside a list `visible_rows` tall. When
-    /// it is the first agent of a day and comes in from above, its header
-    /// comes in with it.
-    pub fn sync_archived_scroll(&mut self, visible_rows: usize) {
-        let rows = self.archive_rows();
-        let Some(selected) = rows.iter().position(|row| {
-            *row == ArchiveRow::Agent {
-                index: self.archived.selected,
-            }
-        }) else {
-            self.archived.scroll = 0;
-            return;
-        };
-        let scroll = self.panels.wheel.place(
-            WheelList::Archive,
-            (self.archived.scroll, selected),
-            (visible_rows, rows.len()),
-        );
-        if self.panels.wheel.is_detached(WheelList::Archive) {
-            // Left where the wheel put it.
-            self.archived.scroll = scroll;
-            return;
-        }
-        let header_above = selected
-            .checked_sub(1)
-            .filter(|&above| matches!(rows.get(above), Some(ArchiveRow::Day(_))));
-        self.archived.scroll = match header_above {
-            Some(header) if scroll == selected && visible_rows > 1 => header,
-            _ => scroll,
-        };
-    }
-
     /// Record where the Archive rows were drawn this frame.
     pub fn set_archived_rows_area(&mut self, area: Rect) {
         self.areas.archived_rows = Some(area);
@@ -240,19 +176,6 @@ impl App {
         self.archived.selected = self.shown_as(index);
     }
 
-    /// Archived agent drawn at a screen cell; `None` on a day header.
-    pub(in crate::app) fn archived_row_at(&self, column: u16, row: u16) -> Option<usize> {
-        let rows = self
-            .areas
-            .archived_rows
-            .filter(|&rows| contains(Some(rows), column, row))?;
-        let shown = self.archived.scroll + usize::from(row - rows.y);
-        match self.archive_rows().get(shown)? {
-            ArchiveRow::Agent { index } => Some(*index),
-            ArchiveRow::Day(_) => None,
-        }
-    }
-
     /// Whether `column` is on the fold marker of archived agent `index`:
     /// its icon column, which `tree_row` puts after the row's inset and
     /// the tree lines, `AURA_WIDTH + 2` columns per level, and the blank
@@ -267,16 +190,21 @@ impl App {
         self.archived_has_spawns(index) && (start..=start + AURA_WIDTH).contains(&offset)
     }
 
-    /// Clicking an archived agent's fold marker folds or opens it;
-    /// clicking the rest of its row opens its chat.
+    /// Clicking a day's heading folds or opens the day; clicking an
+    /// archived agent's fold marker folds or opens it; clicking the rest
+    /// of its row opens its chat.
     pub(in crate::app) fn click_archived_row(&mut self, column: u16, row: u16) {
-        if let Some(index) = self.archived_row_at(column, row) {
-            self.archived.selected = index;
-            if self.on_archived_marker(index, column) {
-                self.toggle_archived(index);
-            } else {
-                self.open_selected_archived();
+        match self.archive_row_at(column, row) {
+            Some((_, ArchiveRow::Day(day))) => self.toggle_archive_day(day),
+            Some((_, ArchiveRow::Agent { index })) => {
+                self.archived.selected = index;
+                if self.on_archived_marker(index, column) {
+                    self.toggle_archived(index);
+                } else {
+                    self.open_selected_archived();
+                }
             }
+            None => {}
         }
     }
 

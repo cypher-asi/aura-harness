@@ -26,6 +26,9 @@ impl Shell {
             } else {
                 self.ticked + TICK * ticks
             };
+            // Thumbnails decoding are painted when they come.
+            self.dirty |= self.painter.chat().waiting();
+            self.scroll_chat_selection();
             for tab in self.tabs.iter_mut() {
                 for _ in 0..ticks {
                     tab.tui.tick();
@@ -153,7 +156,9 @@ impl Shell {
     pub(super) fn busy(&self) -> bool {
         let front = &self.tabs.front().tui;
         self.tabs.iter().any(Tab::busy)
+            || self.painter.chat().waiting()
             || front.selection_scrolling()
+            || self.chat_selection_scrolling()
             || front.bench_animating()
             || front.log_animating()
             || front.chat_animating()

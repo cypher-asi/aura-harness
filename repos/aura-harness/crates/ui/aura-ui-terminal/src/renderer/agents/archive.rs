@@ -1,18 +1,21 @@
 //! The agents panel's ARCHIVE tab: archived agents under the day they
-//! were archived on, the agents under one hanging from its name as the
-//! projects list hangs spawns.
+//! were archived on, a foldable one-row heading as a channel's archived
+//! members have (see `day_heading`), the agents under one hanging from
+//! its name as the projects list hangs spawns.
 //!
 //! ```text
-//! YESTERDAY
-//! ▾  Agent                    2d
-//!    └── reviewer #1          2d
-//!    Agent 2                  3d
+//!  ▾  YESTERDAY
+//!  ▾  Agent                    2d
+//!     └── reviewer #1          2d
+//!     Agent 2                  3d
+//!  ▸  EARLIER
 //! ```
 
 use super::projects::spawn_guides;
 use crate::app::{AgentsTab, ArchiveRow, HoverTarget, MenuTarget, PaneTab};
-use crate::components::{format_ago, CellState, ListHeading, StatusIcon};
+use crate::components::{format_ago, CellState, HeadingGap, StatusIcon};
 use crate::renderer::chrome::Body;
+use crate::renderer::day_heading::day_heading;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, Theme};
 use aura_core_types::time::now_ms;
@@ -36,8 +39,9 @@ pub(super) fn render_archive(
     Body::new(area, rows).draw_list(frame, app, (tab, list), theme);
 }
 
-/// The archive from `first`, `visible` rows of it: a header for each day
-/// agents were archived on, then each archived agent, with the agents
+/// The archive from `first`, `visible` rows of it: a heading for each day
+/// agents were archived on, which folds the day, then each archived
+/// agent while its day is open, with the agents
 /// under it on tree lines below while it is open, each showing how long
 /// ago it was last active on the right. An agent with agents under it
 /// shows ▸ in the icon column while folded over them, as it starts, and
@@ -62,10 +66,11 @@ fn archive_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
     let total = rows.len();
     let shown = rows
         .into_iter()
+        .enumerate()
         .skip(first)
         .take(visible)
-        .filter_map(|row| match row {
-            ArchiveRow::Day(label) => Some(ListRow::Heading(ListHeading::plain(label))),
+        .filter_map(|(at, row)| match row {
+            ArchiveRow::Day(day) => Some(archive.day_row(at, day)),
             ArchiveRow::Agent { index } => archive.agent_item(index).map(ListRow::Item),
         })
         .collect();
@@ -88,6 +93,14 @@ struct Archive<'s> {
 }
 
 impl Archive<'_> {
+    /// The heading of day `day` at row `at` of the list: one row, its
+    /// chevron turned while the day is folded, lit under the pointer.
+    fn day_row(&self, at: usize, day: Option<chrono::NaiveDate>) -> ListRow {
+        let app = self.app;
+        let hovered = app.hover() == Some(HoverTarget::ArchiveDay(at));
+        let heading = day_heading(day, app.archive_day_open(day), false, hovered);
+        ListRow::Heading(heading.with_gap(HeadingGap::None))
+    }
     /// The item of archived agent `index`, `None` when there is none.
     fn agent_item(&self, index: usize) -> Option<ListItem> {
         let (app, theme) = (self.app, self.theme);

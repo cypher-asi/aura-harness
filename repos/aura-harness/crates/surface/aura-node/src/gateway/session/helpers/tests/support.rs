@@ -56,6 +56,7 @@ pub(super) fn test_context() -> WsContext {
         sessions: None,
         cloud: None,
         previews: None,
+        hub_calls: None,
     }
 }
 

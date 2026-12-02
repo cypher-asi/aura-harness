@@ -317,6 +317,7 @@ mod wire {
                 intent_classifier: None,
                 computer_use: false,
                 computer_executor_url: None,
+                hub_tools: Vec::new(),
             },
             auth_jwt: Some("jwt".into()),
             user_id: "user-1".into(),

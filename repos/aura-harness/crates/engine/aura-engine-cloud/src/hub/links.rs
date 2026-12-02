@@ -429,6 +429,7 @@ impl LinkSocket<'_> {
             }
             MeshFrame::Processes { processes } => hub.note_processes(hex, processes),
             MeshFrame::Previews { links } => hub.note_previews(hex, links),
+            MeshFrame::IntegrationCall(call) => hub.take_integration_call(hex, call),
             MeshFrame::Ping { ms } => {
                 let _ = self
                     .sink

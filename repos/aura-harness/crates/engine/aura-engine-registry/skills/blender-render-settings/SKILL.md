@@ -32,3 +32,6 @@ Headless runs read the preferences with `--factory-startup` dropped, or set them
 ```
 blender -b scene.blend --python references/set_render.py -- --engine cycles --samples 128 --gpu --res 1920 1080 --percent 50 --out /tmp/frame.png --render
 ```
+
+## For Render Network
+Cycles only (no EEVEE): set the engine, GPU device, frame range, resolution, format and passes in the file, then pack it as `batch-renders` says.

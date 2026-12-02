@@ -24,6 +24,7 @@ fn filled(store: &aura_store_db::RocksStore) -> (Vault, EntryName) {
         integration: "runpod".to_string(),
         agent: Some("a".to_string()),
         channel: None,
+        cloud: false,
     };
     secrets.use_secret(&name, &call).unwrap();
     (secrets, name)

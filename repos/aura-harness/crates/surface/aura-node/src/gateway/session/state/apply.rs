@@ -151,8 +151,9 @@ impl Session {
             .into_iter()
             .map(aura_core_protocol::installed_integration_to_core)
             .collect();
-        self.computer_use = agent_capabilities.computer_use;
-        self.computer_executor_url = agent_capabilities
+        self.hub_tools = agent_capabilities.hub_tools;
+        self.computer.enabled = agent_capabilities.computer_use;
+        self.computer.executor_url = agent_capabilities
             .computer_executor_url
             .filter(|u| !u.trim().is_empty());
     }
@@ -250,7 +251,7 @@ impl Session {
     /// capability-gated `computer` tool visible + lets the kernel
     /// policy gate accept it.
     fn synthesize_computer_use_capability(&mut self) {
-        if self.computer_use
+        if self.computer.enabled
             && !self
                 .agent_permissions
                 .capabilities

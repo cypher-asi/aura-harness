@@ -161,9 +161,7 @@ impl App {
                 .definition_row_at(column, row)
                 .map(HoverTarget::DefinitionRow),
             AgentsTab::Bench => self.bench_row_at(column, row).map(HoverTarget::BenchRow),
-            AgentsTab::Archive => self
-                .archived_row_at(column, row)
-                .map(HoverTarget::ArchivedRow),
+            AgentsTab::Archive => self.hovered_archive_row(column, row),
             AgentsTab::Integrations => self
                 .integration_row_at(column, row)
                 .map(HoverTarget::IntegrationRow),

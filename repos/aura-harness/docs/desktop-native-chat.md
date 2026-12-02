@@ -427,6 +427,44 @@ the reason is given.
     with an accent band under its text while `App::chat_flash` lasts
     (`HostedChat::flash`). The grid's row that slides in under the body
     is not drawn while the window draws the chat.
+15. **Pointer and thumbnails (phase 6).** Painting a block notes where
+    its text, copy buttons, step rows and attachments went
+    (`desktop/chat/hits.rs`); the painter keeps where each block went
+    last frame, so a click goes to `App::chat_action` and keeps the
+    App's rules. Over the chat, where no menu covers it, the terminal UI
+    hears nothing of the pointer. Thumbnails are decoded and scaled on a
+    worker thread with the `image` crate the workspace already has
+    (`desktop/chat/thumbs.rs`), kept within 24 MiB, newest used last,
+    and drawn from the glyph atlas as RGBA shapes (the doc's own
+    option, which keeps the one instanced draw); a placeholder holds
+    the box until the pixels come.
+16. **Selection model (phase 7).** A place in the chat is a `Mark`:
+    block, element, part and byte (`desktop/chat/select/`). An
+    element's parts are its texts as the painter lays them out: a list
+    item's mark (0) and words (1), a code block's lines (1 and on; its
+    language is not selected), a table's rows, and each row of steps,
+    diffs and shell runs (0 and on), selected by column through their
+    cells; every other element has one text, part 0. The painter's text
+    spots carry their part (`SpotKind::Text`, `SpotKind::Cells`), and
+    `select::text::parts` rebuilds the same strings from the doc; a test
+    checks the two agree for every text painted, so a mark means the
+    same in a block on screen and in one scrolled away. A selection holds
+    marks, never rows or pixels, so it stays on its text as the App
+    scrolls (decision 14 stands: the desktop adds no scroll state). A
+    press on text starts one, a drag carries its end to the nearest
+    text, two presses take a word (letters, digits and `_`, with no new
+    dependency), three a whole text; holding the drag past the body's
+    top or bottom scrolls the App a row each tick. A selection whose
+    block is gone selects nothing; one whose block changed is cut to its
+    text. The grid's selection and the chat's never stand together.
+17. **Copy path (phase 7).** Ctrl+Shift+C, and Ctrl+C ahead of its
+    cancel and quit rules, copy the chat's selection when it takes any
+    text, through `App::copy_chat_text`, so the clipboard and the
+    "Copied N characters" notice are the grid's. The text is plain
+    (decision 5): the texts of an element joined as it shows them (a
+    list mark and its words with a space, lines of code and rows with a
+    newline), elements on lines of their own and blocks parted by a
+    blank line.
 
 ## 7. Progress
 
@@ -434,7 +472,9 @@ the reason is given.
 |---|---|
 | 3 | Landed: `desktop/text/rich/` lays a paragraph of spans in several faces out in pixels with cosmic-text, wrapping at words, and keeps each glyph's bytes and span for hits and selection (`RichLayout::caret`, `byte_at`, `link_at`); `desktop/chat/layout.rs` keeps element layouts by block id, revision, element, metrics and theme, and lays out on any thread |
 | 1 | Landed: `ChatDoc` (`terminal/view/chat/`) and its builder; a reply being written settles at blank lines no later text can change and builds only what is new, equal to building it whole; `Attachments` from `MessageData.attachments`, keyed by `(upload_id, name)`. Nothing draws from it yet |
-| 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy reads blank cells while hosted until phase 7 |
+| 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy read blank cells while hosted until phase 7 |
 | 4 | Landed: `AURA_DESKTOP_NATIVE_CHAT=1` turns on `set_host_chat` and paints the conversation from the doc (`desktop/chat/{block,code,attach,paint}.rs`): prose, headings, lists, quotes and notices as rich text wrapped in pixels with inline code shaded, code in a rounded box with its language and a Carbon copy icon, tables in monospace columns, the user's messages on a rounded band, steps, diffs and the working line through the grid's brush (`paint::paint_cells`), file cards (Carbon file icon, chip, name, size) and image placeholders of the thumbnail's size. Only the blocks on screen are laid out (following the end, or from the grid's anchor block when scrolled up); each block's quads are kept by id and revision and cut to `chat_clip`. A CPU-raster snapshot (`shell/snapshot/native_chat.rs`) covers a message with an image and a file |
 | 9a | Landed: upload state on sent attachments and the ✕ hover (decision 13). The native input box and IME are still to come |
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
+| 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles is not built yet |
+| 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |

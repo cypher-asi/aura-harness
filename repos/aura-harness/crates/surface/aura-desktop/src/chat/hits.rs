@@ -1,0 +1,215 @@
+//! What is under the pointer in the native chat: a link, a code block's
+//! copy button, a group of steps to open or close, an attachment, or
+//! text, by the block and element it is in.
+//!
+//! Painting a block notes where each of these went, from the block's
+//! top ([`Spot`]); the painter keeps where each block went on screen
+//! last frame, so the pointer is matched against what it sees.
+
+use super::select::Mark;
+use crate::geom::Point;
+use crate::text::RichLayout;
+use aura_ui_terminal::view::chat::ChatAction;
+use std::sync::Arc;
+
+/// Something painted that the pointer can reach, from its block's top.
+#[derive(Debug, Clone)]
+pub struct Spot {
+    /// Left, top, right and bottom, x across the window and y from the
+    /// block's top
+    pub rect: [f32; 4],
+    pub kind: SpotKind,
+}
+
+/// What a [`Spot`] is.
+#[derive(Debug, Clone)]
+pub enum SpotKind {
+    /// Text `part` of element `element`, laid out as `layout` from the
+    /// spot's top left
+    Text {
+        element: usize,
+        part: usize,
+        layout: Arc<RichLayout>,
+    },
+    /// Row `part` of element `element`, laid out in cells `cell` pixels
+    /// wide from the spot's left: its text, as copying takes it
+    Cells {
+        element: usize,
+        part: usize,
+        text: Arc<str>,
+        cell: f32,
+    },
+    /// The copy button of the code block that is element `element`
+    Copy { element: usize },
+    /// A row that opens or closes the block's steps
+    Toggle,
+    /// Attachment `index` of the block
+    Attachment { index: usize },
+}
+
+/// What the pointer is over in the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatHit {
+    Link {
+        block: u64,
+        link: usize,
+    },
+    Copy {
+        block: u64,
+        element: usize,
+    },
+    Toggle {
+        block: u64,
+    },
+    Attachment {
+        block: u64,
+        index: usize,
+    },
+    /// Text that links nowhere: byte `byte` of text `part` of element
+    /// `element`
+    Text {
+        block: u64,
+        element: usize,
+        part: usize,
+        byte: usize,
+    },
+}
+
+impl ChatHit {
+    /// What a click on it asks of the chat; text asks nothing.
+    #[must_use]
+    pub const fn action(self) -> Option<ChatAction> {
+        match self {
+            Self::Link { block, link } => Some(ChatAction::OpenLink { block, link }),
+            Self::Copy { block, element } => Some(ChatAction::CopyCode { block, element }),
+            Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
+            Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
+            Self::Text { .. } => None,
+        }
+    }
+}
+
+/// What of `spots`, painted in block `block` with its top at `top`, is
+/// at `at`. Buttons are matched before the text under them.
+pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit> {
+    let inside = |spot: &&Spot| {
+        let [x0, y0, x1, y1] = spot.rect;
+        (x0..x1).contains(&at.x) && (top + y0..top + y1).contains(&at.y)
+    };
+    let buttons = spots.iter().filter(|spot| !spot.kind.is_text());
+    if let Some(spot) = buttons.clone().find(inside) {
+        return match spot.kind {
+            SpotKind::Copy { element } => Some(ChatHit::Copy { block, element }),
+            SpotKind::Toggle => Some(ChatHit::Toggle { block }),
+            SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
+            SpotKind::Text { .. } | SpotKind::Cells { .. } => None,
+        };
+    }
+    let spot = spots.iter().find(inside)?;
+    let (x, y) = (at.x - spot.rect[0], at.y - top - spot.rect[1]);
+    if let SpotKind::Text { layout, .. } = &spot.kind {
+        if let Some(link) = layout.link_at(x, y) {
+            return Some(ChatHit::Link { block, link });
+        }
+    }
+    let (element, part) = spot.kind.text_part()?;
+    Some(ChatHit::Text {
+        block,
+        element,
+        part,
+        byte: spot.kind.byte_at(x, y)?,
+    })
+}
+
+/// The place in the text of `spots`, painted in block `block` with its
+/// top at `top`, nearest `at`: in the text under it, else the start of
+/// the nearest text below or the end of the nearest above, or the edge
+/// of the one beside it on its line.
+pub fn mark_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<Mark> {
+    let away = |spot: &Spot| {
+        let [x0, y0, x1, y1] = spot.rect;
+        let dy = (top + y0 - at.y).max(at.y - top - y1).max(0.0);
+        let dx = (x0 - at.x).max(at.x - x1).max(0.0);
+        (dy, dx)
+    };
+    let spot = (spots.iter().filter(|spot| spot.kind.is_text())).min_by(|a, b| {
+        away(a)
+            .partial_cmp(&away(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })?;
+    let (element, part) = spot.kind.text_part()?;
+    let [x0, y0, _, y1] = spot.rect;
+    let byte = if at.y < top + y0 {
+        0
+    } else if at.y >= top + y1 {
+        spot.kind.text_len()
+    } else {
+        spot.kind.byte_at(at.x - x0, at.y - top - y0)?
+    };
+    Some(Mark {
+        block,
+        element,
+        part,
+        byte,
+    })
+}
+
+impl SpotKind {
+    /// Whether a selection can reach it.
+    pub const fn is_text(&self) -> bool {
+        matches!(self, Self::Text { .. } | Self::Cells { .. })
+    }
+
+    /// The element and part of text a selection reaches in it.
+    pub const fn text_part(&self) -> Option<(usize, usize)> {
+        match self {
+            Self::Text { element, part, .. } | Self::Cells { element, part, .. } => {
+                Some((*element, *part))
+            }
+            _ => None,
+        }
+    }
+
+    /// The byte a caret at `(x, y)` from the spot's top left goes
+    /// before, in text.
+    pub fn byte_at(&self, x: f32, y: f32) -> Option<usize> {
+        match self {
+            Self::Text { layout, .. } => Some(layout.byte_at(x, y)),
+            Self::Cells { text, cell, .. } => Some(column_byte(text, x / cell)),
+            _ => None,
+        }
+    }
+
+    /// The length of its text in bytes.
+    pub fn text_len(&self) -> usize {
+        match self {
+            Self::Text { layout, .. } => layout.text.len(),
+            Self::Cells { text, .. } => text.len(),
+            _ => 0,
+        }
+    }
+}
+
+/// The byte of `text`, set in cells, a caret `columns` from its left
+/// goes before: the nearer edge of the character there.
+pub fn column_byte(text: &str, columns: f32) -> usize {
+    let mut at = 0.0;
+    for (byte, c) in text.char_indices() {
+        let wide = width_of(c);
+        if columns < at + wide / 2.0 {
+            return byte;
+        }
+        at += wide;
+    }
+    text.len()
+}
+
+/// The columns `text` takes, set in cells.
+pub fn columns_of(text: &str) -> f32 {
+    text.chars().map(width_of).sum()
+}
+
+fn width_of(c: char) -> f32 {
+    let wide = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+    f32::from(u8::try_from(wide).unwrap_or(2))
+}

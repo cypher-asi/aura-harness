@@ -175,6 +175,16 @@ A credential reaches a cloud machine only when its manifest says
 `Never`, the default, sends nothing. boxd's own key always stays on the
 hub.
 
+An integration's **tools** can reach cloud agents without its
+credential (phase C2 of `render-network-and-vault.md`): with
+`Manifest::cloud_tools` set to `CloudTools::OnHub`, the hub lists its
+tools in each cloud turn's run request, the machine sends every call to
+the hub over the mesh, and the hub runs it through
+`Registry::call_from_cloud`, with the credential, Access and limits it
+already has. Runpod is `OnHub`; the rest are `Never`, the default.
+Each call is audited in the vault as a cloud `use`, and each refusal as
+a `deny`.
+
 ### Time limits
 
 - Status, health checks and tool calls default to 10 seconds
@@ -488,6 +498,22 @@ aura created whose reported cost passes 1.5 × `max_credits_per_job` is
 cancelled when a tool next reads it; jobs from the web app are never
 cancelled.
 
+### Skills and assisted mode
+
+The `render` agent picks Render Network for final Cycles, Octane and
+Redshift frames and RunPod for the rest (`definitions/render.md`). Its
+`batch-renders` skill packs the scene, test-renders a frame from the
+package, runs `render_network_estimate` and says the estimate before
+anything is submitted; `blender-render-settings` says how to set a file
+up for it.
+
+While only the estimate tool is offered, the agent works in **assisted
+mode**: it stops after the estimate and writes
+`renders/RENDER-NETWORK.md` in its workspace, naming the file to upload,
+the job settings and the expected cost. You upload and submit in
+Render's web app or the Manager, then drop the frames into the
+workspace.
+
 ## Later
 
 These are not done yet:
@@ -508,8 +534,7 @@ These are not done yet:
   `Access::Only { channels }` only applies where a caller passes one.
 - **OAuth sign-in flows** (`AuthKind::OAuth` is declared only), and
   **GitHub agent tools** (pull requests, issues).
-- **Render Network's API client, transfers, skills and cloud agents,
-  and a secrets vault** (usernames and passwords, per-secret access,
-  audit, rotation, host-bound delivery to cloud machines, the Postgres
-  copy) are designed in
-  [render-network-and-vault.md](render-network-and-vault.md).
+- **Render Network's API client, transfers and cloud agents**, and
+  integration tools for cloud agents through the hub (C2), are designed
+  in [render-network-and-vault.md](render-network-and-vault.md). The
+  secrets vault it describes is built.

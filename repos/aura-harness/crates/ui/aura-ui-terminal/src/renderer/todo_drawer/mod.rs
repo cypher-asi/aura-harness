@@ -30,7 +30,9 @@
 //! next page of items still open (`App::load_more_todos`): the drawer then
 //! lists them in order, a window of at most [`rows::MAX_LOADED_ROWS`] rows
 //! the wheel and `Alt+PgUp`/`PgDn` scroll, with `+N more` after the last
-//! one loaded while some are left. An opened history starts them at its
+//! one loaded while some are left, and a `Show less` row under the last
+//! one loaded that (like `Alt+L`) goes back to the first view; a
+//! maximized drawer, which loads them itself, has none. An opened history starts them at its
 //! own row instead, and the wheel scrolls them from there. Only the
 //! entries on screen are laid out.
 //!
@@ -180,7 +182,7 @@ fn draw_rows(
         let entry = entries[index];
         let lit = match entry {
             rows::Entry::Open(_) | rows::Entry::Closed(_) => hovered == Some(drawn.hits.len()),
-            rows::Entry::History { .. } => false,
+            rows::Entry::History { .. } | rows::Entry::ShowLess => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
         let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
@@ -208,7 +210,7 @@ fn draw_rows(
         == (0..entries.len()).rev().find(is_open).as_ref();
     let window_first = shown.first().copied().unwrap_or(0);
     app.set_todo_history_scroll(first, scroll_rows);
-    app.note_todo_window((window_first, open, shown.len()), None);
+    app.note_todo_window((window_first, open, shown.len()), drawn.less);
     app.set_todo_item_hits(drawn.hits);
     app.set_todo_history_row(drawn.history);
     load_while_maximized(app, at_end);
@@ -234,6 +236,8 @@ struct Drawn {
     /// The next row to draw on
     y: u16,
     history: Option<Rect>,
+    /// The `Show less` row
+    less: Option<Rect>,
     hits: Vec<(Rect, Option<String>)>,
 }
 
@@ -243,14 +247,16 @@ impl Drawn {
             header,
             y: header.y + 1,
             history: None,
+            less: None,
             hits: Vec::new(),
         }
     }
 
     /// Note where `entry` went: the history row, on its own line under any
-    /// blank row above it, or an item.
+    /// blank row above it, `Show less`, or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
+            rows::Entry::ShowLess => self.less = area,
             rows::Entry::History { gap, .. } => {
                 let skip = u16::from(gap);
                 self.history = area.filter(|area| area.height > skip).map(|area| Rect {

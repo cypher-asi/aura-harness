@@ -272,7 +272,10 @@ impl std::fmt::Display for NodeClaim {
 /// - 1: the node keeps the agent's conversation across runs: it records
 ///   each reply, saves session checkpoints and serves
 ///   `/v1/sync/session`.
-pub const NODE_PROTOCOL: u32 = 1;
+/// - 2: the node runs the hub tools of its run request
+///   ([`crate::AgentCapabilities::hub_tools`]) through
+///   [`super::MeshFrame::IntegrationCall`] (phase C2).
+pub const NODE_PROTOCOL: u32 = 2;
 
 /// Answer to [`NodeClaim`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

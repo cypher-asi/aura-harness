@@ -7,6 +7,9 @@
 //! Ctrl held the wheel zooms around it, as a pinch does.
 
 mod canvas;
+mod chat;
+mod chat_select;
+mod cursor;
 mod fold;
 mod press;
 #[cfg(test)]
@@ -21,7 +24,7 @@ use crossterm::event::{MouseButton as Button, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 use winit::event::{MouseButton, MouseScrollDelta};
-use winit::window::{CursorIcon, ResizeDirection};
+use winit::window::ResizeDirection;
 
 /// Rows one notch of the wheel scrolls a side panel, as the terminal does.
 const PANEL_NOTCH: f32 = 3.0;
@@ -80,6 +83,12 @@ pub struct Pointer {
     canvas: Option<CanvasPress>,
     /// A fold chevron a click turns
     pub(super) turning: turn::Turning,
+    /// What of the chat the window draws is under it
+    chat_hover: Option<crate::chat::hits::ChatHit>,
+    /// The left button went down on that chat
+    chat_press: bool,
+    /// The chat's text selected
+    chat_select: chat_select::ChatSelect,
 }
 
 impl Shell {
@@ -185,6 +194,12 @@ impl Shell {
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
         let over = self.canvas_point(in_grid);
         self.dirty |= self.tabs.front_mut().tui.hover_flow_at(over);
+        if self.pointer.chat_press {
+            return self.drag_chat_selection(in_grid);
+        }
+        if !self.pointer.left_down && self.point_chat(in_grid) {
+            return;
+        }
         let cell = self.cell_at(in_grid);
         if self.pointer.cell == Some(cell) {
             return;
@@ -275,12 +290,19 @@ impl Shell {
                 return None;
             }
         }
+        if let Some(at) = self.pointer.on_grid.filter(|_| button == MouseButton::Left) {
+            if self.press_chat(at, now) {
+                self.settle(started);
+                return None;
+            }
+        }
         let button = mouse_button(button)?;
         // The chat may have slid under a pointer that kept still.
         if let Some(at) = self.pointer.on_grid {
             self.pointer.cell = Some(self.cell_at(at));
         }
         if let Some(cell) = self.pointer.cell.filter(|_| button == Button::Left) {
+            self.clear_chat_selection();
             self.watch_folds(cell, now);
         }
         self.pointer.left_down |= button == Button::Left;
@@ -307,6 +329,10 @@ impl Shell {
                 self.settle(started);
                 return None;
             }
+        }
+        if button == MouseButton::Left && self.release_chat() {
+            self.settle(started);
+            return None;
         }
         let button = mouse_button(button)?;
         if button == Button::Left {
@@ -360,41 +386,6 @@ impl Shell {
         }
     }
 
-    /// The pointer's shape where it is: arrows over what resizes or
-    /// drags, a hand over a panel's tab or a link in the chat.
-    pub fn cursor_icon(&self) -> CursorIcon {
-        let hover = self.chrome.hover();
-        let divider = self.pointer.dragging.or(match hover {
-            Some(chrome::Hit::Divider(divider)) => Some(divider),
-            _ => None,
-        });
-        let panning = self.pointer.canvas.is_some_and(|press| press.moved)
-            || self.tabs.front().tui.list_dragging();
-        if self.pointer.tab_drag.is_some() || panning {
-            CursorIcon::Grabbing
-        } else if let Some(edge) = self.pointer.edge {
-            resize_cursor(edge)
-        } else if let Some(divider) = divider {
-            if divider.sideways() {
-                CursorIcon::EwResize
-            } else {
-                CursorIcon::NsResize
-            }
-        } else if matches!(
-            hover,
-            Some(
-                chrome::Hit::Tab(_)
-                    | chrome::Hit::Close(_)
-                    | chrome::Hit::Expand(_)
-                    | chrome::Hit::Scope(_)
-            )
-        ) || self.tabs.front().tui.hovers_link()
-        {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        }
-    }
     /// Scroll the side panel under the pointer by the rows the wheel
     /// traveled, a notch being three rows, keeping the fraction of a row.
     /// The chat keeps the line-at-a-time path. Returns whether it did.
@@ -465,16 +456,6 @@ fn edge(window: Size, at: Point, scale: f32) -> Option<ResizeDirection> {
         () => return None,
     };
     Some(direction)
-}
-
-const fn resize_cursor(edge: ResizeDirection) -> CursorIcon {
-    use ResizeDirection::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
-    match edge {
-        North | South => CursorIcon::NsResize,
-        East | West => CursorIcon::EwResize,
-        NorthEast | SouthWest => CursorIcon::NeswResize,
-        NorthWest | SouthEast => CursorIcon::NwseResize,
-    }
 }
 
 const fn mouse_button(button: MouseButton) -> Option<Button> {

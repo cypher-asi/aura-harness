@@ -1,0 +1,91 @@
+//! The pointer over the chat the window draws itself
+//! (`docs/desktop-native-chat.md`, phase 6): what is under it lights
+//! up and sets the cursor, and a click on a link, a copy button, a group
+//! of steps or an attachment goes to the App as a `ChatAction`, which
+//! keeps the App's rules (only web and mail links open; a file is shown
+//! in its folder, never run). Over the chat the terminal UI hears
+//! nothing of the pointer: its cells there are blank, and its hit tables
+//! are for rows the window does not draw. Menus drawn over the chat are
+//! outside what the chat covers and still get the pointer.
+
+use super::super::Shell;
+use crate::chat::hits::ChatHit;
+use crate::geom::Point;
+use crate::tab_bar;
+use std::time::Instant;
+use winit::window::CursorIcon;
+
+impl Shell {
+    /// `in_grid` as a point of the window, as the chat is painted.
+    pub(super) fn chat_point(&self, in_grid: Point) -> Point {
+        Point::new(in_grid.x, in_grid.y + tab_bar::height(&self.metrics))
+    }
+
+    /// Whether `in_grid` is over the chat the window draws, where no menu
+    /// covers it.
+    pub(super) fn over_chat(&self, in_grid: Point) -> bool {
+        self.tabs.front().tui.chat_view().is_some()
+            && self.painter.chat().covers(self.chat_point(in_grid))
+    }
+
+    /// What of the chat is at `in_grid`.
+    pub(super) fn chat_hit(&self, in_grid: Point) -> Option<ChatHit> {
+        self.painter.chat().hit(self.chat_point(in_grid))
+    }
+
+    /// The pointer moved to `in_grid` with no button down: over the chat
+    /// it lights what is under it. Returns whether the chat took it.
+    pub(super) fn point_chat(&mut self, in_grid: Point) -> bool {
+        if !self.over_chat(in_grid) {
+            self.dirty |= self.pointer.chat_hover.take().is_some();
+            return false;
+        }
+        let hit = self.chat_hit(in_grid);
+        if hit != self.pointer.chat_hover {
+            self.pointer.chat_hover = hit;
+            self.dirty = true;
+        }
+        self.dirty |= self.tabs.front_mut().tui.clear_hover();
+        self.pointer.cell = Some(self.cell_at(in_grid));
+        true
+    }
+
+    /// A left press at `in_grid` at `now`: over the chat a click on what
+    /// does something does it, and one on text starts selecting it.
+    /// Returns whether the chat took the press.
+    pub(super) fn press_chat(&mut self, in_grid: Point, now: Instant) -> bool {
+        if !self.over_chat(in_grid) {
+            return false;
+        }
+        if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
+            self.clear_chat_selection();
+            self.tabs.front_mut().tui.chat_action(action);
+            self.dirty = true;
+        } else {
+            self.select_chat_from(in_grid, now);
+        }
+        self.pointer.chat_press = true;
+        self.pointer.left_down = true;
+        true
+    }
+
+    /// The left button came up after a press the chat took. Returns
+    /// whether there was one.
+    pub(super) fn release_chat(&mut self) -> bool {
+        if !std::mem::take(&mut self.pointer.chat_press) {
+            return false;
+        }
+        self.end_chat_drag();
+        self.pointer.left_down = false;
+        true
+    }
+
+    /// The cursor over the chat: a hand on what a click does something
+    /// with, the text cursor on text.
+    pub(super) fn chat_cursor(&self) -> Option<CursorIcon> {
+        match self.pointer.chat_hover? {
+            ChatHit::Text { .. } => Some(CursorIcon::Text),
+            _ => Some(CursorIcon::Pointer),
+        }
+    }
+}

@@ -1,10 +1,11 @@
-//! The heading over a day of a channel side panel's list (QUEUE, HISTORY,
-//! MEMBERS' archived members): the one list heading
+//! The heading over a day of a list grouped by day (a channel's QUEUE,
+//! HISTORY and MEMBERS' archived members, and the agents panel's
+//! ARCHIVE): the one list heading
 //! ([`ListHeading`]), foldable, reading the day as the Archive and TASKS
 //! name it. On QUEUE and HISTORY it takes two rows, as their items take
 //! two or more: the list's first has its blank row below it, every later
-//! one above it. Under MEMBERS' ARCHIVED it is one row, as that list's
-//! headings are.
+//! one above it. Under MEMBERS' ARCHIVED and on ARCHIVE it is one row, as
+//! those lists' rows are.
 //!
 //! ```text
 //!  ▾  TODAY

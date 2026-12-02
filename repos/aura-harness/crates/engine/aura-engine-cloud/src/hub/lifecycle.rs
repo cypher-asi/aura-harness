@@ -71,6 +71,7 @@ impl CloudHub {
             sync: Mutex::new(HashMap::new()),
             plans: Mutex::new(None),
             vault: Mutex::new(None),
+            integration_calls: super::integration_calls::IntegrationCalls::default(),
             repos: Mutex::new(parts.repos),
             sessions: Mutex::new(None),
             current_owner: Mutex::new(Owner::Local),

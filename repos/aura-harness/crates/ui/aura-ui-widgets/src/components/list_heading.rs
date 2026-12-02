@@ -2,12 +2,12 @@
 //! heading, so they all look and behave the same.
 //!
 //! A plain heading (`fold: None`) is a label in capitals from the icon
-//! column on, as ARCHIVE and TASKS head each day. A foldable heading
-//! (`fold: Some(open)`) is a list row: its chevron in the icon column and
-//! its label where the items' names start, as a channel's MEMBERS heads
-//! ACTIVE and ARCHIVED and CHANNELS heads a group. Either may take a
-//! blank row above or below it, and is filled from border to border while
-//! the pointer is on it.
+//! column on, as INTEGRATIONS' vault heads its sections. A foldable
+//! heading (`fold: Some(open)`) is a list row: its chevron in the icon
+//! column and its label where the items' names start, as a channel's
+//! MEMBERS heads ACTIVE and ARCHIVED, CHANNELS heads a group and every
+//! list by day heads a day. Either may take a blank row above or below
+//! it, and is filled from border to border while the pointer is on it.
 //!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
@@ -74,7 +74,7 @@ pub struct ListHeading {
 }
 
 impl ListHeading {
-    /// A plain heading reading `label`, as a day heads ARCHIVE.
+    /// A plain heading reading `label`, as the vault heads a section.
     #[must_use]
     pub fn plain(label: impl Into<String>) -> Self {
         Self {

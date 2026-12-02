@@ -18,6 +18,7 @@ pub(super) const FILES: &[(&str, &str)] = &[
     skill_file!("asset-pipeline/SKILL.md"),
     skill_file!("asset-pipeline/references/batch_run.py"),
     skill_file!("batch-renders/SKILL.md"),
+    skill_file!("batch-renders/references/render-network.md"),
     skill_file!("batch-renders/references/render_queue.py"),
     skill_file!("blender-python-basics/SKILL.md"),
     skill_file!("blender-python-basics/references/headless_template.py"),
