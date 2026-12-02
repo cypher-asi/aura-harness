@@ -14,6 +14,7 @@ mod header;
 pub mod image_preview;
 mod info;
 mod input;
+mod list_heading;
 mod list_row;
 mod live_output;
 pub mod menu;
@@ -46,6 +47,7 @@ pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};
 pub use header::HeaderBar;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
+pub use list_heading::{HeadingEdit, HeadingGap, ListHeading, CHEVRON_FOLDED, CHEVRON_OPEN};
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
     list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
