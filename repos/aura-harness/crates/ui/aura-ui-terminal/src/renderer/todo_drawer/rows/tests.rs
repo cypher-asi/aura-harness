@@ -1,5 +1,4 @@
 use super::super::super::plans::marker_color;
-use super::super::super::side_list::{name_style, Tone};
 use super::super::super::text::display_width;
 use super::item::short_duration;
 use super::*;
@@ -108,7 +107,7 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
         .iter()
         .find(|span| span.content.contains("Fix"))
         .expect("the name");
-    assert_eq!(name.style, name_style(Tone::Settled, &theme));
+    assert_eq!(name.style, crate::components::content_text(&theme));
 }
 
 #[test]

@@ -25,8 +25,8 @@ use ratatui::{
 };
 
 /// Whether a side-panel row is still in play. Its name reads the same
-/// either way ([`name_style`]); the row's marker and its second tier say
-/// how it stands:
+/// either way, in [`crate::components::content_text`]; the row's marker
+/// and its second tier say how it stands:
 ///
 /// | tab       | `Active`                                 | `Settled`                                    |
 /// |-----------|------------------------------------------|----------------------------------------------|
@@ -52,12 +52,6 @@ impl Tone {
             Self::Settled
         }
     }
-}
-
-/// The name style of a row with `tone`. Both an active item and a settled
-/// one are content text: the words of the item, in the content face.
-pub(super) fn name_style(_tone: Tone, theme: &Theme) -> Style {
-    crate::components::content_text(theme)
 }
 
 /// Columns kept clear on each side of a panel's empty message.
@@ -133,11 +127,7 @@ mod tests {
     fn every_name_is_content_gray() {
         let theme = Theme::cyber();
         assert_eq!(
-            name_style(Tone::Active, &theme).fg,
-            Some(theme.colors.list_primary)
-        );
-        assert_eq!(
-            name_style(Tone::Settled, &theme).fg,
+            crate::components::content_text(&theme).fg,
             Some(theme.colors.list_primary)
         );
         assert_eq!(Tone::active_if(true), Tone::Active);

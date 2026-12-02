@@ -54,11 +54,12 @@ fn low_on(stage: &Stage, band: &aura_ui_terminal::ListBand, k: u16) -> Point {
         shell.metrics.origin(shell.grid_area(), shell.cols),
     );
     let bar = tab_bar::height(&shell.metrics);
-    let cols = usize::from(shell.cols);
-    let (top, height) = crate::paint::painted_row(band, shell.metrics, &shell.cells, cols, k);
+    let grid = (shell.cells.as_slice(), usize::from(shell.cols));
+    let (top, next) = crate::paint::band_row_span(band, shell.metrics, grid, k);
+    let band_top = origin.y + bar + f32::from(band.rows.start) * cell.height;
     Point::new(
         origin.x + (f32::from(band.columns.start) + 8.0) * cell.width,
-        origin.y + bar + top + height * 0.9,
+        band_top + top + (next - top) * 0.9,
     )
 }
 

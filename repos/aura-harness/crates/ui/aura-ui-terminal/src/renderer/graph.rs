@@ -3,7 +3,7 @@
 //! metadata and links in a modal. Nodes linked to the selection are
 //! marked in the tree.
 
-use super::chrome::{body_block, pad_top, render_scrollbar, ScrollView};
+use super::chrome::{body_block, render_scrollbar, ScrollView};
 use super::header::HeaderInfo;
 use super::side_list::render_empty;
 use super::text::display_width;
@@ -153,7 +153,7 @@ fn render_frame(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
-    pad_top(inner)
+    inner
 }
 
 /// The `visible` rows of the tree from `first`, `width` columns wide.

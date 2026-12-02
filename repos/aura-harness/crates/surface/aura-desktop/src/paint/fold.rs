@@ -14,6 +14,7 @@ use super::View;
 use crate::scene::Quad;
 use crate::tab_bar;
 use aura_ui_terminal::ListBand;
+use ratatui::buffer::Cell;
 use std::ops::Range;
 
 /// A list part way between closed and open, in step with its chevron.
@@ -92,14 +93,12 @@ pub(crate) fn children_of(
 
 /// Where the fold sits in the window, and how far it is open.
 struct Place<'a> {
-    metrics: crate::grid::Metrics,
-    bands: &'a [ListBand],
+    rows: Rows<'a>,
     opening: bool,
     open: f32,
     start: u16,
     end: u16,
     shift: u16,
-    origin_y: i32,
     left: i32,
     right: i32,
     max_h: u32,
@@ -118,29 +117,28 @@ impl<'a> Place<'a> {
         }
         let metrics = view.metrics;
         let (origin_x, origin_y) = grid_origin(view);
-        let top = row_top(metrics, view.bands, origin_y, fold.start);
-        let gap = row_top(
+        let rows = Rows {
             metrics,
-            view.bands,
+            bands: view.bands,
+            grid: (view.cells, usize::from(view.cols)),
             origin_y,
-            fold.start.saturating_add(fold.shift),
-        ) - top;
+        };
+        let top = rows.top(fold.start);
+        let gap = rows.top(fold.start.saturating_add(fold.shift)) - top;
         if gap <= 0 {
             return None;
         }
         let open = fold.open.clamp(0.0, 1.0);
         let shown = (open * gap as f32).round() as i32;
-        let bottom = row_top(metrics, view.bands, origin_y, fold.end).max(top);
+        let bottom = rows.top(fold.end).max(top);
         let width = metrics.cell.width;
         Some(Self {
-            metrics,
-            bands: view.bands,
+            rows,
             opening: fold.opening,
             open,
             start: fold.start,
             end: fold.end,
             shift: fold.shift,
-            origin_y,
             left: (origin_x + (fold.columns.start as f32 - 0.4) * width).round() as i32,
             right: (origin_x + (fold.columns.end as f32 + 0.4) * width).round() as i32,
             max_h: max_row(metrics, view.bands),
@@ -165,7 +163,7 @@ impl<'a> Place<'a> {
         if cy < self.top || cy >= self.viewport.end {
             return None;
         }
-        let row = row_at(self.metrics, self.bands, self.origin_y, cy);
+        let row = self.rows.at(cy);
         (row >= self.start && row < self.end).then_some(row)
     }
 
@@ -188,13 +186,11 @@ impl<'a> Place<'a> {
 
     /// Pixels `row` is drawn below where the settled frame painted it.
     fn slide(&self, row: u16) -> i32 {
-        let here = row_top(self.metrics, self.bands, self.origin_y, row);
+        let here = self.rows.top(row);
         let delta = if self.opening {
-            let from = row.saturating_sub(self.shift);
-            here - row_top(self.metrics, self.bands, self.origin_y, from)
+            here - self.rows.top(row.saturating_sub(self.shift))
         } else {
-            let to = row.saturating_add(self.shift);
-            row_top(self.metrics, self.bands, self.origin_y, to) - here
+            self.rows.top(row.saturating_add(self.shift)) - here
         };
         let along = (self.open * delta as f32).round() as i32;
         if self.opening {
@@ -214,41 +210,51 @@ fn grid_origin(view: &View<'_>) -> (f32, i32) {
     (origin.x, (bar + origin.y) as i32)
 }
 
-/// Where grid row `y` is painted, the top of its quads.
-fn row_top(metrics: crate::grid::Metrics, bands: &[ListBand], origin_y: i32, y: u16) -> i32 {
-    let cell = metrics.cell.height as i32;
-    let row_top = origin_y + i32::from(y) * cell;
-    let Some(band) = band_at(bands, metrics.cell.height, y) else {
-        return row_top;
-    };
-    let k = y - band.rows.start;
-    let rel = if k < band.shown {
-        f32::from(k) * f32::from(band.tall)
-    } else {
-        f32::from(band.shown) * f32::from(band.tall)
-            + f32::from(k - band.shown) * metrics.cell.height
-    };
-    let band_top = row_top - (f32::from(k) * metrics.cell.height).round() as i32;
-    band_top + rel.round() as i32
+/// Where the grid's rows are painted, a stretched list band's at the
+/// pitch the band painter gives them ([`super::band_row_span`]).
+#[derive(Clone, Copy)]
+struct Rows<'a> {
+    metrics: crate::grid::Metrics,
+    bands: &'a [ListBand],
+    /// The grid's cells and its width, whose borders a band reaches into
+    grid: (&'a [Cell], usize),
+    /// The window's y of the grid's first row
+    origin_y: i32,
 }
 
-/// The grid row whose painted span holds `px`, a window y.
-fn row_at(metrics: crate::grid::Metrics, bands: &[ListBand], origin_y: i32, px: i32) -> u16 {
-    let cell = (metrics.cell.height as i32).max(1);
-    let guess = ((px - origin_y) / cell).clamp(0, i32::from(u16::MAX));
-    let mut y = u16::try_from(guess).unwrap_or(0);
-    while y > 0 && row_top(metrics, bands, origin_y, y) > px {
-        y -= 1;
+impl Rows<'_> {
+    /// Where grid row `y` is painted, the top of its quads.
+    fn top(self, y: u16) -> i32 {
+        let metrics = self.metrics;
+        let cell = metrics.cell.height as i32;
+        let row_top = self.origin_y + i32::from(y) * cell;
+        let Some(band) = band_at(self.bands, metrics.cell.height, y) else {
+            return row_top;
+        };
+        let k = y - band.rows.start;
+        let (rel, _) = super::band_row_span(band, metrics, self.grid, k);
+        let band_top = row_top - (f32::from(k) * metrics.cell.height).round() as i32;
+        band_top + rel.round() as i32
     }
-    while y < u16::MAX {
-        let next = row_top(metrics, bands, origin_y, y + 1);
-        if next > row_top(metrics, bands, origin_y, y) && next <= px {
-            y += 1;
-        } else {
-            break;
+
+    /// The grid row whose painted span holds `px`, a window y.
+    fn at(self, px: i32) -> u16 {
+        let cell = (self.metrics.cell.height as i32).max(1);
+        let guess = ((px - self.origin_y) / cell).clamp(0, i32::from(u16::MAX));
+        let mut y = u16::try_from(guess).unwrap_or(0);
+        while y > 0 && self.top(y) > px {
+            y -= 1;
         }
+        while y < u16::MAX {
+            let next = self.top(y + 1);
+            if next > self.top(y) && next <= px {
+                y += 1;
+            } else {
+                break;
+            }
+        }
+        y
     }
-    y
 }
 
 /// The tallest a list row is painted, plus a little, so a row's quads
