@@ -216,6 +216,8 @@ mod tests {
             status,
             assignee: None,
             proof: None,
+            needs_user: None,
+            after: None,
         }
     }
 

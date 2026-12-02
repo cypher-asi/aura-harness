@@ -298,6 +298,25 @@ impl Inbox {
     pub(crate) fn owed_by(&self, agent: AgentId) -> usize {
         lock(&self.state).owed.get(&agent).map_or(0, Vec::len)
     }
+
+    /// The todos of `from` that a member owes it a report for, each with
+    /// that member: the work `from` handed out and hasn't heard back on.
+    /// Work it took back doesn't count.
+    pub(crate) fn owed_todos(&self, from: AgentId) -> HashMap<String, AgentId> {
+        let state = lock(&self.state);
+        state
+            .owed
+            .iter()
+            .flat_map(|(agent, owed)| owed.iter().map(move |owed| (*agent, owed)))
+            .filter(|(_, owed)| owed.from == from && !owed.withdrawn)
+            .filter_map(|(agent, owed)| Some((owed.todo.clone()?, agent)))
+            .collect()
+    }
+
+    /// Whether the user stopped `agent` to carry on ([`Self::park`]).
+    pub(crate) fn is_parked(&self, agent: AgentId) -> bool {
+        lock(&self.state).parked.contains(&agent)
+    }
 }
 
 /// The hub, for the tools of kernels built before it exists; set once it

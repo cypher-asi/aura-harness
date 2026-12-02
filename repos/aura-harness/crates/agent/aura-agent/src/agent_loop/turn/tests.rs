@@ -13,6 +13,8 @@ fn state_with_todos(statuses: &[TodoStatus], last_reply: &str) -> LoopState {
                 status: *status,
                 assignee: None,
                 proof: None,
+                needs_user: None,
+                after: None,
             })
             .collect(),
         ..AgentLoopConfig::for_agent("claude-test-model")
@@ -35,6 +37,28 @@ fn nudges_toward_in_progress_item_first() {
     );
     let nudge = open_todo_nudge(&mut state).expect("open items should nudge");
     assert!(nudge.contains("step 2"), "{nudge}");
+}
+
+#[test]
+fn nudges_past_items_that_wait_and_not_at_all_when_all_wait() {
+    let mut state = state_with_todos(
+        &[
+            TodoStatus::InProgress,
+            TodoStatus::Pending,
+            TodoStatus::Pending,
+        ],
+        "Pushed step 0.",
+    );
+    state.result.todos[0].needs_user = Some("sign in to Render".into());
+    state.result.todos[1].after = Some("2".into());
+    let nudge = open_todo_nudge(&mut state).expect("step 2 can start");
+    assert!(nudge.contains("step 2"), "{nudge}");
+
+    state.result.todos[2].needs_user = Some("pay for the plan".into());
+    assert!(
+        open_todo_nudge(&mut state).is_none(),
+        "every open item waits"
+    );
 }
 
 #[test]

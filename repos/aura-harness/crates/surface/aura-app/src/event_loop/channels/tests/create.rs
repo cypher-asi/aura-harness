@@ -104,9 +104,17 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
         "never how to do it",
         "subagents included, is its own call",
         "with a blank line between them",
+        "You decide.",
+        "Never wait for an approval, a pick or a go-ahead.",
+        "Run independent work side by side",
+        "Set `after` on a todo",
+        "Set that todo's `needs_user`",
+        "Lead with the result or the choice you made.",
     ] {
         assert!(prompt.contains(rule), "{rule}: {prompt}");
     }
+    let nobody = format!("marks \"{}\"", super::super::open_todos::NOBODY_ON_IT);
+    assert!(prompt.contains(&nobody), "{nobody}: {prompt}");
     assert!(prompt.ends_with("</channel>"));
 
     let outsider = lock(&fixture.hub.registry).active().agent_id();

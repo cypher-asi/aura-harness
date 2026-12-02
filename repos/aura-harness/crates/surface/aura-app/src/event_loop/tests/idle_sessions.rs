@@ -91,6 +91,8 @@ async fn a_session_let_go_of_reopens_with_its_conversation_and_todos() {
         status: aura_exec_tools::todo::TodoStatus::Pending,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     }];
     let texts = |messages: &[aura_model::Message]| -> Vec<String> {
         messages

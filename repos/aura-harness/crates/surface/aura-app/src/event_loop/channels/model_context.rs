@@ -13,9 +13,7 @@
 
 use super::chat::DIGEST_HEADER;
 use super::is_coordinator;
-use aura_exec_tools::todo::TodoItem;
 use aura_model::{ContentBlock, Message, Role};
-use std::fmt::Write as _;
 
 /// Exchanges kept verbatim. An exchange is a user prompt and everything
 /// up to the next one, tool results included.
@@ -40,23 +38,6 @@ pub(crate) fn prepare_model_context(definition: Option<&str>, messages: &mut Vec
     if is_coordinator(definition) {
         slim(messages);
     }
-}
-
-/// The open todos, for the current turn's preamble. Closed items are
-/// left out. `None` when nothing is open, so a finished list adds no
-/// bytes. Stored copies are stripped on the next turn ([`slim`]).
-pub(crate) fn open_todos_block(todos: &[TodoItem]) -> Option<String> {
-    let mut lines = String::new();
-    for todo in todos.iter().filter(|todo| todo.status.is_open()) {
-        let _ = writeln!(
-            lines,
-            "- {} {}: {}",
-            todo.status.checkbox(),
-            todo.id,
-            flat(&todo.content)
-        );
-    }
-    (!lines.is_empty()).then(|| format!("<open_todos>\n{lines}</open_todos>"))
 }
 
 /// `parts` joined for a turn's preamble, skipping the empty ones.
@@ -209,7 +190,8 @@ fn first_sentence(text: &str) -> String {
     sentence
 }
 
-fn flat(text: &str) -> String {
+/// `text` on one line, its runs of whitespace made single spaces.
+pub(super) fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -306,7 +288,6 @@ fn strip_digest(text: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use crate::agent_definitions::COORDINATOR_DEFINITION;
-    use aura_exec_tools::todo::TodoStatus;
     use aura_model::ToolResultContent;
 
     fn preamble(body: &str) -> Message {
@@ -453,30 +434,5 @@ mod tests {
             !earlier.contains("done 0."),
             "the oldest lines are the ones dropped"
         );
-    }
-
-    #[test]
-    fn open_todos_are_the_ones_still_to_do() {
-        let todos = vec![
-            item("1", "Ship the footer", TodoStatus::InProgress),
-            item("2", "Write the tests", TodoStatus::Pending),
-            item("3", "Old work", TodoStatus::Completed),
-        ];
-        let block = open_todos_block(&todos).unwrap();
-        assert!(block.starts_with("<open_todos>\n"), "{block}");
-        assert!(block.contains("[~] 1: Ship the footer"), "{block}");
-        assert!(block.contains("[ ] 2: Write the tests"), "{block}");
-        assert!(!block.contains("Old work"), "{block}");
-        assert!(open_todos_block(&todos[2..]).is_none());
-    }
-
-    fn item(id: &str, content: &str, status: TodoStatus) -> TodoItem {
-        TodoItem {
-            id: id.to_string(),
-            content: content.to_string(),
-            status,
-            assignee: None,
-            proof: None,
-        }
     }
 }
