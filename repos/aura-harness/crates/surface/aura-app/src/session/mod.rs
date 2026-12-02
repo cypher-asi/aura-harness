@@ -425,6 +425,7 @@ async fn launch(
     run.record_panel.set(session.agent_id());
     let quit = CancellationToken::new();
     let loop_quit = quit.clone();
+    stop_background_on_quit(Arc::clone(&harness.background), quit.clone());
     let handle = tokio::spawn(async move {
         let mut agent_loop = run.agent_loop;
         let ctx = event_loop::EventLoopContext {
@@ -449,6 +450,16 @@ async fn launch(
         background: harness.background,
         quit,
     })
+}
+
+/// Stop the agents' background commands once `quit` is cancelled, by
+/// [`SessionTask::finish`] or by a power stop, whose build check must not
+/// wait on an agent's `cargo test` holding Cargo's lock.
+fn stop_background_on_quit(background: Arc<dyn BackgroundProcessHook>, quit: CancellationToken) {
+    tokio::spawn(async move {
+        quit.cancelled().await;
+        event_loop::processes::stop_background_commands(background.as_ref());
+    });
 }
 
 /// Send the UI the lists, the channels and `agent_id`, the agent the

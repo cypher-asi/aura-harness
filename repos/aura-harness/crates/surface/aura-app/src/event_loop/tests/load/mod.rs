@@ -307,7 +307,7 @@ async fn drive(
         stop: Arc::clone(&stop),
     };
     let mut started = startup::Startup::finished();
-    let ((), (), kept) = tokio::join!(
+    let (_, (), kept) = tokio::join!(
         run::run_loop(state, inbox, &mut started),
         driver.run(),
         clock(hub, (stop, measuring), quit, span)

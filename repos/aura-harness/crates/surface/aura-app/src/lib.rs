@@ -38,6 +38,7 @@ mod local_git;
 pub mod local_store;
 mod long_run;
 pub mod model_selection;
+pub mod power;
 pub(crate) mod previews;
 pub mod priority;
 pub mod project_instructions;

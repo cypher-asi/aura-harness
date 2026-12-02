@@ -7,7 +7,8 @@ mod panels;
 mod session;
 
 use super::{App, NotificationType};
-use crate::{events::UiEvent, terminal::KeyResult};
+use crate::events::{PowerStop, UiEvent};
+use crate::terminal::KeyResult;
 
 /// The word that sends a message in plan mode, wherever it is typed.
 const PLAN_WORD: &str = "/plan";
@@ -79,6 +80,9 @@ impl App {
         if matches!(cmd.as_str(), "quit" | "exit" | "q") {
             return self.quit_command();
         }
+        if self.power_command(&cmd) {
+            return KeyResult::continue_running();
+        }
         // Each domain handles its own commands and reports whether `cmd`
         // was one of them; the names never overlap.
         let handled = self.session_command(&cmd, arg)
@@ -97,6 +101,18 @@ impl App {
     fn quit_command(&self) -> KeyResult {
         self.send_command_event(UiEvent::Quit);
         KeyResult::quit()
+    }
+
+    /// `/shutdown`, `/restart` and `/forcequit`: the power menu's choices,
+    /// for a terminal, which has no power box. Whether `cmd` was one.
+    fn power_command(&mut self, cmd: &str) -> bool {
+        match cmd {
+            "shutdown" => self.start_power_stop(PowerStop::Shutdown),
+            "restart" => self.start_power_stop(PowerStop::Restart),
+            "forcequit" | "force-quit" => self.ask_force_quit(),
+            _ => return false,
+        }
+        true
     }
 
     /// Send `event` to the event loop, if there is one.

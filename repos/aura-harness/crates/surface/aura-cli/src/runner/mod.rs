@@ -12,7 +12,7 @@ use crate::last_selection;
 
 use anyhow::Context;
 use aura_app::session;
-use aura_ui_terminal::{components::syntax, AlertSettings, App, Terminal, Theme};
+use aura_ui_terminal::{components::syntax, AlertSettings, App, PowerExit, Terminal, Theme};
 use clap::Parser;
 use tracing::{info, warn};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
@@ -414,6 +414,8 @@ async fn run_terminal(
     approval: Option<aura_core_modes::ApprovalLevel>,
 ) -> anyhow::Result<()> {
     aura_app::app_log::start();
+    // A restart from the power menu starts the app as it started now.
+    let relaunch = aura_app::power::Relaunch::capture();
     let theme = Theme::by_name(&args.theme);
     let mut options = session::SessionOptions {
         approval,
@@ -443,16 +445,28 @@ async fn run_terminal(
     let mut terminal = Terminal::new(theme)?;
     let ran = terminal.run(&mut app);
     let selection = app.last_selection();
+    let exit = app.power_exit();
     // Shutting down can take a few seconds while running turns end and
     // save their sessions: give the screen back first, and close the
     // commands channel so the session's last updates don't wait on a full
     // channel nobody reads any more.
     drop(terminal);
     drop(app);
+    if exit == Some(PowerExit::Force) {
+        // Force quit stops nothing; the screen is the user's again.
+        warn!("Force quit");
+        std::process::exit(0);
+    }
     last_selection::save(selection_file, selection).await;
     let finished = session.task.finish().await;
     ran?;
-    finished
+    finished?;
+    if exit == Some(PowerExit::Relaunch) {
+        let relaunch = relaunch.context("reading how the app was started")?;
+        info!(exe = %relaunch.exe.display(), "Restarting");
+        relaunch.exec().context("starting the app again")?;
+    }
+    Ok(())
 }
 
 // ============================================================================
@@ -469,32 +483,4 @@ async fn run_headless(args: RunArgs) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_hello_world_message_exact() {
-        assert_eq!(hello_world_message(), "Hello, World!");
-    }
-
-    #[test]
-    fn only_the_terminal_ui_runs_agents_below_itself() {
-        let lowers = |args: &[&str]| {
-            let cli = Cli::try_parse_from(args).expect("parses");
-            runtime_thread_start(&cli).is_some()
-        };
-        assert!(lowers(&["aura", "--terminal"]));
-        assert!(lowers(&["aura", "run"]));
-        assert!(
-            !lowers(&["aura", "run", "--ui", "none"]),
-            "the headless node"
-        );
-        assert!(!lowers(&["aura", "-p", "hi"]));
-        assert!(!lowers(&["aura", "whoami"]));
-    }
-
-    #[test]
-    fn test_hello_world_prints() {
-        hello_world();
-    }
-}
+mod tests;

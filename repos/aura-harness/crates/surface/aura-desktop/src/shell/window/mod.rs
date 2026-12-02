@@ -29,6 +29,7 @@ use crate::geom::{Point, Size};
 use crate::scene::Scene;
 use crate::text;
 use anyhow::Context;
+use aura_ui_terminal::PowerExit;
 use inbox::{pump, Inbox, Intake};
 use pacing::Pacer;
 use std::path::PathBuf;
@@ -83,8 +84,13 @@ struct Handler {
 ///
 /// # Errors
 ///
-/// Fails when the window can't be opened or drawn into.
-pub fn run(handles: Handles, options: &Options, launched: Instant) -> anyhow::Result<()> {
+/// Fails when the window can't be opened or drawn into. Returns how a
+/// power menu said the app ends, when one closed the window.
+pub fn run(
+    handles: Handles,
+    options: &Options,
+    launched: Instant,
+) -> anyhow::Result<Option<PowerExit>> {
     let event_loop = EventLoop::<Wake>::with_user_event()
         .build()
         .context("starting the event loop")?;
@@ -122,7 +128,8 @@ pub fn run(handles: Handles, options: &Options, launched: Instant) -> anyhow::Re
     event_loop
         .run_app(&mut handler)
         .context("running the event loop")?;
-    handler.failure.map_or(Ok(()), Err)
+    let exit = handler.shell.power_exit();
+    handler.failure.map_or(Ok(exit), Err)
 }
 
 /// The least time between two frames on a display that refreshes
