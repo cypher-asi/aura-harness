@@ -156,7 +156,7 @@ fn an_edit_whose_message_already_ran_is_sent_as_new_and_then_the_draft_returns()
     assert!(
         matches!(
             sent.as_slice(),
-            [UiEvent::UserMessage { text, images, .. }] if text == "first!" && images.is_empty()
+            [UiEvent::UserMessage { text, attachments: images, .. }] if text == "first!" && images.is_empty()
         ),
         "{sent:?}"
     );

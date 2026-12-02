@@ -161,7 +161,7 @@ async fn show_prompt(
         )))
         .await;
     }
-    if !prompt.images.is_empty() {
+    if !prompt.attachments.is_empty() {
         system(
             state,
             agent,

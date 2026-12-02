@@ -383,10 +383,12 @@ mod tests {
     #[test]
     fn edit_replaces_a_message_and_keeps_its_images() {
         let mut queues = WorkQueues::default();
-        let image = aura_ui::events::ImageAttachment {
+        let image = aura_ui::events::Attachment {
+            kind: aura_ui::events::AttachmentKind::Image,
+            name: "a.png".to_string(),
             media_type: "image/png".to_string(),
-            data: "AAAA".to_string(),
-            bytes: 3,
+            data: vec![0, 0, 0].into(),
+            label: 1,
         };
         queues.push_back(
             agent(),
@@ -404,7 +406,7 @@ mod tests {
         let Some(Work::Prompt { prompt, .. }) = queues.pop_front(agent()) else {
             panic!("the message is still queued");
         };
-        assert_eq!(prompt.images.len(), 1);
+        assert_eq!(prompt.attachments.len(), 1);
         assert!(prompt.mentions);
     }
 

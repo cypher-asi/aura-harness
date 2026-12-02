@@ -33,6 +33,7 @@ pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary,
     SpawnedByView, StartStep,
 };
+pub use views::attachments::{Attachment, AttachmentKind, AttachmentView};
 pub use views::boot::{BootHistory, BootLogLine, BootPlanStep, BootStageState, BootUpdate};
 pub use views::channels::{
     is_typed_prompt, merge_timeline, nest_members, prompt_key, wants_summary, ChannelPostAuthor,
@@ -52,8 +53,7 @@ pub use views::merge_queue::{
     MergeStateView, QUEUE_ACTION_SCHEME,
 };
 pub use views::messages::{
-    ActivityData, FileDiffData, ImageAttachment, MessageData, MessageRole, ModelOptionView,
-    ToolData,
+    ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ToolData,
 };
 pub use views::plans::{PlanView, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};

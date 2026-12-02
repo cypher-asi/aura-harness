@@ -100,7 +100,9 @@ fn typed_task(hub: &AgentHub, agent: AgentId, prompt: &Prompt) -> bool {
 /// like ([`plan_mode::is_build_phrase`]).
 fn asks_to_build(prompt: &Prompt) -> bool {
     prompt.request == Request::Build
-        || (prompt.mentions && prompt.images.is_empty() && plan_mode::is_build_phrase(&prompt.text))
+        || (prompt.mentions
+            && prompt.attachments.is_empty()
+            && plan_mode::is_build_phrase(&prompt.text))
 }
 
 /// How `agent`'s turn for `prompt` plans its task, if it does

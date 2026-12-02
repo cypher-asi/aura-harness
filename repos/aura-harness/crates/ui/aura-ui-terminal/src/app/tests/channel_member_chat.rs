@@ -218,7 +218,7 @@ fn test_plan_in_the_channels_chat_asks_for_a_planner_with_the_request() {
     assert!(
         matches!(
             sent.as_slice(),
-            [UiEvent::PlanInChannel { agent_id, text, images }]
+            [UiEvent::PlanInChannel { agent_id, text, attachments: images }]
                 if agent_id == "co"
                     && text == "design the login, like [image 1]"
                     && images.len() == 1
@@ -239,7 +239,7 @@ fn test_plan_in_the_channels_chat_asks_for_a_planner_with_the_request() {
     for _ in 0..2 {
         assert!(matches!(
             rx.try_recv(),
-            Ok(UiEvent::PlanInChannel { text, images, .. }) if text.is_empty() && images.is_empty()
+            Ok(UiEvent::PlanInChannel { text, attachments: images, .. }) if text.is_empty() && images.is_empty()
         ));
     }
     assert!(rx.try_recv().is_err());

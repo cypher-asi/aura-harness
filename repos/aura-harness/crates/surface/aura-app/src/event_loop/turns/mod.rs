@@ -20,7 +20,7 @@ use aura_agent_trace::RunRecorder;
 use aura_core_types::{AgentId, Hash, PromptPayload, RecordEntry, Route, RouteReason, Transaction};
 use aura_gate::live;
 use aura_model::{ContentBlock, ImageSource, Message, Role, ToolDefinition};
-use aura_ui::events::ImageAttachment;
+use aura_ui::events::Attachment;
 use aura_ui::UiCommand;
 use std::sync::Arc;
 use std::time::Instant;
@@ -46,8 +46,8 @@ pub(super) struct Prompt {
     /// Whether `@path` words in `text` attach files. Only text the user
     /// typed has mentions; a harness notice may quote `@` words verbatim.
     pub mentions: bool,
-    /// Images pasted into the message
-    pub images: Vec<ImageAttachment>,
+    /// Images and files attached to the message
+    pub attachments: Vec<Attachment>,
     /// What its turn is on the agent's task board
     pub request: Request,
     /// Context the model gets ahead of `text`, which the chat and the
@@ -69,12 +69,12 @@ pub(super) enum Request {
 }
 
 impl Prompt {
-    /// A message typed by the user, with the images pasted into it.
-    pub(super) const fn typed(text: String, images: Vec<ImageAttachment>) -> Self {
+    /// A message typed by the user, with what was attached to it.
+    pub(super) const fn typed(text: String, attachments: Vec<Attachment>) -> Self {
         Self {
             text,
             mentions: true,
-            images,
+            attachments,
             request: Request::New,
             preamble: None,
         }
@@ -86,7 +86,7 @@ impl Prompt {
         Self {
             text,
             mentions: false,
-            images: Vec::new(),
+            attachments: Vec::new(),
             request: Request::New,
             preamble: None,
         }
@@ -97,7 +97,7 @@ impl Prompt {
         Self {
             text,
             mentions: false,
-            images: Vec::new(),
+            attachments: Vec::new(),
             request: Request::Build,
             preamble: None,
         }
@@ -108,7 +108,7 @@ impl Prompt {
         Self {
             text,
             mentions: false,
-            images: Vec::new(),
+            attachments: Vec::new(),
             request: Request::Resume,
             preamble: None,
         }
@@ -120,7 +120,7 @@ impl Prompt {
         Self {
             text,
             mentions: false,
-            images: Vec::new(),
+            attachments: Vec::new(),
             request,
             preamble: None,
         }

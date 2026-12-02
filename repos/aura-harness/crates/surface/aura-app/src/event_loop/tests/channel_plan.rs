@@ -38,7 +38,7 @@ fn plan_in(coordinator: AgentId, text: &str) -> UiEvent {
     UiEvent::PlanInChannel {
         agent_id: coordinator.to_hex(),
         text: text.to_string(),
-        images: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 

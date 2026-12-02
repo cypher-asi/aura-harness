@@ -7,8 +7,7 @@ use super::agent_views::input_is_prompt_answer;
 use super::image_preview::{ImagePreview, ImageView};
 use super::{App, Dialog, ModalKind, NotificationType};
 use crate::clipboard::Clipboard;
-use crate::events::ImageAttachment;
-use base64::Engine;
+use crate::events::{Attachment, AttachmentKind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -30,7 +29,7 @@ const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 #[derive(Debug, Clone)]
 pub(crate) struct PendingImage {
     label: usize,
-    image: ImageAttachment,
+    image: Attachment,
     preview: Arc<ImagePreview>,
 }
 
@@ -137,10 +136,12 @@ impl App {
         let label = self.input.images.iter().map(|p| p.label).max().unwrap_or(0) + 1;
         self.input.images.push(PendingImage {
             label,
-            image: ImageAttachment {
+            image: Attachment {
+                kind: AttachmentKind::Image,
+                name: format!("image-{label}.{}", media_type.trim_start_matches("image/")),
                 media_type: media_type.to_string(),
-                data: base64::engine::general_purpose::STANDARD.encode(bytes),
-                bytes: bytes.len(),
+                data: bytes.into(),
+                label,
             },
             preview: ImagePreview::new(bytes.to_vec(), media_type),
         });
@@ -168,10 +169,7 @@ impl App {
 
     /// The images to send with `text`, and their previews for the chat,
     /// emptying the list either way.
-    pub(super) fn take_images(
-        &mut self,
-        text: &str,
-    ) -> (Vec<ImageAttachment>, Vec<Arc<ImagePreview>>) {
+    pub(super) fn take_images(&mut self, text: &str) -> (Vec<Attachment>, Vec<Arc<ImagePreview>>) {
         std::mem::take(&mut self.input.images)
             .into_iter()
             .filter(|p| text.contains(&image_chip(p.label)))

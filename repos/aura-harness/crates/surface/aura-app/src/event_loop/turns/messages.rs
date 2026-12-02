@@ -1,6 +1,7 @@
 //! The user message the model gets for a prompt.
 
 use super::*;
+use base64::Engine as _;
 
 /// Start checkpointing the files the turn answering `text` changes.
 pub(in crate::event_loop) fn begin_files(session: &AgentSession, text: &str) {
@@ -23,7 +24,7 @@ pub(in crate::event_loop) async fn model_message(
     let Prompt {
         text,
         mentions,
-        images,
+        attachments: images,
         preamble,
         ..
     } = prompt;
@@ -49,14 +50,14 @@ pub(in crate::event_loop) async fn model_message(
 
 /// A user message holding `images` and then `text`. Anthropic advises
 /// putting images before the text that refers to them.
-fn user_message_with_images(text: String, images: Vec<ImageAttachment>) -> Message {
+fn user_message_with_images(text: String, images: Vec<Attachment>) -> Message {
     let mut content: Vec<ContentBlock> = images
         .into_iter()
         .map(|image| ContentBlock::Image {
             source: ImageSource {
                 source_type: "base64".to_string(),
                 media_type: image.media_type,
-                data: image.data,
+                data: base64::engine::general_purpose::STANDARD.encode(&image.data),
             },
         })
         .collect();

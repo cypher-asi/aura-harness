@@ -71,10 +71,10 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::PlanInChannel {
             agent_id,
             text,
-            images,
+            attachments,
         } => {
             let coordinator = state.agent_or_active(&agent_id);
-            channels::start_planner(state, coordinator, text, images).await;
+            channels::start_planner(state, coordinator, text, attachments).await;
         }
         // `domain_of` routes no other event here.
         _ => {}

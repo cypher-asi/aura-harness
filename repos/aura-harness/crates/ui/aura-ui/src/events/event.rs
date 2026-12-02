@@ -1,6 +1,6 @@
 //! Events the UI sends to the application logic.
 
-use super::{BenchRequest, ImageAttachment, LogRequest, RewindScope};
+use super::{Attachment, BenchRequest, LogRequest, RewindScope};
 #[cfg(doc)]
 use super::{ProcessSummary, QueuedItemView, UiCommand};
 use crate::mode_command::{ApprovalLevel, PermissionMode};
@@ -18,9 +18,9 @@ pub enum UiEvent {
         /// Whether the chat already shows the message. It doesn't when the
         /// agent was busy and the message waits for its turn.
         shown: bool,
-        /// Images pasted into the message; `text` holds an `[image N]`
-        /// chip for each
-        images: Vec<ImageAttachment>,
+        /// Images and files attached to the message; `text` holds an
+        /// `[image N]` or `[file N]` chip for each
+        attachments: Vec<Attachment>,
     },
 
     /// User typed a shell command to run in the agent's workspace
@@ -465,9 +465,9 @@ pub enum UiEvent {
         agent_id: String,
         /// What to plan; empty leaves the planner waiting for it
         text: String,
-        /// Images pasted into the message; `text` holds an `[image N]`
-        /// chip for each
-        images: Vec<ImageAttachment>,
+        /// Images and files attached to the message; `text` holds an
+        /// `[image N]` or `[file N]` chip for each
+        attachments: Vec<Attachment>,
     },
     /// Something about workflows; see [`crate::events::WorkflowRequest`]
     WorkflowRequest(crate::events::WorkflowRequest),

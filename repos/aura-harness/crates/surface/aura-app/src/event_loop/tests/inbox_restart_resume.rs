@@ -14,7 +14,7 @@ use aura_agent::checkpoint::{SessionCheckpoint, SessionUsage};
 use aura_exec_tools::todo::task_report_line;
 use aura_exec_tools::{AgentControlHook, AgentMessage};
 use aura_model::{ContentBlock, Message, Role};
-use aura_ui::events::ImageAttachment;
+use aura_ui::events::{Attachment, AttachmentKind};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The saved file of `state`'s hub, as text.
@@ -192,11 +192,13 @@ async fn an_idle_member_owing_a_report_in_a_version_1_file_carries_on_at_once() 
 
 /// A message with `small` and an image too large to keep, a command, a
 /// `/build` and a `/compact`.
-fn every_kind(small: &ImageAttachment) -> [Work; 4] {
-    let huge = ImageAttachment {
+fn every_kind(small: &Attachment) -> [Work; 4] {
+    let huge = Attachment {
+        kind: AttachmentKind::Image,
+        name: "huge.png".into(),
         media_type: "image/png".into(),
-        data: "a".repeat(5 * 1024 * 1024),
-        bytes: 1,
+        data: vec![b'a'; 5 * 1024 * 1024].into(),
+        label: 2,
     };
     [
         Work::Prompt {
@@ -232,10 +234,13 @@ async fn every_kind_of_queued_work_comes_back_and_too_large_images_are_said() {
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
     owed::restore_saved(&mut state).await;
-    let small = ImageAttachment {
+    // Restored as it was saved: its name and chip come from its place.
+    let small = Attachment {
+        kind: AttachmentKind::Image,
+        name: "image-1".into(),
         media_type: "image/png".into(),
-        data: "iVBORw0KGgo=".into(),
-        bytes: 8,
+        data: b"\x89PNG\r\n\x1a\n".to_vec().into(),
+        label: 1,
     };
     for work in every_kind(&small) {
         state.queued.push_back(agent, work);
@@ -261,7 +266,7 @@ async fn every_kind_of_queued_work_comes_back_and_too_large_images_are_said() {
     let Some((_, Work::Prompt { prompt, .. })) = state.queued.items().into_iter().next() else {
         panic!("the message comes first");
     };
-    assert_eq!(prompt.images, [small], "the small image is kept");
+    assert_eq!(prompt.attachments, [small], "the small image is kept");
     assert!(prompt.mentions, "typed: its mentions attach");
 
     drain(&mut commands);
