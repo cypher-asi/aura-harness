@@ -39,6 +39,11 @@ impl Shell {
         if tab.tui.take_paste_request() {
             tab.tui.paste_from_clipboard();
         }
+        // The `+`, Alt+A or `/attach`: the input asks for a path, as in
+        // the terminal, until a native file picker is wired in.
+        if tab.tui.take_attach_request() {
+            tab.tui.ask_attach_path();
+        }
         let drawn = tab.terminal.backend().buffer().area;
         if (drawn.width, drawn.height) != (cols, rows) {
             let pixels = Size::new(f32::from(cols) * cell.width, f32::from(rows) * cell.height);

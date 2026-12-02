@@ -26,7 +26,7 @@ fn the_terminal_has_no_input_box_and_chat_gets_it_back() {
         Some('├'),
         "chat: the box's divider"
     );
-    assert!(rows[input].contains("→ "), "{:?}", rows[input]);
+    assert!(rows[input].contains("+  "), "{:?}", rows[input]);
 
     type_text(&mut app, "$");
     let rows = render_rows(&mut app, 120);
@@ -47,7 +47,7 @@ fn the_terminal_has_no_input_box_and_chat_gets_it_back() {
     let rows = render_rows(&mut app, 120);
     assert_eq!(app.chat_tab(), crate::app::ChatTab::Chat);
     assert_eq!(at(&rows, input - 1, left), Some('├'), "the box is back");
-    assert!(rows[input].contains("→ "), "{:?}", rows[input]);
+    assert!(rows[input].contains("+  "), "{:?}", rows[input]);
 }
 
 #[test]

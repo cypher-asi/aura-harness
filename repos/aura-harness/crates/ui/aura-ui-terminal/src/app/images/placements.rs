@@ -99,8 +99,8 @@ impl App {
                 .input
                 .images
                 .iter()
-                .find(|p| p.label == label)
-                .map(|p| Arc::clone(&p.preview))
+                .find(|p| p.is_image() && p.label == label)
+                .and_then(|p| p.preview.clone())
                 .filter(|p| p.graphics_png().is_some())
             else {
                 continue;

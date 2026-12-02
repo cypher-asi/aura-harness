@@ -85,7 +85,8 @@ impl App {
             || self.panel_command(&cmd, arg)
             || self.agent_command(&cmd, arg)
             || self.account_command(&cmd, arg)
-            || self.mode_command(&cmd, arg);
+            || self.mode_command(&cmd, arg)
+            || self.attach_command(&cmd, arg);
         if !handled {
             self.unknown_command(&cmd);
         }

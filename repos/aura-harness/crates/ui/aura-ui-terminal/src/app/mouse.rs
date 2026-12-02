@@ -119,7 +119,8 @@ impl App {
         }
         // An open context menu takes the click instead, as it may cover
         // the button.
-        if self.context_menu.is_none() && self.click_stop_button(mouse) {
+        let free = self.context_menu.is_none();
+        if free && (self.click_stop_button(mouse) || self.click_attach_button(mouse)) {
             return true;
         }
         if self.context_menu.is_none() && self.click_placement_switch(mouse) {
@@ -330,7 +331,9 @@ impl App {
     fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
         if panel == Pane::Chat
-            && (self.open_image_at(column, row) || self.copy_code_at(column, row))
+            && (self.remove_attachment_at(column, row)
+                || self.open_image_at(column, row)
+                || self.copy_code_at(column, row))
         {
             self.clear_selection();
             self.hover = None;
@@ -454,6 +457,9 @@ impl App {
     fn hovered_button(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if contains(self.areas.chat_expand, column, row) {
             return Some(HoverTarget::ExpandChat);
+        }
+        if contains(self.areas.input_attach, column, row) {
+            return Some(HoverTarget::AttachButton);
         }
         if contains(self.areas.input_stop, column, row) {
             return Some(HoverTarget::StopTurn);

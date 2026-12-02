@@ -52,7 +52,7 @@ mod keys;
 mod mouse;
 mod open;
 
-use super::{images::PendingImage, App};
+use super::{images::PendingAttachment, App};
 use crate::events::{QueuedItemView, UiEvent};
 use ratatui::layout::Rect;
 
@@ -149,7 +149,7 @@ struct QueueSelection {
 pub(crate) struct Draft {
     text: String,
     cursor: usize,
-    images: Vec<PendingImage>,
+    images: Vec<PendingAttachment>,
 }
 
 impl Draft {

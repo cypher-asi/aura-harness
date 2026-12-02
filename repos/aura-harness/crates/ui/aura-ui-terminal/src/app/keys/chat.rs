@@ -243,7 +243,9 @@ impl App {
                 NotificationType::Success,
             )));
         } else {
-            self.add_message(Message::new(MessageRole::User, &text).with_images(previews));
+            let files = crate::app::images::file_chips(&images);
+            let message = Message::new(MessageRole::User, &text).with_images(previews);
+            self.add_message(message.with_files(files));
             self.chat_state = AppState::Processing;
             self.status = "Thinking...".to_string();
         }

@@ -94,6 +94,7 @@ impl App {
             }
             AppState::IntegrationInput => self.handle_integration_input_key(key),
             AppState::WorkflowInput => self.handle_workflow_input_key(key),
+            AppState::AttachPath => self.handle_attach_path_key(key),
             _ => self.handle_normal_key(key),
         }
     }

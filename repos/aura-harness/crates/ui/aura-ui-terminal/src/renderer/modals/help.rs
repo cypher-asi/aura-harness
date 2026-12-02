@@ -11,7 +11,7 @@ use ratatui::{text::Line, Frame};
 const KEYS_WIDTH: usize = 24;
 
 /// The commands.
-const COMMANDS: [(&str, &str); 32] = [
+const COMMANDS: [(&str, &str); 33] = [
     ("/help", "Show this help"),
     ("/where", "Where the app writes its own log"),
     ("/new", "New session (reset context)"),
@@ -19,6 +19,7 @@ const COMMANDS: [(&str, &str); 32] = [
     ("/rewind [n] [code|chat]", "Undo to before turn n"),
     ("/diff [session]", "Files changed by last turn"),
     ("/gate /compare", "Gate's table, A/B run"),
+    ("/attach [path]", "Attach files to the message"),
     ("/clear", "Clear messages"),
     ("/context [text]", "Context panel (or its report)"),
     ("/compact [focus]", "Summarize older history now"),
@@ -47,10 +48,11 @@ const COMMANDS: [(&str, &str); 32] = [
 ];
 
 /// The keys.
-const KEYS: [(&str, &str); 20] = [
+const KEYS: [(&str, &str); 21] = [
     ("Enter / Shift+Enter", "Send / new line"),
     ("@path", "Attach a file or folder"),
     ("Ctrl+V", "Paste an image (or text)"),
+    ("+ / Alt+A", "Attach files (asks for a path)"),
     ("Ctrl+G", "Edit the input in $EDITOR"),
     ("$ / Esc", "Open the terminal / back to chat"),
     ("Shift+Tab", "Approval level (yolo→ask→strict)"),

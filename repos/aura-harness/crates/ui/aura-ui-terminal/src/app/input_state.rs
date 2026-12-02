@@ -1,7 +1,11 @@
 //! What the input box holds: the text and its cursor, the histories it
 //! recalls from, its menus, pasted images and scroll.
 
-use super::{images::PendingImage, mentions::MentionMenu, InputView};
+use super::{
+    images::{attach::AttachDraft, PendingAttachment},
+    mentions::MentionMenu,
+    InputView,
+};
 use crate::input::InputHistory;
 
 /// The input box's text, cursor, history, menus, images and scroll.
@@ -22,8 +26,12 @@ pub(crate) struct InputState {
     pub(crate) slash_dismissed: bool,
     /// `@` file picker shown while an `@path` word is typed
     pub(crate) mentions: MentionMenu,
-    /// Images pasted into the input, each under an `[image N]` chip
-    pub(crate) images: Vec<PendingImage>,
+    /// Images and files attached to the input, each under its chip
+    pub(crate) images: Vec<PendingAttachment>,
+    /// Whether files to attach were asked for before the next frame
+    pub(crate) attach_requested: bool,
+    /// The draft set aside while the input asks for a path to attach
+    pub(crate) attach_draft: Option<AttachDraft>,
     /// Whether Ctrl+V asked for the clipboard before the next frame
     pub(crate) paste_requested: bool,
     /// Where the wheel scrolled the input box's text, if it did

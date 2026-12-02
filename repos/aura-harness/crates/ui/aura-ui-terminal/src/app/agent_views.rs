@@ -113,8 +113,11 @@ const fn is_busy(state: AppState) -> bool {
 /// code, a key), not the chat's draft.
 pub(super) const fn input_is_prompt_answer(state: AppState) -> bool {
     use AppState::WorkflowInput as Name;
-    use AppState::{IntegrationInput as Key, LinkCode as Code, LoginEmail, LoginPassword};
-    matches!(state, LoginEmail | LoginPassword | Code | Key | Name)
+    use AppState::{AttachPath, IntegrationInput as Key, LinkCode as Code, LoginEmail};
+    matches!(
+        state,
+        LoginEmail | AppState::LoginPassword | Code | Key | Name | AttachPath
+    )
 }
 
 impl App {

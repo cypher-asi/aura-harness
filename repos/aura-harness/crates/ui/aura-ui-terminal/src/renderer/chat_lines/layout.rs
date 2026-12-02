@@ -328,6 +328,11 @@ impl Layout<'_> {
             }));
             lines.extend(more);
         }
+        if !self.terminal && members.len() == 1 {
+            lines.extend(super::super::images::message_file_lines(
+                members[0], self.theme,
+            ));
+        }
         images
     }
 }

@@ -25,7 +25,7 @@ const HEIGHT: u16 = 60;
 fn edges(app: &mut App) -> (usize, usize) {
     let rows = rows_of(app, HEIGHT);
     let (top, _) = header(&rows).expect("header");
-    let (input, _) = row_with(&rows, "→ ").expect("the input");
+    let (input, _) = row_with(&rows, "│ +  ").expect("the input");
     (top, input - top)
 }
 

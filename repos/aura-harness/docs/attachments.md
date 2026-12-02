@@ -1,10 +1,20 @@
 # Attachments
 
-A user message can carry files and images. In the chat input the `+` at
-the far left attaches them; each shows as a chip, `[image N]` or
-`[file N]`, in the text and in the ATTACHED strip above the input.
-Deleting a chip drops its attachment, so what is sent is what the input
-shows.
+A user message can carry files and images. Each shows as a chip,
+`[image N]` or `[file N]`, in the text and in the ATTACHED strip above
+the input, where its `✕` takes it off. Deleting a chip drops its
+attachment, so what is sent is what the input shows.
+
+## Attaching
+
+- Click the `+` at the far left of the chat input, press **Alt+A**, or
+  type `/attach`: the input asks `Attach file:` for a path (quoted,
+  `~/`, `file://` and `\ ` escapes work). Enter attaches it, Esc gives
+  back what was typed. `/attach <path>` attaches at once.
+- Paste an image (Ctrl+V), or paste the path of an image file.
+- In the desktop app, drop a file on the window. A dropped folder still
+  starts a project. The desktop asks for a path like the terminal does;
+  a native file picker is not wired in yet.
 
 ## What the agent gets
 
