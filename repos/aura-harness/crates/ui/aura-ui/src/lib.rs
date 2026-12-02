@@ -4,9 +4,10 @@
 //!
 //! What every AURA frontend shares, independent of how it draws: the
 //! [`UiEvent`] / [`UiCommand`] protocol between a UI and the agent event
-//! loop, input history, tool-call formatting, the sandbox file tree and
-//! the `/mode` parser. The ratatui terminal (`aura-ui-terminal`) and the
-//! native desktop app (`aura-desktop`) both build on it.
+//! loop, input history, tool-call formatting, the sandbox file tree, the
+//! `/mode` parser and the icons ([`icon::Icon`]). The ratatui terminal
+//! (`aura-ui-terminal`) and the native desktop app (`aura-desktop`) both
+//! build on it.
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +18,7 @@ pub mod flow;
 pub mod format;
 pub mod history;
 pub mod host;
+pub mod icon;
 pub mod inbox;
 pub mod mode_command;
 pub mod repo;

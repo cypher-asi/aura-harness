@@ -1,8 +1,40 @@
 # Icon library shortlist
 
-Status: proposal for the user to choose from. Nothing here is built yet,
-and no UI code changes with this doc. The rollout follows as its own
-task once a set is picked.
+Status: **adopted, IBM Carbon** (`@carbon/icons` 11.92.0, Apache-2.0).
+The license and a note of what we took are in
+`ui/aura-ui/assets/carbon/` (`LICENSE`, `NOTICE.md`). The rest of this
+doc is the proposal the set was picked from; "Using the icons" below
+says how the UI draws them now.
+
+## Using the icons
+
+- **One module.** `aura_ui::icon::Icon` (re-exported as
+  `aura_ui_terminal::Icon`) names every icon: `Add`, `Close`, `Send`,
+  `Stop`, `Edit`, `Copy`, `Folder`, `FolderOpen`, `Inbox`, `Archive`,
+  `Tools`, `Plug`, `Computer`, `Menu`, `Maximize`, `Restore`, `Cloud`,
+  `Home`, `Attach`, `File`, `Image`, `Settings`, `Search` and `Agent`.
+  UI code names an icon, never a character.
+- **In the terminal UI**, write `app.icon(Icon::Send)`. A terminal gets
+  `Icon::fallback()`, the Unicode glyph we drew before. The desktop
+  turns on `App::set_host_icons`, so it gets `Icon::hosted()`: a
+  private-use character from U+10F000, padded to the fallback's width,
+  so the layout is the same either way. Code without an `App` uses
+  `Icon::glyph(hosted)`.
+- **On the desktop**, `shapes::draw` fills a hosted icon from Carbon's
+  outline across its cell and the next, which must be blank, at the
+  largest even size that fits (16 px at the default font), nudged half a
+  pixel where that makes its lines sharper. Chrome that draws in pixels
+  calls `shapes::icon::icon_in(out, atlas, icon, rect, size, color)`.
+- **The outlines** are Carbon's path data, about 5.5 KB of strings in
+  `ui/aura-ui/src/icon/carbon.rs`, parsed by `icon/path.rs` (no SVG
+  files, fonts or new dependencies). To add an icon, add it to
+  `scripts/gen_carbon_icons.mjs`, run
+  `node repos/aura-harness/scripts/gen_carbon_icons.mjs`, then add the
+  variant and list it in `NOTICE.md`.
+
+Chevrons, status dots and rings, marks, spinners and box drawing keep
+their glyphs: they are drawn per cell already, and Carbon is too soft
+at 12 px inline.
 
 The goal is to replace the hand-picked Unicode glyphs we use as icons
 today (`▸` chevrons, `+` buttons, dots and arrows) with one real

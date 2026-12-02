@@ -1,0 +1,109 @@
+// Writes the IBM Carbon outlines the UI draws its icons from:
+// crates/ui/aura-ui/src/icon/carbon.rs, and the package's license beside
+// it in crates/ui/aura-ui/assets/carbon/LICENSE.
+//
+//   node repos/aura-harness/scripts/gen_carbon_icons.mjs
+//
+// It fetches the 32-unit SVGs of the pinned @carbon/icons from jsDelivr and
+// keeps only their path data, so nothing but strings is bundled. An icon
+// drawn with anything other than plain `<path d>` (a circle, a rect, a
+// transform, a fill rule or an opacity) stops it: the Rust side fills
+// paths with the nonzero rule and nothing else.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const VERSION = "11.92.0";
+const PACKAGE = `https://cdn.jsdelivr.net/npm/@carbon/icons@${VERSION}`;
+
+// The `Icon` variant each Carbon icon stands for, in `Icon::ALL` order.
+const ICONS = [
+  ["ADD", "add"],
+  ["CLOSE", "close"],
+  ["SEND", "send"],
+  ["STOP", "stop"],
+  ["EDIT", "edit"],
+  ["COPY", "copy"],
+  ["FOLDER", "folder"],
+  ["FOLDER_OPEN", "folder--open"],
+  ["INBOX", "email"],
+  ["ARCHIVE", "archive"],
+  ["TOOLS", "tools"],
+  ["PLUG", "plug"],
+  ["COMPUTER", "screen"],
+  ["MENU", "menu"],
+  ["MAXIMIZE", "maximize"],
+  ["RESTORE", "minimize"],
+  ["CLOUD", "cloud"],
+  ["HOME", "home"],
+  ["ATTACH", "attachment"],
+  ["FILE", "document"],
+  ["IMAGE", "image"],
+  ["SETTINGS", "settings"],
+  ["SEARCH", "search"],
+  ["AGENT", "bot"],
+];
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CRATE = join(HERE, "../crates/ui/aura-ui");
+
+async function fetchText(url) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`${url}: HTTP ${response.status}`);
+  }
+  return response.text();
+}
+
+// The `d` of every `<path>` in `svg`, refusing anything else drawn.
+function paths(name, svg) {
+  const body = svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+  const elements = body.match(/<[^>]+>/g) ?? [];
+  const out = [];
+  for (const element of elements) {
+    if (/^<title/.test(element) || /^<\/title/.test(element)) {
+      continue;
+    }
+    const path = element.match(/^<path d="([^"]+)"\s*\/>$/);
+    if (!path) {
+      throw new Error(`${name}: only plain <path d> is drawn, found ${element}`);
+    }
+    // One space for each run of whitespace, so the strings stay short.
+    out.push(path[1].replace(/\s+/g, " ").trim());
+  }
+  if (out.length === 0) {
+    throw new Error(`${name}: no paths`);
+  }
+  return out;
+}
+
+function rust(icons) {
+  const lines = [
+    `//! IBM Carbon's outlines (\`@carbon/icons\` ${VERSION}, Apache-2.0, see`,
+    "//! `assets/carbon/`): the SVG path data of each 32-unit icon, filled",
+    "//! with the nonzero rule. Written by `scripts/gen_carbon_icons.mjs`; do",
+    "//! not edit by hand.",
+    "",
+  ];
+  for (const { constant, name, data } of icons) {
+    lines.push(`/// Carbon's \`${name}\`.`);
+    lines.push(`pub(super) const ${constant}: &[&str] = &[`);
+    for (const d of data) {
+      lines.push(`    ${JSON.stringify(d)},`);
+    }
+    lines.push("];");
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+const icons = [];
+for (const [constant, name] of ICONS) {
+  const svg = await fetchText(`${PACKAGE}/svg/32/${name}.svg`);
+  icons.push({ constant, name, data: paths(name, svg) });
+}
+writeFileSync(join(CRATE, "src/icon/carbon.rs"), rust(icons));
+mkdirSync(join(CRATE, "assets/carbon"), { recursive: true });
+writeFileSync(join(CRATE, "assets/carbon/LICENSE"), await fetchText(`${PACKAGE}/LICENSE`));
+const bytes = icons.reduce((sum, icon) => sum + icon.data.join("").length, 0);
+console.log(`${icons.length} icons, ${bytes} bytes of path data`);
