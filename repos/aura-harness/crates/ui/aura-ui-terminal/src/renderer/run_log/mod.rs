@@ -105,7 +105,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
 }
 
 /// Draw the panel's border and clear what the chat tab left in `app`;
-/// returns the inner area below its blank top row, less a column each
+/// returns the inner area under its top border, less a column each
 /// side.
 fn reset_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
     let block = body_block(app.host_chrome(), theme);

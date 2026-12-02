@@ -160,7 +160,7 @@ fn a_list_rows_fill_runs_on_to_the_border_lines_at_the_lists_pitch() {
     band.capture(&buffer);
     band.cover(&buffer);
     let (quads, top) = paint(&buffer, &[pane], &[band]);
-    let y = top + 27;
+    let y = top + 36;
     let lines = spans(&quads, BLUE, y);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(
@@ -172,7 +172,7 @@ fn a_list_rows_fill_runs_on_to_the_border_lines_at_the_lists_pitch() {
         .filter(|q| q.fill == Fill::Solid && q.color[..3] == [200, 0, 0])
         .collect();
     assert!(
-        red.len() > 1 && red.iter().all(|q| q.h == 27),
-        "a list row tall"
+        red.len() > 1 && red.iter().all(|q| q.h == 36),
+        "a list row filling its half of the band"
     );
 }

@@ -4,8 +4,8 @@
 use crate::renderer::chrome::pad_sides;
 use ratatui::layout::Rect;
 
-/// The text area of the chat and the terminal in `area`, the body's rows
-/// below its blank top row. The terminal keeps to the panel's side
+/// The text area of the chat and the terminal in `area`, the body's rows.
+/// The terminal keeps to the panel's side
 /// padding, so output starts at the top left like a terminal's; the chat
 /// is inset as far, or a column on a narrow panel, stops at
 /// [`MAX_CHAT_WIDTH`] columns so long lines stay readable, then gives up

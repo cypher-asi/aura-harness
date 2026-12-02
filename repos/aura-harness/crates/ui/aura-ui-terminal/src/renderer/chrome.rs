@@ -2,10 +2,11 @@
 //! inside the border, the [`Body`] that holds the tab's rows and the
 //! scrollbar on its right border.
 //!
-//! Every panel keeps [`PAD_TOP`] blank rows under its top border, and its
-//! headings and text keep [`PAD_SIDE`] blank columns inside each side. A
-//! list's rows run from one border to the other, so a selected or hovered
-//! row's fill meets them, and keep their own blank at the left
+//! A panel's rows start on the first row under its top border and run to
+//! the last row above its bottom border. Its headings and text keep
+//! [`PAD_SIDE`] blank columns inside each side. A list's rows run from
+//! one border to the other, so a selected or hovered row's fill meets
+//! them, and keep their own blank at the left
 //! ([`ROW_INSET`](crate::components::ROW_INSET)), as do the heads over
 //! the columns of a list.
 
@@ -20,18 +21,18 @@ use ratatui::{
     Frame,
 };
 
-/// Rows a panel keeps blank under its top border.
-pub(super) const PAD_TOP: u16 = 1;
+/// Rows a panel keeps blank under its top border. None: the body fills
+/// from the top border to the bottom one.
+pub(super) const PAD_TOP: u16 = 0;
 
 /// Columns a panel's headings and text keep blank inside each side
-/// border. A cell is about twice as tall as it is wide, so two columns
-/// look as wide as the blank row on top.
+/// border.
 pub(super) const PAD_SIDE: u16 = 2;
 
-/// `inner` below its blank top row, where a panel's rows go. A body under
-/// three rows has none to spare and keeps them all.
+/// `inner`, where a panel's rows go. They used to start a blank row
+/// down; [`PAD_TOP`] is what that row was.
 pub(super) const fn pad_top(inner: Rect) -> Rect {
-    if inner.height < 3 {
+    if inner.height <= PAD_TOP {
         return inner;
     }
     Rect {
@@ -61,7 +62,7 @@ pub(super) const fn padded(inner: Rect) -> Rect {
 }
 
 /// Draw a panel's bordered body in `area`, below its header bar, returning
-/// where its rows go, below the blank top row ([`pad_top`]), when it has
+/// where its rows go ([`pad_top`]), when it has
 /// any. A `hosted` bar is open at the bottom, so the body's top border
 /// joins its sides.
 pub(super) fn render_body_block(
@@ -326,19 +327,17 @@ mod tests {
     use ratatui::{backend::TestBackend, Terminal};
 
     #[test]
-    fn a_body_keeps_a_blank_row_on_top_and_blank_columns_for_text() {
+    fn a_body_fills_its_rows_and_keeps_blank_columns_for_text() {
         let inner = Rect::new(1, 1, 20, 6);
-        assert_eq!(pad_top(inner), Rect::new(1, 2, 20, 5));
+        assert_eq!(pad_top(inner), inner, "rows start under the top border");
         assert_eq!(pad_sides(inner), Rect::new(3, 1, 16, 6));
-        assert_eq!(padded(inner), Rect::new(3, 2, 16, 5));
-        let short = Rect::new(1, 1, 20, 2);
-        assert_eq!(pad_top(short), short, "no row to spare");
+        assert_eq!(padded(inner), Rect::new(3, 1, 16, 6));
         let narrow = Rect::new(1, 1, 4, 6);
         assert_eq!(pad_sides(narrow), narrow, "no columns to spare");
 
         let body = Body::new(Rect::new(0, 0, 22, 8), pad_top(inner));
-        assert_eq!(body.rows(), Rect::new(1, 2, 20, 5), "rows meet the borders");
-        assert_eq!(body.visible(), 5);
+        assert_eq!(body.rows(), inner, "rows meet the borders");
+        assert_eq!(body.visible(), 6);
         assert_eq!(body.width(), 20);
         assert_eq!(body.text_width(), 16);
     }
@@ -366,21 +365,24 @@ mod tests {
     }
 
     fn right_border(rows: &[String]) -> String {
-        rows[2..5]
+        rows[1..5]
             .iter()
             .filter_map(|row| row.chars().last())
             .collect()
     }
 
     #[test]
-    fn a_document_sits_inside_the_padding_and_scrolls_when_longer_than_its_body() {
+    fn a_document_sits_inside_the_side_padding_and_scrolls_when_longer_than_its_body() {
         let rows = document(10, 2);
-        assert_eq!(rows[1].trim_matches('│').trim(), "", "{rows:?}");
-        assert!(rows[2].starts_with("│  line 2"), "{rows:?}");
-        assert!(rows[4].starts_with("│  line 4"), "no hint row: {rows:?}");
+        assert!(rows[1].starts_with("│  line 2"), "{rows:?}");
+        assert!(rows[4].starts_with("│  line 5"), "no hint row: {rows:?}");
         assert!(right_border(&rows).contains('┃'), "{rows:?}");
 
         let rows = document(2, 0);
-        assert_eq!(right_border(&rows), "│││", "a document that fits: {rows:?}");
+        assert_eq!(
+            right_border(&rows),
+            "││││",
+            "a document that fits: {rows:?}"
+        );
     }
 }

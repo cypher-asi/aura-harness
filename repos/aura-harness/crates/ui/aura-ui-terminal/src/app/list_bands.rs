@@ -9,9 +9,8 @@
 //! [`App::list_items`] (several), which cuts the area to the whole items
 //! that fit at the taller pitch. The list draws, scrolls and hit-tests
 //! those rows as it always does; it simply has fewer of them. The area is
-//! recorded as a [`ListBand`] for the front end, which paints the band's
-//! rows [`ListBand::tall`] pixels each and maps the pointer back through
-//! them. A side panel's info document is recorded as a flat band, its
+//! recorded as a [`ListBand`] for the front end, which paints the drawn
+//! rows so they fill the band and maps the pointer back through them. A side panel's info document is recorded as a flat band, its
 //! rows a cell tall ([`App::document_band`]): nothing in it is stretched,
 //! but a front end that paints the document from its view knows what was
 //! drawn over it, as it does over a list.
@@ -21,8 +20,8 @@
 //!   their area unchanged and record nothing, nor does `document_band`, so
 //!   a terminal draws exactly as before.
 //! - A band's rows below [`ListBand::shown`] are left blank by the list
-//!   (apart from its borders); the front end paints the first of them in
-//!   the pixels the taller rows leave at the band's bottom.
+//!   (apart from its borders). The front end shares the pixels those
+//!   rows stand for across the drawn lines, so the list fills the band.
 //! - A band keeps a copy of its cells as the panels drew them. Whatever is
 //!   drawn over them later (a menu, a notice, a dialog) is recorded as
 //!   covered, and a front end paints covered cells where the grid has

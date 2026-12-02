@@ -344,6 +344,9 @@ impl Painter {
             if band.is_some_and(|band| self.paint_in_band(brush, row, band, (&columns, borders))) {
                 continue;
             }
+            if self.paint_pinned(brush, row, &columns, borders) {
+                continue;
+            }
             let inside = body.as_ref().filter(|(body, ..)| {
                 usize::from(body.x) <= columns.start && columns.end <= usize::from(body.right())
             });

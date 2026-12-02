@@ -1,11 +1,11 @@
 //! Lists drawn at their taller pitch.
 //!
 //! The terminal UI lays each such list out in the rows that fit at
-//! [`ListBand::tall`] and records it as a [`ListBand`]. Here a band's
-//! drawn rows are painted [`ListBand::tall`] pixels tall each, from
-//! its top, and the blank rows it left under them follow at their own
-//! height, cut at the band's bottom. The band's columns include its
-//! panel's borders, so they stretch with the rows.
+//! [`ListBand::tall`] and records it as a [`ListBand`]. Here the band's
+//! drawn rows share its pixel span, so nothing is left blank under the
+//! last whole item, and a band against a panel's horizontal border runs
+//! on to that stroke. The band's columns include its panel's borders, so
+//! they stretch with the rows.
 //!
 //! What was drawn over a band after the panels (a menu, a notice) is
 //! painted where the grid has it, at a cell's height, over everything
@@ -25,10 +25,12 @@
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
+mod pitch;
+
 use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
-use crate::geom::{Color, Size};
+use crate::geom::Color;
 use crate::grid::Metrics;
 use crate::scene::{Layers, RowCache};
 use aura_ui_terminal::ListBand;
@@ -151,73 +153,17 @@ fn grid_cells<'r>(row: &'r Painted<'_>, band: &ListBand) -> Cow<'r, [Cell]> {
     }
 }
 
-/// Where a band's lines go, the one place every part of a list row is
-/// placed by: its drawn rows are `line` pixels each from the band's top,
-/// the rows it left blank `grid` pixels each under them. Text, glyphs,
-/// spinners, badges and highlights are all drawn by one brush whose cell
-/// is a line tall ([`Self::metrics`]), so each is centred in its line the
-/// same way; the pointer is mapped back through the same lines
-/// ([`cell_in_bands`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RowPitch {
-    /// A grid row's height
-    grid: f32,
-    /// A drawn row's height: a line of a list item
-    line: f32,
-    /// How many of the band's rows are drawn at `line`
-    shown: u16,
-}
-
-impl RowPitch {
-    fn of(metrics: Metrics, band: &ListBand) -> Self {
-        Self {
-            grid: metrics.cell.height,
-            line: f32::from(band.tall),
-            shown: band.shown,
-        }
-    }
-
-    /// The top of the band's row `k`, below the band's top.
-    fn top(self, k: u16) -> f32 {
-        if k < self.shown {
-            f32::from(k) * self.line
-        } else {
-            f32::from(self.shown) * self.line + f32::from(k - self.shown) * self.grid
-        }
-    }
-
-    /// The band's row at `into` pixels below its top.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn row_at(self, into: f32) -> u16 {
-        let stretched = f32::from(self.shown) * self.line;
-        if into < stretched {
-            (into / self.line).floor() as u16
-        } else {
-            self.shown + ((into - stretched) / self.grid).floor() as u16
-        }
-    }
-
-    /// The metrics of the brush that paints a drawn row: a cell a line
-    /// tall, so its text, glyphs and background fill the line, centred.
-    fn metrics(self, metrics: Metrics) -> Metrics {
-        Metrics {
-            cell: Size::new(metrics.cell.width, self.line),
-            ..metrics
-        }
-    }
-}
-
 /// The pieces of stretched rows already painted, one cache for each line
 /// height: a piece is only reused at the height it was built for, so a
 /// row a single-line list painted is never placed in a two-line item's
 /// shorter line, or the other way round.
 #[derive(Default)]
 pub(super) struct TallRows {
-    by_line: BTreeMap<u16, RowCache>,
+    by_line: BTreeMap<u32, RowCache>,
 }
 
 impl TallRows {
-    fn at(&mut self, line: u16) -> &mut RowCache {
+    fn at(&mut self, line: u32) -> &mut RowCache {
         self.by_line.entry(line).or_default()
     }
 
@@ -232,9 +178,11 @@ impl TallRows {
 }
 
 /// Whether `band`'s rows are painted a grid row tall, as a document's
-/// are, so nothing in it is stretched.
-fn is_flat(band: &ListBand, metrics: Metrics) -> bool {
-    (f32::from(band.tall) - metrics.cell.height).abs() < 0.5
+/// are, so nothing in it is stretched. A document pulled out to a border
+/// stroke is not: its rows share that taller span.
+fn is_flat(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize) -> bool {
+    let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
+    (pitch.line - metrics.cell.height).abs() < 0.5 && pitch.rise < 0.5 && pitch.drop < 0.5
 }
 
 /// The cells and content-face columns of `row` that the piece `columns`,
@@ -271,7 +219,7 @@ impl Painter {
         band: &ListBand,
         (columns, borders): (&Range<usize>, Borders),
     ) -> bool {
-        if !is_flat(band, brush.metrics) {
+        if !is_flat(band, brush.metrics, row.grid, row.cells.len()) {
             self.paint_band_piece(brush, row, band, (columns, borders));
             return true;
         }
@@ -300,12 +248,13 @@ impl Painter {
         band: &ListBand,
         (columns, borders): (&Range<usize>, Borders),
     ) {
-        let pitch = RowPitch::of(brush.metrics, band);
+        let pitch = pitch::RowPitch::of(brush.metrics, band, row.grid, row.cells.len());
         let k = row.y - band.rows.start;
         let pixels = |at: f32| at.round() as i32;
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
-        let rows = band.rows.end - band.rows.start;
-        let clip = band_top..band_top + pixels(f32::from(rows) * pitch.grid);
+        let rows = f32::from(band.rows.end - band.rows.start);
+        let clip =
+            (band_top - pixels(pitch.rise))..(band_top + pixels(rows * pitch.grid + pitch.drop));
         let (drawn, content) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let lines = grid_cells(row, band);
@@ -324,7 +273,7 @@ impl Painter {
                 square_left: ends.square_left,
                 square_right: ends.square_right,
             };
-            let cache = self.tall_rows.at(band.tall);
+            let cache = self.tall_rows.at(pitch.key());
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
@@ -344,6 +293,60 @@ impl Painter {
             let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[], 0);
             self.top.extend_lowered(quads, row.top);
         }
+    }
+
+    /// Paint the piece `columns` of a pinned row — the row a list band
+    /// ends on, with a horizontal border under it — half a cell taller,
+    /// so it meets that stroke. Returns whether this piece is one.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(super) fn paint_pinned(
+        &mut self,
+        brush: &mut Brush<'_>,
+        row: &Painted<'_>,
+        columns: &Range<usize>,
+        borders: Borders,
+    ) -> bool {
+        let Some(x) = u16::try_from(columns.start).ok() else {
+            return false;
+        };
+        let ends = row.bands.iter().any(|band| {
+            band.rows.end == row.y
+                && usize::from(band.columns.start) <= columns.start
+                && columns.end <= usize::from(band.columns.end)
+        });
+        let cols = row.cells.len();
+        if !ends
+            || pitch::hbar(row.grid, cols, row.y, x)
+            || !pitch::hbar(row.grid, cols, row.y.saturating_add(1), x)
+        {
+            return false;
+        }
+        let line = brush.metrics.cell.height * 1.5;
+        let mut stretched = Brush {
+            text: &mut *brush.text,
+            metrics: Metrics {
+                cell: crate::geom::Size::new(brush.metrics.cell.width, line),
+                ..brush.metrics
+            },
+            palette: brush.palette,
+            origin: brush.origin,
+            corner: 0,
+            above: &[],
+            below: &[],
+            square_left: borders.square_left(),
+            square_right: borders.square_right(),
+        };
+        let key = (line * 64.0).round() as u32;
+        let cache = self.tall_rows.at(key);
+        let quads = piece_quads(cache, &mut stretched, row.cells, columns, &row.content, 0);
+        self.frame.extend_lowered(quads, row.top);
+        self.paint_bleed(
+            &stretched,
+            (row.cells, row.cells),
+            (columns, borders),
+            (row.top, None),
+        );
+        true
     }
 }
 
@@ -427,21 +430,49 @@ fn piece_quads<'c>(
 pub fn cell_in_bands(
     bands: &[ListBand],
     metrics: Metrics,
+    cells: &[Cell],
+    cols: usize,
     cell: Position,
     offset: f32,
 ) -> Position {
-    let Some(band) = bands.iter().find(|band| {
-        band.rows.contains(&cell.y)
-            && band.columns.contains(&cell.x)
-            && !band.is_covered(cell.x, cell.y)
-    }) else {
+    let Some(band) = bands
+        .iter()
+        .find(|band| holds(band, metrics, cells, cols, cell))
+    else {
         return cell;
     };
-    let pitch = RowPitch::of(metrics, band);
-    let into = (offset - f32::from(band.rows.start) * pitch.grid).max(0.0);
+    let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
+    let grid_top = f32::from(band.rows.start) * pitch.grid;
+    let into = offset - (grid_top - pitch.rise);
+    if into < 0.0 {
+        return cell;
+    }
     let row = pitch.row_at(into);
     let last = band.rows.end.saturating_sub(1);
     Position::new(cell.x, (band.rows.start + row).min(last))
+}
+
+/// Whether `cell` is in `band` once the band reaches into the border
+/// strokes at its ends, and nothing was drawn over that spot.
+fn holds(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize, cell: Position) -> bool {
+    if !band.columns.contains(&cell.x) {
+        return false;
+    }
+    let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
+    let in_body = band.rows.contains(&cell.y);
+    let in_rise = pitch.rise > 0.0 && cell.y + 1 == band.rows.start;
+    let in_drop = pitch.drop > 0.0 && cell.y == band.rows.end;
+    if !(in_body || in_rise || in_drop) {
+        return false;
+    }
+    let y = if in_body {
+        cell.y
+    } else if in_rise {
+        band.rows.start
+    } else {
+        band.rows.end.saturating_sub(1)
+    };
+    !band.is_covered(cell.x, y)
 }
 
 #[cfg(test)]

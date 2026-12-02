@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::chrome::Chrome;
+use crate::geom::Size;
 use crate::grid::Palette;
 use crate::paint::{PanelList, View};
 use crate::scene::{Fill, Quad};
@@ -52,24 +53,28 @@ fn the_pointer_finds_the_row_drawn_under_it() {
     let bands = [band()];
     let at = |y: f32| {
         let plain = Position::new(3, (y / 18.0) as u16);
-        cell_in_bands(&bands, metrics(), plain, y).y
+        cell_in_bands(&bands, metrics(), &[], 0, plain, y).y
     };
+    // Two drawn rows share the band's 72 px, 36 each.
     assert_eq!(at(5.0), 0);
-    assert_eq!(at(26.0), 0, "the bottom of the first row");
-    assert_eq!(at(27.0 + 5.0), 1, "the second stretched row");
-    assert_eq!(at(2.0 * 27.0 + 1.0), 2, "under the stretched rows");
+    assert_eq!(at(35.0), 0, "the bottom of the first row");
+    assert_eq!(at(36.0 + 5.0), 1, "the second row");
+    assert_eq!(at(71.0), 1, "the rows fill the band");
     let outside = Position::new(3, 1);
-    assert_eq!(cell_in_bands(&[], metrics(), outside, 30.0), outside);
+    assert_eq!(
+        cell_in_bands(&[], metrics(), &[], 0, outside, 30.0),
+        outside
+    );
 
-    // A two-line list: an item's lines 23 px each, the item 46.
+    // A two-line list over the same band fills it the same way, 36 px a line.
     let items = [ListBand::new(0..COLS, 0..ROWS, (2, 23))];
     let at = |y: f32| {
         let plain = Position::new(3, (y / 18.0) as u16);
-        cell_in_bands(&items, metrics(), plain, y).y
+        cell_in_bands(&items, metrics(), &[], 0, plain, y).y
     };
     assert_eq!(at(10.0), 0, "the item's name");
-    assert_eq!(at(23.0 + 10.0), 1, "its detail");
-    assert_eq!(at(46.0 + 1.0), 2, "under the item");
+    assert_eq!(at(36.0 + 10.0), 1, "its detail");
+    assert_eq!(at(71.0), 1, "the item fills the band");
 }
 
 #[test]
@@ -80,7 +85,10 @@ fn the_pointer_on_a_menu_over_a_band_is_on_the_menu() {
     buffer.set_string(5, 1, "menu", Style::default());
     band.cover(&buffer);
     let on_menu = Position::new(6, 1);
-    assert_eq!(cell_in_bands(&[band], metrics(), on_menu, 20.0), on_menu);
+    assert_eq!(
+        cell_in_bands(&[band], metrics(), &[], 0, on_menu, 20.0),
+        on_menu
+    );
 }
 
 /// The scene of `buffer` with `bands`, and where its grid's first row is.
@@ -162,8 +170,8 @@ fn a_bands_rows_are_painted_a_list_row_tall() {
     let (tall, top) = paint(&buffer, &[band]);
     assert_eq!(
         fills(&tall, (200, 0, 0)),
-        [(top + 27, 27)],
-        "row 1 at 1 \u{d7} 27"
+        [(top + 36, 36)],
+        "row 1 fills its half of the band"
     );
 }
 
@@ -185,8 +193,8 @@ fn what_is_drawn_over_a_band_stays_where_the_grid_has_it() {
     assert!(
         fills(&quads, (200, 0, 0))
             .iter()
-            .all(|&(y, h)| (y, h) == (top + 27, 27)),
-        "the row under it, stretched from the copy"
+            .all(|&(y, h)| (y, h) == (top + 36, 36)),
+        "the row under it, filling its half of the band"
     );
 }
 
@@ -219,7 +227,7 @@ fn a_status_line_slides_inside_its_tall_row() {
     assert!(
         sliding
             .iter()
-            .all(|g| g.y >= top + 23 && g.bottom() <= top + 46),
+            .all(|g| g.y >= top + 36 && g.bottom() <= top + 72),
         "clipped to the item's second line: {sliding:?}"
     );
     assert!(
@@ -282,6 +290,43 @@ fn a_highlighted_row_meets_its_panels_borders_square() {
         red.iter().all(|quad| quad.radius == 0),
         "no corner cut out against the border: {red:?}"
     );
+}
+
+#[test]
+fn a_band_between_horizontal_borders_runs_to_the_strokes() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    Block::bordered().render(Rect::new(0, 0, COLS, ROWS), &mut buffer);
+    let shade = Style::default().bg(RED);
+    buffer.set_string(1, 1, "name", shade);
+    buffer.set_string(1, 2, "task", shade);
+    let mut band = ListBand::new(0..COLS, 1..3, (2, 23));
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, top) = paint(&buffer, &[band.clone()]);
+    let red = solids(&quads, (200, 0, 0));
+    assert_eq!(red.len(), 2, "{red:?}");
+    // Row 1 starts 18 px down; the stroke is half a cell above it.
+    let start = top + 9;
+    assert_eq!(red[0].y, start, "up to the top stroke");
+    assert_eq!(red[0].h, 27);
+    let end = red[1].y + i32::try_from(red[1].h).unwrap_or(i32::MAX);
+    assert_eq!(end, start + 54, "down to the bottom stroke");
+
+    let cells = buffer.content.clone();
+    let at = |y: f32| {
+        let plain = Position::new(3, (y / 18.0) as u16);
+        cell_in_bands(
+            &[band.clone()],
+            metrics(),
+            &cells,
+            usize::from(COLS),
+            plain,
+            y,
+        )
+        .y
+    };
+    assert_eq!(at(9.0), 1, "the top stroke is the first row");
+    assert_eq!(at(60.0), 2, "the bottom stroke is the last row");
 }
 
 mod centring;

@@ -245,17 +245,19 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   is wide, so that matches panels stacked on rows that touch. The side
   columns end level with the input box; the footer sits under the Chat
   column alone.
-- **Padding**: a panel's body starts one blank row under its top border,
-  and its headings and text keep two columns from each side border, as
-  far from the sides as from the top: an info tab such as POLICIES, HOST
-  or a channel's INFO, a record, file or thread opened over the chat,
-  the chat, the terminal, the benchmarks, LOG's header, TIME's summary,
-  the headers of the to-do drawer and the queue, the benchmark panel and
-  the input box. Lists keep less: a list's rows start a blank column in
-  and their fills run border to border, and the heads over a list's
-  columns, such as LOG's and TIME's, line up with them. The sections
-  under the chat (the to-do drawer, the benchmark and queue panels and
-  the input box) get no blank row.
+- **Padding**: a panel's body starts on the first row under its top
+  border and runs to the last row above its bottom border. On the
+  desktop the rows run on to those strokes, which sit in the middle of
+  the border cells. Headings and text keep two columns from each side
+  border: an info tab such as POLICIES, HOST or a channel's INFO, a
+  record, file or thread opened over the chat, the chat, the terminal,
+  the benchmarks, LOG's header, TIME's summary, the headers of the to-do
+  drawer and the queue, the benchmark panel and the input box. Lists
+  keep less: a list's rows start a blank column in and their fills run
+  border to border, and the heads over a list's columns, such as LOG's
+  and TIME's, line up with them. A list's lines share the body's height,
+  so the last whole item meets the bottom border instead of leaving a
+  gap. The chat keeps its breathing room above the input.
 
 ### Panel Headers
 

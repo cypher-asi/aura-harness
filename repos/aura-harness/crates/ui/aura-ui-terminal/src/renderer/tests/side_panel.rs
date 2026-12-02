@@ -34,16 +34,15 @@ fn test_sandbox_panel_sits_below_record() {
         "{}",
         rows[sandbox]
     );
-    // The tabs, their bottom border, the body's top border and its blank
-    // row come first.
+    // The tabs, their bottom border and the body's top border come first.
     assert!(
-        rows[sandbox + 4].contains("▸  src"),
+        rows[sandbox + 3].contains("▸  src"),
         "{}",
-        rows[sandbox + 4]
+        rows[sandbox + 3]
     );
-    assert!(rows[sandbox + 5].contains("Cargo.toml"));
+    assert!(rows[sandbox + 4].contains("Cargo.toml"));
     assert_eq!(
-        column(&rows[sandbox + 4], "▸  src"),
+        column(&rows[sandbox + 3], "▸  src"),
         kernel_border + 1 + crate::components::ROW_INSET,
         "tree rows share the Record panel's gutter"
     );
@@ -250,7 +249,7 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
 
 /// The row whose log is open over the chat is lit.
 #[test]
-fn test_a_shown_row_is_lit_border_to_border_under_a_blank_row() {
+fn test_a_shown_row_is_lit_border_to_border_under_the_top_border() {
     use crate::app::{DetailView, PaneTab, SidePanelTab};
     use crate::components::ROW_INSET;
     use crate::events::{ProcessStatus, ProcessSummary, UiCommand};
@@ -288,7 +287,7 @@ fn test_a_shown_row_is_lit_border_to_border_under_a_blank_row() {
     assert!(!blank(left + 1 + inset, row), "the status glyph");
     assert!((right - inset..right).all(|x| blank(x, row)));
     assert!(
-        (left + 1..right).all(|x| blank(x, row - 1)),
-        "a blank row under the top border"
+        (left..=right).all(|x| buffer[(x, row - 1)].symbol() != " "),
+        "the top border, with no blank row under it"
     );
 }

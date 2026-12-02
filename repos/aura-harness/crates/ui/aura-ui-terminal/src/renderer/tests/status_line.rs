@@ -99,7 +99,7 @@ fn test_overflowing_panels_show_a_scrollbar() {
     let screen = rows.join("\n");
 
     // The chat sits at its end, so the thumb is at the bottom of the track,
-    // which starts under the chat's blank top row.
+    // which starts under the chat's top border.
     let chat = chat_track(&rows);
     assert!(
         chat.starts_with('│') && chat.ends_with('┃'),

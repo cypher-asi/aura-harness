@@ -92,7 +92,7 @@ fn a_menu_over_a_list_from_its_view_comes_from_the_grid() {
         panic!("the cyber theme's selection is a color: {row:?}");
     };
     assert!(
-        fills(&quads, (r, g, b)).contains(&(top + 27, 27)),
+        fills(&quads, (r, g, b)).contains(&(top + 36, 36)),
         "the highlighted step under it, stretched from its view"
     );
 }

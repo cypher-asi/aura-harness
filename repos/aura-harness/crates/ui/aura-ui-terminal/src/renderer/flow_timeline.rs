@@ -33,7 +33,7 @@ const FACTS: u16 = 17;
 const TICK_ROOM: f64 = 10.0;
 
 /// Draw the timeline in `inner`, the inside of the chat panel `area`
-/// below its blank top row.
+/// under its top border.
 pub(super) fn render_timeline(
     frame: &mut Frame,
     area: Rect,

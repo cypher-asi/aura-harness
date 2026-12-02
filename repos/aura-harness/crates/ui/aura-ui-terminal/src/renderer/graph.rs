@@ -147,7 +147,7 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
 }
 
 /// Draw the graph's frame over `area` and return where the tree's rows go
-/// inside it, below its blank top row.
+/// inside it, under its top border.
 fn render_frame(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
@@ -293,9 +293,8 @@ mod tests {
             ],
         });
         screen(&mut app, 50, 16);
-        // Row 0 of the tree sits under the border and the blank row, at
-        // y = 2.
-        app.click_graph(5, 2);
+        // Row 0 of the tree sits on the first row under the top border.
+        app.click_graph(5, 1);
         assert!(open_json(&app).contains("\"id\": \"run\""));
         app.handle_key(KeyEvent::from(KeyCode::Char('q')));
         assert_eq!(app.detail_view(), Some(&DetailView::Graph));

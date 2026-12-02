@@ -35,9 +35,11 @@ fn rows() -> Buffer {
     buffer
 }
 
-/// A band over the whole grid, its first two rows drawn `line` pixels.
-fn band(buffer: &Buffer, line: u16) -> ListBand {
-    let mut band = ListBand::new(0..COLS, 0..ROWS, (2, line));
+/// A band `rows` grid rows tall, its first two rows drawn `line` pixels
+/// before they share the band. A 27 px line over 3 rows fills them
+/// exactly; a 23 px line over 4 rows grows to 36 so the band is full.
+fn band(buffer: &Buffer, line: u16, rows: u16) -> ListBand {
+    let mut band = ListBand::new(0..COLS, 0..rows, (2, line));
     band.capture(buffer);
     band.cover(buffer);
     band
@@ -148,10 +150,25 @@ fn every_part_of_a_row_is_centred_whichever_pitch_was_painted_first() {
     for order in [[ONE_LINE, TWO_LINES], [TWO_LINES, ONE_LINE]] {
         let (mut painter, mut text) = (Painter::default(), TextSystem::new());
         for (at, line) in order.into_iter().enumerate() {
-            let (quads, top) = paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, line)]);
-            let when = format!("{line} px, painted {} after {:?}", at + 1, &order[..at]);
-            assert_centred(&quads, top, line, &when);
+            let (rows, painted) = pitch_of(line);
+            let (quads, top) = paint_on(
+                &mut painter,
+                &mut text,
+                &buffer,
+                &[band(&buffer, line, rows)],
+            );
+            let when = format!("{painted} px, painted {} after {:?}", at + 1, &order[..at]);
+            assert_centred(&quads, top, painted, &when);
         }
+    }
+}
+
+/// The grid rows and the painted line height of a nominal `line`.
+fn pitch_of(line: u16) -> (u16, u16) {
+    if line == ONE_LINE {
+        (3, ONE_LINE)
+    } else {
+        (ROWS, 36)
     }
 }
 
@@ -159,14 +176,24 @@ fn every_part_of_a_row_is_centred_whichever_pitch_was_painted_first() {
 fn a_row_painted_at_one_pitch_is_built_anew_at_the_other() {
     let buffer = rows();
     let (mut painter, mut text) = (Painter::default(), TextSystem::new());
-    paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, ONE_LINE)]);
-    paint_on(&mut painter, &mut text, &buffer, &[band(&buffer, ONE_LINE)]);
+    paint_on(
+        &mut painter,
+        &mut text,
+        &buffer,
+        &[band(&buffer, ONE_LINE, 3)],
+    );
+    paint_on(
+        &mut painter,
+        &mut text,
+        &buffer,
+        &[band(&buffer, ONE_LINE, 3)],
+    );
     assert_eq!(painter.built(), 0, "the same pitch reuses its rows");
     paint_on(
         &mut painter,
         &mut text,
         &buffer,
-        &[band(&buffer, TWO_LINES)],
+        &[band(&buffer, TWO_LINES, ROWS)],
     );
     assert!(painter.built() > 0, "another pitch builds its own");
 }
@@ -175,14 +202,15 @@ fn a_row_painted_at_one_pitch_is_built_anew_at_the_other() {
 fn the_pointer_on_either_end_of_a_line_is_on_that_lines_row() {
     let buffer = rows();
     for line in [ONE_LINE, TWO_LINES] {
-        let bands = [band(&buffer, line)];
-        let tall = f32::from(line);
+        let (rows, painted) = pitch_of(line);
+        let bands = [band(&buffer, line, rows)];
+        let tall = f32::from(painted);
         for k in 0..2u16 {
             for into in [0.5, tall - 0.5] {
                 let y = f32::from(k) * tall + into;
                 let plain = Position::new(3, (y / 18.0) as u16);
-                let at = cell_in_bands(&bands, metrics(), plain, y);
-                assert_eq!(at.y, k, "{line} px, line {k}, {into} px into it");
+                let at = cell_in_bands(&bands, metrics(), &[], 0, plain, y);
+                assert_eq!(at.y, k, "{painted} px, line {k}, {into} px into it");
             }
         }
     }
