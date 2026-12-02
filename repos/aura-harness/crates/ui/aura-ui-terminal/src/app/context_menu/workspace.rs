@@ -84,6 +84,11 @@ impl App {
                 .map(|field| SubmenuEntry::Setting(field.key.clone()))
                 .collect(),
             (Some(MenuItem::MoveToGroup), MenuTarget::Channel(id)) => self.group_entries(id),
+            (Some(&item), MenuTarget::Vault | MenuTarget::VaultEntry(_)) => self
+                .vault_submenu(item)
+                .into_iter()
+                .map(SubmenuEntry::Vault)
+                .collect(),
             _ => Vec::new(),
         }
     }

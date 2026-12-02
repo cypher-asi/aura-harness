@@ -18,6 +18,7 @@ impl App {
             return;
         };
         match (entry, menu.target) {
+            (SubmenuEntry::Vault(pick), target) => self.run_vault_pick(pick, &target),
             (SubmenuEntry::Setting(key), MenuTarget::Integration(id)) => {
                 self.ask_integration_setting(&id, &key);
             }
@@ -76,6 +77,9 @@ impl App {
             MenuTarget::Project(key) => self.run_project_item(item, key),
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
+            target @ (MenuTarget::Vault | MenuTarget::VaultEntry(_)) => {
+                self.run_vault_item(item, target);
+            }
             target => self.run_list_item(item, target),
         }
     }

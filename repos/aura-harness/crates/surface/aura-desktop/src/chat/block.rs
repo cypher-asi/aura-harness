@@ -1,0 +1,281 @@
+//! One block of the chat as quads, its top at 0.
+//!
+//! Text is laid out with [`ChatLayouts`], one layout per element, and
+//! written into the atlas. Rows the terminal laid out in cells (steps,
+//! diffs, shell runs, the working line) are painted with the grid's own
+//! brush, so they keep their columns.
+
+use super::attach;
+use super::layout::{ChatLayouts, ElementId, LayoutKey};
+use super::look::{plain, rich_spans, ChatColors, Spacing, SANS};
+use crate::geom::Point;
+use crate::grid::{Metrics, Palette};
+use crate::scene::{Layers, Quad};
+use crate::text::{Family, RichLayout, RichMetrics, RichSpan, TextSystem};
+use aura_ui_terminal::view::chat::{BlockRole, ChatBlock, Element, Span};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::text::Line;
+use std::sync::Arc;
+
+/// What every block is painted with.
+pub struct Pen<'a> {
+    pub text: &'a mut TextSystem,
+    pub layouts: &'a mut ChatLayouts,
+    pub metrics: Metrics,
+    pub palette: Palette,
+    pub colors: ChatColors,
+    pub space: Spacing,
+    /// Left edge of the text, in pixels
+    pub left: f32,
+    /// How wide the text may be
+    pub width: f32,
+}
+
+/// A block painted, its top at 0.
+#[derive(Default)]
+pub struct Painted {
+    pub layers: Layers,
+    pub height: f32,
+}
+
+/// Paints the elements of one block one under the other.
+pub(super) struct Cursor<'p, 'a> {
+    pub(super) pen: &'p mut Pen<'a>,
+    pub(super) block: &'p ChatBlock,
+    pub(super) out: Layers,
+    /// Where the next element goes, from the block's top
+    pub(super) y: f32,
+}
+
+impl Pen<'_> {
+    /// `block` painted.
+    pub fn block(&mut self, block: &ChatBlock) -> Painted {
+        let user = block.role == BlockRole::User;
+        let inset = if user { self.space.pad } else { 0.0 };
+        let mut cursor = Cursor {
+            pen: self,
+            block,
+            out: Layers::default(),
+            y: inset / 2.0,
+        };
+        if user {
+            cursor.pen.left += inset;
+            cursor.pen.width -= inset * 2.0;
+        }
+        for (index, element) in block.elements.iter().enumerate() {
+            cursor.element(index, element);
+        }
+        let height = (cursor.y + inset / 2.0).ceil();
+        let mut out = cursor.out;
+        if user {
+            self.left -= inset;
+            self.width += inset * 2.0;
+            let band = Quad::solid(
+                self.left,
+                0.0,
+                self.left + self.width,
+                height,
+                self.colors.surface,
+            );
+            if let Some(band) = band {
+                out.under.insert(0, band.rounded(6));
+            }
+        }
+        Painted {
+            layers: out,
+            height,
+        }
+    }
+
+    /// Rows laid out in cells, painted with the grid's brush from `y`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn mono(&mut self, lines: &[Line<'static>], y: f32, out: &mut Layers) -> f32 {
+        let cols = (self.width / self.space.cell_w)
+            .floor()
+            .clamp(1.0, f32::from(u16::MAX)) as u16;
+        let mut row_y = y;
+        for line in lines {
+            let mut buffer = Buffer::empty(Rect::new(0, 0, cols, 1));
+            buffer.set_line(0, 0, line, cols);
+            let mut row = Layers::default();
+            crate::paint::paint_cells(
+                self.text,
+                (self.metrics, self.palette),
+                self.left,
+                &buffer.content,
+                &mut row,
+            );
+            #[allow(clippy::cast_possible_truncation)]
+            out.extend_lowered(&row, row_y.round() as i32);
+            row_y += self.space.cell_h;
+        }
+        row_y - y
+    }
+}
+
+impl Cursor<'_, '_> {
+    fn element(&mut self, index: usize, element: &Element) {
+        let colors = self.pen.colors;
+        let default = if self.block.role == BlockRole::User {
+            colors.fg
+        } else {
+            colors.text
+        };
+        match element {
+            Element::Header { sender, at_ms } => self.header(index, sender, *at_ms),
+            Element::Paragraph(spans) => self.prose(index, &rich_spans(spans, default), 0.0),
+            Element::Heading { spans, .. } => {
+                let mut rich = rich_spans(spans, colors.text);
+                for span in &mut rich {
+                    span.face.bold = true;
+                }
+                self.prose(index, &rich, 0.0);
+            }
+            Element::List {
+                marker,
+                depth,
+                task,
+                spans,
+            } => {
+                self.list(index, (marker, *depth, *task), &rich_spans(spans, default));
+            }
+            Element::Quote { depth, spans } => {
+                self.quote(index, *depth, &rich_spans(spans, default));
+            }
+            Element::Rule => self.rule(),
+            Element::Space => self.y += self.pen.space.line,
+            Element::Code(code) => self.code(index, code),
+            Element::Table(table) => self.table(index, table),
+            Element::Attachments(items) => {
+                self.y += attach::paint(self.pen, items, self.y, &mut self.out);
+            }
+            Element::Notice(spans) => self.marked(index, "* ", spans, colors.muted),
+            Element::Error(spans) => self.marked(index, "\u{2717} ", spans, colors.error),
+            Element::Meta(meta) => {
+                self.y += self.pen.space.line / 2.0;
+                self.prose(index, &[plain(meta, SANS, colors.muted)], 0.0);
+            }
+            Element::Mono(lines) => {
+                let mut out = std::mem::take(&mut self.out);
+                self.y += self.pen.mono(lines, self.y, &mut out);
+                self.out = out;
+            }
+        }
+    }
+
+    /// The layout of element `index` from `spans`, in `metrics`.
+    pub(super) fn lay(
+        &mut self,
+        index: usize,
+        spans: &[RichSpan<'_>],
+        metrics: RichMetrics,
+    ) -> Arc<RichLayout> {
+        let element = ElementId {
+            block: self.block.id,
+            revision: self.block.revision,
+            element: index,
+        };
+        let key = LayoutKey::new(element, metrics, 0);
+        self.pen.layouts.layout(key, || spans.to_vec())
+    }
+
+    /// Write `layout` at `x` from the left edge, on the next line.
+    pub(super) fn write(&mut self, layout: &RichLayout, x: f32) -> f32 {
+        let at = Point::new(self.pen.left + x, self.y);
+        self.code_shades(layout, at);
+        self.pen.text.write_rich(&mut self.out.over, layout, at);
+        layout.height.max(self.pen.space.line)
+    }
+
+    /// The shade behind each stretch of inline code.
+    fn code_shades(&mut self, layout: &RichLayout, at: Point) {
+        for line in &layout.lines {
+            let mut run: Option<(f32, f32)> = None;
+            let code = |glyph: &cosmic_text::LayoutGlyph| {
+                layout
+                    .spans
+                    .get(glyph.metadata)
+                    .is_some_and(|span| span.face.family == Family::Mono)
+            };
+            for glyph in layout.line_glyphs(line).iter().filter(|glyph| code(glyph)) {
+                let (left, right) = run.get_or_insert((glyph.x, glyph.x + glyph.w));
+                *left = left.min(glyph.x);
+                *right = right.max(glyph.x + glyph.w);
+            }
+            if let Some((left, right)) = run {
+                let (x0, x1) = (at.x + left - 2.0, at.x + right + 2.0);
+                let (y0, y1) = (at.y + line.top + 1.0, at.y + line.top + line.height - 1.0);
+                let shade = Quad::solid(x0, y0, x1, y1, self.pen.colors.surface);
+                self.out.under.extend(shade.map(|quad| quad.rounded(3)));
+            }
+        }
+    }
+
+    fn prose(&mut self, index: usize, spans: &[RichSpan<'_>], indent: f32) {
+        let metrics = self.pen.space.prose((self.pen.width - indent).max(1.0));
+        let layout = self.lay(index, spans, metrics);
+        self.y += self.write(&layout, indent);
+    }
+
+    fn header(&mut self, index: usize, sender: &str, at_ms: Option<u64>) {
+        let when = at_ms.and_then(super::time_of).unwrap_or_default();
+        let text = format!("@ {sender}{when}");
+        self.prose(index, &[plain(&text, SANS, self.pen.colors.muted)], 0.0);
+    }
+
+    fn list(
+        &mut self,
+        index: usize,
+        (marker, depth, task): (&str, u16, Option<bool>),
+        spans: &[RichSpan<'_>],
+    ) {
+        let cell = self.pen.space.cell_w;
+        let indent = f32::from(depth) * cell * 2.0;
+        let mark = match task {
+            Some(true) => format!("{marker} [\u{2713}]"),
+            Some(false) => format!("{marker} [ ]"),
+            None => marker.to_string(),
+        };
+        let marked = [plain(&mark, SANS, self.pen.colors.muted)];
+        let metrics = self.pen.space.prose(f32::INFINITY);
+        let key_index = index | (1 << (usize::BITS - 1));
+        let mark = self.lay(key_index, &marked, metrics);
+        let top = self.y;
+        self.write(&mark, indent);
+        self.y = top;
+        let hang = indent + mark.width + cell;
+        self.prose(index, spans, hang);
+    }
+
+    fn quote(&mut self, index: usize, depth: u16, spans: &[RichSpan<'_>]) {
+        let top = self.y;
+        let step = self.pen.space.cell_w * 2.0;
+        self.prose(index, spans, f32::from(depth) * step);
+        for level in 0..depth {
+            let x = self.pen.left + f32::from(level) * step;
+            let bar = Quad::solid(x, top, x + 2.0, self.y, self.pen.colors.faint);
+            self.out.under.extend(bar);
+        }
+    }
+
+    fn rule(&mut self) {
+        let y = (self.y + self.pen.space.line / 2.0).round();
+        let rule = Quad::solid(
+            self.pen.left,
+            y,
+            self.pen.left + self.pen.width,
+            y + 1.0,
+            self.pen.colors.faint,
+        );
+        self.out.under.extend(rule);
+        self.y += self.pen.space.line;
+    }
+
+    /// A line led by `mark`, as notices and errors are.
+    fn marked(&mut self, index: usize, mark: &str, spans: &[Span], color: [u8; 4]) {
+        let mut rich = vec![plain(mark, SANS, color)];
+        rich.extend(rich_spans(spans, color));
+        self.prose(index, &rich, 0.0);
+    }
+}

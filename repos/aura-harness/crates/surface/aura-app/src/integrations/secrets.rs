@@ -25,29 +25,43 @@ use std::path::Path;
 use std::sync::Arc;
 use tracing::{info, warn};
 
+/// Where credentials are kept, and the vault the VAULT screen shows when
+/// the store is sealed.
+pub(super) struct Stores {
+    /// What integrations read their credentials through
+    pub secrets: Arc<dyn SecretStore>,
+    /// The sealed store's vault, if it has one
+    pub vault: Option<Arc<Vault>>,
+}
+
 /// The credentials of `data_dir`, whose integrations file would be
 /// `path`, in `store`'s vault when it has one.
-pub(super) fn secret_store(
-    data_dir: &Path,
-    path: &Path,
-    store: Option<&RocksStore>,
-) -> Arc<dyn SecretStore> {
+pub(super) fn secret_store(data_dir: &Path, path: &Path, store: Option<&RocksStore>) -> Stores {
     let file = sealed_file(data_dir, path);
     if let Some(store) = store {
         match in_vault(store, file.as_ref()) {
-            Ok(Some(secrets)) => return secrets,
+            Ok(Some(vault)) => {
+                return Stores {
+                    secrets: Arc::new(VaultSecrets::new(Arc::clone(&vault))),
+                    vault: Some(vault),
+                }
+            }
             Ok(None) => {}
             Err(why) => {
                 warn!(%why, "Could not move integration credentials into the vault; using the file");
             }
         }
     }
-    match file {
+    let secrets: Arc<dyn SecretStore> = match file {
         Some(file) => Arc::new(file),
         None => {
             warn!("No key to seal integration credentials; keeping them for this session only");
             Arc::new(MemorySecrets::default())
         }
+    };
+    Stores {
+        secrets,
+        vault: None,
     }
 }
 
@@ -76,7 +90,7 @@ fn sealed_file(data_dir: &Path, path: &Path) -> Option<SealedSecrets> {
 fn in_vault(
     store: &RocksStore,
     file: Option<&SealedSecrets>,
-) -> Result<Option<Arc<dyn SecretStore>>, IntegrationError> {
+) -> Result<Option<Arc<Vault>>, IntegrationError> {
     let vault = Vault::open(store, Arc::new(SystemClock))
         .map_err(|e| IntegrationError::Store(e.to_string()))?;
     if !vault.is_persistent() {
@@ -88,7 +102,7 @@ fn in_vault(
             info!(moved, "Integration credentials are in the vault now");
         }
     }
-    Ok(Some(Arc::new(VaultSecrets::new(Arc::new(vault)))))
+    Ok(Some(Arc::new(vault)))
 }
 
 /// For a reader outside the session: the sealed file while it hasn't
@@ -175,7 +189,8 @@ mod tests {
         let file = file_with_github(dir.path());
         let cipher = Arc::new(SealCipher::new(&[6; 32]));
         let store = RocksStore::open_sealed(dir.path().join("db"), false, Some(cipher)).unwrap();
-        let secrets = in_vault(&store, Some(&file)).unwrap().unwrap();
+        let vault = in_vault(&store, Some(&file)).unwrap().unwrap();
+        let secrets = VaultSecrets::new(vault);
         assert!(dir.path().join(MIGRATED_FILE).exists());
         let github = IntegrationId::new("github").unwrap();
         assert_eq!(secrets.get(&github).unwrap().unwrap().expose(), "ghp_moved");

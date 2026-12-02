@@ -86,6 +86,7 @@ fn entry_label(app: &App, target: &MenuTarget, entry: &SubmenuEntry) -> (String,
             String::new(),
         ),
         SubmenuEntry::NewGroup => ("New group".to_string(), String::new()),
+        SubmenuEntry::Vault(pick) => app.vault_pick_label(pick, target),
     }
 }
 

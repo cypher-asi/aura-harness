@@ -111,6 +111,8 @@ pub(crate) enum SubmenuEntry {
     Group(String),
     /// A new group for the channel, named in place once made
     NewGroup,
+    /// An entry of a vault submenu
+    Vault(crate::app::apps::vault::VaultPick),
 }
 
 /// The list an item with a submenu opens beside the menu: workspaces for
@@ -177,6 +179,10 @@ pub(crate) enum MenuTarget {
     ChannelList,
     /// An integration, by id
     Integration(String),
+    /// The vault, from its pinned "+ Add secret…"
+    Vault,
+    /// A vault entry, by name
+    VaultEntry(String),
     /// A workflow of WORKFLOWS, by id
     Workflow(String),
     /// A permanent agent of AGENTS, by name
@@ -255,6 +261,22 @@ pub(crate) enum MenuItem {
     GoToTask,
     OpenInGraph,
     OpenChat,
+    /// Opens the submenu of the kinds of secret to add
+    VaultAdd,
+    /// Asks for an entry's new value
+    VaultRotate,
+    /// Opens the submenu of who may use an entry
+    VaultAccess,
+    /// Opens the submenu of how an entry reaches cloud machines
+    VaultCloud,
+    /// Shows the audit of an entry, or of the vault
+    VaultAudit,
+    /// Asks for the entry's name, then copies its value
+    VaultCopy,
+    /// Asks before replacing the vault key
+    VaultRekey,
+    /// Back to the integrations
+    VaultBack,
 }
 
 impl MenuItem {
@@ -262,7 +284,12 @@ impl MenuItem {
     pub(crate) fn has_submenu(self) -> bool {
         matches!(
             self,
-            Self::MoveToWorkspace | Self::Settings | Self::MoveToGroup
+            Self::MoveToWorkspace
+                | Self::Settings
+                | Self::MoveToGroup
+                | Self::VaultAdd
+                | Self::VaultAccess
+                | Self::VaultCloud
         )
     }
 }
@@ -283,7 +310,7 @@ pub(crate) struct ContextMenu {
 }
 
 impl ContextMenu {
-    fn new(target: MenuTarget, items: Vec<MenuItem>, anchor: Position) -> Self {
+    pub(in crate::app) fn new(target: MenuTarget, items: Vec<MenuItem>, anchor: Position) -> Self {
         Self {
             target,
             items,

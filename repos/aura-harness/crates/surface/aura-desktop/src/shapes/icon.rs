@@ -165,6 +165,28 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_circle_fills_its_hole_and_the_ring_stays_hollow() {
+        // At 32 px a grid unit is a pixel: the dot is centred on
+        // (22, 10), inside the head's ring, whose hole is empty around it.
+        let mut text = TextSystem::new();
+        let mut quads = Vec::new();
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 32.0,
+            height: 32.0,
+        };
+        icon_in(&mut quads, text.atlas_mut(), Icon::Key, rect, 32.0, WHITE);
+        let pixels = coverage(&quads, text.atlas());
+        let at = |x: i32, y: i32| {
+            let found = pixels.iter().find(|(p, _)| *p == (x, y));
+            found.map_or(0, |(_, alpha)| *alpha)
+        };
+        assert!(at(21, 9).min(at(22, 10)) > 200, "the dot is filled");
+        assert_eq!(at(18, 13), 0, "the hole around it is empty");
+    }
+
+    #[test]
     fn every_icon_fills_its_two_cells_at_every_size() {
         // Cells of the default font and half again and twice its size.
         for (width, height, size) in [(8.4, 18.2, 16), (12.6, 27.3, 24), (16.8, 36.4, 32)] {

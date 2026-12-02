@@ -365,7 +365,12 @@ the reason is given.
 10. **File picker:** `rfd` with its xdg-portal backend (approved by the
     user, ashpd and zbus included), opened as `Effect::PickFiles` on a
     thread of its own the way `Effect::Edit` starts an editor. The
-    terminal keeps its path prompt (`App::ask_attach_path`).
+    terminal keeps its path prompt (`App::ask_attach_path`). Built
+    ahead of phases 5 to 8, as it needs nothing from them: the desktop's
+    `+`, Alt+A and `/attach` now open the picker
+    (`shell/window/picker.rs`), and the files picked attach through
+    `App::attach_paths`. The chip upload state and the hover on the
+    remove buttons are still to be built with phase 9.
 11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
     an image's pixel size is not in the model and is decoded off the
     window thread. `ChatDoc`'s `Attachments` comes from
@@ -393,3 +398,4 @@ the reason is given.
 | 3 | Landed: `desktop/text/rich/` lays a paragraph of spans in several faces out in pixels with cosmic-text, wrapping at words, and keeps each glyph's bytes and span for hits and selection (`RichLayout::caret`, `byte_at`, `link_at`); `desktop/chat/layout.rs` keeps element layouts by block id, revision, element, metrics and theme, and lays out on any thread |
 | 1 | Landed: `ChatDoc` (`terminal/view/chat/`) and its builder; a reply being written settles at blank lines no later text can change and builds only what is new, equal to building it whole; `Attachments` from `MessageData.attachments`, keyed by `(upload_id, name)`. Nothing draws from it yet |
 | 2 | Landed: `App::set_host_chat` leaves the conversation's cells blank and skipped after laying it out in the grid (so the wheel, jumps and the grid's scrollbar keep working) and publishes `App::chat_view()` (`HostedChat`: the doc, body and input cells, the anchor as a block and the grid rows of it above the body, whether it follows the end, the working line's rows); `App::chat_clip()` leaves out what menus and modals cover; `App::chat_action` opens links by `chat_links`' rule, copies code, toggles groups and steps, opens attachments (an image in the viewer, a file's folder in the file manager) and scrolls. Off by default; the grid's copy reads blank cells while hosted until phase 7 |
+| 4 | Landed: `AURA_DESKTOP_NATIVE_CHAT=1` turns on `set_host_chat` and paints the conversation from the doc (`desktop/chat/{block,code,attach,paint}.rs`): prose, headings, lists, quotes and notices as rich text wrapped in pixels with inline code shaded, code in a rounded box with its language and a Carbon copy icon, tables in monospace columns, the user's messages on a rounded band, steps, diffs and the working line through the grid's brush (`paint::paint_cells`), file cards (Carbon file icon, chip, name, size) and image placeholders of the thumbnail's size. Only the blocks on screen are laid out (following the end, or from the grid's anchor block when scrolled up); each block's quads are kept by id and revision and cut to `chat_clip`. A CPU-raster snapshot (`shell/snapshot/native_chat.rs`) covers a message with an image and a file |

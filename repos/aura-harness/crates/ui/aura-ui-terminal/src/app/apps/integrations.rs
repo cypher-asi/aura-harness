@@ -14,6 +14,7 @@
 //! and goes only into that event, whose `Debug` hides it.
 
 use super::super::{contains, App, AppState, NotificationType};
+use super::vault::{VaultAsk, VaultState};
 use crate::app::context_menu::MenuItem;
 use crate::app::wheel_views::WheelList;
 use crate::events::{
@@ -35,6 +36,8 @@ enum Asking {
         key: String,
         prompt: String,
     },
+    /// Something for the VAULT screen ([`super::vault`])
+    Vault { ask: VaultAsk, prompt: String },
 }
 
 /// The Integrations app's state.
@@ -51,6 +54,8 @@ pub(crate) struct IntegrationsState {
     seen: u64,
     /// The first row shown; the wheel moves it ([`WheelList::Integrations`])
     pub(in crate::app) scroll: usize,
+    /// The VAULT screen, shown in this app's place while open
+    pub(in crate::app) vault: VaultState,
 }
 
 impl App {
@@ -137,8 +142,16 @@ impl App {
         first
     }
 
-    /// The row drawn at a screen cell.
+    /// The row drawn at a screen cell: an integration's, the pinned
+    /// "Vault ›" as the list's length, or, while the vault is open, its
+    /// row ([`App::vault_row_at`]).
     pub(in crate::app) fn integration_row_at(&self, column: u16, row: u16) -> Option<usize> {
+        if self.vault_open() {
+            return self.vault_row_at(column, row);
+        }
+        if self.on_vault_entry(column, row) {
+            return Some(self.integrations.rows.len());
+        }
         let rows = self
             .areas
             .integration_rows
@@ -150,6 +163,9 @@ impl App {
     /// The tab came to the front: ask for the list again.
     pub(super) fn show_integrations_app(&mut self) {
         self.send_integration("", IntegrationAction::Refresh);
+        if self.vault_open() {
+            self.open_vault();
+        }
     }
 
     /// Highlight row `index`, kept inside the list.
@@ -159,9 +175,20 @@ impl App {
 
     /// A click or a right click on the list: the menu of the row under
     /// the pointer, there. Returns whether a menu opened.
+    /// The pinned "Vault ›" opens the vault; while it is open, the click
+    /// is the vault's.
     pub(super) fn open_integration_menu_at(&mut self, column: u16, row: u16) -> bool {
-        self.integration_row_at(column, row)
-            .is_some_and(|index| self.open_integration_menu(index, Position::new(column, row)))
+        if self.vault_open() {
+            return self.click_vault(column, row);
+        }
+        match self.integration_row_at(column, row) {
+            Some(index) if index == self.integrations.rows.len() => {
+                self.open_vault();
+                true
+            }
+            Some(index) => self.open_integration_menu(index, Position::new(column, row)),
+            None => false,
+        }
     }
 
     /// Run `item` of integration `id`'s menu.
@@ -228,6 +255,12 @@ impl App {
         });
     }
 
+    /// Ask `ask` of the VAULT screen in the input.
+    pub(in crate::app) fn ask_integration_vault(&mut self, ask: VaultAsk) {
+        let prompt = ask.prompt();
+        self.ask_integration(Asking::Vault { ask, prompt });
+    }
+
     fn ask_integration(&mut self, asking: Asking) {
         self.integrations.asking = Some(asking);
         self.input.text.clear();
@@ -268,6 +301,7 @@ impl App {
                 let value = value.trim().to_string();
                 self.act_on_integration(&id, IntegrationAction::Configure { key, value });
             }
+            Some(Asking::Vault { ask, .. }) => self.submit_vault_input(ask, value),
             _ => {}
         }
     }
@@ -276,7 +310,11 @@ impl App {
     #[must_use]
     pub fn integration_prompt(&self) -> &str {
         match &self.integrations.asking {
-            Some(Asking::Key { prompt, .. } | Asking::Setting { prompt, .. }) => prompt,
+            Some(
+                Asking::Key { prompt, .. }
+                | Asking::Setting { prompt, .. }
+                | Asking::Vault { prompt, .. },
+            ) => prompt,
             None => "",
         }
     }
@@ -284,7 +322,11 @@ impl App {
     /// Whether the input holds a key, drawn masked.
     #[must_use]
     pub const fn integration_input_is_secret(&self) -> bool {
-        matches!(self.integrations.asking, Some(Asking::Key { .. }))
+        match &self.integrations.asking {
+            Some(Asking::Key { .. }) => true,
+            Some(Asking::Vault { ask, .. }) => ask.is_secret(),
+            _ => false,
+        }
     }
 
     fn mark_integration_busy(&mut self, id: &str) {

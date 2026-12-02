@@ -9,11 +9,17 @@
 //!  ●  Runpod
 //! ```
 //!
+//! "Vault ›" is pinned under the list and opens the VAULT screen in its
+//! place ([`vault`]).
+//!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
 //! connected `Ok` (success), not connected `Off` (a hollow `○`, muted), failed
 //! `Failed` (error), a Connect or Test running `Busy` (warning). The row
 //! under the pointer, and the row whose menu is open, are lit.
 
+mod vault;
+
+use super::split_pinned;
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{CellState, StatusDot, StatusIcon};
 use crate::events::{IntegrationState, IntegrationView};
@@ -41,13 +47,20 @@ pub(super) fn render_integrations(
     app: &mut App,
     theme: &Theme,
 ) {
-    let rows = app.list_rows(area, body);
+    if app.vault_open() {
+        vault::render_vault(frame, area, body, app, theme);
+        return;
+    }
+    let (rows, pinned) = split_pinned(app, area, body);
     let visible = usize::from(rows.height);
     app.set_integration_rows_area(rows);
+    app.set_vault_entry_area(pinned);
     let first = app.sync_integrations_scroll(visible);
     let list = integrations_list(app, (first, visible), theme);
     let tab = PaneTab::Agents(AgentsTab::Integrations);
-    Body::new(area, rows).draw_list(frame, app, (tab, list), theme);
+    Body::new(area, rows)
+        .with_pinned(pinned)
+        .draw_list(frame, app, (tab, list), theme);
 }
 
 /// The integrations from `first`, `visible` of them; with none, whether
@@ -72,11 +85,18 @@ fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme)
     } else {
         "Loading…"
     };
+    let vault_hovered = app.hover() == Some(HoverTarget::IntegrationRow(total));
+    let vault = ListItem::new(
+        CellState::of(false, vault_hovered),
+        StatusIcon::new("›", theme.colors.muted),
+        "Vault",
+    );
     ListView {
         rows,
         first,
         total: total.max(1),
         empty: (total == 0).then(|| empty.to_owned()),
+        pinned: Some(vault),
         ..ListView::default()
     }
 }
