@@ -9,9 +9,11 @@
 //! downward.
 
 use super::block::{Painted, Pen};
+use super::hits::{hit_in, ChatHit};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::scroll::{place, Scroll};
+use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
@@ -54,6 +56,11 @@ pub struct ChatPainter {
     basis: Option<(Metrics, ChatColors, u64)>,
     /// Blocks painted anew in the last frame
     laid: usize,
+    thumbs: Thumbs,
+    /// Each block on screen last frame and its top, for the pointer
+    shown: Vec<(u64, f32)>,
+    /// The body's pixels last frame that nothing covered
+    open: Vec<[i32; 4]>,
 }
 
 impl ChatPainter {
@@ -78,17 +85,12 @@ impl ChatPainter {
     ) {
         self.laid = 0;
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
+        if self.thumbs.take_ready() {
+            // Blocks painted with a placeholder get their thumbnail.
+            self.blocks.clear();
+        }
         let space = Spacing::of(&metrics);
-        let body = canvas.view.body;
-        let pixel = |cells: u16, size: f32, from: f32| (from + f32::from(cells) * size).round();
-        let (left, right) = (
-            pixel(body.x, space.cell_w, origin.x),
-            pixel(body.right(), space.cell_w, origin.x),
-        );
-        let (top, bottom) = (
-            pixel(body.y, space.cell_h, origin.y),
-            pixel(body.bottom(), space.cell_h, origin.y),
-        );
+        let [left, top, right, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
         let mut pen = Pen {
             text,
             layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
@@ -98,6 +100,7 @@ impl ChatPainter {
             space,
             left: left + space.pad,
             width: (right - left - space.pad * 2.0).max(space.cell_w * 8.0),
+            thumbs: &mut self.thumbs,
         };
         let mut drawn = Layers::default();
         let tail = pen.mono(&canvas.view.tail, 0.0, &mut Layers::default());
@@ -123,8 +126,67 @@ impl ChatPainter {
             .min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         self.flash(canvas, &placed, &mut drawn);
-        clip_into(&drawn, canvas.clip, (origin, &metrics), out);
+        #[allow(clippy::cast_possible_truncation)]
+        let open = (canvas.clip.iter())
+            .map(|rect| pixels_of(*rect, (origin, &metrics)).map(|edge| edge as i32))
+            .collect();
+        self.open = open;
+        clip_into(&drawn, &self.open, out);
+        self.shown = placed;
         self.forget_gone(&canvas.view.doc.blocks);
+    }
+
+    /// What is under the pointer at `at`, in the window, as last painted.
+    pub fn hit(&self, at: Point) -> Option<ChatHit> {
+        #[allow(clippy::cast_possible_truncation)]
+        let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
+        let open = (self.open.iter())
+            .any(|[x0, y0, x1, y1]| (*x0..*x1).contains(&x) && (*y0..*y1).contains(&y));
+        if !open {
+            return None;
+        }
+        let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
+        let kept = self.blocks.get(id)?;
+        hit_in(*id, &kept.painted.spots, top.round(), at)
+    }
+
+    /// Whether the pointer at `at` is over the chat as last painted.
+    pub fn covers(&self, at: Point) -> bool {
+        #[allow(clippy::cast_possible_truncation)]
+        let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
+        (self.open.iter())
+            .any(|[x0, y0, x1, y1]| (*x0..*x1).contains(&x) && (*y0..*y1).contains(&y))
+    }
+
+    /// A point of the window where `want` is under the pointer, scanning
+    /// what was painted two pixels at a time.
+    #[cfg(test)]
+    pub fn find(&self, want: impl Fn(&ChatHit) -> bool) -> Option<Point> {
+        for (id, top) in &self.shown {
+            let kept = self.blocks.get(id)?;
+            for spot in &kept.painted.spots {
+                let [x0, y0, x1, y1] = spot.rect;
+                let mut y = top.round() + y0 + 1.0;
+                while y < top.round() + y1 {
+                    let mut x = x0 + 1.0;
+                    while x < x1 {
+                        let at = Point::new(x, y);
+                        if self.hit(at).as_ref().is_some_and(&want) {
+                            return Some(at);
+                        }
+                        x += 2.0;
+                    }
+                    y += 2.0;
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether thumbnails are being decoded, so another frame should
+    /// come soon to show them.
+    pub fn waiting(&self) -> bool {
+        self.thumbs.waiting()
     }
 
     /// Drop the painted blocks unless they were painted with `basis`. A
@@ -196,32 +258,25 @@ fn painted(
     height
 }
 
-/// `drawn` cut to the cells of `clip`, into `out`.
-fn clip_into(
-    drawn: &Layers,
-    clip: &[Rect],
-    (origin, metrics): (Point, &Metrics),
-    out: &mut Layers,
-) {
-    #[allow(clippy::cast_possible_truncation)]
-    let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round() as i32;
-    let cell = metrics.cell;
-    let rects: Vec<[i32; 4]> = clip
-        .iter()
-        .map(|rect| {
-            [
-                edge(origin.x, rect.x, cell.width),
-                edge(origin.y, rect.y, cell.height),
-                edge(origin.x, rect.right(), cell.width),
-                edge(origin.y, rect.bottom(), cell.height),
-            ]
-        })
-        .collect();
+/// The pixels of `cells`, the grid's top left at `origin`: left, top,
+/// right and bottom.
+fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
+    let (w, h) = (metrics.cell.width, metrics.cell.height);
+    let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round();
+    [
+        edge(origin.x, cells.x, w),
+        edge(origin.y, cells.y, h),
+        edge(origin.x, cells.right(), w),
+        edge(origin.y, cells.bottom(), h),
+    ]
+}
+
+/// `drawn` cut to the pixels of `open`, into `out`.
+fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
     let cut = |quads: &[Quad], into: &mut Vec<Quad>| {
         for quad in quads {
             into.extend(
-                rects
-                    .iter()
+                open.iter()
                     .filter_map(|rect| crate::canvas::clipped(quad, *rect)),
             );
         }

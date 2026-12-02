@@ -142,6 +142,11 @@ pub struct Painter {
 }
 
 impl Painter {
+    /// The chat the window draws, as last painted.
+    pub const fn chat(&self) -> &crate::chat::ChatPainter {
+        &self.chat
+    }
+
     /// The scene of `view`, with the process's fonts and atlas.
     pub fn paint(&mut self, view: &View<'_>) -> &Scene {
         text::with(|text| self.paint_with(view, text));
