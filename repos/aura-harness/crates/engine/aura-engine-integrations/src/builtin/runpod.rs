@@ -12,6 +12,7 @@
 //!   level.
 //! - The key never goes to a machine ([`crate::CloudDelivery::Never`]).
 
+use super::mask_email;
 use crate::context::IntegrationContext;
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
@@ -113,17 +114,6 @@ impl Integration for Runpod {
             })
             .await?;
         Ok(bounded(answer))
-    }
-}
-
-/// `d***@example.com`: enough to recognize the account by.
-fn mask_email(email: &str) -> String {
-    match email.split_once('@') {
-        Some((user, domain)) => {
-            let first: String = user.chars().take(1).collect();
-            format!("{first}***@{domain}")
-        }
-        None => "***".to_string(),
     }
 }
 

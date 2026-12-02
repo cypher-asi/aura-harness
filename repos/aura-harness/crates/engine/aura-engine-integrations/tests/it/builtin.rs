@@ -5,7 +5,7 @@
 
 use aura_engine_integrations::builtin::{builtin, BuiltinOptions, GitHub};
 use aura_engine_integrations::{
-    AuthKind, Integration, IntegrationError, MemorySecrets, Registry, Secret, Status,
+    AuthKind, Integration, IntegrationError, MemorySecrets, Registry, SealedSecrets, Secret, Status,
 };
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -38,7 +38,7 @@ async fn serve(status: u16, body: &'static str) -> String {
 }
 
 #[test]
-fn github_boxd_and_runpod_are_listed_through_the_registry() {
+fn the_built_ins_are_listed_through_the_registry() {
     let registry = registry(builtin(BuiltinOptions::default()));
     let listed: Vec<(&str, &str)> = registry
         .list()
@@ -47,7 +47,12 @@ fn github_boxd_and_runpod_are_listed_through_the_registry() {
         .collect();
     assert_eq!(
         listed,
-        [("github", "GitHub"), ("boxd", "boxd"), ("runpod", "Runpod")]
+        [
+            ("github", "GitHub"),
+            ("boxd", "boxd"),
+            ("runpod", "Runpod"),
+            ("render-network", "Render Network")
+        ]
     );
     let github = registry.get("github").unwrap().manifest();
     assert!(matches!(&github.auth, AuthKind::CliLogin { login, .. } if login == "gh auth login"));
@@ -197,4 +202,39 @@ async fn github_reads_the_users_account_for_commit_credit() {
     let manifest = github.manifest();
     let field = manifest.field("commit_credit").expect("the setting");
     assert_eq!(field.default.as_deref(), Some("agent-author"));
+}
+
+#[tokio::test]
+async fn a_render_network_token_is_sealed_never_kept_in_plain_text() {
+    const TOKEN: &str = "rndr_sealed_token_5b9e1f0a";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("secrets.sealed");
+    let secrets = Arc::new(SealedSecrets::new(path.clone(), &[7u8; 32]));
+    let options = BuiltinOptions {
+        dir: Some(dir.path().to_path_buf()),
+        ..BuiltinOptions::default()
+    };
+    let mut registry = Registry::new(secrets);
+    for integration in builtin(options) {
+        registry.add(integration).unwrap();
+    }
+    registry
+        .connect("render-network", Secret::new(TOKEN))
+        .await
+        .unwrap();
+    let sealed = std::fs::read(&path).unwrap();
+    let needle = TOKEN.as_bytes();
+    assert!(
+        !sealed.windows(needle.len()).any(|window| window == needle),
+        "the token is in the file in plain text"
+    );
+    let reopened = SealedSecrets::new(path, &[7u8; 32]);
+    let id = registry
+        .get("render-network")
+        .unwrap()
+        .manifest()
+        .id
+        .clone();
+    let stored = aura_engine_integrations::SecretStore::get(&reopened, &id).unwrap();
+    assert_eq!(stored.unwrap().expose(), TOKEN);
 }

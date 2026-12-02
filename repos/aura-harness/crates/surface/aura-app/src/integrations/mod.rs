@@ -7,7 +7,8 @@
 //!   `AURA_STATE_KEY_FILE`), opened after the local store made it. When that key can't be had, they are kept
 //!   in memory for the session instead, with a WARN; never in plain
 //!   text.
-//! - Settings go in `<data_dir>/integrations/config.json`.
+//! - Settings go in `<data_dir>/integrations/config.json`, and Render
+//!   Network's spend ledger in `render-network-ledger.json` beside it.
 //! - Kernels are built synchronously, so which integrations are
 //!   connected is kept as a snapshot ([`Integrations::refresh`], at
 //!   startup and after every change), and their tools are registered on
@@ -113,7 +114,11 @@ impl Integrations {
             };
         let github_app =
             aura_config::CloudConfig::from_env().is_ok_and(|config| config.github_app.is_some());
-        Self::with_registry(registry, BuiltinOptions { github_app })
+        let options = BuiltinOptions {
+            github_app,
+            dir: Some(dir),
+        };
+        Self::with_registry(registry, options)
     }
 
     /// The built-ins added to `registry`.
