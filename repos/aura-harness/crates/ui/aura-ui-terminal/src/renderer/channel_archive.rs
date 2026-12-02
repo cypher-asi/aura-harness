@@ -21,9 +21,10 @@ use super::channel_side::{member_code, member_name};
 use super::text::display_width;
 use crate::app::HoverTarget;
 use crate::components::{CellState, StatusIcon};
+use crate::components::{HeadingGap, ListHeading};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
-use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow, SectionRow};
+use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow};
 use crate::{App, Theme};
 
 /// What an archived member's second row says when it has no title.
@@ -76,14 +77,20 @@ pub(super) fn row(
     )))
 }
 
-/// A section header: its chevron, lit while the pointer is on it.
+/// A section header: its chevron, lit while the pointer is on it, and
+/// its blank row below the name (ACTIVE) or above it (ARCHIVED).
 fn section(app: &App, index: usize, label: &str, open: bool, name_first: bool) -> ListRow {
-    ListRow::Section(SectionRow {
-        label: label.to_owned(),
-        open,
-        name_first,
-        hovered: app.hover() == Some(HoverTarget::ChannelMemberRow(index)),
-    })
+    let gap = if name_first {
+        HeadingGap::Below
+    } else {
+        HeadingGap::Above
+    };
+    let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
+    ListRow::Heading(
+        ListHeading::foldable(label, open)
+            .with_gap(gap)
+            .with_hover(hovered),
+    )
 }
 
 /// An archived member, in gray, with the `@` of a member and the cloud

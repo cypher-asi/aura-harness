@@ -11,7 +11,7 @@
 
 use super::projects::spawn_guides;
 use crate::app::{AgentsTab, ArchiveRow, HoverTarget, MenuTarget, PaneTab};
-use crate::components::{format_ago, CellState, StatusIcon};
+use crate::components::{format_ago, CellState, ListHeading, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, Theme};
@@ -65,7 +65,7 @@ fn archive_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
         .skip(first)
         .take(visible)
         .filter_map(|row| match row {
-            ArchiveRow::Day(label) => Some(ListRow::Heading(label)),
+            ArchiveRow::Day(label) => Some(ListRow::Heading(ListHeading::plain(label))),
             ArchiveRow::Agent { index } => archive.agent_item(index).map(ListRow::Item),
         })
         .collect();
