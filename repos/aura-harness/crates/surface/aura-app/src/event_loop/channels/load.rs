@@ -8,8 +8,8 @@ pub(crate) struct ChannelSets {
     pub(crate) members: HashSet<AgentId>,
     /// The members of channels without a project
     pub(crate) hidden: HashSet<AgentId>,
-    /// The members of channels whose agents run in the cloud, for
-    /// [`AgentHub::cloud_members`]
+    /// The members that run in the cloud, by their own placement or their
+    /// channel's, for [`AgentHub::cloud_members`]
     pub(crate) cloud: HashSet<AgentId>,
 }
 
@@ -56,23 +56,24 @@ pub(crate) fn load_channels(
     }
 }
 
-/// The members of every channel in `store` whose agents run in the cloud,
-/// for [`AgentHub::cloud_members`]: those brought in as members, but for
-/// planners, which plan on this computer.
+/// The members of every channel in `store` that run in the cloud, for
+/// [`AgentHub::cloud_members`]: those brought in as members whose own
+/// placement, or else their channel's, is the cloud, but for planners,
+/// which plan on this computer.
 fn load_cloud(
     store: &ChannelStore,
     registry: &AgentRegistry,
 ) -> Result<HashSet<AgentId>, aura_store_db::ChannelError> {
     let mut cloud = HashSet::new();
     for channel in store.list()? {
-        if channel.placement != ChannelPlacement::Cloud {
-            continue;
-        }
         let members = store.members(&channel.id)?;
         cloud.extend(
             members
                 .into_iter()
                 .filter(|member| member.role == MemberRole::Agent)
+                .filter(|member| {
+                    member.placement.unwrap_or(channel.placement) == ChannelPlacement::Cloud
+                })
                 .map(|member| member.agent_id)
                 .filter(|agent| !is_planner(registry, *agent)),
         );

@@ -84,7 +84,7 @@ pub(super) use handlers::{
 };
 #[cfg(test)]
 pub(crate) use join::join_parent_channel;
-pub(crate) use join::{add_agent, join_or_warn};
+pub(crate) use join::{add_agent, add_agent_placed, join_or_warn};
 use list::project_view;
 #[cfg(test)]
 use list::MISSING_PROJECT;

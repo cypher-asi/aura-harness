@@ -121,6 +121,7 @@ pub(super) fn member(
         role,
         parent,
         joined_at: ts(at),
+        placement: None,
     }
 }
 

@@ -148,6 +148,7 @@ impl Driver {
             todo_id: None,
             withdraw: false,
             fresh: None,
+            placement: None,
         };
         let _ = assign(&self.hub, self.cast.coordinator, args).await;
     }

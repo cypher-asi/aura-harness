@@ -18,6 +18,7 @@ fn take_back_from(code: &str) -> AssignArgs {
         todo_id: None,
         withdraw: true,
         fresh: None,
+        placement: None,
     }
 }
 

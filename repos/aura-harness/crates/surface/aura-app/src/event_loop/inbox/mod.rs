@@ -89,6 +89,7 @@ pub(in crate::event_loop) mod fresh;
 mod hooks;
 mod messages;
 mod peers;
+mod placement;
 mod refusals;
 mod saved;
 mod starts;
@@ -135,6 +136,9 @@ pub(crate) struct Inbox {
     refusals: refusals::Refusals,
     /// Where `state`'s owed reports are kept between runs
     saved: saved::Keeper,
+    /// Whether a new member may be started on a cloud machine
+    /// ([`placement`])
+    pub(crate) cloud_check: placement::CloudCheck,
 }
 
 #[derive(Default)]

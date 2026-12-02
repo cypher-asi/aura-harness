@@ -32,14 +32,16 @@ pub struct ChannelRecord {
     /// in rows written before channels had a project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
-    /// Where the channel's new members run. Left out of rows of local
+    /// Where the channel's new members run by default; a member's own
+    /// [`MemberRecord::placement`] wins over it. Left out of rows of local
     /// channels, and absent in rows written before channels had a
     /// placement: both read as [`ChannelPlacement::Local`].
     #[serde(default, skip_serializing_if = "ChannelPlacement::is_local")]
     pub placement: ChannelPlacement,
 }
 
-/// Where the members a channel starts run.
+/// Where the members a channel starts run: the channel's default, or one
+/// member's own choice.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelPlacement {
@@ -146,6 +148,11 @@ pub struct MemberRecord {
     pub parent: Option<AgentId>,
     /// When it joined.
     pub joined_at: DateTime<Utc>,
+    /// Where it runs, when its coordinator chose that over the channel's
+    /// [`ChannelRecord::placement`]; `None` follows the channel. Absent
+    /// in rows written before members had a placement of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<ChannelPlacement>,
 }
 
 /// Who wrote a post.

@@ -29,6 +29,7 @@ async fn reported_pushes(
         todo_id: Some("4".to_string()),
         withdraw: false,
         fresh: None,
+        placement: None,
     };
     assign(&fixture.hub, coordinator, args).await.unwrap();
     let [assigned] = take_all(&mut notices).try_into().unwrap();

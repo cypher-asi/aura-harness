@@ -33,6 +33,7 @@ pub(crate) mod hud;
 mod idle_sessions;
 pub(crate) mod inbox;
 mod lifecycle;
+pub(crate) mod local_git;
 mod log_view;
 pub(crate) mod mail;
 pub(crate) mod modes;
@@ -81,6 +82,7 @@ pub use flow::{FlowFeed, FlowInbox};
 pub use gate::subtask::GateBase;
 pub use host::{TerminalAgents, TerminalChildKernels};
 pub use inbox::{AssignTool, HubLink, PeerHooks};
+pub use local_git::tool::LocalGitTool;
 pub use processes::{BackgroundCommands, ProcessTable};
 pub use record_ui::{FanoutObserver, RecordPanelAgent, UiRecordObserver};
 pub use subagents::DefinitionSkills;
@@ -267,12 +269,14 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
         quit,
     };
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
+    local_git::start(&state.hub, commands.clone(), inbox.quit.clone());
     state.hub.name_agents();
     state.hub.record_panel.set(state.active);
     // Before the loop takes UI events: restored work keeps its place
     // ahead of new work, and a cloud agent's work never starts here.
     let restored = inbox::restore_saved(&mut state).await;
     cloud::mark_saved_agents(&state).await;
+    local_git::refresh(&state).await;
     let mut startup = startup::Startup::new(restored);
 
     run::run_loop(&mut state, &mut inbox, &mut startup).await;
