@@ -57,6 +57,7 @@ impl Stage {
             workflow: None,
             context: None,
             fold: None,
+            chat: None,
         }
     }
 }

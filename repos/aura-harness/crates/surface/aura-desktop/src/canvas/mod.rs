@@ -123,7 +123,7 @@ impl Canvas<'_> {
 
 /// The part of `quad` inside `[left, top, right, bottom]`.
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
-fn clipped(quad: &Quad, [left, top, right, bottom]: [i32; 4]) -> Option<Quad> {
+pub(crate) fn clipped(quad: &Quad, [left, top, right, bottom]: [i32; 4]) -> Option<Quad> {
     let x0 = quad.x.max(left);
     let y0 = quad.y.max(top);
     let x1 = (quad.x + quad.w as i32).min(right);

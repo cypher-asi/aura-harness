@@ -203,6 +203,7 @@ fn gone_rows(
         workflow: None,
         context: None,
         fold: None,
+        chat: None,
     };
     text::with(|text| {
         let mut painter = Painter::default();

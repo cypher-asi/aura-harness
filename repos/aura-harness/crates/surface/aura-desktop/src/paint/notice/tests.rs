@@ -79,6 +79,7 @@ fn paint(buffer: &Buffer, lift: &NoticeLift) -> (Vec<Quad>, Vec<Quad>, i32, i32)
         workflow: None,
         context: None,
         fold: None,
+        chat: None,
     };
     let mut text = TextSystem::new();
     let mut painter = Painter::default();
