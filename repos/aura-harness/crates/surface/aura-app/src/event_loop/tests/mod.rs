@@ -66,6 +66,7 @@ mod memories;
 mod messages;
 mod offline_cloud;
 mod open_plan;
+mod placement_overrides;
 mod plan_fallback;
 mod provider;
 mod provider_factory;

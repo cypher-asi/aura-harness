@@ -218,7 +218,12 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
              member, in `to`, by its code. The call returns at once; the agent \
              works on its own and its report arrives in your inbox when it finishes. \
              Brief the goal, the context and what done looks like. How the agent works, \
-             subagents included, is its call.\n\
+             subagents included, is its call. A new member runs where the channel's \
+             setting says (on this computer, or on a cloud machine of its own); set \
+             `placement` to start one elsewhere: `cloud` for heavy or long work that \
+             should have a machine of its own in a local channel, `local` for work that \
+             needs this computer's files, tools or sign-ins in a cloud channel. It keeps \
+             running there for later work.\n\
              Permanent agents:\n{}",
             catalog.join("\n")
         ),
@@ -260,6 +265,11 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             "withdraw": {
                 "type": "boolean",
                 "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. `subject` and `prompt` may then say why."
+            },
+            "placement": {
+                "type": "string",
+                "enum": ["local", "cloud"],
+                "description": "Where a new member started from `agent` runs: `local` on this computer, `cloud` on a cloud machine of its own. Leave it out to follow the channel's setting. Only for a new member, never with `to`: a member keeps running where it was started. Refused, with the reason, when that kind can't be used, such as `cloud` with no cloud set up or in a channel without a project."
             }
         },
         "required": ["subject", "prompt"]

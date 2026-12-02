@@ -36,6 +36,7 @@ fn footer_for_new_reviewer() -> AssignArgs {
         todo_id: Some("5".to_string()),
         withdraw: false,
         fresh: None,
+        placement: None,
     }
 }
 

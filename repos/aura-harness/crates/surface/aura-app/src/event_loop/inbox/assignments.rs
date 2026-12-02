@@ -25,6 +25,11 @@ pub(crate) struct AssignArgs {
     /// its conversation on (`false`); unset, it carries on ([`starts_fresh`])
     #[serde(default)]
     pub fresh: Option<bool>,
+    /// Where a new member started from `agent` runs, over the channel's
+    /// placement; unset, it runs where the channel's does
+    /// ([`super::placement`])
+    #[serde(default)]
+    pub placement: Option<aura_store_db::ChannelPlacement>,
 }
 
 /// `assign`: how a channel's coordinator hands work to the channel's
@@ -111,6 +116,7 @@ async fn assign_now(
         return take_back(hub, caller, &circle, &args);
     }
     let brief = brief_of(&args)?;
+    super::placement::refuse_moving(&args)?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
     let fresh = starts_fresh(new, &args);
@@ -138,8 +144,9 @@ async fn assign_now(
     sent?;
     let status = status_of(hub, &peer, new);
     let mut said = format!(
-        "Assigned to {} ({status}). Its report will arrive in your inbox.",
-        peer.agent.full()
+        "Assigned to {} ({status}).{} Its report will arrive in your inbox.",
+        peer.agent.full(),
+        super::placement::placement_note(args.placement.filter(|_| new))
     );
     if !taken_from.is_empty() {
         said.push_str(&format!(
@@ -213,7 +220,10 @@ async fn assignee(
                 .ok_or_else(|| no_member(circle, &to))?;
             Ok((peer, false))
         }
-        (None, Some(definition)) => Ok((start_member(hub, caller, &definition).await?, true)),
+        (None, Some(definition)) => Ok((
+            start_member(hub, caller, &definition, args.placement).await?,
+            true,
+        )),
         (None, None) => Err(
             "assign: name a member in `to`, or a permanent agent in `agent` \
                     to start a new member"
@@ -223,7 +233,7 @@ async fn assignee(
 }
 
 /// `field` trimmed, when that leaves anything.
-fn named(field: Option<&str>) -> Option<String> {
+pub(super) fn named(field: Option<&str>) -> Option<String> {
     field
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -311,11 +321,13 @@ fn title_member(hub: &AgentHub, agent: AgentId, subject: Option<&str>, brief: &s
 }
 
 /// Start a new member of the channel `coordinator` runs from the
-/// permanent agent `definition`; [`assign`] shows it in the agent lists.
+/// permanent agent `definition`, running where `chosen` says when given;
+/// [`assign`] shows it in the agent lists.
 async fn start_member(
     hub: &Arc<AgentHub>,
     coordinator: AgentId,
     definition: &str,
+    chosen: Option<aura_store_db::ChannelPlacement>,
 ) -> Result<Peer, String> {
     let definition = match lock(&hub.definitions).get(definition) {
         Some(found) if !found.is_coordinator() => found.name.clone(),
@@ -330,10 +342,14 @@ async fn start_member(
             ))
         }
     };
+    if let Some(why) = super::placement::refuse_placement(hub, chosen).await {
+        return Err(why);
+    }
     let adding = Arc::clone(hub);
-    let added =
-        tokio::task::spawn_blocking(move || channels::add_agent(&adding, coordinator, &definition))
-            .await;
+    let added = tokio::task::spawn_blocking(move || {
+        channels::add_agent_placed(&adding, coordinator, &definition, chosen)
+    })
+    .await;
     let agent = match added {
         Ok(Ok(agent)) => agent,
         Ok(Err(error)) => return Err(format!("assign: could not start a new member: {error:#}")),
