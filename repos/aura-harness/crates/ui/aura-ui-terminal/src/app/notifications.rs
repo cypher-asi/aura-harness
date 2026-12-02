@@ -1,15 +1,16 @@
 //! The notification under the right panel: what it says, when the panel's
-//! bottom border moves, and when the words fade.
+//! bottom border moves, and when the notice's box fades.
 //!
 //! A notice lifts the lowest right panel's bottom border to make room for
-//! its box, fades in, and fades out when its time is up. Notices posted
-//! while one is up take their turns in the box: the one on screen goes
-//! after a glance once another waits, the border moves again only when
-//! the next needs a different height, and it goes back down once the
-//! last has faded out. What the app reports is always the newest. Every
-//! motion starts where the last left off, so a key pressed partway
-//! through a fade, or a notice posted while the border is on its way
-//! down, never makes the band jump.
+//! its box, which fades in, border and words together, and fades out when
+//! its time is up. Notices posted while one is up take their turns in the
+//! box: the one on screen goes after a glance once another waits, the
+//! border moves again only when the next needs a different height, and it
+//! goes back down once the last has faded out. What the app reports is
+//! always the newest. The border and the fades ease out, and every motion
+//! starts where the last left off, so a key pressed partway through a
+//! fade, or a notice posted while the border is on its way down, never
+//! makes the band jump.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -35,8 +36,8 @@ const NOTIFICATION_GLANCE: Duration = Duration::from_millis(1500);
 /// How long the panel's bottom border takes to move.
 const MOVE: Duration = Duration::from_millis(200);
 
-/// How long the words take to fade in or out.
-const FADE: Duration = Duration::from_millis(160);
+/// How long the box takes to fade in or out.
+const FADE: Duration = Duration::from_millis(150);
 
 /// What the band is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,14 +46,31 @@ enum Phase {
     #[default]
     Closed,
     /// The border is moving to fit the visible notice, or down once there
-    /// is none. No words are drawn.
+    /// is none. No box is drawn under it.
     Moving,
-    /// The words are fading in.
+    /// The box is fading in.
     Enter,
-    /// The words are on screen.
+    /// The box is on screen.
     Hold,
-    /// The words are fading out.
+    /// The box is fading out.
     Leave,
+}
+
+/// The lowest right panel's bottom border partway between two rows, for a
+/// front end that draws by the pixel: the grid has it on `row`, and it is
+/// `up` of a row higher. Under it the panel shows only its background,
+/// down to its own bottom row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoticeLift {
+    /// The panel's first column
+    pub x: u16,
+    pub width: u16,
+    /// The grid row the border is drawn on
+    pub row: u16,
+    /// The panel's own bottom row
+    pub bottom: u16,
+    /// How much of a row higher the border is, less than one
+    pub up: f32,
 }
 
 /// The corner notification, the ones waiting behind it, and the motion
@@ -67,10 +85,16 @@ pub(crate) struct Notifications {
     phase: Phase,
     /// When the phase started.
     started: Option<Instant>,
-    /// Rows the band showed in the last frame drawn.
-    rows: u16,
+    /// Rows the band was open in the last frame drawn, part rows included.
+    lift: f32,
     /// Rows the border is moving from.
-    from: u16,
+    from: f32,
+    /// How far the box had faded in when its fade started, from 0 to 1.
+    faded: f32,
+    /// The border between two rows in the frame last drawn.
+    pub(crate) lifted: Option<NoticeLift>,
+    /// The cells the front end draws `lifted` over, as the band left them.
+    pub(crate) under_lift: Vec<ratatui::buffer::Cell>,
     /// The notice on screen and when it goes away. Tests move the deadline.
     pub(crate) shown: Option<(Notice, Instant)>,
     /// When the notice on screen faded in. Tests move it to scroll.
@@ -115,25 +139,29 @@ impl Notifications {
         }
     }
 
-    /// Rows the band is open this frame, for a box `need` rows tall
-    /// around the visible notice: none when the right column has no room
-    /// for one. The renderer asks once a frame. A move to where the
-    /// border already is ends at once.
-    pub(crate) fn band(&mut self, need: u16) -> u16 {
+    /// Rows the band is open this frame, part rows included, for a box
+    /// `need` rows tall around the visible notice: none when the right
+    /// column has no room for one. The renderer asks once a frame. A move
+    /// to where the border already is ends at once.
+    pub(crate) fn band(&mut self, need: u16) -> f32 {
         let now = Instant::now();
-        let to = if self.visible.is_some() { need } else { 0 };
-        if self.phase == Phase::Moving && self.from == to {
+        let to = if self.visible.is_some() {
+            f32::from(need)
+        } else {
+            0.0
+        };
+        if self.phase == Phase::Moving && (self.from - to).abs() < f32::EPSILON {
             self.arrive(now);
         }
-        self.rows = match self.phase {
-            Phase::Closed => 0,
-            Phase::Moving => lerp(self.from, to, self.progress(now, MOVE)),
-            Phase::Enter | Phase::Hold | Phase::Leave => need,
+        self.lift = match self.phase {
+            Phase::Closed => 0.0,
+            Phase::Moving => self.from + (to - self.from) * ease_out(self.progress(now, MOVE)),
+            Phase::Enter | Phase::Hold | Phase::Leave => f32::from(need),
         };
-        self.rows
+        self.lift
     }
 
-    /// Whether the border or the words are moving. A notice that is only
+    /// Whether the border or the box is moving. A notice that is only
     /// sitting still is not.
     #[must_use]
     pub(crate) const fn animating(&self) -> bool {
@@ -147,13 +175,23 @@ impl Notifications {
         self.current().is_some() || self.animating()
     }
 
-    /// Whether the words are drawn this frame.
+    /// When the notice on screen starts to fade out, while it is held.
     #[must_use]
-    pub(crate) const fn words_shown(&self) -> bool {
+    pub(crate) fn due(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::Hold => self.shown.as_ref().map(|(_, until)| *until),
+            Phase::Closed | Phase::Moving | Phase::Enter | Phase::Leave => None,
+        }
+    }
+
+    /// Whether the box is drawn this frame, with its words.
+    #[must_use]
+    pub(crate) const fn box_shown(&self) -> bool {
         matches!(self.phase, Phase::Enter | Phase::Hold | Phase::Leave)
     }
 
-    /// Fade of the words, `part` of `whole`, from hidden to shown.
+    /// How far the box has faded in, `part` of `whole`, from hidden to
+    /// shown.
     #[must_use]
     pub(crate) fn fade(&self) -> (usize, usize) {
         const WHOLE: usize = 1000;
@@ -162,14 +200,8 @@ impl Notifications {
             clippy::cast_sign_loss,
             clippy::cast_precision_loss
         )]
-        let part = |shown: f32| (shown * WHOLE as f32).round() as usize;
-        let t = self.progress(Instant::now(), FADE);
-        match self.phase {
-            Phase::Enter => (part(t), WHOLE),
-            Phase::Leave => (part(1.0 - t), WHOLE),
-            Phase::Hold => (WHOLE, WHOLE),
-            Phase::Closed | Phase::Moving => (0, WHOLE),
-        }
+        let part = (self.opacity(Instant::now()) * WHOLE as f32).round() as usize;
+        (part, WHOLE)
     }
 
     /// How long the notice on screen has been showing; zero before it
@@ -250,12 +282,9 @@ impl Notifications {
                     self.move_border(now);
                 }
             }
-            Phase::Enter => {
-                // Fade back out from as far as the words came in.
-                let back = FADE.mul_f32(1.0 - self.progress(now, FADE));
-                self.leave(now.checked_sub(back).unwrap_or(now));
-            }
-            Phase::Hold => self.leave(now),
+            // Fade back out from as far as the box came in.
+            Phase::Enter => self.leave(now, self.opacity(now)),
+            Phase::Hold => self.leave(now, 1.0),
         }
     }
 
@@ -270,8 +299,8 @@ impl Notifications {
         match self.phase {
             Phase::Moving if end(MOVE) <= now => self.arrive(end(MOVE)),
             Phase::Enter if end(FADE) <= now => self.hold(end(FADE)),
-            Phase::Hold => match self.shown.as_ref().map(|(_, until)| *until) {
-                Some(until) if until <= now => self.leave(until),
+            Phase::Hold => match self.due() {
+                Some(until) if until <= now => self.leave(until, 1.0),
                 _ => return false,
             },
             Phase::Leave if end(FADE) <= now => self.next(end(FADE)),
@@ -284,21 +313,22 @@ impl Notifications {
     fn move_border(&mut self, at: Instant) {
         self.phase = Phase::Moving;
         self.started = Some(at);
-        self.from = self.rows;
+        self.from = self.lift;
         self.shown = None;
         self.since = None;
     }
 
-    /// The border is where it was going: fade the words in, or close.
+    /// The border is where it was going: fade the box in, or close.
     fn arrive(&mut self, at: Instant) {
         if self.visible.is_some() {
             self.phase = Phase::Enter;
             self.started = Some(at);
+            self.faded = 0.0;
         } else {
             self.phase = Phase::Closed;
             self.started = None;
-            self.rows = 0;
-            self.from = 0;
+            self.lift = 0.0;
+            self.from = 0.0;
         }
     }
 
@@ -315,18 +345,31 @@ impl Notifications {
         }
     }
 
-    fn leave(&mut self, at: Instant) {
+    /// Fade the box out from `faded`, how far it had come in.
+    fn leave(&mut self, at: Instant, faded: f32) {
         self.phase = Phase::Leave;
         self.started = Some(at);
+        self.faded = faded;
         self.shown = None;
         self.since = None;
     }
 
-    /// The words have faded out: on to the next notice, or the border
-    /// goes down.
+    /// The box has faded out: on to the next notice, or the border goes
+    /// down.
     fn next(&mut self, at: Instant) {
         self.visible = self.queue.pop_front();
         self.move_border(at);
+    }
+
+    /// How far the box has faded in at `now`, from 0 to 1.
+    fn opacity(&self, now: Instant) -> f32 {
+        let t = ease_out(self.progress(now, FADE));
+        match self.phase {
+            Phase::Enter => self.faded + (1.0 - self.faded) * t,
+            Phase::Leave => self.faded * (1.0 - t),
+            Phase::Hold => 1.0,
+            Phase::Closed | Phase::Moving => 0.0,
+        }
     }
 
     /// How far through a phase `span` long `now` is, from 0 to 1.
@@ -344,12 +387,10 @@ const fn ttl(kind: NotificationType) -> Duration {
     }
 }
 
-/// `from` moved toward `to` by `t`, from 0 to 1.
-fn lerp(from: u16, to: u16, t: f32) -> u16 {
-    let value = f32::from(from) + (f32::from(to) - f32::from(from)) * t;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let value = value.round() as u16;
-    value
+/// How far a motion `t` of the way through has gone, from 0 to 1: quick
+/// off the mark, and slowing to a stop.
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 #[cfg(test)]

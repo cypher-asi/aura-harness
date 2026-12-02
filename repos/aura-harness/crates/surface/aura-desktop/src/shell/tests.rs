@@ -338,6 +338,36 @@ fn a_notification_steps_the_animation_twice_with_the_tick() {
 }
 
 #[test]
+fn a_notice_draws_every_frame_while_it_moves_and_wakes_the_window_to_go() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.focused(false, stage.now);
+    stage.shell.frame(stage.now);
+    stage.shell.copied(3, Ok(()));
+    stage.shell.frame(stage.now);
+    assert!(
+        stage.shell.dirty(),
+        "the border is on its way up: the next frame draws it further"
+    );
+
+    stage.shell.tabs.front_mut().tui.settle_notification();
+    stage.shell.frame(stage.now);
+    assert!(!stage.shell.dirty(), "held still, it draws no frames");
+    // The terminal UI keeps the real time, which stands still here.
+    let due = stage.shell.tabs.front().tui.notice_due().expect("held");
+    let early = due.saturating_duration_since(stage.now) - Duration::from_millis(500);
+    stage.pass(early);
+    assert_eq!(
+        stage.shell.deadline(stage.now),
+        due,
+        "the window wakes as the notice is due to go, before the next tick"
+    );
+    stage.shell.frame(stage.now);
+    stage.pass(Duration::from_millis(501));
+    assert!(stage.shell.dirty(), "and draws it going");
+}
+
+#[test]
 fn the_cursor_blinks_only_while_the_window_has_the_keyboard() {
     let mut stage = stage();
     stage.seed(false);

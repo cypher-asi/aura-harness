@@ -118,6 +118,9 @@ impl Shell {
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);
+        if let Some(lift) = front.tui.notice_lift() {
+            self.painter.lift_notice(&view, lift);
+        }
         self.painter.apply_motion(animation);
         let painted = started.elapsed().saturating_sub(rendered);
         self.stats.frame(rendered, painted, self.painter.built());

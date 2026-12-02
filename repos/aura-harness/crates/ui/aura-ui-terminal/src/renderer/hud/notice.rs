@@ -5,15 +5,18 @@
 //! bottom border is drawn higher, over them, and the notice's own box
 //! takes the rows under it, the panel's width and on the panel's
 //! background. The words are content text. The glyph stays in the
-//! terminal face.
+//! terminal face. A front end that hosts the panels' chrome draws the
+//! border by the pixel as it moves: the grid has it on the row it has
+//! passed, and the rest of the way is a [`NoticeLift`].
 
 use super::super::chrome::border_color;
 use super::super::columns::split_right_column;
 use super::super::text::display_width;
-use crate::app::NotificationType;
+use crate::app::{NoticeLift, NotificationType};
 use crate::components::{notice_fits, notice_layout, render_notice_box, NoticeBox};
 use crate::{App, Theme};
 use ratatui::{
+    buffer::{Buffer, Cell},
     layout::{Alignment, Rect},
     style::Style,
     text::{Line, Span},
@@ -45,9 +48,28 @@ const LEAD: usize = 2;
 pub(in crate::renderer) struct NoticeBand {
     panel: Rect,
     rows: u16,
+    /// How much of a row above `rows` the border is, for a front end that
+    /// draws it by the pixel
+    up: f32,
 }
 
 impl NoticeBand {
+    /// Whether the border is up at all.
+    fn open(self) -> bool {
+        self.rows > 0 || self.up > 0.0
+    }
+
+    /// The border partway between two rows, as the front end draws it.
+    fn lift(self) -> Option<NoticeLift> {
+        (self.up > 0.0).then(|| NoticeLift {
+            x: self.panel.x,
+            width: self.panel.width,
+            row: self.border().y,
+            bottom: self.panel.bottom().saturating_sub(1),
+            up: self.up,
+        })
+    }
+
     /// What is drawn over the panel: its raised bottom border and the
     /// box under it.
     const fn area(self) -> Rect {
@@ -87,7 +109,9 @@ fn max_rows(panel: Rect) -> u16 {
 
 /// Move the notice's border for this frame, and say where the notice
 /// goes: the lowest right panel, when it has room for the notice's box.
-/// `None` leaves the notice to the footer.
+/// `None` leaves the notice to the footer. The grid has the border on the
+/// row nearest where it is, or, for a front end that draws the rest of
+/// the way, the last row it has passed.
 pub(in crate::renderer) fn notice_band(right: Option<Rect>, app: &mut App) -> Option<NoticeBand> {
     let (records, sandbox) = split_right_column(right, app);
     let panel = sandbox
@@ -98,10 +122,18 @@ pub(in crate::renderer) fn notice_band(right: Option<Rect>, app: &mut App) -> Op
         .map_or(0, |(panel, (text, _))| {
             notice_layout(text, LEAD, panel.width, max_rows(panel)).rows
         });
-    let rows = app.notifications.band(need);
-    panel.map(|panel| NoticeBand {
-        panel,
-        rows: rows.min(max_rows(panel)),
+    let lift = app.notifications.band(need);
+    let by_pixel = app.host_chrome();
+    panel.map(|panel| {
+        let lift = lift.clamp(0.0, f32::from(max_rows(panel)));
+        let whole = if by_pixel { lift.floor() } else { lift.round() };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let rows = whole as u16;
+        NoticeBand {
+            panel,
+            rows,
+            up: if by_pixel { lift - whole } else { 0.0 },
+        }
     })
 }
 
@@ -115,10 +147,19 @@ pub(in crate::renderer) fn render_notice(
     app: &mut App,
     theme: &Theme,
 ) -> Option<Duration> {
-    let open = band.filter(|band| band.rows > 0);
+    let open = band.filter(|band| band.open());
     app.set_notice_area(open.map(NoticeBand::area));
     if band.is_some() {
-        return open.and_then(|band| render_band(frame, band, app, theme));
+        let read = open.and_then(|band| render_band(frame, band, app, theme));
+        let lift = open.and_then(NoticeBand::lift);
+        let notices = &mut app.notifications;
+        notices.lifted = lift;
+        notices.under_lift.clear();
+        if let Some(lift) = lift {
+            let cells = lift_cells(frame.buffer_mut(), lift).flatten().cloned();
+            notices.under_lift.extend(cells);
+        }
+        return read;
     }
     let (msg, kind) = app.notification()?;
     if footer.height == 0 || footer.width == 0 {
@@ -128,12 +169,34 @@ pub(in crate::renderer) fn render_notice(
     Some(render_footer_line(frame, footer, (msg, *kind), age, theme))
 }
 
-/// The panel's bottom border raised over its rows, and the notice's box
-/// under it with the words while they are shown.
+/// Leave the border on its row when a menu, card or modal was drawn after
+/// the band over any cell the front end draws the rest of the way over:
+/// it draws over everything else in the frame.
+pub(in crate::renderer) fn drop_covered_lift(buffer: &Buffer, app: &mut App) {
+    let notices = &mut app.notifications;
+    let kept = notices
+        .lifted
+        .is_some_and(|lift| lift_cells(buffer, lift).eq(notices.under_lift.iter().map(Some)));
+    if !kept {
+        notices.lifted = None;
+    }
+}
+
+/// The cells the front end draws `lift` over: the panel's, from the row
+/// the border rises into down to the panel's own bottom row.
+fn lift_cells(buffer: &Buffer, lift: NoticeLift) -> impl Iterator<Item = Option<&Cell>> {
+    let columns = lift.x..lift.x.saturating_add(lift.width);
+    (lift.row.saturating_sub(1)..=lift.bottom)
+        .flat_map(move |y| columns.clone().map(move |x| buffer.cell((x, y))))
+}
+
+/// The panel's bottom border raised over its rows, the rows under it
+/// left to the panel's background, and the notice's box in them once the
+/// border is up, faded as far as it has come in.
 fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) -> Option<Duration> {
     let border = band.border();
     let rule = "─".repeat(usize::from(border.width.saturating_sub(2)));
-    frame.render_widget(Clear, border);
+    frame.render_widget(Clear, band.area());
     frame.buffer_mut().set_stringn(
         border.x,
         border.y,
@@ -142,35 +205,28 @@ fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) ->
         Style::default().fg(border_color(theme)),
     );
     let notices = &app.notifications;
-    let words = notices.words_shown();
-    let (text, kind) = notices
-        .visible()
-        .map_or(("", None), |(text, kind)| (text.as_str(), Some(*kind)));
-    let (icon, icon_color) = kind.map_or(("", theme.colors.foreground), |kind| {
-        notice_icon(kind, theme)
-    });
+    let (text, kind) = notices.visible().filter(|_| notices.box_shown())?;
+    let (icon, icon_color) = notice_icon(*kind, theme);
     let layout = notice_layout(text, LEAD, band.panel.width, band.rows);
     #[allow(clippy::cast_precision_loss)]
     let row_read = layout.text_width.max(1) as f32 / NOTICE_SPEED;
     let scrolled = app.notification_age().saturating_sub(NOTICE_LEAD);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let scroll = ((scrolled.as_secs_f32() / row_read) as usize).min(layout.overflow);
+    let area = band.notice();
     render_notice_box(
         frame,
-        band.notice(),
+        area,
         NoticeBox {
             icon,
             icon_color,
             text,
             border: border_color(theme),
-            fade: words.then(|| notices.fade()),
             scroll,
         },
         theme,
     );
-    if !words {
-        return None;
-    }
+    crate::animation::fade_area(frame.buffer_mut(), area, notices.fade(), theme);
     #[allow(clippy::cast_precision_loss)]
     let read = NOTICE_LEAD + Duration::from_secs_f32(layout.overflow as f32 * row_read);
     Some(if layout.overflow == 0 {

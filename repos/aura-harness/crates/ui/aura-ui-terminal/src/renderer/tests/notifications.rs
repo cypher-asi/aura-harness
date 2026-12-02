@@ -143,17 +143,23 @@ fn test_a_long_notice_wraps_in_its_box_under_the_panels_rows() {
 fn test_the_border_rises_over_the_rows_without_moving_them() {
     let mut app = app_with_model(None);
     let before = render_rows(&mut app, 120);
-    let (foot, left, _) = panel_foot(&before);
+    let (foot, left, right) = panel_foot(&before);
     app.notifications
         .show(Some((long_text(), NotificationType::Warning)));
-    app.notifications.rewind(Duration::from_millis(100));
+    app.notifications.rewind(Duration::from_millis(50));
     let rows = render_rows(&mut app, 120);
-    assert!(
-        !rows.join("\n").contains("! w0"),
-        "the words wait for the box to open"
-    );
-    let (raised, _) = notice_box(&rows, (foot, left));
+    let raised = (0..foot)
+        .rev()
+        .find(|&y| char_at(&rows[y], left) == '└')
+        .expect("the raised border");
     assert_eq!(rows[..raised], before[..raised], "the rows above stay put");
+    for (y, line) in (raised + 1..).zip(&rows[raised + 1..=foot]) {
+        let span: String = line.chars().skip(left).take(right - left + 1).collect();
+        assert!(
+            span.trim().is_empty(),
+            "no box until the border is up, row {y}: {span:?}"
+        );
+    }
 
     let mut settled = app_with_model(None);
     long_warning(&mut settled);
@@ -163,6 +169,67 @@ fn test_the_border_rises_over_the_rows_without_moving_them() {
         open_raised < raised,
         "partway up at row {raised}, the open box's border at {open_raised}"
     );
+}
+
+#[test]
+fn test_a_front_end_drawing_by_the_pixel_gets_the_border_between_rows() {
+    let mut app = app_with_model(None);
+    app.set_host_chrome(true);
+    render_rows(&mut app, 120);
+    app.notifications
+        .show(Some((long_text(), NotificationType::Warning)));
+    app.notifications.rewind(Duration::from_millis(50));
+    let rows = render_rows(&mut app, 120);
+    let lift = *app.notice_lift().expect("the border is between two rows");
+    assert!(lift.up > 0.0 && lift.up < 1.0, "{lift:?}");
+    let (row, left) = (usize::from(lift.row), usize::from(lift.x));
+    let right = left + usize::from(lift.width) - 1;
+    assert_eq!(
+        (char_at(&rows[row], left), char_at(&rows[row], right)),
+        ('└', '┘'),
+        "the grid has it on the last row it passed"
+    );
+    let notice = app.areas.notice.expect("the band is open");
+    assert_eq!((notice.y, notice.bottom() - 1), (lift.row, lift.bottom));
+    for line in &rows[row + 1..=usize::from(lift.bottom)] {
+        let span: String = line
+            .chars()
+            .skip(left)
+            .take(usize::from(lift.width))
+            .collect();
+        assert!(span.trim().is_empty(), "only background under it: {span:?}");
+    }
+
+    app.notifications.settle();
+    render_rows(&mut app, 120);
+    assert!(
+        app.notice_lift().is_none(),
+        "at rest the border is on a row"
+    );
+}
+
+#[test]
+fn test_a_card_over_the_moving_border_keeps_it_on_its_row() {
+    let mut app = app_with_model(None);
+    app.set_host_chrome(true);
+    render_rows(&mut app, 120);
+    app.notifications
+        .show(Some((long_text(), NotificationType::Warning)));
+    app.notifications.rewind(Duration::from_millis(50));
+    let frame = render_buffer(&mut app, 120);
+    let lift = *app.notice_lift().expect("the border is between two rows");
+    assert!(lift.row < lift.bottom, "{lift:?}");
+    let mut covered = |at: (u16, u16)| {
+        let mut buffer = frame.clone();
+        buffer[at].set_bg(ratatui::style::Color::Blue);
+        app.notifications.lifted = Some(lift);
+        super::super::hud::drop_covered_lift(&buffer, &mut app);
+        app.notice_lift().is_none()
+    };
+    assert!(covered((lift.x + 3, lift.row - 1)), "the row it rises into");
+    assert!(covered((lift.x + 3, lift.row)), "the border's row");
+    assert!(covered((lift.x + 3, lift.bottom)), "a row under it");
+    assert!(!covered((lift.x + 3, lift.row - 2)), "a row clear of it");
 }
 
 #[test]

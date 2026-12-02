@@ -1,11 +1,10 @@
 //! The notice under the lowest right panel, in a box of its own.
 //!
 //! The box is the panel's width and bordered as the panels are, on the
-//! panel's background with no fill of its own. It unfolds as the panel's
-//! bottom border rises over the panel to make room for it; the words fade
-//! in once it is open, and out when the notice is done.
+//! panel's background with no fill of its own. It takes the rows the
+//! panel's bottom border rises from, and fades in and out whole, border
+//! and words together.
 
-use crate::animation::fade_in;
 use crate::components::content_text;
 use crate::themes::Theme;
 use ratatui::{
@@ -49,10 +48,6 @@ pub struct NoticeBox<'a> {
     pub text: &'a str,
     /// The box's border, the panels' own color
     pub border: Color,
-    /// How far the words have faded in, as `part` of `whole`; `None`
-    /// while the box opens or closes, which draws no words. A zero
-    /// `whole` is fully shown.
-    pub fade: Option<(usize, usize)>,
     /// First wrapped line drawn
     pub scroll: usize,
 }
@@ -90,9 +85,9 @@ fn text_width(lead: usize, width: u16) -> usize {
     usize::from(width).saturating_sub(BORDER + PAD.len() * 2 + lead)
 }
 
-/// Draw `notice` in `area`, the panel's width. A box cut short while it
-/// opens shows its top border first. Nothing sets a fill: every cell
-/// keeps the panel's background.
+/// Draw `notice` in `area`, the panel's width. A box cut short shows its
+/// top border first. Nothing sets a fill: every cell keeps the panel's
+/// background.
 pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -101,9 +96,6 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
     let block = Block::bordered().border_style(Style::default().fg(notice.border));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let Some(fade) = notice.fade else {
-        return;
-    };
     let lead = format!("{} ", notice.icon);
     let lead_width = display_width(&lead);
     let text_width = usize::from(inner.width).saturating_sub(PAD.len() * 2 + lead_width);
@@ -113,7 +105,7 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
     let indent = " ".repeat(lead_width);
     let icon = Style::default().fg(notice.icon_color);
     let words = content_text(theme);
-    let mut lines: Vec<Line<'static>> = wrap(notice.text, text_width)
+    let lines: Vec<Line<'static>> = wrap(notice.text, text_width)
         .into_iter()
         .skip(notice.scroll)
         .take(usize::from(inner.height))
@@ -127,9 +119,6 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
             Line::from(vec![Span::raw(PAD), head, Span::styled(line, words)])
         })
         .collect();
-    if fade.1 > 0 {
-        fade_in(&mut lines, fade, theme);
-    }
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -215,14 +204,13 @@ mod tests {
             .collect()
     }
 
-    fn notice(text: &str, fade: Option<(usize, usize)>) -> NoticeBox<'_> {
+    fn notice(text: &str) -> NoticeBox<'_> {
         let theme = Theme::cyber();
         NoticeBox {
             icon: "✓",
             icon_color: theme.colors.success,
             text,
             border: theme.colors.faint,
-            fade,
             scroll: 0,
         }
     }
@@ -259,7 +247,7 @@ mod tests {
     fn the_box_is_bordered_on_the_panels_background_and_its_words_are_content() {
         let theme = Theme::cyber();
         let area = Rect::new(0, 0, 24, 3);
-        let buffer = draw(area, notice("Copied 4 characters", Some((1, 1))));
+        let buffer = draw(area, notice("Copied 4 characters"));
         let rows = rows(&buffer);
         assert_eq!(rows[0], format!("┌{}┐", "─".repeat(22)));
         assert_eq!(rows[2], format!("└{}┘", "─".repeat(22)));
@@ -284,16 +272,8 @@ mod tests {
     }
 
     #[test]
-    fn a_box_opening_or_closing_draws_its_frame_without_words() {
-        let text = "Copied 4 characters";
-        let open = rows(&draw(Rect::new(0, 0, 24, 3), notice(text, None)));
-        assert_eq!(open[1], format!("│{}│", " ".repeat(22)));
-
-        let cut = rows(&draw(Rect::new(0, 0, 24, 1), notice(text, None)));
-        assert_eq!(
-            cut[0],
-            format!("┌{}┐", "─".repeat(22)),
-            "its top border first"
-        );
+    fn a_box_cut_short_shows_its_top_border_first() {
+        let cut = rows(&draw(Rect::new(0, 0, 24, 1), notice("Copied 4 characters")));
+        assert_eq!(cut[0], format!("┌{}┐", "─".repeat(22)));
     }
 }

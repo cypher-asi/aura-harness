@@ -9,9 +9,11 @@ impl App {
         self.notifications.show(None);
     }
 
-    /// Move the notice's border and fades forward to now.
+    /// Move the notice's border and fades forward to now, for a frame
+    /// that draws the border afresh.
     pub(crate) fn stage_notification(&mut self) {
         self.notifications.stage();
+        self.notifications.lifted = None;
     }
 
     /// How long the notification on screen has been showing; zero before
