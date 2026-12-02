@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ansi;
+pub mod appearance;
 pub mod benchmarks;
 pub mod events;
 pub mod flow;
@@ -23,6 +24,7 @@ pub mod repo;
 pub mod run_log;
 pub mod sandbox;
 
+pub use appearance::{Appearance, AppearanceFile, ThemeMode, APPEARANCE_FILE};
 pub use events::{UiCommand, UiEvent};
 pub use history::InputHistory;
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};

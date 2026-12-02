@@ -11,9 +11,10 @@ pub struct RunArgs {
     #[arg(long, default_value = "terminal")]
     pub ui: UiMode,
 
-    /// Theme (cyber, matrix, synthwave, minimal)
-    #[arg(long, default_value = "cyber")]
-    pub theme: String,
+    /// Theme for this run: `day` or `night`, or a palette (`matrix`,
+    /// `synthwave`, `minimal`). Default: the one chosen with `/theme`.
+    #[arg(long)]
+    pub theme: Option<String>,
 
     /// Working directory
     #[arg(short, long)]
@@ -36,7 +37,7 @@ impl Default for RunArgs {
     fn default() -> Self {
         Self {
             ui: UiMode::Terminal,
-            theme: "cyber".to_string(),
+            theme: None,
             dir: None,
             provider: "anthropic".to_string(),
             verbose: false,
@@ -74,9 +75,10 @@ pub struct DesktopArgs {
     #[arg(long, default_value = "anthropic")]
     pub provider: String,
 
-    /// Theme (cyber, matrix, synthwave, minimal)
-    #[arg(long, default_value = "cyber")]
-    pub theme: String,
+    /// Theme for this run: `day` or `night`, or a palette (`matrix`,
+    /// `synthwave`, `minimal`). Default: the one chosen with `/theme`.
+    #[arg(long)]
+    pub theme: Option<String>,
 
     /// Log debug output to stderr
     #[arg(short, long)]
@@ -97,7 +99,7 @@ impl Default for DesktopArgs {
             workspace: None,
             dir: None,
             provider: "anthropic".to_string(),
-            theme: "cyber".to_string(),
+            theme: None,
             verbose: false,
             allow_unrestricted_full_access: false,
             demo: false,

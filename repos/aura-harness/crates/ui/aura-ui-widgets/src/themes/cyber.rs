@@ -82,6 +82,7 @@ pub const SLATE: Color = Color::Rgb(56, 56, 56);
 pub fn cyber_theme() -> Theme {
     Theme {
         name: "cyber".to_string(),
+        mode: aura_ui::ThemeMode::Night,
         colors: ThemeColors {
             // Base colors
             background: BLACK, // #191919 - graphite
@@ -114,6 +115,7 @@ pub fn cyber_theme() -> Theme {
             list_secondary: GRAY, // #808080 - gray
         },
         border_style: BorderStyle::Rounded,
+        panel_borders: true,
         show_icons: true,
         animate_spinners: true,
         show_timestamps: true,

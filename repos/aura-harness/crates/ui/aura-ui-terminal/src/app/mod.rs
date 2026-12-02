@@ -6,6 +6,7 @@
 mod account;
 mod agent_switch;
 mod agent_views;
+mod appearance;
 mod approval;
 mod apps;
 mod areas;
@@ -317,6 +318,9 @@ pub struct App {
     pub(super) areas: PanelAreas,
     /// What the front end draws or decides itself
     pub(super) host: HostChrome,
+    /// Day or night and the panels' borders, and whether the user changed
+    /// them since the front end last looked
+    appearance: appearance::AppearanceState,
     /// Clickable item under the mouse pointer
     hover: Option<HoverTarget>,
     /// `[user@host dir]$ ` shown before the input line at the terminal prompt

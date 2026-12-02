@@ -411,11 +411,15 @@ Each requires `-p`.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--ui <terminal\|none>` | `terminal` | Terminal UI (ratatui) or headless node. |
-| `--theme <name>` | `cyber` | One of `cyber`, `matrix`, `synthwave`, `minimal`. |
+| `--theme <name>` | the saved choice | For this run only: `day` or `night` (also `light`, `dark`, `cyber`), or the palettes `matrix`, `synthwave`, `minimal`. Without it the UI opens as last set with `/theme` and `/borders`; see [theming](theming.md). `aura desktop` takes it too. |
 | `-d, --dir <path>` | — | Override the working / data directory. |
 | `--provider <anthropic\|mock>` | `anthropic` | Model provider for the session. `anthropic` serves `local/*` models from Ollama and everything else from aura-router. |
 | `-v, --verbose` | off | Verbose tracing output. |
 | `--allow-unrestricted-full-access` | off | Let FullAccess sessions bypass command allowlists (operator opt-in). |
+
+## Day, night and panel borders
+
+`/theme` switches between the day (light) and night (dark) themes, and `/theme day` or `/theme night` sets one. `/borders` hides or shows the lines around the main panels, and `/borders on` or `/borders off` sets them. Both work in the terminal and the desktop window, and the choice is kept in `~/.aura/appearance.json` for the next run of either. See [theming](theming.md).
 
 ## Plan mode in the terminal
 
