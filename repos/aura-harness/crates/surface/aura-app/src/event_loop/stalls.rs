@@ -127,7 +127,7 @@ fn stuck_command_notice(to: AgentId, name: &str) -> Notice {
 
 /// Whether `agent` has nothing running, moving or starting, and is an
 /// agent the sweep may act for.
-fn is_idle(state: &LoopState<'_>, agent: AgentId) -> bool {
+pub(super) fn is_idle(state: &LoopState<'_>, agent: AgentId) -> bool {
     let live = lock(&state.hub.registry)
         .find(agent)
         .is_some_and(|found| !found.archived && !found.removed);

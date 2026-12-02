@@ -32,6 +32,7 @@ pub(crate) mod host;
 pub(crate) mod hud;
 mod idle_sessions;
 pub(crate) mod inbox;
+pub(crate) mod keep_going;
 mod lifecycle;
 pub(crate) mod local_git;
 mod log_view;

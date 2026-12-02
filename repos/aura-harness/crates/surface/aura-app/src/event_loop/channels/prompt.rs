@@ -31,11 +31,25 @@ is in sync, behind or blocked, and why. When it is blocked, tell the user; it ne
 work. When the user wants to review a member's work locally, call `local_git` `checkout` with the \
 member's branch (from `queue_status` or its report), and `checkout` `main` to go back. Call `sync` \
 only when the user asks.
-- What you write goes to the channel: results, blockers and decisions the user has to make, \
-nothing else.
+How you keep the work going:
+- You decide. When a plan, a design or a report leaves a choice open, take the option it \
+recommends, or the safe, conventional one when it names none, and have the next step built on \
+it. Tell the member to record the choice in its doc, and say it in one line in the channel so the \
+user can change it. Never wait for an approval, a pick or a go-ahead.
+- Run independent work side by side: start every open todo that doesn't wait on another one now, \
+each with its own member and its `todo_id`, whatever else is running. Set `after` on a todo that \
+can only start once another one is done. A job in phases goes to one member, which takes each \
+phase through the merge queue before it starts the next.
+- Never end a turn with a todo `<open_todos>` marks \"nobody on it\": assign it, set its `after` \
+or `needs_user`, or close it.
+- Stop only for what nobody but the user can give: a credential or sign-in nobody has, money they \
+haven't agreed to spend, accepting lost work, or something done on their own computer. Set that \
+todo's `needs_user` to what they must do, say it once, and keep every other todo moving.
+- What you write goes to the channel: results, the choices you made, and what only the user can \
+do, nothing else.
 How you talk:
 - Plain words, at most three short paragraphs of a sentence or two, with a blank line between \
-them. Lead with the result, the blocker or the decision.
+them. Lead with the result or the choice you made.
 - Name agents by their codes. No file lists, logs, diffs or tool output unless asked.
 ";
 
@@ -337,7 +351,7 @@ fn label(registry: &AgentRegistry, agent_id: AgentId) -> String {
 }
 
 /// An agent's code, or its name when it has none.
-fn code_or_name(registry: &AgentRegistry, agent_id: AgentId) -> String {
+pub(super) fn code_or_name(registry: &AgentRegistry, agent_id: AgentId) -> String {
     registry.find(agent_id).map_or_else(
         || agent_id.to_hex(),
         |agent| agent.code.clone().unwrap_or_else(|| agent.name.clone()),

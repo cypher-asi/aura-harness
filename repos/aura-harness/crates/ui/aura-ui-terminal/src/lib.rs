@@ -38,6 +38,7 @@ pub mod alerts;
 pub mod canvas;
 pub use aura_ui::events;
 pub use aura_ui::host;
+pub use aura_ui::icon;
 pub use aura_ui::inbox;
 pub use aura_ui_widgets::{animation, ansi, components, themes};
 pub mod input;
@@ -78,6 +79,7 @@ pub use app::{FrameNotes, LayoutNotes};
 /// in between runs: day or night, and the panels' borders.
 pub use aura_ui::{Appearance, AppearanceFile, ThemeMode, APPEARANCE_FILE};
 pub use events::{UiCommand, UiEvent};
+pub use icon::Icon;
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
 /// How fast the loading animation goes, for a front end with a frame
 /// loop of its own ([`App::set_animation_pace`]).

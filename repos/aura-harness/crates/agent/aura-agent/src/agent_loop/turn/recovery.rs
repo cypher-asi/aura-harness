@@ -172,15 +172,15 @@ fn steer(state: &mut LoopState, instruction: String) {
 }
 
 /// Steering text that sends the model back to its open todo items, or
-/// `None` when the turn should really end: nothing is open, the model
-/// is waiting on the user, or recent nudges changed nothing.
+/// `None` when the turn should really end: nothing open can be started
+/// (each item left waits on the user or on another), the model is
+/// waiting on the user, or recent nudges changed nothing.
 pub(super) fn open_todo_nudge(state: &mut LoopState) -> Option<String> {
-    use aura_exec_tools::todo::TodoStatus;
+    use aura_exec_tools::todo::{startable, TodoStatus};
     let todos = &state.result.todos;
-    let next = todos
-        .iter()
+    let next = startable(todos)
         .find(|item| item.status == TodoStatus::InProgress)
-        .or_else(|| todos.iter().find(|item| item.status == TodoStatus::Pending))?;
+        .or_else(|| startable(todos).find(|item| item.status == TodoStatus::Pending))?;
     if waits_on_user(&state.messages) {
         return None;
     }

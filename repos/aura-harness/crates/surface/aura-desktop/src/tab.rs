@@ -56,6 +56,7 @@ impl Tab {
         tui.set_host_chrome(true);
         tui.set_host_canvas(true);
         tui.set_host_rings(true);
+        tui.set_host_icons(true);
         tui.set_host_panels(crate::paint::panels::enabled());
         tui.set_prose_measure(settings.measure);
         tui.set_smooth_scroll(true);
