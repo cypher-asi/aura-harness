@@ -891,6 +891,7 @@ dependencies = [
  "cosmic-text",
  "crossterm",
  "futures",
+ "image",
  "ratatui",
  "rfd",
  "rustc-hash 2.1.1",
