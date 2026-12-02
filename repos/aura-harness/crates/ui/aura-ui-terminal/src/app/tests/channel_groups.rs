@@ -185,7 +185,10 @@ fn test_a_group_heading_menu_renames_adds_and_removes() {
     let text = drawn_text(&mut app);
     // The WORKFLOWS section heading is not the group.
     let groups = text.replace("WORKFLOWS", "");
-    assert!(text.contains("#  zode") && !groups.contains("WORK"), "{text}");
+    assert!(
+        text.contains("#  zode") && !groups.contains("WORK"),
+        "{text}"
+    );
 }
 
 #[test]
