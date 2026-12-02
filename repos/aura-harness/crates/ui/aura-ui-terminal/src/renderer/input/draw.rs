@@ -2,11 +2,11 @@
 //! rows of typed text, the cursor and the stop button, where `super`'s
 //! plan put them.
 
-use super::{prompt_spans, Plan, TextArea, PLACEHOLDER_GAP, STOP_LABEL};
+use super::{prompt_spans, stop_label, Plan, TextArea, PLACEHOLDER_GAP};
 use crate::{
     app::{HoverTarget, InputRows},
     renderer::text::display_width,
-    App, Theme,
+    App, Icon, Theme,
 };
 use ratatui::{
     layout::Rect,
@@ -120,8 +120,8 @@ pub(super) fn place_cursor(
     }
 }
 
-/// Draw the attach button, the `+` at column `x` of the box's first row,
-/// and return its cell. It is lit while the pointer is on it.
+/// Draw the attach button, [`Icon::Attach`] (`+` in a terminal) at column
+/// `x` of the box's first row, and return its cell. It is lit while the pointer is on it.
 pub(super) fn render_attach_button(
     frame: &mut Frame,
     x: u16,
@@ -142,7 +142,8 @@ pub(super) fn render_attach_button(
     } else {
         Style::default().fg(theme.colors.muted)
     };
-    frame.render_widget(Paragraph::new(Span::styled("+", style)), cell);
+    let glyph = app.icon(Icon::Attach);
+    frame.render_widget(Paragraph::new(Span::styled(glyph, style)), cell);
     cell
 }
 
@@ -156,7 +157,8 @@ pub(super) fn render_stop_button(
     app: &App,
     theme: &Theme,
 ) -> Rect {
-    let width = u16::try_from(display_width(STOP_LABEL)).unwrap_or(u16::MAX);
+    let label = stop_label(app);
+    let width = u16::try_from(display_width(&label)).unwrap_or(u16::MAX);
     let cell = Rect {
         x,
         y: inner.y,
@@ -169,7 +171,7 @@ pub(super) fn render_stop_button(
     } else {
         style
     };
-    frame.render_widget(Paragraph::new(Span::styled(STOP_LABEL, style)), cell);
+    frame.render_widget(Paragraph::new(Span::styled(label, style)), cell);
     cell
 }
 
