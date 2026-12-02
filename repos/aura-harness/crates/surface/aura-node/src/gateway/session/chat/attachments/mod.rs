@@ -1,16 +1,60 @@
 //! Turning a [`UserMessage`] and its attachments into a model [`Message`].
 
-use crate::protocol::{MessageAttachment, UserMessage};
+pub(crate) mod stored;
+#[cfg(test)]
+mod tests;
+
+use crate::protocol::{ErrorMsg, MessageAttachment, UserMessage};
+use aura_core_types::attachments::{with_attachments_note, AttachmentRef};
 use aura_core_types::ErrorChain;
 use aura_model::{ContentBlock, ImageSource, Message, Role};
 use base64::Engine;
+use std::path::Path;
 use tracing::warn;
 
-/// Build the user `Message` for a turn, inlining usable attachments.
-pub(super) async fn build_user_message(msg: &UserMessage) -> Message {
-    let Some(ref attachments) = msg.attachments else {
-        return Message::user(&msg.content);
+/// A turn's user message, and the attachments the record keeps with it.
+#[derive(Debug)]
+pub(super) struct UserTurn {
+    pub message: Message,
+    pub attachments: Vec<AttachmentRef>,
+}
+
+/// Build the user `Message` for a turn, inlining usable attachments and
+/// writing those sent with an upload id to `workspace` (see [`stored`]).
+///
+/// # Errors
+/// When the stored attachments are refused (see [`stored::store_all`]).
+pub(super) async fn build_user_message(
+    msg: &UserMessage,
+    workspace: &Path,
+) -> Result<UserTurn, ErrorMsg> {
+    let attachments = msg.attachments.as_deref().unwrap_or_default();
+    let (kept, inlined): (Vec<_>, Vec<_>) = attachments.iter().partition(|a| stored::is_stored(a));
+    let stored = if kept.is_empty() {
+        stored::Stored::default()
+    } else {
+        stored::store_all(workspace, &kept).await?
     };
+    let text = with_attachments_note(&msg.content, &stored.refs);
+    let mut blocks = stored.images;
+    if !text.is_empty() {
+        blocks.push(ContentBlock::text(&text));
+    }
+    blocks.extend(inline_blocks(&inlined).await);
+    let message = if blocks.is_empty() {
+        Message::user(&msg.content)
+    } else {
+        Message::new(Role::User, blocks)
+    };
+    Ok(UserTurn {
+        message,
+        attachments: stored.refs,
+    })
+}
+
+/// The content blocks of attachments sent inline: images, and text files
+/// as `[File: name]` blocks.
+async fn inline_blocks(attachments: &[&MessageAttachment]) -> Vec<ContentBlock> {
     // Image AND text attachments both reach the model. The previous
     // image-only filter silently dropped text files (`.md`, `.json`,
     // `.sql`, source code from `@`-mentions, etc.), so the agent
@@ -18,31 +62,18 @@ pub(super) async fn build_user_message(msg: &UserMessage) -> Message {
     // are inlined as a `[File: name]\n\n<contents>` text block so
     // the model has a clear content boundary — same shape the
     // frontend uses for the optimistic chat preview, see
-    // `interface/src/hooks/attachment-helpers.ts`.
-    let usable_atts: Vec<_> = attachments
+    // `interface/src/hooks/attachment-helpers.ts`. A block that fails to
+    // materialize (decode error, S3 fetch failure) is skipped.
+    let mut blocks = Vec::new();
+    for att in attachments
         .iter()
         .filter(|a| a.type_ == "image" || a.type_ == "text")
-        .collect();
-    if usable_atts.is_empty() {
-        return Message::user(&msg.content);
-    }
-    let mut blocks: Vec<ContentBlock> = Vec::new();
-    if !msg.content.is_empty() {
-        blocks.push(ContentBlock::text(&msg.content));
-    }
-    for att in &usable_atts {
+    {
         if let Some(block) = attachment_block(att).await {
             blocks.push(block);
         }
     }
-    if blocks.is_empty() {
-        // Every attachment failed to materialize (decode error /
-        // S3 fetch failure). Don't ship an empty message —
-        // fall back to the bare text so the turn still goes.
-        Message::user(&msg.content)
-    } else {
-        Message::new(Role::User, blocks)
-    }
+    blocks
 }
 
 /// Materialize one attachment as a content block; `None` skips it.

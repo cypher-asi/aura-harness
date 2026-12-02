@@ -188,6 +188,7 @@ async fn turn_task(
         recorder,
         gate,
         routing,
+        uploads: super::uploads::store(&state.hub),
     };
     Ok(Launch {
         task,

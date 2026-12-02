@@ -222,6 +222,10 @@ async fn open_workspace(
     let chat = record_loader::conversation_history(store.as_ref(), agent_id)
         .inspect_err(|e| warn!(error = %e, "Failed to rebuild conversation from record"))
         .ok()
+        .map(|history| {
+            let uploads = crate::event_loop::uploads::store_in(&data_dir);
+            crate::event_loop::uploads::with_local_copies(&uploads, history)
+        })
         .map(|history| crate::chat_notes::with_notes(agent_id, history));
     let workspace = Workspace {
         data_dir,

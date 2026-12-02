@@ -17,10 +17,11 @@ use super::steering::{SteerSource, Steering};
 use crate::long_run::LongRunSettings;
 use aura_agent::{AgentError, AgentLoop, AgentLoopResult, CompactHistoryError};
 use aura_agent_trace::RunRecorder;
+use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::{AgentId, Hash, PromptPayload, RecordEntry, Route, RouteReason, Transaction};
+use aura_exec_tools::uploads::UploadStore;
 use aura_gate::live;
-use aura_model::{ContentBlock, ImageSource, Message, Role, ToolDefinition};
-use aura_ui::events::Attachment;
+use aura_model::{ContentBlock, Message, Role, ToolDefinition};
 use aura_ui::UiCommand;
 use std::sync::Arc;
 use std::time::Instant;
@@ -46,8 +47,9 @@ pub(super) struct Prompt {
     /// Whether `@path` words in `text` attach files. Only text the user
     /// typed has mentions; a harness notice may quote `@` words verbatim.
     pub mentions: bool,
-    /// Images and files attached to the message
-    pub attachments: Vec<Attachment>,
+    /// Images and files attached to the message, staged in the app's
+    /// upload store
+    pub attachments: Vec<AttachmentRef>,
     /// What its turn is on the agent's task board
     pub request: Request,
     /// Context the model gets ahead of `text`, which the chat and the
@@ -70,7 +72,7 @@ pub(super) enum Request {
 
 impl Prompt {
     /// A message typed by the user, with what was attached to it.
-    pub(super) const fn typed(text: String, attachments: Vec<Attachment>) -> Self {
+    pub(super) const fn typed(text: String, attachments: Vec<AttachmentRef>) -> Self {
         Self {
             text,
             mentions: true,
@@ -158,6 +160,8 @@ pub(super) enum Task {
         gate: Option<Box<GateTurn>>,
         /// How Gate records the turn's prompt
         routing: Box<Routing>,
+        /// Where the prompt's attachments are kept
+        uploads: UploadStore,
     },
     /// A typed shell command.
     Command { command: String, cols: u16 },
@@ -248,6 +252,7 @@ async fn run(
             recorder,
             gate,
             routing,
+            uploads,
         } => {
             let tools = crate::integrations::with_tools_for(tools, &session.agent_id().to_hex());
             let turn = TurnParts {
@@ -258,6 +263,7 @@ async fn run(
                 recorder,
                 gate,
                 routing,
+                uploads,
                 ui: &ui,
                 cancel: &cancel,
             };
@@ -286,6 +292,8 @@ pub(super) struct TurnParts<'a> {
     pub gate: Option<Box<GateTurn>>,
     /// How Gate records the turn's prompt
     pub routing: Box<Routing>,
+    /// Where the prompt's attachments are kept
+    pub uploads: UploadStore,
     /// Where the turn reports
     pub ui: &'a AgentUi,
     /// Stops the turn
@@ -372,12 +380,15 @@ async fn run_pinned(
     begin_files(session, &prompt.text);
     let recorded = PromptPayload {
         route: Route::turn(model, RouteReason::Pinned),
+        attachments: prompt.attachments.clone(),
         ..PromptPayload::new(prompt.text.clone())
     };
     if let Err(problem) = record_turn_prompt(session, &recorded).await {
         turn.ui.send(UiCommand::ShowError(problem)).await;
     }
-    session.messages.push(model_message(session, prompt).await);
+    session
+        .messages
+        .push(model_message(session, prompt, &turn.uploads).await);
     let (result, forwarded) = turn.attempt(session).await;
     Ran {
         result,

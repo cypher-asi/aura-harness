@@ -383,11 +383,12 @@ mod tests {
     #[test]
     fn edit_replaces_a_message_and_keeps_its_images() {
         let mut queues = WorkQueues::default();
-        let image = aura_ui::events::Attachment {
-            kind: aura_ui::events::AttachmentKind::Image,
+        let image = aura_core_types::attachments::AttachmentRef {
+            upload_id: aura_core_types::attachments::UploadId::parse("1-abcdef").unwrap(),
             name: "a.png".to_string(),
             media_type: "image/png".to_string(),
-            data: vec![0, 0, 0].into(),
+            kind: aura_core_types::attachments::AttachmentKind::Image,
+            bytes: 3,
             label: 1,
         };
         queues.push_back(

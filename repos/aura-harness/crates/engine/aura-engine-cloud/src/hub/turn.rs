@@ -148,11 +148,7 @@ impl CloudHub {
             hub.deliver_skills(&node, agent, &mut ask).await;
             hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
-            let turn = TurnPrompt {
-                agent,
-                request: chat_request(agent, &ask),
-                prompt: ask.prompt,
-            };
+            let turn = TurnPrompt::new(agent, ask);
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
             let tried = super::disk_full::Tried {
                 node,
@@ -230,12 +226,7 @@ impl CloudHub {
             Ok(head) => head,
             Err(_) => self.store.get_head_seq(turn.agent).unwrap_or(0),
         };
-        let message = InboundMessage::UserMessage(UserMessage {
-            content: turn.prompt.clone(),
-            tool_hints: None,
-            attachments: None,
-        });
-        let text = serde_json::to_string(&message).unwrap_or_default();
+        let text = turn.message();
         let mark = TurnMark::new(run_id, head, &turn.prompt, &turn.request);
         self.send_marked(turn.agent, mark, socket.send(Message::Text(text.into())))
             .await
@@ -372,6 +363,30 @@ pub(super) struct TurnPrompt {
     pub(super) agent: AgentId,
     prompt: String,
     request: RuntimeRequest,
+    /// Sent with the prompt, again when a full disk makes it go again
+    attachments: Vec<aura_core_protocol::MessageAttachment>,
+}
+
+impl TurnPrompt {
+    /// The `user_message` the node gets for this prompt, as JSON.
+    pub(super) fn message(&self) -> String {
+        let message = InboundMessage::UserMessage(UserMessage {
+            content: self.prompt.clone(),
+            tool_hints: None,
+            attachments: (!self.attachments.is_empty()).then(|| self.attachments.clone()),
+        });
+        serde_json::to_string(&message).unwrap_or_default()
+    }
+
+    /// A prompt `ask` makes for `agent`.
+    pub(super) fn new(agent: AgentId, ask: TurnAsk) -> Self {
+        Self {
+            agent,
+            request: chat_request(agent, &ask),
+            prompt: ask.prompt,
+            attachments: ask.attachments,
+        }
+    }
 }
 
 /// Start the chat run `request` asks for on `node` once its agent has no

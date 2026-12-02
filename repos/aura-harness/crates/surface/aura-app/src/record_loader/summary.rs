@@ -21,8 +21,19 @@ pub(super) fn history_message(tx: &Transaction) -> Option<MessageData> {
         usage: None,
         sources: Vec::new(),
         boot: None,
-        attachments: Vec::new(),
+        attachments: prompt_attachments(tx),
     })
+}
+
+/// The attachments of a `UserPrompt`, as the chat shows them; none for
+/// anything else.
+fn prompt_attachments(tx: &Transaction) -> Vec<aura_ui::events::AttachmentView> {
+    if tx.tx_type != TransactionType::UserPrompt {
+        return Vec::new();
+    }
+    tx.prompt_payload()
+        .map(|prompt| prompt.attachments.iter().map(Into::into).collect())
+        .unwrap_or_default()
 }
 
 /// The chat message of a command the user ran, if it has one.
