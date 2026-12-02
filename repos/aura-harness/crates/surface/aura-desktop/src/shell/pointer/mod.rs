@@ -295,6 +295,7 @@ impl Shell {
                 self.settle(started);
                 return None;
             }
+            self.press_input_text(at);
         }
         let button = mouse_button(button)?;
         // The chat may have slid under a pointer that kept still.

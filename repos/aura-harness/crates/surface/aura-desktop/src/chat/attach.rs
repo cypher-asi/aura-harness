@@ -82,14 +82,26 @@ fn thumbnail(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mu
     let (x1, y1) = (rect.x + rect.width, rect.y + rect.height);
     let fill = Quad::solid(rect.x, rect.y, x1, y1, pen.colors.card);
     out.under.extend(fill.map(|quad| quad.rounded(6)));
+    let id = crate::text::hash_of(&item.key);
+    out.over.extend(image_quad(pen.text, id, &thumb, rect));
+}
+
+/// The quad that draws `thumb`, image `id`, centered in `rect`, from
+/// the atlas.
+pub(super) fn image_quad(
+    text: &mut crate::text::TextSystem,
+    id: u64,
+    thumb: &super::thumbs::Thumb,
+    rect: Rectangle,
+) -> Option<Quad> {
     #[allow(clippy::cast_possible_truncation)]
     let key = ShapeKey {
-        shape: THUMB_SHAPE | (crate::text::hash_of(&item.key) as u32 & !THUMB_SHAPE),
+        shape: THUMB_SHAPE | (id as u32 & !THUMB_SHAPE),
         width: thumb.width,
         height: thumb.height,
         phase: [0, 0],
     };
-    let slot = pen.text.atlas_mut().shape(key, || {
+    let slot = text.atlas_mut().shape(key, || {
         Some(Bitmap {
             dx: 0,
             dy: 0,
@@ -98,15 +110,13 @@ fn thumbnail(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mu
             pixels: Pixels::Rgba(thumb.rgba.to_vec()),
         })
     });
-    let Some(slot) = slot else {
-        return;
-    };
+    let slot = slot?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     let (x, y) = (
         (rect.x + (rect.width - thumb.width as f32) / 2.0).round() as i32,
         (rect.y + (rect.height - thumb.height as f32) / 2.0).round() as i32,
     );
-    out.over.push(Quad {
+    Some(Quad {
         x,
         y,
         w: slot.w,
@@ -117,7 +127,7 @@ fn thumbnail(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mu
         v: slot.v,
         radius: 0,
         motion: Motion::Still,
-    });
+    })
 }
 
 /// The bit that keeps thumbnails' atlas keys apart from drawn shapes',

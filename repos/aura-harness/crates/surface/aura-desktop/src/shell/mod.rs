@@ -29,6 +29,7 @@ mod appearance;
 mod bench;
 mod editor;
 mod glide;
+mod ime;
 mod keys;
 mod pacing;
 mod pointer;
@@ -176,6 +177,7 @@ pub struct Shell {
     /// The modifier keys held
     modifiers: ModifiersState,
     pointer: Pointer,
+    ime: ime::Ime,
     glide: glide::Glide,
     focused: bool,
     blink_from: Instant,
@@ -255,6 +257,7 @@ impl Shell {
             painter: Painter::default(),
             modifiers: ModifiersState::empty(),
             pointer: Pointer::default(),
+            ime: ime::Ime::default(),
             glide: glide::Glide::default(),
             focused: true,
             blink_from: now,

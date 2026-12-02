@@ -17,9 +17,11 @@
 //! ends read a message the same way.
 
 mod attach;
+mod input;
 
 pub(crate) use attach::items as attachment_items;
 pub use attach::{AttachmentItem, AttachmentKey};
+pub use input::{HostedInput, InputRow, PendingThumb};
 
 use crate::events::AttachmentKind;
 use ratatui::style::Color;
