@@ -31,6 +31,10 @@ mod sessions;
 mod checkpoints;
 // cloud state
 mod cloud;
+// secrets vault
+mod vault;
+// spend ledgers
+mod spend;
 // merge queue
 mod merge_queue;
 // traces

@@ -36,6 +36,10 @@ pub mod sessions;
 pub mod checkpoints;
 // 25-27: cloud state
 pub mod cloud;
+// 28-29: secrets vault
+pub mod vault;
+// 30: spend ledgers
+pub mod spend;
 // 40-41: merge queue
 pub mod merge_queue;
 // 110-112: traces
@@ -55,6 +59,8 @@ pub const ALL: &[&Store] = &[
     &sessions::STORE,
     &checkpoints::STORE,
     &cloud::STORE,
+    &vault::STORE,
+    &spend::STORE,
     &merge_queue::STORE,
     &traces::STORE,
 ];

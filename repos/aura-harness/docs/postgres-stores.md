@@ -58,6 +58,8 @@ it declares.
 | 20-21 | Sessions | `sessions`, `chat_notes` |
 | 22 | File checkpoints | `file_checkpoints` |
 | 25-27 | Cloud state | `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches` |
+| 28-29 | Secrets vault | `vault_entries`, `vault_audit` |
+| 30 | Spend ledgers | `integration_spend` |
 | 40-41 | Merge queue | `merge_queues`, `merge_history` |
 | 110-112 | Traces | `trace_runs`, `trace_steps`, `trace_index` |
 
@@ -86,6 +88,10 @@ it declares.
 - **File checkpoints** (22: `file_checkpoints`). Copied and verified: each turn manifest `checkpoints/<agent>/turns/<ms>.json` by agent id and start (ms), as stored; the copies of edited files under `blobs/` stay files (D7). A manifest that can't be read fails the pass rather than delete the copy's rows.
 
 - **Cloud state** (25-27: `cloud_placements`, `cloud_snapshots`, `cloud_saved_patches`). Copied and verified, from the hub's `AURA_HOME/cloud`: each entry of `placements.json` and `snapshots.json` by `<field>/<entry>` (`agents/<hex>`, `records/<key>`; a field that isn't an object, `install`, by its name), as compact JSON; each agent's `at-sleep.json` by its agent id, as stored. An index file that doesn't parse fails the pass rather than delete the copy's rows; a saved patch over 50 MiB stays a file only (D8). Git bundles, recovery patches, build logs and the cloud build stay files (D7).
+
+- **Secrets vault** (28-29: `vault_entries`, `vault_audit`). Copied and verified, each row of the `vault` and `vault_audit` families as stored (`docs/render-network-and-vault.md`, section 4). `val/` rows are still sealed under the vault key, which never leaves the device: its `vk/` rows are skipped before they are read (D7). So the copy opens only on the device that wrote it, and a `rekey` there makes every older copy, backups included, unreadable. A deleted entry leaves the copy at the next pass; audit rows past 90 days leave the local store and then the copy. Reads stay local.
+
+- **Spend ledgers** (30: `integration_spend`). Copied and verified: each job in `integrations/render-network-ledger.json` by `render-network/<job id>`, as compact JSON, so the month's spending limit can follow the user once primary mode covers keyed stores. A ledger that doesn't parse fails the pass rather than delete the copy's rows.
 
 - **Merge queue** (40-41: `merge_queues`, `merge_history`). Copied and verified; the queue runs from its files under its file locks as before; in Phase 5 it is only copied and verified: its file locks stay, and a row lock is a separate change, opt-in behind its own setting, once primary has run cleanly for a while.
 
