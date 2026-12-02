@@ -497,6 +497,52 @@ the name the same way), `Duplicate`, `Turn on` or `Turn off`, `Run now`
 and `Delete…`, which asks `Delete "name"? y/N` on the input line and
 deletes only on `y`.
 
+### Channel Groups
+
+CHANNELS can sort its channels into the user's groups, such as
+`companies` or `personal`. The ungrouped channels come first, with no
+heading, so a list with no groups looks as it always did. Each group
+follows in the order it was made, under a blank row (none above the
+first row of the list) and its heading, the standard list heading
+(`components::ListHeading`): its chevron in the icon column and its name
+in capitals where channel names start. A click on a heading folds or
+opens its group, which keeps the fold. Inside a group, channels keep the
+user's dragged order; a drag moves a channel only within its section.
+
+```text
+ #  zode
+
+ ▾  COMPANIES
+ #  acme
+
+ ▸  PERSONAL
+```
+
+Everything else is in the right-click menus, the standard menu:
+
+- A group heading: `Rename…`, `New group`, `Remove group`.
+- A channel: `Edit channel…`, `Move to group` with a `›` and a submenu of
+  the other groups and `New group`, `Remove from group` while it is in
+  one, `Archive channel…`.
+- The list's empty part, a gap or `+ New channel`: `New group`.
+
+A group is renamed in place, never in a dialog: its heading turns into
+the name as typed, with the cell at the caret lit, and takes the keys
+before the chat input. Enter keeps the name, Esc puts the old one back,
+and a press anywhere else or leaving CHANNELS keeps it. An empty or
+unchanged name keeps the old one; one another group has (ignoring case)
+is refused with a notice and the editing goes on. A new group is called
+`New group` (then `New group 2`, …) and opens straight into renaming.
+Removing a group asks nothing: its channels stay, ungrouped.
+
+A channel is in one group at most. Groups are the user's layout, like
+the dragged order: they are kept with the saved selection
+(`ui_selection.json`), the same in every desktop tab, and the session
+knows nothing of them. CHANNELS lists only channels that are not
+archived, so an archived channel leaves its group's rows. A terminal and
+a desktop run on one data directory at once write the file in turn, the
+last write winning.
+
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row

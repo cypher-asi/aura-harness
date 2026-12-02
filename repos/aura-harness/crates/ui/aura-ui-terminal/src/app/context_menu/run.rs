@@ -21,6 +21,12 @@ impl App {
             (SubmenuEntry::Setting(key), MenuTarget::Integration(id)) => {
                 self.ask_integration_setting(&id, &key);
             }
+            (SubmenuEntry::Group(group), MenuTarget::Channel(id)) => {
+                self.move_channel_to_group(&id, Some(&group));
+            }
+            (SubmenuEntry::NewGroup, MenuTarget::Channel(id)) => {
+                self.new_channel_group(Some(&id));
+            }
             (SubmenuEntry::Workspace(to), MenuTarget::Project(project)) => {
                 self.pending.workspace_move = Some(WorkspaceMove { project, to });
             }
@@ -61,6 +67,12 @@ impl App {
                 }
             }
             MenuTarget::Channel(id) => self.run_channel_item(item, id),
+            MenuTarget::ChannelGroup(id) => self.run_group_item(item, &id),
+            MenuTarget::ChannelList => {
+                if item == MenuItem::NewGroup {
+                    self.new_channel_group(None);
+                }
+            }
             MenuTarget::Project(key) => self.run_project_item(item, key),
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
@@ -72,6 +84,9 @@ impl App {
         match item {
             MenuItem::EditChannel => self.start_edit_channel(&id),
             MenuItem::ArchiveChannel => self.request_archive_channel(id),
+            MenuItem::RemoveFromGroup => {
+                self.move_channel_to_group(&id, None);
+            }
             _ => {}
         }
     }

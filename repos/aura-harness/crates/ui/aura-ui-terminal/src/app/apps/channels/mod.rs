@@ -42,6 +42,7 @@
 //! the list: the right column hides, and the chat asks for a channel to
 //! be picked.
 
+mod addressing;
 mod archive;
 mod drag;
 mod fold;
@@ -50,6 +51,8 @@ mod history;
 mod layout;
 mod list;
 mod queue;
+mod rename;
+mod rows;
 mod side;
 mod welcome;
 
@@ -57,6 +60,7 @@ mod welcome;
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
+pub(crate) use rows::ChannelRow;
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 
@@ -122,6 +126,11 @@ pub(crate) struct ChannelState {
     saved_order: Vec<String>,
     /// The user's groups of channels (see `groups`)
     groups: groups::ChannelGroups,
+    /// The list's rows: its channels in their sections, and each group's
+    /// gap and heading (see `rows`)
+    rows: Vec<ChannelRow>,
+    /// The group whose name is being typed in its heading (see `rename`)
+    renaming: Option<rename::GroupRename>,
     /// The side tab shown before the channel opened, shown again when it
     /// closes
     side_tab_before: Option<SidePanelTab>,
@@ -191,7 +200,7 @@ impl ChannelState {
     }
 
     fn set_selected(&mut self, row: usize) {
-        self.selected = row.min(self.list.len());
+        self.selected = row.min(self.rows.len());
     }
 
     /// Highlight member `index` (clamped), or the folded member it is
@@ -255,14 +264,12 @@ impl App {
         self.channels.open_channel()
     }
 
-    /// Row of the list the open channel is on.
+    /// Row of the list the open channel is on, unless its group is
+    /// folded.
     #[must_use]
     pub(crate) fn open_channel_row(&self) -> Option<usize> {
         let open = self.channels.open.as_deref()?;
-        self.channels
-            .list
-            .iter()
-            .position(|channel| channel.id == open)
+        self.channels.row_of_channel(open)
     }
 
     /// The open channel, while the chat shows its coordinator.
@@ -276,74 +283,6 @@ impl App {
     #[must_use]
     pub(crate) const fn channel_app(&self) -> bool {
         matches!(self.agents_tab, AgentsTab::Channels)
-    }
-
-    /// Codes of the members `text`, typed in the coordinator's chat, goes
-    /// to instead of the coordinator: `None` when it mentions no member
-    /// or addresses the coordinator too (`@coordinator` or its code), so
-    /// the coordinator takes it. Matches the app's routing: `@CODE`,
-    /// case-insensitive, trailing punctuation ignored.
-    #[must_use]
-    pub(crate) fn routed_members(&self, text: &str) -> Option<Vec<String>> {
-        const TRAILING: &[char] = &[',', '.', ':', ';', '!', '?', ')', '"', '\''];
-        let channel = self.coordinated_channel()?;
-        let mut codes: Vec<String> = Vec::new();
-        for word in text.split_whitespace() {
-            let Some(name) = word.strip_prefix('@') else {
-                continue;
-            };
-            let name = name.trim_end_matches(TRAILING);
-            if name.is_empty() {
-                continue;
-            }
-            if name.eq_ignore_ascii_case("coordinator") {
-                return None;
-            }
-            let Some(member) = channel.members.iter().find(|member| {
-                member
-                    .code
-                    .as_deref()
-                    .is_some_and(|code| code.eq_ignore_ascii_case(name))
-            }) else {
-                continue;
-            };
-            if member.id == channel.coordinator_id {
-                return None;
-            }
-            let code = member.code.clone().unwrap_or_default();
-            if !codes.contains(&code) {
-                codes.push(code);
-            }
-        }
-        (!codes.is_empty()).then_some(codes)
-    }
-
-    /// The chat panel's title in the channel app: `#slug`, with the
-    /// channel's title as its info. `None` with no channel open. Over a
-    /// member's chat the panel draws [`Self::member_chat_title`] instead,
-    /// with its close button.
-    #[must_use]
-    pub(crate) fn channel_chat_title(&self) -> Option<(String, String)> {
-        self.open_channel()
-            .map(|channel| (format!("#{}", channel.slug), channel.title.clone()))
-    }
-
-    /// What the empty input says in the channel app: who a message goes
-    /// to, a member by its code, or that a channel has to be picked first.
-    /// `None` outside it.
-    #[must_use]
-    pub(crate) fn channel_placeholder(&self) -> Option<String> {
-        if !self.channel_app() {
-            return None;
-        }
-        if let Some(member) = self.member_chat() {
-            let name = member.code.as_deref().unwrap_or(&member.name);
-            return Some(format!("Message {name}"));
-        }
-        Some(self.open_channel().map_or_else(
-            || "Pick a channel".to_string(),
-            |channel| format!("Message #{}", channel.slug),
-        ))
     }
 
     /// Whether a channel is open. Only a listed channel is opened, and
@@ -368,6 +307,7 @@ impl App {
     /// the open channel: close it. The agent that was on screen before
     /// gets its chat tab back from `switch_app`.
     pub(in crate::app) fn leave_channel_app(&mut self) {
+        self.finish_group_rename(true);
         self.close_channel();
     }
 
@@ -383,10 +323,10 @@ impl App {
     /// The channel CHANNELS opens on coming to it: the one it was left
     /// on, else the highlighted one, else the first.
     pub(in crate::app) fn channel_to_show(&self) -> Option<String> {
-        let list = &self.channels.list;
+        let state = &self.channels;
         self.channel_to_reopen()
-            .or_else(|| list.get(self.channels.selected).map(|c| c.id.clone()))
-            .or_else(|| list.first().map(|c| c.id.clone()))
+            .or_else(|| state.channel_on_row(state.selected).map(|c| c.id.clone()))
+            .or_else(|| state.list.first().map(|c| c.id.clone()))
     }
 
     /// Put CHAT on the chat panel, with nothing covering it.
@@ -401,7 +341,7 @@ impl App {
     /// session. A channel that is not listed, or is open already, is
     /// left as it is.
     pub(crate) fn open_channel_by_id(&mut self, id: &str) {
-        let Some(row) = self.channels.list.iter().position(|c| c.id == id) else {
+        let Some(index) = self.channels.list.iter().position(|c| c.id == id) else {
             return;
         };
         if self.channels.open.as_deref() == Some(id) {
@@ -423,7 +363,9 @@ impl App {
             self.panels.wheel.release(WheelList::ChannelQueue);
         }
         self.apps.channel = Some(id.to_string());
-        self.channels.selected = row;
+        if let Some(row) = self.channels.row_of_channel(id) {
+            self.channels.selected = row;
+        }
         self.channels.forget_areas();
         self.show_side_tab(SidePanelTab::ChannelMembers);
         self.refresh_side_scope();
@@ -435,7 +377,7 @@ impl App {
         // history and fades in. The request goes out before `OpenChannel`,
         // so the session has made it active by then and does not load it
         // a second time.
-        let coordinator = self.channels.list[row].coordinator_id.clone();
+        let coordinator = self.channels.list[index].coordinator_id.clone();
         let switched = !coordinator.is_empty() && self.switch_on_screen(&coordinator);
         self.sync_channel_chat_place();
         self.channels.awaiting_member =

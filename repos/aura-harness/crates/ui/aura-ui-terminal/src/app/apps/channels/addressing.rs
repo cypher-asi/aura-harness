@@ -1,0 +1,74 @@
+//! Who a message typed in the channel app goes to, and what the chat
+//! panel's title and the empty input say there.
+
+use crate::app::App;
+
+impl App {
+    /// Codes of the members `text`, typed in the coordinator's chat, goes
+    /// to instead of the coordinator: `None` when it mentions no member
+    /// or addresses the coordinator too (`@coordinator` or its code), so
+    /// the coordinator takes it. Matches the app's routing: `@CODE`,
+    /// case-insensitive, trailing punctuation ignored.
+    #[must_use]
+    pub(crate) fn routed_members(&self, text: &str) -> Option<Vec<String>> {
+        const TRAILING: &[char] = &[',', '.', ':', ';', '!', '?', ')', '"', '\''];
+        let channel = self.coordinated_channel()?;
+        let mut codes: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            let Some(name) = word.strip_prefix('@') else {
+                continue;
+            };
+            let name = name.trim_end_matches(TRAILING);
+            if name.is_empty() {
+                continue;
+            }
+            if name.eq_ignore_ascii_case("coordinator") {
+                return None;
+            }
+            let Some(member) = channel.members.iter().find(|member| {
+                member
+                    .code
+                    .as_deref()
+                    .is_some_and(|code| code.eq_ignore_ascii_case(name))
+            }) else {
+                continue;
+            };
+            if member.id == channel.coordinator_id {
+                return None;
+            }
+            let code = member.code.clone().unwrap_or_default();
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+        (!codes.is_empty()).then_some(codes)
+    }
+
+    /// The chat panel's title in the channel app: `#slug`, with the
+    /// channel's title as its info. `None` with no channel open. Over a
+    /// member's chat the panel draws [`Self::member_chat_title`] instead,
+    /// with its close button.
+    #[must_use]
+    pub(crate) fn channel_chat_title(&self) -> Option<(String, String)> {
+        self.open_channel()
+            .map(|channel| (format!("#{}", channel.slug), channel.title.clone()))
+    }
+
+    /// What the empty input says in the channel app: who a message goes
+    /// to, a member by its code, or that a channel has to be picked first.
+    /// `None` outside it.
+    #[must_use]
+    pub(crate) fn channel_placeholder(&self) -> Option<String> {
+        if !self.channel_app() {
+            return None;
+        }
+        if let Some(member) = self.member_chat() {
+            let name = member.code.as_deref().unwrap_or(&member.name);
+            return Some(format!("Message {name}"));
+        }
+        Some(self.open_channel().map_or_else(
+            || "Pick a channel".to_string(),
+            |channel| format!("Message #{}", channel.slug),
+        ))
+    }
+}

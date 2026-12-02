@@ -83,6 +83,7 @@ impl App {
                 .iter()
                 .map(|field| SubmenuEntry::Setting(field.key.clone()))
                 .collect(),
+            (Some(MenuItem::MoveToGroup), MenuTarget::Channel(id)) => self.group_entries(id),
             _ => Vec::new(),
         }
     }
