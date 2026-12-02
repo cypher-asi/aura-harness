@@ -1,0 +1,270 @@
+//! The chat's conversation drawn by the front end.
+//!
+//! With [`App::set_host_chat`] on, the chat panel still lays the
+//! conversation out in the grid, so the wheel, jumps and the scrollbar
+//! keep working on its rows, then leaves the body's cells blank and
+//! skipped and publishes the conversation as a [`ChatDoc`] in a
+//! [`HostedChat`] ([`App::chat_view`]). Menus, modals and notices are
+//! still drawn over the body from the grid; [`App::chat_clip`] says which
+//! of its cells none covers. The front end sends back what the pointer
+//! and keys ask of the chat as [`ChatAction`]s, which go through the same
+//! rules as the grid's clicks: only web and mail links open, and an
+//! attached file is shown in its folder, never run.
+
+use super::flow::take_marks;
+use super::{App, NotificationType, ToggleTarget};
+use crate::renderer::DocBuilder;
+use crate::view::chat::{ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat};
+use crate::Theme;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::text::Line;
+
+/// The chat as handed to the front end.
+#[derive(Debug, Default)]
+pub(crate) struct HostChat {
+    /// Whether the front end draws the conversation
+    pub(crate) on: bool,
+    /// The blocks as built, kept from frame to frame
+    builder: DocBuilder,
+    /// What the last frame handed over, while the conversation showed
+    view: Option<HostedChat>,
+    /// The cells of the body nothing was drawn over
+    clip: Vec<Rect>,
+}
+
+impl App {
+    /// Leave the chat's conversation to the front end (see the module
+    /// docs). Off by default.
+    pub fn set_host_chat(&mut self, on: bool) {
+        self.host.chat.on = on;
+        if !on {
+            self.host.chat.view = None;
+            self.host.chat.clip.clear();
+        }
+    }
+
+    /// Whether the front end draws the chat's conversation.
+    #[must_use]
+    pub const fn host_chat(&self) -> bool {
+        self.host.chat.on
+    }
+
+    /// The conversation of the last frame, when the front end draws it
+    /// and it was on screen.
+    #[must_use]
+    pub fn chat_view(&self) -> Option<&HostedChat> {
+        self.host.chat.view.as_ref()
+    }
+
+    /// The cells of [`HostedChat::body`] to draw the conversation in:
+    /// those no menu, modal or notice was drawn over.
+    #[must_use]
+    pub fn chat_clip(&self) -> &[Rect] {
+        &self.host.chat.clip
+    }
+
+    /// Hand the conversation drawn into `body` to the front end: build
+    /// its doc, note where it is scrolled to and leave its cells blank.
+    /// `first` is the chat row at the top of the body, `tail` the rows
+    /// under the last block.
+    pub(crate) fn hand_over_chat(
+        &mut self,
+        buffer: &mut Buffer,
+        (body, first): (Rect, usize),
+        tail: &[Line<'static>],
+        theme: &Theme,
+    ) {
+        let doc = self.build_chat_doc(theme);
+        let anchor = self
+            .chat
+            .chat_lines
+            .block_at_row(first)
+            .map(|(block, rows)| ChatAnchor { block, rows });
+        blank(buffer, body);
+        self.set_prose_rows(Vec::new());
+        self.host.chat.view = Some(HostedChat {
+            doc,
+            body,
+            input: None,
+            anchor,
+            following: self.scroll_offset == 0,
+            tail: tail.to_vec(),
+        });
+    }
+
+    /// Forget the conversation handed over, before a frame draws it again.
+    pub(crate) fn clear_hosted_chat(&mut self) {
+        self.host.chat.view = None;
+        self.host.chat.clip.clear();
+    }
+
+    /// Once the frame is drawn: which cells of the hosted body nothing
+    /// covers, and where the input box went.
+    pub(crate) fn take_chat_marks(&mut self, buffer: &mut Buffer) {
+        let input = self.areas.input;
+        let Some(view) = self.host.chat.view.as_mut() else {
+            return;
+        };
+        view.input = input;
+        self.host.chat.clip = take_marks(buffer, view.body);
+    }
+
+    /// The chat as a doc, from the blocks the line cache laid out.
+    fn build_chat_doc(&mut self, theme: &Theme) -> ChatDoc {
+        let posts = self.channels.coordinator_posts(&self.active_agent_id);
+        self.chat
+            .chat_lines
+            .chat_doc((&self.messages, posts), &mut self.host.chat.builder, theme)
+    }
+
+    /// Do what the front end asks of the chat. Returns whether anything
+    /// happened.
+    pub fn chat_action(&mut self, action: ChatAction) -> bool {
+        let done = match action {
+            ChatAction::OpenLink { block, link } => self.open_chat_link(block, link),
+            ChatAction::CopyCode { block, element } => self.copy_chat_code(block, element),
+            ChatAction::ToggleGroup { block } => self.toggle_chat_block(block),
+            ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
+            ChatAction::Scroll(request) => {
+                self.scroll_chat(request);
+                true
+            }
+        };
+        if done {
+            self.ticks.redraw = true;
+        }
+        done
+    }
+
+    /// The block `id` of the conversation handed over.
+    fn hosted_block(&self, id: u64) -> Option<&crate::view::chat::ChatBlock> {
+        let view = self.host.chat.view.as_ref()?;
+        view.doc
+            .blocks
+            .iter()
+            .find(|block| block.id == id)
+            .map(AsRef::as_ref)
+    }
+
+    fn open_chat_link(&mut self, block: u64, link: usize) -> bool {
+        let Some(url) = self
+            .hosted_block(block)
+            .and_then(|b| b.links.get(link))
+            .cloned()
+        else {
+            return false;
+        };
+        match super::agent_links::agent_link_id(&url) {
+            Some(agent_id) => self.open_agent_link(agent_id),
+            None => self.open_link(&url),
+        }
+        true
+    }
+
+    fn copy_chat_code(&mut self, block: u64, element: usize) -> bool {
+        let code = self
+            .hosted_block(block)
+            .and_then(|b| match b.elements.get(element) {
+                Some(Element::Code(code)) => Some(code.copy.to_string()),
+                _ => None,
+            });
+        let Some(code) = code else {
+            return false;
+        };
+        self.select.copy_pending_text = Some(code);
+        self.select.copy_label = Some("the code".to_string());
+        true
+    }
+
+    /// Open or close a group of steps, or one step, as its row does.
+    fn toggle_chat_block(&mut self, id: u64) -> bool {
+        let group = self
+            .chat
+            .toggle_rows
+            .iter()
+            .find_map(|row| match row.target {
+                ToggleTarget::Group(group) if group == id => Some(row.open),
+                _ => None,
+            });
+        if let Some(open) = group {
+            self.chat.group_open.insert(id, !open);
+            return true;
+        }
+        let Some(message) = self.messages.iter_mut().find(|m| m.version().0 == id) else {
+            return false;
+        };
+        let expanded = !message.is_expanded();
+        message.set_expanded(expanded);
+        message.is_expanded() == expanded
+    }
+
+    /// Open a sent attachment: an image in the viewer, a file shown in
+    /// its folder by the system's file manager. A file is never opened
+    /// itself, as it could run.
+    fn open_attachment(&mut self, block: u64, index: usize) -> bool {
+        let item = self
+            .hosted_block(block)
+            .and_then(|b| b.attachments().get(index))
+            .cloned();
+        let Some(item) = item else {
+            return false;
+        };
+        if let Some(bytes) = item.preview.as_ref().filter(|_| item.has_thumbnail()) {
+            let preview = super::image_preview::ImagePreview::new(bytes.to_vec(), &item.media_type);
+            self.open_image(preview, item.label);
+            return true;
+        }
+        let Some(folder) = item.local_path.as_deref().and_then(std::path::Path::parent) else {
+            self.notifications.show(Some((
+                format!("{} is not kept on this computer", item.name),
+                NotificationType::Warning,
+            )));
+            return true;
+        };
+        self.reveal_folder(folder);
+        true
+    }
+
+    /// Show `folder` in the system's file manager.
+    fn reveal_folder(&mut self, folder: &std::path::Path) {
+        #[cfg(test)]
+        self.chat
+            .opened_links
+            .push(format!("folder:{}", folder.display()));
+        #[cfg(not(test))]
+        if let Err(error) = super::image_preview::open_with_system(folder) {
+            self.notifications.show(Some((
+                format!("Could not open {}: {error}", folder.display()),
+                NotificationType::Error,
+            )));
+        }
+    }
+
+    fn scroll_chat(&mut self, request: ChatScrollRequest) {
+        match request {
+            ChatScrollRequest::Rows(rows) if rows >= 0 => self.scroll_up(rows.unsigned_abs()),
+            ChatScrollRequest::Rows(rows) => self.scroll_down(rows.unsigned_abs()),
+            ChatScrollRequest::PageUp => self.scroll_up(self.chat_page_rows()),
+            ChatScrollRequest::PageDown => self.scroll_down(self.chat_page_rows()),
+            ChatScrollRequest::Top => self.scroll_chat_to_top(),
+            ChatScrollRequest::Bottom => self.scroll_chat_to_bottom(),
+        }
+    }
+}
+
+/// Leave `area`'s cells blank and marked skipped, so what is drawn over
+/// them later is told apart ([`take_marks`]).
+fn blank(buffer: &mut Buffer, area: Rect) {
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buffer.cell_mut((x, y)) {
+                cell.reset();
+                cell.set_skip(true);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
