@@ -13,7 +13,8 @@
 //! - Nothing of it still listed: the screen stays as the session opened
 //!   it, as without a saved selection.
 //!
-//! [`App::last_selection`] is what to save when the app closes.
+//! [`App::last_selection`] is what to save when the app closes, and
+//! [`App::take_selection_change`] what to save as it changes.
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ impl App {
         self.apps.project_picks.clone_from(&saved.projects);
         self.apps.channel.clone_from(&saved.channel);
         self.set_channel_order(saved.channel_order.clone());
+        self.set_channel_groups(saved.channel_groups.clone());
         self.apps.restore = Some(saved);
     }
 
@@ -40,6 +42,7 @@ impl App {
         if let Some(saved) = &self.apps.restore {
             return LastSelection {
                 channel_order: self.channel_order().to_vec(),
+                channel_groups: self.channel_groups().to_vec(),
                 ..saved.clone()
             };
         }
@@ -49,6 +52,7 @@ impl App {
             channel: open.or_else(|| self.apps.channel.clone()),
             projects: self.apps.project_picks.clone(),
             channel_order: self.channel_order().to_vec(),
+            channel_groups: self.channel_groups().to_vec(),
         };
         if self.agents_tab == AgentsTab::Projects {
             if let Some(project) = self.listed_project_of(&self.active_agent_id) {
@@ -56,6 +60,48 @@ impl App {
             }
         }
         selection
+    }
+
+    /// What the agents panel has selected now, when it differs from what
+    /// this last handed out, for a front end that saves the selection as
+    /// it changes rather than only on closing. The first call hands it
+    /// out whatever it is.
+    pub fn take_selection_change(&mut self) -> Option<LastSelection> {
+        let now = self.last_selection();
+        if self.apps.taken.as_ref() == Some(&now) {
+            return None;
+        }
+        self.apps.taken = Some(now.clone());
+        Some(now)
+    }
+
+    /// Hand each change of the selection to `saver`, which saves it off
+    /// the frame loop, so a crash loses nothing made before it, such as a
+    /// new group. See [`Self::save_selection_change`].
+    #[must_use]
+    pub fn with_selection_saver(mut self, saver: std::sync::mpsc::Sender<LastSelection>) -> Self {
+        self.apps.saver = Some(saver);
+        self
+    }
+
+    /// Hand the selection to the saver given to
+    /// [`Self::with_selection_saver`] when it changed. Once the saver is
+    /// gone, nothing more is handed out.
+    pub fn save_selection_change(&mut self) {
+        if self.apps.saver.is_none() {
+            return;
+        }
+        let Some(selection) = self.take_selection_change() else {
+            return;
+        };
+        let gone = self
+            .apps
+            .saver
+            .as_ref()
+            .is_some_and(|saver| saver.send(selection).is_err());
+        if gone {
+            self.apps.saver = None;
+        }
     }
 
     /// The agent PROJECTS was last left on that is still listed: the
