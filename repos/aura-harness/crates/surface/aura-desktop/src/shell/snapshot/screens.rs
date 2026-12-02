@@ -11,6 +11,7 @@ use aura_ui::events::{
     ProcessSummary, TodoState, TodoView, ToolPolicyState, ToolPolicyView, UiCommand,
 };
 use aura_ui::host::{HostAction, HostFact, HostSection, HostView, PlacementState, PlacementView};
+use aura_ui::icon::Icon;
 use aura_ui::mode_command::PermissionMode;
 use aura_ui::repo::{
     ChangeKind, EventKind, EventState, PrState, RepoChange, RepoEvent, RepoTarget, RepoView,
@@ -184,12 +185,14 @@ fn cloud_agents_are_marked_in_the_list_and_the_footer() {
             .lines()
             .find(|row| row.contains(name))
             .unwrap_or_default();
-        row.find('☁').map(|at| row[..at].chars().count())
+        row.find(Icon::Cloud.codepoint())
+            .map(|at| row[..at].chars().count())
     };
     assert!(cloud_at("Agent01").is_some(), "{screen}");
     assert_eq!(cloud_at("Planner"), cloud_at("Agent01"), "{screen}");
     assert!(screen.contains("Planner  Alice"), "{screen}");
-    assert!(screen.contains("● Ready  ☁  cloud"), "{screen}");
+    let footer = format!("● Ready  {}  cloud", Icon::Cloud.hosted());
+    assert!(screen.contains(&footer), "{screen}");
     snapshot("cloud", &mut h);
 }
 

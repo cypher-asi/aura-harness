@@ -10,7 +10,7 @@ use crate::view::{ItemBadge, ItemButton, ItemCloud, ListItem, ListRow, ListView,
 use crate::{
     animation::AURA_WIDTH,
     app::{AgentButton, AgentsTab, HoverTarget, MenuTarget, ProjectListRow},
-    App, PaneTab, Theme,
+    App, Icon, PaneTab, Theme,
 };
 use aura_core_types::time::now_ms;
 use ratatui::{layout::Rect, style::Style, Frame};
@@ -252,8 +252,12 @@ impl<'s> Swarm<'s> {
         let icon = if !expanded && agents.iter().any(|agent| app.agent_thinking(agent)) {
             working_icon(app, theme)
         } else {
-            let folder = if expanded { "🗁" } else { "🗀" };
-            StatusIcon::new(folder, theme.colors.muted)
+            let folder = if expanded {
+                Icon::FolderOpen
+            } else {
+                Icon::Folder
+            };
+            StatusIcon::new(app.icon(folder), theme.colors.muted)
         };
         self.project_item(&project_label(&app.agents()[root]), icon, state)
     }
@@ -265,7 +269,7 @@ impl<'s> Swarm<'s> {
             .get(project)
             .map(|p| p.name.to_uppercase())
             .unwrap_or_default();
-        let icon = StatusIcon::new("🗀", self.theme.colors.muted);
+        let icon = StatusIcon::new(self.app.icon(Icon::Folder), self.theme.colors.muted);
         self.project_item(&name, icon, state)
     }
 
@@ -274,7 +278,7 @@ impl<'s> Swarm<'s> {
     fn project_item(&self, name: &str, icon: StatusIcon, state: RowState) -> ListItem {
         let cell = CellState::of(state.is_selected, state.is_hovered);
         let mut item = ListItem::new(cell, icon, name);
-        item.end = Some(RowEnd::Text("+".into()));
+        item.end = Some(RowEnd::Text(self.app.icon(Icon::Add).into()));
         if state.add_hovered {
             item.end_color = Some(self.theme.colors.foreground);
         }
@@ -357,7 +361,10 @@ impl<'s> Swarm<'s> {
             CellState::of(state.is_selected, state.is_hovered),
             Style::default().fg(theme.colors.muted),
         );
-        let icon = StatusIcon::new("+", cell.text.fg.unwrap_or(theme.colors.muted));
+        let icon = StatusIcon::new(
+            self.app.icon(Icon::Add),
+            cell.text.fg.unwrap_or(theme.colors.muted),
+        );
         ListItem::new(
             CellState::of(state.is_selected, state.is_hovered),
             icon,

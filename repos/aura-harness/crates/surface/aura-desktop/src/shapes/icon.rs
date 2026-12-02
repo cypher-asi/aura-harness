@@ -44,6 +44,15 @@ pub fn cell_size(cell: Rectangle) -> f32 {
     ((cell.width * 2.0).min(cell.height) / 2.0).floor().max(1.0) * 2.0
 }
 
+/// The size of an icon in a title bar's box `rect`, its strokes `line`
+/// pixels thick: as big as makes Carbon's 2-unit lines `line` pixels
+/// thick (16 px at the default font), smaller in a box without room for
+/// that and a `line` around it.
+pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
+    let room = ((rect.width.min(rect.height) - 2.0 * line) / 2.0).floor() * 2.0;
+    (16.0 * line).min(room).max(2.0)
+}
+
 /// Stamp `icon`, `size` pixels square, in the middle of `rect`.
 pub fn icon_in(
     out: &mut Vec<Quad>,

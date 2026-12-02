@@ -1271,9 +1271,9 @@ pointer is on the row, the row under its name, its tree lines in a list
 drawn as a tree, as ARCHIVE's and PROJECTS' are, a title wrapped over
 the rows it takes, as TASKS wraps one, struck through when the work was
 cancelled, and whether it is selected or hovered), a heading, as
-ARCHIVE heads each day, a section, a blank row then its name, as a
-channel's MEMBERS heads its ARCHIVE, a blank row, a mail row, as INBOX
-draws a thread or a message,
+ARCHIVE heads each day and a channel's MEMBERS heads ACTIVE and
+ARCHIVED, each on one row, a blank row, a mail row, as INBOX draws a
+thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, the item pinned under it
