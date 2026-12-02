@@ -1,7 +1,8 @@
 use super::*;
 use crate::entry::{EntryId, MergeStatus, Origin};
 use chrono::DateTime;
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::sync::Once;
 use tracing::span;
 
 fn entry(seq: u64) -> MergeEntry {
@@ -160,6 +161,21 @@ fn a_mismatch_is_warned_about_and_the_history_kept() {
 }
 
 #[test]
+fn a_warning_is_kept_when_another_thread_hit_its_warn_first() {
+    let mismatch = || {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::new(dir.path());
+        history.append(HistoryMark::default(), &[entry(1)]).unwrap();
+        history.append(HistoryMark::default(), &[entry(2)]).unwrap();
+    };
+    let ((), warned) = warnings(|| {
+        std::thread::spawn(mismatch).join().unwrap();
+        mismatch();
+    });
+    assert_eq!(warned.len(), 1, "only this thread's: {warned:?}");
+}
+
+#[test]
 fn a_fresh_queue_commits_the_whole_lines_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let history = History::new(dir.path());
@@ -180,23 +196,33 @@ fn a_fresh_queue_commits_the_whole_lines_on_disk() {
 
 /// What `run` returned, and the warnings it logged.
 ///
-/// `tracing` caches each callsite's interest globally. Another test thread
-/// that hits the same `warn!` with no subscriber can cache it as "never"
-/// while this subscriber is being registered; rebuilding the cache once it
-/// is in place, and asking to be consulted on every event
-/// (`register_callsite`), keeps that from hiding the warning.
+/// `tracing` caches each callsite's interest for every thread, and while a
+/// single subscriber is registered it takes that interest from the default
+/// of whichever thread asks: a test thread with none, hitting the same
+/// `warn!` first, cached it as "never" under a scoped subscriber. So one
+/// global subscriber answers for every thread, and keeps the warnings of a
+/// thread while it is in here.
 fn warnings<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let out = tracing::subscriber::with_default(Warnings(Arc::clone(&seen)), || {
+    static GLOBAL: Once = Once::new();
+    GLOBAL.call_once(|| {
+        tracing::subscriber::set_global_default(Warnings).expect("no other global subscriber");
+        // For a callsite another thread registered as it was being set.
         tracing::callsite::rebuild_interest_cache();
-        run()
     });
-    let seen = seen.lock().unwrap().clone();
+    SEEN.with_borrow_mut(|seen| *seen = Some(Vec::new()));
+    let out = run();
+    let seen = SEEN.with_borrow_mut(Option::take).unwrap_or_default();
     (out, seen)
 }
 
-/// A subscriber that keeps the message of every warning.
-struct Warnings(Arc<Mutex<Vec<String>>>);
+thread_local! {
+    /// The warnings this thread logged while in [`warnings`].
+    static SEEN: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// The global subscriber: it keeps the message of every warning a thread
+/// logs while in [`warnings`].
+struct Warnings;
 
 impl tracing::Subscriber for Warnings {
     fn register_callsite(
@@ -205,8 +231,8 @@ impl tracing::Subscriber for Warnings {
     ) -> tracing::subscriber::Interest {
         tracing::subscriber::Interest::sometimes()
     }
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() == tracing::Level::WARN && SEEN.with_borrow(Option::is_some)
     }
     fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
         span::Id::from_u64(1)
@@ -214,11 +240,13 @@ impl tracing::Subscriber for Warnings {
     fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
     fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        if *event.metadata().level() == tracing::Level::WARN {
-            let mut message = Message::default();
-            event.record(&mut message);
-            self.0.lock().unwrap().push(message.0);
-        }
+        let mut message = Message::default();
+        event.record(&mut message);
+        SEEN.with_borrow_mut(|seen| {
+            if let Some(seen) = seen {
+                seen.push(message.0);
+            }
+        });
     }
     fn enter(&self, _: &span::Id) {}
     fn exit(&self, _: &span::Id) {}
