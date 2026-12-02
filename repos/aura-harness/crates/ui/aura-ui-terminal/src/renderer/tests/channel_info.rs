@@ -110,13 +110,12 @@ fn test_channel_info_top_is_a_header_with_its_details_indented() {
     let mut app = channel_info_app(None);
     let rows = render_rows(&mut app, 140);
     let header = info_row(&rows, "CHANNEL ");
-    let column = rows[header].find("CHANNEL").unwrap();
+    // The last: the left panel's CHANNELS heading may share the row.
+    let bytes = rows[header].rfind("CHANNEL").unwrap();
+    let column = rows[header][..bytes].chars().count();
     let at = |row: usize| {
-        rows[row][column..]
-            .split('│')
-            .next()
-            .unwrap_or("")
-            .to_string()
+        let rest: String = rows[row].chars().skip(column).collect();
+        rest.split('│').next().unwrap_or("").to_string()
     };
     assert!(
         at(header + 1).starts_with("  #zode"),
@@ -141,7 +140,7 @@ fn test_channel_info_top_is_a_header_with_its_details_indented() {
 
     // Nothing on INFO is bold, the title included.
     let buffer = render_buffer(&mut app, 140);
-    let x = u16::try_from(rows[header][..column].chars().count()).unwrap();
+    let x = u16::try_from(column).unwrap();
     for y in header..header + 12 {
         for x in x..x + 30 {
             let cell = &buffer[(x, u16::try_from(y).unwrap())];

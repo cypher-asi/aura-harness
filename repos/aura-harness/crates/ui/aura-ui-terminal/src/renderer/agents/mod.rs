@@ -1,6 +1,5 @@
-//! The agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS header
-//! bar ending in ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench,
-//! over the list of the app in front, one module per app.
+//! The agents panel: a HOME title bar over a section per list, the open
+//! one showing the list of the app in front, one module per app.
 //!
 //! Every app lays its rows out alike, so names line up from one app to
 //! the next (drawn here without the row's inset):
@@ -31,6 +30,7 @@ mod bench;
 pub(super) mod channels;
 mod drop_marks;
 mod integrations;
+mod sections;
 mod workflows;
 
 pub(super) use workflows::{ignition_text, last_run_text, next_run_text};
@@ -39,86 +39,57 @@ pub(super) mod roster;
 
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
-use super::tabs::{IconTab, Tabs};
+use super::tabs::Tabs;
 use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
-    app::{AgentsTab, HoverTarget, Pane},
+    app::{AgentsTab, Pane},
     host::PlacementView,
     App, Theme,
 };
 use ratatui::{layout::Rect, Frame};
 
-/// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
-/// header bar ending in the icon tabs, over the channels, the live
-/// agents, the roster of permanent agents, the workflows, the archived
-/// agents, the integrations or the benchmarks.
+/// Render the agents panel: a HOME title bar over its sections, the
+/// channels, the live agents, the roster of permanent agents, the
+/// workflows, the integrations, the benchmarks and the archived agents,
+/// one open at a time (see [`sections`]).
 pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let panel = area;
     let (bar, area) = header::split(area, app.host_chrome());
     let header = agents_header(app, bar);
     header::show(frame, app, (Pane::Agents, panel, bar), &header, theme);
 
-    if let Some(body) = render_body_block(frame, area, header.hosted, theme) {
-        match app.agents_tab() {
-            AgentsTab::Channels => channels::render_channels(frame, area, body, app, theme),
-            AgentsTab::Projects => projects::render_projects(frame, area, body, app, theme),
-            AgentsTab::Roster => roster::render_roster(frame, area, body, app, theme),
-            AgentsTab::Bench => bench::render_bench(frame, area, body, app, theme),
-            AgentsTab::Archive => archive::render_archive(frame, area, body, app, theme),
-            AgentsTab::Integrations => {
-                integrations::render_integrations(frame, area, body, app, theme);
-            }
-            AgentsTab::Workflows => workflows::render_workflows(frame, area, body, app, theme),
+    let Some(inner) = render_body_block(frame, area, header.hosted, theme) else {
+        return;
+    };
+    let layout = sections::layout(inner, app.agents_tab());
+    sections::render_headings(frame.buffer_mut(), &layout, app, theme);
+    let Some(body) = layout.body else {
+        return;
+    };
+    match app.agents_tab() {
+        AgentsTab::Channels => channels::render_channels(frame, area, body, app, theme),
+        AgentsTab::Projects => projects::render_projects(frame, area, body, app, theme),
+        AgentsTab::Roster => roster::render_roster(frame, area, body, app, theme),
+        AgentsTab::Bench => bench::render_bench(frame, area, body, app, theme),
+        AgentsTab::Archive => archive::render_archive(frame, area, body, app, theme),
+        AgentsTab::Integrations => {
+            integrations::render_integrations(frame, area, body, app, theme);
         }
+        AgentsTab::Workflows => workflows::render_workflows(frame, area, body, app, theme),
     }
 }
 
-/// The agents panel's header in `bar`: the labelled tabs, then the icon
-/// tabs, ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench, each in a
-/// cell of its own at the right end. Where they fell is recorded for the
-/// pointer.
-fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
-    let hosted = app.host_chrome();
-    let [leads @ .., last] = AgentsTab::ICON_TABS;
-    let lead_glyphs: Vec<&str> = leads.iter().filter_map(|tab| tab.icon()).collect();
-    let end = header::bar_end_led(
-        bar,
-        &lead_glyphs,
-        (last.icon(), false, false),
-        AgentsTab::layout,
-    );
-    let icon_tab =
-        |(tab, cell): (AgentsTab, Option<Rect>)| tab.icon().map(|icon| IconTab { tab, icon, cell });
-    let mut cells = [None; AgentsTab::ICON_TABS.len()];
-    for (slot, cell) in cells.iter_mut().zip(end.leads.iter().copied().map(Some)) {
-        *slot = cell;
-    }
-    if let Some(slot) = cells.last_mut() {
-        *slot = end.icon;
-    }
-    if !hosted {
-        app.set_agent_tabs_area(Rect {
-            width: end.tabs,
-            ..bar
-        });
-        app.set_agent_icon_areas(cells);
-    }
-    let hovered = match app.hover() {
-        Some(HoverTarget::AgentTab(tab)) => Some(tab),
-        _ => None,
-    };
+/// The agents panel's header: the Home app's name. Its lists are
+/// sections in the body now, not tabs.
+fn agents_header(app: &App, bar: Rect) -> PanelHeader<'static, ()> {
     PanelHeader {
-        tabs: Tabs {
-            lead_icons: leads.into_iter().zip(cells).filter_map(icon_tab).collect(),
-            icon_tab: icon_tab((last, end.icon)),
-            ..Tabs::new(AgentsTab::layout(end.tabs), Some(app.agents_tab()), hovered)
-        },
-        title: None,
+        tabs: Tabs::untabbed(bar.width),
+        title: Some(header::Title::Name(crate::ShellApp::Home.label())),
         info: None,
         close: None,
         expand: None,
         scope: None,
-        hosted,
+        hosted: app.host_chrome(),
     }
 }
 

@@ -66,6 +66,14 @@ pub(super) fn cell_of(rows: &[String], name: &str) -> (u16, u16) {
     (u16::try_from(column).unwrap(), u16::try_from(row).unwrap())
 }
 
+/// The cell of the second row whose text contains `name`.
+pub(super) fn second_cell_of(rows: &[String], name: &str) -> (u16, u16) {
+    let (_, first) = cell_of(rows, name);
+    let below = &rows[usize::from(first) + 1..];
+    let (column, row) = cell_of(below, name);
+    (column, row + first + 1)
+}
+
 pub(super) fn press(app: &mut App, button: MouseButton, (column, row): (u16, u16)) {
     app.handle_mouse(MouseEvent {
         kind: MouseEventKind::Down(button),
@@ -141,8 +149,9 @@ pub(super) const NARROW: u16 = 40;
 pub(super) fn open_submenu_over_the_menu(app: &mut App) -> (Rect, Rect) {
     let rows = screen_sized(app, NARROW, 30);
     // BB's name is cut off this narrow; it is the row under its
-    // parent AA, which has the fold mark.
-    let (column, parent) = cell_of(&rows, "▾");
+    // parent AA, which has the fold mark. The open PROJECTS heading
+    // above it has one too.
+    let (column, parent) = second_cell_of(&rows, "▾");
     press(app, MouseButton::Right, (column, parent + 1));
     let menu = app.context_menu().expect("the menu opened");
     assert_eq!(menu.target, MenuTarget::Agent("bb".into()));

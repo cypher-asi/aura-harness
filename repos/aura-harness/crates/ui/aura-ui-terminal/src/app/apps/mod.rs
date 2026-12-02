@@ -47,6 +47,7 @@ pub(crate) mod integrations;
 mod projects;
 mod remembered;
 mod roster;
+mod sections;
 pub(crate) mod workflows;
 
 pub use agents_tab::AgentsTab;
@@ -64,7 +65,7 @@ pub(crate) use channels::{
     CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 
-use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
+use super::{contains, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
 use ratatui::layout::Rect;
 
 /// What each agent app showed, to show again when it comes back.
@@ -97,44 +98,29 @@ impl App {
         self.agents_tab
     }
 
-    /// Record where the agents panel's header bar was drawn this frame,
-    /// up to its first icon.
-    pub fn set_agent_tabs_area(&mut self, area: Rect) {
-        self.areas.agent_tabs = Some(area);
+    /// Record where each section's heading row was drawn this frame, in
+    /// [`AgentsTab::SECTIONS`]' order; `None` for one not drawn.
+    pub fn set_section_headings(&mut self, headings: [Option<Rect>; AgentsTab::SECTIONS.len()]) {
+        self.areas.agent_sections = headings;
     }
 
-    /// Record where each of [`AgentsTab::ICON_TABS`] was drawn this frame,
-    /// in its order; `None` for an icon not drawn.
-    pub(crate) fn set_agent_icon_areas(
-        &mut self,
-        areas: [Option<Rect>; AgentsTab::ICON_TABS.len()],
-    ) {
-        self.areas.agent_icons = areas;
-    }
-
-    /// Whether a screen cell is on the agents panel's header bar, its
-    /// labelled tabs or an icon.
+    /// Whether a screen cell is on a section's heading.
     pub(super) fn on_agent_tabs(&self, column: u16, row: u16) -> bool {
-        contains(self.areas.agent_tabs, column, row) || self.agent_icon_at(column, row).is_some()
+        self.agent_tab_at(column, row).is_some()
     }
 
-    /// The icon tab at a screen cell.
-    fn agent_icon_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
-        AgentsTab::ICON_TABS
+    /// The section whose heading is at a screen cell.
+    pub(super) fn agent_tab_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
+        AgentsTab::SECTIONS
             .into_iter()
-            .zip(self.areas.agent_icons)
+            .zip(self.areas.agent_sections)
             .find(|&(_, area)| contains(area, column, row))
             .map(|(tab, _)| tab)
     }
 
-    /// The tab whose label or icon is at a screen cell.
-    pub(super) fn agent_tab_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
-        self.agent_icon_at(column, row)
-            .or_else(|| tab_at(self.areas.agent_tabs, column, row, AgentsTab::layout))
-    }
-
-    /// Clicking a tab shows it; clicking a row acts on the visible list.
-    /// What a press on the agents panel does, once the hit is known.
+    /// Clicking a section's heading opens it; clicking a row acts on the
+    /// open section's list. What a press on the agents panel does, once
+    /// the hit is known.
     pub(super) fn act_agents(&mut self, column: u16, row: u16) {
         if self.on_agent_tabs(column, row) {
             if let Some(tab) = self.agent_tab_at(column, row) {

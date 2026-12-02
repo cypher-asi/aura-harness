@@ -19,3 +19,12 @@
   and Keyboard (the shortcuts). Notification changes last for the session.
 - `App::shell_app`, `App::dock_chrome` and `App::appearance` /
   `App::set_appearance` for front ends and the theming engine.
+
+##### Changed
+
+- The left panel's tabs (CHANNELS, PROJECTS, AGENTS, WORKFLOWS and the
+  ARCHIVE, INTEGRATIONS and BENCH icons) are sections now, under a HOME
+  title: one open at a time, the others folded to a heading row with a
+  chevron and a count. Headings above the open section stack at the top,
+  the ones after it at the bottom, so each is one click away. Alt+1..7
+  keep their numbers.

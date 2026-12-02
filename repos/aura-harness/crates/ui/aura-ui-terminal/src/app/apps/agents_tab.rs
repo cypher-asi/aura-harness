@@ -28,8 +28,8 @@ pub enum AgentsTab {
 
 impl AgentsTab {
     /// Every tab, in the order Alt+digit numbers them. A tab keeps its
-    /// digit when its place on the bar changes (BENCH, ARCHIVE and
-    /// INTEGRATIONS are icons now), and tabs added later come last.
+    /// digit when its place in the panel changes, and tabs added later
+    /// come last.
     pub const ALL: [Self; 7] = [
         Self::Channels,
         Self::Projects,
@@ -39,6 +39,27 @@ impl AgentsTab {
         Self::Integrations,
         Self::Workflows,
     ];
+
+    /// The agents panel's sections, from top to bottom: the lists used
+    /// most first, BENCH and ARCHIVE last.
+    pub const SECTIONS: [Self; 7] = [
+        Self::Channels,
+        Self::Projects,
+        Self::Roster,
+        Self::Workflows,
+        Self::Integrations,
+        Self::Bench,
+        Self::Archive,
+    ];
+
+    /// Its place in [`Self::SECTIONS`].
+    #[must_use]
+    pub fn section_index(self) -> usize {
+        Self::SECTIONS
+            .iter()
+            .position(|&tab| tab == self)
+            .unwrap_or(0)
+    }
 
     /// The tabs the header bar labels; the icon tabs follow them.
     pub const LABELLED: [Self; 4] = [

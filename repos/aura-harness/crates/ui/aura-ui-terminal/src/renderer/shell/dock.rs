@@ -25,8 +25,8 @@ use ratatui::{
 pub(in crate::renderer) const DOCK_ROWS: u16 = 3;
 
 /// Shortest left column that keeps the dock: below it the panel keeps
-/// every row.
-const MIN_COLUMN_ROWS: u16 = DOCK_ROWS + 12;
+/// every row, so its section headings leave a list room.
+const MIN_COLUMN_ROWS: u16 = DOCK_ROWS + 20;
 
 /// Split the left column into the panel and the dock under it, when
 /// the column is tall enough for both.

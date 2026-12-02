@@ -4,14 +4,18 @@
 
 use super::*;
 use crate::animation::TAB_SWIPE;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use std::time::{Duration, Instant};
 
 const WIDTH: u16 = 160;
 
+/// Show the record panel's tab numbered `digit`: 1 KERNEL, 2 MEMBERS,
+/// 3 POLICIES.
 fn alt(app: &mut crate::App, digit: char) {
-    app.handle_key(KeyEvent::new(KeyCode::Char(digit), KeyModifiers::ALT));
+    use crate::app::{PaneTab, RecordsTab};
+    let index = digit.to_digit(10).and_then(|d| d.checked_sub(1)).unwrap();
+    let tab = RecordsTab::ALL[usize::try_from(index).unwrap()];
+    app.select_pane_tab(PaneTab::Records(tab));
 }
 
 /// The screen drawn at `at`.
@@ -20,28 +24,34 @@ fn frame_at(app: &mut crate::App, at: Instant) -> Buffer {
     render_buffer(app, WIDTH)
 }
 
-/// The columns of the agents bar's top edge in the accent.
+/// The columns of the record bar's top edge in the accent.
 fn lit(buffer: &Buffer) -> Vec<u16> {
-    let y = row_of_any(buffer) - 1;
+    let (label, row) = label_of_any(buffer);
+    let y = row - 1;
     let accent = test_theme().colors.success;
-    // The agents panel is the leftmost; its bar ends at the first corner.
-    let right = (0..buffer.area.width)
+    let left = (0..=label)
+        .rev()
+        .find(|&x| buffer[(x, y)].symbol() == "┌")
+        .expect("the record bar's left corner");
+    let right = (label..buffer.area.width)
         .find(|&x| buffer[(x, y)].symbol() == "┐")
-        .expect("the agents bar's corner");
-    (0..=right)
+        .expect("the record bar's right corner");
+    (left..=right)
         .filter(|&x| buffer[(x, y)].fg == accent)
         .collect()
 }
 
-/// The row of the agents bar's labels, however wide they are drawn.
-fn row_of_any(buffer: &Buffer) -> u16 {
+/// The column and row of the record bar's first label, however wide it
+/// is drawn.
+fn label_of_any(buffer: &Buffer) -> (u16, u16) {
     (0..buffer.area.height)
-        .find(|&y| {
-            ["CHANNELS", "CHN"]
+        .find_map(|y| {
+            ["KERNEL", "KRN"]
                 .iter()
-                .any(|label| find_cell(buffer, y, label).is_some())
+                .find_map(|label| find_cell(buffer, y, label))
+                .map(|(x, _)| (x, y))
         })
-        .expect("the agents bar")
+        .expect("the record bar")
 }
 
 /// The columns of a tab at rest on `digit`'s tab: drawn after it settled.
@@ -74,12 +84,9 @@ fn a_key_swipes_the_accent_from_the_old_tab_to_the_new_one() {
 
     let middle = lit(&frame_at(&mut app, t0 + ms(40)));
     assert!(is_run(&middle), "one run: {middle:?}");
-    assert!(middle[0] > channels[0], "CHANNELS drains: {middle:?}");
+    assert!(middle[0] > channels[0], "KERNEL drains: {middle:?}");
     assert!(middle.contains(&projects[0]), "no gap at the divider");
-    assert!(
-        middle.last() < projects.last(),
-        "PROJECTS fills: {middle:?}"
-    );
+    assert!(middle.last() < projects.last(), "MEMBERS fills: {middle:?}");
     assert!(app.take_redraw());
 
     let end = lit(&frame_at(&mut app, t0 + TAB_SWIPE));
@@ -107,5 +114,5 @@ fn a_switch_during_a_swipe_goes_on_from_where_the_accent_is() {
 
     let projects = lit(&frame_at(&mut app, midway + TAB_SWIPE));
     assert!(projects[0] > channels[0] && projects.last() < roster.last());
-    assert_eq!(projects.first(), channels.last(), "back on PROJECTS");
+    assert_eq!(projects.first(), channels.last(), "back on MEMBERS");
 }

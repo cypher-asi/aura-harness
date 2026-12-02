@@ -38,17 +38,17 @@ fn views() -> Vec<IntegrationView> {
     ]
 }
 
-fn plug_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
-    let row = row_of(buffer, "🔌");
-    let (column, _) = find_cell(buffer, row, "🔌").unwrap();
+fn heading_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
+    let row = row_of(buffer, "INTEGRATIONS");
+    let (column, _) = find_cell(buffer, row, "INTEGRATIONS").unwrap();
     (column, row)
 }
 
-/// The app with the plug clicked, then the list sent.
+/// The app with the INTEGRATIONS heading clicked, then the list sent.
 pub(super) fn integrations_app() -> crate::App {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 140);
-    let at = plug_cell(&buffer);
+    let at = heading_cell(&buffer);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     app.settle_tab_swipes();
@@ -57,36 +57,16 @@ pub(super) fn integrations_app() -> crate::App {
 }
 
 #[test]
-fn the_plug_sits_just_before_benchs_wrench() {
-    let mut app = crate::App::new();
-    let rows = render_rows(&mut app, 140);
-    let bar = rows.iter().find(|row| row.contains("🔧")).unwrap();
-    let plug = bar.find("🔌").expect("the plug is drawn");
-    let wrench = bar.find("🔧").unwrap();
-    assert!(plug < wrench, "{bar}");
-    let between = &bar[plug + "🔌".len()..wrench];
-    assert_eq!(between.trim(), "│", "neighbouring cells: {bar}");
-    assert!(
-        !bar.contains("INTEGRATIONS") && !bar.contains("INT "),
-        "{bar}"
-    );
-}
-
-#[test]
-fn clicking_the_plug_opens_integrations_and_lights_it() {
+fn clicking_the_heading_opens_integrations_under_it() {
     let mut app = integrations_app();
     assert_eq!(app.agents_tab(), AgentsTab::Integrations);
     let buffer = render_buffer(&mut app, 140);
-    let (column, row) = plug_cell(&buffer);
-    let lit = buffer[(column, row)].style();
-    let colors = test_theme().colors;
-    assert!(!lit.add_modifier.contains(Modifier::BOLD), "{lit:?}");
-    assert_eq!(lit.fg, Some(colors.text));
-    let edge = (0..column)
-        .rev()
-        .find(|&x| buffer[(x, row)].symbol() == "│")
-        .expect("the tab edge");
-    assert_eq!(buffer[(edge, row)].fg, colors.success);
+    let (column, row) = heading_cell(&buffer);
+    let heading: String = (0..buffer.area.width)
+        .map(|x| buffer[(x, row)].symbol())
+        .collect();
+    assert!(heading.contains('▾'), "open: {heading}");
+    assert_eq!(buffer[(column, row)].fg, test_theme().colors.muted);
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     assert_eq!(
         app.hover(),

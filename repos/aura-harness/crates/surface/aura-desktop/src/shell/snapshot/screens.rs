@@ -147,8 +147,8 @@ fn an_empty_archive_says_how_agents_get_there() {
     let mut h = stage();
     session(&mut h);
     let archive = PaneTab::Agents(AgentsTab::Archive);
-    let tab = h.shell.chrome.spot(archive).expect("the tab is drawn");
-    h.drag(tab, tab);
+    // The section a click on its heading opens.
+    h.shell.tabs.front_mut().tui.select_pane_tab(archive);
     let screen = h.screen();
     assert!(screen.contains("  No archived agents."), "{screen}");
     snapshot("archive", &mut h);
