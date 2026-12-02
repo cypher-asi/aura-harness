@@ -33,6 +33,10 @@
 //! - A credential never goes to a cloud machine unless the manifest
 //!   says so ([`CloudDelivery::HostBound`]), and then only as boxd's
 //!   placeholder.
+//! - A cloud agent's tool call runs on the hub, and only for an
+//!   integration whose manifest says [`CloudTools::OnHub`]
+//!   ([`Registry::call_from_cloud`]); a refusal is told to the
+//!   credential store, which audits it ([`SecretStore::note_refused`]).
 
 pub mod builtin;
 mod context;
@@ -51,12 +55,12 @@ pub use error::IntegrationError;
 pub use id::IntegrationId;
 pub use integration::{default_status, HealthReport, Integration, Status};
 pub use manifest::{
-    AuthKind, CloudDelivery, ConfigField, FieldKind, KeyAuth, LoginAuth, Manifest, ToolEffect,
-    ToolSpec,
+    AuthKind, CloudDelivery, CloudTools, ConfigField, FieldKind, KeyAuth, LoginAuth, Manifest,
+    ToolEffect, ToolSpec,
 };
 pub use registry::{IntegrationView, Registry, DEFAULT_TIMEOUT};
 pub use secret::{
-    MemorySecrets, Reader, SealedSecrets, Secret, SecretStore, MIGRATED_FILE, SECRETS_FILE,
+    MemorySecrets, Reader, Refusal, SealedSecrets, Secret, SecretStore, MIGRATED_FILE, SECRETS_FILE,
 };
 pub use settings::{Access, SETTINGS_FILE};
 pub use tools::{tool_name, IntegrationTool};

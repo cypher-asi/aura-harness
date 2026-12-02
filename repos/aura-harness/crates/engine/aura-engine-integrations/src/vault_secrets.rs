@@ -15,8 +15,10 @@
 
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
-use crate::secret::{Reader, SealedSecrets, Secret, SecretStore, MIGRATED_FILE};
-use aura_store_vault::{EntryName, NewMeta, Principal, SecretValue, UseContext, Vault, VaultError};
+use crate::secret::{Reader, Refusal, SealedSecrets, Secret, SecretStore, MIGRATED_FILE};
+use aura_store_vault::{
+    DenyReason, EntryName, NewMeta, Principal, SecretValue, UseContext, Vault, VaultError,
+};
 use std::sync::Arc;
 use tracing::info;
 
@@ -54,6 +56,9 @@ fn use_context(id: &IntegrationId, reader: &Reader) -> UseContext {
         Reader::Agent { agent, channel } => {
             UseContext::for_agent(id.as_str(), agent, channel.as_deref())
         }
+        Reader::CloudAgent { agent } => {
+            UseContext::for_agent(id.as_str(), agent, None).from_cloud()
+        }
     }
 }
 
@@ -77,6 +82,19 @@ impl SecretStore for VaultSecrets {
             Err(VaultError::Denied { .. }) => Err(IntegrationError::Denied { id: id.clone() }),
             Err(error) => Err(store_error(&error)),
         }
+    }
+
+    fn note_refused(&self, id: &IntegrationId, reader: &Reader, why: Refusal) {
+        let Ok(name) = entry_name(id.as_str()) else {
+            return;
+        };
+        let reason = match why {
+            Refusal::Access => DenyReason::Agent,
+            Refusal::NotForCloud => DenyReason::NotForCloud,
+        };
+        // The vault writes the `deny` row; its error is the refusal the
+        // registry already returns.
+        let _ = self.vault.refuse(&name, &use_context(id, reader), reason);
     }
 
     fn has(&self, id: &IntegrationId) -> Result<bool, IntegrationError> {

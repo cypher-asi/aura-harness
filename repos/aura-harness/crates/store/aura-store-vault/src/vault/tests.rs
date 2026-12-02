@@ -59,6 +59,7 @@ fn context(integration: &str, agent: &str) -> UseContext {
         integration: integration.to_string(),
         agent: Some(agent.to_string()),
         channel: None,
+        cloud: false,
     }
 }
 

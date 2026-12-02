@@ -25,6 +25,8 @@ pub struct Manifest {
     pub tools: Vec<ToolSpec>,
     /// Whether its credential may reach cloud machines
     pub cloud: CloudDelivery,
+    /// Whether cloud agents get its tools, run on the hub (phase C2)
+    pub cloud_tools: CloudTools,
 }
 
 impl Manifest {
@@ -42,6 +44,7 @@ impl Manifest {
             config: Vec::new(),
             tools: Vec::new(),
             cloud: CloudDelivery::Never,
+            cloud_tools: CloudTools::Never,
         }
     }
 
@@ -299,6 +302,18 @@ pub enum CloudDelivery {
         /// The variable machines see
         env: String,
     },
+}
+
+/// Whether cloud agents get an integration's tools.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CloudTools {
+    /// Never: its tools are for local agents only.
+    #[default]
+    Never,
+    /// Its tools are offered to cloud agents and each call runs on the
+    /// hub, with the credential, limits and ledger the hub keeps; the
+    /// machine never holds the credential.
+    OnHub,
 }
 
 #[cfg(test)]

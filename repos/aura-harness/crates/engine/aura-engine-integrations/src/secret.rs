@@ -40,6 +40,21 @@ pub enum Reader {
         /// Its channel, if any
         channel: Option<String>,
     },
+    /// A cloud agent's tool call, run on the hub for its machine (C2).
+    CloudAgent {
+        /// The agent (hex id)
+        agent: String,
+    },
+}
+
+/// Why the registry refused a tool call before reading a credential,
+/// for a store that audits refusals ([`SecretStore::note_refused`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The integration's Access setting doesn't allow the agent.
+    Access,
+    /// The integration doesn't run its tools for cloud agents.
+    NotForCloud,
 }
 
 /// A credential: a key or token, or a username and its password
@@ -133,6 +148,12 @@ pub trait SecretStore: Send + Sync {
     ) -> Result<Option<Secret>, IntegrationError> {
         let _ = reader;
         self.get(id)
+    }
+
+    /// Record that the registry refused `reader` a call of `id` for
+    /// `why`; a store without an audit does nothing.
+    fn note_refused(&self, id: &IntegrationId, reader: &Reader, why: Refusal) {
+        let _ = (id, reader, why);
     }
 
     /// Whether a credential is stored for `id`, without using it.

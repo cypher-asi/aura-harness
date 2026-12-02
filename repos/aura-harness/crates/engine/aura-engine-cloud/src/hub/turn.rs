@@ -148,7 +148,8 @@ impl CloudHub {
             hub.deliver_skills(&node, agent, &mut ask).await;
             hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
-            let turn = TurnPrompt::new(agent, ask);
+            let tools = hub.integration_tools(&hex, &ask.tools_off);
+            let turn = TurnPrompt::new(agent, ask).with_hub_tools(tools);
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
             let tried = super::disk_full::Tried {
                 node,
@@ -376,6 +377,18 @@ impl TurnPrompt {
             attachments: (!self.attachments.is_empty()).then(|| self.attachments.clone()),
         });
         serde_json::to_string(&message).unwrap_or_default()
+    }
+
+    /// This prompt offering the integration tools the hub runs (C2).
+    pub(super) fn with_hub_tools(mut self, tools: Vec<aura_core_protocol::cloud::HubTool>) -> Self {
+        self.request.agent_capabilities.hub_tools = tools;
+        self
+    }
+
+    /// The run request it starts.
+    #[cfg(test)]
+    pub(super) const fn request(&self) -> &RuntimeRequest {
+        &self.request
     }
 
     /// A prompt `ask` makes for `agent`.

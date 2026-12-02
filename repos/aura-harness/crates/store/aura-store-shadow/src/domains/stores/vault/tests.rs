@@ -28,6 +28,7 @@ fn fill(store: &RocksStore) {
         integration: "runpod".to_string(),
         agent: Some("a".to_string()),
         channel: None,
+        cloud: false,
     };
     vault.use_secret(&name, &call).unwrap();
 }

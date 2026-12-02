@@ -65,6 +65,7 @@ mod cloud_build;
 mod credit;
 mod disk_full;
 mod follow;
+mod integration_calls;
 mod lifecycle;
 mod links;
 mod machine_files;
@@ -102,6 +103,7 @@ mod update_outcome;
 mod vault;
 
 pub use self::busy::WAITING;
+pub use self::integration_calls::{HubIntegrations, MAX_CALLS_IN_FLIGHT};
 pub use self::marks::TurnMark;
 pub use self::node_log::MAX_NODE_LOG_LINES;
 pub use self::node_update::{outdated_note, ToolsDecision, COMMIT_TOOLS};
@@ -358,6 +360,8 @@ pub struct CloudHub {
     plans: Mutex<Option<Arc<PlanSync>>>,
     /// Host-bound vault entries as boxd secrets; `None` without a vault.
     vault: Mutex<Option<Arc<crate::vault_sync::EntrySync>>>,
+    /// The app's integrations, run for cloud agents ([`integration_calls`]).
+    integration_calls: integration_calls::IntegrationCalls,
     /// Projects' GitHub tokens as boxd secrets.
     repos: Mutex<Arc<RepoSync>>,
     /// The app's session checkpoints: a placed agent's node continues

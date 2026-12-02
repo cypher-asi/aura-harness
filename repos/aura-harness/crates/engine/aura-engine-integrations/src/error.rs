@@ -89,6 +89,13 @@ pub enum IntegrationError {
         /// The integration
         id: IntegrationId,
     },
+    /// A cloud agent called an integration whose tools run for local
+    /// agents only ([`crate::CloudTools::Never`]).
+    #[error("{id}'s tools run for local agents only, not from cloud machines")]
+    NotForCloud {
+        /// The integration
+        id: IntegrationId,
+    },
     /// The integration refused the call itself, before anything was sent
     /// (a spending limit, say).
     #[error("{id} refused: {reason}")]
