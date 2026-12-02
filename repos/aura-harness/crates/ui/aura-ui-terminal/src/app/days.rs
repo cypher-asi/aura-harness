@@ -1,6 +1,7 @@
 //! The days lists group their rows under (the Archive, TASKS, and a
 //! channel's QUEUE, HISTORY and archived members): the local day a time
-//! falls on, the header naming it, and a list split into its days.
+//! falls on, the header naming it, and a list split into its days, which
+//! fold to their heading.
 
 use chrono::{DateTime, Local, NaiveDate};
 

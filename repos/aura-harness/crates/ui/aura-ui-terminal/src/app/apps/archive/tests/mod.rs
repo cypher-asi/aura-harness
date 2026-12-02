@@ -1,3 +1,5 @@
+mod days;
+
 use super::*;
 use crate::app::AgentsTab;
 use crate::events::UiCommand;
@@ -196,10 +198,11 @@ fn clicking_an_archived_agent_opens_it_and_stays_on_the_archive() {
     assert_eq!(app.agents_tab(), AgentsTab::Archive);
     assert_eq!(app.active_agent_id(), "ee", "on screen at once");
 
-    // A day header opens nothing.
+    // A day's heading opens no chat: it folds the day.
     let rows = screen(&mut app, 100);
     click(&mut app, cell_of(&rows, "EARLIER"));
     assert!(rx.try_recv().is_err());
+    assert!(!app.archive_day_open(None));
 }
 
 #[test]
@@ -217,87 +220,6 @@ fn unarchive_restores_only_an_archived_agent_on_screen() {
     app.process_command(UiCommand::SetActiveAgent("ee".into()));
     app.handle_command("/unarchive");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::RestoreAgent(id)) if id == "ee"));
-}
-
-/// Noon local time on `day` of January 2024.
-fn noon(day: u32) -> DateTime<Local> {
-    use chrono::TimeZone;
-    Local
-        .with_ymd_and_hms(2024, 1, day, 12, 0, 0)
-        .single()
-        .unwrap()
-}
-
-fn ms_of(time: DateTime<Local>) -> Option<u64> {
-    u64::try_from(time.timestamp_millis()).ok()
-}
-
-#[test]
-fn archive_day_names_today_yesterday_a_date_or_earlier() {
-    let now = noon(10);
-    let cases = [
-        (ms_of(noon(10)), "Today"),
-        (ms_of(noon(9)), "Yesterday"),
-        (ms_of(noon(8)), "Monday, January 8 2024"),
-        (ms_of(noon(3)), "Wednesday, January 3 2024"),
-        (None, "Earlier"),
-    ];
-    for (ms, want) in cases {
-        assert_eq!(archive_day(ms, now), want, "{ms:?}");
-    }
-}
-
-fn archived_at(id: &str, depth: usize, at: DateTime<Local>) -> AgentSummary {
-    AgentSummary {
-        archived_at_ms: ms_of(at),
-        ..agent(id, depth)
-    }
-}
-
-#[test]
-fn archive_rows_put_a_header_before_each_new_day() {
-    let (mut app, _rx) = app();
-    app.process_command(UiCommand::SetArchivedAgents(vec![
-        archived_at("dd", 0, noon(10)),
-        // Under dd: it stays with its head whatever its own time.
-        archived_at("ee", 1, noon(3)),
-        archived_at("ff", 0, noon(10)),
-        archived_at("gg", 0, noon(9)),
-        agent("hh", 0),
-    ]));
-    app.toggle_archived(0);
-    let agent_row = |index| ArchiveRow::Agent { index };
-    assert_eq!(
-        app.archive_rows_at(noon(10)),
-        vec![
-            ArchiveRow::Day("Today".into()),
-            agent_row(0),
-            agent_row(1),
-            agent_row(2),
-            ArchiveRow::Day("Yesterday".into()),
-            agent_row(3),
-            ArchiveRow::Day("Earlier".into()),
-            agent_row(4),
-        ]
-    );
-
-    app.process_command(UiCommand::SetArchivedAgents(Vec::new()));
-    assert!(app.archive_rows().is_empty());
-}
-
-#[test]
-fn the_archive_draws_its_day_headers() {
-    let (mut app, _rx) = app();
-    app.process_command(UiCommand::SetArchivedAgents(vec![
-        archived_at("dd", 0, Local::now()),
-        agent("ee", 0),
-    ]));
-    app.show_agents_tab(AgentsTab::Archive);
-    let rows = screen(&mut app, 100);
-    let row_of = |name: &str| cell_of(&rows, name).1;
-    assert!(row_of("TODAY") < row_of("DD"));
-    assert!(row_of("DD") < row_of("EARLIER"));
-    assert!(row_of("EARLIER") < row_of("EE"));
 }
 
 #[test]

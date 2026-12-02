@@ -104,7 +104,7 @@ fn a_stopped_or_done_benchmarks_name_stays_in_the_first_tier() {
 }
 
 #[test]
-fn an_archived_agent_says_how_long_ago_under_a_day_in_its_icon_column() {
+fn an_archived_agent_says_how_long_ago_under_a_foldable_day() {
     let mut app = lists_app();
     show_app(&mut app, '5');
     let rows = render_rows(&mut app, 200);
@@ -112,9 +112,14 @@ fn an_archived_agent_says_how_long_ago_under_a_day_in_its_icon_column() {
     let agent = row_naming(&panel, "Drafter");
     let day = row_naming(&panel, "EARLIER");
     assert_eq!(
-        char_column(day, "EARLIER"),
+        char_column(day, "▾"),
         char_column(agent, "▸"),
-        "{panel:#?}"
+        "the day's chevron is in the agents' icon column: {panel:#?}"
+    );
+    assert_eq!(
+        char_column(day, "EARLIER"),
+        char_column(agent, "Drafter"),
+        "its label starts where names do: {panel:#?}"
     );
     let at = line_with(&panel, "Drafter");
     let inside = rows[at].split('│').nth(1).unwrap_or_default();

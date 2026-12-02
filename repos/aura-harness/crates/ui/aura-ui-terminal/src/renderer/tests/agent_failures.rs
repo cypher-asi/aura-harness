@@ -62,7 +62,7 @@ fn a_failed_agent_shows_red_on_its_projects_row() {
     let red = test_theme().colors.error;
     assert_eq!(cell_at(&buffer, "Broken agent").fg, red);
     let icon = icon_before(&buffer, "Broken agent");
-    assert_eq!((icon.symbol(), icon.fg), ("!", red));
+    assert_eq!((icon.symbol(), icon.fg), ("●", red), "the failed dot");
     assert_ne!(cell_at(&buffer, "Steady agent").fg, red);
 }
 
