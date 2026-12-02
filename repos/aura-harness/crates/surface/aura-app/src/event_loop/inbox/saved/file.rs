@@ -99,7 +99,8 @@ pub(super) enum SavedWorkKind {
     Build,
 }
 
-/// An image pasted into a queued message.
+/// An image pasted into a queued message, as files before attachments
+/// were staged kept it. Read only: such images come back as dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct SavedImage {
     pub media_type: String,
@@ -125,8 +126,12 @@ pub(super) struct SavedQueued {
     pub mentions: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preamble: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Images of a file saved before attachments were staged
+    #[serde(default, skip_serializing)]
     pub images: Vec<SavedImage>,
+    /// A prompt's attachments, staged in the app's upload store
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<aura_core_types::attachments::AttachmentRef>,
     /// Images too large to keep, left out
     #[serde(default, skip_serializing_if = "is_zero")]
     pub images_dropped: usize,

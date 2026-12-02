@@ -13,6 +13,6 @@ export type UserMessage = { content: string,
  */
 tool_hints: Array<string> | null, 
 /**
- * Optional image/text attachments (base64-encoded).
+ * Optional image, text and file attachments (base64-encoded).
  */
 attachments: Array<MessageAttachment> | null, };

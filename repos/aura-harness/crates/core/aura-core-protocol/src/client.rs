@@ -150,16 +150,19 @@ pub struct UserMessage {
     /// direct the model toward these tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_hints: Option<Vec<String>>,
-    /// Optional image/text attachments (base64-encoded).
+    /// Optional image, text and file attachments (base64-encoded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<MessageAttachment>>,
 }
 
-/// A user-supplied attachment (image or text file) sent with a message.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A user-supplied attachment (image or file) sent with a message.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(TS), ts(export))]
 pub struct MessageAttachment {
-    /// `"image"` or `"text"`.
+    /// `"image"`, `"text"` or `"file"`. An `image` goes to the model as
+    /// an image; a `text` is inlined in the message; a `file` (or an
+    /// `image` with an `upload_id`) is written to the agent's workspace
+    /// under `.aura/uploads/<upload_id>/<name>` and the message says where.
     #[serde(rename = "type")]
     pub type_: String,
     /// MIME type (e.g. `"image/png"`).
@@ -174,6 +177,29 @@ pub struct MessageAttachment {
     /// URL instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
+    /// The upload the attachment belongs to (`<unix-ms>-<6 hex>`), when
+    /// it should be kept in the agent's workspace. Attachments of one
+    /// message share it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
+    /// Number of its chip in the message's text (`[file 2]`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<u32>,
+}
+
+impl std::fmt::Debug for MessageAttachment {
+    // The data is megabytes of base64; logging it would bury everything else.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageAttachment")
+            .field("type_", &self.type_)
+            .field("media_type", &self.media_type)
+            .field("data_len", &self.data.len())
+            .field("name", &self.name)
+            .field("source_url", &self.source_url)
+            .field("upload_id", &self.upload_id)
+            .field("label", &self.label)
+            .finish()
+    }
 }
 
 /// Payload for `approval_response`.

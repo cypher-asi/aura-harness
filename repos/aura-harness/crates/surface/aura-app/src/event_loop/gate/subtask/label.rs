@@ -72,6 +72,7 @@ impl SubtaskLabel {
             led: None,
             difficulty: self.difficulty,
             assessment: self.assessment.clone(),
+            attachments: Vec::new(),
         };
         let (tx, _) = record_prompt(session, &payload).await?;
         Ok(self.category.map(|category| (tx.hash, category)))

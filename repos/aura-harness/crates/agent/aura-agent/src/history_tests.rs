@@ -108,3 +108,31 @@ async fn a_checkpoint_ahead_of_the_record_does_not_apply() {
 
     assert!(restore(&store, &checkpoints, agent).is_none());
 }
+
+#[test]
+fn a_prompt_with_attachments_comes_back_with_the_note_on_where_they_are() {
+    use aura_core_types::attachments::{AttachmentKind, AttachmentRef, UploadId};
+    use aura_core_types::PromptPayload;
+    let agent = AgentId::generate();
+    let prompt = PromptPayload {
+        attachments: vec![AttachmentRef {
+            upload_id: UploadId::parse("1-abcdef").unwrap(),
+            name: "report.pdf".into(),
+            media_type: "application/pdf".into(),
+            kind: AttachmentKind::File,
+            bytes: 2048,
+            label: 1,
+        }],
+        ..PromptPayload::new("summarize [file 1]")
+    };
+    let entries = [RecordEntry::builder(1, Transaction::user_prompt_with(agent, &prompt)).build()];
+    assert_eq!(
+        texts(&crate::history::model_history_from(&entries)),
+        [(
+            Role::User,
+            "summarize [file 1]\n\nAttached files (in your workspace):\n\
+             - [file 1] report.pdf, 2 KB: .aura/uploads/1-abcdef/report.pdf"
+                .to_string()
+        )]
+    );
+}

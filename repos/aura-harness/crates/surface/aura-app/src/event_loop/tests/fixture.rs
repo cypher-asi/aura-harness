@@ -360,15 +360,17 @@ pub(super) fn message(agent_id: AgentId, text: &str, shown: bool) -> UiEvent {
         agent_id: agent_id.to_hex(),
         text: text.to_string(),
         shown,
-        images: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
-fn png(data: &str) -> aura_ui::events::ImageAttachment {
-    aura_ui::events::ImageAttachment {
+fn png(data: &[u8]) -> aura_ui::events::Attachment {
+    aura_ui::events::Attachment {
+        kind: aura_ui::events::AttachmentKind::Image,
+        name: "image.png".to_string(),
         media_type: "image/png".to_string(),
-        data: data.to_string(),
-        bytes: 3,
+        data: data.into(),
+        label: 1,
     }
 }
 
@@ -377,7 +379,7 @@ pub(super) fn message_with_image(agent_id: AgentId, text: &str, shown: bool) -> 
         agent_id: agent_id.to_hex(),
         text: text.to_string(),
         shown,
-        images: vec![png("aGk=")],
+        attachments: vec![png(b"hi")],
     }
 }
 

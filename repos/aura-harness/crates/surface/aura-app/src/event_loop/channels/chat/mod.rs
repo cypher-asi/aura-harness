@@ -24,7 +24,7 @@ use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_store_db::{ChannelPost, ChannelRecord, MemberRecord, NewPost, PostAuthor};
 use aura_ui::events::ChannelCommand;
-use aura_ui::events::{prompt_key, ChannelPostAuthor, ChannelPostView, ImageAttachment};
+use aura_ui::events::{prompt_key, Attachment, ChannelPostAuthor, ChannelPostView};
 use aura_ui::UiCommand;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -150,7 +150,7 @@ pub(crate) async fn route_user_message(
     state: &mut LoopState<'_>,
     coordinator: AgentId,
     text: &str,
-    images: &[ImageAttachment],
+    attachments: &[Attachment],
     shown: bool,
 ) -> bool {
     let Some((channel, members)) = coordinated_channel(&state.hub, coordinator).await else {
@@ -181,17 +181,17 @@ pub(crate) async fn route_user_message(
             member = %member.to_hex(),
             "Routing a channel message to a member"
         );
-        crate::event_loop::deliver_with_images(
+        crate::event_loop::deliver_with_attachments(
             state,
             *member,
             SteerSource::User,
             prompt,
-            images.to_vec(),
+            attachments.to_vec(),
             false,
         )
         .await;
     }
-    finish_for_coordinator(state, coordinator, text, images, shown, to_coordinator).await;
+    finish_for_coordinator(state, coordinator, text, attachments, shown, to_coordinator).await;
     true
 }
 
@@ -221,17 +221,17 @@ async fn finish_for_coordinator(
     state: &mut LoopState<'_>,
     coordinator: AgentId,
     text: &str,
-    images: &[ImageAttachment],
+    attachments: &[Attachment],
     shown: bool,
     to_coordinator: bool,
 ) {
     if to_coordinator {
-        crate::event_loop::deliver_with_images(
+        crate::event_loop::deliver_with_attachments(
             state,
             coordinator,
             SteerSource::User,
             text.to_string(),
-            images.to_vec(),
+            attachments.to_vec(),
             shown,
         )
         .await;

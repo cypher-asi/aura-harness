@@ -1,6 +1,6 @@
-//! Chat messages, tool cards, file diffs, pasted images and the model selector.
+//! Chat messages, tool cards, file diffs and the model selector.
 
-use crate::events::{BootHistory, CallUsage, SourceUsage};
+use crate::events::{AttachmentView, BootHistory, CallUsage, SourceUsage};
 #[cfg(doc)]
 use crate::events::{UiCommand, UiEvent};
 use serde::{Deserialize, Serialize};
@@ -13,27 +13,6 @@ pub struct FileDiffData {
     /// Unified diff hunks (`@@` headers and `+`/`-`/` ` lines), or a note
     /// such as for a binary file
     pub diff: String,
-}
-
-/// An image pasted into a user message.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ImageAttachment {
-    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`
-    pub media_type: String,
-    /// The image, base64-encoded
-    pub data: String,
-    /// Size of the image before encoding
-    pub bytes: usize,
-}
-
-impl std::fmt::Debug for ImageAttachment {
-    // The data is megabytes of base64; logging it would bury everything else.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ImageAttachment")
-            .field("media_type", &self.media_type)
-            .field("bytes", &self.bytes)
-            .finish_non_exhaustive()
-    }
 }
 
 /// One entry in the model selector.
@@ -90,6 +69,9 @@ pub struct MessageData {
     /// A boot console, shown again as it was
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boot: Option<BootHistory>,
+    /// Files and images attached to a user message
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AttachmentView>,
 }
 
 impl MessageData {
@@ -107,6 +89,7 @@ impl MessageData {
             usage: None,
             sources: Vec::new(),
             boot: None,
+            attachments: Vec::new(),
         }
     }
 }

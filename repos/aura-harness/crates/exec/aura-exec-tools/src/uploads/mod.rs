@@ -1,0 +1,247 @@
+//! Where the bytes of a message's attachments are written: the app's
+//! upload store, and the agent's workspace under
+//! [`UPLOADS_DIR`](aura_core_types::attachments::UPLOADS_DIR).
+//!
+//! ## Invariants
+//!
+//! - Every file goes to `<root>/<upload id>/<name>`, where the upload id
+//!   is an [`UploadId`] and the name is what
+//!   [`sanitize_file_name`](aura_core_types::attachments::sanitize_file_name)
+//!   returns: each is one plain path component.
+//! - Before a write, the upload's folder is checked to be a real folder
+//!   (not a symlink) whose canonical parent is the canonical root, and in
+//!   a workspace, the canonical root is checked to sit under the canonical
+//!   workspace. A symlinked `.aura`, `uploads` or upload folder can't
+//!   redirect a write.
+//! - A file is written to a temporary name beside it and renamed into
+//!   place, so a symlink left at the target is replaced, never followed.
+//! - The workspace's uploads folder holds a `.gitignore` of `*`, so
+//!   committing the workspace never commits uploads.
+//!
+//! ## Failure modes
+//!
+//! Every error names the path or file it is about. File work runs on the
+//! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
+
+#[cfg(test)]
+mod tests;
+mod write;
+
+use aura_core_types::attachments::{
+    check_limits, dedupe_names, is_sanitized, sanitize_file_name, AttachmentKind,
+    AttachmentLimitError, AttachmentRef, AttachmentSize, UploadId, MAX_FILE_BYTES, UPLOADS_DIR,
+};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Longest any upload's file work may take.
+pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Largest file [`UploadStore::read`] reads.
+const MAX_READ_BYTES: u64 = MAX_FILE_BYTES;
+
+/// Why an attachment could not be stored or read.
+#[derive(Debug, thiserror::Error)]
+pub enum UploadError {
+    /// The message's attachments break a limit
+    #[error(transparent)]
+    Limit(#[from] AttachmentLimitError),
+    /// Reading or writing a file failed
+    #[error("{}: {source}", path.display())]
+    Io {
+        /// The file or folder
+        path: PathBuf,
+        /// What failed
+        source: io::Error,
+    },
+    /// The target folder resolves outside where uploads go
+    #[error("{} leads outside the uploads folder", path.display())]
+    Escape {
+        /// The folder that leads out
+        path: PathBuf,
+    },
+    /// A name that is not one plain file name
+    #[error("{name:?} is not a plain file name")]
+    BadName {
+        /// The name as received
+        name: String,
+    },
+    /// A stored file is bigger than any attachment may be
+    #[error("{} is larger than an attachment may be", path.display())]
+    TooLarge {
+        /// The file
+        path: PathBuf,
+    },
+    /// The file work took longer than [`IO_TIMEOUT`]
+    #[error("{} took too long to write or read", path.display())]
+    TimedOut {
+        /// The file or folder
+        path: PathBuf,
+    },
+}
+
+impl UploadError {
+    pub(crate) fn io(path: &Path, source: io::Error) -> Self {
+        Self::Io {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+}
+
+/// One attachment to stage: what the user picked, with its bytes.
+#[derive(Debug, Clone, Copy)]
+pub struct NewAttachment<'a> {
+    /// Name as picked; it is sanitized and made unique in its message
+    pub name: &'a str,
+    /// MIME type
+    pub media_type: &'a str,
+    /// Image or file
+    pub kind: AttachmentKind,
+    /// Number of its chip in the message's text, or 0
+    pub label: usize,
+    /// The bytes
+    pub data: &'a [u8],
+}
+
+/// The app's copy of every upload: `<root>/<upload id>/<name>`. Prompts
+/// and the record keep [`AttachmentRef`]s into it.
+#[derive(Debug, Clone)]
+pub struct UploadStore {
+    root: PathBuf,
+}
+
+impl UploadStore {
+    /// A store kept in `root` (created on the first write).
+    #[must_use]
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// The folder it keeps uploads in.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Stage one message's `attachments` under a new upload made at
+    /// `now_ms`, after checking them against the limits as a whole.
+    /// Names are sanitized and repeats numbered.
+    ///
+    /// # Errors
+    /// [`UploadError::Limit`] when the message breaks a limit (nothing is
+    /// written then), or the first write that failed.
+    pub async fn stage_all(
+        &self,
+        now_ms: u64,
+        attachments: &[NewAttachment<'_>],
+    ) -> Result<Vec<AttachmentRef>, UploadError> {
+        let names = message_names(attachments)?;
+        let upload_id = UploadId::generate(now_ms);
+        let mut refs = Vec::with_capacity(attachments.len());
+        for (attachment, name) in attachments.iter().zip(names) {
+            let reference = AttachmentRef {
+                upload_id: upload_id.clone(),
+                name,
+                media_type: attachment.media_type.to_string(),
+                kind: attachment.kind,
+                bytes: attachment.data.len() as u64,
+                label: attachment.label,
+            };
+            self.put(&reference, attachment.data).await?;
+            refs.push(reference);
+        }
+        Ok(refs)
+    }
+
+    /// Write `data` as `reference`'s file in the store.
+    ///
+    /// # Errors
+    /// See [`UploadError`].
+    pub async fn put(
+        &self,
+        reference: &AttachmentRef,
+        data: &[u8],
+    ) -> Result<PathBuf, UploadError> {
+        let root = self.root.clone();
+        let reference = reference.clone();
+        let data = data.to_vec();
+        write::blocking(&self.root, move || {
+            write::confined(&root, &reference, &data)
+        })
+        .await
+    }
+
+    /// The bytes of `reference`'s file.
+    ///
+    /// # Errors
+    /// [`UploadError::BadName`] for a name that isn't plain,
+    /// [`UploadError::TooLarge`] for a file over any limit, or the read's
+    /// error.
+    pub async fn read(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
+        let path = self.path_of(reference)?;
+        let read = path.clone();
+        write::blocking(&path, move || write::read_bounded(&read)).await
+    }
+
+    /// Where `reference`'s file is in the store, when it is there.
+    #[must_use]
+    pub fn local_path(&self, reference: &AttachmentRef) -> Option<PathBuf> {
+        self.path_of(reference).ok().filter(|path| path.is_file())
+    }
+
+    fn path_of(&self, reference: &AttachmentRef) -> Result<PathBuf, UploadError> {
+        if !is_sanitized(&reference.name) {
+            return Err(UploadError::BadName {
+                name: reference.name.clone(),
+            });
+        }
+        Ok(self
+            .root
+            .join(reference.upload_id.as_str())
+            .join(&reference.name))
+    }
+}
+
+/// Write `data` as `reference`'s file in `workspace`, at
+/// [`AttachmentRef::workspace_path`], creating the uploads folder and its
+/// `.gitignore` as needed. Returns the path written.
+///
+/// # Errors
+/// [`UploadError::Escape`] when the uploads folder resolves outside
+/// `workspace`, else see [`UploadError`].
+pub async fn place_in_workspace(
+    workspace: &Path,
+    reference: &AttachmentRef,
+    data: &[u8],
+) -> Result<PathBuf, UploadError> {
+    let workspace = workspace.to_path_buf();
+    let reference = reference.clone();
+    let data = data.to_vec();
+    let root = workspace.join(UPLOADS_DIR);
+    write::blocking(&root, move || {
+        let root = write::workspace_root(&workspace)?;
+        write::confined(&root, &reference, &data)
+    })
+    .await
+}
+
+/// The sanitized, unique names of one message's `attachments`, once they
+/// pass the limits.
+fn message_names(attachments: &[NewAttachment<'_>]) -> Result<Vec<String>, UploadError> {
+    let sizes: Vec<AttachmentSize<'_>> = attachments
+        .iter()
+        .map(|a| AttachmentSize {
+            kind: a.kind,
+            name: a.name,
+            bytes: a.data.len() as u64,
+        })
+        .collect();
+    check_limits(&sizes)?;
+    let names: Vec<String> = attachments
+        .iter()
+        .map(|a| sanitize_file_name(a.name))
+        .collect();
+    Ok(dedupe_names(&names))
+}

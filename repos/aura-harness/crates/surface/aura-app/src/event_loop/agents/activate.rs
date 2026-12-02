@@ -91,8 +91,14 @@ pub(super) fn read_for_switch(
     // shows an empty chat.
     let unread = RecordTail::default();
     let entries = tail.as_ref().unwrap_or(&unread);
+    let uploads = crate::event_loop::uploads::store(hub);
     let (session, rebuilt) = std::thread::scope(|scope| {
-        let rebuilt = rebuild.then(|| scope.spawn(|| conversation_from(entries.entries())));
+        let rebuilt = rebuild.then(|| {
+            scope.spawn(|| {
+                let chat = conversation_from(entries.entries());
+                crate::event_loop::uploads::with_local_copies(&uploads, chat)
+            })
+        });
         // Here, not on the scoped thread: building a kernel needs the
         // runtime this blocking thread belongs to.
         let session = open.then(|| open_session_from(hub, agent_id, entries));

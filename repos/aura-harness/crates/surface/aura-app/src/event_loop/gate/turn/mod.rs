@@ -45,6 +45,7 @@ pub(crate) async fn run(
     let started_ms = now_ms();
     let gate = turn.gate.take();
     let mut label = Label::new(prompt.text.clone(), &turn.routing, turn.agent_loop.config());
+    label.prompt.attachments.clone_from(&prompt.attachments);
     let category = match label.classify(session).await {
         Ok(category) => category,
         Err(problem) => return fail(turn, problem).await,
@@ -70,7 +71,9 @@ pub(crate) async fn run(
         turn_start: session.messages.len(),
         started,
     };
-    session.messages.push(model_message(session, prompt).await);
+    session
+        .messages
+        .push(model_message(session, prompt, &turn.uploads).await);
     let asked = Asked {
         task: &label.prompt.text,
         category,

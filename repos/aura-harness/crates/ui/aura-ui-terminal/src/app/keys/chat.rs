@@ -221,7 +221,7 @@ impl App {
                     agent_id,
                     text,
                     shown: true,
-                    images,
+                    attachments: images,
                 });
             }
             return KeyResult::continue_running();
@@ -253,7 +253,7 @@ impl App {
                 agent_id: agent_id.clone(),
                 text,
                 shown: !busy,
-                images,
+                attachments: images,
             });
         }
         if busy {

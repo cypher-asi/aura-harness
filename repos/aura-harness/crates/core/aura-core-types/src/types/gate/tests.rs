@@ -19,6 +19,7 @@ fn prompt_payload_round_trips_with_string_forms() {
             checkable: true,
             pitfalls: vec![Pitfall::Concurrency],
         }),
+        attachments: Vec::new(),
     };
     let bytes = payload.to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -66,6 +67,37 @@ fn prompts_from_older_or_unrouted_records_load_without_labels() {
     );
     let unknown = br#"{"text":"hi","category":"bugfix","classifier":"","route":{"level":"turn","model":"m","reason":"pinned","explored":false,"propensity":1.0}}"#;
     assert!(PromptPayload::from_bytes(unknown).is_err());
+    assert!(
+        older.attachments.is_empty(),
+        "older prompts had no attachments"
+    );
+    assert!(!unrouted.contains("attachments"));
+}
+
+#[test]
+fn prompt_payload_round_trips_its_attachments() {
+    use crate::attachments::{AttachmentKind, AttachmentRef, UploadId};
+    let payload = PromptPayload {
+        attachments: vec![AttachmentRef {
+            upload_id: UploadId::parse("1764590000000-3fa2c1").unwrap(),
+            name: "report.pdf".to_string(),
+            media_type: "application/pdf".to_string(),
+            kind: AttachmentKind::File,
+            bytes: 4096,
+            label: 1,
+        }],
+        ..PromptPayload::new("see [file 1]")
+    };
+    let bytes = payload.to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json["attachments"][0]["upload_id"], "1764590000000-3fa2c1");
+    assert_eq!(json["attachments"][0]["kind"], "file");
+    assert_eq!(PromptPayload::from_bytes(&bytes).unwrap(), payload);
+    let hostile = br#"{"text":"x","classifier":"","route":{"level":"turn","model":"m","reason":"pinned","explored":false,"propensity":1.0},"attachments":[{"upload_id":"../..","name":"a","media_type":"x","kind":"file","bytes":1}]}"#;
+    assert!(
+        PromptPayload::from_bytes(hostile).is_err(),
+        "an upload id that is a path is refused"
+    );
 }
 
 #[test]

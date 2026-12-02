@@ -6,11 +6,13 @@ use crate::renderer::display_width;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// Columns before a thread's subject: ` ● ▾ `.
-const THREAD_PREFIX: usize = 5;
+/// Columns before a thread's subject: ` ● `. A thread row has no fold
+/// chevron: a click opens the thread, and only its menu folds it.
+const THREAD_PREFIX: usize = 3;
 
-/// Columns before a message's names.
-const MESSAGE_INDENT: &str = "     ";
+/// Columns before a message's `↩` marker, which puts it under its
+/// thread's subject.
+const MESSAGE_INDENT: &str = "   ";
 
 /// The fewest subject columns a thread row keeps before it drops its
 /// participants.
@@ -22,7 +24,7 @@ const MIN_PREVIEW: usize = 4;
 /// A thread, or one message of an unfolded thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MailRow {
-    /// ` ● ▾ subject (3)      Lead ↔ scout  12:04 `
+    /// ` ● subject (3)      Lead ↔ scout  12:04 `
     Thread {
         state: CellState,
         subject: String,
@@ -30,9 +32,8 @@ pub enum MailRow {
         participants: String,
         time: String,
         unread: bool,
-        expanded: bool,
     },
-    /// `     ↩ scout → Lead   Found two issues: …   12:03 `
+    /// `   ↩ scout → Lead   Found two issues: …   12:03 `
     Message {
         state: CellState,
         names: String,
@@ -54,7 +55,6 @@ impl MailRow {
                 participants,
                 time,
                 unread,
-                expanded,
             } => thread_line(
                 width,
                 theme,
@@ -65,7 +65,6 @@ impl MailRow {
                     participants,
                     time,
                     unread: *unread,
-                    expanded: *expanded,
                 },
             ),
             Self::Message {
@@ -95,7 +94,6 @@ struct Thread<'a> {
     participants: &'a str,
     time: &'a str,
     unread: bool,
-    expanded: bool,
 }
 
 struct Message<'a> {
@@ -138,7 +136,6 @@ impl RowStyles {
 fn thread_line(width: usize, theme: &Theme, state: CellState, row: &Thread<'_>) -> Line<'static> {
     let styles = RowStyles::of(theme, state);
     let dot = if row.unread { "●" } else { " " };
-    let arrow = if row.expanded { '▾' } else { '▸' };
     let count = format!(" ({})", row.count);
     let fixed = THREAD_PREFIX + display_width(&count) + 2;
     let end = [
@@ -155,7 +152,7 @@ fn thread_line(width: usize, theme: &Theme, state: CellState, row: &Thread<'_>) 
     Line::from(vec![
         Span::styled(" ", styles.fill),
         Span::styled(dot, styles.accent),
-        Span::styled(format!(" {arrow} "), styles.muted),
+        Span::styled(" ", styles.fill),
         Span::styled(subject, styles.text),
         Span::styled(count, styles.muted),
         Span::styled(" ".repeat(padding), styles.fill),

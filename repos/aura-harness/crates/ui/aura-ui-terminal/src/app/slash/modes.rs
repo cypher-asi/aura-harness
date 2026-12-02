@@ -67,7 +67,7 @@ impl App {
         self.try_send_event(UiEvent::PlanInChannel {
             agent_id: self.active_agent_id.clone(),
             text: message,
-            images,
+            attachments: images,
         });
     }
 

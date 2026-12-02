@@ -133,12 +133,16 @@ async fn prepare_turn_context(
     cancel_token: &CancellationToken,
 ) -> Result<PreparedTurn, ErrorMsg> {
     super::disk::guard_disk(ctx).await?;
-    let user_msg = build_user_message(&msg).await;
-    session.messages.push(user_msg);
-
     let tool_config = skill_tool_config(session, ctx);
     let kernel = build_turn_kernel(session, ctx, &tool_config, outbound_tx, cancel_token).await?;
-    record_user_prompt(&kernel, session, &msg.content).await?;
+    // After the kernel: stored attachments go in its agent's workspace.
+    let user = build_user_message(&msg, &kernel.agent_workspace()).await?;
+    session.messages.push(user.message);
+    let prompt = aura_core_types::PromptPayload {
+        attachments: user.attachments,
+        ..aura_core_types::PromptPayload::new(msg.content.clone())
+    };
+    record_user_prompt(&kernel, session, &prompt).await?;
 
     let model_gateway = KernelModelGateway::new(kernel.clone());
     let tool_gateway = KernelToolGateway::new(kernel.clone());
@@ -302,15 +306,10 @@ async fn build_turn_kernel(
 async fn record_user_prompt(
     kernel: &Kernel,
     session: &Session,
-    content: &str,
+    prompt: &aura_core_types::PromptPayload,
 ) -> Result<(), ErrorMsg> {
-    if let Err(e) = kernel
-        .process_direct(aura_core_types::Transaction::user_prompt(
-            session.agent_id,
-            content.to_owned(),
-        ))
-        .await
-    {
+    let tx = aura_core_types::Transaction::user_prompt_with(session.agent_id, prompt);
+    if let Err(e) = kernel.process_direct(tx).await {
         error!(
             session_id = %session.session_id,
             error = %e,
