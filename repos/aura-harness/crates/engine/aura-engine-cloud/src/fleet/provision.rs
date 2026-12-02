@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::claim::Accept;
-use super::{Entry, MachineView, ProvisionRequest, VmFleet, VmState, AUTO_HIBERNATE_BACKSTOP_SECS};
+use super::{Entry, MachineView, ProvisionRequest, VmFleet, VmState};
 
 /// What boxd says about a machine it just made, as boot facts.
 pub(super) fn machine_facts(boot: &BootReporter, machine: &MachineInfo, networks: &[String]) {
@@ -391,110 +391,8 @@ impl VmFleet {
                 usage: None,
                 seen_ms: now_ms(),
                 idle_set: false,
+                domain_pinned: false,
             },
         );
-    }
-
-    /// Set `agent`'s new machine up as the [`BootStage::Configure`]
-    /// stage: bot protection off, boxd's hibernation backstop on and the
-    /// idle settings of [`Self::run_alone`], each shown and never fatal.
-    async fn configure(
-        &self,
-        agent: &str,
-        machine: &MachineInfo,
-        boot: &BootReporter,
-    ) -> CloudResult<()> {
-        boot.run(BootStage::Configure, async {
-            self.bot_protection_off(machine, boot).await;
-            self.hibernation_backstop(machine, boot).await;
-            self.keep_working_alone(agent, machine, boot).await;
-            Ok::<_, CloudError>(())
-        })
-        .await
-    }
-
-    async fn keep_working_alone(&self, agent: &str, machine: &MachineInfo, boot: &BootReporter) {
-        let set = boot
-            .wait(
-                BootStage::Configure,
-                "boxd is setting it to keep working while this computer is away",
-                Some(CALL_TIMEOUT),
-                self.run_alone(&machine.name),
-            )
-            .await;
-        match set {
-            Ok(()) => {
-                self.note_run_alone(agent);
-                boot.log(
-                    BootStage::Configure,
-                    false,
-                    "it keeps working while this computer is away",
-                );
-            }
-            Err(err) => {
-                tracing::warn!(machine = %machine.name, error = %err, "could not set the machine to keep working while the hub is away");
-                boot.log(
-                    BootStage::Configure,
-                    true,
-                    format!("it may pause while this computer is away: {err}"),
-                );
-            }
-        }
-    }
-
-    async fn bot_protection_off(&self, machine: &MachineInfo, boot: &BootReporter) {
-        // boxd's bot check would answer API calls with a 503.
-        let bot = boot
-            .wait(
-                BootStage::Configure,
-                "boxd is turning bot protection off",
-                Some(CALL_TIMEOUT),
-                self.provider.set_bot_protection(&machine.name, false),
-            )
-            .await;
-        if let Err(err) = bot {
-            tracing::warn!(machine = %machine.name, error = %err, "could not turn bot protection off");
-            boot.log(
-                BootStage::Configure,
-                true,
-                format!("bot protection stays on: {err}"),
-            );
-        } else {
-            boot.log(
-                BootStage::Configure,
-                false,
-                "bot protection off for the node API",
-            );
-        }
-    }
-
-    async fn hibernation_backstop(&self, machine: &MachineInfo, boot: &BootReporter) {
-        match boot
-            .wait(
-                BootStage::Configure,
-                "boxd is setting the hibernation backstop",
-                Some(CALL_TIMEOUT),
-                self.provider
-                    .set_auto_hibernate(&machine.name, AUTO_HIBERNATE_BACKSTOP_SECS),
-            )
-            .await
-        {
-            Ok(()) => boot.log(
-                BootStage::Configure,
-                false,
-                format!(
-                    "boxd hibernates it after {} min idle",
-                    AUTO_HIBERNATE_BACKSTOP_SECS / 60
-                ),
-            ),
-            Err(err) => {
-                tracing::warn!(machine = %machine.name, error = %err, "could not set the hibernation backstop");
-                boot.log(
-                    BootStage::Configure,
-                    true,
-                    format!("no hibernation backstop: {err}"),
-                );
-            }
-        }
     }
 }

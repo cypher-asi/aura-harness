@@ -13,6 +13,7 @@ use crate::provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, NewMachine,
     OrgUsage, SnapshotInfo, UsageReading, VmProvider,
 };
+use crate::proxy_port::ProxyPort;
 
 #[async_trait]
 impl VmProvider for BoxdProvider {
@@ -228,6 +229,10 @@ impl VmProvider for BoxdProvider {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
+        self.pin_port(machine, port).await
     }
 
     async fn exec(

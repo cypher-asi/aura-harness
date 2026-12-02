@@ -11,8 +11,10 @@ use crate::error::CloudResult;
 use crate::provider::MachineInfo;
 
 impl VmFleet {
-    /// Claim `machine`'s node with fresh tokens and `git`; returns what it
-    /// answered and the token the hub calls it with from now on.
+    /// Claim `machine`'s node with fresh tokens and `git`, its domain
+    /// pinned to the node first ([`Self::pin_domain`], only logged when it
+    /// fails); returns what it answered and the token the hub calls it with
+    /// from now on.
     ///
     /// # Errors
     ///
@@ -22,6 +24,9 @@ impl VmFleet {
         machine: &MachineInfo,
         git: Option<GitClaim>,
     ) -> CloudResult<(NodeClaimed, BoxdToken)> {
+        if let Err(err) = self.pin_domain(&machine.name).await {
+            tracing::warn!(machine = %machine.name, error = %err, "could not pin the queue runner's domain to its node");
+        }
         let node_token = random_token();
         let claim = NodeClaim {
             node_id: machine.name.clone(),

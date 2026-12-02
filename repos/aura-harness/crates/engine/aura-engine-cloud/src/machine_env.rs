@@ -16,8 +16,10 @@ use std::collections::BTreeMap;
 
 use crate::error::{CloudError, CloudResult};
 
-/// Port the aura node listens on in a machine; boxd's HTTPS domain
-/// forwards to it.
+/// Port the aura node listens on in a machine. boxd's HTTPS domain
+/// forwards to it only because the fleet pins the domain there
+/// ([`crate::proxy_port`]): left alone, boxd follows whatever listens on
+/// a common port.
 pub const NODE_PORT: u16 = 8080;
 
 /// Directory the project lives in on a machine.

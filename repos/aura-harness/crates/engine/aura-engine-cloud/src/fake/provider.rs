@@ -13,6 +13,7 @@ use crate::provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
     NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
 };
+use crate::proxy_port::ProxyPort;
 
 fn status_error(op: &'static str, message: &str) -> CloudError {
     CloudError::Rpc {
@@ -138,6 +139,11 @@ impl VmProvider for FakeProvider {
     async fn set_bot_protection(&self, machine: &str, enabled: bool) -> CloudResult<()> {
         self.log(format!("SetBotProtection({machine}, {enabled})"));
         self.with_machine(machine, |_| Ok(()))
+    }
+
+    async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
+        self.log(format!("PinProxyPort({machine}, {port})"));
+        self.pin(machine, port)
     }
 
     async fn exec(

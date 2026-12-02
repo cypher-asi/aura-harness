@@ -5,11 +5,16 @@
 //! its node answers there. When it doesn't, the node died or never came
 //! up (a build that starts for `--help` but not as a server, say): it is
 //! started again and claimed, since a node starts unclaimed. When it does
-//! answer there, only the proxy is lost: nothing here can mend that, and
-//! the agent needs moving to a new machine.
+//! answer there, its domain may point elsewhere (boxd follows whatever
+//! listens on a common port, [`crate::proxy_port`]), so it is pinned to the
+//! node again. Only a domain pinned to the node already leaves the proxy
+//! itself lost: nothing here can mend that, and the agent needs moving to a
+//! new machine.
 
 use super::{VmFleet, CLAIM_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
+use crate::machine_env::NODE_PORT;
+use crate::proxy_port::ProxyPort;
 use crate::snapshots::{START_NODE, STOP_NODE};
 use std::time::Duration;
 
@@ -19,7 +24,11 @@ pub enum Revival {
     /// The node didn't answer on its machine: it was started again and
     /// claimed.
     Restarted,
-    /// The node answers on its machine: only boxd's proxy can't reach it.
+    /// The node answers on its machine, but its domain wasn't pinned to it
+    /// (where it pointed, when boxd said): it is now.
+    Repinned(Option<ProxyPort>),
+    /// The node answers on its machine and its domain was pinned to it:
+    /// only boxd's proxy can't reach it.
     ProxyOnly,
 }
 
@@ -32,13 +41,14 @@ const REVIVE_TIMEOUT: Duration = Duration::from_secs(150);
 
 impl VmFleet {
     /// Ask `agent`'s machine, past boxd's proxy, whether its node answers;
-    /// start it again and claim it when it doesn't.
+    /// pin its domain to it again when it does, start it again and claim
+    /// it when it doesn't.
     ///
     /// # Errors
     ///
     /// When the machine is gone, can't be reached through boxd's API
-    /// either, or its node won't start (the error then holds the end of
-    /// its log).
+    /// either, boxd doesn't pin its domain, or its node won't start (the
+    /// error then holds the end of its log).
     pub async fn revive_node(&self, agent: &str) -> CloudResult<Revival> {
         let machine = self.machine_of(agent)?;
         let health = self
@@ -46,8 +56,13 @@ impl VmFleet {
             .exec(&machine, LOCAL_HEALTH, None, REVIVE_TIMEOUT)
             .await?;
         if health.success() {
-            tracing::warn!(%agent, %machine, "the node answers on its machine; boxd's proxy can't reach it");
-            return Ok(Revival::ProxyOnly);
+            let before = self.pin_agent_domain(agent, &machine).await?;
+            if before.is_some_and(|was| was.is_pinned_to(NODE_PORT)) {
+                tracing::warn!(%agent, %machine, "the node answers on its machine and its domain is pinned to it; boxd's proxy can't reach it");
+                return Ok(Revival::ProxyOnly);
+            }
+            tracing::warn!(%agent, %machine, "the node answers on its machine; its domain is pinned to it again");
+            return Ok(Revival::Repinned(before));
         }
         tracing::warn!(%agent, %machine, "the node doesn't answer on its machine; starting it again");
         self.restart_on(agent, &machine).await?;

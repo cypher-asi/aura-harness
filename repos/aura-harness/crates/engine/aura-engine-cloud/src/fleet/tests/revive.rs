@@ -1,9 +1,10 @@
 //! A node boxd's proxy can't reach, asked on its own machine: started
-//! again and claimed when it is down there, left alone when only the
-//! proxy is lost.
+//! again and claimed when it is down there, its domain pinned back when
+//! boxd sent it elsewhere, left alone when only the proxy is lost.
 
 use super::*;
 use crate::fleet::Revival;
+use crate::proxy_port::ProxyPort;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A fleet with `aa` placed, whose node answers on its machine when
@@ -71,12 +72,34 @@ async fn a_node_down_on_its_machine_is_started_again_and_claimed() {
 
 #[tokio::test]
 async fn a_node_up_on_its_machine_is_left_alone_as_a_proxy_fault() {
-    let (fleet, _fake, restarts, claims) = placed(true).await;
+    let (fleet, fake, restarts, claims) = placed(true).await;
+    assert_eq!(
+        fake.proxy_port("aura-re36-aa"),
+        ProxyPort::on_node(),
+        "pinned as it was set up"
+    );
     assert_eq!(
         fleet.revive_node("aa").await.expect("asked"),
         Revival::ProxyOnly
     );
     assert_eq!(restarts.load(Ordering::SeqCst), 0);
+    assert_eq!(claims.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_node_up_on_its_machine_gets_back_the_domain_boxd_moved() {
+    let (fleet, fake, restarts, claims) = placed(true).await;
+    let vite = ProxyPort {
+        port: 5173,
+        locked: false,
+    };
+    fake.set_proxy_port("aura-re36-aa", vite);
+    assert_eq!(
+        fleet.revive_node("aa").await.expect("asked"),
+        Revival::Repinned(Some(vite))
+    );
+    assert_eq!(fake.proxy_port("aura-re36-aa"), ProxyPort::on_node());
+    assert_eq!(restarts.load(Ordering::SeqCst), 0, "the node was fine");
     assert_eq!(claims.load(Ordering::SeqCst), 0);
 }
 

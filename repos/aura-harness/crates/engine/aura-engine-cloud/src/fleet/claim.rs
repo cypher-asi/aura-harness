@@ -77,6 +77,7 @@ impl VmFleet {
     pub async fn claim(&self, agent: &str, seal: &[String]) -> CloudResult<NodeClaimed> {
         let target = self.claim_target(agent)?;
         self.attach_plan_secrets(agent, &target).await;
+        self.ensure_domain(agent, &target.machine.name).await;
         let node_token = random_token();
         let claim = self.node_claim(&target, &node_token, seal);
         let claimed = self.send_claim(&target.machine, &claim).await?;
@@ -350,6 +351,7 @@ impl VmFleet {
                 usage: None,
                 seen_ms: now_ms(),
                 idle_set: false,
+                domain_pinned: false,
             },
         );
         self.view(agent).ok_or(CloudError::NotFound {

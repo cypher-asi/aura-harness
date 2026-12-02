@@ -28,6 +28,8 @@
 //!   the machine ledger writer, vault plan credentials, the node client
 //!   and `aura cloud setup`.
 //! - [`machine_env`]: the allowlisted environment a machine gets.
+//! - [`proxy_port`]: the port a machine's domain reaches, pinned to its
+//!   node's.
 //! - [`cost`]: metered usage plus a live estimate since the last reading.
 //! - [`replica`]: checks and mirrors a node's record pages into the
 //!   local store.
@@ -50,6 +52,9 @@
 //!   authenticated `Exec`.
 //! - The GitHub App key, App JWTs and repository tokens never leave this
 //!   process either: machines hold only `bxds_` placeholders.
+//! - A machine's domain stays on its node: the fleet pins it to
+//!   [`machine_env::NODE_PORT`], so a server an agent starts there can't
+//!   take it ([`proxy_port`]).
 //! - Every external call has a timeout (rules.md §6.2).
 
 pub mod boot;
@@ -71,6 +76,7 @@ pub mod mesh;
 pub mod names;
 pub mod plans;
 pub mod provider;
+pub mod proxy_port;
 pub mod queue_runner;
 pub mod replica;
 pub mod repos;
@@ -100,4 +106,5 @@ pub use provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
     NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
 };
+pub use proxy_port::ProxyPort;
 pub use token::TokenSource;

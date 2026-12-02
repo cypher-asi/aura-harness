@@ -11,6 +11,7 @@ use aura_core_types::{VmSource, VmUsage};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CloudError, CloudResult};
+use crate::proxy_port::ProxyPort;
 
 /// boxd's fixed disk size per machine (copy-on-write).
 pub const MACHINE_DISK_BYTES: u64 = 100 * 1024 * 1024 * 1024;
@@ -341,6 +342,10 @@ pub trait VmProvider: Send + Sync {
     async fn set_idle_ignore_outbound(&self, machine: &str, enabled: bool) -> CloudResult<()>;
     /// Turn boxd's bot protection on or off for the machine's domain.
     async fn set_bot_protection(&self, machine: &str, enabled: bool) -> CloudResult<()>;
+    /// Pin the machine's domain to `port`, so nothing started in the
+    /// machine takes it ([`crate::proxy_port`]); where it pointed before,
+    /// when that could be read.
+    async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>>;
     /// Run `command` in the machine's shell with optional stdin.
     async fn exec(
         &self,

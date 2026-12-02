@@ -1,6 +1,7 @@
 //! A turn whose node boxd's proxy couldn't reach: the node waited for,
-//! else started again on its machine, and the turn started on it once
-//! more. Its prompt never went out, so the turn runs once.
+//! else its domain pinned to it again or the node started again on its
+//! machine, and the turn started on it once more. Its prompt never went
+//! out, so the turn runs once.
 
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -43,14 +44,15 @@ impl CloudHub {
         }
     }
 
-    /// A node of `hex` that answers again: waited for once more, else
-    /// started again on its machine and claimed ([`crate::fleet::VmFleet::revive_node`]).
+    /// A node of `hex` that answers again: waited for once more, else its
+    /// domain pinned to it again, or it started again on its machine and
+    /// claimed ([`crate::fleet::VmFleet::revive_node`]).
     ///
     /// # Errors
     ///
     /// Why it couldn't be had, saying what to do when only boxd's proxy
     /// can't reach it.
-    async fn revive(&self, hex: &str) -> CloudResult<NodeClient> {
+    pub(super) async fn revive(&self, hex: &str) -> CloudResult<NodeClient> {
         let again = self.node(hex)?;
         if again.wait_ready(READY_TIMEOUT).await {
             return Ok(again);
@@ -59,23 +61,25 @@ impl CloudHub {
             .fleet
             .view(hex)
             .map_or_else(|| hex.to_string(), |view| view.machine.name);
-        match self.fleet.revive_node(hex).await? {
-            Revival::Restarted => {
-                let again = self.node(hex)?;
-                if again.wait_ready(READY_TIMEOUT).await {
-                    return Ok(again);
-                }
-                Err(unreachable(
+        let still = match self.fleet.revive_node(hex).await? {
+            Revival::Restarted => "it was started again but boxd's proxy still can't reach it",
+            Revival::Repinned(_) => {
+                "its domain was pinned to its node again, but boxd's proxy still can't reach \
+                 it; move the agent to a new machine (/local, then /cloud)"
+            }
+            Revival::ProxyOnly => {
+                return Err(unreachable(
                     &machine,
-                    "it was started again but boxd's proxy still can't reach it",
+                    "its node runs and its domain points at it, but boxd's proxy can't reach \
+                     it; move the agent to a new machine (/local, then /cloud)",
                 ))
             }
-            Revival::ProxyOnly => Err(unreachable(
-                &machine,
-                "its node runs, but boxd's proxy can't reach it; move the agent to a new machine \
-                 (/local, then /cloud)",
-            )),
+        };
+        let again = self.node(hex)?;
+        if again.wait_ready(READY_TIMEOUT).await {
+            return Ok(again);
         }
+        Err(unreachable(&machine, still))
     }
 }
 

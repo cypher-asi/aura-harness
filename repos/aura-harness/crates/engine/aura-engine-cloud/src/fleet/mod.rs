@@ -24,6 +24,9 @@
 //! - A node gets its owner's plan routes as they stand before its next
 //!   work, and its machine lists every plan secret they name (see
 //!   `routes`).
+//! - A machine's domain is pinned to its node's port before the hub calls
+//!   the node (see `domain`): a server an agent starts there never takes
+//!   it.
 //!
 //! ## Failure modes
 //!
@@ -33,6 +36,8 @@
 //! and costs fall back to the estimate.
 
 mod claim;
+mod configure;
+mod domain;
 mod machine_claim;
 mod provision;
 mod revive;
@@ -264,6 +269,9 @@ struct Entry {
     /// Whether boxd has the idle settings the machine keeps working by
     /// while no hub talks to it ([`VmFleet::run_alone`]).
     idle_set: bool,
+    /// Whether the machine's domain is pinned to its node, this hub run
+    /// ([`VmFleet::pin_agent_domain`]).
+    domain_pinned: bool,
 }
 
 /// Key of a mesh token: one per owner and project.

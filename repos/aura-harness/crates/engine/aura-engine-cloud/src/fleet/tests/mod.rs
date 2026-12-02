@@ -141,6 +141,7 @@ fn fact<'a>(events: &'a [BootEvent], wanted: &str) -> Option<&'a str> {
 }
 
 mod claims;
+mod domain;
 mod install_first;
 mod machines;
 mod provisioning;

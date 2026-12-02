@@ -4,6 +4,7 @@
 
 mod create;
 mod provider;
+mod proxy;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -43,6 +44,11 @@ struct State {
     booting: HashMap<String, u32>,
     /// How many `get`s new machines boot for
     boot_gets: u32,
+    /// Where each machine's domain points, by name; unlisted, unpinned
+    /// on the node.
+    proxy_ports: HashMap<String, crate::proxy_port::ProxyPort>,
+    /// Whether pinning a domain fails ([`FakeProvider::refuse_proxy_pins`]).
+    refuse_pins: bool,
 }
 
 /// The fake.
