@@ -109,6 +109,9 @@ impl Vault {
     /// Audit a use of `meta`, recording its last use when a new minute
     /// starts. The caller holds the lock.
     fn audit_use(&self, mut meta: EntryMeta, principal: &Principal) -> Result<(), VaultError> {
+        if self.read_only {
+            return Ok(());
+        }
         let now = self.now_ms();
         let mut batch = Batch::default();
         let (event, new_minute) = self

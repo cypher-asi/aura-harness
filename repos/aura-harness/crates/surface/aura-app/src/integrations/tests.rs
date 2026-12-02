@@ -2,7 +2,7 @@ use super::*;
 use async_trait::async_trait;
 use aura_engine_integrations::{
     Access, AuthKind, HealthReport, Integration, IntegrationContext, IntegrationError, KeyAuth,
-    Manifest, ToolEffect, ToolSpec,
+    Manifest, MemorySecrets, ToolEffect, ToolSpec,
 };
 use aura_exec_tools::ToolConfig;
 
