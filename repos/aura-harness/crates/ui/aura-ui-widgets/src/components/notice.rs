@@ -1,9 +1,9 @@
-//! The notice under the lowest right panel.
+//! The notice under the lowest right panel, in a box of its own.
 //!
-//! It is the panel's own width and sits on the same background as the
-//! panel, with no second fill and no card inside the column. The panel's
-//! bottom border moves up to open the rows; the words then fade in, and
-//! fade out when the notice is done.
+//! The box is the panel's width and bordered as the panels are, on the
+//! panel's background with no fill of its own. It unfolds as the panel's
+//! bottom border rises over the panel to make room for it; the words fade
+//! in once it is open, and out when the notice is done.
 
 use crate::animation::fade_in;
 use crate::components::content_text;
@@ -12,89 +12,111 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::{Block, Clear, Paragraph},
     Frame,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-/// Columns kept blank at each side of the words. The band itself stays
-/// the full width of the panel.
-const PAD: usize = 1;
+/// What is kept blank inside each side border, a column per space.
+const PAD: &str = " ";
 
-/// Narrowest the words are wrapped. A panel tighter than this keeps the
-/// notice on its footer row.
+/// Columns, or rows, the box's border takes on its two sides.
+const BORDER: usize = 2;
+
+/// Narrowest the words are wrapped. A panel too narrow for a box with
+/// this much room leaves the notice to the footer.
 const MIN_TEXT: usize = 8;
 
-/// How a notice lays out in a panel `width` by `height`.
+/// How a notice lays out in its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BandLayout {
-    /// Rows the panel gives up. Zero when the words fit on one line of
-    /// the panel, so its bottom border stays where it is.
+pub struct NoticeLayout {
+    /// Rows the box takes, its borders included. Zero when it does not
+    /// [`fits`].
     pub rows: u16,
-    /// Wrapped rows that sit below the ones `rows` shows.
+    /// Wrapped lines below the ones the box shows
     pub overflow: usize,
-    /// Columns the words wrap to.
+    /// Columns the words wrap to
     pub text_width: usize,
 }
 
-/// What one frame draws into the open band.
-pub struct Band<'a> {
-    /// The status glyph, drawn in the terminal face.
+/// What one frame draws in the box.
+#[derive(Debug, Clone, Copy)]
+pub struct NoticeBox<'a> {
+    /// The status glyph, drawn in the terminal face
     pub icon: &'a str,
     pub icon_color: Color,
-    /// The message, drawn in the content face.
+    /// The message, drawn in the content face
     pub text: &'a str,
-    /// Fade from hidden to shown, as `part` of `whole`. `(1, 1)` is fully
-    /// shown. A zero `whole` is fully shown too.
-    pub fade: (usize, usize),
-    /// First wrapped row to draw.
+    /// The box's border, the panels' own color
+    pub border: Color,
+    /// How far the words have faded in, as `part` of `whole`; `None`
+    /// while the box opens or closes, which draws no words. A zero
+    /// `whole` is fully shown.
+    pub fade: Option<(usize, usize)>,
+    /// First wrapped line drawn
     pub scroll: usize,
 }
 
-/// How `text` lays out under a panel `width` columns by `height` rows.
-/// `lead` is the columns of the icon and the space after it.
+/// Whether a box `width` columns wide and up to `max_rows` tall has room
+/// for a line of words after a glyph `lead` columns wide.
 #[must_use]
-pub fn layout(text: &str, lead: usize, width: u16, height: u16) -> BandLayout {
-    let columns = usize::from(width);
-    let flat = lead.saturating_add(display_width(text));
-    let text_width = columns.saturating_sub(PAD * 2 + lead);
-    if flat <= columns || text_width < MIN_TEXT || height < 3 {
-        return BandLayout {
+pub fn fits(lead: usize, width: u16, max_rows: u16) -> bool {
+    usize::from(max_rows) > BORDER && text_width(lead, width) >= MIN_TEXT
+}
+
+/// How `text` lays out in a box `width` columns wide and up to
+/// `max_rows` tall, after a glyph `lead` columns wide.
+#[must_use]
+pub fn layout(text: &str, lead: usize, width: u16, max_rows: u16) -> NoticeLayout {
+    let text_width = text_width(lead, width);
+    if !fits(lead, width, max_rows) {
+        return NoticeLayout {
             rows: 0,
             overflow: 0,
             text_width,
         };
     }
     let lines = wrap(text, text_width).len();
-    let cap = usize::from(height / 3).max(1);
-    let shown = lines.min(cap);
-    BandLayout {
-        rows: u16::try_from(shown).unwrap_or(u16::MAX),
+    let shown = lines.min(usize::from(max_rows) - BORDER);
+    NoticeLayout {
+        rows: u16::try_from(shown + BORDER).unwrap_or(max_rows),
         overflow: lines - shown,
         text_width,
     }
 }
 
-/// Draw `band` into `area`, which is the full width of the right panel.
-/// Every cell keeps the panel's own background: nothing here sets a fill.
-pub fn render_band(frame: &mut Frame, area: Rect, band: Band<'_>, theme: &Theme) {
+/// Columns the words wrap to in a box `width` columns wide.
+fn text_width(lead: usize, width: u16) -> usize {
+    usize::from(width).saturating_sub(BORDER + PAD.len() * 2 + lead)
+}
+
+/// Draw `notice` in `area`, the panel's width. A box cut short while it
+/// opens shows its top border first. Nothing sets a fill: every cell
+/// keeps the panel's background.
+pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     frame.render_widget(Clear, area);
-    let lead = format!("{} ", band.icon);
+    let block = Block::bordered().border_style(Style::default().fg(notice.border));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(fade) = notice.fade else {
+        return;
+    };
+    let lead = format!("{} ", notice.icon);
     let lead_width = display_width(&lead);
-    let text_width = usize::from(area.width).saturating_sub(PAD * 2 + lead_width);
-    if text_width == 0 {
+    let text_width = usize::from(inner.width).saturating_sub(PAD.len() * 2 + lead_width);
+    if inner.height == 0 || text_width == 0 {
         return;
     }
     let indent = " ".repeat(lead_width);
-    let icon = Style::default().fg(band.icon_color);
+    let icon = Style::default().fg(notice.icon_color);
     let words = content_text(theme);
-    let mut lines: Vec<Line<'static>> = wrap(band.text, text_width)
+    let mut lines: Vec<Line<'static>> = wrap(notice.text, text_width)
         .into_iter()
-        .skip(band.scroll)
-        .take(usize::from(area.height))
+        .skip(notice.scroll)
+        .take(usize::from(inner.height))
         .enumerate()
         .map(|(i, line)| {
             let head = if i == 0 {
@@ -102,17 +124,13 @@ pub fn render_band(frame: &mut Frame, area: Rect, band: Band<'_>, theme: &Theme)
             } else {
                 Span::raw(indent.clone())
             };
-            Line::from(vec![
-                Span::raw(" ".repeat(PAD)),
-                head,
-                Span::styled(line, words),
-            ])
+            Line::from(vec![Span::raw(PAD), head, Span::styled(line, words)])
         })
         .collect();
-    if band.fade.1 > 0 {
-        fade_in(&mut lines, band.fade, theme);
+    if fade.1 > 0 {
+        fade_in(&mut lines, fade, theme);
     }
-    frame.render_widget(Paragraph::new(lines), area);
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn display_width(text: &str) -> usize {
@@ -179,69 +197,103 @@ mod tests {
     use crate::components::CONTENT_MARK;
     use ratatui::{backend::TestBackend, Terminal};
 
-    fn draw(area: Rect, band: Band<'_>) -> ratatui::buffer::Buffer {
+    fn draw(area: Rect, notice: NoticeBox<'_>) -> ratatui::buffer::Buffer {
         let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
         terminal
-            .draw(|frame| render_band(frame, area, band, &Theme::cyber()))
+            .draw(|frame| render_notice_box(frame, area, notice, &Theme::cyber()))
             .unwrap();
         terminal.backend().buffer().clone()
     }
 
-    #[test]
-    fn a_short_line_does_not_open_the_panel() {
-        let layout = layout("Copied 4 characters", 2, 40, 20);
-        assert_eq!(layout.rows, 0);
+    fn rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+        (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn notice(text: &str, fade: Option<(usize, usize)>) -> NoticeBox<'_> {
+        let theme = Theme::cyber();
+        NoticeBox {
+            icon: "✓",
+            icon_color: theme.colors.success,
+            text,
+            border: theme.colors.faint,
+            fade,
+            scroll: 0,
+        }
     }
 
     #[test]
-    fn a_long_message_opens_a_band_capped_at_a_third_of_the_panel() {
+    fn a_short_notice_takes_a_line_between_its_borders() {
+        let layout = layout("Copied 4 characters", 2, 40, 20);
+        assert_eq!(layout.rows, 3);
+        assert_eq!(layout.overflow, 0);
+        assert_eq!(layout.text_width, 40 - 2 - 2 - 2);
+    }
+
+    #[test]
+    fn a_long_notice_wraps_up_to_the_rows_it_may_take() {
         let text = (0..40)
             .map(|i| format!("w{i}"))
             .collect::<Vec<_>>()
             .join(" ");
-        let layout = layout(&text, 2, 20, 21);
-        assert_eq!(layout.rows, 7, "a third of the panel");
+        let layout = layout(&text, 2, 20, 7);
+        assert_eq!(layout.rows, 7, "the most it may take");
         assert!(layout.overflow > 0);
-        assert_eq!(layout.text_width, 20 - 2 - 2);
+        assert_eq!(layout.text_width, 20 - 2 - 2 - 2);
     }
 
     #[test]
-    fn the_band_is_the_panels_width_on_one_background_and_the_words_are_content() {
+    fn a_box_needs_a_line_of_words_and_room_to_wrap_them() {
+        assert!(fits(2, 20, 3));
+        assert!(!fits(2, 20, 2), "no row between the borders");
+        assert!(!fits(2, 13, 10), "too narrow to wrap");
+        assert_eq!(layout("anything", 2, 13, 10).rows, 0);
+    }
+
+    #[test]
+    fn the_box_is_bordered_on_the_panels_background_and_its_words_are_content() {
         let theme = Theme::cyber();
         let area = Rect::new(0, 0, 24, 3);
-        let text = "Ship deck consistency pass and proof layout";
-        let buffer = draw(
-            area,
-            Band {
-                icon: "✓",
-                icon_color: theme.colors.success,
-                text,
-                fade: (1, 1),
-                scroll: 0,
-            },
-        );
+        let buffer = draw(area, notice("Copied 4 characters", Some((1, 1))));
+        let rows = rows(&buffer);
+        assert_eq!(rows[0], format!("┌{}┐", "─".repeat(22)));
+        assert_eq!(rows[2], format!("└{}┘", "─".repeat(22)));
+        assert!(rows[1].starts_with("│ ✓ Copied"), "{:?}", rows[1]);
+        assert!(rows[1].ends_with('│'), "{:?}", rows[1]);
+        assert_eq!(buffer[(0, 0)].fg, theme.colors.faint, "the panels' border");
         for y in 0..area.height {
             for x in 0..area.width {
-                let cell = &buffer[(x, y)];
-                assert_eq!(cell.bg, Color::Reset, "no second fill at ({x}, {y})");
-                assert_ne!(cell.bg, theme.colors.surface);
+                assert_eq!(buffer[(x, y)].bg, Color::Reset, "no fill at ({x}, {y})");
             }
         }
-        assert_eq!(buffer[(1, 0)].symbol(), "✓");
         assert_ne!(
-            buffer[(1, 0)].underline_color,
+            buffer[(2, 1)].underline_color,
             CONTENT_MARK,
             "the glyph stays terminal"
         );
-        let word = (0..area.width)
-            .find(|&x| buffer[(x, 0)].underline_color == CONTENT_MARK)
-            .expect("the words are content text");
-        assert!(buffer[(word, 0)].symbol().chars().next().is_some());
         assert_eq!(
-            buffer.area.width, area.width,
-            "the band is as wide as the area it was given, the panel"
+            buffer[(4, 1)].underline_color,
+            CONTENT_MARK,
+            "the words are content text"
         );
-        let row: String = (0..area.width).map(|x| buffer[(x, 0)].symbol()).collect();
-        assert!(!row.contains('┌'), "no card inside the panel: {row}");
+    }
+
+    #[test]
+    fn a_box_opening_or_closing_draws_its_frame_without_words() {
+        let text = "Copied 4 characters";
+        let open = rows(&draw(Rect::new(0, 0, 24, 3), notice(text, None)));
+        assert_eq!(open[1], format!("│{}│", " ".repeat(22)));
+
+        let cut = rows(&draw(Rect::new(0, 0, 24, 1), notice(text, None)));
+        assert_eq!(
+            cut[0],
+            format!("┌{}┐", "─".repeat(22)),
+            "its top border first"
+        );
     }
 }

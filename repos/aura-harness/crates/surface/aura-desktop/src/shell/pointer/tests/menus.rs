@@ -78,6 +78,7 @@ fn copy_log_and_c_put_the_log_on_the_clipboard_and_say_so() {
     stage.drag(on_button, on_button);
     assert_eq!(stage.shell.take_effects(), [Effect::Copy(json.clone())]);
     stage.shell.copied(json.len(), Ok(()));
+    stage.shell.tabs.front_mut().tui.settle_notification();
     stage.draw();
     let text = stage.shell.text();
     assert!(text.contains("Copied the log"), "{text}");

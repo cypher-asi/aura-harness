@@ -80,6 +80,12 @@ impl App {
         self.areas.sandbox_scroll = scroll;
     }
 
+    /// Record where the notice and the border raised over it were drawn
+    /// this frame, or that they were not.
+    pub(crate) fn set_notice_area(&mut self, area: Option<Rect>) {
+        self.areas.notice = area;
+    }
+
     /// Record where the side panel's expand button was drawn this frame.
     pub fn set_side_expand_area(&mut self, area: Option<Rect>) {
         self.areas.side_expand = area;

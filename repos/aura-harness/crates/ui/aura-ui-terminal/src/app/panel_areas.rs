@@ -105,6 +105,9 @@ pub struct PanelAreas {
     pub sandbox: Option<Rect>,
     /// Rows of the sandbox tree inside the panel
     pub sandbox_rows: Option<Rect>,
+    /// The notice's box under the lowest right panel and the panel's
+    /// bottom border raised over it, which hide the panel's rows there
+    pub notice: Option<Rect>,
     /// Tree row shown at the top of `sandbox_rows`
     pub sandbox_scroll: usize,
     /// Header bar of the panel below the Record panel, up to its HOST

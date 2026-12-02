@@ -281,9 +281,20 @@ impl App {
             | MouseEventKind::ScrollDown
             | MouseEventKind::ScrollLeft
             | MouseEventKind::ScrollRight => self.wheel_panel(panel, mouse),
+            MouseEventKind::Down(MouseButton::Left) if self.on_notice(mouse.column, mouse.row) => {
+                self.hover = None;
+            }
             MouseEventKind::Down(MouseButton::Left) => self.press_panel(panel, mouse),
             _ => self.hover = self.hover_target(mouse.column, mouse.row),
         }
+    }
+
+    /// Whether a screen cell is on the notice under the lowest right
+    /// panel, or the border raised over it: the panel's rows there are
+    /// hidden, so they take no hover, press or menu. The wheel still
+    /// scrolls the panel.
+    pub(super) fn on_notice(&self, column: u16, row: u16) -> bool {
+        contains(self.areas.notice, column, row)
     }
 
     /// The wheel over `panel` scrolls the detail view, the flow view or
@@ -395,6 +406,9 @@ impl App {
 
     /// Clickable item at a screen cell, using the areas from the last frame.
     pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if self.on_notice(column, row) {
+            return None;
+        }
         if self.on_agent_tabs(column, row) {
             return self.agent_tab_at(column, row).map(HoverTarget::AgentTab);
         }
@@ -404,20 +418,8 @@ impl App {
         if self.detail_close_at(column, row) {
             return Some(HoverTarget::CloseDetail);
         }
-        if contains(self.areas.chat_expand, column, row) {
-            return Some(HoverTarget::ExpandChat);
-        }
-        if contains(self.areas.input_stop, column, row) {
-            return Some(HoverTarget::StopTurn);
-        }
-        if contains(self.areas.context_ring, column, row) {
-            return Some(HoverTarget::ContextRing);
-        }
-        if self.on_placement_switch(column, row) {
-            return Some(HoverTarget::PlacementSwitch);
-        }
-        if contains(self.areas.side_toggle, column, row) {
-            return Some(HoverTarget::SideToggle);
+        if let Some(target) = self.hovered_button(column, row) {
+            return Some(target);
         }
         if let Some(target) = self.hovered_agents_panel(column, row) {
             return Some(target);
@@ -445,6 +447,24 @@ impl App {
             })
             .or_else(|| self.hovered_link(column, row))
             .or_else(|| self.hovered_activity(column, row))
+    }
+
+    /// The chat's expand button, the input's stop button, the context
+    /// ring, the placement switch or the side panel toggle at a cell.
+    fn hovered_button(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if contains(self.areas.chat_expand, column, row) {
+            return Some(HoverTarget::ExpandChat);
+        }
+        if contains(self.areas.input_stop, column, row) {
+            return Some(HoverTarget::StopTurn);
+        }
+        if contains(self.areas.context_ring, column, row) {
+            return Some(HoverTarget::ContextRing);
+        }
+        if self.on_placement_switch(column, row) {
+            return Some(HoverTarget::PlacementSwitch);
+        }
+        contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }
 
     fn record_row_at(&self, column: u16, row: u16) -> Option<usize> {

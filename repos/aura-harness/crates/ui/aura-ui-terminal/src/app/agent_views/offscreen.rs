@@ -131,7 +131,7 @@ impl App {
         self.notifications = parked;
 
         let name = self.agent_name(agent_id);
-        let noticed = match produced.latest() {
+        let noticed = match produced.current().cloned() {
             Some((message, kind)) => Some((format!("{name}: {message}"), kind)),
             None if asks => Some((
                 format!("{name} needs your approval; switch to it to answer"),

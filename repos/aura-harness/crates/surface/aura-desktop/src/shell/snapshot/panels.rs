@@ -202,6 +202,7 @@ fn a_notice_over_trace_still_comes_from_the_grid() {
     on_trace(&mut h, 40);
     let words: Vec<String> = (0..40).map(|n| format!("word{n}")).collect();
     h.shell.copied(0, Err(words.join(" ")));
+    h.shell.tabs.front_mut().tui.settle_notification();
     h.shell.frame(h.now);
     let view = view_of(&h, TRACE);
     let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);

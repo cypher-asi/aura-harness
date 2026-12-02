@@ -9,6 +9,10 @@ use crate::{raster, text};
 /// the same quads, and round differently.
 const GPU_CLOSE: u8 = 1;
 
+/// Pixels off the background a screen draws at the least: a modal alone
+/// on the emptied screen around it draws some eight thousand.
+const INKED: usize = 5_000;
+
 /// Draw the window, check something besides the background was drawn,
 /// and save the screen when snapshots are asked for.
 pub(super) fn snapshot(name: &str, stage: &mut Stage) {
@@ -29,7 +33,7 @@ pub(super) fn snapshot(name: &str, stage: &mut Stage) {
     );
     let bg = rgba(stage.shell.palette.bg);
     let inked = pixels.chunks(4).filter(|p| p[..3] != bg[..3]).count();
-    assert!(inked > 10_000, "{name}: only {inked} pixels drawn");
+    assert!(inked > INKED, "{name}: only {inked} pixels drawn");
     if let Some((drawn, close)) = drawn {
         assert_eq!(
             drawn.len(),

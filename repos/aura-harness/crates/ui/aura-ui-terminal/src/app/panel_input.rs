@@ -134,6 +134,9 @@ impl App {
     /// The menu a right click opens at a screen cell. Returns whether one
     /// opened.
     pub fn panel_menu(&mut self, column: u16, row: u16) -> bool {
+        if self.on_notice(column, row) {
+            return false;
+        }
         match self.panel_at(column, row) {
             Some(Pane::Agents) => self.open_context_menu(column, row),
             Some(Pane::Side) => {

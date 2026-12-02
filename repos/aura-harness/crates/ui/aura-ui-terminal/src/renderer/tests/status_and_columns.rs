@@ -243,11 +243,12 @@ fn test_hosted_panels_start_on_the_first_row_and_the_side_columns_end_with_the_c
     );
 
     app.notify_copied(4, &Ok(()));
+    app.notifications.settle();
     let rows = render_rows(&mut app, 150);
-    let footer: Vec<char> = rows[rows.len() - 1].chars().collect();
-    let notice: String = footer[usize::from(chat.right())..].iter().collect();
-    let notice = notice.trim_end();
-    assert!(notice.ends_with("✓ Copied 4 characters"), "{notice:?}");
+    let at = usize::from(chat.right());
+    let side: String = rows[rows.len() - 3].chars().skip(at).collect();
+    assert!(side.contains("│ ✓ Copied 4 characters"), "{side:?}");
+    assert!(!rows[rows.len() - 1].contains("Copied"), "not the footer");
 
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 150);

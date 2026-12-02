@@ -155,8 +155,17 @@ impl App {
 
     /// Get the current notification.
     #[must_use]
-    pub const fn notification(&self) -> Option<&(String, NotificationType)> {
+    pub fn notification(&self) -> Option<&(String, NotificationType)> {
         self.notifications.current()
+    }
+
+    /// Show the current notification as if its box had opened and its
+    /// words faded in: for tests outside this crate that draw it on the
+    /// next frame rather than wait out the animation.
+    #[doc(hidden)]
+    pub fn settle_notification(&mut self) {
+        self.notifications.settle();
+        self.request_redraw();
     }
 
     /// Check if the Record panel is visible. It hides while the side

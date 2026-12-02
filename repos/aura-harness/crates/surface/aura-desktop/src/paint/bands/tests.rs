@@ -200,6 +200,44 @@ fn what_is_drawn_over_a_band_stays_where_the_grid_has_it() {
 }
 
 #[test]
+fn a_notice_over_a_band_hides_the_row_stretched_under_it() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    buffer.set_string(0, 1, "  row one  ", Style::default().bg(RED));
+    let mut band = band();
+    band.capture(&buffer);
+    // Words with no fill of their own over the band's third row, where
+    // the second row is stretched to.
+    buffer.set_string(1, 2, "lilt illicit", Style::default());
+    band.cover(&buffer);
+    let words = [ContentRun {
+        y: 2,
+        x: 1,
+        width: 12,
+    }];
+    let (quads, top) = paint_view(&buffer, &[band.clone()], &[], (&words, &[], &[]));
+    let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
+    let [r, g, b, _] = crate::geom::rgba(palette.bg);
+    let solid = |(r, g, b): (u8, u8, u8), y: i32, h: u32| {
+        quads.iter().position(|q| {
+            q.fill == Fill::Solid && q.color[..3] == [r, g, b] && (q.y, q.h) == (y, h)
+        })
+    };
+    let row = solid((200, 0, 0), top + 36, 36).expect("the stretched row");
+    let screen = solid((r, g, b), top + 36, 18).expect("the screen's background");
+    assert!(row < screen, "painted over the stretched row");
+
+    let glyphs = |quads: &[Quad]| -> Vec<i32> {
+        quads
+            .iter()
+            .filter(|q| q.fill == Fill::Mask && (top + 36..top + 54).contains(&q.y))
+            .map(|q| q.x)
+            .collect()
+    };
+    let (terminal, _) = paint_view(&buffer, &[band], &[], (&[], &[], &[]));
+    assert_ne!(glyphs(&quads), glyphs(&terminal), "in the content face");
+}
+
+#[test]
 fn a_status_line_slides_inside_its_tall_row() {
     let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
     buffer.set_string(2, 1, "Working…", Style::default());

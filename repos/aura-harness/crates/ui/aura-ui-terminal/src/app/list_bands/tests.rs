@@ -135,3 +135,29 @@ fn what_is_drawn_over_a_band_is_recorded_as_covered() {
         "the copy keeps what was under"
     );
 }
+
+#[test]
+fn an_area_drawn_over_is_covered_where_its_cells_match_the_lists() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 10, 5));
+    let mut band = ListBand::new(2..8, 1..4, (2, 27));
+    band.capture(&buffer);
+    // A menu over columns 4 and 5 of row 3, then a notice's blank box
+    // from column 5 of rows 2 and 3 on, past the band's right edge.
+    for x in 4..6 {
+        if let Some(cell) = buffer.cell_mut((x, 3)) {
+            cell.set_symbol("m");
+        }
+    }
+    band.cover(&buffer);
+    band.cover_area(Rect::new(5, 2, 5, 3));
+    let spans = |y| {
+        band.covered(y)
+            .map(|span| (span.start, span.end))
+            .collect::<Vec<_>>()
+    };
+    assert!(spans(1).is_empty(), "the row above it");
+    assert_eq!(spans(2), [(5, 8)], "the band's columns");
+    assert_eq!(spans(3), [(4, 8)], "one span with the menu's");
+    assert!(band.is_covered(7, 2));
+    assert!(!band.is_covered(4, 2));
+}

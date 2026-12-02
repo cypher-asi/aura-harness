@@ -216,6 +216,30 @@ impl ListBand {
             }
         }
     }
+
+    /// Record `area` as drawn over whatever its cells hold: a notice's
+    /// blanks can match the list's, and still hide what the list drew
+    /// there.
+    pub fn cover_area(&mut self, area: Rect) {
+        let start = area.x.max(self.columns.start);
+        let end = area.right().min(self.columns.end);
+        if start >= end {
+            return;
+        }
+        for y in area.y.max(self.rows.start)..area.bottom().min(self.rows.end) {
+            let (mut from, mut to) = (start, end);
+            self.covered.retain(|(row, span)| {
+                let meets = *row == y && span.start <= to && from <= span.end;
+                if meets {
+                    from = from.min(span.start);
+                    to = to.max(span.end);
+                }
+                !meets
+            });
+            self.covered.push((y, from..to));
+        }
+        self.covered.sort_by_key(|(y, span)| (*y, span.start));
+    }
 }
 
 impl App {
@@ -312,10 +336,15 @@ impl App {
         }
     }
 
-    /// Record what was drawn over each band after the panels.
+    /// Record what was drawn over each band after the panels, the notice
+    /// whole.
     pub(crate) fn cover_list_bands(&mut self, buffer: &Buffer) {
+        let notice = self.areas.notice;
         for band in &mut self.panels.list_bands.bands {
             band.cover(buffer);
+            if let Some(notice) = notice {
+                band.cover_area(notice);
+            }
         }
     }
 }

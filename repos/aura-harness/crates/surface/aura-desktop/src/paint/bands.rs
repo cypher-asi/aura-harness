@@ -8,10 +8,13 @@
 //! they stretch with the rows.
 //!
 //! What was drawn over a band after the panels (a menu, a notice) is
-//! painted where the grid has it, at a cell's height, over everything
-//! else, and the stretched rows come from the band's own copy of its
-//! cells, so the menu is not stretched under itself. The pointer is
-//! mapped back the same way ([`cell_in_bands`]).
+//! painted where the grid has it, at a cell's height and in the faces the
+//! grid gives it, over everything else, and the stretched rows come from
+//! the band's own copy of its cells, so the menu is not stretched under
+//! itself. Its cells start from the screen's background, so a notice with
+//! no fill of its own hides the stretched rows under it as well as a
+//! menu's fill does. The pointer is mapped back the same way
+//! ([`cell_in_bands`]).
 //!
 //! A side panel's list the desktop draws from its view
 //! ([`super::panels`]) gives the band its rows and their content-face
@@ -31,7 +34,7 @@ use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
 use crate::grid::Metrics;
-use crate::scene::{Layers, RowCache};
+use crate::scene::{fill, Layers, RowCache};
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
@@ -232,7 +235,9 @@ impl Painter {
     /// the list drew in its row, else under the stretched rows, cut at
     /// the band's bottom, its fills run on to the lines of the `borders`
     /// beside it; then, where something was drawn over the band, that,
-    /// unstretched, on top.
+    /// unstretched and in its own faces, on top of the screen's
+    /// background, which hides the stretched rows under it. Over the
+    /// band's last row it also keeps them off the border below.
     #[allow(clippy::cast_possible_truncation)]
     fn paint_band_piece(
         &mut self,
@@ -246,8 +251,14 @@ impl Painter {
         let pixels = |at: f32| at.round() as i32;
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
         let rows = f32::from(band.rows.end - band.rows.start);
-        let clip =
-            (band_top - pixels(pitch.rise))..(band_top + pixels(rows * pitch.grid + pitch.drop));
+        let x = u16::try_from(columns.start).ok();
+        let foot = band.rows.end.saturating_sub(1);
+        let drop = if x.is_some_and(|x| band.is_covered(x, foot)) {
+            0.0
+        } else {
+            pitch.drop
+        };
+        let clip = (band_top - pixels(pitch.rise))..(band_top + pixels(rows * pitch.grid + drop));
         let (drawn, content) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let lines = grid_cells(row, band);
@@ -276,8 +287,13 @@ impl Painter {
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
-        if u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y)) {
-            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &[]);
+        if x.is_some_and(|x| band.is_covered(x, row.y)) {
+            let left = brush.x_at(columns.start).round();
+            let width = brush.x_at(columns.end).round() - left;
+            let (y, height) = (row.top as f32, brush.metrics.cell.height);
+            let bg = brush.palette.bg;
+            fill(&mut self.top.under, left, y, width, height, bg);
+            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &row.content);
             self.top.extend_lowered(quads, row.top);
         }
     }
