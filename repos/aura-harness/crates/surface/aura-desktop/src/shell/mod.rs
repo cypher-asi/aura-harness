@@ -24,7 +24,6 @@
 //! the tab in front or the tab bar's marks: thirty agents streaming
 //! behind the chat on screen cost no frames.
 
-mod answers;
 mod appearance;
 #[cfg(test)]
 mod bench;
