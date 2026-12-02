@@ -122,6 +122,11 @@ impl Shell {
             ),
             context: self.context.as_ref(),
             fold: self.pointer.turning.list(now),
+            chat: front.tui.chat_view().map(|view| crate::chat::ChatCanvas {
+                view,
+                clip: front.tui.chat_clip(),
+                colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
+            }),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);

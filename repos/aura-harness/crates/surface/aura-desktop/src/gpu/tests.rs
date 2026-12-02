@@ -338,6 +338,7 @@ fn zoomed<'a>(
         workflow: None,
         context: None,
         fold: None,
+        chat: None,
     }
 }
 

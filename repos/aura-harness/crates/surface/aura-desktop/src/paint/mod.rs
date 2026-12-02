@@ -23,6 +23,7 @@
 mod bands;
 mod bleed;
 mod brush;
+mod cells;
 mod fold;
 mod motion;
 mod notice;
@@ -31,6 +32,7 @@ pub mod panels;
 #[cfg(test)]
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
+pub use cells::paint_cells;
 pub(crate) use fold::{rows_of, Fold};
 pub use panels::PanelList;
 
@@ -91,6 +93,8 @@ pub struct View<'a> {
     pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
     /// A list opening or closing under its chevron, drawn part way
     pub fold: Option<Fold<'a>>,
+    /// The chat's conversation, over the blank cells left for it
+    pub chat: Option<crate::chat::ChatCanvas<'a>>,
 }
 
 /// The chat's body, part of a row up from where its cells are.
@@ -133,6 +137,8 @@ pub struct Painter {
     built: usize,
     /// Where the row being painted is cut
     cuts: Vec<usize>,
+    /// The native chat's blocks as painted
+    chat: crate::chat::ChatPainter,
 }
 
 impl Painter {
@@ -217,6 +223,11 @@ impl Painter {
             let grid = Point::new(origin.x, bar + origin.y);
             canvas.quads(brush.text, metrics, grid, &mut self.frame);
         }
+        if let Some(chat) = &view.chat {
+            let grid = Point::new(origin.x, bar + origin.y);
+            self.chat
+                .paint(chat, (brush.text, metrics, palette), grid, &mut self.frame);
+        }
         if let Some(workflow) = &view.workflow {
             let grid = Point::new(origin.x, bar + origin.y);
             workflow.quads(brush.text, metrics, grid, &mut self.frame);
@@ -255,6 +266,7 @@ impl Painter {
         if self.basis != Some(basis) {
             self.rows.clear();
             self.tall_rows.clear();
+            self.chat.clear();
             self.basis = Some(basis);
         }
     }

@@ -23,9 +23,6 @@ use std::sync::{Arc, OnceLock};
 
 mod atlas;
 mod lru;
-// Laid out but not drawn from until the native chat paints (phase 4 of
-// `docs/desktop-native-chat.md`).
-#[allow(dead_code)]
 mod rich;
 
 pub use atlas::{Atlas, AtlasRows, Bitmap, Pixels, ShapeKey, Slot};

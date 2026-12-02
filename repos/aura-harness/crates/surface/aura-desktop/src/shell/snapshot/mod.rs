@@ -14,6 +14,7 @@ mod fixtures;
 mod flows;
 mod gaps;
 mod graph;
+mod native_chat;
 mod panel_docs;
 mod panel_items;
 mod panel_lists;
