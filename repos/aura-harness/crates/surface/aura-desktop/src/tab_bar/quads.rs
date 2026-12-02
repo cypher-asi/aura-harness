@@ -160,7 +160,7 @@ impl Bar {
         boxed_icon(Icon::Menu, rect, pen, rgba(ink), (text, out));
     }
 
-    /// The window's minimize, maximize and close boxes.
+    /// The window's minimize, maximize, close and power boxes.
     fn controls_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let (line, arm) = (pen.line, pen.arm);
         for (rect, control) in self.layout.controls.iter().zip(CONTROLS) {
@@ -185,6 +185,7 @@ impl Bar {
                     };
                     outline(&mut out.under, square, ink, line);
                 }
+                Hit::Power => boxed_icon(Icon::Power, *rect, pen, rgba(ink), (text, out)),
                 _ => cross(text, out, middle(rect), (arm, line), ink),
             }
         }

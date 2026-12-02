@@ -60,6 +60,7 @@ mod plan_bar;
 mod plan_doc;
 pub mod plans;
 mod policies;
+mod power;
 mod processes;
 mod project_drag;
 mod project_list;
@@ -144,8 +145,9 @@ pub use approval::PendingApproval;
 pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
 pub(crate) use apps::{
-    entry_actions, ChannelWelcome, HistoryItem, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS,
-    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_BACK_LINK, QUEUE_ROWS,
+    entry_actions, queue_line_of, queue_row_lines, ChannelWelcome, DayList, HistoryItem,
+    InfoSection, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS,
+    QUEUE_BACK_LINK, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -188,6 +190,8 @@ use panel_layout::PanelLayout;
 pub use panes::{Pane, PaneChrome, PaneSplits, PaneTab};
 use pending::Pending;
 pub(crate) use plan_doc::{Fact, FactTone, PlanDoc, PlanFacts};
+pub use power::PowerExit;
+pub(crate) use power::{PowerItem, PowerStage};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
 pub(crate) use prose::content_runs_in;
@@ -351,6 +355,8 @@ pub struct App {
     pub(super) workflow: Option<workflow::OpenWorkflow>,
     /// Menu a right click opened on the projects list
     pub(super) context_menu: Option<context_menu::ContextMenu>,
+    /// The power menu and the stop it started
+    pub(super) power: power::PowerMenu,
     /// Usage, todos and jobs of the agent on screen
     pub(super) hud: Hud,
     /// The context ring at the right end of the footer, when a front end

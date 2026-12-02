@@ -414,3 +414,34 @@ fn the_input_keeps_its_cursor_while_a_reply_streams_in() {
     let (_, cursor) = render_with_cursor(&mut app, 120);
     assert_eq!(cursor, (x + 4, y), "typing moves it on");
 }
+
+#[test]
+fn a_front_end_that_draws_icons_gets_stop_and_attach_in_the_same_cells() {
+    use crate::Icon;
+    let busy = |hosted: bool| {
+        let mut app = app_with_model(None);
+        app.set_host_icons(hosted);
+        submit_message(&mut app, "hi");
+        let rows = render_rows(&mut app, 120);
+        let stop = app.input_stop_area().expect("the stop button");
+        let attach = app.input_attach_area().expect("the attach button");
+        let chars: Vec<char> = rows[usize::from(stop.y)].chars().collect();
+        let at = |rect: ratatui::layout::Rect| {
+            columns(&chars, usize::from(rect.x), usize::from(rect.right()))
+        };
+        (stop, attach, at(stop), at(attach))
+    };
+    let (stop, attach, plain_stop, plain_attach) = busy(false);
+    let (hosted_stop, hosted_attach, stop_label, attach_glyph) = busy(true);
+    assert_eq!(
+        (plain_stop.as_str(), plain_attach.as_str()),
+        ("■ Stop", "+")
+    );
+    assert_eq!(
+        (hosted_stop, hosted_attach),
+        (stop, attach),
+        "the same cells"
+    );
+    assert_eq!(stop_label, format!("{} Stop", Icon::Stop.hosted()));
+    assert_eq!(attach_glyph, Icon::Attach.hosted());
+}

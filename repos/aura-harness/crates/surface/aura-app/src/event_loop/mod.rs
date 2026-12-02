@@ -45,6 +45,7 @@ pub(crate) mod os_processes;
 mod pacing;
 pub(crate) mod plan_mode;
 pub(crate) mod policies;
+mod power_stop;
 pub(crate) mod processes;
 mod queue;
 pub(crate) mod record_ui;
@@ -99,6 +100,7 @@ use aura_core_types::{AgentId, Transaction};
 use aura_ui::{UiCommand, UiEvent};
 use delivery::{deliver, start_next, submit};
 use lifecycle::{handle_completion, handle_work_done, shut_down};
+use power_stop::LoopEnd;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -281,13 +283,25 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
     local_git::refresh(&state).await;
     let mut startup = startup::Startup::new(restored);
 
-    run::run_loop(&mut state, &mut inbox, &mut startup).await;
+    let end = run::run_loop(&mut state, &mut inbox, &mut startup).await;
     state.stop_side_panels();
     inbox::flush_saved(&state).await;
-    shut_down(&mut state, &mut inbox.done_rx).await;
+    let unfinished = match end {
+        LoopEnd::Quit => {
+            shut_down(&mut state, &mut inbox.done_rx).await;
+            0
+        }
+        LoopEnd::Power(stop) => {
+            power_stop::stop_work(&mut state, &mut inbox.done_rx, &inbox.quit, stop).await
+        }
+    };
     publisher.abort();
     state.processes.save();
     state.hub.traces.close_all();
+    if let LoopEnd::Power(stop) = end {
+        let build = power_stop::current_build().await;
+        power_stop::check_build(&commands, stop, unfinished, build).await;
+    }
     Ok(())
 }
 

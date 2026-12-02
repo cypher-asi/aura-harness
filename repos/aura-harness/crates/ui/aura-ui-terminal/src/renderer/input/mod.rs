@@ -44,7 +44,7 @@ use super::text::display_width;
 use crate::{
     app::{AppState, InputRows},
     input_wrap::{row_starts, wrapped_cursor},
-    App, Theme,
+    App, Icon, Theme,
 };
 use ratatui::{layout::Rect, text::Span, Frame};
 
@@ -72,8 +72,12 @@ const FOLLOW_UP_PLACEHOLDER: &str = "Add a follow-up";
 /// No gap: the placeholder starts where typed text does, the same column
 /// as a plan name and a to-do title.
 const PLACEHOLDER_GAP: u16 = 0;
-/// Label of the button that stops the running turn.
-const STOP_LABEL: &str = "■ Stop";
+/// Label of the button that stops the running turn: the stop icon, the
+/// front end's own when it draws icons itself, and `Stop`. It takes the
+/// same columns either way.
+fn stop_label(app: &App) -> String {
+    format!("{} Stop", app.icon(Icon::Stop))
+}
 /// Blank columns between the typed text and the stop button.
 const STOP_GAP: u16 = 1;
 /// Fewest columns the stop button leaves for typing; a narrower box goes
@@ -269,7 +273,7 @@ fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     if !app.is_busy() || app.no_agent_on_screen() {
         return None;
     }
-    let label = u16::try_from(display_width(STOP_LABEL)).ok()?;
+    let label = u16::try_from(display_width(&stop_label(app))).ok()?;
     let x = right.checked_sub(label)?;
     let typing = x.checked_sub(STOP_GAP)?.checked_sub(typing_x)?;
     (typing >= MIN_TYPING).then_some(x)

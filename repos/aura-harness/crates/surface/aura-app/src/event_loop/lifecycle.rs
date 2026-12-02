@@ -6,13 +6,26 @@ use super::start_work::local_model_unavailable;
 use super::turns::WorkDone;
 use super::{agents, channels, inbox, notices, processes, LoopState, SHUTDOWN_GRACE};
 use aura_core_types::{AgentId, Transaction};
-use aura_ui::events::ProcessStatus;
+use aura_ui::events::{PowerProgress, PowerStop, ProcessStatus, StopStage};
 use aura_ui::UiCommand;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 /// Cancel every agent's work and give it a moment to record how it ended.
 pub(super) async fn shut_down(state: &mut LoopState<'_>, done_rx: &mut mpsc::Receiver<WorkDone>) {
+    shut_down_within(state, done_rx, SHUTDOWN_GRACE, None).await;
+}
+
+/// Cancel every agent's work and wait up to `grace` for it to record
+/// how it ended. With `progress`, the UI is told how many turns are
+/// still ending as each ends (`UiCommand::PowerProgress`). Returns how
+/// many had not ended when the grace ran out.
+pub(super) async fn shut_down_within(
+    state: &mut LoopState<'_>,
+    done_rx: &mut mpsc::Receiver<WorkDone>,
+    grace: std::time::Duration,
+    progress: Option<PowerStop>,
+) -> usize {
     info!(
         in_flight = state.in_flight,
         "Shutting down; cancelling agent work"
@@ -21,10 +34,14 @@ pub(super) async fn shut_down(state: &mut LoopState<'_>, done_rx: &mut mpsc::Rec
     state.queued.clear();
     state.approvals.cancel_all();
     state.hub.cancel_all();
-    let deadline = started + SHUTDOWN_GRACE;
+    let deadline = started + grace;
+    report_stopping(state, progress).await;
     while state.in_flight > 0 {
         match tokio::time::timeout_at(deadline, done_rx.recv()).await {
-            Ok(Some(_)) => state.in_flight -= 1,
+            Ok(Some(_)) => {
+                state.in_flight -= 1;
+                report_stopping(state, progress).await;
+            }
             Ok(None) | Err(_) => {
                 warn!(
                     in_flight = state.in_flight,
@@ -39,6 +56,21 @@ pub(super) async fn shut_down(state: &mut LoopState<'_>, done_rx: &mut mpsc::Rec
         elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "Agent work shut down"
     );
+    state.in_flight
+}
+
+/// Tell the UI how many turns a power stop still waits for.
+async fn report_stopping(state: &LoopState<'_>, progress: Option<PowerStop>) {
+    let Some(stop) = progress else {
+        return;
+    };
+    let stage = StopStage::Stopping {
+        running: state.in_flight,
+    };
+    let _ = state
+        .commands
+        .send(UiCommand::PowerProgress(PowerProgress { stop, stage }))
+        .await;
 }
 
 /// A background command ended: record it for the agent that started it,

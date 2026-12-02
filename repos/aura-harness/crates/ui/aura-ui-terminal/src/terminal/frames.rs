@@ -177,6 +177,11 @@ fn frames(screen: &mut impl Screen, app: &mut App, pacing: Pacing) -> io::Result
     let mut input = false;
     let mut taken = Instant::now();
     loop {
+        // The power menu decided how the app ends: quit, restart or
+        // leave at once, all of which the host does.
+        if app.power_exit().is_some() {
+            return Ok(());
+        }
         // The app ticks after input and on the tick, stepping the loading
         // animation at the pace the loop's load leaves room for. Frames
         // in between only show what the agents changed.

@@ -87,3 +87,61 @@ async fn finish_reports_an_event_loop_that_failed() {
         "agent event loop failed: store closed"
     );
 }
+
+/// One background command, running until it is stopped.
+struct OneRunning(Arc<AtomicBool>);
+
+impl BackgroundProcessHook for OneRunning {
+    fn log_dir(&self) -> PathBuf {
+        std::env::temp_dir()
+    }
+
+    fn adopt(
+        &self,
+        _agent: AgentId,
+        _process: aura_exec_tools::BackgroundProcess,
+    ) -> Result<(), String> {
+        Err("not in this test".into())
+    }
+
+    fn running(&self, _agent: Option<AgentId>) -> Vec<aura_exec_tools::BackgroundJob> {
+        if self.0.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
+        vec![aura_exec_tools::BackgroundJob {
+            id: "1f".into(),
+            agent_id: AgentId::new([1; 32]),
+            command: "cargo test".into(),
+            pid: Some(31),
+            log_path: std::env::temp_dir(),
+            started_ms: 0,
+        }]
+    }
+
+    fn kill(&self, _id: &str) -> Result<(), String> {
+        self.0.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// A power stop cancels the quit token while the window is open, long
+/// before `finish`: an agent's `cargo test` must not hold Cargo's lock
+/// while the build is checked.
+#[tokio::test]
+async fn cancelling_the_quit_token_stops_background_commands() {
+    let stopped = Arc::new(AtomicBool::new(false));
+    let quit = CancellationToken::new();
+    stop_background_on_quit(Arc::new(OneRunning(Arc::clone(&stopped))), quit.clone());
+    tokio::task::yield_now().await;
+    assert!(!stopped.load(Ordering::SeqCst), "not before the quit");
+
+    quit.cancel();
+
+    let waited = tokio::time::timeout(Duration::from_secs(10), async {
+        while !stopped.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert!(waited.is_ok(), "the background command was stopped");
+}

@@ -42,7 +42,7 @@ fn wheel_down(h: &mut Stage, tab: PaneTab, notches: usize) {
 
 /// The window point in the middle of the second cell of `text` on screen.
 /// A hosted panel's rows are blank, so the words are read from its view.
-fn point_of(h: &Stage, text: &str) -> Point {
+pub(super) fn point_of(h: &Stage, text: &str) -> Point {
     let (x, y) = find_text(h, text).unwrap_or_else(|| panic!("no {text:?} on screen"));
     let (cell, area) = (h.shell.metrics.cell, h.shell.grid_area());
     let origin = h.shell.metrics.origin(area, h.shell.cols);
@@ -55,7 +55,7 @@ fn point_of(h: &Stage, text: &str) -> Point {
 }
 
 /// Where `text` is, in a hosted panel's view or, failing that, the cells.
-fn find_text(h: &Stage, text: &str) -> Option<(usize, usize)> {
+pub(super) fn find_text(h: &Stage, text: &str) -> Option<(usize, usize)> {
     let theme = aura_ui_terminal::Theme::by_name("cyber");
     let cols = h.shell.cols;
     let views = h.shell.tabs.front().tui.pane_views();
@@ -192,10 +192,9 @@ fn host_paints_from_its_view_scrolled_to_its_buttons_and_under_the_pointer() {
     same_both_ways("docs-host-hovered", &mut h);
 }
 
-#[test]
-fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
-    let mut h = stage();
-    seed(&mut h);
+/// `#zode` open, on its INFO.
+fn channel_info(h: &mut Stage) {
+    seed(h);
     h.apply([UiCommand::SetChannels(vec![ChannelSummary {
         id: "c1".into(),
         slug: "zode".into(),
@@ -208,11 +207,17 @@ fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
         ],
         ..ChannelSummary::default()
     }])]);
-    open(&mut h, CHANNELS);
-    h.shell.pointer_moved(on_row(&h, CHANNELS, 0));
+    open(h, CHANNELS);
+    h.shell.pointer_moved(on_row(h, CHANNELS, 0));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
-    open(&mut h, INFO);
+    open(h, INFO);
+}
+
+#[test]
+fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
+    let mut h = stage();
+    channel_info(&mut h);
     same_both_ways("docs-channel-info", &mut h);
 
     h.shell.pointer_moved(on_row(&h, INFO, 2));
@@ -229,4 +234,22 @@ fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
         "the channel's menu is over INFO"
     );
     same_both_ways("docs-channel-info-menu", &mut h);
+}
+
+#[test]
+fn a_click_on_an_info_heading_folds_its_section_in_the_window() {
+    let mut h = stage();
+    channel_info(&mut h);
+    assert!(find_text(&h, "Ship the zode").is_some(), "open at first");
+    h.shell.pointer_moved(point_of(&h, "▾  CHANNEL"));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.frame(h.now);
+    assert!(find_text(&h, "▸  CHANNEL").is_some(), "its chevron turns");
+    assert!(
+        find_text(&h, "Ship the zode").is_none(),
+        "its lines fold away"
+    );
+    assert!(find_text(&h, "COORDINATOR").is_some(), "the rest stays");
+    same_both_ways("docs-channel-info-folded", &mut h);
 }
