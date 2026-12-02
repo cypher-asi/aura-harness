@@ -2,17 +2,18 @@
 //! of the run on screen.
 //!
 //! ```text
-//!  ● ▾ Review parser changes (3)   Lead ↔ scout  12:04
-//!        Lead → scout   Please check the tokenizer…  12:01
-//!      ↩ scout → Lead   Found two issues: …          12:03
-//!    ▸ Benchmark run (1)           Lead → bench  11:50
+//!  ● Review parser changes (3)   Lead ↔ scout  12:04
+//!      Lead → scout   Please check the tokenizer…  12:01
+//!    ↩ scout → Lead   Found two issues: …          12:03
+//!    Benchmark run (1)           Lead → bench  11:50
 //! ```
 //!
 //! A thread row is the unread dot in the accent color (or a space), the
-//! fold arrow, the subject and its muted message count, with the
-//! participants and the time of its newest message muted at the right.
-//! The messages of an unfolded thread follow it, indented, as
-//! `from → to`, a preview and the time each was sent.
+//! subject and its muted message count, with the participants and the
+//! time of its newest message muted at the right. It has no fold
+//! chevron: a click opens the thread over the chat, and only the row's
+//! menu folds it. The messages of an unfolded thread follow it, under
+//! its subject, as `from → to`, a preview and the time each was sent.
 
 use super::chrome::Body;
 use super::markdown::{parse_content_segments, render_markdown, ContentSegment};
@@ -91,7 +92,6 @@ fn mail_row(row: &InboxRow, state: CellState) -> MailRow {
             participants,
             last_ms,
             unread,
-            expanded,
             ..
         } => MailRow::Thread {
             state,
@@ -100,7 +100,6 @@ fn mail_row(row: &InboxRow, state: CellState) -> MailRow {
             participants: (*participants).to_string(),
             time: clock(*last_ms),
             unread: *unread,
-            expanded: *expanded,
         },
         InboxRow::Message {
             from_name,
