@@ -63,10 +63,14 @@ fn queued_image_previews_move_to_an_edit_once_the_event_loop_has_it() {
     ]);
     app.chat
         .queued_images
-        .push_back(("look [image 1]".to_string(), Vec::new()));
+        .push_back(crate::app::images::QueuedAttachments::named(
+            "look [image 1]",
+        ));
     app.chat
         .queued_images
-        .push_back(("and [image 1]".to_string(), Vec::new()));
+        .push_back(crate::app::images::QueuedAttachments::named(
+            "and [image 1]",
+        ));
 
     app.start_queue_edit(1);
     type_text(&mut app, " here");
@@ -105,7 +109,9 @@ fn an_edit_the_event_loop_never_applied_keeps_the_previews_for_the_text_that_run
     let (mut app, _rx) = app_with_queue(vec![item(1, "look [image 1]", true)]);
     app.chat
         .queued_images
-        .push_back(("look [image 1]".to_string(), Vec::new()));
+        .push_back(crate::app::images::QueuedAttachments::named(
+            "look [image 1]",
+        ));
 
     app.start_queue_edit(1);
     type_text(&mut app, " here");
@@ -124,7 +130,9 @@ fn removing_an_unconfirmed_edit_forgets_the_previews_under_the_old_text() {
     let (mut app, _rx) = app_with_queue(vec![item(1, "look [image 1]", true)]);
     app.chat
         .queued_images
-        .push_back(("look [image 1]".to_string(), Vec::new()));
+        .push_back(crate::app::images::QueuedAttachments::named(
+            "look [image 1]",
+        ));
     app.start_queue_edit(1);
     type_text(&mut app, " here");
     key(&mut app, KeyCode::Enter, KeyModifiers::empty());

@@ -160,7 +160,10 @@ fn a_sent_message_carries_its_files_and_shows_their_chips() {
     assert_eq!(file.media_type, "application/pdf");
     assert_eq!(&*file.data, b"%PDF-1.7");
     let sent = app.messages.back().unwrap();
-    assert_eq!(sent.files(), ["[file 1] report.pdf \u{b7} 8 B"]);
+    assert_eq!(
+        sent.files(),
+        ["[file 1] report.pdf \u{b7} 8 B \u{b7} sending\u{2026}"]
+    );
 }
 
 #[test]
@@ -178,6 +181,7 @@ fn a_reloaded_message_shows_its_attachments() {
         workspace_path: ".aura/uploads/1-abcdef/a.pdf".into(),
         local_path: None,
         preview: None,
+        state: aura_ui::events::UploadState::Stored,
     }];
     app.process_command(UiCommand::LoadConversation(vec![data]));
     let shown = app.messages.back().unwrap();
