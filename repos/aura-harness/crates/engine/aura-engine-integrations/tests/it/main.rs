@@ -3,4 +3,5 @@
 //! test file here as a module, not as a file of its own in `tests/`.
 
 mod builtin;
+mod login;
 mod registry;
