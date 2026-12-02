@@ -49,10 +49,10 @@ impl App {
     /// `f`: jump along a link of the selected node, or say it has none.
     fn follow_flow_link(&mut self) {
         if !self.flow.follow_link() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "This step has no link to another step".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
         }
     }
 

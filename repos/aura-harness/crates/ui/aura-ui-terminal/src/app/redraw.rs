@@ -6,7 +6,12 @@ use crate::pace::AnimationPace;
 impl App {
     /// Clear the current notification.
     pub fn clear_notification(&mut self) {
-        self.notifications.current = None;
+        self.notifications.show(None);
+    }
+
+    /// Move the notice's border and fades forward to now.
+    pub(crate) fn stage_notification(&mut self) {
+        self.notifications.stage();
     }
 
     /// How long the notification on screen has been showing; zero before
@@ -82,8 +87,8 @@ impl App {
     /// selection. Returns whether a notification was showing, which the
     /// tick draws out.
     fn start_tick(&mut self) -> bool {
-        let shown = self.notifications.current.is_some();
-        self.notifications.expire();
+        let shown = self.notifications.busy();
+        self.notifications.stage();
         self.scroll_held_selection();
         shown
     }
@@ -179,14 +184,14 @@ impl App {
             || self.placement_switch_animating()
             || self.selection_scrolling()
             || self.status_sliding()
-            || self.notifications.current.is_some()
+            || self.notifications.busy()
     }
 
     /// Advance spinners, the working line's light and the other
     /// frame-counted animations by the second step of a tick, taken
     /// halfway to the next while [`Self::steps_between_ticks`].
     pub fn step_animation(&mut self) {
-        self.advance_animation(self.notifications.current.is_some(), true);
+        self.advance_animation(self.notifications.busy(), true);
     }
 
     /// One step of the animations, as a tick takes it or `between` ticks.
@@ -289,7 +294,7 @@ impl App {
     /// animating.
     pub(super) fn animates_every_tick(&self) -> bool {
         self.is_busy()
-            || self.notifications.current.is_some()
+            || self.notifications.busy()
             || self.selection_scrolling()
             || self.bench_animating()
             || self.log_animating()

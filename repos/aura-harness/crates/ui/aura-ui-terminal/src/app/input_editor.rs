@@ -37,10 +37,10 @@ impl App {
                 self.pending.editor_request = Some(path);
             }
             Err(e) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Cannot create a file for the editor: {e}"),
                     NotificationType::Error,
-                ));
+                )));
             }
         }
     }
@@ -69,10 +69,10 @@ impl App {
                 self.sync_mentions();
             }
             Err(e) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Kept the input; the editor failed: {e}"),
                     NotificationType::Error,
-                ));
+                )));
             }
         }
         if let Err(e) = std::fs::remove_file(path) {

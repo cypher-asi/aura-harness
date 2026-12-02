@@ -33,92 +33,130 @@ fn test_notification_sits_under_the_right_column_leaving_the_panels_alone() {
     );
 }
 
-fn long_warning(app: &mut crate::App) {
-    let words: Vec<String> = (0..40).map(|i| format!("w{i}")).collect();
-    app.notifications.current = Some((words.join(" "), crate::app::NotificationType::Warning));
-    app.tick();
+fn long_text() -> String {
+    (0..40)
+        .map(|i| format!("w{i}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// The screen with a long warning raised over the lowest right panel: its
-/// cells, its rows, and the rows the warning changed.
-fn raised_warning() -> (ratatui::buffer::Buffer, Vec<String>, Vec<usize>) {
-    let mut app = app_with_model(None);
-    let before = render_rows(&mut app, 120);
-    long_warning(&mut app);
-    let buffer = render_buffer(&mut app, 120);
-    let rows: Vec<String> = (0..buffer.area.height)
+fn long_warning(app: &mut crate::App) {
+    app.notifications
+        .show(Some((long_text(), crate::app::NotificationType::Warning)));
+    app.notifications.settle();
+}
+
+/// The right panel's bottom border `(row, left, right)` and the rows under
+/// it, above the footer.
+fn panel_foot(rows: &[String]) -> (usize, usize, usize) {
+    let (_, _, chat_right) = chat_panel(rows);
+    let foot = (0..rows.len() - 1)
+        .rev()
+        .find(|&y| {
+            let chars: Vec<char> = rows[y].chars().collect();
+            chars.iter().skip(chat_right + 1).any(|&c| c == '└')
+        })
+        .expect("panel bottom border");
+    let chars: Vec<char> = rows[foot].chars().collect();
+    let left = (chat_right + 1..chars.len())
+        .find(|&x| chars[x] == '└')
+        .unwrap();
+    let right = chars.iter().rposition(|&c| c == '┘').unwrap();
+    (foot, left, right)
+}
+
+fn rows_of(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+    (0..buffer.area.height)
         .map(|y| {
             (0..buffer.area.width)
                 .map(|x| buffer[(x, y)].symbol())
                 .collect()
         })
+        .collect()
+}
+
+#[test]
+fn test_long_notification_opens_under_the_panel_at_the_panels_width() {
+    let mut app = app_with_model(None);
+    long_warning(&mut app);
+    let buffer = render_buffer(&mut app, 120);
+    let rows = rows_of(&buffer);
+    let (foot, left, right) = panel_foot(&rows);
+    let band: String = rows[foot + 1]
+        .chars()
+        .skip(left)
+        .take(right - left + 1)
         .collect();
-    let changed = (0..rows.len()).filter(|&y| rows[y] != before[y]).collect();
-    (buffer, rows, changed)
-}
-
-#[test]
-fn test_long_notification_wraps_in_a_box_over_the_bottom_third_of_the_lowest_right_panel() {
-    let (_, rows, changed) = raised_warning();
-    let n = rows.len();
-    let (_, _, chat_right) = chat_panel(&rows);
-    let right = |y: usize| rows[y].chars().skip(chat_right + 1).collect::<String>();
-    let top = rows.iter().position(|row| row.contains("SBX")).unwrap() - 1;
-    let bottom = n - 2;
-    let third = (bottom + 1 - top) / 3;
-    assert_eq!(changed.len(), third, "{changed:?}");
     assert!(
-        changed.iter().all(|&y| y >= bottom - third && y < bottom),
-        "only the bottom third of the panel, standing on its border: {changed:?}"
+        band.contains("! w0"),
+        "the words start under the border: {band:?}"
     );
-
-    let (first, last) = (changed[0], changed[third - 1]);
-    let edge = |y: usize| right(y).trim().to_string();
-    assert!(edge(first).starts_with("│ ┌"), "{:?}", edge(first));
-    assert!(edge(first).ends_with("┐ │"), "{:?}", edge(first));
-    assert!(right(first + 1).contains("│ │ ! w0 w1 w2"), "{rows:?}");
-    assert!(right(first + 2).contains("w6"), "wraps: {rows:?}");
-    assert!(edge(last).starts_with("│ └"), "{:?}", edge(last));
-    assert!(edge(last).ends_with("┘ │"), "{:?}", edge(last));
-}
-
-#[test]
-fn test_long_notification_box_is_filled_a_blank_column_in_from_the_panel() {
-    let (buffer, rows, changed) = raised_warning();
+    assert!(!band.contains('┌'), "no card inside the column: {band}");
+    let icon_at = band.chars().position(|c| c == '!').unwrap();
+    assert!(
+        icon_at <= 2,
+        "the glyph sits on the panel's edge, not in an inset card: {band:?}"
+    );
     let theme = test_theme();
-    let (_, _, chat_right) = chat_panel(&rows);
-    let panel: Vec<char> = rows[rows.len() - 2].chars().collect();
-    let left = (chat_right + 1..panel.len())
-        .find(|&x| panel[x] == '└')
-        .unwrap();
-    let right = panel.iter().rposition(|&c| c == '┘').unwrap();
     let cell = |x: usize, y: usize| &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
-    assert_eq!(
-        cell(left + 2, changed[0]).fg,
-        theme.colors.muted,
-        "a menu's border"
-    );
-    for &y in &changed {
-        assert_eq!(
-            cell(left + 1, y).symbol(),
-            " ",
-            "a blank column in, row {y}"
-        );
-        assert_eq!(cell(right - 1, y).symbol(), " ", "row {y}");
-        for x in left + 2..right - 1 {
-            assert_eq!(cell(x, y).bg, theme.colors.surface, "filled at ({x}, {y})");
+    for y in foot + 1..rows.len() - 1 {
+        for x in left..=right {
+            assert_eq!(
+                cell(x, y).bg,
+                ratatui::style::Color::Reset,
+                "the panel's own background at ({x}, {y})"
+            );
+            assert_ne!(cell(x, y).bg, theme.colors.surface);
         }
     }
+    assert!(
+        app.content_runs()
+            .iter()
+            .any(|run| usize::from(run.y) > foot && run.width > 3),
+        "the words are content text: {:?}",
+        app.content_runs()
+    );
+}
+
+#[test]
+fn test_the_border_rises_before_the_words_fade_in() {
+    let mut app = app_with_model(None);
+    let closed = render_rows(&mut app, 120);
+    let (closed_foot, _, _) = panel_foot(&closed);
+    app.notifications
+        .show(Some((long_text(), crate::app::NotificationType::Warning)));
+    app.notifications.stage();
+    app.notifications
+        .rewind(std::time::Duration::from_millis(120));
+    let rows = render_rows(&mut app, 120);
+    assert!(
+        !rows.join("\n").contains("! w0"),
+        "the words wait until the border has finished moving"
+    );
+    let (foot, _, _) = panel_foot(&rows);
+    let moved = closed_foot - foot;
+    assert!(
+        moved > 0,
+        "the bottom border has moved up: {foot} vs {closed_foot}"
+    );
+    let mut settled = app_with_model(None);
+    long_warning(&mut settled);
+    let open = render_rows(&mut settled, 120);
+    let (open_foot, _, _) = panel_foot(&open);
+    assert!(
+        foot > open_foot,
+        "partway up ({moved} rows), not the full band at {open_foot}"
+    );
 }
 
 #[test]
 fn test_wrapped_notification_scrolls_up_to_its_end_and_stays_until_read() {
     let mut app = app_with_model(None);
     long_warning(&mut app);
-    let notice = |rows: &[String]| rows[rows.len() - 5..rows.len() - 2].join("\n");
     let rows = render_rows(&mut app, 120);
-    assert!(notice(&rows).contains("! w0 "), "{rows:?}");
-    assert!(!notice(&rows).contains("w39"), "{rows:?}");
+    let notice = rows.join("\n");
+    assert!(notice.contains("! w0 "), "{notice}");
+    assert!(!notice.contains("w39"), "{notice}");
 
     let (_, until) = app.notifications.shown.as_ref().unwrap();
     let since = app.notifications.since.unwrap();
@@ -130,7 +168,7 @@ fn test_wrapped_notification_scrolls_up_to_its_end_and_stays_until_read() {
     let long_ago = std::time::Instant::now() - std::time::Duration::from_secs(60);
     app.notifications.since = Some(long_ago);
     let rows = render_rows(&mut app, 120);
-    let shown = notice(&rows);
+    let shown = rows.join("\n");
     assert!(shown.contains("w39"), "ends at the end: {shown}");
     assert!(shown.contains("! "), "the icon stays: {shown}");
     assert!(!shown.contains("w0 "), "{shown}");

@@ -48,10 +48,10 @@ impl App {
     /// Say why the agent panels are not shown ([`Self::agent_panels_hidden`]).
     pub(in crate::app) fn notify_no_agent_panels(&mut self) {
         if self.bench_app() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "BENCH shows no agent here; pick one of a benchmark's for agent panels".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
         } else {
             self.notify_channel_owns_column();
         }

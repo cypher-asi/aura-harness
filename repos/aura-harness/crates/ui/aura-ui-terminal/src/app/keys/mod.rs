@@ -24,7 +24,7 @@ impl App {
         if key.code == KeyCode::Esc && self.cancel_reorder() {
             return KeyResult::continue_running();
         }
-        self.notifications.current = None;
+        self.notifications.show(None);
         self.clear_selection();
         let just_queued = self.pending.just_queued.take();
 
@@ -163,9 +163,9 @@ impl App {
         if let Some(tx) = &self.link.event_tx {
             let _ = tx.try_send(UiEvent::SendQueuedNow(self.active_agent_id.clone()));
         }
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             "Sending the queued message now".to_string(),
             NotificationType::Success,
-        ));
+        )));
     }
 }

@@ -373,8 +373,7 @@ fn test_channels_with_nothing_open_hide_the_right_column_and_refuse_to_send() {
     assert!(rx.try_recv().is_err(), "nothing is sent");
     assert!(app
         .notifications
-        .current
-        .as_ref()
+        .current()
         .is_some_and(|(text, _)| text.contains("Pick a channel")));
 
     // The first channel listed opens as it comes.

@@ -131,7 +131,8 @@ impl App {
         // With no agent on screen there is nobody to send to; the draft
         // stays for when one is. Commands still run.
         if self.no_agent_on_screen() && !self.input.text.trim_start().starts_with('/') {
-            self.notifications.current = Some((self.app_send_refusal(), NotificationType::Warning));
+            self.notifications
+                .show(Some((self.app_send_refusal(), NotificationType::Warning)));
             return KeyResult::continue_running();
         }
         let text = std::mem::take(&mut self.input.text);
@@ -182,10 +183,10 @@ impl App {
         if busy {
             self.input.text = text;
             self.input.cursor_pos = self.input.text.len();
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Wait for this agent's turn to finish before running a command".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return KeyResult::continue_running();
         }
         self.add_message(Message::shell(&command));
@@ -211,10 +212,10 @@ impl App {
         // it to the channel, which shows it here, and the members answer.
         // Nothing waits for the coordinator, busy or not.
         if let Some(codes) = self.routed_members(&text) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Sent to {}", codes.join(", ")),
                 NotificationType::Success,
-            ));
+            )));
             if let Some(tx) = &self.link.event_tx {
                 let _ = tx.try_send(UiEvent::UserMessage {
                     agent_id,
@@ -231,16 +232,16 @@ impl App {
         // in order with the reply still streaming.
         if busy && !images.is_empty() {
             self.queue_image_previews(&text, previews);
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Queued: the agent gets the images when its current work ends".to_string(),
                 NotificationType::Success,
-            ));
+            )));
         } else if busy {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Queued: sent when the current work ends. Enter on an empty prompt sends it now"
                     .to_string(),
                 NotificationType::Success,
-            ));
+            )));
         } else {
             self.add_message(Message::new(MessageRole::User, &text).with_images(previews));
             self.chat_state = AppState::Processing;

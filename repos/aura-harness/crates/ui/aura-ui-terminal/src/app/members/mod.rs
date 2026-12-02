@@ -289,10 +289,10 @@ impl App {
         match row.process.clone() {
             Some(process) => self.open_detail(DetailView::Process(Box::new(process))),
             None => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("{} leads this run and is not working now", row.label),
                     NotificationType::Success,
-                ));
+                )));
             }
         }
     }

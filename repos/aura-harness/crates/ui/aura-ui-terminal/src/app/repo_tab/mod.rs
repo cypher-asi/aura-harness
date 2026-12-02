@@ -239,13 +239,13 @@ impl App {
         let arg = arg.trim();
         if !arg.is_empty() {
             let Some(filter) = RepoFilter::named(arg) else {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!(
                         "No REPO filter `{arg}`: use changes, commits, pushes, pulls, prs, \
                          merges, resets, checkouts, stashes, branches, tags or worktrees"
                     ),
                     NotificationType::Warning,
-                ));
+                )));
                 return;
             };
             self.set_repo_filter(filter);

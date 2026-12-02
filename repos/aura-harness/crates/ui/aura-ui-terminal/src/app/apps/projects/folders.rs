@@ -36,10 +36,10 @@ impl App {
                 true
             }
             Err(e) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Cannot browse folders: {e}"),
                     NotificationType::Error,
-                ));
+                )));
                 false
             }
         }
@@ -77,7 +77,8 @@ impl App {
             self.return_to_channel_form();
             return;
         }
-        self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
+        self.notifications
+            .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
     }
 
     /// A path was dropped on the window. A folder becomes a project named
@@ -86,10 +87,10 @@ impl App {
     /// for.
     pub fn drop_path(&mut self, path: &std::path::Path) -> bool {
         if !path.is_dir() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Drop a folder to start a project".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return false;
         }
         let Some(tx) = &self.link.event_tx else {
@@ -100,10 +101,10 @@ impl App {
             switch: true,
         };
         if tx.try_send(event).is_err() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Cannot add the project right now".to_string(),
                 NotificationType::Error,
-            ));
+            )));
             return false;
         }
         true
@@ -157,10 +158,10 @@ impl App {
             .iter()
             .any(|project| project.id == key)
         {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "No details for that project".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         self.open_dialog(Dialog::ProjectInfo);
@@ -172,8 +173,10 @@ impl App {
         match self.project_key_of_agent(&self.active_agent_id) {
             Some(key) => self.show_project_info(&key),
             None => {
-                self.notifications.current =
-                    Some(("No project is open".to_string(), NotificationType::Warning));
+                self.notifications.show(Some((
+                    "No project is open".to_string(),
+                    NotificationType::Warning,
+                )));
             }
         }
     }

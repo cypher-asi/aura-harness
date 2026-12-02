@@ -358,7 +358,7 @@ fn test_copy_notice_sits_then_expires() {
         Some(&("Copied 4 characters".to_string(), NotificationType::Success))
     );
 
-    app.tick();
+    app.notifications.settle();
     assert!(app.notification().is_some());
 
     let (_, until) = app.notifications.shown.as_mut().unwrap();
@@ -378,14 +378,17 @@ fn test_keypress_clears_copy_notice() {
 #[test]
 fn test_notification_expires_and_a_new_one_starts_its_own_timer() {
     let mut app = App::new();
-    app.notifications.current = Some(("first".to_string(), NotificationType::Warning));
-    app.tick();
+    app.notifications
+        .show(Some(("first".to_string(), NotificationType::Warning)));
+    app.notifications.settle();
     let (_, until) = app.notifications.shown.as_mut().unwrap();
     *until = std::time::Instant::now() - std::time::Duration::from_millis(1);
 
-    app.notifications.current = Some(("second".to_string(), NotificationType::Error));
+    app.notifications
+        .show(Some(("second".to_string(), NotificationType::Error)));
     app.tick();
     assert_eq!(app.notification().unwrap().0, "second");
+    app.notifications.settle();
     let (_, until) = app.notifications.shown.as_ref().unwrap();
     assert!(*until > std::time::Instant::now() + std::time::Duration::from_secs(5));
 
@@ -393,6 +396,55 @@ fn test_notification_expires_and_a_new_one_starts_its_own_timer() {
     *until = std::time::Instant::now() - std::time::Duration::from_millis(1);
     app.tick();
     assert!(app.notification().is_none());
+}
+
+#[test]
+fn queued_notices_hold_the_band_open_until_the_last_one_leaves() {
+    let mut app = App::new();
+    app.notifications
+        .show(Some(("first".to_string(), NotificationType::Warning)));
+    app.notifications.settle();
+    app.notifications
+        .show(Some(("second".to_string(), NotificationType::Error)));
+    assert_eq!(app.notification().unwrap().0, "first");
+
+    app.notifications.shown.as_mut().unwrap().1 =
+        std::time::Instant::now() - std::time::Duration::from_millis(1);
+    app.tick();
+    assert_eq!(app.notification().unwrap().0, "second");
+
+    app.notifications.settle();
+    app.notifications.shown.as_mut().unwrap().1 =
+        std::time::Instant::now() - std::time::Duration::from_millis(1);
+    app.tick();
+    assert!(app.notification().is_none());
+    assert!(
+        app.notifications.animating(),
+        "the border stays up while the last notice fades"
+    );
+    app.notifications.rewind(std::time::Duration::from_secs(1));
+    app.tick();
+    app.notifications.rewind(std::time::Duration::from_secs(1));
+    app.tick();
+    assert!(
+        !app.notifications.animating(),
+        "the border is down once the fade and the close have finished"
+    );
+}
+
+#[test]
+fn a_notice_posted_while_the_band_is_closing_opens_it_again() {
+    let mut app = App::new();
+    app.notifications
+        .show(Some(("first".to_string(), NotificationType::Warning)));
+    app.notifications.settle();
+    app.notifications.show(None);
+    assert!(app.notification().is_none());
+    assert!(app.notifications.animating());
+    app.notifications
+        .show(Some(("second".to_string(), NotificationType::Success)));
+    assert_eq!(app.notification().unwrap().0, "second");
+    assert!(app.notifications.words_shown());
 }
 
 #[test]

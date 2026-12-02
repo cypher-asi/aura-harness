@@ -269,7 +269,7 @@ fn bench_sends_no_message_but_fills_the_form_and_runs_commands() {
     app.input.cursor_pos = 5;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.input(), "hello", "the draft stays");
-    let (text, _) = app.notifications.current.clone().expect("a refusal");
+    let (text, _) = app.notifications.current().cloned().expect("a refusal");
     assert!(text.contains("BENCH has no chat"), "{text}");
     assert!(std::iter::from_fn(|| rx.try_recv().ok())
         .all(|event| !matches!(event, UiEvent::UserMessage { .. })));

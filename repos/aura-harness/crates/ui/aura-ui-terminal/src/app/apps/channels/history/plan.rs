@@ -24,8 +24,8 @@ impl App {
             .open_channel()
             .and_then(|channel| channel.members.iter().position(|m| m.id == planner));
         let Some(index) = index else {
-            self.notifications.current =
-                Some((PLANNER_GONE.to_string(), NotificationType::Warning));
+            self.notifications
+                .show(Some((PLANNER_GONE.to_string(), NotificationType::Warning)));
             return;
         };
         self.open_channel_member(index);

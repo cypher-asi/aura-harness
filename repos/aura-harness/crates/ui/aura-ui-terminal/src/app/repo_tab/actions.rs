@@ -78,7 +78,8 @@ impl App {
             }
             Opened::Fold => self.fold_repo_changes(!self.repo.changes_folded),
             Opened::Say(said) => {
-                self.notifications.current = Some((said, NotificationType::Warning));
+                self.notifications
+                    .show(Some((said, NotificationType::Warning)));
             }
             Opened::Nothing => {}
         }

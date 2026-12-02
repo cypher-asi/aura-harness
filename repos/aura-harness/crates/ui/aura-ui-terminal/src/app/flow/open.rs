@@ -61,7 +61,8 @@ impl App {
                 self.flow.lane_name(&agent_id)
             )
         };
-        self.notifications.current = Some((message, NotificationType::Warning));
+        self.notifications
+            .show(Some((message, NotificationType::Warning)));
     }
 
     /// Switch to the agent whose lane the selected node is in. It comes
@@ -77,15 +78,17 @@ impl App {
     pub(super) fn open_agent(&mut self, agent_id: String) {
         let name = self.flow.lane_name(&agent_id).to_string();
         if agent_id == self.active_agent_id {
-            self.notifications.current =
-                Some((format!("{name} is already open"), NotificationType::Success));
+            self.notifications.show(Some((
+                format!("{name} is already open"),
+                NotificationType::Success,
+            )));
         } else if self.agents.iter().any(|agent| agent.id == agent_id) {
             self.request_agent_switch(agent_id);
         } else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("{name} is a background agent with no chat to open"),
                 NotificationType::Warning,
-            ));
+            )));
         }
     }
 }

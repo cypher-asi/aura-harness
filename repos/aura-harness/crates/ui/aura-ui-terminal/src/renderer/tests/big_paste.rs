@@ -28,7 +28,7 @@ fn test_a_50k_paste_lands_whole_and_is_sent_whole() {
     app.handle_paste(&paste);
     assert!(app.input() == paste, "byte for byte");
     assert_eq!(app.input.cursor_pos, paste.len());
-    let notice = app.notifications.current.clone().map(|(text, _)| text);
+    let notice = app.notifications.current().cloned().map(|(text, _)| text);
     assert!(
         notice.as_deref().is_some_and(|n| n.contains("1,000 lines")),
         "{notice:?}"
@@ -55,7 +55,7 @@ fn test_a_paste_past_the_limit_is_refused_whole() {
     let huge = "x".repeat(crate::app::paste::MAX_INPUT_BYTES);
     app.handle_paste(&huge);
     assert_eq!(app.input(), "keep me", "nothing inserted, nothing cut");
-    let notice = app.notifications.current.clone().map(|(text, _)| text);
+    let notice = app.notifications.current().cloned().map(|(text, _)| text);
     assert!(
         notice
             .as_deref()

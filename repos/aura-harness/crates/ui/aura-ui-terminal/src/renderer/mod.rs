@@ -75,7 +75,7 @@ pub(crate) use inbox::thread_body_line_count;
 pub(crate) use record_panel::record_line;
 pub(crate) use side_list::empty_line;
 
-use columns::{columns, split_right_column};
+use columns::columns;
 
 use crate::components::syntax;
 use crate::mode_command::ApprovalLevel;
@@ -134,6 +134,7 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 /// side columns end level with the input.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
+    app.stage_notification();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -272,9 +273,9 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     if app.modal().is_some() {
         return;
     }
-    let (records, sandbox) = split_right_column(layout.right, app);
     let notice_area = layout.under_right.unwrap_or(footer_gap);
-    if let Some(read) = hud::render_notice(frame, (notice_area, sandbox.or(records)), app, theme) {
+    let (_, _, slot) = hud::carve_right(layout.right, app);
+    if let Some(read) = hud::render_notice(frame, (notice_area, slot), app, theme) {
         app.hold_notification_for(read);
     }
 }
@@ -318,7 +319,7 @@ fn render_content_panels(
     if app.open_workflow_state().is_some() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);
     }
-    let (records, sandbox) = split_right_column(right, app);
+    let (records, sandbox, _) = hud::carve_right(right, app);
     let areas = PanelAreas {
         swarm,
         chat: Some(chat),

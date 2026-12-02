@@ -284,7 +284,7 @@ fn a_refused_request_shows_why() {
         message: "A workflow that can't run can't be enabled".to_string(),
     };
     app.process_command(UiCommand::WorkflowUpdate(failed));
-    let (text, kind) = app.notifications.current.clone().unwrap();
+    let (text, kind) = app.notifications.current().cloned().unwrap();
     assert_eq!(text, "A workflow that can't run can't be enabled");
     assert_eq!(kind, NotificationType::Error);
 }

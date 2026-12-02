@@ -138,10 +138,10 @@ impl App {
             return;
         }
         if target == self.active_agent_id {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("{} is already open", process.owner_name),
                 NotificationType::Success,
-            ));
+            )));
             return;
         }
         self.request_agent_switch(target);
@@ -153,10 +153,10 @@ impl App {
             .selected_process_data()
             .and_then(|p| p.log_path.clone())
         else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Only background commands have a log".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         };
         let view = FileView::load(&path, path.parent());
@@ -169,27 +169,27 @@ impl App {
             return;
         };
         if !process.status.is_live() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("{} already {}", process.label, process.status.label()),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         if !process.killable {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("{} can't be killed from here", process.label),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             format!(
                 "Kill {} {}? Press y to confirm",
                 process.kind.label(),
                 process.label
             ),
             NotificationType::Warning,
-        ));
+        )));
         self.pending.kill = Some(process.id);
     }
 

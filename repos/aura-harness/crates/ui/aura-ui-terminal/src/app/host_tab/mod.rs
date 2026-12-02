@@ -44,7 +44,7 @@ pub(crate) struct CloudUi {
 
 impl App {
     fn notify(&mut self, text: &str, kind: NotificationType) {
-        self.notifications.current = Some((text.to_string(), kind));
+        self.notifications.show(Some((text.to_string(), kind)));
     }
 
     /// Where the agent on screen runs, for the footer switch.

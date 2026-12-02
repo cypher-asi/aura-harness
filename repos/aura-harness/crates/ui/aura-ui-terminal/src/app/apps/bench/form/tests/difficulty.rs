@@ -105,7 +105,7 @@ fn the_selector_refuses_a_model_that_needs_a_sign_in_for_a_row() {
     app.pick_bench_model(FormField::AMedium, "openrouter/qwen/qwen3-coder");
     assert_eq!(app.state(), AppState::SelectingModel, "stays open");
     assert!(app.bench.form.a_models[1].is_empty());
-    assert!(app.notifications.current.as_ref().is_some_and(|(text, _)| {
+    assert!(app.notifications.current().is_some_and(|(text, _)| {
         text == "Qwen3 Coder needs a sign-in first: /login openrouter"
     }));
 
@@ -126,8 +126,7 @@ fn a_by_difficulty_arm_needs_all_three_models_and_is_sent_as_one_string() {
     assert_eq!(app.bench.form.field, FormField::BMedium);
     assert!(app
         .notifications
-        .current
-        .as_ref()
+        .current()
         .is_some_and(|(text, _)| text == "Pick a model for medium work of arm B"));
 
     app.bench.form.b_models[1] = "claude/claude-sonnet-4-6".to_string();

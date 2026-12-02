@@ -295,10 +295,10 @@ impl App {
         if self.archived.items.iter().any(|agent| agent.id == id) {
             self.restore_agent(id);
         } else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "This agent is not archived".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
         }
     }
 
@@ -359,13 +359,13 @@ impl App {
         else {
             return;
         };
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             format!(
                 "Remove project {name} and its agents from the list? Its files and records \
                  stay. Press y to confirm"
             ),
             NotificationType::Warning,
-        ));
+        )));
         self.pending.remove_project = Some(key);
     }
 
@@ -378,7 +378,8 @@ impl App {
         if matches!(key.code, KeyCode::Char('y' | 'Y')) {
             self.send_event(UiEvent::RemoveProject(id));
         } else {
-            self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
+            self.notifications
+                .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
         }
         true
     }

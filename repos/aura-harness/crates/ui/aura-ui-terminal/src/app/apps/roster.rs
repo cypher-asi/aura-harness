@@ -100,10 +100,10 @@ impl App {
             return;
         }
         if let Err(e) = result {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Could not open editor: {e}"),
                 NotificationType::Error,
-            ));
+            )));
         }
         self.send(UiEvent::DefinitionEdited(path));
     }
@@ -219,10 +219,10 @@ impl App {
         let Some(name) = self.selected_definition_name() else {
             return;
         };
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             format!("Delete permanent agent {name}? Press y to confirm"),
             NotificationType::Warning,
-        ));
+        )));
         self.pending.delete = Some(name);
     }
 

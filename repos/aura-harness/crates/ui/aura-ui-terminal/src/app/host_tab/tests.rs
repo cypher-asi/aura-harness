@@ -74,8 +74,7 @@ fn another_users_cloud_agent_is_marked_and_not_moved() {
     assert!(rx.try_recv().is_err(), "only Alice can bring it back");
     assert!(app
         .notifications
-        .current
-        .as_ref()
+        .current()
         .is_some_and(|(text, _)| text.contains("Placed by Alice")));
 }
 

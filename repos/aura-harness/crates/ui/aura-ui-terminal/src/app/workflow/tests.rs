@@ -113,7 +113,10 @@ fn on_screen(app: &App, at: (u16, u16)) -> (u16, u16) {
     let view = app.open_workflow_state().unwrap().editor.view;
     let (x, y) = view.screen_of((f32::from(at.0), f32::from(at.1)));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    (view.area.x + x as u16, view.area.y + y as u16)
+    let x = view.area.x + x as u16;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let y = view.area.y + y as u16;
+    (x, y)
 }
 
 #[test]

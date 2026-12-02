@@ -51,8 +51,10 @@ impl App {
             return;
         }
         if agent_id == self.active_agent_id {
-            self.notifications.current =
-                Some((format!("{name} is already open"), NotificationType::Success));
+            self.notifications.show(Some((
+                format!("{name} is already open"),
+                NotificationType::Success,
+            )));
             return;
         }
         let member = self
@@ -171,7 +173,8 @@ impl App {
 
     /// Show `message` as a warning.
     fn warn(&mut self, message: impl Into<String>) {
-        self.notifications.current = Some((message.into(), NotificationType::Warning));
+        self.notifications
+            .show(Some((message.into(), NotificationType::Warning)));
     }
 
     /// The menu of the TASKS row at a screen cell, highlighting it: open

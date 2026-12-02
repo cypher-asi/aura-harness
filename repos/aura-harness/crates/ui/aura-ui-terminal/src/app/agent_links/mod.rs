@@ -196,10 +196,10 @@ impl App {
     /// knows says so.
     pub(crate) fn open_agent_link(&mut self, agent_id: &str) {
         let Some(agent) = self.known_agent(agent_id) else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "That agent is no longer here".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         };
         let name = agent.code.clone().unwrap_or_else(|| agent.name.clone());

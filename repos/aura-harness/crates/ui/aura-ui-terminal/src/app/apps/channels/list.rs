@@ -42,10 +42,10 @@ impl App {
     /// Say why the agent panels (`/kernel`, `/files`, `/inbox`, ...) are
     /// not shown: the channel app has only its chat and its own panel.
     pub(in crate::app) fn notify_channel_owns_column(&mut self) {
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             "Channels have only a chat; switch to PROJECTS for agent panels".to_string(),
             NotificationType::Warning,
-        ));
+        )));
     }
 
     /// Highlighted row of the list, where `channels().len()` is
@@ -222,10 +222,10 @@ impl App {
         let Some(slug) = self.channels.find(&id).map(|channel| channel.slug.clone()) else {
             return;
         };
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             format!("Archive channel #{slug}? Press y to confirm"),
             NotificationType::Warning,
-        ));
+        )));
         self.pending.archive_channel = Some(id);
     }
 
@@ -238,7 +238,8 @@ impl App {
         if matches!(key.code, KeyCode::Char('y' | 'Y')) {
             self.try_send_event(UiEvent::ArchiveChannel(id));
         } else {
-            self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
+            self.notifications
+                .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
         }
         true
     }

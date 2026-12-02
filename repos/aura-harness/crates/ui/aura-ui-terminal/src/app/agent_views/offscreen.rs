@@ -105,7 +105,7 @@ impl App {
     fn process_offscreen_command(&mut self, agent_id: &str, command: UiCommand, asks: bool) {
         let mut view = self.switching.views.remove(agent_id).unwrap_or_default();
         let state = self.chat_state;
-        let notification = self.notifications.current.take();
+        let parked = std::mem::take(&mut self.notifications);
         let redraw = self.ticks.redraw;
         let was_busy = view.busy;
         self.swap_chat(&mut view);
@@ -119,7 +119,7 @@ impl App {
         } else {
             self.ticks.processing_since = None;
         }
-        let note = self.notifications.current.take();
+        let produced = std::mem::take(&mut self.notifications);
         self.chat_state = state;
         self.swap_chat(&mut view);
         view.busy = busy;
@@ -128,9 +128,10 @@ impl App {
             self.shed_views(Some(agent_id));
         }
         self.ticks.redraw = redraw;
+        self.notifications = parked;
 
         let name = self.agent_name(agent_id);
-        let noticed = match note {
+        let noticed = match produced.latest() {
             Some((message, kind)) => Some((format!("{name}: {message}"), kind)),
             None if asks => Some((
                 format!("{name} needs your approval; switch to it to answer"),
@@ -141,12 +142,9 @@ impl App {
             }
             None => None,
         };
-        match noticed {
-            Some(noticed) => {
-                self.notifications.current = Some(noticed);
-                self.ticks.redraw = true;
-            }
-            None => self.notifications.current = notification,
+        if let Some((text, kind)) = noticed {
+            self.notifications.show(Some((text, kind)));
+            self.ticks.redraw = true;
         }
     }
 

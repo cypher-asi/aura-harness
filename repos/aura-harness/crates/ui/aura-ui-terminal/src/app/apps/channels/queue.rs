@@ -401,12 +401,12 @@ impl App {
             return;
         };
         if action == CLEAR_HISTORY {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Clear the merge queue's finished history? Waiting and testing merges stay. \
                  Press y to confirm"
                     .to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             self.pending.clear_queue_history = Some(channel_id);
             return;
         }
@@ -430,7 +430,8 @@ impl App {
                 id: None,
             });
         } else {
-            self.notifications.current = Some(("Cancelled".to_string(), NotificationType::Warning));
+            self.notifications
+                .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
         }
         true
     }

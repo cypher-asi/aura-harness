@@ -113,10 +113,9 @@ fn test_a_message_to_members_does_not_wait_on_the_coordinator() {
     assert!(app.pending.just_queued.is_none());
     assert!(
         app.notifications
-            .current
-            .as_ref()
+            .current()
             .is_some_and(|(text, _)| text == "Sent to RE36"),
         "{:?}",
-        app.notifications.current
+        app.notifications.current()
     );
 }

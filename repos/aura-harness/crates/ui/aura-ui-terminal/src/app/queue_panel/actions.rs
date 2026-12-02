@@ -57,9 +57,9 @@ impl App {
             agent_id: self.active_agent_id.clone(),
             id,
         });
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             "Sending the queued message now".to_string(),
             NotificationType::Success,
-        ));
+        )));
     }
 }

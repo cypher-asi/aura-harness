@@ -157,7 +157,7 @@ impl App {
             Ok(text) => (text, NotificationType::Success),
             Err(text) => (text, NotificationType::Error),
         };
-        self.notifications.current = Some((text, kind));
+        self.notifications.show(Some((text, kind)));
     }
 
     /// Keep the first workflow shown placed for `visible` workflows, the
@@ -265,7 +265,8 @@ impl App {
     }
 
     fn notify_workflow(&mut self, text: &str) {
-        self.notifications.current = Some((text.to_string(), NotificationType::Warning));
+        self.notifications
+            .show(Some((text.to_string(), NotificationType::Warning)));
     }
 
     fn send_workflow_request(&mut self, request: WorkflowRequest) {

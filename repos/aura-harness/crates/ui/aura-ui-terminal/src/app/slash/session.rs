@@ -63,18 +63,18 @@ impl App {
     fn todos_command(&mut self, arg: &str) {
         if arg.trim() == "history" && !self.hud.todos.is_empty() {
             if !self.toggle_todo_history() {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "No finished to-dos yet".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
             return;
         }
         if self.hud.todos.is_empty() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "The agent has no todo list".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
         } else {
             self.cycle_todo_drawer();
         }
@@ -109,8 +109,10 @@ impl App {
         // joined yet.
         self.start_members_run();
         self.send_command_event(UiEvent::NewSession);
-        self.notifications.current =
-            Some(("New session started".to_string(), NotificationType::Success));
+        self.notifications.show(Some((
+            "New session started".to_string(),
+            NotificationType::Success,
+        )));
     }
 
     /// `/resume [n]`: list the agent's earlier sessions, or resume number `n`.
@@ -120,10 +122,10 @@ impl App {
         } else if let Some(n) = arg.parse::<usize>().ok().filter(|n| *n > 0) {
             Some(n)
         } else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Usage: /resume [n] (n from the list /resume shows)".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         };
         if let Some(tx) = &self.link.event_tx {
@@ -147,11 +149,11 @@ impl App {
             (Some(Some(n)), None, None) => (Some(n), RewindScope::default()),
             (Some(Some(n)), Some(Ok(scope)), None) => (Some(n), scope),
             _ => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "Usage: /rewind [n] [code|chat|both] (n from the list /rewind shows)"
                         .to_string(),
                     NotificationType::Warning,
-                ));
+                )));
                 return;
             }
         };
@@ -171,10 +173,10 @@ impl App {
             "" | "turn" | "last" => false,
             "session" | "all" => true,
             _ => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "Usage: /diff [session]".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
                 return;
             }
         };
@@ -200,10 +202,10 @@ impl App {
             return;
         }
         if self.agent_busy(&self.active_agent_id) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Queued: the history is summarized when the current work ends".to_string(),
                 NotificationType::Success,
-            ));
+            )));
         } else {
             self.chat_state = AppState::Processing;
             self.status = "Summarizing history...".to_string();
@@ -224,10 +226,10 @@ impl App {
             return;
         }
         if self.agent_busy(&self.active_agent_id) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Queued: AGENTS.md is written when the current work ends".to_string(),
                 NotificationType::Success,
-            ));
+            )));
         } else {
             self.chat_state = AppState::Processing;
             self.status = "Studying the project...".to_string();

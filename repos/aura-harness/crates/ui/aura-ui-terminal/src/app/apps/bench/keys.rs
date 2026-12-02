@@ -92,11 +92,11 @@ impl App {
             }
             KeyCode::Char('d') if has_copies => self.show_bench_diff(&root, id, run),
             KeyCode::Char('y') if has_copies && examples => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "Example tasks ran in their own fixtures; there is nothing to apply"
                         .to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
             KeyCode::Char('y') if has_copies => self.apply_bench_run(id, run),
             KeyCode::Char('x') if has_copies => self.send_bench(BenchRequest::Dismiss { id }),
@@ -112,10 +112,10 @@ impl App {
         match run {
             Some(run) => self.send_bench(BenchRequest::Apply { id, run }),
             None => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "Pick a run with ←/→ first, then y applies it".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }
@@ -125,10 +125,10 @@ impl App {
         match log_of {
             Some(agent) => self.show_bench_log(id, agent),
             None => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "This run has no log; pick a run with ←/→ first".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }

@@ -49,10 +49,10 @@ impl App {
             (Some(provider), account) => UiEvent::Unlink(format!("{provider} {account}")),
             (None, _) if arg.is_empty() || arg.eq_ignore_ascii_case("zos") => UiEvent::Logout,
             (None, _) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Unknown provider: {arg}. Use zos, claude, chatgpt or openrouter."),
                     NotificationType::Warning,
-                ));
+                )));
                 return;
             }
         };
@@ -71,10 +71,10 @@ impl App {
         } else if let Some(provider) = plan_provider(target) {
             self.start_link(provider, paste);
         } else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Unknown provider: {target}. Use zos, claude, chatgpt or openrouter."),
                 NotificationType::Warning,
-            ));
+            )));
         }
     }
 
@@ -103,10 +103,10 @@ impl App {
     /// Open the model selector with the current model highlighted.
     pub(in crate::app) fn open_model_selector(&mut self) {
         if self.account.models.is_empty() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Model list not loaded yet".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         self.account
@@ -130,10 +130,10 @@ impl App {
                 Some(plan) => self.start_link(plan, false),
                 None => {
                     self.start_login();
-                    self.notifications.current = Some((
+                    self.notifications.show(Some((
                         "Cloud models need a login — enter email (Esc to stay local)".to_string(),
                         NotificationType::Warning,
-                    ));
+                    )));
                 }
             }
             return;
@@ -165,18 +165,18 @@ impl App {
             .find(|(level, _)| level.eq_ignore_ascii_case(arg))
         else {
             let names: Vec<&str> = THINKING_LEVELS.iter().map(|(level, _)| *level).collect();
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Unknown thinking level: {arg}. Use {}.", names.join(", ")),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         };
         let level = (*level != "auto").then(|| (*level).to_string());
         if level == self.account.thinking {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Thinking is already {}", level.as_deref().unwrap_or("auto")),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         if let Some(tx) = &self.link.event_tx {

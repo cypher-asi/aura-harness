@@ -202,11 +202,7 @@ fn test_a_request_whose_planner_left_says_so_and_stays() {
     click_newest(&mut app);
     assert_eq!(app.active_agent_id(), "co");
     assert!(!app.chat_jumping());
-    let notice = app
-        .notifications
-        .current
-        .as_ref()
-        .map(|(text, _)| text.as_str());
+    let notice = app.notifications.current().map(|(text, _)| text.as_str());
     assert_eq!(notice, Some(PLANNER_GONE));
 }
 

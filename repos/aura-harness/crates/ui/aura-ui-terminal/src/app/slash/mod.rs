@@ -104,9 +104,9 @@ impl App {
     }
 
     fn unknown_command(&mut self, cmd: &str) {
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             format!("Unknown command: /{cmd}. Type /help for available commands."),
             NotificationType::Warning,
-        ));
+        )));
     }
 }

@@ -299,10 +299,10 @@ impl App {
             return;
         };
         if self.account.models.is_empty() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Model list not loaded yet".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         let current = self
@@ -340,7 +340,8 @@ impl App {
                 }
             });
         if let Some(needs) = needs {
-            self.notifications.current = Some((needs, NotificationType::Warning));
+            self.notifications
+                .show(Some((needs, NotificationType::Warning)));
             return;
         }
         let form = &mut self.bench.form;

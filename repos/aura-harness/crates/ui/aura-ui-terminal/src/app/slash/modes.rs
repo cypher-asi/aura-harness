@@ -60,10 +60,10 @@ impl App {
     pub(in crate::app) fn request_channel_plan(&mut self, message: String) {
         let (images, previews) = self.take_images(&message);
         self.queue_image_previews(&message, previews);
-        self.notifications.current = Some((
+        self.notifications.show(Some((
             "Starting a planner for the channel".to_string(),
             NotificationType::Success,
-        ));
+        )));
         self.try_send_event(UiEvent::PlanInChannel {
             agent_id: self.active_agent_id.clone(),
             text: message,
@@ -76,8 +76,10 @@ impl App {
     /// back.
     pub(in crate::app) fn request_mode(&mut self, mode: PermissionMode) {
         if self.hud.mode == Some(mode) {
-            self.notifications.current =
-                Some((format!("Already in {mode} mode"), NotificationType::Warning));
+            self.notifications.show(Some((
+                format!("Already in {mode} mode"),
+                NotificationType::Warning,
+            )));
             return;
         }
         if let Some(tx) = &self.link.event_tx {
@@ -91,18 +93,18 @@ impl App {
     /// Handle `/build [path]`: run the given plan, or the latest one.
     pub(in crate::app) fn request_build(&mut self, arg: &str) {
         if self.turn_running() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Wait for the current turn to finish before building".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         let path = (!arg.is_empty()).then(|| arg.to_string());
         if path.is_none() && self.account.active_plan.is_none() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "No plan to build yet. Switch to plan mode with /plan and ask for one.".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         if let Some(tx) = &self.link.event_tx {
@@ -167,7 +169,8 @@ impl App {
         match SlashModeCommand::parse(arg) {
             Ok(command) => self.request_mode(command.requested),
             Err(e) => {
-                self.notifications.current = Some((e.to_string(), NotificationType::Warning));
+                self.notifications
+                    .show(Some((e.to_string(), NotificationType::Warning)));
             }
         }
     }
@@ -192,7 +195,8 @@ impl App {
         match parse_approval_command(arg) {
             Ok(level) => self.request_approval(level),
             Err(e) => {
-                self.notifications.current = Some((e.to_string(), NotificationType::Warning));
+                self.notifications
+                    .show(Some((e.to_string(), NotificationType::Warning)));
             }
         }
     }
@@ -202,10 +206,10 @@ impl App {
     /// comes back.
     pub(in crate::app) fn request_approval(&mut self, level: ApprovalLevel) {
         if self.hud.approval == Some(level) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Already at approval level {level}"),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         if let Some(tx) = &self.link.event_tx {

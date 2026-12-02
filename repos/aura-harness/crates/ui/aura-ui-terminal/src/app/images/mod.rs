@@ -303,7 +303,7 @@ impl App {
         let Some(super::DetailView::Image(view)) = &self.detail.view else {
             return;
         };
-        self.notifications.current = Some(match view.open_externally() {
+        self.notifications.show(Some(match view.open_externally() {
             Ok(path) => (
                 format!("Opened {}", path.display()),
                 NotificationType::Success,
@@ -312,7 +312,7 @@ impl App {
                 format!("Cannot open the image: {e}"),
                 NotificationType::Error,
             ),
-        });
+        }));
     }
 
     /// Put `chip` at the cursor with a blank on either side.
@@ -361,28 +361,29 @@ impl App {
         match clipboard {
             Ok(Clipboard::Image(_)) if self.modal().is_some() => {}
             Ok(Clipboard::Image(_)) if input_is_prompt_answer(self.chat_state) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "The clipboard holds an image; only text can be pasted here".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
             Ok(Clipboard::Image(bytes)) => {
                 if let Err(problem) = self.attach_image(&bytes) {
-                    self.notifications.current = Some((problem, NotificationType::Warning));
+                    self.notifications
+                        .show(Some((problem, NotificationType::Warning)));
                 }
             }
             Ok(Clipboard::Text(text)) => self.handle_paste(&text),
             Ok(Clipboard::Empty) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "The clipboard is empty".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
             Err(e) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Cannot read the clipboard: {e}"),
                     NotificationType::Error,
-                ));
+                )));
             }
         }
         self.sync_mentions();
@@ -395,7 +396,7 @@ impl App {
         if let Some(modal) = self.modal() {
             // Of the modals, only the channel form has a field to paste into.
             if modal == ModalKind::Dialog(Dialog::ChannelForm) {
-                self.notifications.current = None;
+                self.notifications.show(None);
                 self.paste_into_channel_form(text);
             }
             return;
@@ -403,7 +404,7 @@ impl App {
         if self.detail.view.is_some() {
             return;
         }
-        self.notifications.current = None;
+        self.notifications.show(None);
         self.clear_selection();
         if input_is_prompt_answer(self.chat_state) {
             self.insert_text(text.trim().replace(['\r', '\n'], "").as_str());
@@ -437,7 +438,8 @@ impl App {
                 .and_then(|bytes| self.attach_image(&bytes)),
         };
         if let Err(problem) = result {
-            self.notifications.current = Some((problem, NotificationType::Warning));
+            self.notifications
+                .show(Some((problem, NotificationType::Warning)));
         }
     }
 

@@ -68,10 +68,10 @@ impl App {
         };
         if work.is_none() {
             self.bench.form.field = FormField::Prompt;
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Type the prompt in the input line and press Enter".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
         }
         work
     }
@@ -84,10 +84,10 @@ impl App {
             text => match text.parse::<f64>() {
                 Ok(usd) if usd > 0.0 => Some(Some(usd)),
                 _ => {
-                    self.notifications.current = Some((
+                    self.notifications.show(Some((
                         format!("Budget {text:?} is not an amount in USD"),
                         NotificationType::Warning,
-                    ));
+                    )));
                     None
                 }
             },
@@ -106,13 +106,13 @@ impl App {
                         .difficulty()
                         .map_or("", |(_, difficulty)| DIFFICULTIES[difficulty]);
                     self.bench.form.field = missing;
-                    self.notifications.current = Some((
+                    self.notifications.show(Some((
                         format!(
                             "Pick a model for {difficulty} work of arm {}",
                             if arm == 0 { "A" } else { "B" }
                         ),
                         NotificationType::Warning,
-                    ));
+                    )));
                     return None;
                 }
             }

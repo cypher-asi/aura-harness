@@ -180,20 +180,20 @@ impl App {
         // Links that may not open get no hit when drawn; this keeps the
         // rule where the URL leaves the app, whatever drew the hit.
         if !is_openable_url(url) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Only web and mail links open, not {url}"),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         #[cfg(test)]
         self.chat.opened_links.push(url.to_owned());
         #[cfg(not(test))]
         if let Err(error) = super::image_preview::open_with_system(url) {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!("Could not open {url}: {error}"),
                 NotificationType::Error,
-            ));
+            )));
         }
     }
 }

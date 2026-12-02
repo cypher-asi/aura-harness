@@ -247,7 +247,7 @@ fn test_what_an_action_said_shows_once_as_a_notice() {
     );
     assert_eq!(app.notification(), Some(&notice));
 
-    app.notifications.current = None;
+    app.notifications.show(None);
     app.process_command(github_said("gh signed in as octocat", true, 1));
     assert_eq!(app.notification(), None, "shown already");
     test_github(&mut app);

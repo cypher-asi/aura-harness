@@ -126,7 +126,7 @@ impl App {
         self.ticks.redraw = true;
         let what = self.select.copy_label.take();
         self.log.copy_finished(result.is_ok());
-        self.notifications.current = Some(match result {
+        self.notifications.show(Some(match result {
             Ok(()) => (
                 match what {
                     Some(what) => format!("Copied {what} ({chars} characters)"),
@@ -138,7 +138,7 @@ impl App {
                 NotificationType::Success,
             ),
             Err(e) => (format!("Copy failed: {e}"), NotificationType::Error),
-        });
+        }));
     }
 
     /// The approval prompt on screen: the oldest call still waiting.
@@ -156,7 +156,7 @@ impl App {
     /// Get the current notification.
     #[must_use]
     pub const fn notification(&self) -> Option<&(String, NotificationType)> {
-        self.notifications.current.as_ref()
+        self.notifications.current()
     }
 
     /// Check if the Record panel is visible. It hides while the side

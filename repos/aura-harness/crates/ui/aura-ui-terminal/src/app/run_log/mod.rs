@@ -257,10 +257,10 @@ impl App {
                 self.log.copying = true;
             }
             None => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "There is no log to copy yet".to_string(),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }

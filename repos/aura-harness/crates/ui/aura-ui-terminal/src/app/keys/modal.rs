@@ -27,7 +27,8 @@ impl App {
         };
         if picker.new_folder().is_some() {
             if let Err(problem) = new_folder_key(picker, key) {
-                self.notifications.current = Some((problem, NotificationType::Warning));
+                self.notifications
+                    .show(Some((problem, NotificationType::Warning)));
             }
             return;
         }
@@ -39,10 +40,10 @@ impl App {
             Ok(Some(folder)) => self.choose_project_folder(folder),
             Ok(None) => {}
             Err(e) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Cannot open folder: {e}"),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }
@@ -111,8 +112,10 @@ impl App {
         self.input.cursor_pos = 0;
         self.account.login_email.clear();
         self.pending.model = None;
-        self.notifications.current =
-            Some(("Login cancelled".to_string(), NotificationType::Warning));
+        self.notifications.show(Some((
+            "Login cancelled".to_string(),
+            NotificationType::Warning,
+        )));
     }
 
     /// Enter in the login flow: take the typed email, password or link
@@ -122,8 +125,10 @@ impl App {
         self.input.cursor_pos = 0;
 
         if value.trim().is_empty() {
-            self.notifications.current =
-                Some(("Cannot be empty".to_string(), NotificationType::Warning));
+            self.notifications.show(Some((
+                "Cannot be empty".to_string(),
+                NotificationType::Warning,
+            )));
             return;
         }
 

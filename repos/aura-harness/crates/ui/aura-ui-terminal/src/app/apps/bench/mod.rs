@@ -447,10 +447,10 @@ impl App {
                 self.bench.show_started = false;
             }
         }
-        self.notifications.current = Some(match notice {
+        self.notifications.show(Some(match notice {
             Ok(text) => (text, NotificationType::Success),
             Err(problem) => (problem, NotificationType::Warning),
-        });
+        }));
     }
 }
 

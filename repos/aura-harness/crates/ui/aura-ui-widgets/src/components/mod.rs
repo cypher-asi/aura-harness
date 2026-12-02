@@ -18,6 +18,7 @@ mod list_row;
 mod live_output;
 mod message;
 mod modal;
+mod notice;
 mod progress;
 mod relative_time;
 mod row_badge;
@@ -56,6 +57,7 @@ pub use modal::{
     backdrop, caret_line, choice_line, list_item, popup_block, ListScroll, Modal, ModalArea, Tone,
     STANDARD_WIDTH, WIDE_WIDTH,
 };
+pub use notice::{layout as notice_layout, render_band, Band, BandLayout};
 pub use progress::ProgressBar;
 pub use relative_time::{exact_time, parse_time, relative_time, relative_time_changes};
 pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};

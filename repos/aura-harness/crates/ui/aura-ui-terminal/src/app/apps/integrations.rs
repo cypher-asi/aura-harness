@@ -115,7 +115,7 @@ impl App {
         } else {
             NotificationType::Error
         };
-        self.notifications.current = Some((text, kind));
+        self.notifications.show(Some((text, kind)));
     }
 
     /// Record where the list's rows were drawn this frame.
@@ -294,7 +294,8 @@ impl App {
     }
 
     fn notify_integration(&mut self, text: String) {
-        self.notifications.current = Some((text, NotificationType::Warning));
+        self.notifications
+            .show(Some((text, NotificationType::Warning)));
     }
 
     /// Send `action` for integration `id`; what it said shows once the

@@ -41,10 +41,10 @@ impl App {
             return;
         }
         if arg.is_empty() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "Usage: /agent new [name] | /agent <number|name>".to_string(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         let target = arg
@@ -61,10 +61,10 @@ impl App {
         match target {
             Some(agent_id) => self.request_agent_switch(agent_id),
             None => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("No agent matching '{arg}'"),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }
@@ -86,10 +86,10 @@ impl App {
                     .iter()
                     .map(|d| d.name.as_str())
                     .collect();
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Usage: /spawn <permanent agent> ({})", available.join(", ")),
                     NotificationType::Warning,
-                ));
+                )));
             }
         }
     }

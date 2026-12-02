@@ -22,14 +22,14 @@ impl App {
     pub(super) fn insert_pasted(&mut self, text: &str) -> bool {
         let after = self.input.text.len().saturating_add(text.len());
         if after > MAX_INPUT_BYTES {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!(
                     "That paste is {}; the input holds at most {}. Nothing was pasted.",
                     megabytes(text.len()),
                     megabytes(MAX_INPUT_BYTES)
                 ),
                 NotificationType::Warning,
-            ));
+            )));
             return false;
         }
         let pos = self.input.cursor_pos.min(self.input.text.len());
@@ -39,7 +39,7 @@ impl App {
         let chars = text.chars().count();
         if chars > NOTED_CHARS {
             let lines = text.lines().count();
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 format!(
                     "Pasted {} characters ({} line{})",
                     thousands(chars),
@@ -47,7 +47,7 @@ impl App {
                     if lines == 1 { "" } else { "s" }
                 ),
                 NotificationType::Success,
-            ));
+            )));
         }
         true
     }

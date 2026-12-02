@@ -139,10 +139,10 @@ impl App {
         let id = node.id.clone();
         let seq = if node.kind == "run" { None } else { node.seq };
         if node.kind != "run" && seq.is_none() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "This node has no step to label".into(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         if let Some(tx) = &self.link.event_tx {
@@ -169,16 +169,16 @@ impl App {
             .find_map(|seq| self.records.items.iter().position(|r| r.seq == *seq));
         match (seqs.first(), found) {
             (None, _) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     "No kernel record linked to this node".into(),
                     NotificationType::Warning,
-                ));
+                )));
             }
             (Some(seq), None) => {
-                self.notifications.current = Some((
+                self.notifications.show(Some((
                     format!("Record #{seq} is not in the Record panel (another agent or session)"),
                     NotificationType::Warning,
-                ));
+                )));
             }
             (Some(_), Some(index)) => {
                 if self.show_kernel_record(index) {
@@ -214,10 +214,10 @@ impl App {
             })
         });
         let Some(path) = path else {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "No file linked to this node".into(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         };
         let root = self.sandbox.root().map(std::path::Path::to_path_buf);

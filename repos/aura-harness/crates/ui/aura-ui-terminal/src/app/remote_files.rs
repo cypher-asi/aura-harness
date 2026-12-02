@@ -120,10 +120,10 @@ impl App {
     /// as a plan document, at its todo when given, when `plan` is set.
     pub(super) fn read_remote_file(&mut self, file: &Path, plan: Option<Option<TodoFocus<'_>>>) {
         if self.machine_asleep() {
-            self.notifications.current = Some((
+            self.notifications.show(Some((
                 "The machine is asleep; its files can be read once it wakes".into(),
                 NotificationType::Warning,
-            ));
+            )));
             return;
         }
         let asked = self.link.event_tx.as_ref().is_some_and(|tx| {
@@ -326,7 +326,7 @@ mod tests {
         app.open_file(Path::new("/workspace/a.txt"));
         assert!(asked(&mut rx).is_empty());
         assert!(app.detail_view().is_none());
-        assert!(app.notifications.current.is_some());
+        assert!(app.notifications.current().is_some());
     }
 
     #[test]
