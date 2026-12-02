@@ -417,3 +417,7 @@ These are not done yet:
   `Access::Only { channels }` only applies where a caller passes one.
 - **OAuth sign-in flows** (`AuthKind::OAuth` is declared only), and
   **GitHub agent tools** (pull requests, issues).
+- **A Render Network integration and a secrets vault** (usernames and
+  passwords, per-secret access, audit, rotation, host-bound delivery to
+  cloud machines, the Postgres copy) are designed in
+  [render-network-and-vault.md](render-network-and-vault.md).
