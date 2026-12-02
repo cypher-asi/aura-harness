@@ -1,0 +1,290 @@
+# The chat panel, drawn natively on the desktop
+
+Status: proposal, waiting for the user's approval. Nothing here is built
+yet. This doc says how the desktop app's main chat panel is drawn today,
+what the wgpu side panels already give us, the design for a chat panel
+the desktop draws itself, the steps to get there, and what the user has
+to decide.
+
+Paths are relative to `repos/aura-harness/crates/`. `desktop/` is
+`surface/aura-desktop/src/`, `terminal/` is `ui/aura-ui-terminal/src/`.
+
+## 1. How the chat panel works today
+
+### One renderer, two screens
+
+The desktop app (`aura-desktop`: winit, wgpu 27, cosmic-text) has no UI
+of its own for the chat. Each window tab holds its own
+`aura_ui_terminal::App`, the same state machine the terminal runs. Every
+frame, `desktop/shell/refresh.rs::render_front` calls
+`aura_ui_terminal::render` into a ratatui backend that only keeps a cell
+grid (`desktop/grid.rs`). `desktop/paint/` then turns the grid's cells
+into quads (`desktop/scene.rs`), one shaped run per stretch of
+same-styled text, and the GPU draws them in one call
+(`desktop/gpu/`), or the CPU does (`desktop/raster.rs`). `RowCache`
+keeps each row piece's quads by what it holds, so a row that scrolled is
+the same quads lower down.
+
+So the chat is a grid of Geist Mono cells, 0.6 em by 1.3 em
+(`desktop/theme.rs`), with one exception, prose, described below.
+
+### How each part of the chat flows
+
+| Part | Where it is made | How the desktop shows it |
+|---|---|---|
+| Messages | `terminal/renderer/chat_lines/`: one `BlockLines` per block (a message, or a run of agent steps), a list of `ratatui::Line`s, kept in `ChatLineCache` by block id and revision | grid cells |
+| Prose (what the user and agents write) | wrapped with `ProseMeasure`, the desktop's Inter widths in cell units (`desktop/text/mod.rs::prose_cells`), then packed back into the cells it covers (`terminal/renderer/chat_panel/prose.rs::pack_prose`) and published as `ProseRow`s (`terminal/app/prose.rs`) | set again in Inter over the grid (`desktop/paint/brush/prose.rs`); list markers, quote bars and inline code stay on the cells |
+| Streaming replies | `chat_lines/stream/`: what comes before the last safe break is laid out once and kept; only the open paragraph or table is laid out again; an open code block highlights a line once (`stream/code.rs`) | grid cells, redrawn per frame of change |
+| Tool calls and groups | `terminal/renderer/activity/`: a one-line header or the full detail, steps grouped under a summary line, a running step's spinner and clock | grid cells; the spinner and shimmer are retouched in place (`desktop/paint/motion.rs`) |
+| Markdown and code blocks | `terminal/renderer/markdown*` (inline styles, tables, links, fields) and `segments.rs`; code highlighted by `components::syntax`, long code on other threads | grid cells, monospace |
+| Diffs, shell runs, boot console | `renderer/diff.rs`, `command.rs`, `boot/` | grid cells |
+| Header line | `chat_lines/header.rs`: `@ CO1 · 3m ago`, all of it in `theme.colors.secondary`, redrawn alone when the time reads differently (`ChatView::time_due`) | grid cells |
+| Working line | `chat_panel/live_tail.rs`: `⬢ Thinking… 12s` under the conversation | grid cells, the light sweep retouched in place |
+| User's messages | `chat_panel/user_band.rs` paints a band behind them | grid cells |
+| Input box | `terminal/renderer/input/`; editing in `app/line_edit.rs`, history, slash and mention menus, pasted images as chips | grid cells; keys arrive as crossterm events made from winit keys (`desktop/shell/keys.rs`) |
+| Scrolling | the App scrolls by whole rows (`app/scroll.rs`) | `desktop/shell/glide.rs` slides the body up to one row in pixels between them (`App::chat_scroll`, `App::chat_row_below`, `paint::Slide`) |
+| Scrollbar, lines below | `renderer/chrome.rs`, `chat_panel/below.rs` | grid cells |
+| Selection and copy | `app/selection.rs`: a drag over screen cells, rows kept by content row; copy reads the cells (`App::take_copy_text(buffer)`) | the pointer is turned into crossterm mouse events cell by cell (`desktop/shell/pointer/mod.rs`) |
+| Links, copy buttons, toggles | hits in cell columns: `app/chat_links.rs` (only web and mail links open), `app/chat_hits.rs` | the same mouse events |
+| Images | kitty graphics in a terminal that has them (`aura-ui-widgets/src/graphics`) | not drawn as pixels; no thumbnails |
+| IME | none | winit `Ime::Commit` is only noticed by the frame pacing; there is no preedit |
+
+### What the terminal and the desktop share
+
+Everything except the last step from cells to pixels: the `App`, the
+message model (`aura_ui_widgets::components::Message`, with its id and
+revision), the markdown, activity and syntax formatters, the line cache,
+and all behavior (following the tail, jumps from HISTORY, open and
+closed groups, link safety, approvals). The desktop adds only fonts,
+the prose face, pixel sliding and pointer translation.
+
+This is why the chat looks like a terminal on the desktop: wrapping,
+indentation, code blocks, headers and the input are all decided in
+cells, and prose is squeezed into the cells its Inter width rounds to.
+
+## 2. How the wgpu panels are built
+
+The desktop's "native" parts are switches on the `App`
+(`App::set_host_*`). With one on, the terminal UI still lays out the
+screen, leaves the hosted cells blank (marked `skip`) and hands the
+front end a description of what it would have drawn:
+
+| Switch | What is handed over | How the desktop draws it |
+|---|---|---|
+| `set_host_chrome` | title bars as `PaneChrome` | `desktop/chrome/`: boxes, tabs, expand and close, dividers you drag |
+| `set_host_panels` | side lists and documents as `PaneView` (`terminal/view.rs`: `ListView`, `ListRow`, `ListItem`, `DocView`) | `PaneView::draw` still lays the rows out in a ratatui buffer; `desktop/paint/panels.rs` and `paint/bands.rs` paint those rows at the taller list pitch and set item text in Inter. Clicks and the wheel go back through `App::panel_target_at` and `App::panel_wheel`. `AURA_DESKTOP_NATIVE_PANELS=0` turns it off |
+| `set_host_canvas` | the GRAPH tab's `FlowState` | `desktop/canvas/`: fully native cards and wires, pan and zoom by the pixel, clipped to `App::flow_canvas_clip` so menus stay on top |
+| `set_host_rings` | the context indicator | `desktop/context.rs`: the ring and its card |
+
+Native animation sits on top: chevrons turning and lists opening
+(`paint/fold.rs`, `shell/pointer/turn.rs`), the notice border gliding
+(`paint/notice.rs`), status lines sliding (`TextSlide`).
+
+What the chat panel can reuse as it is:
+
+- **Display list and GPU path.** `Scene`, `Quad` (solid, mask, image
+  fills, rounded corners), `Layers`, one instanced draw, the CPU
+  rasterizer for tests and machines without a GPU, presenting from its own
+  thread (`shell/present.rs`), frame pacing (`shell/pacing.rs`,
+  `shell/window/pacing.rs`).
+- **Text.** `TextSystem`: cosmic-text shaping into an LRU of runs, a
+  glyph atlas per size and sub-pixel position, the two families
+  (`Family::Mono`, `Family::Sans`), bold and italic, `Label` for one line,
+  `Measurer` for threads that only measure.
+- **Theme.** The terminal `Theme` mapped to pixel colors (`grid::Palette`,
+  `canvas::Colors`), font size and families from `AURA_DESKTOP_*`.
+- **Event model.** `Shell` is told things (keys, pointer, wheel, commands,
+  time), says whether it is dirty and when it next needs waking, and
+  leaves window-only work as `Effect`s (copy, open a link, start an
+  editor). Wheel easing constants and touchpad gain are in `glide.rs`.
+- **Tests.** Whole screens drawn offscreen by the CPU rasterizer
+  (`shell/snapshot/`, PNGs with `AURA_DESKTOP_SNAPSHOTS`, the GPU checked
+  against them with `AURA_DESKTOP_GPU=1`), and timings in `shell/bench/`
+  (`scroll.rs` already scrolls a long chat with a swarm streaming).
+
+What does not exist yet and the chat needs:
+
+- **Rich text layout.** `TextSystem` shapes one line in one face. The
+  chat needs a paragraph of mixed spans (regular, bold, italic, inline
+  code, links, agent codes) wrapped to a width in pixels, with the
+  break positions and the glyph positions kept for hits and selection.
+- **A layout model for the chat.** The panels still arrive laid out in
+  cells. The chat needs a description with no cells in it.
+- **Virtualizing a long scrollback.** The App lays out every block in
+  cells and draws only the rows on screen. The desktop has no index of
+  block heights in pixels.
+- **Text selection by glyph**, with copy from the model rather than
+  from cells.
+- **IME**: preedit drawing, `Window::set_ime_allowed`, and the cursor
+  area for the candidate window.
+- **Code block styling**: a filled box with rounded corners, the
+  language label and the copy button, highlighted spans as colored runs.
+- **Images**: the atlas only holds glyphs and shapes; thumbnails need
+  their own texture region or a second texture.
+
+## 3. Target design
+
+### One model, two front ends
+
+The terminal keeps its own chat renderer. Both front ends read one
+model of the chat, so behavior stays in one place:
+
+```mermaid
+flowchart LR
+    M[Message list in App] --> P[markdown + activity parsers]
+    P --> L[ChatLineCache: ratatui Lines]
+    P --> D[ChatDoc: blocks of elements]
+    L --> T[terminal: cells]
+    L --> G[desktop with the switch off: cells + prose rows]
+    D --> W[desktop chat module: pixels]
+```
+
+**`ChatDoc`**, new in `terminal/view/chat/`, beside `PaneView`, with no
+ratatui in it. It is a list of blocks, each keyed by its id and
+revision like `BlockLines`, and each a list of elements:
+
+- `Header { sender, at }`: the `@ name · time` line, its time text left
+  to the front end so it can tick on its own.
+- `Paragraph(Vec<Span>)`: spans of text with a style (strong, emphasis,
+  inline code, link with its index, agent code with its link).
+- `Heading { level, spans }`, `List { marker, depth, spans }`,
+  `Quote { depth, spans }`, `Rule`.
+- `Code { language, lines of highlighted spans, copy text }`.
+- `Table { header, rows, alignments }`.
+- `Image { id, size }`, `Notice`, `Error`, `Meta` (the turn's model,
+  tokens and cost line).
+- `Mono(Vec<Line>)`, the escape hatch: rows already laid out in cells,
+  as `ListRow::Lines` is for QUEUE. Tool steps and groups, diffs, shell
+  runs and the boot console start here and look exactly as they do now.
+
+The builder uses the parsers the line renderer already uses
+(`parse_content_segments`, the inline markdown parser, the activity
+summaries and `StepTally`), and keeps a block's elements until its
+revision moves. A streaming reply rebuilds only its open tail, as
+`stream/` does for lines. The terminal's wrapping code is not touched.
+
+**The host switch.** `App::set_host_chat(true)` makes the chat panel
+leave the conversation body blank and skipped, and publish:
+
+- `App::chat_view()`: the `ChatDoc`, the body and input rectangles, the
+  scroll anchor (a block id and pixel offset, not a row), hover and
+  open/closed groups;
+- a clip like `flow_canvas_clip`, so menus, modals, notices and the
+  mention menu are still drawn over the chat from the grid.
+
+It takes back what the front end reports: the blocks on screen (for
+"lines below", jumps and image loading), and actions: open link N of
+block B (still through `chat_links`' safety rules), copy code block K,
+toggle a group, open an image, and the scroll requests the page keys
+make. Keys, slash commands and everything outside the body are
+unchanged.
+
+**The desktop chat module**, new in `desktop/chat/`:
+
+| Part | Does |
+|---|---|
+| `layout` | wraps a block's elements to the body width with cosmic-text, in pixels; caches each block's layout by (id, revision, width, font size, theme) |
+| `index` | heights of all blocks as a prefix sum, so the blocks on screen are found by a search; blocks not yet laid out use an estimate, corrected without moving what is on screen |
+| `paint` | quads for the blocks on screen into `Layers`, clipped to the body; code boxes, the user band, quote bars, table rules |
+| `scroll` | pixel scroll anchored to a block, following the tail while at the bottom, wheel and touchpad eased with `glide`'s constants |
+| `hits` | the pointer on a link, copy button, toggle, image or header |
+| `select` | selection between two text positions (block, element, byte), drawn as rectangles, copied from the model |
+| `input` (later) | the input box drawn from the App's input state, with an IME preedit |
+
+`Mono` elements are painted with the grid painter's own brush, cell by
+cell, at the chat's left edge, so tool output keeps its columns.
+
+`AURA_DESKTOP_NATIVE_CHAT` turns it on. Off by default until the new
+panel matches the old, then on by default with `=0` as the way back for
+one release, then the prose-packing path is removed.
+
+### What happens to the terminal UI
+
+Nothing in what it shows. It keeps `ChatLineCache` and its cells. It
+gains the `ChatDoc` builder, which only runs while a front end hosts the
+chat. Phase 11 (optional) would later make the terminal's lines come
+from `ChatDoc` too, so the two never disagree; it is not needed for the
+desktop.
+
+## 4. Phases
+
+Each phase lands on main alone. Until phase 10, everything new is behind
+`AURA_DESKTOP_NATIVE_CHAT` or unused, and the current chat keeps working.
+
+| # | Phase | Main files | Tests | Size |
+|---|---|---|---|---|
+| 1 | `ChatDoc` model and its builder. Nothing calls it from the renderer yet | new `terminal/view/chat/`; reads `renderer/chat_lines/`, `renderer/markdown*`, `renderer/activity/` | unit tests on markdown and activity fixtures: paragraphs, lists, tables, code, links, agent codes, headers; a streaming reply rebuilt chunk by chunk equals one built whole | M |
+| 2 | Host switch and handover: `set_host_chat`, `chat_view`, blank body, overlay clip, actions back, anchor scroll | `renderer/chat_panel/*`, `app/chat_view.rs`, `app/mouse.rs`, `app/scroll.rs`, new `app/host_chat.rs` | App tests: switch off draws as today (existing snapshots unchanged); switch on leaves the body blank, keeps menus over it, publishes the doc; actions open only safe links | M |
+| 3 | Rich text layout: spans in several faces wrapped in pixels, break and glyph positions kept | `desktop/text/mod.rs`, new `desktop/chat/layout` | widths, wrap points, glyph positions, cache hits; measuring off the window thread | M-L |
+| 4 | Native read-only chat behind the switch: virtualized painting of all elements, `Mono` through the grid brush, header in secondary color, user band, code boxes | new `desktop/chat/{index,paint}`, `desktop/paint/mod.rs` (`View`), `desktop/shell/refresh.rs`, `shell/snapshot/` | CPU-raster snapshots of the chat screens with the switch on (GPU check with `AURA_DESKTOP_GPU=1`); a 2,000-message chat paints only what is on screen | L |
+| 5 | Scrolling: pixel scroll, scrollbar, lines below, follow the tail, HISTORY jumps and their flash, page keys | new `desktop/chat/scroll`, `shell/glide.rs`, `shell/pointer/mod.rs`, `shell/bench/scroll.rs` | jumps land on the block; a streaming reply keeps the view still unless at the bottom; bench scroll timings with a swarm streaming | M |
+| 6 | Pointer: hover, links, copy buttons, group toggles with the fold animation, real image thumbnails | `desktop/chat/hits`, `shell/pointer/*`, `scene.rs` and `text/atlas.rs` (images) | pointer tests for every hit kind; image snapshots | M |
+| 7 | Selection and copy: drag, double and triple click, select while scrolling, copy as the model's text | `desktop/chat/select`, `shell/pointer/*`, `shell/keys.rs` | round trips: select over prose, code, a mix and across blocks, and compare the copied text | M |
+| 8 | Streaming speed: lay out only the open tail of a reply, retouch the spinner and working line without a full repaint | `desktop/chat/layout`, `paint/motion.rs`, `shell/bench/` | a streamed 2,000-line block lays out each line once; bench chunk-to-frame time | S-M |
+| 9 | Native input box and IME: drawing from the App's input state, cursor, wrap, chips, stop button, preedit, candidate position | new `desktop/chat/input`, `shell/keys.rs`, `shell/window/mod.rs`, `terminal/renderer/input/*` | key and IME tests (preedit shown, commit typed once); input snapshots | M-L |
+| 10 | Cutover: on by default (`=0` turns it off) for one release, then remove `ProseRow`, `pack_prose` and the chat's `Slide` | `paint/brush/prose.rs`, `chat_panel/prose.rs`, `app/prose.rs`, `app/smooth.rs`, `shell/glide.rs` | the whole desktop suite; snapshots updated once | S, then M |
+| 11 | Optional: the terminal's lines come from `ChatDoc` | `renderer/chat_lines/*`, `renderer/markdown*` | the terminal's existing chat tests unchanged | L |
+
+### Phases that touch the same files
+
+Don't run these at the same time:
+
+- **1 and 11**: the chat formatters.
+- **2 and 9**: the chat panel renderer (`renderer/chat_panel/`, input).
+- **4, 5 and 6**: `shell/refresh.rs`, `paint/mod.rs`, the chat painter.
+- **5, 6 and 7**: `shell/pointer/*`.
+- **7 and 9**: `shell/keys.rs`.
+- **3 and 8**: `desktop/chat/layout`, `text/mod.rs`.
+
+These can run side by side: **1 with 3**, and the IME groundwork of 9
+(window and key plumbing, no drawing) with 4 to 6.
+
+Order: 1 and 3 together, then 2, 4, 5, 6, 7, 8, 9, 10, and 11 if wanted.
+
+None of the phases touch the side list's files (`paint/bands*`,
+`paint/panels.rs`, `terminal/view.rs` and its `view/` list rows,
+`renderer/agents/projects.rs`). Phase 1 adds `view/chat/` beside them,
+so it should wait for open side-list work there to land first.
+
+## 5. Risks
+
+- **Two layouts of one chat can disagree.** The App counts rows; the
+  desktop counts pixels. Jumps, "lines below" and the scrollbar must not
+  depend on rows while the chat is hosted, which is why the scroll is
+  anchored to a block and an offset.
+- **Long chats.** A true total height needs every block measured. The
+  plan is cached layouts plus estimates corrected in place; the
+  scrollbar may move a little as blocks above the view are measured.
+- **The glyph atlas fills faster** with more faces and sizes (headings,
+  bold, italic, mono and sans). It may need a second page or a larger
+  limit (`Atlas::set_limit`).
+- **Scope creep.** GRAPH, LOG, BENCH, the TERMINAL tab and detail views
+  (files, records, plans) over the chat stay on the grid. They are their
+  own work.
+- **Link safety.** The native chat opens links only through the App, so
+  `chat_links`' rule (web and mail only) holds on both front ends.
+- **Two paths cost upkeep** until the cutover: every chat change before
+  phase 10 lands in the line renderer and must show in `ChatDoc` too.
+  The builder sharing the parsers keeps that small.
+- **Accessibility and fonts.** Inter and Geist Mono stay the defaults;
+  right-to-left text and complex scripts come from cosmic-text but were
+  never tested in the chat.
+
+## 6. Decisions for the user
+
+1. **Where `ChatDoc` lives.** In `aura-ui-terminal` beside `PaneView`
+   (proposed: least churn), or in `aura-ui` so it is free of ratatui.
+2. **Tool steps, diffs and shell output.** Keep them fixed-width in the
+   native chat (proposed), or redraw them as cards later.
+3. **Input box face.** Proportional like the prose, or monospace as now.
+4. **Image thumbnails.** In scope for phase 6, or left out for now.
+5. **Copy.** Plain text or markdown, and whether one selection may span
+   several messages (proposed: plain text, may span).
+6. **Speed targets.** Proposed: scroll at 60 fps with frame p99 at most
+   8 ms on a 2,000-message chat; a streamed chunk on screen within 16 ms;
+   no full re-layout per chunk.
+7. **Cutover.** Whether the switch goes on by default after phase 7
+   (read, scroll, click, select) or only after phase 9 (input and IME),
+   and how long `=0` stays.
+8. **Phase 11.** Whether the terminal should later draw from `ChatDoc`
+   too.
