@@ -7,11 +7,17 @@
 //! which is captured at one size, so a new runner is resized to its own
 //! after it comes up. The repository's GitHub token reaches it only as its
 //! boxd secret, as for agent machines.
+//!
+//! A runner made, or woken from sleep, whose node runs another aura than
+//! the hub's cloud build gets the hub's before it starts: the runner lands
+//! with the merge queue the user runs. One found running may be landing,
+//! so it keeps its build until it next sleeps.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use aura_config::{MachineSize, QueueRunnerConfig};
+use aura_config::{BoxdToken, MachineSize, QueueRunnerConfig};
+use aura_core_protocol::cloud::GitClaim;
 use aura_exec_merge_queue::runner::{RunnerApi, RunnerSpec};
 
 use super::node_client::NodeClient;
@@ -63,16 +69,14 @@ impl CloudHub {
             .runner_plan(repo, config, &base.name, &status.secret)
             .await;
         let size = plan.size;
-        let machine = self
-            .runner_machine(&plan, base.aura_build.as_deref(), boot)
-            .await?;
+        let (machine, quiet) = self.runner_machine(&plan, boot).await?;
         let git = Self::git_claim(
             Some(target),
             Some(repo),
             Some(status.secret),
             identity.as_ref(),
         );
-        let (_, token) = self.fleet.claim_machine(&machine, git).await?;
+        let token = self.claim_runner(&machine, git, quiet, boot).await?;
         let spec = runner_spec(&machine.name, &repo.full_name());
         self.clone_on(&machine.name, &repo.https_url(), &spec)
             .await?;
@@ -93,36 +97,57 @@ impl CloudHub {
         })
     }
 
-    /// The runner's machine as `plan` says, up and at its size: woken or
-    /// made, and when made, given the hub's build if the snapshot's
-    /// (`made_with`) is older.
+    /// The runner's machine as `plan` says, up and at its size, and
+    /// whether nothing runs on it yet: made or woken just now, rather
+    /// than found running.
     async fn runner_machine(
         &self,
         plan: &RunnerPlan,
-        made_with: Option<&str>,
         boot: &BootReporter,
-    ) -> CloudResult<MachineInfo> {
+    ) -> CloudResult<(MachineInfo, bool)> {
         let provider = self.fleet.provider();
-        let (machine, fresh) = match ensure_runner(provider.as_ref(), plan).await? {
+        let (machine, quiet) = match ensure_runner(provider.as_ref(), plan).await? {
             Provisioned::Disabled => {
                 return Err(CloudError::InvalidResponse {
                     op: "queue runner",
                     message: "AURA_QUEUE_RUNNER is off".to_string(),
                 })
             }
-            Provisioned::Created(machine) => (machine, true),
-            Provisioned::Woken(machine) | Provisioned::Running(machine) => (machine, false),
+            Provisioned::Created(machine) | Provisioned::Woken(machine) => (machine, true),
+            Provisioned::Running(machine) => (machine, false),
         };
         await_up(provider.as_ref(), &machine.name, BootStage::Create, boot).await?;
         let machine = self.sized(machine, plan.size, boot).await?;
-        if fresh {
-            if let Some(binary) = self.build_to_install(made_with).await {
-                self.fleet
-                    .install_before_claim(&machine.name, &binary, boot)
-                    .await?;
-            }
+        Ok((machine, quiet))
+    }
+
+    /// Claim the runner's `machine` with `git`; the token the hub calls
+    /// it with. A `quiet` machine (nothing runs on it yet) whose node runs
+    /// another aura than the hub's cloud build is given the hub's first
+    /// and claimed again. When that install fails, it keeps its own.
+    async fn claim_runner(
+        &self,
+        machine: &MachineInfo,
+        git: Option<GitClaim>,
+        quiet: bool,
+        boot: &BootReporter,
+    ) -> CloudResult<BoxdToken> {
+        let (claimed, token) = self.fleet.claim_machine(machine, git.clone()).await?;
+        if !quiet {
+            return Ok(token);
         }
-        Ok(machine)
+        let Some(binary) = self.build_to_install(claimed.build.as_deref()).await else {
+            return Ok(token);
+        };
+        let installed = self
+            .fleet
+            .install_before_claim(&machine.name, &binary, boot)
+            .await;
+        if let Err(error) = installed {
+            tracing::warn!(machine = %machine.name, %error, "Could not give the merge queue runner the hub's aura build; it keeps its own");
+        }
+        let (_, token) = self.fleet.claim_machine(machine, git).await?;
+        Ok(token)
     }
 
     /// The plan of `repo`'s runner: the size the org's quota allows, the

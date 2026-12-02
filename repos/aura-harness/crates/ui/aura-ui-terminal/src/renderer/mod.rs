@@ -93,6 +93,11 @@ use ratatui::{
 /// outermost column would overhang the panel borders.
 pub(super) const EDGE_INSET: u16 = 1;
 
+/// Rows under the panels' bottom borders: the footer's. Every panel ends
+/// this many rows above the screen's last, so a front end that frames
+/// the grid can keep the space above the panels equal to the space below.
+pub const ROWS_UNDER_PANELS: u16 = hud::FOOTER_ROWS;
+
 /// Rows of a block that show more of a part cut short when clicked, each
 /// counted from the block's first line.
 type MoreRows = Vec<(usize, crate::components::MoreSection)>;

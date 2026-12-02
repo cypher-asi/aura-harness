@@ -3,7 +3,8 @@
 //! runner; each poll mirrors the runner's queue into the hub's, so the
 //! Queue tab and the agents' notices read the hub's queue as always; and
 //! the hub's processor may take the landing lease only once the runner
-//! couldn't be reached [`FALLBACK_MISSES`] times in a row.
+//! couldn't be reached [`FALLBACK_MISSES`] times in a row, or never, on a
+//! link [`RunnerLink::without_fallback`], until the runner is stopped.
 //!
 //! ## Invariants
 //!
@@ -12,9 +13,9 @@
 //!   (queueing is idempotent on branch and head).
 //! - One landing owner: the hub's lease is gated
 //!   ([`RemoteLease::with_takeover_gate`]); the gate opens only while the
-//!   runner is unreachable, and the lease still has to expire first. When
-//!   the runner answers again, the hub hands the lease back between
-//!   entries, with its queue.
+//!   runner is unreachable (with a fallback) or stopped, and the lease
+//!   still has to expire first. When the runner answers again, the hub
+//!   hands the lease back between entries, with its queue.
 //! - One hold by hand: the hub's queue file is its record. A hold or a
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
@@ -39,7 +40,8 @@ pub const FALLBACK_MISSES: u32 = 3;
 pub enum LinkState {
     /// The runner answers and lands
     Runner,
-    /// The runner missed `misses` polls; the hub waits
+    /// The runner missed `misses` polls; the hub waits (for good, on a
+    /// link without a fallback)
     Unreachable {
         /// Polls missed in a row
         misses: u32,
@@ -72,6 +74,8 @@ pub struct RunnerLink {
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     misses: AtomicU32,
+    /// Whether missed polls open the gate ([`FALLBACK_MISSES`])
+    fallback: bool,
     origins: Option<OriginFill>,
     stopped: AtomicBool,
 }
@@ -93,9 +97,19 @@ impl RunnerLink {
             lease,
             gate,
             misses: AtomicU32::new(0),
+            fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
         }
+    }
+
+    /// This link, never opening the gate for a runner that can't be
+    /// reached: merges wait for it, and only [`Self::stop`] gives the
+    /// queue to the hub.
+    #[must_use]
+    pub fn without_fallback(mut self) -> Self {
+        self.fallback = false;
+        self
     }
 
     /// This link, filling in with `fill` the origin of each entry the
@@ -255,7 +269,7 @@ impl RunnerLink {
     fn missed(&self, error: &super::RunnerError) -> LinkState {
         let misses = self.misses.fetch_add(1, Ordering::SeqCst) + 1;
         tracing::warn!(%error, misses, "The merge queue runner can't be reached");
-        if misses < FALLBACK_MISSES {
+        if misses < FALLBACK_MISSES || !self.fallback {
             return LinkState::Unreachable { misses };
         }
         if !self.gate.swap(true, Ordering::SeqCst) {

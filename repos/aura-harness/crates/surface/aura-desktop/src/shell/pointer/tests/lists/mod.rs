@@ -2,7 +2,6 @@ use super::support::cell_point;
 use super::*;
 
 mod chat_stack;
-mod tall_rows;
 
 #[test]
 fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {

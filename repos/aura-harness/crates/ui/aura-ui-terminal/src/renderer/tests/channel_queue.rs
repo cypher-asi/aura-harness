@@ -75,6 +75,7 @@ pub(super) fn zode_queue() -> MergeQueueView {
         web: None,
         paused: None,
         cleared: None,
+        runner: None,
     }
 }
 
@@ -368,6 +369,26 @@ fn test_an_empty_queue_names_its_own_target() {
     let text: String = lines.iter().map(ToString::to_string).collect();
     assert!(text.contains("merges into `trunk` one at a time"), "{text}");
     assert!(!text.contains("main"), "{text}");
+}
+
+#[test]
+fn test_the_queue_says_where_its_cloud_runner_lands_merges_under_the_repo() {
+    let mut app = queue_app();
+    let runner = "The cloud runner aura-queue-1a2b can't be reached; merges wait for it.";
+    send_queue(
+        &mut app,
+        MergeQueueView {
+            runner: Some(runner.to_string()),
+            ..zode_queue()
+        },
+    );
+    let queue = app.open_channel_queue().cloned();
+    let lines = super::super::channel_queue::queue_lines(queue.as_ref(), 400, &test_theme());
+    let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    let repo = text.iter().position(|line| line.contains("/src/zode"));
+    let said = text.iter().position(|line| line.contains(runner));
+    assert!(repo.is_some(), "{text:?}");
+    assert_eq!(said, repo.map(|at| at + 1), "{text:?}");
 }
 
 #[test]

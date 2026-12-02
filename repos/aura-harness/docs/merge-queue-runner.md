@@ -1,15 +1,17 @@
 # Merge queue runner and batching
 
 The merge queue ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue))
-lands one entry at a time from inside the hub app on the user's machine.
+landed one entry at a time from inside the hub app on the user's machine.
 This document designs two changes and measures what they buy:
 
-1. **A queue runner**: an opt-in, always-on aura node on one boxd machine
-   per repo that owns the queue (entries, landing, the queue file, a warm
+1. **A queue runner**: an always-on aura node on one boxd machine per
+   repo that owns the queue (entries, landing, the queue file, a warm
    cargo cache and its own GitHub access). The hub becomes its client.
+   It is the default for a repo on GitHub once a boxd key is set.
 2. **Batching**: several waiting entries tested as one combined merge,
    landed together at exactly the tested commit, and split by bisection
-   when the combination fails.
+   when the combination fails. A repo turns it on in its config; by
+   default each entry is tested and landed on its own.
 
 Neither changes the queue's guarantees. Above all, **the target only ever
 moves to a commit every check passed on**, and no entry is lost or landed
@@ -17,28 +19,37 @@ twice.
 
 Status:
 
-- Built: batching (`batch` in `.aura/merge-queue.toml`, default 4), the
-  landing lease (`aura_exec_merge_queue::lease`), the runner
+- Built: batching (`batch` in `.aura/merge-queue.toml`, default 1: one
+  entry at a time), the landing lease (`aura_exec_merge_queue::lease`), the runner
   (`aura_exec_merge_queue::runner::QueueRunner`, served by a cloud node
   at `/v1/queue/*`, called through `NodeClient` as a `RunnerApi`), the
   hub's side of it (`runner::RunnerLink`: journal, mirror, fallback,
   hand-back) and the runner machine (`aura_engine_cloud::queue_runner`:
   provisioning, idle policy, cost), all tested against git on a bare
   origin and the fake fleet provider.
-- The hub's wiring (`aura-app` `event_loop/factory/runner.rs`): with
-  `AURA_QUEUE_RUNNER=1` the hub starts the runner through its cloud hub
-  (`CloudHub::start_queue_runner`: base snapshot, resize, the hub's build,
-  a claim by machine name, the clone), routes pushes through
-  `RunnerLink`, mirrors the runner's queue with its finishes and holds
-  (`MergeQueue::mirror`), and lands itself only before the runner is up
-  or after it fell back. The PR scan runs on the lease holder
-  (`QueueRunner::scan_github` on the runner; the hub's scan is gated).
-  Off, the hub runs the queue exactly as before.
+- The hub's wiring (`aura-app` `event_loop/factory/runner.rs`): for a
+  repo on GitHub with a boxd key set, unless `AURA_QUEUE_RUNNER=0`, the
+  hub starts the runner through its cloud hub as soon as that is up
+  (`CloudHub::start_queue_runner`: base snapshot, resize, the hub's
+  build, a claim by machine name, the clone), routes pushes through
+  `RunnerLink`, and mirrors the runner's queue with its finishes and
+  holds (`MergeQueue::mirror`). The user's machine builds, tests and
+  lands nothing while the runner is on: the hub's gate starts shut, and
+  its link has no fallback (`RunnerLink::without_fallback`), so a runner
+  that is starting, can't be reached or can't start keeps merges waiting
+  (§4). The PR scan runs on the lease holder (`QueueRunner::scan_github`
+  on the runner; the hub's scan is gated). Off, or for a repo without
+  GitHub or a boxd key, the hub runs the queue exactly as before.
+- A runner made, or woken from sleep, whose node runs another aura build
+  than the hub's cloud build gets the hub's before it starts, so it lands
+  with the merge queue the user runs. One found running keeps its build
+  until it next sleeps, since it may be landing.
 - The HOST tab's MERGE QUEUE RUNNER row (state, size, cost per hour and
   today's estimated spend) and **stop queue runner** (`x`,
   `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
   lease and hands its queue to the hub, whose gate opens, and the
-  machine hibernates (`queue_runner::status::stop`).
+  machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
+  under the repo where merges land, or why they wait.
 
 ## 1. Where the time goes today
 
@@ -84,7 +95,7 @@ flowchart LR
     O[observe pushes] --> J[local journal<br/>merge-queue.json]
     J --> C[runner client]
     C --> T[Queue tab, agent notices]
-    J -. fallback .-> LP[local Processor]
+    J -. once stopped .-> LP[local Processor]
   end
   subgraph Runner["Queue runner (boxd machine)"]
     API["/api/queue/*"] --> Q[MergeQueue + Processor]
@@ -163,9 +174,17 @@ With the runner on, the hub:
    notices and the overlap warnings read that copy, so they behave the
    same whether the runner or the hub lands.
 3. **Doesn't land.** Its local processor's lease is gated
-   (`RemoteLease::with_takeover_gate`): it takes the lease only after the
-   runner missed three polls in a row (`FALLBACK_MISSES`) and its lease
-   expired.
+   (`RemoteLease::with_takeover_gate`), and the gate is shut from the
+   moment the queue opens, before the runner is up. The hub's link has no
+   fallback (`RunnerLink::without_fallback`): a runner that misses polls
+   or can't start keeps merges waiting, its HOST row says
+   `unreachable: merges wait` or `can't start: merges wait`, and the hub
+   starts it again every 2 minutes. Only the user's stop opens the gate.
+   A lease left by an earlier run of the hub, before a restart, isn't
+   taken back while the gate is shut: a gated lease renews only one it
+   holds itself, in this process. A link with a fallback (the library's
+   default) instead takes the lease once the runner missed three polls in
+   a row (`FALLBACK_MISSES`) and its lease expired.
 
 ## 5. The lease
 
@@ -228,9 +247,9 @@ switch-over, the new owner starts from the union of both (§6).
 |---|---|
 | Runner turned on | The hub finishes its running entry, releases the lease and calls `handoff` with its queue. The runner imports the entries it lacks, takes the lease and starts. |
 | Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
-| Runner unreachable, lease expired (≥ 12 min) | The hub takes the lease (epoch + 1), recovers its local copy (running entries go back in their place) and lands locally, as today. |
-| Runner back while the hub holds the lease | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
-| Runner turned off | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. |
+| Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
+| Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
+| Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
 
 The one stale case: the runner failed an entry after the hub's last
 mirror, then became unreachable. The hub still has the entry as queued,
@@ -240,8 +259,9 @@ tested. Nothing untested lands either way.
 
 ## 7. Batching
 
-`batch = N` in `.aura/merge-queue.toml` sets the largest batch: the
-default is 4, at most 8, and `batch = 1` turns batching off.
+`batch = N` in `.aura/merge-queue.toml` sets the largest batch, at most
+8. The default is 1: no batches, so each entry's own checks pass before
+it lands, one at a time.
 
 ### Building a batch
 
@@ -340,8 +360,9 @@ column keeps `s` fixed at `N`):
 
 Without the adaptive size, batching loses badly once more than a quarter
 of entries fail their checks; with it, the worst case stays within 15% of
-one at a time. The default is `N = 4`: nearly all of the gain at low
-failure rates, and small batches keep each bisection short. Conflicts,
+one at a time. `N = 4` gets nearly all of the gain at low failure rates,
+and small batches keep each bisection short; a repo that wants it sets
+it, and the default stays one at a time. Conflicts,
 closed PRs and already-landed entries cut the chain before any test, so
 they don't count towards `p`. The history file will tell the real check
 failure rate; until then, 34 of 75 ids not landing today is an upper
@@ -377,9 +398,11 @@ Idle options, for the user to choose:
 3. **Suspend (memory kept) after 5 minutes idle.** Wakes faster than
    hibernation; memory stays billed while suspended.
 
-No real runner is created until the user approves the size and the idle
-option. Everything is built and tested against the fake fleet provider
-(`aura_engine_cloud::fake::FakeProvider`) first.
+A runner is made for a repo on GitHub the first time its queue opens
+with a boxd key set, at `AURA_QUEUE_RUNNER_SIZE` or else the largest size
+the org's quota allows, and hibernates after `AURA_QUEUE_RUNNER_IDLE_SECS`
+with nothing to do (§9). Everything is built and tested against the fake
+fleet provider (`aura_engine_cloud::fake::FakeProvider`) first.
 
 ## 9. Config
 
@@ -388,7 +411,7 @@ is (`aura_config::QueueRunnerConfig`):
 
 | Variable | Default |
 |---|---|
-| `AURA_QUEUE_RUNNER` | off: the hub runs the queue |
+| `AURA_QUEUE_RUNNER` | on, for a repo on GitHub with a boxd key set; `0` (or `false`, `off`) has the hub run the queue |
 | `AURA_QUEUE_RUNNER_SIZE` | the largest size the org's boxd quota allows |
 | `AURA_QUEUE_RUNNER_IDLE` | `hibernate` (or `suspend`, `awake`) |
 | `AURA_QUEUE_RUNNER_IDLE_SECS` | `7200` |
@@ -411,7 +434,7 @@ The lease lasts 10 minutes and is renewed every minute
 
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
-batch = 4                # 1 = one at a time; at most 8
+batch = 1                # the default: one at a time; up to 8 tested together
 ```
 
 ## 10. Failure cases

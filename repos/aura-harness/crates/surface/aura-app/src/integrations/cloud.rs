@@ -119,6 +119,17 @@ pub fn cloud_configured() -> bool {
         || super::get().is_some_and(|service| service.has_stored_boxd_key())
 }
 
+/// [`cloud_configured`], reading the stored key now rather than as the
+/// last refresh found it: a caller at start may come before the first.
+/// Blocking file IO.
+#[must_use]
+pub fn cloud_configured_now() -> bool {
+    aura_config::cloud().is_configured()
+        || super::get()
+            .and_then(|service| service.stored_boxd_key())
+            .is_some_and(|key| !key.is_empty())
+}
+
 /// For `aura cloud status` and `setup` outside a session: `config` with
 /// the stored boxd key of the data directory `data_dir`, and its source.
 /// Blocking file IO.
