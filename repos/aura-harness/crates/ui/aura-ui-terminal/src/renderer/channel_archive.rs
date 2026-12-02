@@ -1,7 +1,7 @@
 //! The ACTIVE and ARCHIVED sections of a channel's MEMBERS. ACTIVE is one
-//! header row and a blank row under it, and starts open. ARCHIVED, once a
-//! member is archived, is a blank row then its header, and starts folded;
-//! opened, each archived member takes two rows as a member does, in gray:
+//! header row and starts open. ARCHIVED, once a member is archived, is
+//! its header on the next row and starts folded.
+//! Opened, each archived member takes two rows as a member does, in gray:
 //! the `@` of a member, the cloud when it had a cloud machine, the
 //! permanent agent it was an instance of, with its code at the right in
 //! the members' code column, then the task it did. A click on a header
@@ -10,18 +10,15 @@
 //!
 //! ```text
 //!  ▾  ACTIVE
-//!
 //!  @  rust-engineer             REN4
 //!     Working…
-//!
 //!  ▸  ARCHIVED
 //! ```
 
 use super::channel_side::{member_code, member_name};
 use super::text::display_width;
 use crate::app::HoverTarget;
-use crate::components::{CellState, StatusIcon};
-use crate::components::{HeadingGap, ListHeading};
+use crate::components::{CellState, ListHeading, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
 use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow};
@@ -51,23 +48,11 @@ pub(super) fn row(
     theme: &Theme,
 ) -> Option<ListRow> {
     if index == app.channel_active_header() {
-        return Some(section(
-            app,
-            index,
-            "ACTIVE",
-            app.channel_active_open(),
-            true,
-        ));
+        return Some(section(app, index, "ACTIVE", app.channel_active_open()));
     }
     let header = app.channel_archive_header()?;
     if index == header {
-        return Some(section(
-            app,
-            index,
-            "ARCHIVED",
-            app.channel_archive_open(),
-            false,
-        ));
+        return Some(section(app, index, "ARCHIVED", app.channel_archive_open()));
     }
     let member = channel
         .archived_members
@@ -77,20 +62,11 @@ pub(super) fn row(
     )))
 }
 
-/// A section header: its chevron, lit while the pointer is on it, and
-/// its blank row below the name (ACTIVE) or above it (ARCHIVED).
-fn section(app: &App, index: usize, label: &str, open: bool, name_first: bool) -> ListRow {
-    let gap = if name_first {
-        HeadingGap::Below
-    } else {
-        HeadingGap::Above
-    };
+/// A section header on one row: its chevron, lit while the pointer is on
+/// it.
+fn section(app: &App, index: usize, label: &str, open: bool) -> ListRow {
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
-    ListRow::Heading(
-        ListHeading::foldable(label, open)
-            .with_gap(gap)
-            .with_hover(hovered),
-    )
+    ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
 }
 
 /// An archived member, in gray, with the `@` of a member and the cloud
