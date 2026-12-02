@@ -379,6 +379,37 @@ fn first_mark(line: &Line<'_>) -> (String, Option<ratatui::style::Color>) {
         .unwrap_or_default()
 }
 
+/// Work not started yet is an empty box, in muted, and reads as pending.
+#[test]
+fn a_task_not_started_shows_an_empty_box() {
+    let app = App::new();
+    let theme = Theme::default();
+    let task = TaskView {
+        state: TaskState::Open,
+        ..TaskView::default()
+    };
+    assert_eq!(
+        first_mark(&task_line(&task, &app, &theme)),
+        ("☐".to_string(), Some(theme.colors.muted))
+    );
+    assert_eq!(
+        mark::TaskMark::of_task(TaskState::Open, false).word(),
+        "pending"
+    );
+    let todo = TodoView {
+        content: "Wire the middleware".to_string(),
+        state: TodoState::Pending,
+        assignee: None,
+        task: None,
+        proof: None,
+    };
+    assert_eq!(
+        first_mark(&todo_line(&todo, &theme)),
+        ("☐".to_string(), Some(theme.colors.muted))
+    );
+    assert_eq!(mark::TaskMark::of_todo(&todo).word(), "pending");
+}
+
 /// Done work gets the filled success dot. Closed work gets a green check
 /// and reads as done. Dropped work gets a muted barred circle.
 #[test]

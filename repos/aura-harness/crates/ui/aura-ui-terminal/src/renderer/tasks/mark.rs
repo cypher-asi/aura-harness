@@ -1,8 +1,8 @@
 //! The mark at the head of each TASKS row, and the word its detail row
-//! says for it. Live and ended work shows the shared status dots, as on
-//! MEMBERS. Work proved done gets the filled success dot. Work closed
-//! without proof gets a green check and reads as done. Dropped work gets
-//! a muted barred circle.
+//! says for it. Work not started yet is an empty box. Live and ended
+//! work shows the shared status dots, as on MEMBERS. Work proved done
+//! gets the filled success dot. Work closed without proof gets a green
+//! check and reads as done. Dropped work gets a muted barred circle.
 
 use crate::components::{StatusDot, StatusIcon};
 use crate::events::{TaskState, TodoState, TodoView};
@@ -14,12 +14,17 @@ pub(super) const CANCELLED_MARK: &str = "⊘";
 /// The mark of work the list calls done though it was only closed.
 const DONE_MARK: &str = "✓";
 
+/// The mark of work not started yet.
+const NOT_STARTED: &str = "☐";
+
 /// How a task or to-do stands, as its row marks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TaskMark {
-    /// A shared status dot: pending, working, done, failed, or a
-    /// failure a newer task made up for (off)
+    /// A shared status dot: working, done, failed, or a failure a newer
+    /// task made up for (off)
     Dot(StatusDot),
+    /// Not started
+    NotStarted,
     /// Dropped
     Cancelled,
     /// Settled with nothing to prove it done
@@ -31,7 +36,7 @@ impl TaskMark {
     /// A failure a newer task made up for (`stale`) is no longer an error.
     pub(super) const fn of_task(state: TaskState, stale: bool) -> Self {
         match state {
-            TaskState::Open => Self::Dot(StatusDot::Waiting),
+            TaskState::Open => Self::NotStarted,
             TaskState::Running => Self::Dot(StatusDot::Busy),
             TaskState::Completed => Self::Dot(StatusDot::Ok),
             TaskState::Failed if stale => Self::Dot(StatusDot::Off),
@@ -49,7 +54,7 @@ impl TaskMark {
             return Self::Dot(StatusDot::Ok);
         }
         match todo.state {
-            TodoState::Pending => Self::Dot(StatusDot::Waiting),
+            TodoState::Pending => Self::NotStarted,
             TodoState::InProgress => Self::Dot(StatusDot::Busy),
             TodoState::Cancelled => Self::Cancelled,
             TodoState::Completed | TodoState::Closed => Self::Closed,
@@ -60,6 +65,7 @@ impl TaskMark {
     pub(super) fn icon(self, theme: &Theme) -> StatusIcon {
         match self {
             Self::Dot(dot) => StatusIcon::new(dot.glyph(), dot.color(theme)),
+            Self::NotStarted => StatusIcon::new(NOT_STARTED, theme.colors.muted),
             Self::Cancelled => StatusIcon::new(CANCELLED_MARK, theme.colors.muted),
             Self::Closed => StatusIcon::new(DONE_MARK, theme.colors.success),
         }
@@ -68,7 +74,7 @@ impl TaskMark {
     /// What the row's detail says of it.
     pub(super) const fn word(self) -> &'static str {
         match self {
-            Self::Dot(StatusDot::Waiting) => "pending",
+            Self::Dot(StatusDot::Waiting) | Self::NotStarted => "pending",
             Self::Dot(StatusDot::Busy) => "working",
             Self::Dot(StatusDot::Ok) | Self::Closed => "done",
             Self::Dot(StatusDot::Failed) => "failed",
