@@ -175,6 +175,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
     match arrived {
         Arrived::Sweep => {
             stalls::sweep(state).await;
+            keep_going::sweep(state).await;
             recover::tick(state).await;
             local_git::refresh(state).await;
         }

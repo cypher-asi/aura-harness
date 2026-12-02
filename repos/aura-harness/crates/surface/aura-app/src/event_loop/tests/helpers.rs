@@ -14,6 +14,8 @@ pub(super) fn todo(content: &str) -> aura_exec_tools::todo::TodoItem {
         status: aura_exec_tools::todo::TodoStatus::InProgress,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     }
 }
 

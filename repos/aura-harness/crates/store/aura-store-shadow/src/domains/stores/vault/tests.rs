@@ -26,7 +26,7 @@ fn fill(store: &RocksStore) {
         .unwrap();
     let call = UseContext {
         integration: "runpod".to_string(),
-        agent: "a".to_string(),
+        agent: Some("a".to_string()),
         channel: None,
     };
     vault.use_secret(&name, &call).unwrap();

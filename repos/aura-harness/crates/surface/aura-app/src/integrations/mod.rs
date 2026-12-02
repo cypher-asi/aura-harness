@@ -1,12 +1,12 @@
 //! This process's integrations: the [`Registry`] of every integration
 //! (GitHub, boxd, and any added since), opened once at startup.
 //!
-//! - Credentials entered in the Integrations panel are sealed in
-//!   `<data_dir>/integrations/secrets.sealed` with the local store's own
-//!   key ([`crate::local_store::KeySource`], the OS keychain or
-//!   `AURA_STATE_KEY_FILE`), opened after the local store made it. When that key can't be had, they are kept
-//!   in memory for the session instead, with a WARN; never in plain
-//!   text.
+//! - Credentials entered in the Integrations panel are kept in the
+//!   local store's vault (`aura-store-vault`), each as
+//!   `integration.<id>`; `secrets.sealed` is moved in on the first start
+//!   with one. Without a sealed store they are sealed in that file, and
+//!   without even a key kept in memory for the session; never in plain
+//!   text ([`secrets`]).
 //! - Settings go in `<data_dir>/integrations/config.json`, and Render
 //!   Network's spend ledger in `render-network-ledger.json` beside it.
 //! - Kernels are built synchronously, so which integrations are
@@ -20,11 +20,11 @@
 use aura_agent_kernel::ToolModeClass;
 use aura_engine_integrations::builtin::{builtin, BuiltinOptions};
 use aura_engine_integrations::{
-    tool_name, IntegrationId, MemorySecrets, Registry, SealedSecrets, Secret, SecretStore,
-    SECRETS_FILE, SETTINGS_FILE,
+    tool_name, IntegrationId, Registry, Secret, SecretStore, SECRETS_FILE, SETTINGS_FILE,
 };
 use aura_exec_tools::{Tool, ToolExecutor};
 use aura_model::ToolDefinition;
+use aura_store_db::RocksStore;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -32,6 +32,7 @@ use tracing::{info, warn};
 
 pub mod cloud;
 mod credit;
+mod secrets;
 mod ui;
 pub(crate) use ui::act;
 
@@ -62,8 +63,8 @@ pub struct Integrations {
 /// Open this process's integrations under `data_dir`, once; later calls
 /// return the first. Starts a [`Integrations::refresh`] when a runtime
 /// is running.
-pub fn open(data_dir: &Path) -> Arc<Integrations> {
-    let service = SERVICE.get_or_init(|| Arc::new(Integrations::new(data_dir)));
+pub fn open(data_dir: &Path, store: Option<&RocksStore>) -> Arc<Integrations> {
+    let service = SERVICE.get_or_init(|| Arc::new(Integrations::new(data_dir, store)));
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         let service = Arc::clone(service);
         runtime.spawn(async move { service.refresh().await });
@@ -100,10 +101,22 @@ pub fn with_tools_for(mut tools: Vec<ToolDefinition>, agent: &str) -> Vec<ToolDe
 }
 
 impl Integrations {
-    /// The built-in integrations under `data_dir`.
-    pub fn new(data_dir: &Path) -> Self {
+    /// The built-in integrations under `data_dir`, their credentials in
+    /// `store`'s vault when it has one (blocking IO; see [`secrets`]).
+    pub fn new(data_dir: &Path, store: Option<&RocksStore>) -> Self {
+        let path = data_dir.join(DIR).join(SECRETS_FILE);
+        Self::with_secrets(data_dir, secrets::secret_store(data_dir, &path, store))
+    }
+
+    /// The built-in integrations under `data_dir` for a reader outside the
+    /// session, which only reads credentials (blocking IO).
+    pub fn read_only(data_dir: &Path) -> Self {
+        let path = data_dir.join(DIR).join(SECRETS_FILE);
+        Self::with_secrets(data_dir, secrets::read_only_store(data_dir, &path))
+    }
+
+    fn with_secrets(data_dir: &Path, secrets: Arc<dyn SecretStore>) -> Self {
         let dir = data_dir.join(DIR);
-        let secrets = secret_store(data_dir, &dir.join(SECRETS_FILE));
         let registry =
             match Registry::new(Arc::clone(&secrets)).with_settings_file(dir.join(SETTINGS_FILE)) {
                 Ok(registry) => registry,
@@ -238,27 +251,6 @@ impl Integrations {
         read(&self.github_token)
             .as_ref()
             .map(|secret| secret.expose().to_string())
-    }
-}
-
-/// The sealed store under the local store's key; in memory when that
-/// key can't be had.
-fn secret_store(data_dir: &Path, path: &Path) -> Arc<dyn SecretStore> {
-    // The local store made its key when it opened; only read it here.
-    let key = crate::local_store::KeySource::for_data_dir(data_dir).and_then(|source| {
-        source
-            .load()?
-            .ok_or_else(|| crate::local_store::LocalStoreError::Key {
-                location: source.describe(),
-                detail: "no key yet".to_string(),
-            })
-    });
-    match key {
-        Ok(key) => Arc::new(SealedSecrets::new(path.to_path_buf(), &key)),
-        Err(why) => {
-            warn!(%why, "No key to seal integration credentials; keeping them for this session only");
-            Arc::new(MemorySecrets::default())
-        }
     }
 }
 

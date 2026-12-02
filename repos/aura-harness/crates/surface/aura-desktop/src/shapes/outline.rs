@@ -38,6 +38,13 @@ impl Outline {
         self.at = Some(to);
     }
 
+    /// A cubic curve through `first` and `second` to `to`.
+    pub fn cubic_to(&mut self, first: Point, second: Point, to: Point) {
+        self.path
+            .cubic_to(first.x, first.y, second.x, second.y, to.x, to.y);
+        self.at = Some(to);
+    }
+
     pub fn close(&mut self) {
         self.path.close();
     }

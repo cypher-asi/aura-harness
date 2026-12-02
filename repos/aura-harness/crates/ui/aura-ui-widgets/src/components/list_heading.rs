@@ -145,7 +145,7 @@ impl ListHeading {
             (Some(edit), fold) => edit_row(width, fold, edit, (text, fill), theme),
             (None, Some(open)) => list_row(width, 0, chevron(open, theme), &label, cell, None),
             (None, None) if self.hovered => {
-                let lead = Span::styled(" ".repeat(ROW_INSET), fill);
+                let lead = Span::styled(format!("{:ROW_INSET$}", ""), fill);
                 let room = width.saturating_sub(2 * ROW_INSET);
                 let label = truncate_record_info(&label, room);
                 padded(vec![lead, Span::styled(label, text)], width, fill)
@@ -180,7 +180,7 @@ fn edit_row(
 ) -> Line<'static> {
     let mut spans = match fold {
         Some(open) => icon_lead(chevron(open, theme), fill),
-        None => vec![Span::styled(" ".repeat(ROW_INSET), fill)],
+        None => vec![Span::styled(format!("{:ROW_INSET$}", ""), fill)],
     };
     let lead: usize = spans.iter().map(Span::width).sum();
     let room = width.saturating_sub(lead + ROW_INSET).max(1);

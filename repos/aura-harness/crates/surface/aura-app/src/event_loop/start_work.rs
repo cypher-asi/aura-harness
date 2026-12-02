@@ -215,7 +215,10 @@ async fn turn_preamble(
         None
     };
     let todos = channels::is_coordinator(session.definition.as_deref())
-        .then(|| channels::open_todos_block(&session.todos))
+        .then(|| {
+            let on_it = channels::members_on_todos(&state.hub, agent_id);
+            channels::open_todos_block(&session.todos, &on_it)
+        })
         .flatten();
     channels::join_preamble([status, todos, digest])
 }

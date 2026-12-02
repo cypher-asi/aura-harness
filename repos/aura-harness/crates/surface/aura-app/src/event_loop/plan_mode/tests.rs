@@ -244,6 +244,8 @@ fn a_list_with_every_item_closed_is_dropped() {
         status,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     };
     let done = vec![item(TodoStatus::Completed), item(TodoStatus::Cancelled)];
     assert!(unfinished_todos(done).is_empty());
@@ -285,6 +287,8 @@ fn a_list_with_the_plans_todo_ids_is_its_build_list() {
         status,
         assignee: None,
         proof: None,
+        needs_user: None,
+        after: None,
     };
 
     // Status and content may change while building; the ids decide.

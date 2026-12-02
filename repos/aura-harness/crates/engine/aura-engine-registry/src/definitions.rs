@@ -99,6 +99,10 @@ const RETIRED_SEEDS: &[(&str, &str)] = &[
         COORDINATOR_DEFINITION,
         "71a0b1bf1bd11c0d72143a0b38b72db8bad7dd0b4096087bc5e0576dc2c820ce",
     ),
+    (
+        COORDINATOR_DEFINITION,
+        "4b23567e372b7d57fa6f138a5e1e17c892f0b0ca6cc40d8031941a8db7b3224c",
+    ),
 ];
 
 #[derive(Debug, Deserialize)]

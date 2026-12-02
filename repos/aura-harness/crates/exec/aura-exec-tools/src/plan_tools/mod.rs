@@ -206,6 +206,8 @@ pub fn todo_items(plan: &PlanFile) -> Vec<TodoItem> {
             status: todo.status,
             assignee: todo.assignee.clone(),
             proof: None,
+            needs_user: None,
+            after: None,
         })
         .collect()
 }

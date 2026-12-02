@@ -1,0 +1,32 @@
+# IBM Carbon icons
+
+The icons the AURA terminal UI and desktop app draw come from IBM's
+Carbon Design System:
+
+- Package: `@carbon/icons` 11.92.0
+- Source: <https://github.com/carbon-design-system/carbon/tree/main/packages/icons>,
+  fetched from <https://cdn.jsdelivr.net/npm/@carbon/icons@11.92.0/svg/32/>
+- Copyright IBM Corp.
+- License: Apache License 2.0, the full text in [`LICENSE`](LICENSE) next
+  to this file, copied from the package.
+
+## What we use
+
+Only the SVG path data (the `d` attribute) of these 32-unit icons, kept as
+strings in `src/icon/carbon.rs`:
+
+`add`, `close`, `send`, `stop`, `edit`, `copy`, `folder`, `folder--open`,
+`email`, `archive`, `tools`, `plug`, `screen`, `menu`, `maximize`,
+`minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
+`settings`, `search` and `bot`.
+
+## Changes (Apache-2.0 section 4(b))
+
+The SVG files are not bundled. `scripts/gen_carbon_icons.mjs` keeps each
+icon's path data, with runs of whitespace collapsed to one space, and
+nothing else: the `<svg>` wrapper and its attributes are dropped. The
+path data itself is unchanged. The `logo--*` icons, which show other
+companies' trademarks, are not used.
+
+To update, change `VERSION` or the list in the script and run
+`node repos/aura-harness/scripts/gen_carbon_icons.mjs`.
