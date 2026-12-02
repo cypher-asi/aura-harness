@@ -68,17 +68,17 @@ fn test_an_archived_members_chat_keeps_the_channel_and_it_has_nothing_to_fold() 
 #[test]
 fn test_clicking_a_header_folds_its_section_and_an_archived_member_opens() {
     let (_dir, mut app, mut rx) = app_with_archive();
-    // From row 5: ACTIVE, `co`, `re`, `sb`, then the ARCHIVED header on
-    // rows 13 and 14. Opening it puts `old` on rows 15 and 16.
+    // From row 5: ACTIVE, then `co`, `re`, `sb` on two rows each, then
+    // the ARCHIVED header on row 12. Opening it puts `old` on row 13.
     app.set_channel_member_rows_area(Rect::new(81, 5, 28, 14));
     app.click_channel_member(85, 5);
     assert!(!app.channel_active_open());
     assert_eq!(switch_request(&mut rx), None, "a header is no member");
     app.click_channel_member(85, 5);
     assert!(app.channel_active_open());
-    app.click_channel_member(85, 14);
+    app.click_channel_member(85, 12);
     assert!(app.channel_archive_open());
-    app.click_channel_member(85, 15);
+    app.click_channel_member(85, 13);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("old"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("old"));
     assert_eq!(app.selected_channel_member(), 4);

@@ -235,3 +235,67 @@ fn picks_of_other_projects_are_kept_for_later_runs() {
         vec![pick("p2", "bb"), pick("p1", "ab"), pick("p7", "elsewhere")]
     );
 }
+
+/// The selection a run left with `#zode` in a group called `work`.
+fn left_with_zode_in_work() -> LastSelection {
+    let (mut app, _rx) = app_with(None);
+    open_session(&mut app, vec![zode()], "aa");
+    let id = app.add_channel_group().expect("room for a group");
+    assert!(app.rename_channel_group(&id, "work"));
+    assert!(app.move_channel_to_group("c1", Some(&id)));
+    app.toggle_channel_group(&id);
+    app.last_selection()
+}
+
+#[test]
+fn groups_and_their_channels_are_saved_and_brought_back() {
+    let saved = left_with_zode_in_work();
+    let groups = &saved.channel_groups;
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        (
+            groups[0].name.as_str(),
+            groups[0].channels.as_slice(),
+            groups[0].folded
+        ),
+        ("work", ["c1".to_string()].as_slice(), true)
+    );
+    let (mut app, _rx) = app_with(Some(saved.clone()));
+    assert_eq!(app.channel_groups(), saved.channel_groups.as_slice());
+    assert_eq!(app.last_selection().channel_groups, saved.channel_groups);
+    open_session(&mut app, vec![zode()], "aa");
+    assert_eq!(app.last_selection().channel_groups, saved.channel_groups);
+}
+
+#[test]
+fn a_selection_change_is_handed_out_once() {
+    let (mut app, _rx) = app_with(None);
+    open_session(&mut app, vec![zode()], "aa");
+    assert!(
+        app.take_selection_change().is_some(),
+        "the first is handed out"
+    );
+    assert_eq!(app.take_selection_change(), None, "nothing changed");
+    let id = app.add_channel_group().expect("room for a group");
+    let changed = app.take_selection_change().expect("a group was made");
+    assert_eq!(changed.channel_groups[0].id, id);
+    assert_eq!(app.take_selection_change(), None);
+    assert!(app.remove_channel_group(&id));
+    let changed = app.take_selection_change().expect("the group went");
+    assert!(changed.channel_groups.is_empty());
+}
+
+#[test]
+fn a_refused_group_name_says_why_and_keeps_the_old_one() {
+    let (mut app, _rx) = app_with(None);
+    let first = app.add_channel_group().expect("room");
+    let second = app.add_channel_group().expect("room");
+    assert!(!app.rename_channel_group(&second, "new GROUP"));
+    assert!(!app.rename_channel_group(&first, "   "));
+    let names: Vec<&str> = app
+        .channel_groups()
+        .iter()
+        .map(|g| g.name.as_str())
+        .collect();
+    assert_eq!(names, ["New group", "New group 2"]);
+}

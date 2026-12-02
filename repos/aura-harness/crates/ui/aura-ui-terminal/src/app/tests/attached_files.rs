@@ -169,6 +169,7 @@ fn a_reloaded_message_shows_its_attachments() {
     let mut app = App::new();
     let mut data = MessageData::new(MessageRole::User, "see [file 1]");
     data.attachments = vec![AttachmentView {
+        upload_id: None,
         kind: AttachmentKind::File,
         name: "a.pdf".into(),
         media_type: "application/pdf".into(),

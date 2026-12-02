@@ -16,7 +16,7 @@ use crate::app::tab_bar::TabLayout;
 use crate::app::SideScope;
 use crate::app::{AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
 use crate::renderer::text::display_width;
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 pub(in crate::renderer) use draw::draw_centered;
 pub(super) use draw::render_panel_header;
 use ratatui::{layout::Rect, style::Color, Frame};
@@ -42,9 +42,13 @@ const EXPAND_MIN_WIDTH: u16 = 20;
 /// divider before it.
 const EXPAND_COLUMNS: u16 = 4;
 
-/// The expand button's glyph, and the one that restores the panel.
-const EXPAND_GLYPH: &str = "⤢";
-const RESTORE_GLYPH: &str = "⤡";
+/// The expand button's glyph, and the one that restores the panel. The
+/// terminal draws these bars only where the front end doesn't (it draws
+/// its own, with Carbon's icons), so they are always the plain glyphs.
+const EXPAND_GLYPH: &str = Icon::Maximize.fallback();
+const RESTORE_GLYPH: &str = Icon::Restore.fallback();
+/// The close button's glyph.
+const CLOSE_GLYPH: &str = Icon::Close.fallback();
 
 /// Narrowest bar with room for a scope button or an icon tab beside its
 /// tabs.
@@ -273,7 +277,7 @@ impl HeaderInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Title<'a> {
     /// What the panel shows, in capitals as the tab labels are:
-    /// `#ZODE`, `REVIEWER`, `RECORD #60`
+    /// `REVIEWER`, `COMPARE 2`, `RECORD #60`
     Name(&'a str),
     /// A file's or an image's path, as it is, since case matters in a
     /// path: `src/main.rs`

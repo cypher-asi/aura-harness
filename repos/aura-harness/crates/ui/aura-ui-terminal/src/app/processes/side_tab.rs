@@ -1,6 +1,7 @@
 //! The tabs of the right-hand panel below the Record panel.
 
 use super::super::tab_bar::TabLayout;
+use crate::icon::Icon;
 
 /// Views of the right-hand panel below the Record panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -110,14 +111,25 @@ impl SidePanelTab {
         }
     }
 
-    /// What a tab drawn as an icon shows instead of its label: HOST's
-    /// computer. Its second column is blank: one column is too narrow to
-    /// make a computer out, so the desktop window draws it across both.
+    /// The icon a tab drawn as an icon shows instead of its label:
+    /// HOST's computer.
     #[must_use]
-    pub const fn icon(self) -> Option<&'static str> {
+    pub const fn icon(self) -> Option<Icon> {
         match self {
-            Self::Host => Some("🖥 "),
+            Self::Host => Some(Icon::Computer),
             _ => None,
+        }
+    }
+
+    /// What the terminal draws for [`Self::icon`]: [`Icon::Computer`]'s
+    /// glyph, then a blank, since one column is too narrow to make a
+    /// computer out. The desktop window draws its own title bars, so
+    /// this is always the plain glyph.
+    #[must_use]
+    pub const fn icon_glyph(self) -> Option<&'static str> {
+        match self.icon() {
+            Some(_) => Some(COMPUTER_GLYPH),
+            None => None,
         }
     }
 
@@ -159,5 +171,19 @@ impl SidePanelTab {
         } else {
             TabLayout::new(Self::LABELLED, Self::label, Self::short_label, width)
         }
+    }
+}
+
+/// [`Icon::Computer`]'s plain glyph and the blank after it.
+const COMPUTER_GLYPH: &str = "🖥 ";
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn hosts_tab_draws_the_computers_glyph_and_a_blank() {
+        let glyph = SidePanelTab::Host.icon_glyph().unwrap_or_default();
+        assert_eq!(glyph, format!("{} ", Icon::Computer.fallback()));
     }
 }
