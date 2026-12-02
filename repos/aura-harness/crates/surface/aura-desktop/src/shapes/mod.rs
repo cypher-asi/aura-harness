@@ -1,5 +1,6 @@
 //! Characters drawn as shapes instead of font glyphs, as quads: box
-//! drawing, block elements, braille and the status symbols the UI uses.
+//! drawing, block elements, braille, the status symbols the UI uses and
+//! its icons (the private-use characters of [`aura_ui::icon::Icon`]).
 //!
 //! Lines and blocks are rectangles, so they become solid quads.
 //! Anything with a curve or a slant is drawn once, with tiny-skia, into
@@ -16,6 +17,7 @@
 )]
 
 mod cells;
+pub(crate) mod icon;
 mod outline;
 mod pen;
 mod sketch;
@@ -39,6 +41,9 @@ pub fn draw(
     cell: Rectangle,
     color: [u8; 4],
 ) -> bool {
+    if icon::draw_char(out, atlas, c, cell, color) {
+        return true;
+    }
     if let Some(edges) = box_edges(c) {
         lines(out, cell, edges, color);
         return true;
