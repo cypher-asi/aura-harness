@@ -427,5 +427,21 @@ fn holds(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize, cell: P
     !band.is_covered(cell.x, y)
 }
 
+/// The top of `band`'s row `k` as it is painted, in pixels below the top
+/// of the grid's first row, and the row's height: what [`cell_in_bands`]
+/// maps back from.
+#[cfg(test)]
+pub(crate) fn painted_row(
+    band: &ListBand,
+    metrics: Metrics,
+    cells: &[Cell],
+    cols: usize,
+    k: u16,
+) -> (f32, f32) {
+    let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
+    let top = f32::from(band.rows.start) * pitch.grid + pitch.top(k);
+    (top, pitch.top(k + 1) - pitch.top(k))
+}
+
 #[cfg(test)]
 mod tests;

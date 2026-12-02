@@ -54,6 +54,7 @@ mod code_colors;
 mod context_panel;
 mod copy_buttons;
 mod drag_scroll;
+mod edge_gaps;
 mod input_box;
 mod input_overlays;
 mod list_padding;
