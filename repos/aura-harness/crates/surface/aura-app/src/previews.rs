@@ -40,11 +40,6 @@ impl AppPreviews {
         self.keeper.links()
     }
 
-    /// The live links `agent` published.
-    pub(crate) fn links_of(&self, agent: AgentId) -> Vec<PreviewLink> {
-        self.keeper.list(agent)
-    }
-
     /// Start the sweep unless it runs.
     fn ensure_sweep(&self) {
         if self.sweeping.swap(true, Ordering::AcqRel) {
@@ -123,8 +118,8 @@ mod tests {
             .unwrap();
         assert_eq!(link.url, "http://localhost:5173");
         assert!(previews.sweeping.load(Ordering::Acquire));
-        assert_eq!(previews.links_of(agent), vec![link.clone()]);
+        assert_eq!(previews.list(agent), vec![link.clone()]);
         assert_eq!(previews.links(), vec![link]);
-        assert!(previews.links_of(AgentId::new([4; 32])).is_empty());
+        assert!(previews.list(AgentId::new([4; 32])).is_empty());
     }
 }
