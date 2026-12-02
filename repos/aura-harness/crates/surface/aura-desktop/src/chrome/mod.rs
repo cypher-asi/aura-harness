@@ -3,7 +3,8 @@
 //! each as wide as its label and always outlined, then the panel's info
 //! at the right end. A panel without tabs shows its title in a box with a
 //! faint edge; a panel with tabs outlines the box of the one it shows in
-//! the accent. Labels are never bold:
+//! the accent, which swipes stroke by stroke from box to box when another
+//! is shown (`tabs::TabStrip`). Labels are never bold:
 //! the shown tab's and the title in the content gray, the others muted. A
 //! bar over a view that closes, such as a file shown over the chat, ends
 //! in a close box; a panel that expands to fill the window has an expand
@@ -24,6 +25,7 @@
 pub(crate) mod glyphs;
 mod layout;
 mod quads;
+mod tabs;
 
 use crate::geom::{Color, Point, Rectangle};
 use crate::grid::{Metrics, Palette};
@@ -119,17 +121,11 @@ fn unpainted(cell: &ratatui::buffer::Cell) -> bool {
     cell.bg == ratatui::style::Color::Reset
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum Kind {
-    Title,
-    Tab(PaneTab),
-}
-
+/// A bar's title in its box.
 #[derive(Debug, Clone, PartialEq)]
 struct Boxed {
     rect: Rectangle,
     text: String,
-    kind: Kind,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,8 +141,10 @@ struct BarLayout {
     pane: Pane,
     /// Inside the frame
     rect: Rectangle,
-    active: Option<PaneTab>,
-    boxes: Vec<Boxed>,
+    /// The title, for a bar that has one, first
+    title: Option<Boxed>,
+    /// The bar's tabs
+    tabs: tabs::TabStrip,
     info: Option<Info>,
     /// The close box, for bars that close what they show
     close: Option<Rectangle>,
@@ -154,18 +152,6 @@ struct BarLayout {
     expand: Option<(Rectangle, bool)>,
     /// The `*` box, and whether it is on
     scope: Option<(Rectangle, bool)>,
-    /// The box of the tab drawn as its icon, and the tab
-    icon_tab: Option<(Rectangle, PaneTab)>,
-    /// The boxes of more tabs drawn as their icons, left of `icon_tab`,
-    /// from left to right
-    lead_icon_tabs: Vec<(Rectangle, PaneTab)>,
-}
-
-impl BarLayout {
-    /// Every tab drawn as its icon and its box, from left to right.
-    fn icons(&self) -> impl Iterator<Item = (Rectangle, PaneTab)> + '_ {
-        self.lead_icon_tabs.iter().copied().chain(self.icon_tab)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,13 +243,7 @@ impl Chrome {
         self.layout
             .bars
             .iter()
-            .find_map(|bar| {
-                let labelled = bar.boxes.iter().find(|boxed| boxed.kind == Kind::Tab(tab));
-                labelled.map(|boxed| boxed.rect).or_else(|| {
-                    let icon = bar.icons().find(|&(_, icon)| icon == tab);
-                    icon.map(|(rect, _)| rect)
-                })
-            })
+            .find_map(|bar| bar.tabs.rect(tab))
             .map(|rect| Point::new(rect.center_x(), rect.center_y()))
     }
 

@@ -56,6 +56,7 @@ fn clicking_the_wrench_opens_bench_and_lights_it() {
     );
     assert_eq!(app.agents_tab(), AgentsTab::Bench);
 
+    app.settle_tab_swipes();
     let buffer = render_buffer(&mut app, 120);
     let (column, row) = wrench_cell(&buffer);
     let lit = buffer[(column, row)].style();

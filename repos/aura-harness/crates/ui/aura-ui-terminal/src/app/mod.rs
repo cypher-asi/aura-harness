@@ -97,6 +97,7 @@ mod smooth;
 mod status;
 mod switching;
 pub mod tab_bar;
+mod tab_swipe;
 mod ticks;
 pub(crate) mod todo_drawer;
 pub(crate) use chat_waiting::{ChatWaiting, LOADING};
@@ -379,6 +380,8 @@ pub struct App {
     pub(super) log: run_log::LogState,
     /// What working members are doing, and the swipes between those lines
     now: now_line::NowState,
+    /// The accents of the panels' tab bars, swiping between tabs
+    tab_swipes: tab_swipe::TabSwipes,
 }
 
 /// Columns of the " + " at the right end of a project's row, which adds an

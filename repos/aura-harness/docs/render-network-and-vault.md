@@ -1,8 +1,11 @@
 # Render Network and a secrets vault
 
-Status: **design, not built.** Nothing here is built yet. Each phase in
-section 5 lands on its own once the user has decided the questions in
-section 7.
+Status: **design, R1 partly built.** R1 is built behind a seam that
+makes no Render call: the token, the manifest, the tools, the limits,
+the ledger and the watchdog, tested against a fake backend. It waits on
+Phase 0 for Render's API reference (see `docs/integrations.md`, "Render
+Network"). Nothing else here is built yet. Each phase in section 5 lands
+on its own once the user has decided the questions in section 7.
 
 This doc covers two linked features:
 
