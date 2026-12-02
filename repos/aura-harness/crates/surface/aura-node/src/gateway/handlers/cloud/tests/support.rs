@@ -61,6 +61,7 @@ pub(super) fn cloud_state_in(
 pub(super) fn claim(state: &RouterState) {
     state.cloud.apply_claim(
         NodeClaim {
+            vault_env: Vec::new(),
             node_id: "aura-re36-3f9c".into(),
             node_token: NODE_TOKEN.into(),
             mesh_token: "mesh-token-for-tests-0123".into(),

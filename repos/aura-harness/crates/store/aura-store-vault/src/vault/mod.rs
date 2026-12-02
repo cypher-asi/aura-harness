@@ -3,6 +3,7 @@
 //! The operations are split by concern: changes in `write.rs`, uses and
 //! reads in `read.rs`, `rekey` and pruning in `rekey.rs`.
 
+mod deliver;
 mod read;
 mod rekey;
 mod write;

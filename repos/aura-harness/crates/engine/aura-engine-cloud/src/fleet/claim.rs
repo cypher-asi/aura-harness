@@ -6,7 +6,9 @@ use crate::error::{CloudError, CloudResult};
 use crate::names::{self, LABEL_OWNER};
 use crate::provider::{MachineInfo, MachineStatus};
 use aura_config::BoxdToken;
-use aura_core_protocol::cloud::{GitClaim, NodeClaim, NodeClaimed, PlanTemplate, NODE_PROTOCOL};
+use aura_core_protocol::cloud::{
+    GitClaim, NodeClaim, NodeClaimed, PlanTemplate, VaultEnv, NODE_PROTOCOL,
+};
 use aura_core_types::time::now_ms;
 use aura_core_types::{VmEvent, VmPayload};
 use std::time::Instant;
@@ -65,6 +67,7 @@ pub(super) struct ClaimTarget {
     pub(super) ledger: String,
     pub(super) owner: String,
     pub(super) plans: Vec<PlanTemplate>,
+    pub(super) vault_env: Vec<VaultEnv>,
     pub(super) git: Option<GitClaim>,
 }
 
@@ -177,6 +180,7 @@ impl VmFleet {
             plans: target.plans.clone(),
             git: target.git.clone(),
             public_url: Some(target.machine.url()),
+            vault_env: target.vault_env.clone(),
         }
     }
 
@@ -192,6 +196,7 @@ impl VmFleet {
             ledger: entry.ledger.clone(),
             owner: entry.owner.clone(),
             plans: entry.plans.clone(),
+            vault_env: entry.vault_env.clone(),
             git: entry.git.clone(),
         })
     }
@@ -334,6 +339,7 @@ impl VmFleet {
             Entry {
                 owner,
                 plans,
+                vault_env: Vec::new(),
                 plans_sent: false,
                 attached: Vec::new(),
                 git,
