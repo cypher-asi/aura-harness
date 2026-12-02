@@ -5,6 +5,24 @@ use aura_ui::events::AgentSummary;
 use aura_ui_terminal::{AnimationPace, Load};
 use std::time::Duration;
 
+#[path = "dock_tests.rs"]
+mod dock_tests;
+
+impl Shell {
+    /// The grid as text, a line per row, as the window shows it.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        let drawn = self.cells.len() / usize::from(self.cols.max(1));
+        for y in (0..self.rows).take(drawn) {
+            for cell in self.shown_row(y).iter() {
+                out.push_str(cell.symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
 pub(super) struct Stage {
     pub shell: Shell,
     pub events: mpsc::Receiver<UiEvent>,

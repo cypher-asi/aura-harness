@@ -34,6 +34,7 @@ mod theme;
 use anyhow::Context;
 use aura_app::session::SessionOptions;
 use aura_core_modes::{AgentMode, ApprovalLevel};
+use aura_ui_terminal::PowerExit;
 use std::path::PathBuf;
 use std::time::Instant;
 use tracing_subscriber::EnvFilter;
@@ -96,11 +97,29 @@ fn open_on_last(options: &mut SessionOptions) -> std::path::PathBuf {
 /// `mode` (or `AURA_DEFAULT_MODE`), and return once the window closes
 /// and the session has shut down. Must run on the main thread.
 ///
+/// The power menu ends it its own ways: Restart starts the app again in
+/// place of this process once the session has shut down, and Force quit
+/// exits the process as soon as the window closes (`docs/power-menu.md`).
+///
 /// # Errors
 ///
 /// Fails when the workspace can't be opened, the session doesn't start,
-/// or the window can't be created.
+/// the window can't be created, or a restart can't start the app.
 pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> {
+    // Before the window moves into its workspace: a restart starts where
+    // this app started.
+    let relaunch = aura_app::power::Relaunch::capture();
+    if run_window(args, mode)? != Some(PowerExit::Relaunch) {
+        return Ok(());
+    }
+    let relaunch = relaunch.context("reading how the app was started")?;
+    tracing::info!(exe = %relaunch.exe.display(), "Restarting");
+    relaunch.exec().context("starting the app again")
+}
+
+/// [`run`]'s window and session, until both have ended; how a power
+/// menu said the app ends, when one did.
+fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<Option<PowerExit>> {
     let launched = Instant::now();
     init_tracing(args.verbose);
 
@@ -152,10 +171,21 @@ pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> 
         selection_file,
     };
     let result = shell::run(handles, &options, launched);
+    leave_on_force_quit(&result);
     if let Some(task) = task {
         runtime.block_on(task.finish())?;
     }
     result.context("desktop window failed")
+}
+
+/// Exit the process at once when the window closed for a force quit,
+/// which stops nothing: no session shutdown, and no runtime teardown,
+/// which would wait for the threads still working.
+fn leave_on_force_quit(closed: &anyhow::Result<Option<PowerExit>>) {
+    if matches!(closed, Ok(Some(PowerExit::Force))) {
+        tracing::warn!("Force quit");
+        std::process::exit(0);
+    }
 }
 
 fn init_tracing(verbose: bool) {

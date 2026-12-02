@@ -78,13 +78,15 @@ pub enum Icon {
     Agent,
     /// A key, for secrets (`password`)
     Key,
+    /// Shut down, restart or force quit the app (`power`)
+    Power,
     /// The user, their profile (`user`)
     User,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -110,6 +112,7 @@ impl Icon {
         Self::Search,
         Self::Agent,
         Self::Key,
+        Self::Power,
         Self::User,
     ];
 
@@ -141,6 +144,7 @@ impl Icon {
             Self::Search => "⌕",
             Self::Agent => "@",
             Self::Key => "⚿",
+            Self::Power => "⏻",
             Self::User => "☺",
         }
     }
@@ -178,7 +182,8 @@ impl Icon {
             Self::Search => "\u{10F016}",
             Self::Agent => "\u{10F017}",
             Self::Key => "\u{10F018}",
-            Self::User => "\u{10F019}",
+            Self::Power => "\u{10F019}",
+            Self::User => "\u{10F01A}",
         }
     }
 
@@ -239,6 +244,7 @@ impl Icon {
             Self::Search => "search",
             Self::Agent => "bot",
             Self::Key => "password",
+            Self::Power => "power",
             Self::User => "user",
         }
     }
@@ -271,6 +277,7 @@ impl Icon {
             Self::Search => carbon::SEARCH,
             Self::Agent => carbon::AGENT,
             Self::Key => carbon::KEY,
+            Self::Power => carbon::POWER,
             Self::User => carbon::USER,
         }
     }

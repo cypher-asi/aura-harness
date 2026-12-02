@@ -1,8 +1,8 @@
 //! The app shell in the window: the dock and the shortcuts reach Profile
 //! and Settings, whose screens show no chat.
 
-use super::keys::Press;
-use super::tests::stage;
+use super::super::keys::Press;
+use super::stage;
 use aura_ui_terminal::ShellApp;
 use winit::keyboard::{ModifiersState, NamedKey};
 

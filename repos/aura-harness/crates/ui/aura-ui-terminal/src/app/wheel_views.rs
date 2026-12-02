@@ -190,6 +190,7 @@ impl App {
                 let scroll = self.archived.scroll;
                 self.archived.scroll = self.wheel_list(WheelList::Archive, scroll, delta);
             }
+            AgentsTab::Integrations if self.vault_open() => self.scroll_vault(delta),
             AgentsTab::Integrations => {
                 let scroll = self.integrations.scroll;
                 self.integrations.scroll = self.wheel_list(WheelList::Integrations, scroll, delta);

@@ -12,6 +12,7 @@ mod context;
 mod folder_picker;
 mod help;
 mod model_selector;
+mod power;
 mod project_info;
 
 pub(super) use channel_form::placement_name;
@@ -28,6 +29,7 @@ use ratatui::Frame;
 pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let area = match app.modal() {
         None => None,
+        Some(ModalKind::Power) => power::render(frame, app, theme),
         Some(ModalKind::Approval) => approval::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::Help)) => Some(help::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::ModelSelector)) => {

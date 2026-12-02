@@ -70,7 +70,7 @@ pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
     ContextIndicator, ContextShare, DockCell, HostedWorkflow, InboxRow, LastSelection, ListBand,
     ListPitch, MemberRow, NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab,
-    PanelLink, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SettingsArea, ShellApp,
+    PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SettingsArea, ShellApp,
     SidePanelTab, SideScope, TextSlide, WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove,
     WorkspaceTarget, SELECTION_FILE,
 };
