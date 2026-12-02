@@ -241,11 +241,11 @@ fn a_click_on_an_info_heading_folds_its_section_in_the_window() {
     let mut h = stage();
     channel_info(&mut h);
     assert!(find_text(&h, "Ship the zode").is_some(), "open at first");
-    h.shell.pointer_moved(point_of(&h, "▾  CHANNEL"));
+    h.shell.pointer_moved(point_of(&h, &format!("{}  CHANNEL", aura_ui::icon::Icon::FoldOpen.hosted())));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
     h.shell.frame(h.now);
-    assert!(find_text(&h, "▸  CHANNEL").is_some(), "its chevron turns");
+    assert!(find_text(&h, &format!("{}  CHANNEL", aura_ui::icon::Icon::FoldClosed.hosted())).is_some(), "its chevron turns");
     assert!(
         find_text(&h, "Ship the zode").is_none(),
         "its lines fold away"

@@ -128,3 +128,7 @@ pub(super) const USER: &[&str] = &[
 ];
 /// Carbon's `subtract`.
 pub(super) const SUBTRACT: &[&str] = &["M8 15H24V17H8z"];
+/// Carbon's `chevron--right`.
+pub(super) const CHEVRON_RIGHT: &[&str] = &["M22 16 12 26 10.6 24.6 19.2 16 10.6 7.4 12 6z"];
+/// Carbon's `chevron--down`.
+pub(super) const CHEVRON_DOWN: &[&str] = &["M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"];

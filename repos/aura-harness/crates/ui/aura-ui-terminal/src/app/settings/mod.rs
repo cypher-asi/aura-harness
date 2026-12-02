@@ -4,7 +4,7 @@
 //!
 //! | Area          | What is in it |
 //! |---------------|---------------|
-//! | Appearance    | Day or night mode, the main panel's border lines |
+//! | Appearance    | Day or night mode, the main panel's border lines, the icon font |
 //! | Models        | The model, the thinking level, the plan fallback |
 //! | Permissions   | The work mode and approval level of the agent on screen, its policies |
 //! | Notifications | The bell, desktop notifications, how long a turn runs before it alerts |
@@ -106,7 +106,9 @@ impl App {
     /// Change the setting `action` stands for, a choice stepping `step`.
     pub(super) fn run_setting(&mut self, action: RowAction, step: Step) {
         match action {
-            RowAction::Night | RowAction::PanelBorders => self.step_appearance(action),
+            RowAction::Night | RowAction::PanelBorders | RowAction::IconFont => {
+                self.step_appearance(action);
+            }
             RowAction::Bell | RowAction::DesktopNotify | RowAction::NotifyAfter => {
                 self.step_alerts(action, step);
             }

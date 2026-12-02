@@ -50,6 +50,10 @@ pub struct ListItem {
     /// Buttons drawn left of the end while the pointer is on the row,
     /// as PROJECTS' archive button
     pub buttons: Vec<ItemButton>,
+    /// The buttons are their icons' private-use characters, for a front
+    /// end that draws icons itself (`AgentButton::drawn`), set for the
+    /// whole list by `ListView::with_icons`
+    pub icons: bool,
     /// Its cloud, in the end's cloud column, when it runs in the cloud
     pub cloud: Option<ItemCloud>,
     /// The row under the name, what a two-row item says about itself
@@ -159,6 +163,7 @@ impl ListItem {
             end: None,
             end_color: None,
             buttons: Vec::new(),
+            icons: false,
             cloud: None,
             second: None,
             plain_second: false,
@@ -262,7 +267,7 @@ impl ListItem {
                     (&self.name, self.badge.as_ref().map(ItemBadge::row)),
                     cell,
                     (&end, self.cloud.as_ref().map(ItemCloud::row)),
-                    &buttons,
+                    (&buttons, self.icons),
                 )
             }
             None => list_row_ending(

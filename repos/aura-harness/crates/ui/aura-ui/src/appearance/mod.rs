@@ -1,5 +1,6 @@
-//! How the app looks, as the user chose it: day or night, and whether the
-//! main panels draw their border lines. Every front end reads the same
+//! How the app looks, as the user chose it: day or night, whether the
+//! main panels draw their border lines, and whether a terminal's font
+//! draws the icons. Every front end reads the same
 //! [`Appearance`] and keeps it in one file between runs.
 //!
 //! This module draws nothing: the terminal UI turns an [`Appearance`] into
@@ -17,7 +18,7 @@
 //! ## Failure modes
 //!
 //! A missing, unreadable, oversized or corrupt file reads as
-//! [`Appearance::default`] (night, borders on), which is how the app
+//! [`Appearance::default`] (night, borders on, no icon font), which is how the app
 //! looked before it had a choice. Saving writes a temporary file and
 //! renames it over the old one, so a crash mid-write leaves the previous
 //! choice, never half of one.
@@ -88,6 +89,12 @@ pub struct Appearance {
     /// Whether the main panels draw their border lines. Off, the lines go
     /// blank but the panels keep their size.
     pub panel_borders: bool,
+    /// Whether the terminal's font draws IBM Carbon's icons at their
+    /// private-use codepoints (`aura_ui::icon::Icon::hosted`), so a
+    /// terminal writes those instead of the plain glyphs. Off by default:
+    /// most fonts have nothing there. The desktop draws the icons itself
+    /// either way.
+    pub icon_font: bool,
 }
 
 impl Default for Appearance {
@@ -95,6 +102,7 @@ impl Default for Appearance {
         Self {
             mode: ThemeMode::Night,
             panel_borders: true,
+            icon_font: false,
         }
     }
 }

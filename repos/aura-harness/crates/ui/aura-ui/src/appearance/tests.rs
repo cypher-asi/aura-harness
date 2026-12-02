@@ -5,6 +5,7 @@ fn default_is_night_with_borders() {
     let appearance = Appearance::default();
     assert_eq!(appearance.mode, ThemeMode::Night);
     assert!(appearance.panel_borders);
+    assert!(!appearance.icon_font);
 }
 
 #[test]
@@ -12,9 +13,13 @@ fn round_trips_through_json() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         panel_borders: false,
+        icon_font: true,
     };
     let text = serde_json::to_string(&appearance).unwrap();
-    assert_eq!(text, r#"{"mode":"day","panel_borders":false}"#);
+    assert_eq!(
+        text,
+        r#"{"mode":"day","panel_borders":false,"icon_font":true}"#
+    );
     assert_eq!(Appearance::parse(&text), appearance);
 }
 
@@ -40,7 +45,9 @@ fn reads_aliases_and_missing_or_unknown_fields() {
         let appearance = Appearance::parse(text);
         assert_eq!(appearance.mode, mode, "{text}");
         assert_eq!(appearance.panel_borders, borders, "{text}");
+        assert!(!appearance.icon_font, "older files have no icon font: {text}");
     }
+    assert!(Appearance::parse(r#"{"icon_font":true}"#).icon_font);
 }
 
 #[test]
@@ -73,6 +80,7 @@ fn saves_into_a_new_folder_and_loads_back() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         panel_borders: false,
+        icon_font: false,
     };
     appearance.save(&path).unwrap();
     assert_eq!(Appearance::load(&path), appearance);

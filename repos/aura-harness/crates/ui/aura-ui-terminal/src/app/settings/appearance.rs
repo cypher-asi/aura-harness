@@ -1,8 +1,10 @@
-//! The Appearance area: day or night mode, and the main panels' border
-//! lines. Both go through the theming engine's API ([`App::appearance`],
-//! [`App::toggle_theme_mode`], [`App::set_panel_borders`]): the front end
-//! takes the change, redraws with the new theme and keeps it for the next
-//! run.
+//! The Appearance area: day or night mode, the main panels' border lines,
+//! and in a terminal whether its font draws Carbon's icons. All go through
+//! the theming engine's API ([`App::appearance`],
+//! [`App::toggle_theme_mode`], [`App::set_panel_borders`],
+//! [`App::set_icon_font`]): the front end takes the change, redraws with
+//! the new theme and keeps it for the next run. A front end that draws the
+//! icons itself (the desktop) has no icon font row.
 
 use super::super::shell::{on_off_row, PageRow, RowAction};
 use super::super::App;
@@ -15,12 +17,19 @@ impl App {
             ThemeMode::Night => "night",
             ThemeMode::Day => "day",
         };
-        vec![
+        let mut rows = vec![
             PageRow::heading("Theme"),
             PageRow::control("Mode", mode, RowAction::Night),
             PageRow::heading("Main panels"),
             on_off_row("Border lines", look.panel_borders, RowAction::PanelBorders),
-        ]
+        ];
+        if !self.front_end_draws_icons() {
+            rows.extend([
+                PageRow::heading("Icons"),
+                on_off_row("Carbon icon font", look.icon_font, RowAction::IconFont),
+            ]);
+        }
+        rows
     }
 
     /// Flip the appearance setting `action` stands for.
@@ -32,6 +41,10 @@ impl App {
             RowAction::PanelBorders => {
                 let on = self.appearance().panel_borders;
                 self.set_panel_borders(!on);
+            }
+            RowAction::IconFont => {
+                let on = self.appearance().icon_font;
+                self.set_icon_font(!on);
             }
             _ => {}
         }

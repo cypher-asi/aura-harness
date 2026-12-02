@@ -191,15 +191,15 @@ fn queue_days_fold_on_a_click_in_the_window() {
         },
     })]);
     open(&mut h, QUEUE);
-    assert!(find_text(&h, "▾  TUESDAY").is_some());
+    assert!(find_text(&h, &format!("{}  TUESDAY", aura_ui::icon::Icon::FoldOpen.hosted())).is_some());
     assert!(find_text(&h, "fix-parser").is_some());
     same_both_ways("rest-queue-days", &mut h);
 
-    h.shell.pointer_moved(point_of(&h, "▾  MONDAY"));
+    h.shell.pointer_moved(point_of(&h, &format!("{}  MONDAY", aura_ui::icon::Icon::FoldOpen.hosted())));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
     h.shell.frame(h.now);
-    assert!(find_text(&h, "▸  MONDAY").is_some(), "its chevron turns");
+    assert!(find_text(&h, &format!("{}  MONDAY", aura_ui::icon::Icon::FoldClosed.hosted())).is_some(), "its chevron turns");
     assert!(
         find_text(&h, "fix-parser").is_none(),
         "its merge folds away"

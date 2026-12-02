@@ -204,6 +204,8 @@ impl Body {
 
     /// [`Self::draw_list`] with the scrollbar counting `scroll`, for a
     /// list whose rows take more than one line, or that scrolls by item.
+    /// The list's chevrons and buttons follow the app's icons
+    /// ([`ListView::with_icons`]), here for every list at once.
     pub(super) fn draw_rows(
         &self,
         frame: &mut Frame,
@@ -212,6 +214,7 @@ impl Body {
         scroll: ScrollView,
         theme: &Theme,
     ) {
+        let list = list.with_icons(app.host_icons());
         self.draw(frame, list.lines(self.rows.width, theme), scroll, theme);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {

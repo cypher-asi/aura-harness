@@ -77,11 +77,27 @@ fn keys_move_the_highlight_and_wrap_at_the_ends() {
 fn a_row_with_a_submenu_ends_in_the_mark_and_rows_are_one_width() {
     let theme = Theme::cyber();
     let items = vec![MenuRow::new("Rename…"), MenuRow::submenu("Move to group")];
-    let lines = menu_lines(&items, 0, &theme);
+    let lines = menu_lines(&items, (0, false), &theme);
     let texts: Vec<String> = lines.iter().map(text).collect();
-    assert!(texts[1].ends_with(&format!("{SUBMENU_MARK} ")), "{texts:?}");
+    assert!(texts[1].ends_with("› "), "{texts:?}");
     assert_eq!(texts[0].width(), texts[1].width());
     assert_eq!(row_y(Rect::new(3, 4, 10, 4), 1), 6);
+}
+
+#[test]
+fn a_hosted_submenu_mark_takes_the_glyphs_cell_and_nothing_else_moves() {
+    let theme = Theme::cyber();
+    let items = vec![MenuRow::new("Rename…"), MenuRow::submenu("Move to group")];
+    let texts = |icons| -> Vec<String> {
+        let lines = menu_lines(&items, (1, icons), &theme);
+        lines.iter().map(text).collect()
+    };
+    let (plain, hosted) = (texts(false), texts(true));
+    assert_eq!(plain[0], hosted[0]);
+    let mark = Icon::Submenu;
+    assert_eq!(plain[1].replace(mark.fallback(), mark.hosted()), hosted[1]);
+    assert_eq!(plain[1].width(), hosted[1].width());
+    assert!(hosted[1].ends_with(&format!("{} ", mark.hosted())), "a blank after it");
 }
 
 #[test]
@@ -92,7 +108,7 @@ fn rows_read_in_two_tiers_and_the_highlight_is_lit_across() {
         MenuRow::with_detail("Workspace 1", "  notes / cc"),
         MenuRow::new("New workspace"),
     ];
-    let lines = menu_lines(&entries, 1, &theme);
+    let lines = menu_lines(&entries, (1, false), &theme);
     let spans: Vec<(String, Option<Color>)> = lines[0]
         .spans
         .iter()

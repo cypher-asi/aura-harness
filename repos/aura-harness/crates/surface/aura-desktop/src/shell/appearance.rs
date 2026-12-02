@@ -98,6 +98,7 @@ mod tests {
             Appearance {
                 mode: ThemeMode::Night,
                 panel_borders: false,
+                icon_font: false,
             }
         );
     }

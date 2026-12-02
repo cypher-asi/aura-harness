@@ -24,6 +24,7 @@ impl Looks {
         let shown = Appearance {
             mode: theme.mode,
             panel_borders: theme.panel_borders,
+            icon_font: false,
         };
         Self {
             choice: ThemeChoice::new(shown, Some(&theme.name)),

@@ -193,7 +193,7 @@ fn a_tree_row_keeps_its_width_with_the_plan_badge_and_drops_it_when_too_narrow()
             ("Researcher", badge),
             cell,
             (&crate::app::AgentRowEnd::time(Some("3m")), None),
-            &[],
+            (&[], false),
         )
     };
     // ` `, the icon column and its pad, then the name, then ` 3m `.

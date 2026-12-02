@@ -9,6 +9,10 @@
 //! blank row above or below it, and is filled from border to border while
 //! the pointer is on it.
 //!
+//! The chevron is [`Icon::FoldOpen`] or [`Icon::FoldClosed`]: `▾` and `▸`
+//! in a terminal, Carbon's chevron where the front end draws icons itself
+//! ([`ListHeading::icons`]), in the same cell.
+//!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
 //! at the caret lit.
@@ -24,18 +28,13 @@ use super::list_row::{
     ROW_INSET,
 };
 use crate::themes::Theme;
+use aura_ui::icon::Icon;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[cfg(test)]
 mod tests;
-
-/// The chevron of an open heading. The fold glyphs live here alone, so a
-/// change of icon set changes every heading at once.
-pub const CHEVRON_OPEN: &str = "▾";
-/// The chevron of a folded heading.
-pub const CHEVRON_FOLDED: &str = "▸";
 
 /// Where a heading's blank row goes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -71,6 +70,9 @@ pub struct ListHeading {
     pub hovered: bool,
     /// Its name being edited in place, drawn instead of the label
     pub edit: Option<HeadingEdit>,
+    /// The chevron is the icon's private-use character, for a front end
+    /// that draws icons itself ([`Icon::hosted`]), rather than its glyph
+    pub icons: bool,
 }
 
 impl ListHeading {
@@ -104,6 +106,14 @@ impl ListHeading {
     #[must_use]
     pub fn with_hover(mut self, hovered: bool) -> Self {
         self.hovered = hovered;
+        self
+    }
+
+    /// The same heading with its chevron drawn by the front end when
+    /// `icons` (see [`Self::icons`]).
+    #[must_use]
+    pub fn with_icons(mut self, icons: bool) -> Self {
+        self.icons = icons;
         self
     }
 
@@ -142,8 +152,14 @@ impl ListHeading {
         let label = self.label.to_uppercase();
         let text = cell.bg.map_or(cell.text, |bg| cell.text.bg(bg));
         match (&self.edit, self.fold) {
-            (Some(edit), fold) => edit_row(width, fold, edit, (text, fill), theme),
-            (None, Some(open)) => list_row(width, 0, chevron(open, theme), &label, cell, None),
+            (Some(edit), fold) => {
+                let fold = fold.map(|open| chevron(open, self.icons, theme));
+                edit_row(width, fold, edit, (text, fill), theme)
+            }
+            (None, Some(open)) => {
+                let chevron = chevron(open, self.icons, theme);
+                list_row(width, 0, chevron, &label, cell, None)
+            }
             (None, None) if self.hovered => {
                 let lead = Span::styled(format!("{:ROW_INSET$}", ""), fill);
                 let room = width.saturating_sub(2 * ROW_INSET);
@@ -162,24 +178,25 @@ impl ListHeading {
     }
 }
 
-/// The fold chevron in the muted gray, pointing down while `open`.
-fn chevron(open: bool, theme: &Theme) -> StatusIcon {
-    let glyph = if open { CHEVRON_OPEN } else { CHEVRON_FOLDED };
-    StatusIcon::new(glyph, theme.colors.muted)
+/// The fold chevron in the muted gray, pointing down while `open`, the
+/// icon's private-use character when the front end draws `icons`.
+fn chevron(open: bool, icons: bool, theme: &Theme) -> StatusIcon {
+    let icon = if open { Icon::FoldOpen } else { Icon::FoldClosed };
+    StatusIcon::new(icon.glyph(icons), theme.colors.muted)
 }
 
-/// The heading's row while its name is edited: the chevron when it folds,
-/// then the typed text with the caret's cell lit, the text scrolled so the
-/// caret stays in view.
+/// The heading's row while its name is edited: the chevron `fold` when it
+/// folds, then the typed text with the caret's cell lit, the text scrolled
+/// so the caret stays in view.
 fn edit_row(
     width: usize,
-    fold: Option<bool>,
+    fold: Option<StatusIcon>,
     edit: &HeadingEdit,
     (text, fill): (Style, Style),
     theme: &Theme,
 ) -> Line<'static> {
     let mut spans = match fold {
-        Some(open) => icon_lead(chevron(open, theme), fill),
+        Some(chevron) => icon_lead(chevron, fill),
         None => vec![Span::styled(format!("{:ROW_INSET$}", ""), fill)],
     };
     let lead: usize = spans.iter().map(Span::width).sum();

@@ -19,7 +19,9 @@ import { fileURLToPath } from "node:url";
 const VERSION = "11.92.0";
 const PACKAGE = `https://cdn.jsdelivr.net/npm/@carbon/icons@${VERSION}`;
 
-// The `Icon` variant each Carbon icon stands for, in `Icon::ALL` order.
+// The constant each Carbon icon is kept in, in the order `Icon::ALL` first
+// uses them. An icon two variants draw (`chevron--right`, the fold chevron
+// and the submenu mark) is listed once.
 const ICONS = [
   ["ADD", "add"],
   ["CLOSE", "close"],
@@ -49,6 +51,8 @@ const ICONS = [
   ["POWER", "power"],
   ["USER", "user"],
   ["SUBTRACT", "subtract"],
+  ["CHEVRON_RIGHT", "chevron--right"],
+  ["CHEVRON_DOWN", "chevron--down"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
