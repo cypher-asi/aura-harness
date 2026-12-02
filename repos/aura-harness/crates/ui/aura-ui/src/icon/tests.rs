@@ -187,16 +187,13 @@ fn carbons_down_chevron_is_its_right_one_turned_a_quarter() {
     let down = Icon::FoldOpen.segments();
     assert_eq!(turned.len(), down.len());
     // The same outline, started from another corner.
-    let ends = |segments: &[Segment]| {
-        let mut points: Vec<(i32, i32)> = segments
-            .iter()
-            .filter_map(end)
-            .map(|p| ((p.x * 10.0).round() as i32, (p.y * 10.0).round() as i32))
-            .collect();
-        points.sort_unstable();
-        points
-    };
-    assert_eq!(ends(&turned), ends(&down));
+    let ends = |segments: &[Segment]| -> Vec<Point> { segments.iter().filter_map(end).collect() };
+    let (turned, down) = (ends(&turned), ends(&down));
+    for (from, to) in [(&turned, &down), (&down, &turned)] {
+        for &p in from {
+            assert!(to.iter().any(|&q| point_close(p, q)), "{p:?}");
+        }
+    }
 }
 
 #[test]

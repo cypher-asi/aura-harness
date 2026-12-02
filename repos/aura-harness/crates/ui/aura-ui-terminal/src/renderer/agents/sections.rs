@@ -161,7 +161,13 @@ mod tests {
         let theme = Theme::cyber();
         let row = Rect::new(0, 0, 20, 1);
         let mut buffer = Buffer::empty(row);
-        section_heading(&mut buffer, row, ("AGENTS", 12, true), (false, false), &theme);
+        section_heading(
+            &mut buffer,
+            row,
+            ("AGENTS", 12, true),
+            (false, false),
+            &theme,
+        );
         let text: String = (0..20).map(|x| buffer[(x, 0)].symbol()).collect();
         assert_eq!(text, " ▾  AGENTS       12 ");
     }

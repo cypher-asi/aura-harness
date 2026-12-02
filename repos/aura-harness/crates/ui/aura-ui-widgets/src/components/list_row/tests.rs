@@ -77,13 +77,24 @@ fn a_hosted_archive_button_takes_the_glyphs_cell_and_nothing_else_moves() {
             let row = |icons| {
                 let icon = StatusIcon::new(" ", theme.colors.muted);
                 let name = ("Agent", None);
-                text(&tree_row(30, ("", theme.colors.faint), icon, name, cell, (&end, None), (&buttons, icons)))
+                text(&tree_row(
+                    30,
+                    ("", theme.colors.faint),
+                    icon,
+                    name,
+                    cell,
+                    (&end, None),
+                    (&buttons, icons),
+                ))
             };
             let (plain, hosted) = (row(false), row(true));
             let archive = aura_ui::icon::Icon::Archive.hosted().trim_end();
             assert_eq!(plain.replace(AgentButton::Archive.glyph(), archive), hosted);
             assert_eq!(plain.width(), hosted.width(), "{hosted:?}");
-            assert!(hosted.contains(&format!("{archive} ")), "a blank after it: {hosted:?}");
+            assert!(
+                hosted.contains(&format!("{archive} ")),
+                "a blank after it: {hosted:?}"
+            );
         }
     }
 }

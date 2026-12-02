@@ -131,12 +131,6 @@ pub enum ChevronFace {
     Carbon,
 }
 
-/// The character of a fold chevron turned `degrees` from pointing right
-/// toward pointing down.
-pub fn chevron(degrees: f32) -> char {
-    chevron_in(ChevronFace::Sketched, degrees)
-}
-
 /// The character of a fold chevron of `face` turned `degrees` from
 /// pointing right toward pointing down.
 pub fn chevron_in(face: ChevronFace, degrees: f32) -> char {

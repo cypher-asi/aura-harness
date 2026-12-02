@@ -129,7 +129,9 @@ fn fold(stage: &mut Stage, needle: &str) -> ([Vec<i32>; 4], [String; 4]) {
 #[test]
 fn folding_the_chat_lists_moves_their_boxes_with_the_turning_chevron() {
     let mut stage = chat_lists();
-    let turned = |degrees: f32| crate::shapes::chevron(degrees).to_string();
+    let turned = |degrees: f32| {
+        crate::shapes::chevron_in(crate::shapes::ChevronFace::Sketched, degrees).to_string()
+    };
 
     let (edges, chevron) = fold(&mut stage, "Finished to-dos");
     let opening = ["▸".to_string(), turned(0.0), turned(64.0), "▾".to_string()];

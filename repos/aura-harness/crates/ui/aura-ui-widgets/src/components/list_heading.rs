@@ -181,7 +181,11 @@ impl ListHeading {
 /// The fold chevron in the muted gray, pointing down while `open`, the
 /// icon's private-use character when the front end draws `icons`.
 fn chevron(open: bool, icons: bool, theme: &Theme) -> StatusIcon {
-    let icon = if open { Icon::FoldOpen } else { Icon::FoldClosed };
+    let icon = if open {
+        Icon::FoldOpen
+    } else {
+        Icon::FoldClosed
+    };
     StatusIcon::new(icon.glyph(icons), theme.colors.muted)
 }
 

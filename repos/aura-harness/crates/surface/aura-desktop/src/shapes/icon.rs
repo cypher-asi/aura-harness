@@ -274,6 +274,52 @@ mod tests {
     }
 
     #[test]
+    fn carbons_turning_chevron_starts_and_ends_on_the_fold_icons_inside_its_cells() {
+        use super::super::{chevron_in, ChevronFace};
+        let cell = Rectangle {
+            x: 40.3,
+            y: 20.6,
+            width: 8.4,
+            height: 18.2,
+        };
+        let inked = |c: char| {
+            let mut text = TextSystem::new();
+            let mut quads = Vec::new();
+            assert!(super::super::draw(
+                &mut quads,
+                text.atlas_mut(),
+                c,
+                cell,
+                WHITE
+            ));
+            let mut pixels = coverage(&quads, text.atlas());
+            pixels.retain(|(_, alpha)| *alpha > 0);
+            pixels.sort_unstable();
+            pixels
+        };
+        let turn = |degrees| inked(chevron_in(ChevronFace::Carbon, degrees));
+        assert_eq!(
+            turn(0.0),
+            inked(Icon::FoldClosed.codepoint()),
+            "it starts right"
+        );
+        assert_eq!(
+            turn(90.0),
+            inked(Icon::FoldOpen.codepoint()),
+            "and ends down"
+        );
+        for degrees in [10.0, 46.0, 70.0] {
+            let pixels = turn(degrees);
+            assert!(pixels.len() > 8, "{degrees}°");
+            for ((x, y), _) in pixels {
+                let (x, y) = (x as f32, y as f32);
+                assert!(x >= cell.x - 1.0 && x < cell.x + 2.0 * cell.width + 1.0);
+                assert!(y >= cell.y - 1.0 && y < cell.y + cell.height + 1.0);
+            }
+        }
+    }
+
+    #[test]
     fn the_plus_is_nudged_onto_whole_pixels() {
         // At 16 px Carbon's plus has bars a pixel wide that would sit
         // across two pixels, all of them grey. Nudged half a pixel each

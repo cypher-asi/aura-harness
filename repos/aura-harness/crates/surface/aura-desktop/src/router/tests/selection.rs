@@ -301,7 +301,10 @@ fn a_group_heading_is_renamed_in_place_from_its_menu_and_kept() {
     }
     assert!(screen(tui).iter().any(|row| row.contains("Clients")));
     tui.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(screen(tui).iter().any(|row| row.contains(&format!("{}  CLIENTS", aura_ui::icon::Icon::FoldOpen.hosted()))));
+    assert!(screen(tui).iter().any(|row| row.contains(&format!(
+        "{}  CLIENTS",
+        aura_ui::icon::Icon::FoldOpen.hosted()
+    ))));
     tabs.share_channel_layout();
     let saved = tabs.last_selection().channel_groups;
     assert_eq!(saved.len(), 1);

@@ -45,7 +45,10 @@ fn reads_aliases_and_missing_or_unknown_fields() {
         let appearance = Appearance::parse(text);
         assert_eq!(appearance.mode, mode, "{text}");
         assert_eq!(appearance.panel_borders, borders, "{text}");
-        assert!(!appearance.icon_font, "older files have no icon font: {text}");
+        assert!(
+            !appearance.icon_font,
+            "older files have no icon font: {text}"
+        );
     }
     assert!(Appearance::parse(r#"{"icon_font":true}"#).icon_font);
 }

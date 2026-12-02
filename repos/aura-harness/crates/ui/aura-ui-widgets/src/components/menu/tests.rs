@@ -97,7 +97,10 @@ fn a_hosted_submenu_mark_takes_the_glyphs_cell_and_nothing_else_moves() {
     let mark = Icon::Submenu;
     assert_eq!(plain[1].replace(mark.fallback(), mark.hosted()), hosted[1]);
     assert_eq!(plain[1].width(), hosted[1].width());
-    assert!(hosted[1].ends_with(&format!("{} ", mark.hosted())), "a blank after it");
+    assert!(
+        hosted[1].ends_with(&format!("{} ", mark.hosted())),
+        "a blank after it"
+    );
 }
 
 #[test]
