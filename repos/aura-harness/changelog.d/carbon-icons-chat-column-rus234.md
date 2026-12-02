@@ -14,11 +14,12 @@
 ##### Added
 
 - `Icon::Subtract`, Carbon's `subtract`, for the fold half of a `+`/`—`
-  toggle.
+  toggle. It takes `U+10F01B`, after `Icon::User`.
 
 ##### Removed
 
 - The desktop's hand-drawn `⤢` and `⤡`, now Carbon's `maximize` and
   `minimize`.
-- `aura-desktop`'s `shell/mod.rs` was back over 500 lines on main; the
-  power menu's exit and the session's end move to `shell/power.rs`.
+- `aura-desktop`'s `shell/mod.rs` sheds the power menu's exit and the
+  session's end to `shell/power.rs`, leaving it room under the 500-line
+  limit.
