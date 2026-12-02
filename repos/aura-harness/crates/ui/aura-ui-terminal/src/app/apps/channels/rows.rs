@@ -157,6 +157,16 @@ impl App {
         self.channels.groups.get(id)
     }
 
+    /// How many listed channels group `id` holds, folded or not. An
+    /// archived channel is not listed, so it isn't counted.
+    #[must_use]
+    pub(crate) fn channel_group_count(&self, id: &str) -> usize {
+        let state = &self.channels;
+        (state.list.iter())
+            .filter(|channel| state.groups.group_of(&channel.id) == Some(id))
+            .count()
+    }
+
     /// Whether a screen cell is on CHANNELS' rows or "+ New channel",
     /// a channel there or not.
     pub(in crate::app) fn on_channel_list(&self, column: u16, row: u16) -> bool {

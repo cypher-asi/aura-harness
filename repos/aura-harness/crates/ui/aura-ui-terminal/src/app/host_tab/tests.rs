@@ -29,7 +29,7 @@ fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 
 #[test]
 fn labels_show_where_and_how() {
-    assert_eq!(switch_label(&PlacementState::default(), false), "⌂ local");
+    assert_eq!(switch_label(&PlacementState::default(), false), "💻 local");
     let cloud = PlacementState {
         placement: PlacementView::Cloud,
         machine_state: Some("asleep".into()),
@@ -132,7 +132,7 @@ fn clicking_the_switch_shows_the_move_before_the_app_answers() {
 
     // The app could not move it: the switch goes back.
     set_placement(&mut app, PlacementState::default());
-    assert_eq!(switch_label(&app.placement(), false), "⌂ local");
+    assert_eq!(switch_label(&app.placement(), false), "💻 local");
     assert_eq!(app.switch_sweep(), None, "nothing landed");
 }
 

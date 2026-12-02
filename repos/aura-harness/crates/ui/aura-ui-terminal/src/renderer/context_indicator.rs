@@ -5,7 +5,7 @@
 //! itself, in which case these cells stay blank.
 //!
 //! ```text
-//! qwen3:4b · auto thinking · 2 calls      ● Ready  ⌂ local  ◔ 25%
+//! qwen3:4b · auto thinking · 2 calls      ● Ready  💻 local  ◔ 25%
 //! ```
 
 use super::input::{render_ring, Indicator};

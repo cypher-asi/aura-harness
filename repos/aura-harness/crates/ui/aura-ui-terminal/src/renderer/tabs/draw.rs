@@ -70,7 +70,7 @@ pub(in crate::renderer) fn draw_tabs<T: Copy + PartialEq>(
             style,
         );
     }
-    for icon in tabs.icons() {
+    if let Some(icon) = tabs.icon_tab {
         draw_icon_tab(buf, tabs, icon, theme);
     }
 }
@@ -108,7 +108,7 @@ fn slots<T: Copy + PartialEq>(bar: Rect, limit: u16, tabs: &Tabs<T>) -> Vec<Opti
             (cell.start.saturating_sub(1), (cell.start + width).min(last))
         })
     });
-    let icons = tabs.icons().map(|icon| {
+    let icons = tabs.icon_tab.map(|icon| {
         icon.cell.map(|cell| {
             let start = cell.x.saturating_sub(bar.x);
             (start.saturating_sub(1), (start + cell.width).min(last))

@@ -19,14 +19,16 @@ strings in `src/icon/carbon.rs`:
 `email`, `archive`, `tools`, `plug`, `screen`, `menu`, `maximize`,
 `minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
 `settings`, `search`, `bot`, `password`, `power`, `user`, `subtract`,
-`chevron--right` and `chevron--down`.
+`chevron--right`, `chevron--down` and `laptop`.
 
 ## Changes (Apache-2.0 section 4(b))
 
 The SVG files are not bundled. `scripts/gen_carbon_icons.mjs` keeps each
 icon's path data, with runs of whitespace collapsed to one space, and
 nothing else: the `<svg>` wrapper and its attributes are dropped, and a
-`<circle>` becomes path data drawing the same circle as two arcs. The
+`<circle>` becomes path data drawing the same circle as two arcs. A
+`translate` of a hundredth of a unit or less on a path (`laptop` has one
+of .005) is dropped, as it moves nothing at the sizes drawn. The
 path data itself is unchanged. The `logo--*` icons, which show other
 companies' trademarks, are not used.
 

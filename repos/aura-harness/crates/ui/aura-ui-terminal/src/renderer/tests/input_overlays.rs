@@ -198,7 +198,7 @@ fn test_header_shows_local_and_model_moves_to_the_footer() {
     assert!(footer.trim_start().starts_with("qwen3:4b"), "{footer:?}");
     assert!(footer.contains("● Ready"), "{footer:?}");
     assert!(
-        footer.trim_end().ends_with("⌂ local"),
+        footer.trim_end().ends_with("💻  local"),
         "the placement switch ends the footer: {footer:?}"
     );
     assert!(!footer.contains("/model"));

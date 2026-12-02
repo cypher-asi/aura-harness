@@ -1,5 +1,5 @@
 use super::*;
-use aura_ui_terminal::{AgentsTab, ChatTab, RecordsTab, SidePanelTab};
+use aura_ui_terminal::{ChatTab, RecordsTab, SidePanelTab};
 use ratatui::style::Color as TermColor;
 
 fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
@@ -11,7 +11,6 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         accent: None,
         tabs,
         icon_tab: None,
-        lead_icon_tabs: Vec::new(),
         title: None,
         info: None,
         info_short: None,
@@ -304,45 +303,6 @@ fn hosts_icon_is_a_square_tab_box_left_of_the_star_box() {
     assert_eq!(chrome.spot(host), Some(middle));
 }
 
-/// The four panels, the agents bar listing its labelled tabs and ending
-/// in BENCH's wrench.
-fn agents_with_bench() -> (Model, PaneTab) {
-    let bench = PaneTab::Agents(AgentsTab::Bench);
-    let mut model = four_panes();
-    let labelled = [
-        AgentsTab::Channels,
-        AgentsTab::Projects,
-        AgentsTab::Roster,
-        AgentsTab::Workflows,
-    ];
-    model.panes[0].tabs = labelled.map(PaneTab::Agents).to_vec();
-    model.panes[0].icon_tab = Some(bench);
-    (model, bench)
-}
-
-#[test]
-fn benchs_wrench_is_a_square_tab_box_at_the_agents_bars_right_end() {
-    let (model, bench) = agents_with_bench();
-    let layout = Layout::of(&model);
-    let bar = &layout.bars[0];
-    let (icon, tab) = bar.tabs.icon.expect("room for the icon box");
-    assert_eq!(tab, bench);
-    assert!(
-        (icon.width - icon.height).abs() < f32::EPSILON,
-        "square: {icon:?}"
-    );
-    let last = bar.tabs.labels.last().expect("the tabs are drawn");
-    assert_eq!(last.tab, PaneTab::Agents(AgentsTab::Workflows));
-    assert!(last.rect.x + last.rect.width < icon.x);
-    assert!(icon.x + icon.width <= bar.rect.x + bar.rect.width);
-    assert!(
-        bar.tabs.labels.iter().all(|label| label.tab != bench),
-        "it has no label's box"
-    );
-    let middle = Point::new(icon.center_x(), icon.center_y());
-    assert_eq!(layout.hit(middle), Some(Hit::Tab(bench)));
-}
-
 #[test]
 fn dragging_a_divider_moves_its_share() {
     let mut chrome = Chrome::default();
@@ -407,63 +367,17 @@ fn a_dialogs_backdrop_covers_the_bars() {
 }
 
 #[test]
-fn the_integrations_plug_is_a_box_just_left_of_benchs_wrench() {
-    let (mut model, bench) = agents_with_bench();
-    let integrations = PaneTab::Agents(AgentsTab::Integrations);
-    model.panes[0].lead_icon_tabs = vec![integrations];
-    let layout = Layout::of(&model);
-    let bar = &layout.bars[0];
-    let (wrench, _) = bar.tabs.icon.expect("room for the wrench");
-    let &(plug, tab) = bar.tabs.lead_icons.first().expect("room for the plug");
-    assert_eq!(tab, integrations);
-    assert!((plug.width - wrench.width).abs() < f32::EPSILON, "same box");
-    assert!(plug.x + plug.width < wrench.x, "left of the wrench");
-    let last = bar.tabs.labels.last().expect("the tabs are drawn");
-    assert!(last.rect.x + last.rect.width < plug.x);
-    let middle = Point::new(plug.center_x(), plug.center_y());
-    assert_eq!(layout.hit(middle), Some(Hit::Tab(integrations)));
-    let middle = Point::new(wrench.center_x(), wrench.center_y());
-    assert_eq!(layout.hit(middle), Some(Hit::Tab(bench)));
-}
-
-#[test]
-fn the_archive_box_is_the_first_of_three_icon_boxes() {
-    let (mut model, bench) = agents_with_bench();
-    let archive = PaneTab::Agents(AgentsTab::Archive);
-    let integrations = PaneTab::Agents(AgentsTab::Integrations);
-    model.panes[0].lead_icon_tabs = vec![archive, integrations];
-    let layout = Layout::of(&model);
-    let bar = &layout.bars[0];
-    let icons: Vec<(Rectangle, PaneTab)> = bar.tabs.icons().collect();
-    let tabs: Vec<PaneTab> = icons.iter().map(|&(_, tab)| tab).collect();
-    assert_eq!(tabs, [archive, integrations, bench], "left to right");
-    for pair in icons.windows(2) {
-        assert!(pair[0].0.x + pair[0].0.width < pair[1].0.x, "{pair:?}");
-        assert!(
-            (pair[0].0.width - pair[1].0.width).abs() < f32::EPSILON,
-            "same box"
-        );
-    }
-    let (boxed, _) = icons[0];
-    let last = bar.tabs.labels.last().expect("the tabs are drawn");
-    assert!(last.rect.x + last.rect.width < boxed.x, "after the labels");
-    let middle = Point::new(boxed.center_x(), boxed.center_y());
-    assert_eq!(layout.hit(middle), Some(Hit::Tab(archive)));
-}
-
-#[test]
-fn the_icon_tabs_hold_carbon_icons_in_their_middles() {
+fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
     use crate::scene::{Fill, Layers, Quad};
     use crate::text::TextSystem;
-    let (mut model, _) = agents_with_bench();
-    let lead = [AgentsTab::Archive, AgentsTab::Integrations];
-    model.panes[0].lead_icon_tabs = lead.map(PaneTab::Agents).to_vec();
+    let mut model = four_panes();
+    model.panes[3].icon_tab = Some(PaneTab::Side(SidePanelTab::Host));
     let mut chrome = Chrome::default();
     chrome.update(model, None);
     let (mut text, mut out) = (TextSystem::new(), Layers::default());
     chrome.quads(&mut text, &mut out, 0.0);
-    let icons: Vec<Rectangle> = chrome.layout.bars[0].tabs.icons().map(|(r, _)| r).collect();
-    assert_eq!(icons.len(), 3);
+    let icons: Vec<Rectangle> = chrome.layout.bars[3].tabs.icon.map(|(r, _)| r).into_iter().collect();
+    assert_eq!(icons.len(), 1, "room for HOST's box");
     for rect in icons {
         let inside = |q: &&Quad| rect.contains(Point::new(q.x as f32, q.y as f32));
         let icon = out

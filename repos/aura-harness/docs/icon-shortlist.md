@@ -13,7 +13,8 @@ says how the UI draws them now.
   `Stop`, `Edit`, `Copy`, `Folder`, `FolderOpen`, `Inbox`, `Archive`,
   `Tools`, `Plug`, `Computer`, `Menu`, `Maximize`, `Restore`, `Cloud`,
   `Home`, `Attach`, `File`, `Image`, `Settings`, `Search`, `Agent`, `Key`,
-  `Power`, `User`, `Subtract`, `FoldClosed`, `FoldOpen` and `Submenu`.
+  `Power`, `User`, `Subtract`, `FoldClosed`, `FoldOpen`, `Submenu` and
+  `Laptop`.
   UI code names an icon, never a character. A new icon is appended to
   `Icon::ALL`, so the codepoints already handed out never move.
 - **In the terminal UI**, write `app.icon(Icon::Send)`. A terminal gets
@@ -36,6 +37,15 @@ says how the UI draws them now.
   `scripts/gen_carbon_icons.mjs`, run
   `node repos/aura-harness/scripts/gen_carbon_icons.mjs`, then add the
   variant and list it in `NOTICE.md`.
+
+**"local" is the laptop.** The footer's placement switch marks an agent
+that runs on this machine with `Icon::Laptop`, Carbon's `laptop` (`💻`
+in a terminal, two columns as the cloud's mark is). It used to share
+`home` with the dock's Home app, which read as "go home" rather than
+"here". `screen` (`Icon::Computer`) was the other candidate, but it is
+already HOST's tab, so a second meaning would blur both. Carbon's
+`laptop.svg` carries a `translate(0 .005)`, which the generator drops as
+it moves nothing at 16 px; any larger transform still stops it.
 
 Status dots and rings, marks, spinners and box drawing keep their
 glyphs: they are drawn per cell already, and Carbon is too soft at 12 px

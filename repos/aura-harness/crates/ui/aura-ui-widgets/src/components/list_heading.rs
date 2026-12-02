@@ -13,12 +13,17 @@
 //! in a terminal, Carbon's chevron where the front end draws icons itself
 //! ([`ListHeading::icons`]), in the same cell.
 //!
+//! A heading over a whole list it folds away may show how many items the
+//! list holds ([`ListHeading::with_count`]): at its right end, one column
+//! in from the border, in `muted` on the heading's fill, as a row's time
+//! sits. A label too long for the row is cut, never the count.
+//!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
-//! at the caret lit.
+//! at the caret lit, and no count.
 //!
 //! ```text
-//!  ▾  ACTIVE
+//!  ▾  ACTIVE                 3
 //!
 //!  YESTERDAY
 //! ```
@@ -73,6 +78,8 @@ pub struct ListHeading {
     /// The chevron is the icon's private-use character, for a front end
     /// that draws icons itself ([`Icon::hosted`]), rather than its glyph
     pub icons: bool,
+    /// How many items the list under it holds, shown at its right end
+    pub count: Option<usize>,
 }
 
 impl ListHeading {
@@ -117,6 +124,14 @@ impl ListHeading {
         self
     }
 
+    /// The same heading showing `count` at its right end: how many items
+    /// the list it heads holds, folded or not.
+    #[must_use]
+    pub fn with_count(mut self, count: usize) -> Self {
+        self.count = Some(count);
+        self
+    }
+
     /// How many rows the heading takes: its own and its blank row.
     #[must_use]
     pub fn height(&self) -> usize {
@@ -151,6 +166,7 @@ impl ListHeading {
             .map_or_else(Style::default, |bg| Style::default().bg(bg));
         let label = self.label.to_uppercase();
         let text = cell.bg.map_or(cell.text, |bg| cell.text.bg(bg));
+        let count = self.count.map(|count| count.to_string());
         match (&self.edit, self.fold) {
             (Some(edit), fold) => {
                 let fold = fold.map(|open| chevron(open, self.icons, theme));
@@ -158,13 +174,16 @@ impl ListHeading {
             }
             (None, Some(open)) => {
                 let chevron = chevron(open, self.icons, theme);
-                list_row(width, 0, chevron, &label, cell, None)
+                list_row(width, 0, chevron, &label, cell, count.as_deref())
             }
-            (None, None) if self.hovered => {
-                let lead = Span::styled(format!("{:ROW_INSET$}", ""), fill);
-                let room = width.saturating_sub(2 * ROW_INSET);
-                let label = truncate_record_info(&label, room);
-                padded(vec![lead, Span::styled(label, text)], width, fill)
+            (None, None) if self.hovered || count.is_some() => {
+                let text = if self.hovered {
+                    text
+                } else {
+                    content_text(theme)
+                };
+                let count = count.map(|count| Span::styled(count, fill.fg(cell.time)));
+                plain_row(width, &label, count, (text, fill))
             }
             (None, None) => {
                 let room = width.saturating_sub(2 * ROW_INSET);
@@ -248,6 +267,28 @@ fn split_at_caret(text: &str, caret: usize, room: usize) -> (String, String, Str
         after.push(ch);
     }
     (before, under, after)
+}
+
+/// A plain heading's row filled across with `fill`: the inset, `label`
+/// in `text` cut to the room left, then `count`, if any, ending one inset
+/// from the right.
+fn plain_row(
+    width: usize,
+    label: &str,
+    count: Option<Span<'static>>,
+    (text, fill): (Style, Style),
+) -> Line<'static> {
+    let lead = Span::styled(format!("{:ROW_INSET$}", ""), fill);
+    let end = count.as_ref().map_or(0, |count| 1 + count.width());
+    let room = width.saturating_sub(2 * ROW_INSET + end);
+    let label = Span::styled(truncate_record_info(label, room), text);
+    let Some(count) = count else {
+        return padded(vec![lead, label], width, fill);
+    };
+    let used = ROW_INSET + label.width() + count.width() + ROW_INSET;
+    let gap = Span::styled(" ".repeat(width.saturating_sub(used)), fill);
+    let inset = Span::styled(format!("{:ROW_INSET$}", ""), fill);
+    Line::from(vec![lead, label, gap, count, inset])
 }
 
 /// `spans` padded with `fill` to `width` columns.

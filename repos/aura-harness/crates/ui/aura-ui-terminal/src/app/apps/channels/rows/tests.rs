@@ -170,3 +170,16 @@ fn the_highlight_stays_on_its_channel_as_the_rows_move() {
     assert!(app.remove_channel_group(&id));
     assert_eq!(shown(&app), ["#a", "#c", "#b", "#d"], "ungrouped, in place");
 }
+
+#[test]
+fn a_group_counts_its_listed_channels_folded_or_not() {
+    let (mut app, id) = grouped_app();
+    assert_eq!(app.channel_group_count(&id), 2);
+    app.toggle_channel_group(&id);
+    assert_eq!(app.channel_group_count(&id), 2, "folded, it still counts");
+    // `d` archived: no longer listed, so no longer counted.
+    let listed = ["a", "b", "c"].map(channel).to_vec();
+    app.process_command(UiCommand::SetChannels(listed));
+    assert_eq!(app.channel_group_count(&id), 1);
+    assert_eq!(app.channel_group_count("nope"), 0);
+}

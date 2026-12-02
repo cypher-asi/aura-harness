@@ -132,3 +132,8 @@ pub(super) const SUBTRACT: &[&str] = &["M8 15H24V17H8z"];
 pub(super) const CHEVRON_RIGHT: &[&str] = &["M22 16 12 26 10.6 24.6 19.2 16 10.6 7.4 12 6z"];
 /// Carbon's `chevron--down`.
 pub(super) const CHEVRON_DOWN: &[&str] = &["M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"];
+/// Carbon's `laptop`.
+pub(super) const LAPTOP: &[&str] = &[
+    "M26,24H6a2.0023,2.0023,0,0,1-2-2V8A2.002,2.002,0,0,1,6,6H26a2.0023,2.0023,0,0,1,2,2V22A2.0027,2.0027,0,0,1,26,24ZM6,8V22H26V8Z",
+    "M2 26.005H30V28.005H2z",
+];
