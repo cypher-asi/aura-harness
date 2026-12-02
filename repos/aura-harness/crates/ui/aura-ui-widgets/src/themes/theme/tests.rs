@@ -172,6 +172,7 @@ fn test_custom_theme() {
         on_selection: Color::Black,
         list_primary: Color::Gray,
         list_secondary: Color::DarkGray,
+        syntax_keyword: Color::Magenta,
     };
 
     let theme = Theme::new("custom", colors);

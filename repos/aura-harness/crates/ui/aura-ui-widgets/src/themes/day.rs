@@ -16,6 +16,7 @@
 //! | Mist        | #ececec  | List cell, the user's messages, code     |
 //! | Cloud       | #e4e4e4  | List cell under the pointer              |
 //! | Silver      | #d8d8d8  | Selected row, active tab                 |
+//! | Violet      | #8b00b3  | Code keywords only                       |
 
 use super::{BorderStyle, Theme, ThemeColors};
 use aura_ui::ThemeMode;
@@ -36,6 +37,7 @@ const MIST: Color = Color::Rgb(236, 236, 236);
 const CLOUD: Color = Color::Rgb(228, 228, 228);
 const SILVER: Color = Color::Rgb(216, 216, 216);
 const RED: Color = Color::Rgb(192, 40, 52);
+const VIOLET: Color = Color::Rgb(139, 0, 179);
 
 /// Create the day theme.
 ///
@@ -66,6 +68,7 @@ pub fn day_theme() -> Theme {
             on_selection: INK,
             list_primary: GRAPHITE,
             list_secondary: GRAY,
+            syntax_keyword: VIOLET,
         },
         border_style: BorderStyle::Rounded,
         panel_borders: true,

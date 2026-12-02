@@ -112,6 +112,7 @@ impl Theme {
                 on_selection: Color::Rgb(26, 26, 26),
                 list_primary: Color::Rgb(168, 168, 168),
                 list_secondary: Color::Rgb(136, 136, 136),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
@@ -139,6 +140,7 @@ impl Theme {
                 on_selection: Color::Black,
                 list_primary: Color::Rgb(0, 170, 0),
                 list_secondary: Color::Rgb(0, 128, 0),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
@@ -166,6 +168,7 @@ impl Theme {
                 on_selection: Color::Rgb(26, 26, 46),
                 list_primary: Color::Rgb(176, 176, 196),
                 list_secondary: Color::Rgb(136, 136, 136),
+                syntax_keyword: super::PURPLE,
             },
         )
     }
@@ -271,6 +274,9 @@ pub struct ThemeColors {
     /// A list item's second tier, what is said about it: its status, its
     /// task, who and when (#808080 gray)
     pub list_secondary: Color,
+    /// Keywords and tags in highlighted code, the one hue beside the
+    /// accent there (#cb01f4 purple)
+    pub syntax_keyword: Color,
 }
 
 /// Border style for UI elements.

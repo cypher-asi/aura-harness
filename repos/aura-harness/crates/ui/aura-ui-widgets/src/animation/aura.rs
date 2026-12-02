@@ -6,9 +6,6 @@
 //! head runs on until it meets its tail and closes the circle, the circle
 //! holds, and then it winds back into the core to start over in a new color.
 
-use crate::themes::CYAN;
-use ratatui::style::Color;
-
 /// A dot of the 4x4 grid as (x, y), with x running across both cells.
 type Dot = (usize, usize);
 
@@ -44,10 +41,6 @@ const CYCLE_STEPS: usize = OUT_STEPS + CLOSE_STEPS + HOLD_STEPS + IN_STEPS;
 /// Animation ticks per step. One tick a step: two made the ring crawl
 /// beside work that was already under way.
 const TICKS_PER_STEP: usize = 1;
-
-/// The aura glows in the accent. One hue, so a cycle does not introduce
-/// another color.
-const GLOW: [Color; 1] = [CYAN];
 
 /// Display width of [`aura_ring`]'s glyph.
 pub const AURA_WIDTH: usize = 2;
@@ -91,9 +84,10 @@ const fn braille_bit(col: usize, row: usize) -> u8 {
     }
 }
 
-/// The aura glyph and its color at animation tick `tick`.
+/// The aura glyph at animation tick `tick`. It glows in the theme's
+/// accent (`theme.colors.success`), which the caller draws it in.
 #[must_use]
-pub fn aura_ring(tick: usize) -> (String, Color) {
+pub fn aura_ring(tick: usize) -> String {
     let step = tick / TICKS_PER_STEP;
     let mut cells = [0u8; AURA_WIDTH];
     if let Some((tail, head)) = lit_span(step % CYCLE_STEPS) {
@@ -102,12 +96,10 @@ pub fn aura_ring(tick: usize) -> (String, Color) {
             cells[x / 2] |= braille_bit(x % 2, y);
         }
     }
-    let glyph = cells
+    cells
         .iter()
         .map(|&bits| char::from_u32(0x2800 + u32::from(bits)).unwrap_or(' '))
-        .collect();
-    let color = GLOW[(step / CYCLE_STEPS) % GLOW.len()];
-    (glyph, color)
+        .collect()
 }
 
 #[cfg(test)]
@@ -115,7 +107,7 @@ mod tests {
     use super::*;
 
     fn frame(step: usize) -> String {
-        aura_ring(step * TICKS_PER_STEP).0
+        aura_ring(step * TICKS_PER_STEP)
     }
 
     fn bits(glyph: &str) -> Vec<u8> {
@@ -183,10 +175,10 @@ mod tests {
     }
 
     #[test]
-    fn cycle_wraps_in_the_accent() {
+    fn cycle_wraps() {
         let cycle = CYCLE_STEPS * TICKS_PER_STEP;
         assert_eq!(aura_ring(0), aura_ring(cycle));
-        assert_eq!(aura_ring(0), aura_ring(cycle * GLOW.len()));
+        assert_eq!(aura_ring(0), aura_ring(cycle * 2));
     }
 
     #[test]
