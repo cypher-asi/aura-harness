@@ -241,15 +241,60 @@ fn a_click_on_an_info_heading_folds_its_section_in_the_window() {
     let mut h = stage();
     channel_info(&mut h);
     assert!(find_text(&h, "Ship the zode").is_some(), "open at first");
-    h.shell.pointer_moved(point_of(&h, "▾  CHANNEL"));
+    h.shell.pointer_moved(point_of(
+        &h,
+        &format!("{}  CHANNEL", aura_ui::icon::Icon::FoldOpen.hosted()),
+    ));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
     h.shell.frame(h.now);
-    assert!(find_text(&h, "▸  CHANNEL").is_some(), "its chevron turns");
+    assert!(
+        find_text(
+            &h,
+            &format!("{}  CHANNEL", aura_ui::icon::Icon::FoldClosed.hosted())
+        )
+        .is_some(),
+        "its chevron turns"
+    );
     assert!(
         find_text(&h, "Ship the zode").is_none(),
         "its lines fold away"
     );
     assert!(find_text(&h, "COORDINATOR").is_some(), "the rest stays");
     same_both_ways("docs-channel-info-folded", &mut h);
+}
+
+#[test]
+fn a_hosted_heading_chevron_turns_as_carbons_chevron_over_the_next_frames() {
+    use crate::shapes::{chevron_in, ChevronFace};
+    use aura_ui::icon::Icon;
+    use std::time::Duration;
+
+    let mut h = stage();
+    channel_info(&mut h);
+    h.shell.frame(h.now);
+    let label = format!("{}  CHANNEL", Icon::FoldOpen.hosted());
+    let (x, y) = find_text(&h, &label).expect("the open heading");
+    let y = u16::try_from(y).unwrap();
+    let shown = |h: &Stage| h.shell.shown_row(y)[x].symbol().to_string();
+    assert_eq!(
+        shown(&h),
+        Icon::FoldOpen.hosted(),
+        "Carbon's chevron, pointing down"
+    );
+
+    h.shell.pointer_moved(point_of(&h, &label));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.frame(h.now);
+    let turned = |degrees: f32| chevron_in(ChevronFace::Carbon, degrees).to_string();
+    assert_eq!(shown(&h), turned(90.0), "it starts from pointing down");
+    h.now += Duration::from_millis(50);
+    h.shell.frame(h.now);
+    assert!(h.shell.dirty(), "frames keep coming while it turns");
+    assert_eq!(shown(&h), turned(26.0), "most of the way round at a third");
+    h.now += Duration::from_millis(150);
+    h.shell.frame(h.now);
+    assert_eq!(shown(&h), Icon::FoldClosed.hosted(), "folded");
+    assert!(!h.shell.dirty(), "and the frames stop");
 }

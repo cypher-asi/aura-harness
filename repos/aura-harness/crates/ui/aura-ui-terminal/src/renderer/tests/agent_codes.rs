@@ -125,7 +125,7 @@ fn a_tree_row_keeps_its_whole_width_at_narrow_widths() {
                 ("Researcher", None),
                 cell,
                 (&end, None),
-                buttons,
+                (buttons, false),
             );
             let line_text = text(&line);
             assert!(line_text.ends_with(" 3m "), "{line_text:?}");
@@ -163,7 +163,7 @@ fn agent_rows_without_codes_are_laid_out_as_before() {
             ("Researcher", None),
             cell,
             (&end, None),
-            buttons,
+            (buttons, false),
         ))
     };
     let lead = format!(" {}", " ".repeat(AURA_WIDTH + 1));

@@ -150,22 +150,62 @@ fn a_fold_chevron_is_two_strokes_as_tall_as_capitals_open_on_the_side_it_points_
 fn a_turning_chevron_is_a_character_for_each_step_from_right_to_down() {
     assert_eq!(chevron_degrees('▸'), Some(0.0));
     assert_eq!(chevron_degrees('▾'), Some(90.0));
-    assert_eq!(chevron_degrees(chevron(0.0)), Some(0.0));
-    assert_eq!(chevron_degrees(chevron(44.0)), Some(44.0));
     assert_eq!(
-        chevron_degrees(chevron(120.0)),
+        chevron_degrees(chevron_in(ChevronFace::Sketched, 0.0)),
+        Some(0.0)
+    );
+    assert_eq!(
+        chevron_degrees(chevron_in(ChevronFace::Sketched, 44.0)),
+        Some(44.0)
+    );
+    assert_eq!(
+        chevron_degrees(chevron_in(ChevronFace::Sketched, 120.0)),
         Some(90.0),
         "down is as far as it goes"
     );
     // Turned 46°, one arm is about upright and the other about level.
-    let (quads, text) = drawn(chevron(45.0), cell(16.8, 36.0));
+    let (quads, text) = drawn(chevron_in(ChevronFace::Sketched, 45.0), cell(16.8, 36.0));
     let at = |x: i32, y: i32| coverage(&quads, text.atlas(), x, y);
     assert!(
         at(22, 42) > 128 && at(18, 46) > 128,
         "half way it points down and right"
     );
-    let past = char::from_u32(u32::from(chevron(90.0)) + 1).expect("a character");
+    let past = char::from_u32(u32::from(chevron_in(ChevronFace::Sketched, 90.0)) + 1)
+        .expect("a character");
     assert!(!is_sketched(past));
+}
+
+#[test]
+fn a_fold_arrow_is_either_face_and_turns_in_its_own() {
+    let closed = Icon::FoldClosed.hosted();
+    let open = Icon::FoldOpen.hosted();
+    assert_eq!(fold_arrow("▸"), Some((false, ChevronFace::Sketched)));
+    assert_eq!(fold_arrow("▾"), Some((true, ChevronFace::Sketched)));
+    assert_eq!(fold_arrow(closed), Some((false, ChevronFace::Carbon)));
+    assert_eq!(fold_arrow(open), Some((true, ChevronFace::Carbon)));
+    assert_eq!(fold_arrow(Icon::Submenu.hosted()), None, "not a fold");
+    assert_eq!(fold_arrow("▸ "), None);
+    for face in [ChevronFace::Sketched, ChevronFace::Carbon] {
+        for degrees in [0.0, 2.0, 44.0, 90.0] {
+            let c = chevron_in(face, degrees);
+            assert!(is_chevron(c), "{face:?} {degrees}");
+            let back = match face {
+                ChevronFace::Sketched => chevron_degrees(c),
+                ChevronFace::Carbon => carbon_turn_degrees(c),
+            };
+            assert_eq!(back, Some(degrees), "{face:?}");
+        }
+    }
+    assert_eq!(
+        chevron_in(ChevronFace::Carbon, 120.0),
+        chevron_in(ChevronFace::Carbon, 90.0)
+    );
+    assert!(is_chevron(closed.chars().next().unwrap()));
+    assert!(!is_chevron('›'));
+    // The turning range stays clear of the icons and the sketched chevron.
+    let last = u32::from(chevron_in(ChevronFace::Carbon, 90.0));
+    assert!(last < u32::from(chevron_in(ChevronFace::Sketched, 0.0)));
+    assert!(Icon::from_char(chevron_in(ChevronFace::Carbon, 0.0)).is_none());
 }
 
 #[test]

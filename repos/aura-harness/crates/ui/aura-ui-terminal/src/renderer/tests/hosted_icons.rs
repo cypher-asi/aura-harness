@@ -1,5 +1,6 @@
-//! The chat column's icons with the front end drawing them itself
-//! ([`crate::App::set_host_icons`]): each takes the cell its plain glyph
+//! The icons with the front end drawing them itself
+//! ([`crate::App::set_host_icons`]), in the chat column, the lists'
+//! headings and buttons and the menus: each takes the cell its plain glyph
 //! takes, holding the icon's private-use character instead, and nothing
 //! else on screen moves.
 
@@ -37,11 +38,24 @@ fn icons_in_place(plain: &Buffer, hosted: &Buffer) -> Vec<Icon> {
             }
             let icon = is.chars().next().and_then(Icon::from_char);
             let icon = icon.unwrap_or_else(|| panic!("({x}, {y}): {was:?} became {is:?}"));
-            assert_eq!(was, icon.fallback(), "({x}, {y}): {icon:?}");
+            assert!(
+                stands_for(icon).contains(&was),
+                "({x}, {y}): {icon:?} for {was:?}"
+            );
             found.push(icon);
         }
     }
     found
+}
+
+/// The plain glyphs `icon` is drawn in place of: its own, and for the
+/// archive icon the agent row's archive button, `✕` in a terminal.
+fn stands_for(icon: Icon) -> Vec<&'static str> {
+    let mut glyphs = vec![icon.fallback()];
+    if icon == Icon::Archive {
+        glyphs.push(crate::components::AgentButton::Archive.glyph());
+    }
+    glyphs
 }
 
 fn assert_has(found: &[Icon], wanted: &[Icon]) {
@@ -121,4 +135,99 @@ fn a_hosted_copy_button_still_copies_its_code() {
     assert!(app.copy_pending(), "the click asked for a copy");
     let buffer = render_buffer(&mut app, 120);
     assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("ls -la"));
+}
+
+#[test]
+fn the_section_headings_chevrons_are_hosted_in_place() {
+    let (plain, hosted) = twin(|_| {});
+    assert_has(
+        &icons_in_place(&plain, &hosted),
+        &[Icon::FoldOpen, Icon::FoldClosed],
+    );
+}
+
+#[test]
+fn a_channels_info_headings_are_hosted_in_place() {
+    let plain_app = || super::channels::channel_info_app(None);
+    let mut plain = plain_app();
+    let mut hosted = plain_app();
+    hosted.set_host_icons(true);
+    let (plain, hosted) = (
+        render_buffer(&mut plain, 140),
+        render_buffer(&mut hosted, 140),
+    );
+    let found = icons_in_place(&plain, &hosted);
+    assert!(
+        found.iter().filter(|&&icon| icon == Icon::FoldOpen).count() > 2,
+        "the info sections and the open section heading: {found:?}"
+    );
+    // The hosted panel's view draws the same cells as the grid.
+    let mut app = plain_app();
+    app.set_host_icons(true);
+    app.set_host_panels(true);
+    render_buffer(&mut app, 140);
+    let headings: Vec<bool> = app
+        .pane_views()
+        .iter()
+        .filter_map(crate::view::PaneView::list)
+        .flat_map(|list| &list.rows)
+        .filter_map(|row| match row {
+            crate::view::ListRow::Heading(heading) => Some(heading.icons),
+            _ => None,
+        })
+        .collect();
+    assert!(!headings.is_empty(), "a list with headings is handed over");
+    assert!(headings.iter().all(|&icons| icons), "with the icons");
+}
+
+#[test]
+fn a_hovered_agents_archive_button_is_hosted_in_place() {
+    use crate::events::{AgentSummary, UiCommand};
+    let (plain, hosted) = twin(|app| {
+        app.process_command(UiCommand::SetAgents(vec![AgentSummary {
+            id: "aa".to_string(),
+            name: "Terminal Agent".to_string(),
+            last_active_ms: Some(aura_core_types::time::now_ms() - 3 * 60 * 1000),
+            ..Default::default()
+        }]));
+        let buffer = render_buffer(app, 120);
+        let row = row_of(&buffer, "Terminal Ag");
+        let (column, _) = find_cell(&buffer, row, "Terminal Ag").expect("the agent");
+        mouse_at(app, MouseEventKind::Moved, (column, row));
+    });
+    let found = icons_in_place(&plain, &hosted);
+    assert_has(&found, &[Icon::Archive]);
+    let row = row_of(&plain, " ✕ 3m ");
+    let (column, _) = find_cell(&plain, row, "✕").expect("the button");
+    assert_eq!(
+        hosted[(column, row)].symbol(),
+        Icon::Archive.hosted().trim_end()
+    );
+    assert_eq!(
+        hosted[(column + 1, row)].symbol(),
+        " ",
+        "blank under the icon's right half"
+    );
+}
+
+#[test]
+fn a_menus_submenu_mark_is_hosted_in_place() {
+    let open_menu = |app: &mut crate::App| {
+        let buffer = render_buffer(app, 120);
+        let row = row_of(&buffer, "#  zode");
+        let (column, _) = find_cell(&buffer, row, "#  zode").expect("the channel");
+        mouse_at(app, MouseEventKind::Down(MouseButton::Right), (column, row));
+    };
+    let mut plain = super::channels::channels_app();
+    let mut hosted = super::channels::channels_app();
+    hosted.set_host_icons(true);
+    open_menu(&mut plain);
+    open_menu(&mut hosted);
+    let (plain, hosted) = (
+        render_buffer(&mut plain, 120),
+        render_buffer(&mut hosted, 120),
+    );
+    let row = row_of(&plain, "Move to group");
+    assert!(find_cell(&plain, row, "›").is_some(), "the plain mark");
+    assert_has(&icons_in_place(&plain, &hosted), &[Icon::Submenu]);
 }

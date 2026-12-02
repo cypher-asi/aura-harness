@@ -93,6 +93,29 @@ fn appearance_rows_flip_night_mode_and_border_lines() {
 }
 
 #[test]
+fn the_icon_font_row_turns_on_carbons_characters_in_a_terminal() {
+    let (mut app, _rx) = settings_on(SettingsArea::Appearance);
+    assert!(screen(&mut app).contains("Carbon icon font"));
+    assert!(!app.host_icons(), "off by default");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' '));
+    assert!(app.appearance().icon_font);
+    assert!(app.host_icons());
+    assert_eq!(app.icon(crate::Icon::Add), crate::Icon::Add.hosted());
+    let kept = app.take_appearance_change().expect("kept for the next run");
+    assert!(kept.icon_font);
+}
+
+#[test]
+fn a_front_end_that_draws_icons_has_no_icon_font_row() {
+    let (mut app, _rx) = settings_on(SettingsArea::Appearance);
+    app.set_host_icons(true);
+    assert!(!screen(&mut app).contains("Carbon icon font"));
+}
+
+#[test]
 fn notification_rows_change_the_alerts() {
     let (mut app, _rx) = settings_on(SettingsArea::Notifications);
     let before = *app.alert_settings();

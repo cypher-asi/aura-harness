@@ -150,12 +150,50 @@ fn codepoints_round_trip_and_keep_clear_of_the_other_private_ranges() {
         let c = icon.codepoint();
         assert_eq!(Icon::from_char(c), Some(icon));
         assert_eq!(u32::from(c), FIRST_CODEPOINT + index, "{icon:?}");
-        assert!(u32::from(c) < 0x10_FE00, "{icon:?}");
+        assert!(u32::from(c) < 0x10_FD00, "{icon:?}");
         assert!(icon.hosted().starts_with(c), "{icon:?}");
         assert_eq!(icon.hosted().trim_end().chars().count(), 1, "{icon:?}");
     }
     assert_eq!(Icon::from_char('+'), None);
+    assert_eq!(Icon::from_char('\u{10FD00}'), None);
     assert_eq!(Icon::from_char('\u{10FE00}'), None);
+}
+
+#[test]
+fn the_fold_chevron_and_submenu_mark_keep_their_terminal_glyphs() {
+    assert_eq!(Icon::FoldClosed.fallback(), "▸");
+    assert_eq!(Icon::FoldOpen.fallback(), "▾");
+    assert_eq!(Icon::Submenu.fallback(), "›");
+    // Appended: the icons before them keep their codepoints.
+    assert_eq!(u32::from(Icon::Subtract.codepoint()), 0x10_F01B);
+    assert_eq!(u32::from(Icon::FoldClosed.codepoint()), 0x10_F01C);
+    assert_eq!(Icon::Submenu.segments(), Icon::FoldClosed.segments());
+}
+
+#[test]
+fn carbons_down_chevron_is_its_right_one_turned_a_quarter() {
+    // (x, y) turned 90° clockwise about the grid's centre, y down.
+    let turn = |p: Point| Point::new(GRID - p.y, p.x);
+    let turned: Vec<Segment> = Icon::FoldClosed
+        .segments()
+        .into_iter()
+        .map(|segment| match segment {
+            Segment::MoveTo(p) => Segment::MoveTo(turn(p)),
+            Segment::LineTo(p) => Segment::LineTo(turn(p)),
+            Segment::CubicTo(a, b, c) => Segment::CubicTo(turn(a), turn(b), turn(c)),
+            Segment::Close => Segment::Close,
+        })
+        .collect();
+    let down = Icon::FoldOpen.segments();
+    assert_eq!(turned.len(), down.len());
+    // The same outline, started from another corner.
+    let ends = |segments: &[Segment]| -> Vec<Point> { segments.iter().filter_map(end).collect() };
+    let (turned, down) = (ends(&turned), ends(&down));
+    for (from, to) in [(&turned, &down), (&down, &turned)] {
+        for &p in from {
+            assert!(to.iter().any(|&q| point_close(p, q)), "{p:?}");
+        }
+    }
 }
 
 #[test]

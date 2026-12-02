@@ -74,6 +74,7 @@ mod tests {
     const DAY: Appearance = Appearance {
         mode: ThemeMode::Day,
         panel_borders: true,
+        icon_font: false,
     };
 
     #[test]

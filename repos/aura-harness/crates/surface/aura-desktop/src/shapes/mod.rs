@@ -25,6 +25,7 @@ mod sketch;
 use crate::geom::Rectangle;
 use crate::scene::Quad;
 use crate::text::{Atlas, ShapeKey};
+use aura_ui::icon::Icon;
 use cells::{bars, block, box_edges, double, lines, octant, octant_bits};
 use sketch::sketch;
 
@@ -116,11 +117,62 @@ const CHEVRON: u32 = 0x10_FE00;
 /// Degrees between two of those characters.
 const CHEVRON_STEP: f32 = 2.0;
 
-/// The character of a fold chevron turned `degrees` from pointing right
-/// toward pointing down.
-pub fn chevron(degrees: f32) -> char {
+/// The first of the private-use characters that stand for Carbon's fold
+/// chevron ([`Icon::FoldClosed`]) turned part way to [`Icon::FoldOpen`],
+/// one for each [`CHEVRON_STEP`] degrees, drawn across two cells as the
+/// icons are.
+const CARBON_CHEVRON: u32 = 0x10_FD00;
+
+/// How a fold chevron is drawn: the thin sketched one the window strokes
+/// for `▸` and `▾`, or Carbon's, for a heading that writes the icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChevronFace {
+    Sketched,
+    Carbon,
+}
+
+/// The character of a fold chevron of `face` turned `degrees` from
+/// pointing right toward pointing down.
+pub fn chevron_in(face: ChevronFace, degrees: f32) -> char {
     let step = (degrees.clamp(0.0, 90.0) / CHEVRON_STEP).round() as u32;
-    char::from_u32(CHEVRON + step).unwrap_or('▸')
+    let (first, fallback) = match face {
+        ChevronFace::Sketched => (CHEVRON, '▸'),
+        ChevronFace::Carbon => (CARBON_CHEVRON, Icon::FoldClosed.codepoint()),
+    };
+    char::from_u32(first + step).unwrap_or(fallback)
+}
+
+/// How far round from pointing right Carbon's turning chevron `c` is, in
+/// degrees, when it is one of [`CARBON_CHEVRON`]'s characters.
+pub(crate) fn carbon_turn_degrees(c: char) -> Option<f32> {
+    let degrees = u32::from(c).checked_sub(CARBON_CHEVRON)? as f32 * CHEVRON_STEP;
+    (degrees <= 90.0).then_some(degrees)
+}
+
+/// Whether `symbol` is a fold arrow at rest, whether it points down, and
+/// how it is drawn: `▸` and `▾`, or Carbon's fold icons.
+pub(crate) fn fold_arrow(symbol: &str) -> Option<(bool, ChevronFace)> {
+    let mut chars = symbol.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    match c {
+        '▸' => Some((false, ChevronFace::Sketched)),
+        '▾' => Some((true, ChevronFace::Sketched)),
+        _ => match Icon::from_char(c)? {
+            Icon::FoldClosed => Some((false, ChevronFace::Carbon)),
+            Icon::FoldOpen => Some((true, ChevronFace::Carbon)),
+            _ => None,
+        },
+    }
+}
+
+/// Whether `c` is a fold chevron of either face, pointing either way or
+/// part way round.
+pub(crate) fn is_chevron(c: char) -> bool {
+    chevron_degrees(c).is_some()
+        || carbon_turn_degrees(c).is_some()
+        || fold_arrow(c.encode_utf8(&mut [0; 4])).is_some()
 }
 
 /// How far round from pointing right the fold chevron `c` is, in degrees,

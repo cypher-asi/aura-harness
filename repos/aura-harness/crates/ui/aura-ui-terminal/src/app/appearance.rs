@@ -19,7 +19,8 @@ pub(crate) struct AppearanceState {
 }
 
 impl App {
-    /// How the app looks: day or night, and the panels' borders.
+    /// How the app looks: day or night, the panels' borders and the icon
+    /// font.
     #[must_use]
     pub const fn appearance(&self) -> Appearance {
         self.appearance.current
@@ -55,6 +56,16 @@ impl App {
     pub fn set_panel_borders(&mut self, on: bool) {
         self.set_appearance(Appearance {
             panel_borders: on,
+            ..self.appearance()
+        });
+    }
+
+    /// Whether the terminal's font draws Carbon's icons: on, the UI
+    /// writes their private-use characters instead of the plain glyphs
+    /// ([`Self::host_icons`]).
+    pub fn set_icon_font(&mut self, on: bool) {
+        self.set_appearance(Appearance {
+            icon_font: on,
             ..self.appearance()
         });
     }
@@ -103,6 +114,7 @@ mod tests {
         let day = Appearance {
             mode: ThemeMode::Day,
             panel_borders: false,
+            icon_font: false,
         };
         app.restore_appearance(day);
         assert_eq!(app.appearance(), day);
@@ -113,6 +125,7 @@ mod tests {
             Some(Appearance {
                 mode: ThemeMode::Day,
                 panel_borders: true,
+                icon_font: false,
             })
         );
     }

@@ -226,6 +226,25 @@ impl ListRow {
 }
 
 impl ListView {
+    /// The same list with its headings' chevrons and its items' buttons
+    /// drawn by the front end when `icons` (`App::host_icons`): every row
+    /// takes the cells it takes in a terminal, holding the icons' private-use
+    /// characters instead of their glyphs.
+    #[must_use]
+    pub fn with_icons(mut self, icons: bool) -> Self {
+        for row in &mut self.rows {
+            match row {
+                ListRow::Item(item) => item.icons = icons,
+                ListRow::Heading(heading) => heading.icons = icons,
+                ListRow::Record(_) | ListRow::Blank | ListRow::Mail(_) | ListRow::Lines(_) => {}
+            }
+        }
+        if let Some(pinned) = &mut self.pinned {
+            pinned.icons = icons;
+        }
+        self
+    }
+
     /// The list's rows `width` columns wide: a row's lines each, the edge
     /// a dragged item would land on underlined in the accent on its last
     /// line, then the note. With nothing to list, the line saying so.

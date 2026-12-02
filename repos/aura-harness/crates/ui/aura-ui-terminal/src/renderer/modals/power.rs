@@ -29,7 +29,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
             .collect();
         let corner = Position::new(screen.right().saturating_sub(1), screen.y);
         let area = place_menu(corner, screen, &rows);
-        render_menu(frame, area, &rows, selected, theme);
+        render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
         app.set_power_area(Some(area));
         return None;
     }

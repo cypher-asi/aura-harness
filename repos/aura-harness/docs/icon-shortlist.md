@@ -12,14 +12,19 @@ says how the UI draws them now.
   `aura_ui_terminal::Icon`) names every icon: `Add`, `Close`, `Send`,
   `Stop`, `Edit`, `Copy`, `Folder`, `FolderOpen`, `Inbox`, `Archive`,
   `Tools`, `Plug`, `Computer`, `Menu`, `Maximize`, `Restore`, `Cloud`,
-  `Home`, `Attach`, `File`, `Image`, `Settings`, `Search` and `Agent`.
-  UI code names an icon, never a character.
+  `Home`, `Attach`, `File`, `Image`, `Settings`, `Search`, `Agent`, `Key`,
+  `Power`, `User`, `Subtract`, `FoldClosed`, `FoldOpen` and `Submenu`.
+  UI code names an icon, never a character. A new icon is appended to
+  `Icon::ALL`, so the codepoints already handed out never move.
 - **In the terminal UI**, write `app.icon(Icon::Send)`. A terminal gets
   `Icon::fallback()`, the Unicode glyph we drew before. The desktop
   turns on `App::set_host_icons`, so it gets `Icon::hosted()`: a
   private-use character from U+10F000, padded to the fallback's width,
   so the layout is the same either way. Code without an `App` uses
-  `Icon::glyph(hosted)`.
+  `Icon::glyph(hosted)`; a list view's rows take it from
+  `ListView::with_icons`. A terminal whose font has Carbon at those
+  codepoints can opt in with the appearance's `icon_font` (Settings ›
+  Appearance), off by default.
 - **On the desktop**, `shapes::draw` fills a hosted icon from Carbon's
   outline across its cell and the next, which must be blank, at the
   largest even size that fits (16 px at the default font), nudged half a
@@ -32,9 +37,13 @@ says how the UI draws them now.
   `node repos/aura-harness/scripts/gen_carbon_icons.mjs`, then add the
   variant and list it in `NOTICE.md`.
 
-Chevrons, status dots and rings, marks, spinners and box drawing keep
-their glyphs: they are drawn per cell already, and Carbon is too soft
-at 12 px inline.
+Status dots and rings, marks, spinners and box drawing keep their
+glyphs: they are drawn per cell already, and Carbon is too soft at 12 px
+inline. The fold chevron of the shared list heading and the menu's
+submenu mark are Carbon's (`chevron--right`, `chevron--down`); the other
+fold arrows (an agent's, the chat's steps) keep the sketched chevron. A
+Carbon chevron turning on a click is drawn from U+10FD00 on, the
+sketched one from U+10FE00.
 
 The goal is to replace the hand-picked Unicode glyphs we use as icons
 today (`▸` chevrons, `+` buttons, dots and arrows) with one real

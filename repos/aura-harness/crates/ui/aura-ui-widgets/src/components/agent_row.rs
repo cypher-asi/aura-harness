@@ -13,8 +13,9 @@ use unicode_width::UnicodeWidthStr;
 pub const CLOUD_COLUMNS: usize = 4;
 
 /// Glyph of the archive button drawn on a hovered agent's row in the
-/// projects list: [`Icon::Close`]'s plain glyph. The desktop draws it as
-/// a shape, so it lines up with the cell grid there as well.
+/// projects list: [`Icon::Close`]'s plain glyph, what a terminal shows and
+/// what the hit-testing counts. A front end that draws icons itself
+/// shows [`Icon::Archive`] in its cell instead ([`AgentButton::drawn`]).
 pub const AGENT_ARCHIVE_GLYPH: &str = Icon::Close.fallback();
 
 /// A button drawn on a hovered agent's row in the projects list. Clicking
@@ -39,6 +40,25 @@ impl AgentButton {
     /// What the button draws: a space, then its glyph.
     pub fn label(self) -> String {
         format!(" {}", self.glyph())
+    }
+
+    /// The icon a front end that draws icons itself shows for the button.
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Archive => Icon::Archive,
+        }
+    }
+
+    /// What the button draws, as [`Self::label`] or, when `icons`, a space
+    /// then its icon's private-use character. That takes the glyph's one
+    /// column: the icon is drawn across it and the cell after it, which is
+    /// always blank, as the cloud column and the time cell start with one.
+    pub fn drawn(self, icons: bool) -> String {
+        if icons {
+            format!(" {}", self.icon().hosted().trim_end())
+        } else {
+            self.label()
+        }
     }
 }
 

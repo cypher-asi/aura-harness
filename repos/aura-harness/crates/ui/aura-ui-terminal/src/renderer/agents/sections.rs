@@ -74,16 +74,19 @@ pub(super) fn layout(inner: Rect, open: AgentsTab) -> SectionLayout {
 }
 
 /// Draw a section's heading into `row`: the shared [`ListHeading`], a
-/// foldable one (chevron and label, lit under the pointer), with the
-/// section's count in muted at the right end.
+/// foldable one (chevron and label, lit under the pointer, the chevron the
+/// front end's when it draws `icons`), with the section's count in muted
+/// at the right end.
 pub(super) fn section_heading(
     buffer: &mut Buffer,
     row: Rect,
     (label, count, open): (&str, usize, bool),
-    hovered: bool,
+    (hovered, icons): (bool, bool),
     theme: &Theme,
 ) {
-    let heading = ListHeading::foldable(label, open).with_hover(hovered);
+    let heading = ListHeading::foldable(label, open)
+        .with_hover(hovered)
+        .with_icons(icons);
     let line = heading.title(usize::from(row.width), theme);
     buffer.set_line(row.x, row.y, &line, row.width);
     let count = count.to_string();
@@ -115,7 +118,7 @@ pub(super) fn render_headings(
         let Some(row) = heading else { continue };
         let hovered = app.hover() == Some(HoverTarget::AgentTab(tab)) && tab != open;
         let shown = (tab.label(), app.section_count(tab), tab == open);
-        section_heading(buffer, row, shown, hovered, theme);
+        section_heading(buffer, row, shown, (hovered, app.host_icons()), theme);
     }
     app.set_section_headings(sections.headings);
 }
@@ -158,7 +161,13 @@ mod tests {
         let theme = Theme::cyber();
         let row = Rect::new(0, 0, 20, 1);
         let mut buffer = Buffer::empty(row);
-        section_heading(&mut buffer, row, ("AGENTS", 12, true), false, &theme);
+        section_heading(
+            &mut buffer,
+            row,
+            ("AGENTS", 12, true),
+            (false, false),
+            &theme,
+        );
         let text: String = (0..20).map(|x| buffer[(x, 0)].symbol()).collect();
         assert_eq!(text, " ▾  AGENTS       12 ");
     }

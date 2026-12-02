@@ -32,13 +32,10 @@ impl Shell {
     }
 }
 
-/// Whether `symbol` is a fold arrow, and whether it points down.
+/// Whether `symbol` is a fold arrow of either face, and whether it
+/// points down.
 fn arrow_of(symbol: &str) -> Option<bool> {
-    match symbol {
-        "▸" => Some(false),
-        "▾" => Some(true),
-        _ => None,
-    }
+    crate::shapes::fold_arrow(symbol).map(|(down, _)| down)
 }
 
 /// The grid as it was drawn before the click, which is the list's other
@@ -325,11 +322,11 @@ pub(super) fn spinner(symbol: &str) -> bool {
             .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
 }
 
-/// Whether `symbol` is a fold chevron, pointing either way or part way
-/// round.
+/// Whether `symbol` is a fold chevron of either face, pointing either way
+/// or part way round.
 fn chevron(symbol: &str) -> bool {
     let mut chars = symbol.chars();
-    matches!((chars.next(), chars.next()), (Some(c), None) if crate::shapes::chevron_degrees(c).is_some())
+    matches!((chars.next(), chars.next()), (Some(c), None) if crate::shapes::is_chevron(c))
 }
 
 /// For each row of `new`, the row of `old` it was: as many rows that read

@@ -43,6 +43,8 @@ pub(crate) enum RowAction {
     Night,
     /// The main panel's border lines
     PanelBorders,
+    /// Whether the terminal's font draws Carbon's icons
+    IconFont,
     /// Open the model selector
     Model,
     /// Step the thinking level
