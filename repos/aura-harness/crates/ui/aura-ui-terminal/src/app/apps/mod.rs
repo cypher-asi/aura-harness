@@ -254,8 +254,9 @@ impl App {
         true
     }
 
-    /// Whether `tab` shows an agent with all its chat tabs. CHANNELS has
-    /// only a chat, and BENCH shows benchmarks, but for an agent of one.
+    /// Whether `tab` shows an agent with all its chat tabs. CHANNELS shows
+    /// CHAT and TERMINAL once a channel is open, and BENCH shows
+    /// benchmarks, but for an agent of one.
     fn has_agent_tabs(&self, tab: AgentsTab) -> bool {
         match tab {
             AgentsTab::Channels | AgentsTab::Integrations | AgentsTab::Workflows => false,

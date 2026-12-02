@@ -48,9 +48,10 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
     let hosted = app.host_chrome();
     let panel = area;
     let (bar, area) = header::split(area, hosted);
-    let named = detail_header(app, theme).or_else(|| member_chat_header(app, theme));
-    if let Some((title, info)) = named {
+    if let Some((title, info)) = detail_header(app, theme) {
         render_detail_bar(frame, app, (panel, bar), (&title, info), theme);
+    } else if let Some((title, info)) = member_chat_header(app, theme) {
+        render_member_bar(frame, app, (panel, bar), (&title, info), theme);
     } else {
         render_tab_bar(frame, app, (panel, bar), theme);
     }
@@ -104,7 +105,7 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// button that goes back to the channel's chat. `None` elsewhere.
 ///
 /// ```text
-/// │ REVIEWER           RE36 · agent · #zode ✕ │
+/// │ CHAT │ TERMINAL │ REVIEWER    RE36 · agent · #zode ⤢ ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
     let (name, about) = app.member_chat_title()?;
@@ -120,8 +121,7 @@ fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<Header
     Some((name, Some(info)))
 }
 
-/// The bar naming the record, file, process or graph covering the body,
-/// or the member whose own chat is on screen.
+/// The bar naming the record, file, process or graph covering the body.
 fn render_detail_bar(
     frame: &mut Frame,
     app: &mut App,
@@ -149,6 +149,55 @@ fn render_detail_bar(
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+}
+
+/// CHAT | TERMINAL beside a channel member's name, with the close button
+/// that goes back to the channel's chat. The tabs stop before the close
+/// button and the expand button beside it, so a click lands on a tab.
+fn render_member_bar(
+    frame: &mut Frame,
+    app: &mut App,
+    (panel, bar): (Rect, Rect),
+    (title, info): (&str, Option<HeaderInfo>),
+    theme: &Theme,
+) {
+    let hosted = app.host_chrome();
+    let tabs = member_tabs_width(bar);
+    let expand = Some(expand_button(app, header::expand_cell(bar, true)));
+    if !hosted {
+        app.set_chat_tabs_area(Rect { width: tabs, ..bar });
+        app.set_detail_close_area(header::close_cell(bar));
+        app.set_chat_expand_area(header::expand_cell(bar, true));
+    }
+    let hovered = match app.hover() {
+        Some(HoverTarget::ChatTab(tab)) => Some(tab),
+        _ => None,
+    };
+    let header = PanelHeader {
+        layout: app.chat_tab_layout(tabs),
+        active: Some(app.chat_tab()),
+        hovered,
+        title: Some(super::detail::bar_title(app, title)),
+        info,
+        close: Some(app.hover() == Some(HoverTarget::CloseDetail)),
+        expand,
+        scope: None,
+        icon_tab: None,
+        lead_icons: Vec::new(),
+        hosted,
+    };
+    header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+}
+
+/// Columns the member chat's tabs take. The close button and the expand
+/// button beside it, with the divider before them, sit at the bar's end.
+fn member_tabs_width(bar: Rect) -> u16 {
+    let reserved = match (header::expand_cell(bar, true), header::close_cell(bar)) {
+        (Some(_), Some(_)) => 6,
+        (Some(_), None) | (None, Some(_)) => 4,
+        (None, None) => 0,
+    };
+    bar.width.saturating_sub(reserved)
 }
 
 /// The CHAT | TERMINAL | GRAPH tab bar, titled with the app's name.

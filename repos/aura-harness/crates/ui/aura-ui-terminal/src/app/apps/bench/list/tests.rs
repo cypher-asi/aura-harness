@@ -276,7 +276,7 @@ fn a_benchmark_and_its_agents_take_turns_with_the_chat_tabs() {
     assert_eq!(app.active_agent_id(), "a-1");
     assert_eq!(app.chat_tab(), ChatTab::Log);
 
-    // CHANNELS has only CHAT; the agent gets LOG back after it.
+    // Opening CHANNELS starts on CHAT; the agent gets LOG back after it.
     app.show_agents_tab(AgentsTab::Channels);
     assert_eq!(app.chat_tab(), ChatTab::Chat);
     app.show_agents_tab(AgentsTab::Bench);

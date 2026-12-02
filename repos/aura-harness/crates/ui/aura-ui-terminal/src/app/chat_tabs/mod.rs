@@ -8,6 +8,10 @@ use super::flow::FlowMode;
 use super::{tab_at, tab_bar::TabLayout, App, HoverTarget};
 use ratatui::layout::Rect;
 
+/// Tabs an open channel draws: the conversation, and the terminal that
+/// runs a shell command. The project's other chat tabs stay away.
+const CHANNEL_CHAT_TABS: [ChatTab; 2] = [ChatTab::Chat, ChatTab::Terminal];
+
 /// Views of the chat panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChatTab {
@@ -58,26 +62,6 @@ impl ChatTab {
         }
     }
 
-    const fn next(self) -> Self {
-        match self {
-            Self::Chat => Self::Terminal,
-            Self::Terminal => Self::Graph,
-            Self::Graph => Self::Time,
-            Self::Time => Self::Log,
-            Self::Log => Self::Chat,
-        }
-    }
-
-    const fn prev(self) -> Self {
-        match self {
-            Self::Chat => Self::Log,
-            Self::Terminal => Self::Chat,
-            Self::Graph => Self::Terminal,
-            Self::Time => Self::Graph,
-            Self::Log => Self::Time,
-        }
-    }
-
     /// The tabs' cells in a header bar `width` columns wide, as drawn and
     /// as clicks are mapped back.
     #[must_use]
@@ -124,11 +108,12 @@ impl App {
     /// Show `tab`. The conversation and the terminal open at their bottom
     /// with their own input history; the graph and the timeline ask for
     /// the flow of the agent on screen, unless the other has it, and the
-    /// log for the agent's. CHANNELS has only CHAT, as does BENCH but on
-    /// an agent of a benchmark ([`Self::chat_only`]): any other tab asked
-    /// for there, by key, click or command, is not shown.
+    /// log for the agent's. A tab the bar does not show
+    /// ([`Self::shown_chat_tabs`]) is not shown: an open channel has CHAT
+    /// and TERMINAL, and BENCH, but for an agent of a benchmark, has only
+    /// CHAT.
     pub(super) fn show_chat_tab(&mut self, tab: ChatTab) {
-        if self.chat_only() && tab != ChatTab::Chat {
+        if self.refuses_chat_tab(tab) {
             return;
         }
         let flow_was_open = self.flow.is_open();
@@ -163,11 +148,10 @@ impl App {
     /// scrolls the chat to its bottom nor moves the timeline's selection,
     /// and it asks for nothing: the switch asks for what the tab shows of
     /// the new agent. The input holds the draft the agent was left with,
-    /// typed under this tab, so Enter does with it what it did then. Where
-    /// there is only CHAT ([`Self::chat_only`]), any other tab stays put
-    /// away.
+    /// typed under this tab, so Enter does with it what it did then. A tab
+    /// the bar does not show ([`Self::shown_chat_tabs`]) stays put away.
     pub(super) fn restore_chat_tab(&mut self, tab: ChatTab) {
-        if tab == self.chat_tab() || (self.chat_only() && tab != ChatTab::Chat) {
+        if tab == self.chat_tab() || self.refuses_chat_tab(tab) {
             return;
         }
         self.set_chat_tab(tab);
@@ -179,10 +163,23 @@ impl App {
     }
 
     /// Show the tab after the open one, or the one before it, wrapping
-    /// around.
+    /// around the tabs the bar shows.
     pub(super) fn shift_chat_tab(&mut self, forward: bool) {
-        let tab = self.chat_tab();
-        self.show_chat_tab(if forward { tab.next() } else { tab.prev() });
+        let shown = self.shown_chat_tabs();
+        if shown.is_empty() {
+            return;
+        }
+        let index = shown
+            .iter()
+            .position(|tab| *tab == self.chat_tab())
+            .unwrap_or(0);
+        let len = shown.len();
+        let next = if forward {
+            (index + 1) % len
+        } else {
+            (index + len - 1) % len
+        };
+        self.show_chat_tab(shown[next]);
     }
 
     /// Clicking a tab of the chat panel shows it. Returns whether the click
@@ -204,16 +201,42 @@ impl App {
     }
 
     /// The chat panel's tabs in a header bar `width` columns wide.
-    /// Where there is only CHAT ([`Self::chat_only`]), the bar has no tabs
-    /// and shows a title instead ([`Self::app_chat_title`]). An app
-    /// showing nothing ([`Self::app_empty`]) has no tabs either.
+    /// An open channel keeps its title in the info cell beside CHAT and
+    /// TERMINAL. Where the bar shows only CHAT ([`Self::shown_chat_tabs`]),
+    /// it has no tabs and shows a title instead ([`Self::app_chat_title`]).
     #[must_use]
     pub(crate) fn chat_tab_layout(&self, width: u16) -> TabLayout<ChatTab> {
-        if self.chat_only() || self.app_empty() {
+        if self.channel_app() && self.channel_open() {
+            TabLayout::with_info_kept(
+                CHANNEL_CHAT_TABS,
+                ChatTab::label,
+                ChatTab::short_label,
+                width,
+            )
+        } else if self.shown_chat_tabs().is_empty() {
             TabLayout::new([], ChatTab::label, ChatTab::short_label, width)
         } else {
             ChatTab::layout(width)
         }
+    }
+
+    /// CHAT always, and the other tabs the bar draws. An open channel runs
+    /// shell commands, so it keeps TERMINAL; GRAPH, TIME and LOG stay with
+    /// the project. An app with no agent tabs, or nothing open, draws none.
+    fn shown_chat_tabs(&self) -> &'static [ChatTab] {
+        if self.channel_app() && self.channel_open() {
+            &CHANNEL_CHAT_TABS
+        } else if self.chat_only() || self.app_empty() {
+            &[]
+        } else {
+            &ChatTab::ALL
+        }
+    }
+
+    /// Whether `tab` is one the bar does not show. CHAT is always shown,
+    /// including where the bar has no other tabs.
+    fn refuses_chat_tab(&self, tab: ChatTab) -> bool {
+        tab != ChatTab::Chat && !self.shown_chat_tabs().contains(&tab)
     }
 
     /// The chat panel's tab under the pointer.

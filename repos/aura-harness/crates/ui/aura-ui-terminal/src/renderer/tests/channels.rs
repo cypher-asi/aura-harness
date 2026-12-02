@@ -138,9 +138,8 @@ fn test_an_open_channel_keeps_the_list_and_lists_its_members_on_the_right() {
             "{agent_feature}:\n{screen}"
         );
     }
-    for chat_tab in ["TERMINAL", "GRAPH"] {
-        assert!(!screen.contains(chat_tab), "{chat_tab}:\n{screen}");
-    }
+    assert!(screen.contains("TERMINAL"), "{screen}");
+    assert!(!screen.contains("GRAPH"), "{screen}");
 }
 
 /// `channels_app` with `#zode` open on its INFO tab, `#zode` working in
@@ -342,21 +341,36 @@ fn channel_posts_render_between_history_messages_by_time() {
 }
 
 #[test]
-fn channel_chat_header_names_the_channel_and_has_no_tabs() {
+fn channel_chat_header_names_the_channel_beside_the_terminal() {
+    use crate::app::ChatTab;
+    use crossterm::event::MouseButton;
     let mut app = channel_chat_app("co");
     let rows = render_rows(&mut app, 140);
     let screen = rows.join("\n");
-    // The chat bar: `#ZODE`, in capitals as the tab labels are, with its
-    // title at the bar's far end. The list's row on the left shows only
-    // the slug.
+    // The chat bar: CHAT and TERMINAL, then `#ZODE` with its title. The
+    // list's row on the left shows only the slug.
     let bar = rows
         .iter()
-        .find(|row| row.contains("│ #ZODE ") && row.contains("Zode release"))
+        .find(|row| {
+            row.contains("#ZODE") && row.contains("Zode release") && row.contains("TERMINAL")
+        })
         .unwrap_or_else(|| panic!("no #zode in the chat bar:\n{screen}"));
-    for tab in ["CHAT", "CHT", "TERMINAL", "TRM", "LOG"] {
-        assert!(!bar.contains(tab), "{tab}: {bar}");
-    }
+    assert!(bar.contains("CHAT"), "{bar}");
+    assert!(!bar.contains("LOG"), "{bar}");
     assert!(screen.contains("Message #zode"), "{screen}");
+
+    let row = rows
+        .iter()
+        .position(|text| std::ptr::eq(text.as_str(), bar.as_str()))
+        .unwrap();
+    let column = bar.find("TERMINAL").unwrap();
+    let column = bar[..column].chars().count();
+    mouse_at(
+        &mut app,
+        crossterm::event::MouseEventKind::Down(MouseButton::Left),
+        (u16::try_from(column).unwrap(), u16::try_from(row).unwrap()),
+    );
+    assert_eq!(app.chat_tab(), ChatTab::Terminal);
 
     // Back among the agents, the tabs come back.
     app.select_pane_tab(crate::app::PaneTab::Agents(crate::app::AgentsTab::Projects));

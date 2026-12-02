@@ -52,13 +52,19 @@ fn test_at_outside_a_coordinator_chat_lists_only_files() {
 }
 
 #[test]
-fn test_the_chat_bar_names_the_channel_and_has_no_tabs() {
+fn test_the_chat_bar_names_the_channel_beside_chat_and_terminal() {
     let (_dir, app) = app_in_channel("co");
     assert_eq!(
         app.channel_chat_title(),
         Some(("#zode".to_string(), String::new()))
     );
-    assert!(app.chat_tab_layout(80).cells.is_empty());
+    let tabs: Vec<_> = app
+        .chat_tab_layout(80)
+        .cells
+        .iter()
+        .map(|cell| cell.tab)
+        .collect();
+    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal]);
 }
 
 #[test]

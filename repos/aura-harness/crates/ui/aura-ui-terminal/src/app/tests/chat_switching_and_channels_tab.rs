@@ -310,29 +310,51 @@ fn test_channel_side_tabs_are_listed_and_reached_only_in_a_channel() {
 }
 
 #[test]
-fn test_a_channel_has_only_the_chat_tab() {
-    let (mut app, _rx) = app_with_channel();
+fn test_a_channel_runs_commands_and_keeps_the_other_chat_tabs_away() {
+    let (mut app, mut rx) = app_with_channel();
     assert_eq!(app.chat_tab(), ChatTab::Chat);
+    let tabs: Vec<_> = app
+        .chat_tab_layout(80)
+        .cells
+        .iter()
+        .map(|cell| cell.tab)
+        .collect();
+    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal]);
 
-    for tab in ChatTab::ALL {
-        app.show_chat_tab(tab);
-        assert_eq!(app.chat_tab(), ChatTab::Chat, "{tab:?} is an agent tab");
-        app.restore_chat_tab(tab);
-        assert_eq!(app.chat_tab(), ChatTab::Chat, "{tab:?} put back");
-    }
-    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    app.handle_command("/log");
-    assert_eq!(app.chat_tab(), ChatTab::Chat);
-    assert!(
-        app.chat_tab_layout(80).cells.is_empty(),
-        "the bar has no tabs"
-    );
-
-    // Back among the agents the tabs come back.
-    app.show_agents_tab(AgentsTab::Projects);
-    app.show_chat_tab(ChatTab::Terminal);
+    app.handle_key(KeyEvent::new(KeyCode::Char('$'), KeyModifiers::empty()));
     assert_eq!(app.chat_tab(), ChatTab::Terminal);
-    assert!(!app.chat_tab_layout(80).cells.is_empty());
+    while rx.try_recv().is_ok() {}
+    submit(&mut app, "echo hi");
+    let command = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|event| match event {
+        UiEvent::RunCommand { command, .. } => Some(command),
+        _ => None,
+    });
+    assert_eq!(command.as_deref(), Some("echo hi"));
+
+    for tab in [ChatTab::Graph, ChatTab::Time, ChatTab::Log] {
+        app.show_chat_tab(tab);
+        assert_eq!(app.chat_tab(), ChatTab::Terminal, "{tab:?} stays away");
+        app.restore_chat_tab(tab);
+        assert_eq!(app.chat_tab(), ChatTab::Terminal, "{tab:?} put back");
+    }
+    app.show_chat_tab(ChatTab::Chat);
+    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(app.chat_tab(), ChatTab::Terminal);
+    app.handle_command("/log");
+    assert_eq!(app.chat_tab(), ChatTab::Terminal);
+
+    let (_dir, mut member) = app_in_channel("re");
+    assert!(member.member_chat().is_some());
+    member.show_chat_tab(ChatTab::Terminal);
+    assert_eq!(member.chat_tab(), ChatTab::Terminal);
+    member.show_chat_tab(ChatTab::Graph);
+    assert_eq!(member.chat_tab(), ChatTab::Terminal);
+
+    // Back among the agents the other tabs come back.
+    app.show_agents_tab(AgentsTab::Projects);
+    app.show_chat_tab(ChatTab::Graph);
+    assert_eq!(app.chat_tab(), ChatTab::Graph);
+    assert_eq!(app.chat_tab_layout(80).cells.len(), ChatTab::ALL.len());
 }
 
 #[test]
@@ -352,7 +374,7 @@ fn test_opening_a_channel_puts_the_chat_on_chat() {
     assert_eq!(
         app.chat_tab(),
         ChatTab::Chat,
-        "the channel app has only CHAT"
+        "opening a channel starts on CHAT"
     );
 }
 

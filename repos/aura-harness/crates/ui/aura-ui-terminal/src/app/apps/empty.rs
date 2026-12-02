@@ -31,8 +31,9 @@ impl App {
         self.bench_draws_center() || self.workflow_draws_center() || self.app_empty()
     }
 
-    /// Whether the app in front shows only CHAT of the chat panel's tabs:
-    /// CHANNELS, and BENCH but for an agent of a benchmark.
+    /// Whether the app in front does not show the agent's full chat tabs:
+    /// CHANNELS, and BENCH but for an agent of a benchmark. An open
+    /// channel still shows CHAT and TERMINAL.
     #[must_use]
     pub(crate) fn chat_only(&self) -> bool {
         !self.has_agent_tabs(self.agents_tab)
