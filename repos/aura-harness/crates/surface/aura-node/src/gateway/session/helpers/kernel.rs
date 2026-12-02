@@ -165,6 +165,12 @@ fn register_session_tools(
     for tool in aura_exec_tools::memory::memory_tools(&keeper) {
         resolver.register(tool);
     }
+    if let Some(previews) = &ctx.previews {
+        let keeper: Arc<dyn aura_exec_tools::preview::PreviewKeeper> = previews.clone();
+        for tool in aura_exec_tools::preview::preview_tools(&keeper) {
+            resolver.register(tool);
+        }
+    }
     if let Some(skills) = crate::gateway::session::skills::SessionSkills::of(session, ctx) {
         resolver.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(
             Arc::new(skills),

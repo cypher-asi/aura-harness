@@ -253,6 +253,7 @@ async fn run_link(
     outbox.close();
     if let Some(hub) = hub.upgrade() {
         hub.forget_processes(&hex);
+        hub.forget_previews(&hex);
         while let Ok(frame) = outbox.try_recv() {
             if let MeshFrame::Mail(mail) = frame {
                 hub.send_direct(&hex, mail);
@@ -427,6 +428,7 @@ impl LinkSocket<'_> {
                 }
             }
             MeshFrame::Processes { processes } => hub.note_processes(hex, processes),
+            MeshFrame::Previews { links } => hub.note_previews(hex, links),
             MeshFrame::Ping { ms } => {
                 let _ = self
                     .sink

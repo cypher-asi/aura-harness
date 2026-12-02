@@ -176,6 +176,8 @@ pub struct MeshNode {
     next_id: AtomicU64,
     seen: MailBook,
     http: reqwest::Client,
+    /// The preview links of the agents here ([`crate::preview`]).
+    pub(crate) previews: Arc<crate::preview::NodePreviews>,
 }
 
 impl std::fmt::Debug for MeshNode {
@@ -201,6 +203,7 @@ impl MeshNode {
                 .timeout(PEER_TIMEOUT)
                 .build()
                 .unwrap_or_default(),
+            previews: crate::preview::NodePreviews::new(),
         })
     }
 

@@ -10,8 +10,8 @@ use super::{BoxdProvider, CALL_TIMEOUT, CREATE_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
 use crate::proto;
 use crate::provider::{
-    Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, NewMachine,
-    OrgUsage, SnapshotInfo, UsageReading, VmProvider,
+    Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, NamedProxy,
+    NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
 };
 use crate::proxy_port::ProxyPort;
 
@@ -235,6 +235,18 @@ impl VmProvider for BoxdProvider {
         self.pin_port(machine, port).await
     }
 
+    async fn named_proxies(&self, machine: &str) -> CloudResult<Vec<NamedProxy>> {
+        self.list_named(machine).await
+    }
+
+    async fn open_proxy(&self, machine: &str, name: &str, port: u16) -> CloudResult<String> {
+        self.open_named(machine, name, port).await
+    }
+
+    async fn close_proxy(&self, machine: &str, name: &str) -> CloudResult<()> {
+        self.close_named(machine, name).await
+    }
+
     async fn exec(
         &self,
         machine: &str,
@@ -448,27 +460,7 @@ impl VmProvider for BoxdProvider {
     }
 
     async fn remove_secret(&self, name: &str) -> CloudResult<()> {
-        let org = self.secret_org().await?;
-        let request = proto::RemoveVarRequest {
-            org,
-            kind: "secret".into(),
-            name: name.to_string(),
-            scope: "private-unattached".into(),
-        };
-        match self
-            .unary(
-                "RemoveVar",
-                &self.home(),
-                request,
-                CALL_TIMEOUT,
-                |mut c, r| async move { c.remove_var(r).await },
-            )
-            .await
-        {
-            Ok(_) => Ok(()),
-            Err(err) if err.is_not_found() => Ok(()),
-            Err(err) => Err(err),
-        }
+        self.remove_unattached(name).await
     }
 
     async fn attach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {

@@ -161,9 +161,10 @@ impl PreviewOp {
                  from their own machine: a web app, an API, a docs site. Start the server first \
                  (run_command with background: true); the port must already answer. HTTP links \
                  carry WebSockets and server-sent events too. On a cloud machine the link is a \
-                 public HTTPS address protected by a token in it; on this computer it is a \
-                 localhost link. Share the link in your report or a message after an update \
-                 worth looking at. It goes away when you unpublish it, the port stops answering \
+                 public HTTPS address whose key is part of the link, so the user opens it with \
+                 one click and no login; on this computer it is a localhost link. Share the \
+                 link exactly as given in your report or a message after an update worth \
+                 looking at. It goes away when you unpublish it, the port stops answering \
                  or the machine is replaced. Publishing a label again moves it to the new port.",
                 serde_json::json!({
                     "port": {"type": "integer", "description": "The port the server listens on (1024-65535)"},
@@ -261,7 +262,9 @@ impl PreviewTool {
             .unwrap_or_default();
         Ok(format!(
             "Published `{}` (port {}): {}{note}\nThe user sees it in your HOST tab. Share it in \
-             your report or a message after an update worth looking at.",
+             your report or a message after an update worth looking at, exactly as given: \
+             its key is part of it, so one click opens it with no login. To point at a page, \
+             put the path before the `?` and keep the rest.",
             link.label, link.port, link.url
         ))
     }

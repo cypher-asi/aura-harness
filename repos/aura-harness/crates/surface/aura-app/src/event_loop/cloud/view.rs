@@ -98,12 +98,9 @@ pub(super) async fn build_view(
             agent_id: agent.to_hex(),
             ..cloud_agent_view(cloud, placed, &machine)
         },
-        None => {
-            let mut view = local_agent_view(cloud, agent, folder, sampler).await?;
-            view.links = local_links(hub, agent);
-            view
-        }
+        None => local_agent_view(cloud, agent, folder, sampler).await?,
     };
+    add_links(hub, cloud, &mut view, (agent, placed));
     let (rows, costs) = project_rows(hub, cloud, shared, current, &project_agents);
     view.project = rows;
     view.project_total = host_info::project_total_by_owner(&costs);
@@ -114,14 +111,44 @@ pub(super) async fn build_view(
     Some(view)
 }
 
-/// The HOST rows of this computer's preview links, seen from `agent`.
-fn local_links(hub: &AgentHub, agent: AgentId) -> Vec<aura_ui::host::HostLink> {
-    let links = hub.factory.previews.links();
+/// Give `view` the live preview links of `agent`'s host: this computer's,
+/// or those of the machine `placed` runs on, which sleeps without them.
+fn add_links(
+    hub: &AgentHub,
+    cloud: Option<&Arc<CloudHub>>,
+    view: &mut HostView,
+    (agent, placed): (AgentId, AgentId),
+) {
+    let links = match (view.placement, cloud) {
+        (aura_ui::host::PlacementView::Local, _) => hub.factory.previews.links(),
+        (aura_ui::host::PlacementView::Cloud, Some(cloud)) => {
+            let hex = placed.to_hex();
+            let asleep = cloud
+                .fleet()
+                .view(&hex)
+                .is_some_and(|v| v.state.is_asleep());
+            if asleep {
+                view.links_note = Some("links return when the machine wakes".to_string());
+                return;
+            }
+            cloud.previews_of(&hex)
+        }
+        (aura_ui::host::PlacementView::Cloud, None) => return,
+    };
+    view.links = link_rows(hub, &links, agent);
+}
+
+/// The HOST rows of `links`, seen from `agent`.
+fn link_rows(
+    hub: &AgentHub,
+    links: &[aura_core_types::preview::PreviewLink],
+    agent: AgentId,
+) -> Vec<aura_ui::host::HostLink> {
     if links.is_empty() {
         return Vec::new();
     }
     let registry = lock(&hub.registry);
-    host_info::link_rows(&links, agent, |hex| {
+    host_info::link_rows(links, agent, |hex| {
         let id = AgentId::from_hex(hex).ok()?;
         registry.find(id).map(|a| a.display_name().into_owned())
     })

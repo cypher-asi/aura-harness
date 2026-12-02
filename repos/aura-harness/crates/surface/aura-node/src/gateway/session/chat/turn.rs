@@ -164,7 +164,7 @@ async fn prepare_turn_context(
     apply_subagent_surface(&mut config);
     let has_skills = add_skills_and_memories(session, ctx, &mut config, &msg.content).await;
 
-    let tools = turn_tools(session, has_skills);
+    let tools = turn_tools(session, has_skills, ctx.previews.is_some());
     let messages = session.messages.clone();
 
     let recorder = helpers::trace_recorder(session, ctx, &config.model);
@@ -211,11 +211,17 @@ async fn add_skills_and_memories(
 }
 
 /// The tools a turn of `session` is offered: the session's, the memory
-/// tools, and `load_skill` when its skills are listed rather than pasted
-/// in.
-fn turn_tools(session: &Session, has_skills: bool) -> Vec<aura_model::ToolDefinition> {
+/// tools, the preview tools on a cloud node (`previews`), and `load_skill`
+/// when its skills are listed rather than pasted in.
+fn turn_tools(
+    session: &Session,
+    has_skills: bool,
+    previews: bool,
+) -> Vec<aura_model::ToolDefinition> {
     let mut tools = session.tool_definitions.clone();
-    for tool in aura_exec_tools::memory::memory_tool_definitions() {
+    let previews = previews.then(aura_exec_tools::preview::preview_tool_definitions);
+    let kept = aura_exec_tools::memory::memory_tool_definitions();
+    for tool in kept.into_iter().chain(previews.into_iter().flatten()) {
         if !tools.iter().any(|t| t.name == tool.name) {
             tools.push(tool);
         }

@@ -55,6 +55,7 @@ fn test_context() -> WsContext {
         agent_host,
         sessions: None,
         cloud: None,
+        previews: None,
     }
 }
 

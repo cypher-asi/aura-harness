@@ -4,7 +4,9 @@
 use super::{FakeProvider, State};
 use crate::error::{CloudError, CloudResult};
 use crate::machine_env::NODE_PORT;
+use crate::provider::NamedProxy;
 use crate::proxy_port::ProxyPort;
+use std::collections::BTreeMap;
 
 /// The ports boxd's detection follows.
 const DETECTED_PORTS: [u16; 7] = [80, 443, 8080, 8000, 3000, 5000, 5173];
@@ -75,5 +77,61 @@ impl FakeProvider {
         };
         state.proxy_ports.insert(name, pinned);
         Ok(Some(before))
+    }
+
+    fn machine_named(state: &State, machine: &str) -> CloudResult<String> {
+        Self::find(state, machine).ok_or_else(|| CloudError::NotFound {
+            what: "machine",
+            name: machine.to_string(),
+        })
+    }
+
+    /// [`crate::VmProvider::named_proxies`]: `<name>-<machine>.boxd.test`.
+    pub(super) fn list_named(&self, machine: &str) -> CloudResult<Vec<NamedProxy>> {
+        let state = self.state.lock();
+        let machine = Self::machine_named(&state, machine)?;
+        let proxies = state.named_proxies.get(&machine);
+        Ok(proxies
+            .into_iter()
+            .flatten()
+            .map(|(name, port)| NamedProxy {
+                name: name.clone(),
+                port: *port,
+                domain: format!("{name}-{machine}.boxd.test"),
+            })
+            .collect())
+    }
+
+    /// [`crate::VmProvider::open_proxy`].
+    pub(super) fn open_named(&self, machine: &str, name: &str, port: u16) -> CloudResult<String> {
+        let mut state = self.state.lock();
+        let machine = Self::machine_named(&state, machine)?;
+        state
+            .named_proxies
+            .entry(machine.clone())
+            .or_default()
+            .insert(name.to_string(), port);
+        Ok(format!("{name}-{machine}.boxd.test"))
+    }
+
+    /// [`crate::VmProvider::close_proxy`].
+    pub(super) fn close_named(&self, machine: &str, name: &str) -> CloudResult<()> {
+        let mut state = self.state.lock();
+        let machine = Self::machine_named(&state, machine)?;
+        if let Some(proxies) = state.named_proxies.get_mut(&machine) {
+            proxies.remove(name);
+        }
+        Ok(())
+    }
+
+    /// Machine `name`'s named proxies, name to port.
+    #[must_use]
+    pub fn named_proxy_ports(&self, name: &str) -> BTreeMap<String, u16> {
+        self.state
+            .lock()
+            .named_proxies
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
     }
 }

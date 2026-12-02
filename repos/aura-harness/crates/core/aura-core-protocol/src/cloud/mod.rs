@@ -18,6 +18,7 @@
 
 pub mod host;
 pub mod mesh;
+pub mod preview;
 pub mod skills;
 pub mod sync;
 
@@ -26,6 +27,7 @@ pub use mesh::{
     MeshAgent, MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MESH_PROCESS_AGENT,
     MESH_PROTOCOL,
 };
+pub use preview::{MeshPreview, PreviewRoute, PREVIEW_TOKEN_PARAM};
 pub use skills::{SkillBundle, SkillFile, SkillFolder, SkillsSynced};
 pub use sync::{
     GitClaim, NodeClaim, NodeClaimed, PlanTemplate, RecordPage, SealResponse, SessionSaved,
