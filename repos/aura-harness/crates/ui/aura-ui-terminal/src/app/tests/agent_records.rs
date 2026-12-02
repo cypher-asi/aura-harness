@@ -202,7 +202,6 @@ fn test_project_folds_its_first_agent() {
                 expanded: true,
             },
             ProjectListRow::Agent { index: 0 },
-            ProjectListRow::Gap,
             ProjectListRow::Project {
                 root: 1,
                 expanded: true,
@@ -222,7 +221,6 @@ fn test_project_folds_its_first_agent() {
                 root: 0,
                 expanded: false,
             },
-            ProjectListRow::Gap,
             ProjectListRow::Project {
                 root: 1,
                 expanded: true,
@@ -271,12 +269,62 @@ fn test_agents_of_one_project_stay_in_it_unindented() {
             ProjectListRow::Agent { index: 1 },
             ProjectListRow::Agent { index: 2 },
             ProjectListRow::Agent { index: 3 },
-            ProjectListRow::Gap,
             ProjectListRow::Project {
                 root: 4,
                 expanded: true,
             },
             ProjectListRow::Agent { index: 4 },
+            ProjectListRow::NewProject,
+        ]
+    );
+}
+
+#[test]
+fn test_projects_follow_each_other_with_no_blank_row() {
+    use super::super::ProjectListRow;
+
+    let (mut app, _rx) = app_with_agents();
+    let project = |id: &str| crate::events::ProjectSummary {
+        id: id.to_string(),
+        name: id.to_string(),
+        ..Default::default()
+    };
+    let in_project = |project: &str, id: &str, depth: usize| crate::events::AgentSummary {
+        project_id: Some(project.to_string()),
+        depth,
+        ..agent(id, id)
+    };
+    // `notes` and `old` have every agent archived; `docs` gets folded.
+    app.process_command(UiCommand::SetProjects(vec![
+        project("site"),
+        project("notes"),
+        project("docs"),
+        project("old"),
+    ]));
+    app.process_command(UiCommand::SetAgents(vec![
+        in_project("site", "s1", 0),
+        in_project("site", "s2", 1),
+        in_project("docs", "d1", 0),
+    ]));
+    app.toggle_project(2);
+
+    // Every header, open, folded or empty, comes right after the last row
+    // of the project above it.
+    assert_eq!(
+        app.project_rows(),
+        vec![
+            ProjectListRow::Project {
+                root: 0,
+                expanded: true,
+            },
+            ProjectListRow::Agent { index: 0 },
+            ProjectListRow::Agent { index: 1 },
+            ProjectListRow::EmptyProject { project: 1 },
+            ProjectListRow::Project {
+                root: 2,
+                expanded: false,
+            },
+            ProjectListRow::EmptyProject { project: 3 },
             ProjectListRow::NewProject,
         ]
     );

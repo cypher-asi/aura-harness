@@ -94,7 +94,7 @@ pub(super) fn with_agent_areas(mut app: App) -> App {
 }
 
 /// Projects `aa` (with child `aa1`), `bb` and `cc`. Rows from line 4:
-/// aa 4, 5, 6; gap 7; bb 8, 9; gap 10; cc 11, 12.
+/// aa 4, 5, 6; bb 7, 8; cc 9, 10.
 pub(super) fn app_with_three_projects() -> App {
     let mut app = App::new();
     let child = crate::events::AgentSummary {

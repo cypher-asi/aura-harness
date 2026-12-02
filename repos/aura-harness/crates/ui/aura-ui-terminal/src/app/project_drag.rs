@@ -21,7 +21,7 @@
 //! between rows the dragged ones go to. The renderer draws the dragged
 //! rows lit and an accent line across that edge, so you can see where the
 //! rows will go before they move: between the block they pass and
-//! themselves, in the gap between two projects when there is one.
+//! themselves.
 //!
 //! Invariants: only whole projects move, so the agents of a project stay
 //! together; an agent moves with everything under it. A swap happens only
@@ -266,15 +266,16 @@ impl App {
         self.agents.iter().position(|agent| agent.id == id)
     }
 
-    /// Root index of the project drawn at list row `at`. A gap belongs to
-    /// the project below it; below the last project is the last project.
+    /// Root index of the project drawn at list row `at`. An empty project
+    /// belongs to the project below it; below the last project is the
+    /// last project.
     fn project_at_row(&self, rows: &[ProjectListRow], at: usize) -> Option<usize> {
         let mut at = at;
         loop {
             match rows.get(at) {
                 Some(ProjectListRow::Project { root, .. }) => return Some(*root),
                 Some(ProjectListRow::Agent { index }) => return self.project_root(*index),
-                Some(ProjectListRow::EmptyProject { .. } | ProjectListRow::Gap) => at += 1,
+                Some(ProjectListRow::EmptyProject { .. }) => at += 1,
                 Some(ProjectListRow::NewProject) | None => {
                     return rows.iter().rev().find_map(|row| match row {
                         ProjectListRow::Project { root, .. } => Some(*root),
@@ -330,9 +331,7 @@ impl App {
                 Some((self.agents[*root].project_key().to_string(), true))
             }
             ProjectListRow::Agent { index } => Some((self.agents[*index].id.clone(), false)),
-            ProjectListRow::EmptyProject { .. }
-            | ProjectListRow::NewProject
-            | ProjectListRow::Gap => None,
+            ProjectListRow::EmptyProject { .. } | ProjectListRow::NewProject => None,
         }
     }
 
@@ -343,9 +342,7 @@ impl App {
         let found = self.project_rows().iter().position(|row| match *row {
             ProjectListRow::Project { root, .. } => header && self.agents[root].project_key() == id,
             ProjectListRow::Agent { index } => !header && self.agents[index].id == id,
-            ProjectListRow::EmptyProject { .. }
-            | ProjectListRow::NewProject
-            | ProjectListRow::Gap => false,
+            ProjectListRow::EmptyProject { .. } | ProjectListRow::NewProject => false,
         });
         if let Some(row) = found {
             self.project_list.selected = row;
