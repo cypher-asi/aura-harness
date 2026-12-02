@@ -195,7 +195,8 @@ fn member_tabs_width(bar: Rect) -> u16 {
     bar.width.saturating_sub(reserved)
 }
 
-/// The CHAT | TERMINAL | GRAPH tab bar, titled with the app's name.
+/// The CHAT | TERMINAL | GRAPH tab bar, titled with the name of what the
+/// app shows when it has one.
 fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), theme: &Theme) {
     let hosted = app.host_chrome();
     let tabs = header::tabs_beside_expand(bar);
@@ -211,7 +212,7 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
     let app_title = app.app_chat_title();
     let (title, info) = match &app_title {
         Some((name, about)) => (
-            Some(header::Title::Name(name)),
+            name.as_deref().map(header::Title::Name),
             Some(about)
                 .filter(|about| !about.trim().is_empty())
                 .map(|about| HeaderInfo {

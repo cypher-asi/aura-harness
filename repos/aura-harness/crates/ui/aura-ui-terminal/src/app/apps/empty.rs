@@ -58,16 +58,18 @@ impl App {
         }
     }
 
-    /// The chat panel's title in an app without the agent's tabs, and
-    /// what it says beside it: the open channel's `#slug` and title, or
-    /// the benchmark BENCH shows and its title. `None` elsewhere, or with
-    /// nothing open.
+    /// The chat panel's title in an app without the agent's tabs, when
+    /// it has one, and what it says beside it: no title and the open
+    /// channel's title, the benchmark BENCH shows and its title, or the
+    /// open workflow and what starts it. `None` elsewhere, or with nothing
+    /// open.
     #[must_use]
-    pub(crate) fn app_chat_title(&self) -> Option<(String, String)> {
+    pub(crate) fn app_chat_title(&self) -> Option<(Option<String>, String)> {
+        let titled = |(name, about)| (Some(name), about);
         match self.agents_tab {
-            AgentsTab::Channels => self.channel_chat_title(),
-            AgentsTab::Bench => self.bench_chat_title(),
-            AgentsTab::Workflows => self.workflow_chat_title(),
+            AgentsTab::Channels => self.channel_chat_info().map(|about| (None, about)),
+            AgentsTab::Bench => self.bench_chat_title().map(titled),
+            AgentsTab::Workflows => self.workflow_chat_title().map(titled),
             _ => None,
         }
     }

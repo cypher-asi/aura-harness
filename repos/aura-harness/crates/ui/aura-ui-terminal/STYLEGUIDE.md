@@ -269,10 +269,12 @@ width and leaves the rest to the info cell, which shows the open tab's
 count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
 threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
-without tabs (a record or file shown over the chat, a channel, a
-member's chat, a benchmark or a workflow) show a title on the left of
-the info cell. A title reads like a tab label, in capitals
-(`header::Title::Name`): `#ZODE`, `REVIEWER`, `RECORD #60`. A file's or
+without tabs (a record or file shown over the chat, a member's chat, a
+benchmark or a workflow) show a title on the left of the info cell. An
+open channel's bar shows CHAT and TERMINAL from its left edge, with no
+`#channel` title before them, and the channel's title in its info cell.
+A title reads like a tab label, in capitals
+(`header::Title::Name`): `REVIEWER`, `COMPARE 2`, `RECORD #60`. A file's or
 an image's path is the one title kept as it is (`Title::Path`), since
 case matters in a path.
 
