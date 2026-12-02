@@ -18,13 +18,14 @@ strings in `src/icon/carbon.rs`:
 `add`, `close`, `send`, `stop`, `edit`, `copy`, `folder`, `folder--open`,
 `email`, `archive`, `tools`, `plug`, `screen`, `menu`, `maximize`,
 `minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
-`settings`, `search`, `bot` and `power`.
+`settings`, `search`, `bot`, `password` and `power`.
 
 ## Changes (Apache-2.0 section 4(b))
 
 The SVG files are not bundled. `scripts/gen_carbon_icons.mjs` keeps each
 icon's path data, with runs of whitespace collapsed to one space, and
-nothing else: the `<svg>` wrapper and its attributes are dropped. The
+nothing else: the `<svg>` wrapper and its attributes are dropped, and a
+`<circle>` becomes path data drawing the same circle as two arcs. The
 path data itself is unchanged. The `logo--*` icons, which show other
 companies' trademarks, are not used.
 
