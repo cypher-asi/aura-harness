@@ -14,10 +14,12 @@ use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
 
 mod reports;
+mod waits;
 pub use reports::{
     apply_reports, land_branch, prove_marked, queue_landed_line, queue_landings, report_task,
     reported_pushes, task_report_line, task_reports, TaskReport,
 };
+pub use waits::{startable, waits_for};
 
 /// Tool name used for dispatch and for spotting calls in a transcript.
 pub const TODO_WRITE_TOOL_NAME: &str = "todo_write";
@@ -82,6 +84,15 @@ pub struct TodoItem {
     /// landing ([`reports`]). Marking it completed adds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<TodoProof>,
+    /// What only the user can do for it, when nobody else can move it: a
+    /// credential, money, accepting lost work, or an action on their own
+    /// computer. The harness doesn't push an agent on such an item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_user: Option<String>,
+    /// The id of the item it can only start after; it waits while that
+    /// one is open ([`waits_for`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,6 +109,18 @@ struct TodoPatch {
     content: Option<String>,
     #[serde(default)]
     status: Option<TodoStatus>,
+    /// `Some("")` clears it
+    #[serde(default)]
+    needs_user: Option<String>,
+    /// `Some("")` clears it
+    #[serde(default)]
+    after: Option<String>,
+}
+
+/// `text` trimmed, or `None` when that leaves nothing.
+fn filled(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// Apply one `todo_write` call to `current` and return the new list.
@@ -106,7 +129,8 @@ struct TodoPatch {
 /// content; an item keeping the id of one it replaces keeps its assignee.
 /// With `merge: true` items are matched by id: matching items get the
 /// supplied fields, unknown ids are appended. An item kept with its id
-/// keeps its proof until it is opened again.
+/// keeps its proof until it is opened again. A closed item waits on
+/// nobody, so it loses its `needs_user`.
 ///
 /// # Errors
 /// Returns a message for the model when the arguments are malformed.
@@ -127,15 +151,7 @@ pub fn apply_todo_write(
             return Err("every todo needs a non-empty id".into());
         }
         if let Some(existing) = next.iter_mut().find(|item| item.id == patch.id) {
-            if let Some(content) = patch.content {
-                existing.content = content;
-            }
-            if let Some(status) = patch.status {
-                existing.status = status;
-                if status.is_open() {
-                    existing.proof = None;
-                }
-            }
+            update(existing, patch);
             continue;
         }
         let Some(content) = patch.content.filter(|c| !c.trim().is_empty()) else {
@@ -151,9 +167,37 @@ pub fn apply_todo_write(
             proof: kept
                 .filter(|_| !status.is_open())
                 .and_then(|item| item.proof.clone()),
+            needs_user: patch
+                .needs_user
+                .as_deref()
+                .and_then(filled)
+                .filter(|_| status.is_open()),
+            after: patch.after.as_deref().and_then(filled),
         });
     }
     Ok(next)
+}
+
+/// `existing` with the fields `patch` supplies.
+fn update(existing: &mut TodoItem, patch: TodoPatch) {
+    if let Some(content) = patch.content {
+        existing.content = content;
+    }
+    if let Some(status) = patch.status {
+        existing.status = status;
+        if status.is_open() {
+            existing.proof = None;
+        }
+    }
+    if let Some(what) = patch.needs_user {
+        existing.needs_user = filled(&what);
+    }
+    if let Some(after) = patch.after {
+        existing.after = filled(&after);
+    }
+    if !existing.status.is_open() {
+        existing.needs_user = None;
+    }
 }
 
 /// The tool a channel coordinator hands work to another agent with. Like
@@ -181,7 +225,8 @@ pub fn task_todo<'a>(tool: &str, args: &'a serde_json::Value) -> Option<(&'a str
 
 /// `current` with the todo a `task` or `assign` call to `tool` with
 /// `args` does given to its agent and in progress, or `None` when the
-/// call names no listed todo.
+/// call names no listed todo. An agent has it now, so it no longer waits
+/// on the user.
 #[must_use]
 pub fn assign_task(
     current: &[TodoItem],
@@ -200,6 +245,7 @@ pub fn assign_task(
     item.status = TodoStatus::InProgress;
     // Work handed out again proves nothing yet.
     item.proof = None;
+    item.needs_user = None;
     if !agent.is_empty() {
         item.assignee = Some(agent.to_string());
     }
@@ -249,6 +295,14 @@ pub fn render_todos(todos: &[TodoItem]) -> String {
             out.push_str(", agent: ");
             out.push_str(agent);
         }
+        if let Some(what) = item.needs_user.as_deref().filter(|_| item.status.is_open()) {
+            out.push_str(", needs the user: ");
+            out.push_str(what);
+        }
+        if let Some(first) = waits_for(todos, item) {
+            out.push_str(", after: ");
+            out.push_str(&first.id);
+        }
         out.push_str(")\n");
     }
     out
@@ -271,7 +325,9 @@ impl Tool for TodoWriteTool {
                 item in_progress, and mark items completed as soon as they are done. With \
                 merge=true only the listed ids change; otherwise the list is replaced. The \
                 user sees this list, and you are expected to keep working until every item \
-                is completed or cancelled."
+                is completed or cancelled. Set needs_user only on an item nothing but the \
+                user can move, and after on one that can only start once another is done; \
+                keep working on the rest."
                 .into(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -286,6 +342,14 @@ impl Tool for TodoWriteTool {
                                 "status": {
                                     "type": "string",
                                     "enum": ["pending", "in_progress", "completed", "cancelled"]
+                                },
+                                "needs_user": {
+                                    "type": "string",
+                                    "description": "Only for an item nothing but the user can move (a credential or sign-in nobody has, money they haven't agreed to spend, accepting lost work, an action on their own computer): what they must do. \"\" clears it."
+                                },
+                                "after": {
+                                    "type": "string",
+                                    "description": "Id of the item this one can only start after; it waits while that one is open. \"\" clears it."
                                 }
                             },
                             "required": ["id"]

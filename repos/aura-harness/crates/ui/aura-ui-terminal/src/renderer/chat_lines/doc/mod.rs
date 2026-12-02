@@ -1,0 +1,224 @@
+//! The chat as a [`ChatDoc`], for a front end that draws it itself
+//! (see [`crate::view::chat`]).
+//!
+//! A block of the user's or the agent's text becomes elements read with
+//! the parsers the terminal's chat uses. Every other block (steps, diffs,
+//! shell runs, boot consoles, inbox messages folded short) keeps the
+//! rows the terminal laid it out in, as one [`Element::Mono`].
+//!
+//! Blocks are kept by id and revision, so a frame builds only the ones
+//! that changed, and a reply being written builds only what is new
+//! ([`content::Settled`]).
+
+mod codes;
+mod content;
+mod source;
+#[cfg(test)]
+mod tests;
+
+use crate::app::agent_links::AgentCodes;
+use crate::components::{Message, MessageRole};
+use crate::renderer::markdown::{Breaks, DocText};
+use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element};
+use crate::Theme;
+use content::{Settled, TextStyle};
+use ratatui::style::Style;
+use ratatui::text::Line;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// What a block of the chat is built from.
+pub(crate) struct BlockSource<'a> {
+    /// The id of its first message
+    pub(crate) id: u64,
+    /// Changes whenever what it shows does
+    pub(crate) revision: u64,
+    pub(crate) members: &'a [&'a Message],
+    /// Who sent it and when, if it is headed: `None` for a post's
+    /// author label, which has no time
+    pub(crate) header: Option<(String, Option<u64>)>,
+    /// The turn's model, tokens and cost, when it is the turn's last
+    /// block from the agent
+    pub(crate) meta: Option<String>,
+    /// The block as the terminal laid it out
+    pub(crate) rows: &'a [Line<'static>],
+}
+
+/// A block as built, and what a reply being written settled.
+struct Kept {
+    revision: u64,
+    block: Arc<ChatBlock>,
+    settled: Option<Settled>,
+}
+
+/// The chat's blocks as built, kept from frame to frame.
+#[derive(Default)]
+pub(crate) struct DocBuilder {
+    kept: HashMap<u64, Kept>,
+    /// What the kept blocks were built with
+    theme: Option<Theme>,
+    codes: u64,
+}
+
+impl DocBuilder {
+    /// The doc of `sources`, in order, building only the blocks that are
+    /// new or changed.
+    pub(crate) fn build<'a>(
+        &mut self,
+        sources: impl IntoIterator<Item = BlockSource<'a>>,
+        theme: &Theme,
+        codes: &AgentCodes,
+    ) -> ChatDoc {
+        if self.theme.as_ref() != Some(theme) || self.codes != codes.fingerprint() {
+            self.kept.clear();
+            self.theme = Some(theme.clone());
+            self.codes = codes.fingerprint();
+        }
+        let mut blocks = Vec::new();
+        for source in sources {
+            blocks.push(self.block(&source, theme, codes));
+        }
+        if self.kept.len() > blocks.len() {
+            self.kept
+                .retain(|id, _| blocks.iter().any(|block| block.id == *id));
+        }
+        ChatDoc { blocks }
+    }
+
+    fn block(
+        &mut self,
+        source: &BlockSource<'_>,
+        theme: &Theme,
+        codes: &AgentCodes,
+    ) -> Arc<ChatBlock> {
+        if let Some(kept) = self.kept.get(&source.id) {
+            if kept.revision == source.revision {
+                return Arc::clone(&kept.block);
+            }
+        }
+        let mut settled = self.kept.remove(&source.id).and_then(|kept| kept.settled);
+        let block = Arc::new(build_block(source, &mut settled, theme, codes));
+        self.kept.insert(
+            source.id,
+            Kept {
+                revision: source.revision,
+                block: Arc::clone(&block),
+                settled,
+            },
+        );
+        block
+    }
+}
+
+/// Who `members` are from, as a block: rows unless it is one message of
+/// text.
+fn role_of(members: &[&Message]) -> BlockRole {
+    let [message] = members else {
+        return BlockRole::Rows;
+    };
+    let rows = message.activity_step().is_some()
+        || message.shell_run().is_some()
+        || message.diff_block().is_some()
+        || message.boot_console().is_some()
+        || message.inbox_fold().is_some();
+    match message.role() {
+        _ if rows => BlockRole::Rows,
+        MessageRole::User => BlockRole::User,
+        MessageRole::Assistant => BlockRole::Agent,
+        MessageRole::System => BlockRole::System,
+    }
+}
+
+/// The block `source` shows, a reply being written going on from
+/// `settled`.
+fn build_block(
+    source: &BlockSource<'_>,
+    settled: &mut Option<Settled>,
+    theme: &Theme,
+    codes: &AgentCodes,
+) -> ChatBlock {
+    let role = role_of(source.members);
+    let (elements, links) = match (role, source.members) {
+        (BlockRole::Rows, _) | (_, []) => (vec![Element::Mono(source.rows.to_vec())], Vec::new()),
+        (_, [message, ..]) => {
+            let mut text = body(message, role, settled, theme);
+            if matches!(role, BlockRole::User | BlockRole::Agent) {
+                codes::link_codes(&mut text, codes, theme);
+            }
+            let mut elements = Vec::with_capacity(text.elements.len() + 3);
+            if let Some((sender, at_ms)) = &source.header {
+                elements.push(Element::Header {
+                    sender: sender.clone(),
+                    at_ms: *at_ms,
+                });
+            }
+            elements.append(&mut text.elements);
+            if !message.attachments().is_empty() {
+                let items = crate::view::chat::attachment_items(message.attachments());
+                elements.push(Element::Attachments(items));
+            }
+            elements.extend(source.meta.clone().map(Element::Meta));
+            (elements, text.links)
+        }
+    };
+    ChatBlock {
+        id: source.id,
+        revision: source.revision,
+        role,
+        elements,
+        links,
+    }
+}
+
+/// What `message`, of `role`, says, as elements.
+fn body(
+    message: &Message,
+    role: BlockRole,
+    settled: &mut Option<Settled>,
+    theme: &Theme,
+) -> DocText {
+    let content = message.content();
+    let style = |color, breaks| TextStyle {
+        base: Style::default().fg(color),
+        theme,
+        breaks,
+    };
+    match role {
+        BlockRole::System => notice(content, theme),
+        BlockRole::Agent if message.is_streaming() => {
+            let style = style(theme.colors.text, Breaks::Paragraphs);
+            settled
+                .get_or_insert_with(Settled::default)
+                .extend(content, style)
+        }
+        _ => {
+            *settled = None;
+            let style = match role {
+                BlockRole::User => style(theme.colors.foreground, Breaks::Lines),
+                _ => style(theme.colors.text, Breaks::Paragraphs),
+            };
+            let lines: Vec<&str> = content.lines().collect();
+            let mut text = DocText::default();
+            content::build(&mut text, &lines, style, false);
+            text
+        }
+    }
+}
+
+/// A message from the harness: an error it showed, else a notice a line,
+/// each web address in it a link.
+fn notice(content: &str, theme: &Theme) -> DocText {
+    let mut text = DocText::default();
+    let link = Style::default().fg(theme.colors.muted);
+    if let Some(why) = content.strip_prefix(crate::events::ERROR_PREFIX) {
+        let red = Style::default().fg(crate::renderer::failure_color(theme));
+        let spans = text.plain_linked(why, (red, link), theme);
+        text.elements.push(Element::Error(spans));
+        return text;
+    }
+    for line in content.lines().filter(|line| !line.trim().is_empty()) {
+        let spans = text.plain_linked(line, (link, link), theme);
+        text.elements.push(Element::Notice(spans));
+    }
+    text
+}

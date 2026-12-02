@@ -135,7 +135,7 @@ pub fn cloud_configured_now() -> bool {
 /// Blocking file IO.
 #[must_use]
 pub fn cloud_config_in(data_dir: &Path, config: CloudConfig) -> (CloudConfig, BoxdKeySource) {
-    Integrations::new(data_dir).cloud_config(config)
+    Integrations::read_only(data_dir).cloud_config(config)
 }
 
 #[cfg(test)]

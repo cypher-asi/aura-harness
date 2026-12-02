@@ -313,7 +313,7 @@ pub fn subtitle(node: &Node) -> String {
     match &node.kind {
         NodeKind::Ignition(trigger) => trigger.setting().to_string(),
         NodeKind::Agent(step) => match step.placement {
-            Placement::Cloud => format!("{} cloud", crate::host::PlacementView::Cloud.mark()),
+            Placement::Cloud => format!("{} cloud", crate::host::PlacementView::Cloud.mark(false)),
             Placement::Local => "local".to_string(),
         },
     }

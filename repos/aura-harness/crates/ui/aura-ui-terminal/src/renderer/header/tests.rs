@@ -276,7 +276,7 @@ fn tabbed_bars_end_in_an_expand_button_of_their_own() {
 /// Where the side panel's bar `width` columns wide puts its buttons,
 /// HOST's icon among them.
 fn side_end(width: u16, (scope, expand): (bool, bool)) -> BarEnd {
-    let icon = SidePanelTab::Host.icon();
+    let icon = SidePanelTab::Host.icon_glyph();
     bar_end(Rect::new(0, 0, width, 3), (icon, scope, expand), |width| {
         SidePanelTab::layout(width, false)
     })
@@ -294,7 +294,7 @@ fn side_header(
         tabs: Tabs {
             icon_tab: Some(IconTab {
                 tab: SidePanelTab::Host,
-                icon: SidePanelTab::Host.icon().unwrap(),
+                icon: SidePanelTab::Host.icon_glyph().unwrap(),
                 cell: end.icon,
             }),
             ..Tabs::new(SidePanelTab::layout(end.tabs, false), Some(active), None)

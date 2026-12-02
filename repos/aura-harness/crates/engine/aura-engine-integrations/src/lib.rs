@@ -44,6 +44,7 @@ mod registry;
 mod secret;
 mod settings;
 mod tools;
+mod vault_secrets;
 
 pub use context::{IntegrationContext, SecretSource};
 pub use error::IntegrationError;
@@ -53,6 +54,9 @@ pub use manifest::{
     AuthKind, CloudDelivery, ConfigField, FieldKind, KeyAuth, Manifest, ToolEffect, ToolSpec,
 };
 pub use registry::{IntegrationView, Registry, DEFAULT_TIMEOUT};
-pub use secret::{MemorySecrets, SealedSecrets, Secret, SecretStore, SECRETS_FILE};
+pub use secret::{
+    MemorySecrets, Reader, SealedSecrets, Secret, SecretStore, MIGRATED_FILE, SECRETS_FILE,
+};
 pub use settings::{Access, SETTINGS_FILE};
 pub use tools::{tool_name, IntegrationTool};
+pub use vault_secrets::{migrate_sealed_file, VaultSecrets};

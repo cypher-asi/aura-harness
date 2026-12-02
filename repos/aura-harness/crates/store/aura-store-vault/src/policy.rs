@@ -40,11 +40,10 @@ impl Policy {
         if !self.integrations.contains(&context.integration) {
             return Some(DenyReason::Integration);
         }
-        if !self
-            .access
-            .allows(&context.agent, context.channel.as_deref())
-        {
-            return Some(DenyReason::Agent);
+        if let Some(agent) = &context.agent {
+            if !self.access.allows(agent, context.channel.as_deref()) {
+                return Some(DenyReason::Agent);
+            }
         }
         None
     }
@@ -62,8 +61,10 @@ pub enum Principal {
     Integration {
         /// The integration's id
         id: String,
-        /// The agent it acts for (hex id)
-        agent: String,
+        /// The agent it acts for (hex id); `None` when it acts for the
+        /// user (Test, Connect, its status)
+        #[serde(default)]
+        agent: Option<String>,
         /// The agent's channel, if any
         #[serde(default)]
         channel: Option<String>,
@@ -83,7 +84,14 @@ impl fmt::Display for Principal {
         match self {
             Self::User => f.write_str("the user"),
             Self::Hub => f.write_str("the hub"),
-            Self::Integration { id, agent, .. } => write!(f, "{id} for agent {agent}"),
+            Self::Integration {
+                id,
+                agent: Some(agent),
+                ..
+            } => write!(f, "{id} for agent {agent}"),
+            Self::Integration {
+                id, agent: None, ..
+            } => write!(f, "{id} for the user"),
         }
     }
 }
@@ -93,13 +101,34 @@ impl fmt::Display for Principal {
 pub struct UseContext {
     /// The integration's id
     pub integration: String,
-    /// The agent it acts for (hex id)
-    pub agent: String,
+    /// The agent it acts for (hex id); `None` when it acts for the user,
+    /// when only the policy's integrations are checked
+    pub agent: Option<String>,
     /// The agent's channel, if any
     pub channel: Option<String>,
 }
 
 impl UseContext {
+    /// `integration` acting for `agent`, a member of `channel` if any.
+    #[must_use]
+    pub fn for_agent(integration: &str, agent: &str, channel: Option<&str>) -> Self {
+        Self {
+            integration: integration.to_string(),
+            agent: Some(agent.to_string()),
+            channel: channel.map(str::to_string),
+        }
+    }
+
+    /// `integration` acting for the user: Test, Connect, its status.
+    #[must_use]
+    pub fn for_user(integration: &str) -> Self {
+        Self {
+            integration: integration.to_string(),
+            agent: None,
+            channel: None,
+        }
+    }
+
     /// The principal it audits as.
     #[must_use]
     pub fn principal(&self) -> Principal {
@@ -165,11 +194,7 @@ mod tests {
     use super::*;
 
     fn context(integration: &str, agent: &str, channel: Option<&str>) -> UseContext {
-        UseContext {
-            integration: integration.to_string(),
-            agent: agent.to_string(),
-            channel: channel.map(str::to_string),
-        }
+        UseContext::for_agent(integration, agent, channel)
     }
 
     #[test]
@@ -202,6 +227,11 @@ mod tests {
         assert_eq!(
             policy.refuses(&context("runpod", "b", Some("d"))),
             Some(DenyReason::Agent)
+        );
+        assert_eq!(policy.refuses(&UseContext::for_user("runpod")), None);
+        assert_eq!(
+            policy.refuses(&UseContext::for_user("boxd")),
+            Some(DenyReason::Integration)
         );
     }
 

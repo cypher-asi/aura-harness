@@ -10,6 +10,7 @@
 //! and a blank row sets each record apart where the first label of a run
 //! of fields comes back (see [`fields`]).
 
+mod doc;
 mod fields;
 mod inline;
 mod rendered;
@@ -21,6 +22,7 @@ mod wrap;
 
 use super::text::Measure;
 use crate::Theme;
+pub(crate) use doc::DocText;
 use inline::{parse_linked, Linked};
 use ratatui::{
     style::{Modifier, Style},

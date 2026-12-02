@@ -147,3 +147,33 @@ fn the_store_lists_and_seals_both_families() {
         .cf_handle(cf::VAULT_AUDIT)
         .is_some());
 }
+
+#[test]
+fn a_read_only_vault_beside_the_writer_reads_but_never_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let store = sealed_store(dir.path());
+    let writer = vault(&store);
+    put(&writer, &entry("boxd"), &SecretValue::api_key(SECRET));
+    let cipher = Arc::new(SealCipher::new(&[9; 32]));
+    let secondary = RocksStore::open_secondary(dir.path(), scratch.path(), Some(cipher)).unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(FixedClock::new(START));
+    let reader = Vault::open_read_only(&secondary, clock).unwrap();
+    let call = aura_store_vault::UseContext::for_user("boxd");
+    assert_eq!(
+        reader.use_secret(&entry("boxd"), &call).unwrap().expose(),
+        SECRET
+    );
+    let refused = reader.put(
+        &entry("runpod"),
+        &SecretValue::api_key("k"),
+        NewMeta::default(),
+        &Principal::User,
+    );
+    assert!(matches!(
+        refused,
+        Err(aura_store_vault::VaultError::ReadOnly)
+    ));
+    let events = writer.audit(&AuditFilter::default()).unwrap();
+    assert_eq!(events.len(), 1, "the read-only use wasn't audited");
+}
