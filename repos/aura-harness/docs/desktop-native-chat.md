@@ -47,6 +47,8 @@ So the chat is a grid of Geist Mono cells, 0.6 em by 1.3 em
 | Selection and copy | `app/selection.rs`: a drag over screen cells, rows kept by content row; copy reads the cells (`App::take_copy_text(buffer)`) | the pointer is turned into crossterm mouse events cell by cell (`desktop/shell/pointer/mod.rs`) |
 | Links, copy buttons, toggles | hits in cell columns: `app/chat_links.rs` (only web and mail links open), `app/chat_hits.rs` | the same mouse events |
 | Images | kitty graphics in a terminal that has them (`aura-ui-widgets/src/graphics`) | not drawn as pixels; no thumbnails |
+| Attachments (today: images only) | a pasted image puts an `[image N]` chip in the input text (`app/images/`, `renderer/input/spans.rs`); its thumbnail waits in a strip over the bottom of the chat (`renderer/images.rs`, `ChatView::pending_image_areas`); a sent message keeps its images (`Message::images`) and shows them under its text | the chip as styled cells; thumbnails as above |
+| Attachments (being built now) | a `+` button at the far left of the input opens a picker for images and files; picked files show as chips before sending, and as attachments on the sent message | lands in the terminal UI, so on the desktop it shows in cells like the rest of the input until phase 9 |
 | IME | none | winit `Ime::Commit` is only noticed by the frame pacing; there is no preedit |
 
 ### What the terminal and the desktop share
@@ -120,7 +122,13 @@ What does not exist yet and the chat needs:
 - **Code block styling**: a filled box with rounded corners, the
   language label and the copy button, highlighted spans as colored runs.
 - **Images**: the atlas only holds glyphs and shapes; thumbnails need
-  their own texture region or a second texture.
+  their own texture region or a second texture, decoded and scaled off
+  the window thread.
+- **A file picker.** The window has no dialogs. The `+` button needs a
+  system picker opened as an `Effect`, off the window thread (it blocks
+  until the user picks), with the chosen paths handed back to the App.
+  Dropping files on the window already reaches the shell
+  (`shell/pointer/mod.rs::path_dropped`).
 
 ## 3. Target design
 
@@ -151,8 +159,11 @@ revision like `BlockLines`, and each a list of elements:
   `Quote { depth, spans }`, `Rule`.
 - `Code { language, lines of highlighted spans, copy text }`.
 - `Table { header, rows, alignments }`.
-- `Image { id, size }`, `Notice`, `Error`, `Meta` (the turn's model,
-  tokens and cost line).
+- `Attachments(Vec<Attachment>)`: what a sent message carries, after its
+  text. An attachment is an image (its id, pixel size and name) or a
+  file (name, size, type), with its index in the message so a click can
+  open it. Today's `Message::images` becomes the image case.
+- `Notice`, `Error`, `Meta` (the turn's model, tokens and cost line).
 - `Mono(Vec<Line>)`, the escape hatch: rows already laid out in cells,
   as `ListRow::Lines` is for QUEUE. Tool steps and groups, diffs, shell
   runs and the boot console start here and look exactly as they do now.
@@ -175,9 +186,27 @@ leave the conversation body blank and skipped, and publish:
 It takes back what the front end reports: the blocks on screen (for
 "lines below", jumps and image loading), and actions: open link N of
 block B (still through `chat_links`' safety rules), copy code block K,
-toggle a group, open an image, and the scroll requests the page keys
-make. Keys, slash commands and everything outside the body are
-unchanged.
+toggle a group, open attachment K of block B, and the scroll requests
+the page keys make. Keys, slash commands and everything outside the body
+are unchanged.
+
+**The input, attachments included.** The input box stays the terminal
+UI's, in cells, until phase 9, so the `+` button, the picker and the
+chips being built now work on the desktop from the day they land. From
+phase 9 the App also publishes an `InputView` (`App::input_view()`):
+the text and cursor, the `+` button, one chip per pending attachment
+(kind, name, thumbnail id, upload state, its remove button) and the
+stop button. The desktop draws it and sends back: open the picker,
+remove chip K, open chip K's preview, and the files the picker or a
+drop gave it (`App::attach_paths`). The App keeps the rules it has for
+images (size and count limits, what a chip deletes) and applies them to
+files the same way, so both front ends accept the same attachments.
+
+The picker itself: the App asks for one the way it asks for an editor
+(`take_*_request`); the terminal opens its own, the desktop opens the
+system's from a thread and hands the paths back. Opening a sent
+attachment goes through the App too, which opens images in its viewer
+and files only by the same safe rules as links.
 
 **The desktop chat module**, new in `desktop/chat/`:
 
@@ -187,9 +216,10 @@ unchanged.
 | `index` | heights of all blocks as a prefix sum, so the blocks on screen are found by a search; blocks not yet laid out use an estimate, corrected without moving what is on screen |
 | `paint` | quads for the blocks on screen into `Layers`, clipped to the body; code boxes, the user band, quote bars, table rules |
 | `scroll` | pixel scroll anchored to a block, following the tail while at the bottom, wheel and touchpad eased with `glide`'s constants |
-| `hits` | the pointer on a link, copy button, toggle, image or header |
+| `hits` | the pointer on a link, copy button, toggle, attachment or header |
 | `select` | selection between two text positions (block, element, byte), drawn as rectangles, copied from the model |
-| `input` (later) | the input box drawn from the App's input state, with an IME preedit |
+| `attach` | attachments as one look in messages and in the input: an image as a rounded thumbnail, a file as a card with an icon, name and size; thumbnails decoded off the window thread into a second texture, kept by id and size |
+| `input` (later) | the input box drawn from `InputView`: the `+` button at its left, the chips row, the text with an IME preedit, the stop button |
 
 `Mono` elements are painted with the grid painter's own brush, cell by
 cell, at the chat's left edge, so tool output keeps its columns.
@@ -213,15 +243,15 @@ Each phase lands on main alone. Until phase 10, everything new is behind
 
 | # | Phase | Main files | Tests | Size |
 |---|---|---|---|---|
-| 1 | `ChatDoc` model and its builder. Nothing calls it from the renderer yet | new `terminal/view/chat/`; reads `renderer/chat_lines/`, `renderer/markdown*`, `renderer/activity/` | unit tests on markdown and activity fixtures: paragraphs, lists, tables, code, links, agent codes, headers; a streaming reply rebuilt chunk by chunk equals one built whole | M |
+| 1 | `ChatDoc` model and its builder, `Attachments` included. Nothing calls it from the renderer yet | new `terminal/view/chat/`; reads `renderer/chat_lines/`, `renderer/markdown*`, `renderer/activity/` and the message's attachments | unit tests on markdown and activity fixtures: paragraphs, lists, tables, code, links, agent codes, headers, a message with images and files; a streaming reply rebuilt chunk by chunk equals one built whole | M |
 | 2 | Host switch and handover: `set_host_chat`, `chat_view`, blank body, overlay clip, actions back, anchor scroll | `renderer/chat_panel/*`, `app/chat_view.rs`, `app/mouse.rs`, `app/scroll.rs`, new `app/host_chat.rs` | App tests: switch off draws as today (existing snapshots unchanged); switch on leaves the body blank, keeps menus over it, publishes the doc; actions open only safe links | M |
 | 3 | Rich text layout: spans in several faces wrapped in pixels, break and glyph positions kept | `desktop/text/mod.rs`, new `desktop/chat/layout` | widths, wrap points, glyph positions, cache hits; measuring off the window thread | M-L |
-| 4 | Native read-only chat behind the switch: virtualized painting of all elements, `Mono` through the grid brush, header in secondary color, user band, code boxes | new `desktop/chat/{index,paint}`, `desktop/paint/mod.rs` (`View`), `desktop/shell/refresh.rs`, `shell/snapshot/` | CPU-raster snapshots of the chat screens with the switch on (GPU check with `AURA_DESKTOP_GPU=1`); a 2,000-message chat paints only what is on screen | L |
+| 4 | Native read-only chat behind the switch: virtualized painting of all elements, `Mono` through the grid brush, header in secondary color, user band, code boxes, attachments on sent messages (file cards; images as sized placeholders until 6) | new `desktop/chat/{index,paint,attach}`, `desktop/paint/mod.rs` (`View`), `desktop/shell/refresh.rs`, `shell/snapshot/` | CPU-raster snapshots of the chat screens with the switch on (GPU check with `AURA_DESKTOP_GPU=1`), one with a message carrying images and files; a 2,000-message chat paints only what is on screen | L |
 | 5 | Scrolling: pixel scroll, scrollbar, lines below, follow the tail, HISTORY jumps and their flash, page keys | new `desktop/chat/scroll`, `shell/glide.rs`, `shell/pointer/mod.rs`, `shell/bench/scroll.rs` | jumps land on the block; a streaming reply keeps the view still unless at the bottom; bench scroll timings with a swarm streaming | M |
-| 6 | Pointer: hover, links, copy buttons, group toggles with the fold animation, real image thumbnails | `desktop/chat/hits`, `shell/pointer/*`, `scene.rs` and `text/atlas.rs` (images) | pointer tests for every hit kind; image snapshots | M |
+| 6 | Pointer: hover, links, copy buttons, group toggles with the fold animation; real thumbnails for sent images, and a click on an attachment opens it | `desktop/chat/{hits,attach}`, `shell/pointer/*`, `scene.rs` and `text/atlas.rs` or a second texture (images) | pointer tests for every hit kind, attachments included; image snapshots; thumbnails decoded off the window thread and kept within a memory cap | M |
 | 7 | Selection and copy: drag, double and triple click, select while scrolling, copy as the model's text | `desktop/chat/select`, `shell/pointer/*`, `shell/keys.rs` | round trips: select over prose, code, a mix and across blocks, and compare the copied text | M |
 | 8 | Streaming speed: lay out only the open tail of a reply, retouch the spinner and working line without a full repaint | `desktop/chat/layout`, `paint/motion.rs`, `shell/bench/` | a streamed 2,000-line block lays out each line once; bench chunk-to-frame time | S-M |
-| 9 | Native input box and IME: drawing from the App's input state, cursor, wrap, chips, stop button, preedit, candidate position | new `desktop/chat/input`, `shell/keys.rs`, `shell/window/mod.rs`, `terminal/renderer/input/*` | key and IME tests (preedit shown, commit typed once); input snapshots | M-L |
+| 9 | Native input box and IME: `InputView`, drawing the `+` button, the chips row (thumbnail or file icon, name, remove, upload state), text, cursor, wrap and stop button; the system file picker as an `Effect` on its own thread; files dropped on the input attach; preedit and candidate position | new `desktop/chat/input`, `desktop/chat/attach`, `shell/keys.rs`, `shell/window/mod.rs`, `shell/pointer/mod.rs` (drops), `terminal/renderer/input/*`, the App's attachment state | key and IME tests (preedit shown, commit typed once); `+` asks for a picker and the paths it returns become chips; remove drops the attachment; the limits the terminal applies hold; input snapshots with chips | L |
 | 10 | Cutover: on by default (`=0` turns it off) for one release, then remove `ProseRow`, `pack_prose` and the chat's `Slide` | `paint/brush/prose.rs`, `chat_panel/prose.rs`, `app/prose.rs`, `app/smooth.rs`, `shell/glide.rs` | the whole desktop suite; snapshots updated once | S, then M |
 | 11 | Optional: the terminal's lines come from `ChatDoc` | `renderer/chat_lines/*`, `renderer/markdown*` | the terminal's existing chat tests unchanged | L |
 
@@ -235,11 +265,28 @@ Don't run these at the same time:
 - **5, 6 and 7**: `shell/pointer/*`.
 - **7 and 9**: `shell/keys.rs`.
 - **3 and 8**: `desktop/chat/layout`, `text/mod.rs`.
+- **4, 6 and 9**: `desktop/chat/attach`, the one look attachments share
+  in messages and in the input.
+
+The file uploads work being built now (the `+` button, the picker, the
+chips, attachments on sent messages) touches the input renderer
+(`renderer/input/*`), the App's input and image state (`app/images/`,
+`app/input_state.rs`), the thumbnail strip (`renderer/images.rs`) and
+the message model (`Message::images`). So:
+
+- **Phases 1, 2 and 9 wait for uploads to land.** Phase 1 builds
+  `Attachments` from the message model the uploads work settles; 2 and
+  9 edit the same chat panel and input files.
+- **Phases 3 to 8 can run beside it**: they are on the desktop side and
+  read the App only through `ChatDoc`.
+- The uploads work needs nothing from this plan. It is drawn in cells
+  and shows on the desktop as it does in the terminal.
 
 These can run side by side: **1 with 3**, and the IME groundwork of 9
 (window and key plumbing, no drawing) with 4 to 6.
 
-Order: 1 and 3 together, then 2, 4, 5, 6, 7, 8, 9, 10, and 11 if wanted.
+Order: 3 first (and 1 beside it once uploads have landed), then 2, 4,
+5, 6, 7, 8, 9, 10, and 11 if wanted.
 
 None of the phases touch the side list's files (`paint/bands*`,
 `paint/panels.rs`, `terminal/view.rs` and its `view/` list rows,
@@ -269,6 +316,22 @@ so it should wait for open side-list work there to land first.
 - **Accessibility and fonts.** Inter and Geist Mono stay the defaults;
   right-to-left text and complex scripts come from cosmic-text but were
   never tested in the chat.
+- **Attachments are still being designed.** The uploads work sets the
+  model `ChatDoc` and `InputView` read (what a file attachment holds, how
+  upload progress and failures show). Building phase 1 before it lands
+  means building the attachment part twice.
+- **Big images and many of them.** A chat can hold hundreds of
+  thumbnails. They are decoded and scaled off the window thread, only
+  for blocks near the screen, into a texture with a fixed budget; a
+  thumbnail not ready yet shows as a placeholder of its final size, so
+  nothing jumps when it arrives.
+- **The picker blocks.** A system file dialog holds its thread until the
+  user picks, so it can never run on the window's thread. A picker crate
+  is a new dependency (`rfd` is the usual one); the uploads work may
+  already choose one, and the desktop should use the same.
+- **Opening attached files.** Opening a file someone else attached could
+  run it. The App opens images in its own viewer and treats files as it
+  treats links, never running them.
 
 ## 6. Decisions for the user
 
@@ -278,6 +341,8 @@ so it should wait for open side-list work there to land first.
    native chat (proposed), or redraw them as cards later.
 3. **Input box face.** Proportional like the prose, or monospace as now.
 4. **Image thumbnails.** In scope for phase 6, or left out for now.
+   Now that sent files and images are a feature of their own, proposed:
+   in scope.
 5. **Copy.** Plain text or markdown, and whether one selection may span
    several messages (proposed: plain text, may span).
 6. **Speed targets.** Proposed: scroll at 60 fps with frame p99 at most
@@ -288,3 +353,9 @@ so it should wait for open side-list work there to land first.
    and how long `=0` stays.
 8. **Phase 11.** Whether the terminal should later draw from `ChatDoc`
    too.
+9. **Attachments on the desktop.** What clicking a sent file does
+   (proposed: images open in the app's viewer, other files are shown in
+   the system's file manager, never run); whether dropping files
+   anywhere on the chat attaches them or only on the input (proposed:
+   anywhere on the chat panel); and whether chips show upload progress
+   (proposed: yes, if the uploads work reports it).
