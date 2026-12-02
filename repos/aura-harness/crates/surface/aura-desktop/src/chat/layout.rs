@@ -69,7 +69,8 @@ impl LayoutKey {
 pub struct ChatLayouts {
     measurer: Measurer,
     layouts: Lru<LayoutKey, Arc<RichLayout>>,
-    /// Layouts made, not taken from those kept
+    /// Layouts made, not taken from those kept, which tests count
+    #[cfg(test)]
     made: usize,
 }
 
@@ -84,12 +85,14 @@ impl ChatLayouts {
         Self {
             measurer: Measurer::new(),
             layouts: Lru::new(MAX_LAYOUTS),
+            #[cfg(test)]
             made: 0,
         }
     }
 
     /// How many layouts were made since this was, not taken from those
     /// kept.
+    #[cfg(test)]
     pub const fn made(&self) -> usize {
         self.made
     }
@@ -105,7 +108,10 @@ impl ChatLayouts {
         if let Some(layout) = self.layouts.get(hash, |kept| *kept == key) {
             return Arc::clone(layout);
         }
-        self.made += 1;
+        #[cfg(test)]
+        {
+            self.made += 1;
+        }
         let layout = Arc::new(self.measurer.rich(&spans(), key.metrics()));
         self.layouts.put(hash, key, Arc::clone(&layout));
         layout

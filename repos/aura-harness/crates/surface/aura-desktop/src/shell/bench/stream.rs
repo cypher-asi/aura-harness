@@ -70,17 +70,16 @@ fn native_chat_stream_timings() {
     for (lines, chunk) in [(200, 12), (2_000, 48)] {
         let mut stage = streaming();
         let (mut times, made) = stream(&mut stage, &reply(lines), chunk);
-        let frames = made.len().max(1);
         report(
             &format!("native chat, {lines} lines in {chunk}-character chunks, chunk to frame"),
             &mut times,
         );
         let p50 = times[times.len() / 2];
         println!(
-            "  p50 {:.3} ms; {:.2} layouts a frame, {} in all",
+            "  p50 {:.3} ms; {} layouts over {} frames",
             p50.as_secs_f64() * 1e3,
-            made.iter().sum::<usize>() as f64 / frames as f64,
             made.iter().sum::<usize>(),
+            made.len(),
         );
     }
 }
