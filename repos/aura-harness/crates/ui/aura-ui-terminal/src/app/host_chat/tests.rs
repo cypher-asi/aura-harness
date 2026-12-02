@@ -1,0 +1,178 @@
+use super::*;
+use crate::components::{Message, MessageRole};
+use crate::events::{AttachmentKind, AttachmentView};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use std::sync::Arc;
+
+fn chat() -> App {
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::User, "hello there"));
+    let reply =
+        "see [docs](https://docs.dev) and [local](file:///etc/passwd)\n\n```sh\nls -la\n```";
+    app.add_message(Message::new(MessageRole::Assistant, reply));
+    app
+}
+
+fn draw(app: &mut App) -> Buffer {
+    let theme = Theme::by_name("cyber");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal
+        .draw(|frame| crate::renderer::render(frame, app, &theme))
+        .unwrap();
+    terminal.backend().buffer().clone()
+}
+
+fn text_of(buffer: &Buffer) -> String {
+    let area = buffer.area;
+    (area.top()..area.bottom())
+        .map(|y| {
+            (area.left()..area.right())
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn in_any(rects: &[Rect], (x, y): (u16, u16)) -> bool {
+    rects
+        .iter()
+        .any(|rect| x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom())
+}
+
+#[test]
+fn with_the_switch_off_the_grid_draws_the_chat_and_nothing_is_handed_over() {
+    let mut app = chat();
+    let screen = text_of(&draw(&mut app));
+    assert!(screen.contains("hello there"));
+    assert!(app.chat_view().is_none());
+    assert!(app.chat_clip().is_empty());
+}
+
+#[test]
+fn with_the_switch_on_the_body_is_blank_and_the_doc_is_published() {
+    let mut app = chat();
+    app.set_host_chat(true);
+    let buffer = draw(&mut app);
+    assert!(!text_of(&buffer).contains("hello there"));
+    let view = app.chat_view().expect("handed over");
+    assert_eq!(view.doc.blocks.len(), 2);
+    assert!(view.following);
+    assert_eq!(
+        view.anchor.map(|anchor| anchor.block),
+        Some(view.doc.blocks[0].id)
+    );
+    assert!(view.input.is_some(), "the input box stays the grid's");
+    assert!(!app.chat_clip().is_empty());
+    for rect in app.chat_clip() {
+        for y in rect.top()..rect.bottom() {
+            for x in rect.left()..rect.right() {
+                assert_eq!(buffer[(x, y)].symbol(), " ", "({x}, {y}) is blank");
+            }
+        }
+    }
+    assert!(
+        app.prose_rows().is_empty(),
+        "no prose is set over the blank body"
+    );
+}
+
+#[test]
+fn a_menu_drawn_over_the_hosted_body_is_left_out_of_its_clip() {
+    let mut app = chat();
+    app.set_host_chat(true);
+    app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    let buffer = draw(&mut app);
+    let body = app.chat_view().expect("handed over").body;
+    let covered: Vec<(u16, u16)> = (body.top()..body.bottom())
+        .flat_map(|y| (body.left()..body.right()).map(move |x| (x, y)))
+        .filter(|at| buffer[*at].symbol() != " ")
+        .collect();
+    assert!(!covered.is_empty(), "the slash menu is over the body");
+    assert!(covered.iter().all(|at| !in_any(app.chat_clip(), *at)));
+}
+
+#[test]
+fn actions_open_only_safe_links_and_copy_code() {
+    let mut app = chat();
+    app.set_host_chat(true);
+    draw(&mut app);
+    let reply = Arc::clone(&app.chat_view().unwrap().doc.blocks[1]);
+    let link = |url: &str| reply.links.iter().position(|l| l.as_ref() == url).unwrap();
+    assert!(app.chat_action(ChatAction::OpenLink {
+        block: reply.id,
+        link: link("https://docs.dev"),
+    }));
+    assert!(
+        reply.links.iter().all(|url| !url.starts_with("file:")),
+        "a link that may not open is no link"
+    );
+    assert!(!app.chat_action(ChatAction::OpenLink {
+        block: reply.id,
+        link: reply.links.len(),
+    }));
+    assert_eq!(app.chat.opened_links, ["https://docs.dev"]);
+    let code = reply
+        .elements
+        .iter()
+        .position(|element| matches!(element, Element::Code(_)))
+        .unwrap();
+    assert!(app.chat_action(ChatAction::CopyCode {
+        block: reply.id,
+        element: code,
+    }));
+    assert_eq!(app.select.copy_pending_text.as_deref(), Some("ls -la"));
+    assert!(!app.chat_action(ChatAction::OpenLink {
+        block: 999_999,
+        link: 0
+    }));
+}
+
+#[test]
+fn opening_an_attachment_shows_a_file_in_its_folder_and_never_runs_it() {
+    let mut app = App::new();
+    let file = AttachmentView {
+        upload_id: None,
+        kind: AttachmentKind::File,
+        name: "run.sh".to_string(),
+        media_type: "text/x-sh".to_string(),
+        bytes: 10,
+        label: 1,
+        workspace_path: String::new(),
+        local_path: Some(std::path::PathBuf::from("/tmp/uploads/run.sh")),
+        preview: None,
+    };
+    let message = Message::new(MessageRole::User, "[file 1]").with_attachments(vec![file]);
+    app.add_message(message);
+    app.set_host_chat(true);
+    draw(&mut app);
+    let block = app.chat_view().unwrap().doc.blocks[0].id;
+    assert!(app.chat_action(ChatAction::OpenAttachment { block, index: 0 }));
+    assert_eq!(app.chat.opened_links, ["folder:/tmp/uploads"]);
+    assert!(!app.chat_action(ChatAction::OpenAttachment { block, index: 1 }));
+}
+
+#[test]
+fn scroll_requests_move_the_chat() {
+    let mut app = App::new();
+    for i in 0..60 {
+        app.add_message(Message::new(MessageRole::Assistant, &format!("reply {i}")));
+    }
+    app.set_host_chat(true);
+    draw(&mut app);
+    app.chat_action(ChatAction::Scroll(ChatScrollRequest::PageUp));
+    draw(&mut app);
+    assert!(!app.chat_view().unwrap().following);
+    app.chat_action(ChatAction::Scroll(ChatScrollRequest::Bottom));
+    draw(&mut app);
+    assert!(app.chat_view().unwrap().following);
+    app.chat_action(ChatAction::Scroll(ChatScrollRequest::Top));
+    draw(&mut app);
+    let view = app.chat_view().unwrap();
+    assert_eq!(
+        view.anchor.map(|anchor| anchor.block),
+        Some(view.doc.blocks[0].id)
+    );
+}
