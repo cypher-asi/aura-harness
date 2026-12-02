@@ -1,0 +1,60 @@
+//! The chat's blocks as the line cache last laid them out, as sources of
+//! the doc.
+
+use super::{BlockSource, DocBuilder};
+use crate::components::Message;
+use crate::events::ChannelPostView;
+use crate::renderer::chat_lines::timeline::{block_runs, interleave_posts, post_message};
+use crate::renderer::chat_lines::ChatLineCache;
+use crate::renderer::segments::reply_meta;
+use crate::view::chat::ChatDoc;
+use crate::Theme;
+use std::collections::VecDeque;
+
+impl ChatLineCache {
+    /// The chat as a doc: the blocks of the last [`Self::update`], made
+    /// from `messages` and `posts` as it made them, each built by
+    /// `builder` unless it has not changed since.
+    pub(crate) fn chat_doc(
+        &self,
+        (messages, posts): (&VecDeque<Message>, &[ChannelPostView]),
+        builder: &mut DocBuilder,
+        theme: &Theme,
+    ) -> ChatDoc {
+        let history = self.history(messages);
+        let posts: &[ChannelPostView] = if self.terminal { &[] } else { posts };
+        let post_messages: Vec<Message> = posts.iter().map(post_message).collect();
+        let shown = interleave_posts(history, posts, &post_messages);
+        let runs = block_runs(&shown);
+        let places = self.places(&shown, &runs);
+        let sources = runs.iter().zip(&places).filter_map(|(run, place)| {
+            let members = shown.get(run.clone())?;
+            let id = members.first()?.version().0;
+            let laid = self.entries.get(&id)?;
+            let header = laid
+                .header
+                .as_ref()
+                .map(super::super::header::Header::source);
+            let author = members
+                .first()
+                .filter(|_| members.len() == 1)
+                .and_then(|message| message.author())
+                .map(|author| (author.to_string(), None));
+            Some(BlockSource {
+                id,
+                revision: laid.revision,
+                members,
+                header: header.or(author),
+                meta: place.meta.and_then(meta_text),
+                rows: &laid.lines,
+            })
+        });
+        builder.build(sources, theme, &self.codes)
+    }
+}
+
+/// The footer of `reply`, the turn's latest: `model · 1.6M tok · $0.998`.
+fn meta_text(reply: &Message) -> Option<String> {
+    let parts = reply_meta(reply.model(), reply.usage(), reply.sources());
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}

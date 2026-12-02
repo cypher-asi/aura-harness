@@ -370,10 +370,25 @@ the reason is given.
     an image's pixel size is not in the model and is decoded off the
     window thread. `ChatDoc`'s `Attachments` comes from
     `MessageData.attachments` (`AttachmentView`), never from the caption
-    strings of `Message::files()`.
+    strings of `Message::files()`. `AttachmentView` keeps its
+    `upload_id`, and `Message::attachments()` holds the views a message
+    was sent with or reloaded with.
+12. **How the model is built (phase 1).** The types are in
+    `terminal/view/chat/`; the builder is in
+    `terminal/renderer/chat_lines/doc/` and the markdown part in
+    `terminal/renderer/markdown/doc.rs`, so it reuses the line
+    renderer's private parsers instead of copying them. It reads the
+    blocks the line cache laid out (`ChatLineCache::chat_doc`), so a
+    block's id, revision, header and footer are the terminal's, and a
+    `Mono` element is the block's rows exactly as the terminal laid them
+    out. The model holds no cells; span colors stay the theme's ratatui
+    `Color`s, which the desktop already maps. One element was added to
+    the list in section 3, `Space`: the height of a blank line where the
+    terminal leaves a blank row, so both front ends part blocks alike.
 
 ## 7. Progress
 
 | Phase | State |
 |---|---|
 | 3 | Landed: `desktop/text/rich/` lays a paragraph of spans in several faces out in pixels with cosmic-text, wrapping at words, and keeps each glyph's bytes and span for hits and selection (`RichLayout::caret`, `byte_at`, `link_at`); `desktop/chat/layout.rs` keeps element layouts by block id, revision, element, metrics and theme, and lays out on any thread |
+| 1 | Landed: `ChatDoc` (`terminal/view/chat/`) and its builder; a reply being written settles at blank lines no later text can change and builds only what is new, equal to building it whole; `Attachments` from `MessageData.attachments`, keyed by `(upload_id, name)`. Nothing draws from it yet |
