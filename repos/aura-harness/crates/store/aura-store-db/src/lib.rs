@@ -159,4 +159,13 @@ pub mod cf {
     /// `aura_core_workflows::RunEvent`); values sealed at rest in sealed
     /// mode.
     pub const WORKFLOW_RUN_EVENTS: &str = "workflow_run_events";
+    /// The hub's secrets vault (`aura-store-vault`). Keys `meta/{name}`
+    /// (the entry's metadata), `val/{name}` (its value, sealed a second
+    /// time under the vault key) and `vk/{version:020}` (the vault key);
+    /// values sealed at rest in sealed mode.
+    pub const VAULT: &str = "vault";
+    /// The vault's audit log. Keyed by a big-endian `u64` sequence
+    /// number; values are JSON audit events holding no secret, sealed at
+    /// rest in sealed mode.
+    pub const VAULT_AUDIT: &str = "vault_audit";
 }

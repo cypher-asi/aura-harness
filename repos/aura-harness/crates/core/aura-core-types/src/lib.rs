@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod access;
 pub mod attachments;
 pub mod commit_credit;
 mod error;
@@ -49,6 +50,7 @@ pub mod time;
 mod todo_proof;
 mod types;
 
+pub use access::Access;
 pub use todo_proof::TodoProof;
 
 pub use ids::{RunId, SessionId, ToolCallId, TransactionId, TurnId, UserId};
