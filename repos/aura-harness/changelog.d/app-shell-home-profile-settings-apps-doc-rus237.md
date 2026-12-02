@@ -32,3 +32,9 @@
   keep their numbers.
 - The dock's icons come from the shared Carbon set (`aura_ui::icon`):
   `home`, `user` (added to the set here) and `settings`.
+
+##### Removed
+
+- The left panel's tab-bar leftovers: `AgentsTab::LABELLED`, `ICON_TABS`,
+  `ICON_TAB`, `icon`, `icon_glyph` and `layout`, and the desktop's
+  archive, plug and tools icons for agents-panel tabs.
