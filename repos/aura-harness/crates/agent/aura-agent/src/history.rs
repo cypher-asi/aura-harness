@@ -167,9 +167,16 @@ fn push_model_message(messages: &mut Vec<Message>, tx: &Transaction) {
     match tx.tx_type {
         TransactionType::SessionStart => messages.clear(),
         TransactionType::UserPrompt => {
+            // The images aren't given again; the note says where every
+            // attachment is, so a resumed conversation can still find them.
             let text = tx
                 .prompt_payload()
-                .map(|prompt| prompt.text)
+                .map(|prompt| {
+                    aura_core_types::attachments::with_attachments_note(
+                        prompt.text.trim(),
+                        &prompt.attachments,
+                    )
+                })
                 .unwrap_or_default()
                 .trim()
                 .to_string();

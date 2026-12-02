@@ -33,9 +33,10 @@ pub(crate) async fn deliver_with_attachments(
     attachments: Vec<Attachment>,
     shown: bool,
 ) {
-    if !attachments.is_empty() {
+    let staged = super::uploads::stage(state, agent_id, &attachments).await;
+    if !staged.is_empty() {
         let work = Work::Prompt {
-            prompt: Prompt::typed(text, attachments),
+            prompt: Prompt::typed(text, staged),
             shown,
         };
         submit(state, agent_id, work).await;

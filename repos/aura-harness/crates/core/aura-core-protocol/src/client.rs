@@ -156,7 +156,7 @@ pub struct UserMessage {
 }
 
 /// A user-supplied attachment (image or file) sent with a message.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(TS), ts(export))]
 pub struct MessageAttachment {
     /// `"image"`, `"text"` or `"file"`. An `image` goes to the model as
@@ -185,6 +185,21 @@ pub struct MessageAttachment {
     /// Number of its chip in the message's text (`[file 2]`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<u32>,
+}
+
+impl std::fmt::Debug for MessageAttachment {
+    // The data is megabytes of base64; logging it would bury everything else.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageAttachment")
+            .field("type_", &self.type_)
+            .field("media_type", &self.media_type)
+            .field("data_len", &self.data.len())
+            .field("name", &self.name)
+            .field("source_url", &self.source_url)
+            .field("upload_id", &self.upload_id)
+            .field("label", &self.label)
+            .finish()
+    }
 }
 
 /// Payload for `approval_response`.

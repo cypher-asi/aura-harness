@@ -146,29 +146,36 @@ async fn run(state: &mut LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, work
     }
 }
 
-/// Show `prompt` in `agent`'s chat `ui` unless it is `shown` already, saying
-/// that its images stay here.
-async fn show_prompt(
-    state: &LoopState<'_>,
-    (agent, ui): (AgentId, &AgentUi),
-    prompt: &Prompt,
-    shown: bool,
-) {
+/// Show `prompt` in `agent`'s chat `ui` unless it is `shown` already.
+async fn show_prompt(ui: &AgentUi, prompt: &Prompt, shown: bool) {
     if !shown {
-        ui.send(UiCommand::ShowMessage(MessageData::new(
-            MessageRole::User,
-            prompt.text.clone(),
-        )))
-        .await;
+        let mut message = MessageData::new(MessageRole::User, prompt.text.clone());
+        message.attachments = prompt.attachments.iter().map(Into::into).collect();
+        ui.send(UiCommand::ShowMessage(message)).await;
     }
-    if !prompt.attachments.is_empty() {
+}
+
+/// `prompt`'s attachments read for `agent`'s node; the chat says which
+/// couldn't be.
+async fn node_attachments(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    prompt: &Prompt,
+) -> Vec<aura_core_protocol::MessageAttachment> {
+    if prompt.attachments.is_empty() {
+        return Vec::new();
+    }
+    let store = crate::event_loop::uploads::store(&state.hub);
+    let (wire, failed) = crate::event_loop::uploads::for_node(&store, &prompt.attachments).await;
+    for (name, why) in failed {
         system(
             state,
             agent,
-            "Images stay on this machine; the cloud agent gets the text.",
+            format!("{name} was not sent to the cloud agent: {why}"),
         )
         .await;
     }
+    wire
 }
 
 /// Send `prompt` to cloud agent `agent` as a turn, unless its model's plan
@@ -186,7 +193,7 @@ async fn run_prompt(
     if crate::event_loop::inbox::take_up(&state.hub, agent, &prompt.text) {
         crate::event_loop::inbox::fresh::fresh_cloud(state, agent).await;
     }
-    show_prompt(state, (agent, &ui), &prompt, shown).await;
+    show_prompt(&ui, &prompt, shown).await;
     let current = state.models.current().to_string();
     let linked = state.auth.linked_plans(&state.auth.owner());
     if let Some(note) = plan_refusal(&current, &linked) {
@@ -214,7 +221,9 @@ async fn run_prompt(
     };
     crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
     state.hub.factory_flows.note_prompt(agent, &prompt.text);
+    let attachments = node_attachments(state, agent, &prompt).await;
     let ask = TurnAsk {
+        attachments,
         prompt: prompt.text,
         model,
         title_model,

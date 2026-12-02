@@ -252,8 +252,9 @@ fn live_agent(hub: &AgentHub, hex: &str) -> Option<AgentId> {
 /// messages came back without images.
 fn requeue(state: &mut LoopState<'_>, queued: Vec<(AgentId, SavedQueued)>, resume: &mut Resume) {
     for (agent, saved) in queued {
-        if saved.images_dropped > 0 {
-            resume.images_dropped.push((agent, saved.images_dropped));
+        let dropped = saved.images_dropped + saved.images.len();
+        if dropped > 0 {
+            resume.images_dropped.push((agent, dropped));
         }
         state.queued.push_back(agent, work_of(saved));
         if !resume.queued.contains(&agent) {

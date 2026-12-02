@@ -37,6 +37,7 @@ pub(crate) mod local_git;
 mod log_view;
 pub(crate) mod mail;
 pub(crate) mod modes;
+pub(crate) mod uploads;
 pub(crate) use modes::Permissions;
 pub(crate) mod notices;
 pub(crate) mod os_processes;

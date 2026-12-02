@@ -3,47 +3,37 @@
 //!
 //! # Invariant
 //!
-//! Images are kept up to [`MAX_IMAGE_BYTES`] in all, oldest first. An
-//! image past that is left out and counted on its message, whose chat
-//! says so when it comes back ([`dropped_images_note`]).
+//! A prompt keeps its attachments as references into the app's upload
+//! store, never their bytes. Images a file from before attachments were
+//! staged held inline come back counted as dropped, and their message's
+//! chat says so ([`dropped_images_note`]).
 
-use super::file::{SavedImage, SavedQueued, SavedRequest, SavedWorkKind};
+use super::file::{SavedQueued, SavedRequest, SavedWorkKind};
 use crate::event_loop::turns::{Prompt, Request, Work};
 use aura_core_types::AgentId;
-use aura_ui::events::{Attachment, AttachmentKind};
-use base64::Engine as _;
-
-/// Most image data kept across every queued message, base64 bytes.
-pub(super) const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// `items`, each agent's queue oldest first, as the file keeps them.
 pub(super) fn saved_items(items: &[(AgentId, &Work)]) -> Vec<SavedQueued> {
-    let mut budget = MAX_IMAGE_BYTES;
     items
         .iter()
-        .map(|(agent, work)| saved_item(*agent, work, &mut budget))
+        .map(|(agent, work)| saved_item(*agent, work))
         .collect()
 }
 
-/// `work` of `agent` as the file keeps it, its images taken from
-/// `budget` while it lasts.
-fn saved_item(agent: AgentId, work: &Work, budget: &mut usize) -> SavedQueued {
+/// `work` of `agent` as the file keeps it.
+fn saved_item(agent: AgentId, work: &Work) -> SavedQueued {
     let agent = agent.to_hex();
     match work {
-        Work::Prompt { prompt, .. } => {
-            let (images, images_dropped) = kept_images(&prompt.attachments, budget);
-            SavedQueued {
-                agent,
-                work: SavedWorkKind::Prompt,
-                text: prompt.text.clone(),
-                request: saved_request(prompt.request),
-                mentions: prompt.mentions,
-                preamble: prompt.preamble.clone(),
-                images,
-                images_dropped,
-                ..SavedQueued::default()
-            }
-        }
+        Work::Prompt { prompt, .. } => SavedQueued {
+            agent,
+            work: SavedWorkKind::Prompt,
+            text: prompt.text.clone(),
+            request: saved_request(prompt.request),
+            mentions: prompt.mentions,
+            preamble: prompt.preamble.clone(),
+            attachments: prompt.attachments.clone(),
+            ..SavedQueued::default()
+        },
         Work::Command { command, cols } => SavedQueued {
             agent,
             work: SavedWorkKind::Command,
@@ -66,26 +56,6 @@ fn saved_item(agent: AgentId, work: &Work, budget: &mut usize) -> SavedQueued {
     }
 }
 
-/// The images of `images` that fit in `budget`, and how many didn't.
-fn kept_images(images: &[Attachment], budget: &mut usize) -> (Vec<SavedImage>, usize) {
-    let mut kept = Vec::new();
-    let mut dropped = 0;
-    for image in images {
-        let data = base64::engine::general_purpose::STANDARD.encode(&image.data);
-        if data.len() <= *budget {
-            *budget -= data.len();
-            kept.push(SavedImage {
-                media_type: image.media_type.clone(),
-                data,
-                bytes: image.bytes(),
-            });
-        } else {
-            dropped += 1;
-        }
-    }
-    (kept, dropped)
-}
-
 /// The work `saved` keeps, as it is queued again.
 pub(super) fn work_of(saved: SavedQueued) -> Work {
     match saved.work {
@@ -93,12 +63,7 @@ pub(super) fn work_of(saved: SavedQueued) -> Work {
             prompt: Prompt {
                 text: saved.text,
                 mentions: saved.mentions,
-                attachments: saved
-                    .images
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(at, image)| image_of(at + 1, image))
-                    .collect(),
+                attachments: saved.attachments,
                 request: request_of(saved.request),
                 preamble: saved.preamble,
             },
@@ -117,27 +82,12 @@ pub(super) fn work_of(saved: SavedQueued) -> Work {
     }
 }
 
-/// The image `saved` keeps as attachment `label`, unless its data is not
-/// base64.
-fn image_of(label: usize, saved: SavedImage) -> Option<Attachment> {
-    let data = base64::engine::general_purpose::STANDARD
-        .decode(saved.data.as_bytes())
-        .ok()?;
-    Some(Attachment {
-        kind: AttachmentKind::Image,
-        name: format!("image-{label}"),
-        media_type: saved.media_type,
-        data: data.into(),
-        label,
-    })
-}
-
 /// What a chat says of a queued message that came back from a restart
-/// without `dropped` images that were too large to keep.
+/// without `dropped` images it could not keep.
 pub(super) fn dropped_images_note(dropped: usize) -> String {
     format!(
         "A queued message came back from the app's restart without {dropped} image(s): \
-         they were too large to keep. Paste them again if the agent needs them."
+         they could not be kept. Attach them again if the agent needs them."
     )
 }
 

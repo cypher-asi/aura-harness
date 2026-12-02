@@ -33,6 +33,9 @@ pub struct TurnAsk {
     /// The agent's skills, sent to its node before the turn when they
     /// changed; `system_prompt` then carries none of their text.
     pub skills: Option<TurnSkills>,
+    /// What the user attached to the prompt: the node writes each to the
+    /// agent's workspace and gives the images to the model.
+    pub attachments: Vec<aura_core_protocol::MessageAttachment>,
 }
 
 /// An agent's skills for its cloud turn ([`CloudHub::run_turn`](super::CloudHub::run_turn)).

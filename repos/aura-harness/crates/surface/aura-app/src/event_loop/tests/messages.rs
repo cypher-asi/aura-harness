@@ -286,7 +286,8 @@ async fn a_pasted_image_goes_to_the_model_as_an_image_block() {
         [
             aura_model::ContentBlock::Image { .. },
             aura_model::ContentBlock::Text { text },
-        ] if text == "[image 1] what is this?"
+        ] if text.starts_with("[image 1] what is this?\n\nAttached files (in your workspace):\n")
+            && text.contains("- [image 1] image.png, 2 B: .aura/uploads/")
     ));
     assert_eq!(
         user_images(&state, first),
@@ -314,10 +315,9 @@ async fn an_image_for_a_busy_agent_waits_for_the_next_turn() {
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
 
-    assert_eq!(
-        user_texts(&state, first),
-        ["slow start", "[image 1] and this"]
-    );
+    let texts = user_texts(&state, first);
+    assert_eq!(texts[0], "slow start");
+    assert!(texts[1].starts_with("[image 1] and this\n\nAttached files"));
     assert_eq!(user_images(&state, first).len(), 1);
     let shown = drain(&mut commands).into_iter().any(|(_, c)| {
         matches!(c, UiCommand::TurnStarted { prompt: Some(p) } if p == "[image 1] and this")
