@@ -52,7 +52,7 @@ fn box_corners_point_into_the_box() {
 fn every_shape_the_ui_uses_is_drawn_and_letters_are_left_to_the_font() {
     let mut text = TextSystem::new();
     let mut quads = Vec::new();
-    let shapes = "─━│┃┌┐└┘┏┓┗┛├┤┬┴┼╭╮╯╰═║╔╗╚╝▀▄█▌▐░▒▓▖▟⠿⣿🗀🗁☁\
+    let shapes = "─━│┃┌┐└┘┏┓┗┛├┤┬┴┼╭╮╯╰═║╔╗╚╝▀▄█▌▐░▒▓▖▟⠿⣿\
                   ✓✔✗✘✕✖▸►▶◂◄◀▾▼▴▲◦○◔◕●◐◑◒◓◇◆◈■□▪▫▰▱⊘‖⏱⬢☐☒▣⤢⤡";
     for c in shapes.chars() {
         quads.clear();
@@ -83,14 +83,17 @@ fn every_shape_the_ui_uses_is_drawn_and_letters_are_left_to_the_font() {
 }
 
 #[test]
-fn the_cloud_is_an_outline_hollow_inside() {
-    // At 8.4 × 18 a grid unit is 0.714 px and the cloud is centered on
-    // the right edge of the cell, (25.2, 45).
-    let (quads, text) = drawn('☁', cell(16.8, 36.0));
+fn the_cloud_icon_is_an_outline_hollow_inside() {
+    // At 8.4 × 18 the icon is 16 px, centered on the cell's right edge:
+    // its square runs from (17, 37) to (33, 53).
+    let c = aura_ui::icon::Icon::Cloud.codepoint();
+    let (quads, text) = drawn(c, cell(16.8, 36.0));
     let at = |x: i32, y: i32| coverage(&quads, text.atlas(), x, y);
-    assert_eq!(at(23, 46), 0, "the inside is left empty");
-    assert!(at(25, 49).max(at(25, 50)) > 128, "the base is stroked");
-    assert!(at(17, 45).max(at(18, 45)) > 128, "the left bump is stroked");
+    assert_eq!(at(25, 46), 0, "the inside is left empty");
+    assert!(at(25, 50).max(at(25, 51)) > 128, "the base is filled");
+    let left = (17..=19).flat_map(|x| (46..=48).map(move |y| (x, y)));
+    let left = left.map(|(x, y)| at(x, y)).max().unwrap_or(0);
+    assert!(left > 128, "the left side is filled");
 }
 
 #[test]

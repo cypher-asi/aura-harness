@@ -91,7 +91,7 @@ fn archived_item(
             column: code_width,
         }),
         cloud: member.cloud_machine.then(|| ItemCloud {
-            text: PlacementView::Cloud.mark().to_string(),
+            text: PlacementView::Cloud.mark(app.host_icons()),
             color: muted,
         }),
         second: Some(SecondRow {

@@ -1,17 +1,17 @@
 //! The title bars as quads.
 
-use super::glyphs::corners;
 use super::{BarLayout, Boxed, Chrome, Hit, Info};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
+use crate::shapes::icon::{boxed_size, icon_in};
 use crate::tab_bar::{
     label_size,
     quads::{cross, outline},
     unit,
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
-use aura_ui_terminal::SideScope;
+use aura_ui_terminal::{Icon, SideScope};
 
 /// What every section of the bars is drawn with.
 pub(super) struct Pen {
@@ -75,7 +75,7 @@ impl Chrome {
                 self.scope_quads(&pen, bar, scope, text, out);
             }
             if let Some(expand) = bar.expand {
-                self.expand_quads(&pen, bar, expand, out);
+                self.expand_quads(&pen, bar, expand, (text, out));
             }
         }
     }
@@ -132,21 +132,32 @@ impl Chrome {
         );
     }
 
-    /// The expand box and its corner brackets.
+    /// The expand box and its icon: Maximize, or Restore while expanded.
     fn expand_quads(
         &self,
         pen: &Pen,
         bar: &BarLayout,
         expand: (Rectangle, bool),
-        out: &mut Layers,
+        (text, out): (&mut TextSystem, &mut Layers),
     ) {
         let (mut rect, expanded) = expand;
         rect.y += pen.top;
         let (edge, ink) = self.box_colors(pen, Hit::Expand(bar.pane));
         outline(&mut out.under, rect, edge, pen.line);
-        let reach = (pen.unit * 0.6).round();
-        let middle = Point::new(rect.center_x().round(), rect.center_y().round());
-        corners(&mut out.under, middle, (reach, pen.line), expanded, ink);
+        let icon = if expanded {
+            Icon::Restore
+        } else {
+            Icon::Maximize
+        };
+        let size = boxed_size(rect, pen.line);
+        icon_in(
+            &mut out.under,
+            text.atlas_mut(),
+            icon,
+            rect,
+            size,
+            rgba(ink),
+        );
     }
 }
 

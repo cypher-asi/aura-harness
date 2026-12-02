@@ -1,7 +1,8 @@
 //! Drawing a header bar: its frame, tabs, info cell and buttons.
 
 use super::{
-    close_cell, ExpandButton, PanelHeader, ScopeButton, EXPAND_GLYPH, FRAMED_HEIGHT, RESTORE_GLYPH,
+    close_cell, ExpandButton, PanelHeader, ScopeButton, CLOSE_GLYPH, EXPAND_GLYPH, FRAMED_HEIGHT,
+    RESTORE_GLYPH,
 };
 use crate::animation::AccentSpan;
 use crate::app::SideScope;
@@ -180,7 +181,7 @@ fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
         }
     };
     if let Some((hovered, cell)) = parts.close {
-        draw_centered(buf, cell, "✕", button_style(hovered));
+        draw_centered(buf, cell, CLOSE_GLYPH, button_style(hovered));
     }
     if let Some((button, cell)) = parts.expand {
         let style = button_style(button.hovered);
