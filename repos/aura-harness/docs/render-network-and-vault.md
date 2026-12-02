@@ -26,6 +26,10 @@ Status: **R1, V1, V2, V3, V4 and C1 built; the rest is design.**
 - **C1** is built: host-bound entries reach cloud machines as boxd
   secrets (`aura-engine-cloud`'s `vault_sync`), as "Cloud machines: how
   a VM gets a secret" describes; its "As built" notes say what differs.
+- **C2** is half built: part 1, the frames, `NODE_PROTOCOL` 2 and the
+  node's side, is in (section 3, "Cloud agents", "As built"). Part 2,
+  the hub running the calls, comes next; until then a hub lists no hub
+  tools, so cloud agents still get none.
 - **V3** is built: the shadow domains `vault` (codes 28-29) and `spend`
   (code 30, the Render ledger), in `docs/postgres-stores.md`. It went
   before V2: the two are independent once V1 is in.
@@ -431,6 +435,21 @@ Runpod included:
   - So the **limits, the ledger and the account token never leave the
     hub**.
   - This raises `NODE_PROTOCOL`.
+  - **As built (C2 part 1, protocol and node):** the frames are
+    `MeshFrame::IntegrationCall` and `IntegrationResult`
+    (`aura-core-protocol`'s `cloud/integration.rs`), and the run
+    request carries the tools as `AgentCapabilities::hub_tools`
+    (`HubTool { name, description, input_schema, read_only,
+    timeout_ms }`, no TypeScript binding: aura-os never sends it).
+    `MESH_PROTOCOL` and `NODE_PROTOCOL` are 2. A cloud node registers
+    one tool per entry for the session's own agent (`aura-node`'s
+    `hub_tools`) and sends each call up its hub socket. A call fails,
+    and is never sent again, when no hub socket has said hello within
+    10 s ("no link to the app"), when the hub's hello says mesh
+    protocol 1 ("the app is older than this machine's aura"), when the
+    socket closes before the answer, or after the tool's time plus
+    15 s. Arguments over 64 KiB are refused before sending. The hub's
+    side is part 2.
 - **C1, host-bound delivery.**
   - Transfers move bytes that live on the machine. Routing gigabytes
     through the hub would be slow, so the machine moves them itself.

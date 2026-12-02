@@ -8,6 +8,8 @@
 //!   single writer and pull its work back.
 //! - [`skills`]: the skill folders the hub sends a node, so the node
 //!   serves `load_skill` for the agent's skills.
+//! - [`integration`]: integration tools a cloud agent calls through the
+//!   hub (C2), and the limits on their calls.
 //! - [`host`]: what `GET /v1/host` reports about the machine a node runs
 //!   on, also used for this machine in the HOST tab.
 //!
@@ -17,12 +19,17 @@
 //! than misread ([`mesh::MeshFrame::Unknown`]).
 
 pub mod host;
+pub mod integration;
 pub mod mesh;
 pub mod preview;
 pub mod skills;
 pub mod sync;
 
 pub use host::{HostAddress, HostStats, SnapshotOrigin};
+pub use integration::{
+    HubTool, IntegrationCall, IntegrationResult, INTEGRATION_CALLS_SINCE, MAX_CALL_ARGS_BYTES,
+    MAX_CALL_RESULT_BYTES,
+};
 pub use mesh::{
     MeshAgent, MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MESH_PROCESS_AGENT,
     MESH_PROTOCOL,

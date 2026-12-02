@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────────────────┤
-//! │  COMPARE #2 ×   COMPARE #3                            —  │
+//! │  COMPARE #2 ✕   COMPARE #3                            —  │
 //! │  ├ Work     5 example tasks · swe_bench_pro_hard         │
 //! │  ├ Arms     A gate  vs  B opus-5-5                       │
 //! │  ├ Setup    3/5 tasks ready · 1 fetching                 │
@@ -12,7 +12,7 @@
 //! │  ██████████▓▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  36%  │
 //! ```
 //!
-//! A tab for each benchmark, the picked one lit with its `×`; what it
+//! A tab for each benchmark, the picked one lit with its `✕`; what it
 //! runs; what it is doing, lit by a band of light while it goes on; and a
 //! bar of its runs, ended ones in the color of how they ended. Folded, it
 //! keeps the tabs and the bar. Its text keeps [`PAD_SIDE`] columns from
@@ -24,7 +24,7 @@ use super::input::join_divider;
 use super::text::display_width;
 use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
 use crate::events::{BenchCost, BenchLiveRun, BenchPhase, BenchView};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -80,8 +80,13 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let inner = draw_border(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
-    let (line, tab_areas, toggle) =
-        header_line(&tabs, &view.id, header, app.bench_panel_collapsed(), theme);
+    let (line, tab_areas, toggle) = header_line(
+        &tabs,
+        &view.id,
+        header,
+        (app.bench_panel_collapsed(), app.host_icons()),
+        theme,
+    );
     frame.render_widget(Paragraph::new(line), header);
 
     let body = pad_sides(Rect {
@@ -133,14 +138,14 @@ fn body_lines(
     lines
 }
 
-/// `  COMPARE #2 ×   COMPARE #3        —  `: a tab per benchmark, the
-/// picked one lit with its `×`, tabs past the width counted, and the
+/// `  COMPARE #2 ✕   COMPARE #3        —  `: a tab per benchmark, the
+/// picked one lit with its `✕`, tabs past the width counted, and the
 /// toggle at the right.
 fn header_line(
     tabs: &[(String, String)],
     picked: &str,
     row: Rect,
-    collapsed: bool,
+    (collapsed, hosted): (bool, bool),
     theme: &Theme,
 ) -> (Line<'static>, Vec<BenchTabArea>, Rect) {
     let muted = Style::default().fg(theme.colors.muted);
@@ -175,7 +180,7 @@ fn header_line(
         spans.push(Span::raw(" ".repeat(usize::from(gap))));
         x += gap;
         let tab = Rect { x, width, ..row };
-        push_tab(&mut spans, label, is_picked, theme);
+        push_tab(&mut spans, label, (is_picked, hosted), theme);
         areas.push(BenchTabArea {
             id: id.clone(),
             tab,
@@ -187,12 +192,19 @@ fn header_line(
         });
         x += width;
     }
-    push_toggle(&mut spans, toggle.x.saturating_sub(row.x), collapsed, muted);
+    let toggle_at = toggle.x.saturating_sub(row.x);
+    push_toggle(&mut spans, toggle_at, (collapsed, hosted), muted);
     (Line::from(spans), areas, toggle)
 }
 
-/// A tab's label, lit and followed by its `×` when it is the picked one.
-fn push_tab(spans: &mut Vec<Span<'static>>, label: String, is_picked: bool, theme: &Theme) {
+/// A tab's label, lit and followed by its `✕` when it is the picked one.
+/// The close icon is the front end's own when `hosted`.
+fn push_tab(
+    spans: &mut Vec<Span<'static>>,
+    label: String,
+    (is_picked, hosted): (bool, bool),
+    theme: &Theme,
+) {
     if is_picked {
         spans.push(Span::styled(
             label,
@@ -201,7 +213,7 @@ fn push_tab(spans: &mut Vec<Span<'static>>, label: String, is_picked: bool, them
                 .add_modifier(Modifier::UNDERLINED),
         ));
         spans.push(Span::styled(
-            " ×",
+            format!(" {}", Icon::Close.glyph(hosted)),
             Style::default().fg(theme.colors.success),
         ));
     } else {
@@ -211,14 +223,20 @@ fn push_tab(spans: &mut Vec<Span<'static>>, label: String, is_picked: bool, them
 
 /// Blank up to `before` columns, then the toggle, `+` to unfold or `—` to
 /// fold, between a space and the side padding.
-fn push_toggle(spans: &mut Vec<Span<'static>>, before: u16, collapsed: bool, muted: Style) {
+fn push_toggle(
+    spans: &mut Vec<Span<'static>>,
+    before: u16,
+    (collapsed, hosted): (bool, bool),
+    muted: Style,
+) {
+    let toggle = if collapsed { Icon::Add } else { Icon::Subtract };
     let used: usize = spans.iter().map(|s| display_width(&s.content)).sum();
     let fill = usize::from(before).saturating_sub(used);
     spans.push(Span::raw(" ".repeat(fill)));
     spans.push(Span::styled(
         format!(
             " {}{}",
-            if collapsed { "+" } else { "—" },
+            toggle.glyph(hosted),
             " ".repeat(usize::from(PAD_SIDE))
         ),
         muted,

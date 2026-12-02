@@ -86,7 +86,7 @@ pub(crate) enum QueueSpot {
 pub(crate) enum QueuePart {
     /// The text: a handle to drag the entry by
     Body,
-    /// `Send Now ⏎`
+    /// `Send Now →`
     SendNow,
     /// `✎`, on messages only
     Edit,
@@ -102,7 +102,7 @@ pub(crate) struct QueueRowArea {
     pub(crate) id: u64,
     /// The whole row
     pub(crate) row: Rect,
-    /// `Send Now ⏎`
+    /// `Send Now →`
     pub(crate) send_now: Option<Rect>,
     /// `✎`
     pub(crate) edit: Option<Rect>,

@@ -148,9 +148,10 @@ fn register_session_tools(
     // computer-use AND an executor URL is configured. The catalog gates
     // visibility behind `Capability::ComputerUse`; this registers the
     // executable side bound to the per-session executor endpoint.
-    if session.computer_use {
+    if session.computer.enabled {
         if let Some(url) = session
-            .computer_executor_url
+            .computer
+            .executor_url
             .as_deref()
             .filter(|u| !u.trim().is_empty())
         {
@@ -189,6 +190,26 @@ fn register_session_tools(
             resolver.register(tool);
         }
     }
+    register_hub_tools(resolver, session, ctx)
+}
+
+/// The integration tools the hub runs for a cloud agent (C2), bound to
+/// the session's own agent; none off the cloud.
+fn register_hub_tools(
+    mut resolver: ToolResolver,
+    session: &Session,
+    ctx: &WsContext,
+) -> ToolResolver {
+    let Some(calls) = &ctx.hub_calls else {
+        return resolver;
+    };
+    for spec in &session.hub_tools {
+        resolver.register(Box::new(crate::hub_tools::HubIntegrationTool::new(
+            Arc::clone(calls),
+            spec.clone(),
+            session.agent_id,
+        )));
+    }
     resolver
 }
 
@@ -203,7 +224,12 @@ fn session_policy(session: &Session, user_default: UserToolDefaults) -> PolicyCo
     // Permissions are mandatory on every session; wire them into the
     // kernel policy unconditionally so the Delegate gate enforces them.
     policy.agent_permissions = session.agent_permissions.clone();
+    let hub_classes = session
+        .hub_tools
+        .iter()
+        .map(|tool| (tool.name.clone(), crate::hub_tools::mode_class(tool)));
     policy
+        .with_tool_classes(hub_classes)
         .with_user_default(user_default)
         .with_agent_override(session.tool_permissions.clone())
         .with_mode(session.mode)

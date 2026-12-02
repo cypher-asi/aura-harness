@@ -9,7 +9,7 @@ fn boot_lines(
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    super::boot_lines(console, expanded, spinner, width, theme).0
+    super::boot_lines(console, expanded, spinner, (width, false), theme).0
 }
 
 fn text(lines: &[Line<'_>]) -> String {
@@ -62,16 +62,19 @@ fn the_copy_button_is_drawn_where_its_click_lands() {
     let theme = Theme::cyber();
     let console = console();
     for width in [40, 80, 120] {
-        let (lines, _) = super::boot_lines(&console, false, "⠋", width, &theme);
+        let (lines, _) = super::boot_lines(&console, false, "⠋", (width, false), &theme);
         let header: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(header.ends_with(COPY_BUTTON), "{header}");
+        assert!(header.ends_with(&copy_button(false)), "{header}");
         assert_eq!(display_width(&header), width);
         let hit = boot_copy(&console, width).expect("room for it");
-        assert_eq!(usize::from(hit.x), width - display_width(COPY_BUTTON));
+        assert_eq!(
+            usize::from(hit.x),
+            width - display_width(&copy_button(false))
+        );
         assert_eq!(hit.text, CopyText::BootLog("b1".into()));
     }
     assert!(boot_copy(&console, 30).is_none());
-    let (narrow, _) = super::boot_lines(&console, false, "⠋", 30, &theme);
+    let (narrow, _) = super::boot_lines(&console, false, "⠋", (30, false), &theme);
     assert!(narrow[0].width() <= 30);
 }
 
@@ -94,7 +97,7 @@ fn a_running_console_shows_steps_facts_and_the_newest_output() {
 fn the_earlier_lines_row_loads_more_until_none_are_left() {
     let theme = Theme::cyber();
     let mut console = console();
-    let (lines, more) = super::boot_lines(&console, false, "⠋", 80, &theme);
+    let (lines, more) = super::boot_lines(&console, false, "⠋", (80, false), &theme);
     assert_eq!(more.len(), 1);
     let (row, section) = more[0];
     assert_eq!(section, MoreSection::BootLog);
@@ -106,7 +109,7 @@ fn the_earlier_lines_row_loads_more_until_none_are_left() {
     assert!(shown.contains("│ line 2\n"), "{shown}");
 
     console.show_earlier(MORE_PAGE_LINES);
-    let (lines, more) = super::boot_lines(&console, false, "⠋", 80, &theme);
+    let (lines, more) = super::boot_lines(&console, false, "⠋", (80, false), &theme);
     assert!(more.is_empty());
     let shown = text(&lines);
     assert!(!shown.contains("earlier lines"), "{shown}");

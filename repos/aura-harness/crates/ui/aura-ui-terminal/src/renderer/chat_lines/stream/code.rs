@@ -102,7 +102,7 @@ impl OpenCode {
         &mut self,
         laid: &mut Laid,
         after: &str,
-        (width, theme): (usize, &Theme),
+        ((width, hosted), theme): ((usize, bool), &Theme),
     ) -> usize {
         let mut code = String::with_capacity(self.code.len() + after.len() + 1);
         code.push_str(&self.code);
@@ -127,7 +127,7 @@ impl OpenCode {
         let button = (self.block).draw(
             &mut laid.lines,
             top,
-            (&rows, !code.is_empty()),
+            (&rows, (!code.is_empty()).then_some(hosted)),
             (theme, width),
         );
         let kept = top + self.block.kept();

@@ -57,6 +57,7 @@ fn driver_ctx() -> WsContext {
         sessions: None,
         cloud: None,
         previews: None,
+        hub_calls: None,
     }
 }
 

@@ -212,7 +212,13 @@ mod tests {
                     .into_iter()
                     .filter(|(_, alpha)| *alpha > 0)
                     .collect();
-                assert!(inked.len() > size, "{icon:?} at {size} px: {}", inked.len());
+                // The thinnest, Subtract, is one bar half the icon long.
+                let least = size / 2;
+                assert!(
+                    inked.len() >= least,
+                    "{icon:?} at {size} px: {}",
+                    inked.len()
+                );
                 for ((x, y), _) in inked {
                     let (x, y) = (x as f32, y as f32);
                     assert!(

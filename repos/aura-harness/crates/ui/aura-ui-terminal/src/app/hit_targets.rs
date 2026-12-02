@@ -52,6 +52,8 @@ pub(crate) enum HoverTarget {
     ChannelQueueTime(usize),
     /// A row in the Archive.
     ArchivedRow(usize),
+    /// A day heading of the Archive, by its row in the list
+    ArchiveDay(usize),
     /// A row of the INTEGRATIONS list.
     IntegrationRow(usize),
     /// A workflow's two rows in WORKFLOWS, or "+ New workflow" at the

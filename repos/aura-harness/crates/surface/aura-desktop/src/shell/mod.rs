@@ -32,6 +32,7 @@ mod glide;
 mod keys;
 mod pacing;
 mod pointer;
+mod power;
 mod present;
 mod refresh;
 mod replies;
@@ -281,24 +282,6 @@ impl Shell {
         std::mem::take(&mut self.effects)
     }
 
-    /// How the power menu said the window ends, once a tab's did: the
-    /// window closes then, and its host quits, restarts or leaves at once.
-    pub const fn power_exit(&self) -> Option<PowerExit> {
-        self.power_exit
-    }
-
-    /// Close the window the first time a tab's power menu decides how
-    /// the app ends. Every tab shows a stop, so any of them may.
-    fn note_power_exit(&mut self) {
-        if self.power_exit.is_some() {
-            return;
-        }
-        self.power_exit = self.tabs.iter().find_map(|tab| tab.tui.power_exit());
-        if self.power_exit.is_some() {
-            self.effects.push(Effect::Exit);
-        }
-    }
-
     /// The window's timings, for it to add what showing a frame took.
     pub const fn stats(&mut self) -> &mut Stats {
         &mut self.stats
@@ -315,17 +298,6 @@ impl Shell {
         }
         self.raise_alerts();
         self.handled(started, &marks);
-    }
-
-    /// The session closed its end of the command channel. A power stop
-    /// under way counts as over, as a session without one (the demo)
-    /// says no more.
-    pub fn session_ended(&mut self) {
-        tracing::warn!("the agent session closed its command channel");
-        for tab in self.tabs.iter_mut() {
-            tab.tui.session_gone();
-        }
-        self.dirty = true;
     }
 
     /// The window is `size` of the display's pixels, `scale` of them to

@@ -190,6 +190,37 @@ fn the_archive_paints_its_days_and_trees_from_its_view() {
 }
 
 #[test]
+fn a_click_on_an_archive_day_folds_it_in_the_window() {
+    let mut h = stage();
+    seed(&mut h);
+    h.apply([UiCommand::SetArchivedAgents(vec![
+        archived("x1", "Agent07", 0, 0),
+        archived("x4", "Agent02", 0, 100),
+    ])]);
+    open(&mut h, ARCHIVE);
+    let heading = |h: &Stage| match list_of(h, ARCHIVE).rows.first() {
+        Some(ListRow::Heading(heading)) => heading.fold,
+        _ => None,
+    };
+    assert_eq!(heading(&h), Some(true), "a foldable day, open");
+    same_both_ways("lists-archive-days", &mut h);
+
+    hover(&mut h, ARCHIVE, 0);
+    click(&mut h, MouseButton::Left);
+    assert_eq!(heading(&h), Some(false), "its chevron turns");
+    let names: Vec<String> = (list_of(&h, ARCHIVE).rows.iter())
+        .filter_map(ListRow::item)
+        .map(|item| item.name.clone())
+        .collect();
+    assert_eq!(
+        names,
+        ["Agent02"],
+        "today's agent folds away, the other day stays"
+    );
+    same_both_ways("lists-archive-day-folded", &mut h);
+}
+
+#[test]
 fn integrations_paint_their_dots_from_their_view_under_a_menu() {
     let mut h = stage();
     seed(&mut h);

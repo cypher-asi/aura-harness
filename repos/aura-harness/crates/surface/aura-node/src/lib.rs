@@ -42,6 +42,7 @@ pub mod cloud_node;
 mod config;
 pub mod console_format;
 pub(crate) mod gateway;
+pub(crate) mod hub_tools;
 pub mod inbound_console;
 mod node;
 pub(crate) mod preview;

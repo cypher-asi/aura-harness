@@ -92,6 +92,8 @@ fn on_frame(
         MeshFrame::Ping { ms } => {
             let _ = tx.send(MeshFrame::Pong { ms });
         }
+        MeshFrame::Hello { protocol, .. } => mesh.calls.hub_said(tx, protocol),
+        MeshFrame::IntegrationResult(result) => mesh.calls.answered(result),
         MeshFrame::MailAck {
             from_node,
             id,
@@ -109,6 +111,7 @@ fn on_frame(
 fn open_uplink(mesh: &MeshNode, tx: &mpsc::UnboundedSender<MeshFrame>) {
     let pending: Vec<MeshFrame> = std::mem::take(&mut *mesh.pending.lock());
     *mesh.uplink.lock() = Some(tx.clone());
+    mesh.calls.attach(tx.clone());
     mesh.saw_hub();
     let _ = tx.send(MeshFrame::Hello {
         node_id: mesh.node_id(),
@@ -162,6 +165,8 @@ async fn run_mesh_socket(state: RouterState, socket: WebSocket) {
     heads.abort();
     stats.abort();
     writer.abort();
+    // Calls still waiting fail: they may have run on the hub.
+    mesh.calls.detach(&tx);
     mesh.saw_hub();
     let mut uplink = mesh.uplink.lock();
     if uplink

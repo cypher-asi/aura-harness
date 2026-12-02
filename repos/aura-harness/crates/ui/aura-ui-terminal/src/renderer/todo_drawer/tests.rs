@@ -431,6 +431,7 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
 mod gesture;
 mod maximize;
 mod paging;
+mod show_less;
 
 #[test]
 fn finished_to_dos_tell_done_from_closed() {

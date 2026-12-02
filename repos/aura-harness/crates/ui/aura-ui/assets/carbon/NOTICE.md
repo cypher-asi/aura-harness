@@ -18,7 +18,8 @@ strings in `src/icon/carbon.rs`:
 `add`, `close`, `send`, `stop`, `edit`, `copy`, `folder`, `folder--open`,
 `email`, `archive`, `tools`, `plug`, `screen`, `menu`, `maximize`,
 `minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
-`settings`, `search`, `bot`, `password`, `power` and `user`.
+`settings`, `search`, `bot`, `password`, `power`, `user` and
+`subtract`.
 
 ## Changes (Apache-2.0 section 4(b))
 

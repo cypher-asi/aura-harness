@@ -82,11 +82,13 @@ pub enum Icon {
     Power,
     /// The user, their profile (`user`)
     User,
+    /// Minus, fold (`subtract`)
+    Subtract,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -114,6 +116,7 @@ impl Icon {
         Self::Key,
         Self::Power,
         Self::User,
+        Self::Subtract,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -146,6 +149,7 @@ impl Icon {
             Self::Key => "⚿",
             Self::Power => "⏻",
             Self::User => "☺",
+            Self::Subtract => "—",
         }
     }
 
@@ -184,6 +188,7 @@ impl Icon {
             Self::Key => "\u{10F018}",
             Self::Power => "\u{10F019}",
             Self::User => "\u{10F01A}",
+            Self::Subtract => "\u{10F01B}",
         }
     }
 
@@ -246,6 +251,7 @@ impl Icon {
             Self::Key => "password",
             Self::Power => "power",
             Self::User => "user",
+            Self::Subtract => "subtract",
         }
     }
 
@@ -279,6 +285,7 @@ impl Icon {
             Self::Key => carbon::KEY,
             Self::Power => carbon::POWER,
             Self::User => carbon::USER,
+            Self::Subtract => carbon::SUBTRACT,
         }
     }
 
