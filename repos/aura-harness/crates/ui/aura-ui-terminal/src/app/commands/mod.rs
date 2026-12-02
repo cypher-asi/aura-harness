@@ -149,6 +149,7 @@ impl App {
                 self.account.api_active = active;
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
+            UiCommand::PowerProgress(progress) => self.power_progress(progress),
             UiCommand::SetModels {
                 options,
                 current,

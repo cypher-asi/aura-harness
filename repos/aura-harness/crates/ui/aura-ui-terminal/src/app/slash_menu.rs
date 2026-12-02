@@ -181,6 +181,9 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         needs_args: false,
     },
     command("where", "Show where the app writes its own log"),
+    command("shutdown", "Stop all work, check the build, then quit"),
+    command("restart", "Stop all work, check the build, then restart"),
+    command("forcequit", "Quit at once, without stopping work"),
     command("quit", "Exit"),
 ];
 

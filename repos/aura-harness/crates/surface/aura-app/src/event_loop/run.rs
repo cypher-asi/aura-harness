@@ -1,6 +1,7 @@
 //! The event loop proper: what arrives, handled one at a time, each
 //! timed ([`super::timing`]), and the inbox saved after each.
 
+use super::power_stop::LoopEnd;
 use super::*;
 use std::time::Instant;
 
@@ -114,12 +115,13 @@ async fn next_arrival(
 }
 
 /// Handle what arrives until the UI quits or goes away, running
-/// `startup`'s steps while no UI event waits.
+/// `startup`'s steps while no UI event waits. Returns how it ended: a
+/// UI that went away counts as a quit.
 pub(super) async fn run_loop(
     state: &mut LoopState<'_>,
     inbox: &mut Inbox,
     startup: &mut startup::Startup,
-) {
+) -> LoopEnd {
     let hub = Arc::clone(&state.hub);
     super::workflows::start_scheduler(state);
     let mut waits = Waits {
@@ -140,7 +142,7 @@ pub(super) async fn run_loop(
     };
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
-            break;
+            return LoopEnd::Quit;
         };
         if matches!(arrived, Arrived::Startup) {
             let started = Instant::now();
@@ -153,10 +155,10 @@ pub(super) async fn run_loop(
         let kind = arrived.kind();
         let saves = !matches!(arrived, Arrived::SaveDue);
         let started = Instant::now();
-        let quit = handle(state, inbox, arrived).await;
+        let end = handle(state, inbox, arrived).await;
         hub.loop_work.timings.record(kind, started.elapsed());
-        if quit {
-            break;
+        if let Some(end) = end {
+            return end;
         }
         // A due save saved already; saving after it again would only
         // make the next one due.
@@ -170,8 +172,8 @@ pub(super) async fn run_loop(
     }
 }
 
-/// Handle `arrived`. Returns whether the loop is to stop.
-async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> bool {
+/// Handle `arrived`. Returns how the loop ends, when it is to stop.
+async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> Option<LoopEnd> {
     match arrived {
         Arrived::Sweep => {
             stalls::sweep(state).await;
@@ -213,10 +215,10 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> b
             // The user waits to see what they did: lists go at once.
             let hub = Arc::clone(&state.hub);
             hub.loop_work.lists.set_urgent(true);
-            let quit = handle_ui_event(state, event, &inbox.link_tx).await;
+            let end = handle_ui_event(state, event, &inbox.link_tx).await;
             hub.loop_work.lists.set_urgent(false);
-            return quit;
+            return end;
         }
     }
-    false
+    None
 }

@@ -44,7 +44,7 @@ const COMMANDS: [(&str, &str); 33] = [
     ("/login <plan> [paste]", "Link a claude or chatgpt plan"),
     ("/logout [plan]", "Sign out / unlink"),
     ("/expand", "Chat panel full screen"),
-    ("/quit", "Exit"),
+    ("/quit /shutdown", "Exit; or stop, check the build"),
 ];
 
 /// The keys.
