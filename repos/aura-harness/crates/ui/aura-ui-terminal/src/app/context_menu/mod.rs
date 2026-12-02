@@ -3,6 +3,11 @@
 //! actions (add an agent, project info, fold, archive, remove, unarchive),
 //! gathered where the pointer is.
 //!
+//! Every right-click menu is this one menu, drawn, placed and hit-tested
+//! by the standard menu component (`components::menu`), so they all look
+//! and behave the same. A new menu adds a [`MenuTarget`] and its
+//! [`MenuItem`]s here; it never draws a box of its own.
+//!
 //! The menu keeps the ids of what it was opened on, not list positions, so
 //! the list may change under it. A click on an item or Enter runs it; Esc,
 //! any other key or a click elsewhere closes it.
@@ -41,6 +46,8 @@ mod workspace;
 
 use super::contains;
 use super::tasks::TaskRow;
+use crate::components::menu::{self, row_at};
+use crate::components::MenuStep;
 use crossterm::event::KeyCode;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
@@ -120,34 +127,17 @@ impl Submenu {
     }
 }
 
-/// The row of a bordered menu drawn in `area` at a screen cell, inside the
-/// border, when one of its `len` rows is there.
-fn row_at(area: Option<Rect>, len: usize, column: u16, row: u16) -> Option<usize> {
-    let area = area?;
-    let inner = Rect {
-        x: area.x + 1,
-        y: area.y + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.saturating_sub(2),
-    };
-    if !contains(Some(inner), column, row) {
-        return None;
-    }
-    let index = usize::from(row - inner.y);
-    (index < len).then_some(index)
-}
-
 /// The highlight after a navigation key in a list of `len` rows, wrapping
 /// at the ends; `None` for any other key.
 fn step(selected: usize, len: usize, code: KeyCode) -> Option<usize> {
-    let last = len.saturating_sub(1);
-    match code {
-        KeyCode::Up => Some(selected.checked_sub(1).unwrap_or(last)),
-        KeyCode::Down => Some(if selected >= last { 0 } else { selected + 1 }),
-        KeyCode::Home => Some(0),
-        KeyCode::End => Some(last),
-        _ => None,
-    }
+    let step = match code {
+        KeyCode::Up => MenuStep::Up,
+        KeyCode::Down => MenuStep::Down,
+        KeyCode::Home => MenuStep::First,
+        KeyCode::End => MenuStep::Last,
+        _ => return None,
+    };
+    Some(menu::step(selected, len, step))
 }
 
 /// What lies under the pointer of an open menu.
