@@ -281,7 +281,7 @@ impl Shell {
             self.pointer.cell = Some(self.cell_at(at));
         }
         if let Some(cell) = self.pointer.cell.filter(|_| button == Button::Left) {
-            self.watch_folds(cell.y, now);
+            self.watch_folds(cell, now);
         }
         self.pointer.left_down |= button == Button::Left;
         Some(MouseEventKind::Down(button))
