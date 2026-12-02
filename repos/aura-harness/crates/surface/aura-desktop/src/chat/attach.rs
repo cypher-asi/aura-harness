@@ -6,10 +6,13 @@
 //! The input box's chips are drawn with the same look (phase 9).
 
 use super::block::Pen;
+use super::hits::{Spot, SpotKind};
 use super::layout::{ElementId, LayoutKey};
 use super::look::{plain, SANS};
 use crate::geom::{Point, Rectangle, Size};
+use crate::scene::{Fill, Motion};
 use crate::scene::{Layers, Quad};
+use crate::text::{Bitmap, Pixels, ShapeKey};
 use aura_ui::events::UploadState;
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::AttachmentItem;
@@ -33,9 +36,13 @@ pub fn size_of(item: &AttachmentItem, pen: &Pen<'_>) -> Size {
     }
 }
 
-/// Paint `items` from `y`, side by side as long as they fit; returns the
-/// height they took.
-pub fn paint(pen: &mut Pen<'_>, items: &[AttachmentItem], y: f32, out: &mut Layers) -> f32 {
+/// Paint `items` from `y`, side by side as long as they fit, noting
+/// each one's spot; returns the height they took.
+pub fn paint(
+    pen: &mut Pen<'_>,
+    items: &[AttachmentItem],
+    (y, out, spots): (f32, &mut Layers, &mut Vec<Spot>),
+) -> f32 {
     let gap = pen.space.cell_w.round();
     let top = y + pen.space.line / 2.0;
     let (mut x, mut row_top, mut row_height) = (0.0_f32, top, 0.0_f32);
@@ -47,8 +54,12 @@ pub fn paint(pen: &mut Pen<'_>, items: &[AttachmentItem], y: f32, out: &mut Laye
             row_height = 0.0;
         }
         let rect = Rectangle::new(Point::new(pen.left + x, row_top), size);
+        spots.push(Spot {
+            rect: [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
+            kind: SpotKind::Attachment { index: item.index },
+        });
         if item.has_thumbnail() {
-            placeholder(pen, rect, out);
+            thumbnail(pen, item, rect, out);
         } else {
             card(pen, item, rect, out);
         }
@@ -57,6 +68,61 @@ pub fn paint(pen: &mut Pen<'_>, items: &[AttachmentItem], y: f32, out: &mut Laye
     }
     row_top + row_height - y
 }
+
+/// An image's thumbnail in `rect`, fitted and centered, or its
+/// placeholder until it is decoded.
+fn thumbnail(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Layers) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let size = (rect.width as u32, rect.height as u32);
+    let thumb = (item.preview.as_ref()).and_then(|bytes| pen.thumbs.get(&item.key, bytes, size));
+    let Some(thumb) = thumb else {
+        placeholder(pen, rect, out);
+        return;
+    };
+    let (x1, y1) = (rect.x + rect.width, rect.y + rect.height);
+    let fill = Quad::solid(rect.x, rect.y, x1, y1, pen.colors.card);
+    out.under.extend(fill.map(|quad| quad.rounded(6)));
+    #[allow(clippy::cast_possible_truncation)]
+    let key = ShapeKey {
+        shape: THUMB_SHAPE | (crate::text::hash_of(&item.key) as u32 & !THUMB_SHAPE),
+        width: thumb.width,
+        height: thumb.height,
+        phase: [0, 0],
+    };
+    let slot = pen.text.atlas_mut().shape(key, || {
+        Some(Bitmap {
+            dx: 0,
+            dy: 0,
+            width: thumb.width,
+            height: thumb.height,
+            pixels: Pixels::Rgba(thumb.rgba.to_vec()),
+        })
+    });
+    let Some(slot) = slot else {
+        return;
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let (x, y) = (
+        (rect.x + (rect.width - thumb.width as f32) / 2.0).round() as i32,
+        (rect.y + (rect.height - thumb.height as f32) / 2.0).round() as i32,
+    );
+    out.over.push(Quad {
+        x,
+        y,
+        w: slot.w,
+        h: slot.h,
+        color: [255; 4],
+        fill: Fill::Image,
+        u: slot.u,
+        v: slot.v,
+        radius: 0,
+        motion: Motion::Still,
+    });
+}
+
+/// The bit that keeps thumbnails' atlas keys apart from drawn shapes',
+/// which are keyed by a character.
+const THUMB_SHAPE: u32 = 1 << 31;
 
 /// Where a thumbnail goes, before its pixels are there.
 fn placeholder(pen: &mut Pen<'_>, rect: Rectangle, out: &mut Layers) {

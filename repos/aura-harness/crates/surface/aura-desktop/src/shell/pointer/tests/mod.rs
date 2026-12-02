@@ -8,6 +8,7 @@ use aura_ui_terminal::{ChatTab, Pane, PaneChrome, PaneTab};
 use std::time::Duration;
 use winit::dpi::PhysicalPosition;
 use winit::keyboard::{ModifiersState, NamedKey};
+use winit::window::CursorIcon;
 
 mod canvas;
 mod chat;
@@ -15,6 +16,7 @@ mod chat_folds;
 mod list_folds;
 mod lists;
 mod menus;
+mod native_chat;
 mod support;
 mod taller_rows;
 mod window;

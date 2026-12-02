@@ -38,6 +38,8 @@ arboard = { version = "3", default-features = false, features = ["wayland-data-c
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 # Hashes every row and run drawn each frame, faster than the default
 rustc-hash = { workspace = true }
+# Decodes and scales the thumbnails of images sent in the chat
+image = { workspace = true }
 
 anyhow = { workspace = true }
 chrono = { workspace = true }

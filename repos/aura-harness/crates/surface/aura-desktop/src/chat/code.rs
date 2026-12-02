@@ -3,6 +3,7 @@
 //! terminal highlights it; a table set out in monospace columns.
 
 use super::block::Cursor;
+use super::hits::{Spot, SpotKind};
 use super::look::{plain, rich_spans};
 use crate::geom::{Point, Rectangle, Size};
 use crate::scene::Quad;
@@ -53,6 +54,12 @@ impl Cursor<'_, '_> {
     fn copy_button(&mut self, at: Point) {
         let side = self.pen.space.cell_h;
         let rect = Rectangle::new(at, Size::new(side, side));
+        self.spots.push(Spot {
+            rect: [at.x, at.y, at.x + side, at.y + side],
+            kind: SpotKind::Copy {
+                element: self.index,
+            },
+        });
         let size = crate::shapes::icon::cell_size(Rectangle::new(
             at,
             Size::new(self.pen.space.cell_w, side),

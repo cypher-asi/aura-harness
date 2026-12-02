@@ -6,6 +6,7 @@
 //! brush, so they keep their columns.
 
 use super::attach;
+use super::hits::{Spot, SpotKind};
 use super::layout::{ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, rich_spans, ChatColors, Spacing, SANS};
 use crate::geom::Point;
@@ -30,6 +31,8 @@ pub struct Pen<'a> {
     pub left: f32,
     /// How wide the text may be
     pub width: f32,
+    /// Thumbnails of the images sent
+    pub thumbs: &'a mut super::thumbs::Thumbs,
 }
 
 /// A block painted, its top at 0.
@@ -37,6 +40,8 @@ pub struct Pen<'a> {
 pub struct Painted {
     pub layers: Layers,
     pub height: f32,
+    /// What the pointer can reach in it
+    pub spots: Vec<Spot>,
 }
 
 /// Paints the elements of one block one under the other.
@@ -46,6 +51,9 @@ pub(super) struct Cursor<'p, 'a> {
     pub(super) out: Layers,
     /// Where the next element goes, from the block's top
     pub(super) y: f32,
+    /// The element being painted
+    pub(super) index: usize,
+    pub(super) spots: Vec<Spot>,
 }
 
 impl Pen<'_> {
@@ -58,6 +66,8 @@ impl Pen<'_> {
             block,
             out: Layers::default(),
             y: inset / 2.0,
+            index: 0,
+            spots: Vec::new(),
         };
         if user {
             cursor.pen.left += inset;
@@ -67,6 +77,7 @@ impl Pen<'_> {
             cursor.element(index, element);
         }
         let height = (cursor.y + inset / 2.0).ceil();
+        let spots = cursor.spots;
         let mut out = cursor.out;
         if user {
             self.left -= inset;
@@ -85,6 +96,7 @@ impl Pen<'_> {
         Painted {
             layers: out,
             height,
+            spots,
         }
     }
 
@@ -116,6 +128,7 @@ impl Pen<'_> {
 
 impl Cursor<'_, '_> {
     fn element(&mut self, index: usize, element: &Element) {
+        self.index = index;
         let colors = self.pen.colors;
         let default = if self.block.role == BlockRole::User {
             colors.fg
@@ -148,7 +161,8 @@ impl Cursor<'_, '_> {
             Element::Code(code) => self.code(index, code),
             Element::Table(table) => self.table(index, table),
             Element::Attachments(items) => {
-                self.y += attach::paint(self.pen, items, self.y, &mut self.out);
+                let at = (self.y, &mut self.out, &mut self.spots);
+                self.y += attach::paint(self.pen, items, at);
             }
             Element::Notice(spans) => self.marked(index, "* ", spans, colors.muted),
             Element::Error(spans) => self.marked(index, "\u{2717} ", spans, colors.error),
@@ -157,10 +171,22 @@ impl Cursor<'_, '_> {
                 self.prose(index, &[plain(meta, SANS, colors.muted)], 0.0);
             }
             Element::Mono(lines) => {
+                self.toggle_spot(lines);
                 let mut out = std::mem::take(&mut self.out);
                 self.y += self.pen.mono(lines, self.y, &mut out);
                 self.out = out;
             }
+        }
+    }
+
+    /// The first of a block of steps' `lines` opens or closes them.
+    fn toggle_spot(&mut self, lines: &[Line<'static>]) {
+        if self.block.role == BlockRole::Rows && !lines.is_empty() {
+            let (left, y) = (self.pen.left, self.y);
+            self.spots.push(Spot {
+                rect: [left, y, left + self.pen.width, y + self.pen.space.cell_h],
+                kind: SpotKind::Toggle,
+            });
         }
     }
 
@@ -181,10 +207,17 @@ impl Cursor<'_, '_> {
     }
 
     /// Write `layout` at `x` from the left edge, on the next line.
-    pub(super) fn write(&mut self, layout: &RichLayout, x: f32) -> f32 {
+    pub(super) fn write(&mut self, layout: &Arc<RichLayout>, x: f32) -> f32 {
         let at = Point::new(self.pen.left + x, self.y);
         self.code_shades(layout, at);
         self.pen.text.write_rich(&mut self.out.over, layout, at);
+        self.spots.push(Spot {
+            rect: [at.x, at.y, at.x + layout.width, at.y + layout.height],
+            kind: SpotKind::Text {
+                element: self.index,
+                layout: Arc::clone(layout),
+            },
+        });
         layout.height.max(self.pen.space.line)
     }
 
