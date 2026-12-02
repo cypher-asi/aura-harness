@@ -12,6 +12,7 @@
 
 mod fixtures;
 mod flows;
+mod gaps;
 mod graph;
 mod panel_docs;
 mod panel_items;

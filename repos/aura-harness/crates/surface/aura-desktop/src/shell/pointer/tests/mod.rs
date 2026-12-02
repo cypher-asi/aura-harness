@@ -14,4 +14,5 @@ mod chat;
 mod lists;
 mod menus;
 mod support;
+mod taller_rows;
 mod window;

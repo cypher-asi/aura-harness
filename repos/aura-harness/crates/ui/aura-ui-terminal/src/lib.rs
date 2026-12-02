@@ -84,6 +84,9 @@ pub use renderer::header_status_spans;
 /// Draws the whole UI into a ratatui frame; frontends other than
 /// [`Terminal`] (the desktop app) call it with their own backend.
 pub use renderer::render;
+/// Rows under the panels' bottom borders, for a front end that places
+/// the grid in a window of its own.
+pub use renderer::ROWS_UNDER_PANELS;
 #[doc(hidden)]
 pub use terminal::frames;
 pub use terminal::Terminal;
