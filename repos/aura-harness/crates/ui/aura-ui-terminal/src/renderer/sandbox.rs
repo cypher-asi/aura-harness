@@ -13,6 +13,7 @@
 use super::chrome::{render_body_block, Body};
 use super::header::{self, PanelHeader};
 use super::side_list::render_empty;
+use super::tabs::{IconTab, Tabs};
 use crate::app::sandbox::{SandboxEntryKind, SandboxRow};
 use crate::app::{DetailView, HoverTarget, Pane, PaneTab, SidePanelTab, SideScope};
 use crate::components::{CellState, StatusIcon};
@@ -41,9 +42,14 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
         _ => None,
     };
     let header = PanelHeader {
-        layout: layout(end.tabs),
-        active: Some(app.side_tab()),
-        hovered,
+        tabs: Tabs {
+            icon_tab: icon_tab.zip(icon).map(|(tab, icon)| IconTab {
+                tab,
+                icon,
+                cell: end.icon,
+            }),
+            ..Tabs::new(layout(end.tabs), Some(app.side_tab()), hovered)
+        },
         title: None,
         info: None,
         close: None,
@@ -56,12 +62,6 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
             on: app.side_scope() == SideScope::Project,
             hovered: app.hover() == Some(HoverTarget::SideScope),
             cell: end.scope,
-        }),
-        lead_icons: Vec::new(),
-        icon_tab: icon_tab.zip(icon).map(|(tab, icon)| header::IconTab {
-            tab,
-            icon,
-            cell: end.icon,
         }),
         hosted,
     };

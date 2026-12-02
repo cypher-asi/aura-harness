@@ -9,6 +9,7 @@
 //! it is drawn ([`App::set_host_panels`]), and stays in the grid too.
 
 use super::{AgentsTab, App, ChatTab, RecordsTab, SidePanelTab};
+use crate::animation::AccentSpan;
 use crate::view::PaneView;
 use ratatui::{layout::Rect, style::Color};
 
@@ -81,6 +82,12 @@ pub struct PaneChrome {
     /// right: the agents panel's Archive box and Integrations plug
     pub lead_icon_tabs: Vec<PaneTab>,
     pub active: Option<PaneTab>,
+    /// Where the accent border is this frame, in tab-index space over
+    /// `tabs`, then `lead_icon_tabs`, then `icon_tab`: on the active tab,
+    /// or swiping to it (see [`crate::animation::TabSwipe`]). `None` on a
+    /// bar showing none of its tabs; [`Self::accent_span`] rests it on the
+    /// active tab then.
+    pub accent: Option<AccentSpan>,
     /// Shown first, for panels without tabs
     pub title: Option<String>,
     /// Shown at the right end; `info_short` stands in when it doesn't fit
@@ -98,6 +105,29 @@ pub struct PaneChrome {
     /// [`App::toggle_pane_scope`] works; `Some(true)` while the panel's
     /// lists show the whole project's items rather than the active agent's
     pub scope: Option<bool>,
+}
+
+impl PaneChrome {
+    /// Every tab of the bar, left to right: the accent's tab-index space.
+    pub fn tab_order(&self) -> impl Iterator<Item = PaneTab> + '_ {
+        self.tabs
+            .iter()
+            .chain(&self.lead_icon_tabs)
+            .copied()
+            .chain(self.icon_tab)
+    }
+
+    /// Where the accent border is: [`Self::accent`], or at rest on the
+    /// active tab when that is not set.
+    #[must_use]
+    pub fn accent_span(&self) -> Option<AccentSpan> {
+        self.accent.or_else(|| {
+            let active = self.active?;
+            self.tab_order()
+                .position(|tab| tab == active)
+                .map(AccentSpan::on)
+        })
+    }
 }
 
 /// Where the dividers between panels sit, as shares of the room they

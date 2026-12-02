@@ -16,11 +16,11 @@ use super::chrome::{render_body_block, render_scrollbar, scrollbar_track, Scroll
 use super::detail::detail_header;
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
+use super::tabs::Tabs;
 use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
-        tab_bar::TabLayout,
         ChatTab, HoverTarget, Pane,
     },
     App, Theme,
@@ -136,16 +136,12 @@ fn render_detail_bar(
         app.set_chat_expand_area(header::expand_cell(bar, true));
     }
     let header = PanelHeader::<()> {
-        layout: TabLayout::untabbed(bar.width),
-        active: None,
-        hovered: None,
+        tabs: Tabs::untabbed(bar.width),
         title: Some(super::detail::bar_title(app, title)),
         info,
         close: Some(app.hover() == Some(HoverTarget::CloseDetail)),
         expand,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
@@ -174,16 +170,12 @@ fn render_member_bar(
         _ => None,
     };
     let header = PanelHeader {
-        layout: app.chat_tab_layout(tabs),
-        active: Some(app.chat_tab()),
-        hovered,
+        tabs: Tabs::new(app.chat_tab_layout(tabs), Some(app.chat_tab()), hovered),
         title: Some(super::detail::bar_title(app, title)),
         info,
         close: Some(app.hover() == Some(HoverTarget::CloseDetail)),
         expand,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
@@ -228,16 +220,12 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
         None => (None, None),
     };
     let header = PanelHeader {
-        layout: app.chat_tab_layout(tabs),
-        active: Some(app.chat_tab()),
-        hovered,
+        tabs: Tabs::new(app.chat_tab_layout(tabs), Some(app.chat_tab()), hovered),
         title,
         info,
         close: None,
         expand,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted,
     };
     header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);

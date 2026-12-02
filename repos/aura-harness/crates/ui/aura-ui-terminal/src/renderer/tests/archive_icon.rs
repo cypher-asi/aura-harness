@@ -43,6 +43,7 @@ fn clicking_the_box_opens_archive_and_keeps_it_lit() {
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    app.settle_tab_swipes();
     assert!(render_rows(&mut app, 140)
         .iter()
         .any(|row| row.contains("No archived agents.")));

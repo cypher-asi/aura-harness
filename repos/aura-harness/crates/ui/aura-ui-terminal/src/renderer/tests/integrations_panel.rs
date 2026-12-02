@@ -51,6 +51,7 @@ pub(super) fn integrations_app() -> crate::App {
     let at = plug_cell(&buffer);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
+    app.settle_tab_swipes();
     app.process_command(UiCommand::SetIntegrations(views()));
     app
 }

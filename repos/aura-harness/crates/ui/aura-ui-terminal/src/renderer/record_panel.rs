@@ -5,6 +5,7 @@
 use super::chrome::{render_body_block, Body};
 use super::header::{self, HeaderInfo, PanelHeader};
 use super::side_list::render_empty;
+use super::tabs::Tabs;
 use super::text::display_width;
 use crate::components::{truncate_record_info, CellState};
 use crate::events::{RecordStatus, RecordSummary};
@@ -37,16 +38,12 @@ pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, 
     };
     let info = header_info(app, tab, theme);
     let header = PanelHeader {
-        layout: RecordsTab::layout(bar.width),
-        active: Some(tab),
-        hovered,
+        tabs: Tabs::new(RecordsTab::layout(bar.width), Some(tab), hovered),
         title: None,
         info,
         close: None,
         expand: None,
         scope: None,
-        icon_tab: None,
-        lead_icons: Vec::new(),
         hosted,
     };
     header::show(frame, app, (Pane::Records, panel, bar), &header, theme);
