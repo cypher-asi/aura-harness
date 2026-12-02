@@ -243,6 +243,7 @@ mod boundaries;
 mod disk_full;
 mod domain_moved;
 mod github;
+mod integration_calls;
 pub(super) mod mail;
 mod mail_acks;
 mod node_log;

@@ -11,13 +11,17 @@
 //!   checked before any request that spends is sent, at every approval
 //!   level.
 //! - The key never goes to a machine ([`crate::CloudDelivery::Never`]).
+//!   Cloud agents get the tools anyway: each call runs on the hub
+//!   ([`crate::CloudTools::OnHub`], phase C2).
 
 use super::mask_email;
 use crate::context::IntegrationContext;
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
 use crate::integration::{default_status, HealthReport, Integration, Status};
-use crate::manifest::{AuthKind, ConfigField, FieldKind, KeyAuth, Manifest, ToolEffect, ToolSpec};
+use crate::manifest::{
+    AuthKind, CloudTools, ConfigField, FieldKind, KeyAuth, Manifest, ToolEffect, ToolSpec,
+};
 use async_trait::async_trait;
 use aura_exec_tools::runpod::{
     bounded, ApiKey, RunpodClient, RunpodError, RunpodOp, RunpodSettings, RunpodTool, SpendLimits,
@@ -178,6 +182,8 @@ fn manifest() -> Manifest {
     });
     manifest.config = config_fields();
     manifest.tools = tool_specs();
+    // Every tool is an API call: cloud agents get them, run on the hub.
+    manifest.cloud_tools = CloudTools::OnHub;
     manifest
 }
 

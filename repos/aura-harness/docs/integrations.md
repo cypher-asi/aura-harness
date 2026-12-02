@@ -175,6 +175,16 @@ A credential reaches a cloud machine only when its manifest says
 `Never`, the default, sends nothing. boxd's own key always stays on the
 hub.
 
+An integration's **tools** can reach cloud agents without its
+credential (phase C2 of `render-network-and-vault.md`): with
+`Manifest::cloud_tools` set to `CloudTools::OnHub`, the hub lists its
+tools in each cloud turn's run request, the machine sends every call to
+the hub over the mesh, and the hub runs it through
+`Registry::call_from_cloud`, with the credential, Access and limits it
+already has. Runpod is `OnHub`; the rest are `Never`, the default.
+Each call is audited in the vault as a cloud `use`, and each refusal as
+a `deny`.
+
 ### Time limits
 
 - Status, health checks and tool calls default to 10 seconds

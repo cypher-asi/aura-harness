@@ -1,6 +1,6 @@
 # Render Network and a secrets vault
 
-Status: **R1, V1, V2, V3, V4 and C1 built; the rest is design.**
+Status: **R1, R3, V1, V2, V3, V4, C1 and C2 built; the rest is design.**
 
 - **R1** is built behind a seam that makes no Render call: the token,
   the manifest, the tools, the limits, the ledger and the watchdog,
@@ -26,10 +26,11 @@ Status: **R1, V1, V2, V3, V4 and C1 built; the rest is design.**
 - **C1** is built: host-bound entries reach cloud machines as boxd
   secrets (`aura-engine-cloud`'s `vault_sync`), as "Cloud machines: how
   a VM gets a secret" describes; its "As built" notes say what differs.
-- **C2** is half built: part 1, the frames, `NODE_PROTOCOL` 2 and the
-  node's side, is in (section 3, "Cloud agents", "As built"). Part 2,
-  the hub running the calls, comes next; until then a hub lists no hub
-  tools, so cloud agents still get none.
+- **C2** is built, in two parts: the frames, `NODE_PROTOCOL` 2 and the
+  node's side, then the hub running the calls. Cloud agents get
+  Runpod's tools, run on the hub; Render Network's wait for R4. See
+  section 3, "Cloud agents", "As built", and the decisions listed
+  there.
 - **V3** is built: the shadow domains `vault` (codes 28-29) and `spend`
   (code 30, the Render ledger), in `docs/postgres-stores.md`. It went
   before V2: the two are independent once V1 is in.
@@ -212,9 +213,10 @@ Some things around the stores matter here too:
   - The integration manifest declares
     `CloudDelivery::HostBound { env }`, but **nothing reads it yet**:
     every integration is effectively `Never`.
-- **Cloud agents get no integration tools at all.** `aura-node` doesn't
+- **Cloud agents got no integration tools at all.** `aura-node` doesn't
   use `aura-engine-integrations`; only `aura-app` (the hub) registers
-  them. Runpod is local-only for the same reason.
+  them. Runpod was local-only for the same reason. (C2 changed this:
+  their calls now run on the hub.)
 - **Runpod is the pattern to follow**
   (`aura-exec-tools/src/runpod`, adapter
   `aura-engine-integrations/src/builtin/runpod.rs`):
@@ -420,9 +422,9 @@ Discovery works as it does for Runpod:
 
 ### Cloud agents
 
-Cloud agents get no integration tools today (section 2). Render for
-them needs two shared pieces, each of which helps every integration,
-Runpod included:
+Cloud agents got no integration tools before C2 (section 2). Render
+for them needs two shared pieces, each of which helps every
+integration, Runpod included:
 
 - **C2, tools run on the hub.**
   - The hub puts the integration tools an agent may use into its run
@@ -448,8 +450,53 @@ Runpod included:
     10 s ("no link to the app"), when the hub's hello says mesh
     protocol 1 ("the app is older than this machine's aura"), when the
     socket closes before the answer, or after the tool's time plus
-    15 s. Arguments over 64 KiB are refused before sending. The hub's
-    side is part 2.
+    15 s. Arguments over 64 KiB are refused before sending.
+  - **As built (C2 part 2, the hub):** the app hands the cloud hub its
+    integrations (`HubIntegrations`, `aura-app`'s
+    `integrations/cloud_tools.rs`), next to C1's vault deliveries.
+    Each turn lists the tools of the connected integrations whose
+    manifest says `CloudTools::OnHub` and whose Access allows the
+    agent, less the tools its permanent agent turns off
+    (`CloudHub::integration_tools`). The link's `IntegrationCall`
+    runs through `Registry::call_from_cloud`, which checks Access and
+    connection again and reads the credential as
+    `Reader::CloudAgent`; the integration's own limits apply as for a
+    local agent. The hub answers on the same link
+    (`hub/integration_calls.rs`).
+  - **Decisions (C2), each changeable:**
+    - *Opt-in per integration.* `Manifest::cloud_tools` decides.
+      Runpod is `OnHub`; Render Network stays `Never` until R4
+      (decision 4); GitHub and boxd have no tools.
+    - *Versions fail loudly.* A new hub with an old node updates the
+      node before the turn, or fails it with `OutdatedNode`, as earlier
+      bumps do. An old hub lists no hub tools, and a call made anyway
+      fails at once, since its hello says mesh protocol 1. With the
+      app closed a call fails after 10 s: "no link to the app".
+    - *Who.* Only the placed agent's own turns get hub tools, with no
+      channel, as local agents' calls have today, and only for an
+      agent placed by the user signed in here (or this computer's
+      local profile), whose keys the hub holds. Agents it spawns on
+      the machine get none: the hub runs calls only for the link's own
+      agent.
+    - *No approval prompts.* Hub tools run without them, like every
+      tool on a cloud machine (`cloud_policy`). The integration's
+      limits, checked on the hub at every level, are the guard, and
+      Access narrows who gets them. Read tools are classed `Invoke`,
+      the rest `Network`, for the node's mode gate.
+    - *Dropped links.* A call cut off by a dropped socket fails and is
+      never sent again: it may already have spent.
+    - *Audit.* Every call that reads a vault credential is a `use`
+      row whose principal says it came from the cloud machine
+      (`Principal::Integration { cloud: true }`, merged apart from
+      local uses). Every refusal is a `deny` row: the integration's
+      Access (`agent`, now audited for local agents too), not offered
+      to cloud agents (`not_for_cloud`), or the entry's policy. A key
+      from the hub's environment has no entry to audit, so the hub's
+      `tracing` line (agent, tool, outcome, time; never arguments or
+      results) is its only record.
+    - *Limits.* Arguments up to 64 KiB, results up to 256 KiB (a
+      larger one is answered as an error asking for less), at most 8
+      calls per agent at once.
 - **C1, host-bound delivery.**
   - Transfers move bytes that live on the machine. Routing gigabytes
     through the hub would be slow, so the machine moves them itself.
@@ -480,7 +527,7 @@ sequenceDiagram
     N->>R: frames into workspace
 ```
 
-Until C1 and C2 land, Render Network is for local agents only. A cloud
+Until R4 lands, Render Network is for local agents only. A cloud
 agent that needs a render asks a local `render` agent by mail.
 
 ### Without API access
@@ -752,7 +799,8 @@ tokens, never account tokens.
   - `action` is one of `create`, `update`, `rotate`, `delete`, `use`,
     `reveal`, `deliver`, `undeliver`, `deny` or `rekey`.
   - `principal` is the user, the hub's sync, or the integration plus
-    the agent and channel it acted for.
+    the agent and channel it acted for, and whether the agent called
+    from its cloud machine (C2).
   - **No event holds a value**, nor anything derived from one beyond
     the 8-character fingerprint.
 - **`use` events are coalesced:** one row per entry, principal and
@@ -881,7 +929,7 @@ days or crosses the hub-node protocol.
 | **V3** (built) | S | The Postgres shadow domain `vault.rs`, its codes, the `postgres-stores.md` row, live tests. Done with, or by, the Postgres migration agent | V1 |
 | **V4** (built) | M | The VAULT view, terminal and desktop: list, Add, Rotate, Access, Cloud delivery, Audit, Copy value, Delete, Rekey | V1 (V2 for the integration entries to show) |
 | **C1** (built) | M | `CloudDelivery::HostBound` for vault entries: `EntrySync` on the `PlanSync` pattern, attachment at placement by policy, removal on delete, status in the VAULT view | V2 |
-| **C2** | L | Integration tools for cloud agents through the hub: tools listed in the run request, the `IntegrationCall`/`IntegrationResult` mesh frames, `NODE_PROTOCOL` raised, access and limits on the hub. Brings Runpod to cloud agents too | — (independent of the vault) |
+| **C2** (built) | L | Integration tools for cloud agents through the hub: tools listed in the run request, the `IntegrationCall`/`IntegrationResult` mesh frames, `NODE_PROTOCOL` raised, access and limits on the hub. Brings Runpod to cloud agents too | — (independent of the vault) |
 | **R1** | M | Render Network control plane: client, the manifest, Test, the Read, Spends and `cancel_job` tools, the limits and spend ledger, against a fake Render server in tests. The token lives in today's store (and in the vault once V2 lands, with no change here) | 0 |
 | **R2** | M | Render transfers: chunked upload, download into `renders/<job>/`, size and disk checks, background transfers with `transfer_status` and an inbox line, the workspace root in `IntegrationContext` | R1 |
 | **R3** (built) | S | `render.md`, the `batch-renders` and `blender-render-settings` skills (packing, test frame, estimate, approve, download), and assisted mode; `docs/integrations.md`'s Render Network section | R1 (assisted mode needs only 0's answer) |

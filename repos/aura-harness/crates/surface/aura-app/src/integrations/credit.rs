@@ -82,6 +82,10 @@ impl Integrations {
         hub.set_commit_user(state.account, state.mode);
         let vault = super::vault_cloud::VaultDelivery(Arc::clone(&self.vault));
         hub.set_vault_deliveries(Arc::new(vault));
+        // Cloud agents' integration calls run here, with the keys kept here.
+        hub.set_integrations(Arc::new(super::cloud_tools::CloudIntegrations(Arc::clone(
+            self,
+        ))));
         let (service, hub) = (Arc::clone(self), Arc::clone(hub));
         tokio::spawn(async move {
             let bot = hub.bot_email().await;

@@ -68,6 +68,10 @@ pub enum Principal {
         /// The agent's channel, if any
         #[serde(default)]
         channel: Option<String>,
+        /// Whether the agent called from its cloud machine, through the
+        /// hub (phase C2). Absent from rows written before it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cloud: bool,
     },
 }
 
@@ -84,6 +88,12 @@ impl fmt::Display for Principal {
         match self {
             Self::User => f.write_str("the user"),
             Self::Hub => f.write_str("the hub"),
+            Self::Integration {
+                id,
+                agent: Some(agent),
+                cloud: true,
+                ..
+            } => write!(f, "{id} for agent {agent} from its cloud machine"),
             Self::Integration {
                 id,
                 agent: Some(agent),
@@ -106,6 +116,8 @@ pub struct UseContext {
     pub agent: Option<String>,
     /// The agent's channel, if any
     pub channel: Option<String>,
+    /// Whether the agent calls from its cloud machine, through the hub
+    pub cloud: bool,
 }
 
 impl UseContext {
@@ -116,7 +128,15 @@ impl UseContext {
             integration: integration.to_string(),
             agent: Some(agent.to_string()),
             channel: channel.map(str::to_string),
+            cloud: false,
         }
+    }
+
+    /// The same call, made by the agent from its cloud machine (C2).
+    #[must_use]
+    pub const fn from_cloud(mut self) -> Self {
+        self.cloud = true;
+        self
     }
 
     /// `integration` acting for the user: Test, Connect, its status.
@@ -126,6 +146,7 @@ impl UseContext {
             integration: integration.to_string(),
             agent: None,
             channel: None,
+            cloud: false,
         }
     }
 
@@ -136,6 +157,7 @@ impl UseContext {
             id: self.integration.clone(),
             agent: self.agent.clone(),
             channel: self.channel.clone(),
+            cloud: self.cloud,
         }
     }
 }
@@ -178,6 +200,8 @@ pub enum DenyReason {
     NotConfirmed,
     /// The entry isn't delivered to cloud machines.
     NotDeliverable,
+    /// The integration doesn't run its tools for cloud agents.
+    NotForCloud,
 }
 
 impl fmt::Display for DenyReason {
@@ -188,6 +212,7 @@ impl fmt::Display for DenyReason {
             Self::ReadOnly => "only the user or the hub may change the vault",
             Self::NotConfirmed => "the name typed to confirm doesn't match",
             Self::NotDeliverable => "it isn't delivered to cloud machines",
+            Self::NotForCloud => "that integration doesn't run for cloud agents",
         })
     }
 }

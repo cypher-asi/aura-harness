@@ -44,6 +44,7 @@ pub fn call(id: &str) -> UseContext {
         integration: id.to_string(),
         agent: Some("a".to_string()),
         channel: None,
+        cloud: false,
     }
 }
 
