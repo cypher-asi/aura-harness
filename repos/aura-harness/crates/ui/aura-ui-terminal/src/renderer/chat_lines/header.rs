@@ -10,7 +10,7 @@ use crate::app::ToggleRow;
 use crate::components::{short_relative_time, short_relative_time_changes, Message, MessageRole};
 use crate::Theme;
 use chrono::{DateTime, FixedOffset, Utc};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::ops::Range;
 use std::time::Duration;
@@ -61,14 +61,15 @@ impl Header {
     }
 }
 
-/// `@ CO1 · 3m ago`: all in the muted gray of a reply's footer, only the
-/// sender in bold, so it names the message without competing with it.
+/// `@ CO1 · 3m ago`: the whole line in the theme's secondary text color
+/// and the same weight, so it names the message without competing with
+/// it. A bold sender drew heavier, and so brighter, than the rest.
 pub(super) fn header_line(sender: &str, when: &str, theme: &Theme) -> Line<'static> {
-    let muted = Style::default().fg(theme.colors.muted);
+    let secondary = Style::default().fg(theme.colors.secondary);
     Line::from(vec![
-        Span::styled("@ ", muted),
-        Span::styled(sender.to_string(), muted.add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" · {when}"), muted),
+        Span::styled("@ ", secondary),
+        Span::styled(sender.to_string(), secondary),
+        Span::styled(format!(" · {when}"), secondary),
     ])
 }
 

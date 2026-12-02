@@ -21,16 +21,17 @@ fn channels_app_with_events() -> (
     (app, rx)
 }
 
+/// A left click on cell (`column`, `row`) of `app`'s screen.
+fn click(app: &mut crate::App, column: usize, row: usize) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let at = (u16::try_from(column).unwrap(), u16::try_from(row).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+}
+
 #[test]
 fn test_a_member_chat_is_named_in_the_chat_bar_and_its_close_button_goes_back() {
     use crate::app::HoverTarget;
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-    let mouse = |kind, column: u16, row: u16| MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::empty(),
-    };
+    use crossterm::event::MouseEventKind;
     let (mut app, _rx) = channels_app_with_events();
     let rows = render_rows(&mut app, 140);
     // The worker's status row, which hits the worker as its first does.
@@ -40,12 +41,7 @@ fn test_a_member_chat_is_named_in_the_chat_bar_and_its_close_button_goes_back() 
         .skip_while(|(_, text)| !text.contains("WK7"))
         .find_map(|(y, text)| text.find("Idle").map(|x| (y, text[..x].chars().count())))
         .unwrap_or_else(|| panic!("no member row in:\n{}", rows.join("\n")));
-    let at = |n: usize| u16::try_from(n).unwrap();
-    app.handle_mouse(mouse(
-        MouseEventKind::Down(MouseButton::Left),
-        at(column),
-        at(row),
-    ));
+    click(&mut app, column, row);
     assert_eq!(app.active_agent_id(), "wk");
 
     let rows = render_rows(&mut app, 140);
@@ -58,23 +54,13 @@ fn test_a_member_chat_is_named_in_the_chat_bar_and_its_close_button_goes_back() 
     assert!(rows[bar].contains("TERMINAL"), "{:?}", rows[bar]);
     assert!(rows[bar].contains('✕'), "{:?}", rows[bar]);
     assert!(screen.contains("Message WK7"), "{screen}");
-    let column = rows[bar].find("TERMINAL").unwrap();
-    let column = rows[bar][..column].chars().count();
-    app.handle_mouse(mouse(
-        MouseEventKind::Down(MouseButton::Left),
-        at(column),
-        at(bar),
-    ));
+    click(&mut app, char_column(&rows[bar], "TERMINAL"), bar);
     assert_eq!(app.chat_tab(), crate::app::ChatTab::Terminal);
 
     let close = app.areas.detail_close.expect("the close button");
-    app.handle_mouse(mouse(MouseEventKind::Moved, close.x, close.y));
+    mouse_at(&mut app, MouseEventKind::Moved, (close.x, close.y));
     assert_eq!(app.hover(), Some(HoverTarget::CloseDetail));
-    app.handle_mouse(mouse(
-        MouseEventKind::Down(MouseButton::Left),
-        close.x,
-        close.y,
-    ));
+    click(&mut app, usize::from(close.x), usize::from(close.y));
     assert_eq!(app.active_agent_id(), "co");
     assert!(app.channel_open());
     let rows = render_rows(&mut app, 140);
@@ -124,7 +110,6 @@ fn test_a_hosted_member_chat_bar_is_closable() {
 /// Click the worker's row on the side panel's MEMBERS tab, which names
 /// it by its role.
 fn click_worker_row(app: &mut crate::App) {
-    use crossterm::event::{MouseButton, MouseEventKind};
     let rows = render_rows(app, 140);
     let side = usize::from(app.areas.sandbox.expect("the side panel").x);
     let (x, y) = rows
@@ -136,8 +121,7 @@ fn click_worker_row(app: &mut crate::App) {
                 .then(|| (side + char_column(&tail, "subagent"), y))
         })
         .unwrap_or_else(|| panic!("no worker row in:\n{}", rows.join("\n")));
-    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    click(app, x, y);
 }
 
 /// [`channels_app_with_events`] with the worker's chat opened by a click
@@ -158,7 +142,6 @@ fn worker_chat_app() -> (
 /// Draw `app`, check the chat bar names the worker and ends in its close
 /// button, and click that button.
 fn click_the_member_chat_close_button(app: &mut crate::App) {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     let rows = render_rows(app, 140);
     let bar = rows
         .iter()
@@ -166,12 +149,7 @@ fn click_the_member_chat_close_button(app: &mut crate::App) {
         .unwrap_or_else(|| panic!("no member bar in:\n{}", rows.join("\n")));
     assert!(bar.contains('✕'), "{bar:?}");
     let close = app.areas.detail_close.expect("the close button");
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: close.x,
-        row: close.y,
-        modifiers: KeyModifiers::empty(),
-    });
+    click(app, usize::from(close.x), usize::from(close.y));
 }
 
 /// The chat's bar over a member's chat keeps the faint edge every

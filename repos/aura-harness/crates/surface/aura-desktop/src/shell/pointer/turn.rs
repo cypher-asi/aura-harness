@@ -196,8 +196,7 @@ impl Shell {
                 let Some(now_down) = arrow(
                     self.row_cells(row)
                         .get(usize::from(col))
-                        .map(|cell| cell.symbol())
-                        .unwrap_or(""),
+                        .map_or("", Cell::symbol),
                 ) else {
                     continue;
                 };

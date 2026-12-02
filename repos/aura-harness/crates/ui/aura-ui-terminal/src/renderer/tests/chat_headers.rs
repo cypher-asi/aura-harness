@@ -47,6 +47,29 @@ fn a_coordinator_reply_shows_its_sender_and_time_above_it() {
 }
 
 #[test]
+fn the_header_on_screen_is_one_secondary_color_with_no_bold() {
+    let mut app = answered_channel_chat();
+    let buffer = render_buffer(&mut app, 120);
+    let header = "@ Coordinator · 3m ago";
+    let y = row_of(&buffer, header);
+    let (x, _) = find_cell(&buffer, y, header).expect("the header");
+    let secondary = test_theme().colors.secondary;
+    let width = u16::try_from(header.chars().count()).unwrap();
+    for column in x..x + width {
+        let cell = &buffer[(column, y)];
+        if cell.symbol().trim().is_empty() {
+            continue;
+        }
+        assert_eq!(cell.fg, secondary, "{:?} at {column}", cell.symbol());
+        assert!(
+            !cell.modifier.contains(Modifier::BOLD),
+            "{:?} at {column}",
+            cell.symbol()
+        );
+    }
+}
+
+#[test]
 fn a_header_due_to_change_draws_the_screen_again_once() {
     let mut app = answered_channel_chat();
     render_rows(&mut app, 120);

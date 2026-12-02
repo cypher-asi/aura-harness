@@ -27,9 +27,8 @@ mod fold;
 mod motion;
 pub mod panels;
 
+pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
-#[cfg(test)]
-pub(crate) use bands::painted_row;
 pub(crate) use fold::{children_of, Fold};
 pub use panels::PanelList;
 

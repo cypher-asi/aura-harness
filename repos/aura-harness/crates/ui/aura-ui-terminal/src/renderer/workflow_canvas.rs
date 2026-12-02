@@ -7,7 +7,7 @@
 //! name, what starts it and how many steps it has.
 
 use super::agents::{ignition_text, last_run_text, next_run_text};
-use super::chrome::{body_block, pad_sides, pad_top};
+use super::chrome::{body_block, pad_sides};
 use crate::{App, Theme};
 use chrono::Local;
 use ratatui::{
@@ -31,7 +31,7 @@ pub(super) fn render_workflow(frame: &mut Frame, area: Rect, app: &mut App, them
     app.clear_chat_links();
     app.set_chat_width(inner.width);
     app.set_chat_text_area(inner);
-    let padded = pad_sides(pad_top(inner));
+    let padded = pad_sides(inner);
     let Some(row) = app.open_workflow_id().and_then(|id| app.workflow(id)) else {
         return;
     };
