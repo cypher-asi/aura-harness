@@ -128,6 +128,7 @@ async fn the_first_copy_sends_every_row_once_then_only_changes() {
         role: MemberRole::Agent,
         parent: None,
         joined_at: DateTime::from_timestamp(1_700_000_001, 0).unwrap(),
+        placement: None,
     };
     channels.add_member(&id, &member).unwrap();
     let more = sync.sync_domains().await.remove(0).unwrap();

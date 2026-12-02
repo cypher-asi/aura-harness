@@ -89,6 +89,22 @@ impl Laid {
         }
     }
 
+    /// Take the first `rows` lines off, moving what is on the rest up to
+    /// match: undoes [`Self::push_down`] and the rows put in.
+    pub(super) fn pull_up(&mut self, rows: usize) {
+        let rows = rows.min(self.lines.len());
+        self.lines.drain(..rows);
+        self.prose.drain(..rows.min(self.prose.len()));
+        self.codes.retain(|hit| hit.line >= rows);
+        for hit in &mut self.codes {
+            hit.line -= rows;
+        }
+        self.links.retain(|hit| hit.line >= rows);
+        for hit in &mut self.links {
+            hit.line -= rows;
+        }
+    }
+
     /// Keep only the first `lines` lines and what is on them.
     fn truncate(&mut self, lines: usize) {
         self.lines.truncate(lines);

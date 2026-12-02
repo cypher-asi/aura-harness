@@ -107,6 +107,7 @@ impl ChannelStore {
             role: MemberRole::Coordinator,
             parent: None,
             joined_at: now,
+            placement: None,
         };
         let (full, partial) = self.stage_create(&record, &member, coordinator)?;
         Ok((record, full, partial))

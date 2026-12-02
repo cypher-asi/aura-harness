@@ -185,6 +185,7 @@ async fn work_taken_back_stays_taken_back_across_a_restart() {
         todo_id: None,
         withdraw: true,
         fresh: None,
+        placement: None,
     };
     assign(&state.hub, coordinator, withdraw).await.unwrap();
 

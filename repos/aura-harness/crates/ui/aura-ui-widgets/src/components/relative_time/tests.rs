@@ -112,6 +112,65 @@ fn the_text_changes_at_the_next_minute_hour_or_midnight() {
     assert_eq!(changes(2 * 24 * 3600), Some(3 * 3600 + 29 * 60));
 }
 
+/// What `short_relative_time` says of the time `secs` before `now()`.
+fn short(secs: i64) -> String {
+    short_relative_time(&(now() - chrono::Duration::seconds(secs)), &now())
+}
+
+#[test]
+fn a_short_time_reads_at_each_cut_off() {
+    let cases = [
+        (-30, "just now"),
+        (0, "just now"),
+        (9, "just now"),
+        (10, "10s ago"),
+        (14, "10s ago"),
+        (15, "15s ago"),
+        (59, "55s ago"),
+        (60, "1m ago"),
+        (119, "1m ago"),
+        (3599, "59m ago"),
+        (3600, "1h ago"),
+        (86_399, "23h ago"),
+        (86_400, "yesterday 20:31"),
+    ];
+    for (secs, says) in cases {
+        assert_eq!(short(secs), says, "{secs}s ago");
+    }
+}
+
+#[test]
+fn an_old_short_time_reads_as_a_date() {
+    let short_at = |then| short_relative_time(&then, &now());
+    assert_eq!(short_at(at(2024, 11, 25, 23, 59, 0)), "Nov 25, 23:59");
+    assert_eq!(short_at(at(2023, 12, 31, 23, 59, 0)), "Dec 31 2023, 23:59");
+}
+
+#[test]
+fn a_short_time_changes_at_the_next_step() {
+    let changes = |secs: i64| {
+        short_relative_time_changes(&(now() - chrono::Duration::seconds(secs)), &now())
+            .map(|left| left.as_secs())
+    };
+    let cases = [
+        (-30, 40, "ahead: just now until 10 s old"),
+        (0, 10, "just now, then 10s ago"),
+        (9, 1, "just now, then 10s ago"),
+        (10, 5, "10s, then 15s"),
+        (57, 3, "55s, then 1m"),
+        (90, 30, "1m, then 2m"),
+        (3610, 3590, "1h, then 2h"),
+        (
+            2 * 86_400,
+            3 * 3600 + 29 * 60,
+            "a date, then the next midnight",
+        ),
+    ];
+    for (secs, left, why) in cases {
+        assert_eq!(changes(secs), Some(left), "{why}");
+    }
+}
+
 #[test]
 fn a_time_is_parsed_from_rfc_3339() {
     assert!(parse_time("2024-11-27T20:31:00Z").is_some());

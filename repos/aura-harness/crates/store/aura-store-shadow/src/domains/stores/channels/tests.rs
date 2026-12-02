@@ -112,6 +112,7 @@ fn a_new_post_adds_one_row_and_a_removed_member_leaves() {
         role: MemberRole::Agent,
         parent: None,
         joined_at: DateTime::from_timestamp(1_700_000_001, 0).unwrap(),
+        placement: None,
     };
     channels.add_member(&id, &member).unwrap();
     let before = domain.rows().unwrap();

@@ -62,6 +62,7 @@ async fn world(probe: &'static str) -> World {
         todo_id: None,
         withdraw: false,
         fresh: None,
+        placement: None,
     };
     assign(&fixture.hub, channel.coordinator, args)
         .await

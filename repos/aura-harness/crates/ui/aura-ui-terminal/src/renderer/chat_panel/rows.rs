@@ -262,6 +262,7 @@ fn layout_rows(
         app.land_chat_jump(key, row, (total, height));
     }
     let start = app.sync_chat_scroll(total, height, reflowed);
+    app.note_chat_times(&(start..start + height));
     app.set_chat_layout(toggle_rows, start);
     app.set_chat_rows(Some((padded, start)));
     RowLayout {
