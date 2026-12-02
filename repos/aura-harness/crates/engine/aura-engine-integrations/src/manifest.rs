@@ -75,6 +75,9 @@ pub enum AuthKind {
         /// A token that works instead, if any
         token: Option<KeyAuth>,
     },
+    /// A username and password: Connect asks for both, and they are kept
+    /// as one vault entry.
+    Login(LoginAuth),
     /// An OAuth sign-in. Declared for the panel; the flow itself is not
     /// built yet (`docs/integrations.md`).
     OAuth {
@@ -92,20 +95,42 @@ impl AuthKind {
         match self {
             Self::ApiKey(key) => Some(key),
             Self::CliLogin { token, .. } => token.as_ref(),
-            Self::None | Self::OAuth { .. } => None,
+            Self::None | Self::Login(_) | Self::OAuth { .. } => None,
         }
     }
 
-    /// One word for the panel: `API key`, `CLI login`, `OAuth` or `none`.
+    /// The username and password it takes, if it signs in with them.
+    #[must_use]
+    pub const fn login(&self) -> Option<&LoginAuth> {
+        match self {
+            Self::Login(login) => Some(login),
+            _ => None,
+        }
+    }
+
+    /// One word for the panel: `API key`, `CLI login`, `login`, `OAuth` or
+    /// `none`.
     #[must_use]
     pub const fn label(&self) -> &'static str {
         match self {
             Self::None => "none",
             Self::ApiKey(_) => "API key",
             Self::CliLogin { .. } => "CLI login",
+            Self::Login(_) => "login",
             Self::OAuth { .. } => "OAuth",
         }
     }
+}
+
+/// A username and password an integration signs in with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginAuth {
+    /// What the username is called (`OTOY username`)
+    pub username_label: String,
+    /// What the password is called (`Password`)
+    pub password_label: String,
+    /// Where to get an account
+    pub hint: String,
 }
 
 /// A key or token an integration takes.

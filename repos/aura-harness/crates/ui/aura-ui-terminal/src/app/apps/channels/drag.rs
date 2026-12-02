@@ -6,7 +6,9 @@
 //! click and opens the channel as before. Moved to another row, it is a
 //! drag: the channel takes the place of the one under the pointer, the
 //! list is drawn again at every step, and held past the list's top or
-//! bottom it scrolls the list. "+ New channel" is no handle.
+//! bottom it scrolls the list. "+ New channel" is no handle, nor is a
+//! group's heading. A channel moves only within its section (ungrouped,
+//! or its group); "Move to group" in its menu moves it between them.
 //!
 //! A drag changes neither the open channel nor the highlighted one, only
 //! where they are listed. On release the order is kept on the App and
@@ -27,13 +29,13 @@ impl App {
         if self.agents_tab != AgentsTab::Channels {
             return false;
         }
-        let Some(index) = self
+        let Some(id) = self
             .channel_row_at(column, row)
-            .filter(|&index| index < self.channels.list.len())
+            .and_then(|index| self.channels.channel_on_row(index))
+            .map(|channel| channel.id.clone())
         else {
             return false;
         };
-        let id = self.channels.list[index].id.clone();
         let before = self.channel_ids();
         self.channels.drag = Some(ReorderPress::new(id, row, before));
         true
@@ -65,8 +67,8 @@ impl App {
         };
         if press.moved {
             self.channels.saved_order = self.channel_ids();
-        } else if let Some(index) = self.channel_index(&press.key) {
-            self.channels.set_selected(index);
+        } else if let Some(row) = self.channels.row_of_channel(&press.key) {
+            self.channels.set_selected(row);
             self.activate_channel_row();
         }
         true
@@ -82,6 +84,7 @@ impl App {
         order_by(&mut self.channels.list, &press.before, |channel| {
             &channel.id
         });
+        self.channels.arrange();
         self.relight_channel(lit);
         true
     }
@@ -104,7 +107,7 @@ impl App {
     #[must_use]
     pub(crate) fn channel_drag_hit(&self) -> Option<ReorderHit> {
         let press = self.channels.drag.as_ref().filter(|press| press.moved)?;
-        let from = self.channel_index(&press.key)?;
+        let from = self.channels.row_of_channel(&press.key)?;
         let target = self.channel_row_under(press.pointer).map(|at| at..at + 1);
         Some(ReorderHit::new(from..from + 1, target, press.swapped_down))
     }
@@ -115,7 +118,7 @@ impl App {
             .channels
             .rows_area
             .map_or(1, |rows| usize::from(rows.height));
-        let last = self.channels.list.len().saturating_sub(visible);
+        let last = self.channels.rows.len().saturating_sub(visible);
         let scroll = self.wheel_list(WheelList::Channels, self.channels.scroll, delta);
         self.channels.scroll = scroll.min(last);
     }
@@ -133,32 +136,38 @@ impl App {
         let lit = self.lit_channel_id();
         let order = &self.channels.saved_order;
         order_by(&mut self.channels.list, order, |channel| &channel.id);
+        self.channels.arrange();
         self.relight_channel(lit);
     }
 
     /// Move channel `id` into the place of the channel drawn at screen
-    /// `row`, the highlight staying on the channel it was on. Returns
-    /// `Some(true)` when it moved down, `Some(false)` up.
+    /// `row`, the highlight staying on the channel it was on. A channel
+    /// stays in its section: over a heading, a gap or a channel of another
+    /// section it does not move. Returns `Some(true)` when it moved down,
+    /// `Some(false)` up.
     fn move_channel_under(&mut self, id: &str, row: u16) -> Option<bool> {
-        let at = self.channel_row_under(row)?;
-        let from = self.channel_index(id)?;
-        if at == from {
+        let under = self.channel_row_under(row)?;
+        let target = self.channels.channel_on_row(under)?.id.clone();
+        if target == id || !self.channels.same_section(id, &target) {
             return None;
         }
+        let at = self.channel_index(&target)?;
+        let from = self.channel_index(id)?;
         let lit = self.lit_channel_id();
         let channel = self.channels.list.remove(from);
         self.channels.list.insert(at, channel);
+        self.channels.arrange();
         self.relight_channel(lit);
         Some(from < at)
     }
 
-    /// The channel row under screen `row`, clamped to the list's rows: a
-    /// pointer past the list's edge is over its first or last row shown.
+    /// The row under screen `row`, clamped to the list's rows: a pointer
+    /// past the list's edge is over its first or last row shown.
     fn channel_row_under(&self, row: u16) -> Option<usize> {
         let rows = self.channels.rows_area?;
         let last = rows.y.saturating_add(rows.height.saturating_sub(1));
         let index = self.channels.scroll + usize::from(row.clamp(rows.y, last) - rows.y);
-        Some(index.min(self.channels.list.len().checked_sub(1)?))
+        Some(index.min(self.channels.rows.len().checked_sub(1)?))
     }
 
     fn channel_ids(&self) -> Vec<String> {
@@ -172,16 +181,17 @@ impl App {
             .position(|channel| channel.id == id)
     }
 
-    /// The channel the highlight is on, by id; `None` on "+ New channel".
+    /// The channel the highlight is on, by id; `None` on "+ New channel"
+    /// or a group's heading.
     fn lit_channel_id(&self) -> Option<String> {
-        let list = &self.channels.list;
-        list.get(self.channels.selected).map(|c| c.id.clone())
+        let state = &self.channels;
+        state.channel_on_row(state.selected).map(|c| c.id.clone())
     }
 
     /// Put the highlight back on channel `id` wherever it is listed now.
     fn relight_channel(&mut self, id: Option<String>) {
-        if let Some(index) = id.and_then(|id| self.channel_index(&id)) {
-            self.channels.selected = index;
+        if let Some(row) = id.and_then(|id| self.channels.row_of_channel(&id)) {
+            self.channels.selected = row;
         }
     }
 }
