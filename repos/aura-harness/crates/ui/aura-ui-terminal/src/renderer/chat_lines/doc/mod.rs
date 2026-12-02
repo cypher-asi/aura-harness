@@ -45,6 +45,7 @@ pub(crate) struct BlockSource<'a> {
 }
 
 /// A block as built, and what a reply being written settled.
+#[derive(Debug)]
 struct Kept {
     revision: u64,
     block: Arc<ChatBlock>,
@@ -52,7 +53,7 @@ struct Kept {
 }
 
 /// The chat's blocks as built, kept from frame to frame.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct DocBuilder {
     kept: HashMap<u64, Kept>,
     /// What the kept blocks were built with

@@ -193,3 +193,59 @@ impl ChatBlock {
             .count()
     }
 }
+
+/// The conversation as a front end that draws it itself gets it each
+/// frame ([`crate::App::chat_view`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostedChat {
+    pub doc: ChatDoc,
+    /// The screen cells the conversation is drawn in, left blank in the
+    /// grid
+    pub body: ratatui::layout::Rect,
+    /// The input box under it, which the grid still draws
+    pub input: Option<ratatui::layout::Rect>,
+    /// The block at the top of the body as the grid scrolled it, and
+    /// how many of its rows were above the body
+    pub anchor: Option<ChatAnchor>,
+    /// Whether the chat is at its end, following what comes in
+    pub following: bool,
+    /// The working line and anything else under the last block, as rows
+    pub tail: Vec<Line<'static>>,
+}
+
+/// Where the chat is scrolled to: a block and a distance into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatAnchor {
+    /// The block's id
+    pub block: u64,
+    /// The grid rows of it above the top of the body
+    pub rows: usize,
+}
+
+/// What the front end asks of the chat it draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatAction {
+    /// Open link `link` of block `block`: an agent code opens its agent,
+    /// a web or mail link the system's opener, anything else nothing
+    OpenLink { block: u64, link: usize },
+    /// Copy the code block that is element `element` of block `block`
+    CopyCode { block: u64, element: usize },
+    /// Open or close the steps of block `block`
+    ToggleGroup { block: u64 },
+    /// Open attachment `index` of block `block`: an image in the app's
+    /// viewer, a file shown in the system's file manager, never run
+    OpenAttachment { block: u64, index: usize },
+    /// Scroll the chat
+    Scroll(ChatScrollRequest),
+}
+
+/// How the front end asks the chat to scroll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatScrollRequest {
+    /// Up (positive) or down by rows
+    Rows(isize),
+    PageUp,
+    PageDown,
+    Top,
+    Bottom,
+}

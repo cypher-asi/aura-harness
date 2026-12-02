@@ -187,7 +187,7 @@ impl App {
     }
 
     /// Open `preview` over the chat panel.
-    fn open_image(&mut self, preview: Arc<ImagePreview>, label: usize) {
+    pub(in crate::app) fn open_image(&mut self, preview: Arc<ImagePreview>, label: usize) {
         let view = ImageView::new(preview, format!("IMAGE {label}"));
         self.open_detail(super::DetailView::Image(Box::new(view)));
     }
