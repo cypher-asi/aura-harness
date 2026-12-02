@@ -59,14 +59,12 @@ impl ShellApp {
         }
     }
 
-    /// The app's icon in the dock, from the shared Carbon set. Profile
-    /// has none until the set has a user icon (`user--avatar`); its cell
-    /// shows its label, or its initial when narrow.
+    /// The app's icon in the dock, from the shared Carbon set.
     #[must_use]
     pub const fn icon(self) -> Option<Icon> {
         match self {
             Self::Home => Some(Icon::Home),
-            Self::Profile => None,
+            Self::Profile => Some(Icon::User),
             Self::Settings => Some(Icon::Settings),
         }
     }

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! ┌──────────┬──────────┬──────────┐
-//! │  ⌂ HOME  │ PROFILE  │⚙ SETTINGS│
+//! │  ⌂ HOME  │☺ PROFILE │⚙ SETTINGS│
 //! └──────────┴──────────┴──────────┘
 //! ```
 //!
@@ -147,9 +147,7 @@ mod tests {
         assert!(labels_fit(11, false));
         assert_eq!(cell_text(ShellApp::Settings, false, false), "⚙");
         assert_eq!(cell_text(ShellApp::Home, true, false), "⌂ HOME");
-        // No user icon in the set yet: the label, or its initial.
-        assert_eq!(cell_text(ShellApp::Profile, true, false), "PROFILE");
-        assert_eq!(cell_text(ShellApp::Profile, false, false), "P");
+        assert_eq!(cell_text(ShellApp::Profile, true, false), "☺ PROFILE");
     }
 
     #[test]
