@@ -82,7 +82,7 @@ pub(super) fn shape(list: &TaskList) -> Vec<String> {
                 None => "",
             };
             let text = match row {
-                TaskRow::Day { day } => {
+                TaskRow::Day { day, .. } => {
                     day.map_or_else(|| "=Earlier".into(), |day| format!("={day}"))
                 }
                 TaskRow::Plan { plan, .. } => plan

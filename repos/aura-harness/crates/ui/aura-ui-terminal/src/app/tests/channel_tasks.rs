@@ -116,12 +116,14 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     click_at(&mut app, todo);
     assert_eq!(app.task_list().selected(), 2);
 
-    // The day's header above the plan is neither lit nor clicked.
+    // The day's header above the plan lights, and a click folds the day
+    // to its header and opens it again.
     let fold = rows.x + u16::try_from(crate::components::ROW_INSET).unwrap_or(0);
     app.handle_mouse(mouse(MouseEventKind::Moved, todo.0, rows.y));
-    assert_eq!(app.hover(), None);
-    click_at(&mut app, (fold, rows.y));
-    assert_eq!(app.task_list().selected(), 2);
+    assert_eq!(app.hover(), Some(HoverTarget::TaskRow(0)));
+    click_at(&mut app, (todo.0, rows.y));
+    assert_eq!(app.task_list().rows().len(), 1, "only the day's header");
+    click_at(&mut app, (todo.0, rows.y));
     assert_eq!(app.task_list().rows().len(), 4);
 
     // The plan's fold glyph folds it.

@@ -136,7 +136,8 @@ fn selected_at(app: &mut App, at: Position) -> bool {
 #[test]
 fn a_selection_dragged_past_a_lists_bottom_scrolls_it_and_extends() {
     let (mut app, rows) = tasks();
-    let start = (rows.x + 2, rows.y);
+    // On the first plan's name: the day's header above it folds.
+    let start = (rows.x + 8, rows.y + 1);
     at(&mut app, MouseEventKind::Down(MouseButton::Left), start);
     let highlight = app.task_list().selected();
     let below = (rows.x + 2, rows.bottom() + 1);
@@ -198,13 +199,16 @@ fn a_selection_dragged_past_a_panel_that_fits_does_not_scroll_it() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _rx) = app(true);
     fill_side(&mut app, SidePanelTab::ChannelInfo, dir.path());
+    // Its members folded, INFO fits.
+    app.toggle_channel_info(crate::app::InfoSection::Members);
     draw(&mut app);
     let (rows, first) = app.areas.side_document.expect("INFO is drawn");
     assert_eq!(first, 0);
+    // Off the headings, which fold on a press.
     at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
-        (rows.x + 2, rows.y),
+        (rows.x + 6, rows.y + 1),
     );
     let below = (rows.x + 2, rows.bottom() + 1);
     at(&mut app, MouseEventKind::Drag(MouseButton::Left), below);

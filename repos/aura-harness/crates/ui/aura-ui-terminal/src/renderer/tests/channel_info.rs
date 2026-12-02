@@ -105,30 +105,26 @@ fn test_channel_info_shows_a_missing_project_by_name_without_a_folder() {
 }
 
 #[test]
-fn test_channel_info_top_is_a_header_with_its_details_indented() {
+fn test_channel_info_top_is_a_foldable_heading_with_its_details_under_its_label() {
     use ratatui::style::Modifier;
     let mut app = channel_info_app(None);
     let rows = render_rows(&mut app, 140);
-    let header = info_row(&rows, "CHANNEL ");
+    let header = info_row(&rows, "▾  CHANNEL ");
     // The last: the left panel's CHANNELS heading may share the row.
     let bytes = rows[header].rfind("CHANNEL").unwrap();
     let column = rows[header][..bytes].chars().count();
-    let at = |row: usize| {
-        let rest: String = rows[row].chars().skip(column).collect();
-        rest.split('│').next().unwrap_or("").to_string()
+    let at = |row: usize| -> String {
+        let text: String = rows[row].chars().skip(column).collect();
+        text.split('│').next().unwrap_or("").to_string()
     };
+    assert!(at(header + 1).starts_with("#zode"), "{:?}", at(header + 1));
     assert!(
-        at(header + 1).starts_with("  #zode"),
-        "{:?}",
-        at(header + 1)
-    );
-    assert!(
-        at(header + 2).starts_with("  Zode release"),
+        at(header + 2).starts_with("Zode release"),
         "{:?}",
         at(header + 2)
     );
     assert!(
-        at(header + 3).starts_with("  Ship it"),
+        at(header + 3).starts_with("Ship it"),
         "{:?}",
         at(header + 3)
     );
@@ -136,13 +132,17 @@ fn test_channel_info_top_is_a_header_with_its_details_indented() {
         at(header + 4).trim().is_empty(),
         "a blank row, then COORDINATOR"
     );
-    assert!(at(header + 5).starts_with("COORDINATOR"));
+    assert!(
+        rows[header + 5].contains("▾  COORDINATOR"),
+        "{}",
+        rows[header + 5]
+    );
 
     // Nothing on INFO is bold, the title included.
     let buffer = render_buffer(&mut app, 140);
     let x = u16::try_from(column).unwrap();
     for y in header..header + 12 {
-        for x in x..x + 30 {
+        for x in x..(x + 30).min(buffer.area.width) {
             let cell = &buffer[(x, u16::try_from(y).unwrap())];
             assert!(
                 !cell.modifier.contains(Modifier::BOLD),
@@ -151,4 +151,78 @@ fn test_channel_info_top_is_a_header_with_its_details_indented() {
             );
         }
     }
+}
+
+#[test]
+fn test_channel_info_lists_its_members_each_with_a_dot() {
+    let mut app = channel_info_app(None);
+    let rows = render_rows(&mut app, 140);
+    let screen = rows.join("\n");
+    let members = info_row(&rows, "▾  MEMBERS");
+    let count = info_row(&rows, "2 agents");
+    let coordinator = rows[members..]
+        .iter()
+        .position(|row| row.contains("Coordinator"))
+        .map_or_else(|| panic!("{screen}"), |at| at + members);
+    assert!(members < count && count < coordinator, "{screen}");
+    let name = char_column(&rows[coordinator], "Coordinator");
+    let dot: String = rows[coordinator].chars().skip(name - 3).take(1).collect();
+    assert_eq!(dot, "●", "{:?}", rows[coordinator]);
+    assert!(rows[coordinator + 1].contains("subagent"), "{screen}");
+}
+
+#[test]
+fn test_a_click_on_an_info_heading_folds_its_section() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut app = channel_info_app(None);
+    let rows = render_rows(&mut app, 140);
+    let header = info_row(&rows, "CHANNEL ");
+    // The last: the left panel's CHANNELS heading may share the row.
+    let x = rows[header][..rows[header].rfind("CHANNEL").unwrap()]
+        .chars()
+        .count();
+    let at = (u16::try_from(x).unwrap(), u16::try_from(header).unwrap());
+    mouse_at(&mut app, MouseEventKind::Moved, at);
+    assert_eq!(
+        app.hover(),
+        Some(crate::app::HoverTarget::ChannelInfoHeading(
+            crate::app::InfoSection::Channel
+        ))
+    );
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    let rows = render_rows(&mut app, 140);
+    assert!(rows[header].contains("▸  CHANNEL"), "{}", rows[header]);
+    let screen = rows.join("\n");
+    assert!(!screen.contains("Ship it"), "{screen}");
+    assert!(screen.contains("COORDINATOR"), "the rest stays: {screen}");
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    let rows = render_rows(&mut app, 140);
+    assert!(rows.join("\n").contains("Ship it"), "open again");
+}
+
+#[test]
+fn test_an_agents_dot_is_red_once_its_work_failed_in_info_and_members() {
+    use crate::app::{PaneTab, SidePanelTab};
+    use crate::events::UiCommand;
+    let theme = test_theme();
+    let mut app = channel_info_app(None);
+    let dot_color = |app: &mut crate::App| {
+        let buffer = render_buffer(app, 140);
+        let y = (0..buffer.area.height)
+            .find(|&y| find_cell(&buffer, y, "Coordinator").is_some_and(|(x, _)| x > 100))
+            .expect("the coordinator's row");
+        let (x, _) = find_cell(&buffer, y, "Coordinator").unwrap();
+        let dot = &buffer[(x - 3, y)];
+        (dot.symbol().to_string(), dot.fg)
+    };
+    let gray = ("●".to_string(), theme.colors.muted);
+    assert_eq!(dot_color(&mut app), gray, "neutral at rest");
+
+    let mut channels = app.channels().to_vec();
+    channels[0].members[0].error = Some("model refused".to_string());
+    app.process_command(UiCommand::SetChannels(channels));
+    let red = ("●".to_string(), theme.colors.error);
+    assert_eq!(dot_color(&mut app), red, "INFO");
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
+    assert_eq!(dot_color(&mut app), red, "MEMBERS");
 }

@@ -9,32 +9,33 @@
 //! right, then what it is doing. While it works that line follows the
 //! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
 //! up into the row; otherwise it is the title (a subagent's subtask),
-//! else `Working…` or `Idle`. A member has the `@` that marks a
-//! permanent agent on AGENTS in its icon column, and a subagent the line
-//! from the member that spawned it; either shows the spinner there while
-//! it works. A member that runs in the cloud has the `☁` PROJECTS shows
+//! else `Working…` or `Idle`. A member has a dot in its icon column, as
+//! every agent row of the channel panel does ([`member_dot`]): red once
+//! its work failed, else gray; a subagent has the line from the member
+//! that spawned it. Either shows the spinner there while it works. A member that runs in the cloud has the `☁` PROJECTS shows
 //! after its name, with its owner's name when it is another user's; one
 //! in plan mode, such as a member planning its task, has PROJECTS' `(P)`
 //! there instead. ACTIVE heads them and ARCHIVED lists the members
-//! archived once their task was done; a click on either chevron folds
-//! that section (see `channel_archive`):
+//! archived once their task was done, under the day each was archived;
+//! a click on any heading folds that section or day (see
+//! `channel_archive`):
 //!
 //! ```text
 //!  ▾  ACTIVE
-//!  @  coordinator               CO
+//!  ●  coordinator               CO
 //!     Idle
 //!  ▸  ARCHIVED
 //! ```
 
 use super::agents::projects::{spawn_guides, status_guides};
-use super::agents::{agent_badge, agent_cloud, working_icon, FAILED_ICON};
+use super::agents::{agent_badge, agent_cloud, working_icon};
 use super::channel_archive;
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::{HoverTarget, MemberLine, CHANNEL_MEMBER_ROWS};
-use crate::components::{CellState, StatusIcon, ROW_INSET};
+use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -229,22 +230,38 @@ fn status_room(guides: &str, width: usize) -> (usize, usize) {
 }
 
 /// A member's icon column: the spinner while it, or a subagent folded
-/// under it, works; else `▸` over the subagents it folds, `▾` once they
-/// show; else the `@` of a member, or nothing for a subagent, whose
+/// under it, works; else the red dot of a member whose work failed;
+/// else `▸` over the subagents it folds, `▾` once they show; else the
+/// dot of a member ([`member_dot`]), or nothing for a subagent, whose
 /// guides run on through it.
 fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme) -> StatusIcon {
     let starting = (member.starting || member.start_step.is_some()) && member.error.is_none();
     if app.agent_thinking(member) || app.channel_member_hides_working(index) || starting {
         working_icon(app, theme)
     } else if member.error.is_some() {
-        StatusIcon::new(FAILED_ICON, crate::renderer::failure_color(theme))
+        member_dot(app, member, theme)
     } else if let Some(folded) = app.channel_member_fold(index) {
         StatusIcon::new(if folded { "▸" } else { "▾" }, theme.colors.muted)
     } else if member.depth == 0 {
-        StatusIcon::new("@", theme.colors.muted)
+        member_dot(app, member, theme)
     } else {
         StatusIcon::new("", theme.colors.muted)
     }
+}
+
+/// The dot every agent row of the channel panel starts with (MEMBERS,
+/// its archived members, INFO), as [`StatusDot`] marks how a thing
+/// stands: red once its work failed, half-filled while it works or
+/// starts, else the neutral gray dot.
+pub(super) fn member_dot(app: &App, member: &AgentSummary, theme: &Theme) -> StatusIcon {
+    let dot = if member.error.is_some() {
+        StatusDot::Failed
+    } else if app.agent_thinking(member) || member.starting {
+        StatusDot::Busy
+    } else {
+        StatusDot::Waiting
+    };
+    StatusIcon::new(dot.glyph(), dot.color(theme))
 }
 
 /// What a member's second row warns of while its work goes on: that its

@@ -36,6 +36,7 @@ mod channel_queue;
 mod channel_queue_actions;
 mod channel_queue_agents;
 mod channel_queue_clear;
+mod channel_queue_days;
 mod channel_queue_links;
 mod channel_queue_paging;
 mod channel_queue_rows;
