@@ -45,7 +45,9 @@
 mod archive;
 mod drag;
 mod fold;
+mod groups;
 mod history;
+mod layout;
 mod list;
 mod queue;
 mod side;
@@ -118,6 +120,8 @@ pub(crate) struct ChannelState {
     /// The order the user dragged the list into, by id; every list that
     /// arrives is shown in it, channels it does not know last
     saved_order: Vec<String>,
+    /// The user's groups of channels (see `groups`)
+    groups: groups::ChannelGroups,
     /// The side tab shown before the channel opened, shown again when it
     /// closes
     side_tab_before: Option<SidePanelTab>,
