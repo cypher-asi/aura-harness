@@ -19,7 +19,11 @@ use serde::{Deserialize, Serialize};
 use super::host::HostStats;
 
 /// Version of the mesh protocol, sent in [`MeshFrame::Hello`].
-pub const MESH_PROTOCOL: u32 = 1;
+///
+/// - 1: mail, directory, record hints, processes, host stats, previews.
+/// - 2: [`MeshFrame::IntegrationCall`] and [`MeshFrame::IntegrationResult`]
+///   (phase C2): a node asks its hub to run an integration tool.
+pub const MESH_PROTOCOL: u32 = 2;
 
 /// An agent a node holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +209,10 @@ pub enum MeshFrame {
         /// The ping's `ms`, for round-trip time.
         ms: u64,
     },
+    /// From a node: run an integration tool on the hub for its agent.
+    IntegrationCall(super::integration::IntegrationCall),
+    /// From the hub: how an [`Self::IntegrationCall`] went.
+    IntegrationResult(super::integration::IntegrationResult),
     /// A frame type this build does not know; skipped.
     #[serde(other)]
     Unknown,
@@ -293,6 +301,27 @@ mod tests {
                     },
                 ],
             },
+        ] {
+            let text = frame.to_text();
+            assert_eq!(MeshFrame::from_text(&text).expect("parse"), frame, "{text}");
+        }
+    }
+
+    #[test]
+    fn integration_frames_round_trip() {
+        use super::super::integration::{IntegrationCall, IntegrationResult};
+        for frame in [
+            MeshFrame::IntegrationCall(IntegrationCall {
+                call_id: 9,
+                agent: "aa".into(),
+                tool: "runpod_list_pods".into(),
+                args: serde_json::json!({"limit": 5}),
+            }),
+            MeshFrame::IntegrationResult(IntegrationResult::done(
+                9,
+                serde_json::json!({"pods": []}),
+            )),
+            MeshFrame::IntegrationResult(IntegrationResult::failed(10, "denied")),
         ] {
             let text = frame.to_text();
             assert_eq!(MeshFrame::from_text(&text).expect("parse"), frame, "{text}");

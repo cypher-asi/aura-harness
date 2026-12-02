@@ -122,6 +122,10 @@ pub(crate) struct WsContext {
     /// The node's preview links, which the preview tools publish; `None`
     /// off the cloud.
     pub(crate) previews: Option<Arc<crate::preview::NodePreviews>>,
+    /// Where the hub tools of a cloud agent's run send their calls
+    /// ([`crate::hub_tools`]); `None` off the cloud, where the request's
+    /// hub tools are ignored.
+    pub(crate) hub_calls: Option<Arc<crate::hub_tools::HubCalls>>,
 }
 
 impl WsContext {
@@ -164,6 +168,7 @@ impl WsContext {
                 .cloud
                 .enabled()
                 .then(|| Arc::clone(&state.mesh.previews)),
+            hub_calls: state.cloud.enabled().then(|| Arc::clone(&state.mesh.calls)),
         }
     }
 }
