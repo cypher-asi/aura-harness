@@ -53,6 +53,12 @@ impl Shell {
         if self.blinking() && self.cursor_on(now) != self.cursor_shown {
             self.dirty = true;
         }
+        // The frame that starts the notice fading out, on time rather than
+        // on the next idle tick.
+        let due = self.tabs.front().tui.notice_due();
+        if due.is_some_and(|due| due <= now) {
+            self.dirty = true;
+        }
     }
 
     /// Set every tab's loading animation to the pace the window's thread
@@ -107,12 +113,16 @@ impl Shell {
     /// When to wake the shell ([`Self::advance`]) if nothing happens
     /// before: the next tick while an agent works, or the next animation
     /// step when the tab in front shows one moving, else a second after
-    /// the last tick, or sooner when the cursor is about to blink.
+    /// the last tick, or sooner when the cursor is about to blink or the
+    /// notice on screen is due to go.
     pub fn deadline(&self, now: Instant) -> Instant {
         let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
         let mut tick = self.ticked + TICK * ticks;
         if self.animating() {
             tick = tick.min(self.animated + ANIMATION);
+        }
+        if let Some(due) = self.tabs.front().tui.notice_due().filter(|&due| due > now) {
+            tick = tick.min(due);
         }
         if !self.blinking() {
             return tick;

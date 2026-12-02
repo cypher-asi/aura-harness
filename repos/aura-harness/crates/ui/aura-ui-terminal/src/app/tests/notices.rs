@@ -105,8 +105,8 @@ fn a_notice_posted_as_the_last_one_fades_out_is_up_next() {
         .show(Some(("second".to_string(), NotificationType::Success)));
     assert_eq!(app.notification().unwrap().0, "second");
     assert!(
-        app.notifications.words_shown(),
-        "the first one's words finish fading out first"
+        app.notifications.box_shown(),
+        "the first one's box finishes fading out first"
     );
 }
 

@@ -18,9 +18,11 @@
 //! tick and then every other tick ([`Stats::pace`]).
 //! The shell redraws when the tab in front changes; otherwise it wakes
 //! once a second to catch the ticks up, and at the edges of the cursor's
-//! blink. Commands from the session redraw only when they change the tab
-//! in front or the tab bar's marks: thirty agents streaming behind the
-//! chat on screen cost no frames.
+//! blink. A notice under the right panel draws every frame of the display
+//! while its border moves or its box fades, and the shell wakes when one
+//! is due to go. Commands from the session redraw only when they change
+//! the tab in front or the tab bar's marks: thirty agents streaming
+//! behind the chat on screen cost no frames.
 
 #[cfg(test)]
 mod bench;
@@ -345,7 +347,7 @@ impl Shell {
         }
         let rendered = started.elapsed();
 
-        self.dirty = self.pointer.turning.active();
+        self.dirty = self.pointer.turning.active() || self.tabs.front().tui.notice_animating();
         self.motion = false;
         self.glide.moved = self.easing();
         let animation = self.tabs.front().tui.animation_frame();

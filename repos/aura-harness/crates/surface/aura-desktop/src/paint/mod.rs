@@ -25,6 +25,7 @@ mod bleed;
 mod brush;
 mod fold;
 mod motion;
+mod notice;
 pub mod panels;
 
 pub(crate) use bands::band_row_span;

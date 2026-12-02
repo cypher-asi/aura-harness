@@ -173,6 +173,7 @@ pub use members::{MemberRow, RecordsTab};
 pub use memory::MEMORY_ROWS;
 pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
+pub use notifications::NoticeLift;
 use notifications::Notifications;
 pub(crate) use now_line::MemberLine;
 pub use now_line::TextSlide;

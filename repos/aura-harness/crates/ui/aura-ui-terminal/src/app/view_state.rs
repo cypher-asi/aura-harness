@@ -173,6 +173,28 @@ impl App {
         self.request_redraw();
     }
 
+    /// Whether the notice's border or box is moving, so a front end that
+    /// draws at the display's rate draws every frame until it stops.
+    #[must_use]
+    pub const fn notice_animating(&self) -> bool {
+        self.notifications.animating()
+    }
+
+    /// When the notice on screen starts to fade out, so a front end that
+    /// sleeps between frames wakes for it.
+    #[must_use]
+    pub fn notice_due(&self) -> Option<std::time::Instant> {
+        self.notifications.due()
+    }
+
+    /// The lowest right panel's bottom border partway between two rows in
+    /// the last frame, while a notice moves it, for a front end that draws
+    /// it at the pixel it has reached.
+    #[must_use]
+    pub const fn notice_lift(&self) -> Option<&crate::app::NoticeLift> {
+        self.notifications.lifted.as_ref()
+    }
+
     /// Check if the Record panel is visible. It hides while the side
     /// panel is maximized over it, and with no agent on screen.
     #[must_use]

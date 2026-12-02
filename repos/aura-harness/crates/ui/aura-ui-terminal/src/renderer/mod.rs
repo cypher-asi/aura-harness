@@ -296,8 +296,9 @@ fn render_popups(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     modals::render_modal_layer(frame, app, theme);
 }
 
-/// Drop what was drawn over from this frame's clickable areas, and take
-/// the flow canvas's marks from the buffer.
+/// Drop what was drawn over from this frame's clickable areas and from
+/// the notice's border between two rows, and take the flow canvas's
+/// marks from the buffer.
 fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.drop_covered_prose(frame.buffer_mut());
     app.cover_list_bands(frame.buffer_mut());
@@ -305,6 +306,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.drop_covered_links(frame.buffer_mut());
     app.drop_covered_chat(frame.buffer_mut());
     app.trim_covered_scrollbar(frame.buffer_mut());
+    hud::drop_covered_lift(frame.buffer_mut(), app);
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
