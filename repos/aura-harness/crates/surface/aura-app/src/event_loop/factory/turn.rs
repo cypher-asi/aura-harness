@@ -3,7 +3,10 @@
 
 use super::observe::is_push_tool;
 use aura_exec_merge_queue::QueuedPush;
-use aura_exec_tools::plan_tools::{plan_path_from_output, CREATE_PLAN_TOOL_NAME};
+use aura_exec_tools::plan_tools::{
+    plan_path_from_output, PlanFile, PlanMeta, PlanTodo, CREATE_PLAN_TOOL_NAME,
+};
+use aura_exec_tools::todo::{apply_todo_write, TodoItem, TODO_WRITE_TOOL_NAME};
 use aura_model::{ContentBlock, Message, Role, ToolResultContent};
 use std::collections::HashMap;
 
@@ -58,36 +61,109 @@ pub(crate) fn turn_calls(messages: &[Message], prompt: Option<&str>) -> Vec<(Str
 /// Each successful tool call in `messages` from `start` on: its tool's
 /// name and its result.
 fn calls_from(messages: &[Message], start: usize) -> Vec<(String, String)> {
+    tool_calls_from(messages, start)
+        .into_iter()
+        .map(|call| (call.name.to_string(), call.result))
+        .collect()
+}
+
+/// One successful tool call: its tool, what it was called with, and its
+/// result.
+struct Call<'a> {
+    name: &'a str,
+    input: &'a serde_json::Value,
+    result: String,
+}
+
+/// Each successful tool call in `messages` from `start` on.
+fn tool_calls_from(messages: &[Message], start: usize) -> Vec<Call<'_>> {
     let blocks = messages
         .get(start..)
         .unwrap_or_default()
         .iter()
         .flat_map(|message| message.content.iter());
-    let mut names: HashMap<&str, &str> = HashMap::new();
+    let mut uses: HashMap<&str, (&str, &serde_json::Value)> = HashMap::new();
     let mut calls = Vec::new();
     for block in blocks {
         match block {
-            ContentBlock::ToolUse { id, name, .. } => {
-                names.insert(id, name);
+            ContentBlock::ToolUse { id, name, input } => {
+                uses.insert(id, (name, input));
             }
             ContentBlock::ToolResult {
                 tool_use_id,
                 content,
                 is_error: false,
             } => {
-                let Some(name) = names.get(tool_use_id.as_str()) else {
+                let Some((name, input)) = uses.get(tool_use_id.as_str()) else {
                     continue;
                 };
-                let text = match content {
+                let result = match content {
                     ToolResultContent::Text(text) => text.clone(),
                     ToolResultContent::Json(value) => value.to_string(),
                 };
-                calls.push(((*name).to_string(), text));
+                calls.push(Call {
+                    name,
+                    input,
+                    result,
+                });
             }
             _ => {}
         }
     }
     calls
+}
+
+/// What `create_plan` is called with that the plan row needs.
+#[derive(serde::Deserialize)]
+struct PlanArgs {
+    name: String,
+    #[serde(default)]
+    todos: Vec<PlanTodo>,
+}
+
+/// The plan the last turn in `messages`, started with `prompt`, wrote
+/// last with `create_plan`: its path, and its name and todos as the call
+/// gave them (no body). `None` when it wrote none, or its call can't be
+/// read.
+pub(crate) fn written_plan(
+    messages: &[Message],
+    prompt: Option<&str>,
+) -> Option<(String, PlanFile)> {
+    let start = turn_start(messages, prompt);
+    let call = tool_calls_from(messages, start)
+        .into_iter()
+        .filter(|call| call.name == CREATE_PLAN_TOOL_NAME)
+        .rfind(|call| plan_path_from_output(&call.result).is_some())?;
+    let path = plan_path_from_output(&call.result)?.to_string();
+    let args: PlanArgs = serde_json::from_value(call.input.clone()).ok()?;
+    let plan = PlanFile {
+        meta: PlanMeta {
+            name: args.name.trim().to_string(),
+            todos: args.todos,
+            ..PlanMeta::default()
+        },
+        body: String::new(),
+    };
+    Some((path, plan))
+}
+
+/// The todo list the last turn in `messages`, started with `prompt`, left
+/// with its `todo_write` calls, replayed from an empty list; `None` when
+/// it made none. A `merge` call on a list the turn did not start shows
+/// the items it names.
+pub(crate) fn todo_list(messages: &[Message], prompt: Option<&str>) -> Option<Vec<TodoItem>> {
+    let start = turn_start(messages, prompt);
+    let mut list: Option<Vec<TodoItem>> = None;
+    for call in tool_calls_from(messages, start) {
+        if call.name != TODO_WRITE_TOOL_NAME {
+            continue;
+        }
+        let current = list.as_deref().unwrap_or_default();
+        if let Ok(next) = apply_todo_write(current, call.input) {
+            list = Some(next);
+        }
+    }
+    list
 }
 
 /// The plan the last turn in `messages`, started with `prompt`, wrote
@@ -252,5 +328,51 @@ mod tests {
             wrote_plan(&messages, None).as_deref(),
             Some(".aura/plans/a.plan.md")
         );
+    }
+
+    fn call_with(id: &str, name: &str, input: serde_json::Value, result: &str) -> [Message; 2] {
+        let [mut used, done] = call(id, name, result, false);
+        if let Some(ContentBlock::ToolUse { input: at, .. }) = used.content.first_mut() {
+            *at = input;
+        }
+        [used, done]
+    }
+
+    #[test]
+    fn the_plan_written_this_turn_comes_with_its_todos() {
+        let saved =
+            format!("{SAVED_PREFIX}.aura/plans/a.plan.md\nCreated plan 'Fix' with 2 todos:");
+        let input = serde_json::json!({
+            "name": " Fix the footer ",
+            "plan": "body",
+            "todos": [{"id": "read", "content": "Read it"}, {"id": "fix", "content": "Fix it"}]
+        });
+        let mut messages = vec![text(Role::User, "task")];
+        messages.extend(call_with("1", CREATE_PLAN_TOOL_NAME, input, &saved));
+        let (path, plan) = written_plan(&messages, None).expect("the plan");
+        assert_eq!(path, ".aura/plans/a.plan.md");
+        assert_eq!(plan.meta.name, "Fix the footer");
+        let ids: Vec<&str> = plan.meta.todos.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["read", "fix"]);
+        assert_eq!(plan.progress(), (0, 2));
+        messages.push(text(Role::User, "next task"));
+        assert!(written_plan(&messages, None).is_none(), "not this turn's");
+    }
+
+    #[test]
+    fn the_turns_todo_list_replays_its_todo_writes() {
+        let mut messages = vec![text(Role::User, "build")];
+        assert_eq!(todo_list(&messages, None), None, "no todo_write");
+        let full = serde_json::json!({"todos": [
+            {"id": "read", "content": "Read it", "status": "completed"},
+            {"id": "fix", "content": "Fix it", "status": "in_progress"}
+        ]});
+        messages.extend(call_with("1", TODO_WRITE_TOOL_NAME, full, "ok"));
+        let merge =
+            serde_json::json!({"merge": true, "todos": [{"id": "fix", "status": "completed"}]});
+        messages.extend(call_with("2", TODO_WRITE_TOOL_NAME, merge, "ok"));
+        let list = todo_list(&messages, None).expect("a list");
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|item| item.status.is_closed()), "{list:?}");
     }
 }

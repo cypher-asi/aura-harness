@@ -194,7 +194,7 @@ fn continuing_work(state: &LoopState<'_>, record: &FlowRecord, running: bool) ->
         Stage::Assigned => None,
         Stage::Planning => replan(state, record),
         Stage::Building => Some(match record.plan.as_deref() {
-            Some(plan) => hooks::build_work(cloud, plan),
+            Some(plan) => hooks::build_work(cloud, plan, &[]),
             // Asked to implement before it wrote a plan: it carries on
             // implementing, out of plan mode.
             None => Work::Prompt {

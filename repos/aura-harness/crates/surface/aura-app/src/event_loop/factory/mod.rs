@@ -21,6 +21,7 @@ pub(crate) mod notes;
 pub(crate) mod observe;
 pub(crate) mod overlap;
 pub(crate) mod pages;
+pub(crate) mod plan_row;
 pub(crate) mod repos;
 pub(crate) mod runner;
 pub(crate) mod saved;
