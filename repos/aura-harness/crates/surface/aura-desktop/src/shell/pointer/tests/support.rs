@@ -90,6 +90,43 @@ pub(super) fn click_glyph(stage: &mut Stage, row: u16, glyph: &str) {
     stage.shell.button(MouseButton::Left, false, stage.now);
 }
 
+/// The cell where `needle` starts on screen, if it is drawn.
+pub(super) fn cell_of(stage: &Stage, needle: &str) -> Option<Position> {
+    (0..stage.shell.rows).find_map(|row| {
+        let cells = stage.shell.shown_row(row);
+        let mut text = String::new();
+        let mut starts = Vec::new();
+        for cell in cells.iter() {
+            starts.push(text.len());
+            text.push_str(cell.symbol());
+        }
+        let at = text.find(needle)?;
+        let col = starts.partition_point(|&start| start < at);
+        Some(Position::new(u16::try_from(col).unwrap(), row))
+    })
+}
+
+/// The first `+N more` on screen, as it reads.
+pub(super) fn more_label(stage: &Stage) -> Option<String> {
+    let text = stage.shell.text();
+    text.lines().find_map(|line| {
+        let start = line.find('+')?;
+        let rest = &line[start + 1..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        (digits > 0 && rest[digits..].starts_with(" more"))
+            .then(|| format!("+{} more", &rest[..digits]))
+    })
+}
+
+/// A left click on the cell where `needle` starts, then a frame.
+pub(super) fn click_on(stage: &mut Stage, needle: &str) {
+    let at = cell_of(stage, needle).unwrap_or_else(|| panic!("{needle} is drawn"));
+    stage.shell.pointer_moved(cell_point(stage, at.x, at.y));
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+    stage.draw();
+}
+
 /// A record shown over the chat, as a click on its row shows it.
 pub(super) fn record_over_the_chat() -> Stage {
     use aura_ui::events::{RecordStatus, RecordSummary};

@@ -1062,6 +1062,11 @@ under a fold arrow, then the timeline, newest first.
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+  A click on `+N more` expands a drawer, at most 20 rows tall
+  (`MAX_LOADED_ROWS`), and a `muted` `Show less` row under its last item,
+  where the items' text starts (`foreground` under the pointer,
+  `list_drawer::show_less_line`), takes it back to its first view with
+  `+N more` again.
 - **Plan row**: while the agent on screen works to a plan with a name,
   a bar sits straight under the Chat body, in the same column of
   borders, above the to-do drawer, the benchmark panel and the queued
@@ -1087,8 +1092,12 @@ under a fold arrow, then the timeline, newest first.
   adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
   moves the entry, and a drop rail runs down both rows. Up to five
-  entries show; `+N more` in the header, or the wheel over them, shows
-  the next ones. A click on an entry's text opens it in full: its thread
+  entries show; a click on `+N more` in the header expands the panel to
+  nine, with `Show less` under the last, which brings the five back with
+  `+N more` again. Expanded, `+N more` shows the next entries, and the
+  wheel over them scrolls whenever some are off screen. Folding the
+  panel, another agent's queue, or a queue of five or fewer also brings
+  back the first view. A click on an entry's text opens it in full: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body (under the

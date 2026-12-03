@@ -25,11 +25,7 @@ impl App {
                     return false;
                 };
                 self.clear_selection();
-                match spot {
-                    QueueSpot::Header => self.toggle_queue_collapsed(),
-                    QueueSpot::More => self.queue_more(),
-                    QueueSpot::Row { id, part } => self.press_queue_row(id, part, row),
-                }
+                self.click_queue_spot(spot, row);
                 self.queue_panel.hover = self.queue_spot_at(column, row);
                 true
             }
@@ -80,6 +76,21 @@ impl App {
             1
         });
         true
+    }
+
+    /// A left press on `spot`, on screen row `row`: the header folds or
+    /// opens the panel, `+N more` expands it or shows the next entries,
+    /// `Show less` goes back to the first view, and an entry's row is
+    /// pressed.
+    fn click_queue_spot(&mut self, spot: QueueSpot, row: u16) {
+        match spot {
+            QueueSpot::Header => self.toggle_queue_collapsed(),
+            QueueSpot::More => self.queue_more(),
+            QueueSpot::Less => {
+                self.show_less_queue();
+            }
+            QueueSpot::Row { id, part } => self.press_queue_row(id, part, row),
+        }
     }
 
     pub(super) fn press_queue_row(&mut self, id: u64, part: QueuePart, row: u16) {

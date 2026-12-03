@@ -10,18 +10,22 @@
 //! ```
 //!
 //! A header row: a faint mark and a count at the left, then at the right
-//! `+N more` while items are left to load (a click loads the next page),
-//! and the drawer's buttons. Under it the items, two rows each: the first
+//! `+N more` while items are left out (a click expands the drawer, up to
+//! [`MAX_LOADED_ROWS`] rows), and the drawer's buttons. Under it the
+//! items, two rows each: the first
 //! in the item's own style (`list_primary` unless its state has a color of
 //! its own), the second a muted detail under its text. The item under the
 //! pointer, or the one the keyboard is on, fills both rows with the
-//! hover or selection color, as MEMBERS does.
+//! hover or selection color, as MEMBERS does. Expanded, a `Show less` row
+//! ([`show_less_line`]) under the items takes the drawer back to its
+//! first view.
 //!
 //! Each drawer says what its items are and does what a click asks; the
 //! drawing and the hit areas are this module's.
 
 use super::chrome::PAD_SIDE;
 use super::text::display_width;
+use crate::components::{icon_lead, StatusIcon};
 use crate::Theme;
 use ratatui::{
     layout::Rect,
@@ -34,9 +38,30 @@ use ratatui::{
 /// Rows an item takes: its first line, then its detail.
 pub(crate) const ITEM_ROWS: usize = 2;
 
+/// Most rows a drawer takes once `+N more` expanded it, its `Show less`
+/// row included, so the chat above stays usable.
+pub(crate) const MAX_LOADED_ROWS: usize = 20;
+
+/// What the row that takes an expanded drawer back to its first view
+/// says.
+pub(crate) const SHOW_LESS: &str = "Show less";
+
 /// What `+N more` reads in a header.
 pub(crate) fn more_label(hidden: usize) -> String {
     format!("+{hidden} more")
+}
+
+/// `Show less`, in the column where the items' text starts, `muted` as
+/// `+N more` is and `foreground` under the pointer.
+pub(crate) fn show_less_line(hovered: bool, theme: &Theme) -> Line<'static> {
+    let color = if hovered {
+        theme.colors.foreground
+    } else {
+        theme.colors.muted
+    };
+    let mut spans = icon_lead(StatusIcon::new("", color), Style::default());
+    spans.push(Span::styled(SHOW_LESS, Style::default().fg(color)));
+    Line::from(spans)
 }
 
 /// A drawer's header: its lead (mark and counts) at the left; at the
