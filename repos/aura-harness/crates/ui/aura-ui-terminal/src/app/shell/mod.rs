@@ -1,5 +1,5 @@
-//! The app shell: Home, Profile and Settings, and the dock at the bottom
-//! of the left column that switches between them.
+//! The app shell: Home, Profile and Settings, and the dock, their icons
+//! in the footer lane under the left panel, that switches between them.
 //!
 //! - **Home** is the agents panel, the chat and the right column, as
 //!   they have always been.
@@ -49,7 +49,8 @@ impl ShellApp {
     /// Every app, in the dock's order, left to right.
     pub const ALL: [Self; 3] = [Self::Home, Self::Profile, Self::Settings];
 
-    /// The app's name, as the dock and the title bars show it.
+    /// The app's name, as the title bars show it and the dock writes it
+    /// beside its icon under the pointer.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

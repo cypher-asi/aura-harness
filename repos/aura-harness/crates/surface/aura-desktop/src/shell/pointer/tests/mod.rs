@@ -15,6 +15,7 @@ mod canvas;
 mod chat;
 mod chat_folds;
 mod chat_select;
+mod dock;
 mod list_folds;
 mod lists;
 mod menus;

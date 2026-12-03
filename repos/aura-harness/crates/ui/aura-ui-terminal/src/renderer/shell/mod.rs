@@ -11,10 +11,11 @@
 //! │▓Notifications│ │ Terminal bell             on         │
 //! │ Keyboard     │ │▓Alert after               10 s      ▓│
 //! └──────────────┘ └──────────────────────────────────────┘
-//! ┌──────────────┐
-//! │ ⌂ HOME │ ... │
-//! └──────────────┘
+//!  ⌂    ☺   ▓⚙▓     qwen3:4b · auto thinking        ● Ready
 //! ```
+//!
+//! The dock's icons sit in the footer lane under the left panel
+//! ([`dock`]), so the left panel ends level with the main panel.
 //!
 //! Colors are the theme's: the picked row takes `selection` and
 //! `on_selection`, a hovered one `surface_hover`, headings `muted`.

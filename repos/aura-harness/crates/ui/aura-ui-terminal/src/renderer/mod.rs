@@ -124,7 +124,8 @@ fn inset_edges(area: Rect) -> Rect {
 struct FrameLayout {
     header: Rect,
     swarm: Option<Rect>,
-    /// The dock under the left panel
+    /// The footer lane under the left panel, where the dock's icons sit
+    /// level with the model selector under the Chat column
     dock: Option<Rect>,
     right: Option<Rect>,
     /// The Chat column's rows: chat, plan bar, to-do drawer, benchmarks,
@@ -193,7 +194,7 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     // The input grows upward as it wraps inside the Chat column, so its
     // height comes from where the columns fall.
     let (swarm, column, right) = columns(content, app);
-    let (swarm, dock) = match swarm.map(|side| shell::dock::split(above_footer(side))) {
+    let (swarm, dock) = match swarm.map(|side| shell::dock::split(side, hud::FOOTER_ROWS)) {
         Some((panel, dock)) => (Some(panel), dock),
         None => (None, None),
     };

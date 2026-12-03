@@ -245,9 +245,11 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 - **Code blocks and step rules**: `faint`
 - **Spacing**: panels side by side sit one blank column apart and one
   column in from the screen's edges. A cell is about twice as tall as it
-  is wide, so that matches panels stacked on rows that touch. The side
-  columns end level with the input box; the footer sits under the Chat
-  column alone.
+  is wide, so that matches panels stacked on rows that touch. The left
+  panel and the right column run down to the input box's bottom border,
+  level with it. The row under the panels is the footer lane: the dock
+  under the left panel, the footer under the Chat column and a notice
+  under the right column.
 - **Padding**: a panel's body starts on the first row under its top
   border and runs to the last row above its bottom border. On the
   desktop the rows run on to those strokes, which sit in the middle of
@@ -261,6 +263,49 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
   gap. The chat keeps its breathing room above the input.
+
+### The Dock
+
+The dock switches between the shell's apps, Home, Profile and Settings.
+It is their three Carbon icons (`home`, `user`, `settings`) in the
+footer lane under the left panel, on the row the model selector takes
+under the Chat column. It has no frame and no labels, and the left panel
+above it runs the full height of the column.
+
+```text
+┌──────────────┐ ┌──────────────────────────────────────┐
+│ HOME         │ │ CHAT                                 │
+│ ...          │ │ ...                                  │
+│              │ ├──────────────────────────────────────┤
+│              │ │ > message                            │
+└──────────────┘ └──────────────────────────────────────┘
+ ⌂   ▓☺▓  ⚙  PROFILE qwen3:4b · auto thinking   ● Ready
+```
+
+- **Cells**: four columns each, a blank column, the icon's two columns
+  and a blank column, so a front end painting the icon has its second
+  cell blank. The cells are one blank column apart. A cell the lane
+  can't fit is left out.
+- **Colors**: the app in front takes the accent (`success`), the others
+  `muted`. The pointer fills its cell with `surface_hover`, the same as
+  a list row.
+- **The name**: neither front end has tooltips, so the pointer on an
+  icon writes the app's name in `muted` one blank column after the last
+  icon, cut to the lane. Nothing is written while the pointer is
+  elsewhere, and a click on the name or a gap switches nothing.
+- The dock shows whenever the left column does.
+
+**Decisions** (RUS258; change them here and in
+`renderer/shell/dock.rs`):
+
+- The icons are left-aligned, starting one column in from the lane
+  (`EDGE_INSET`), as the footer under the Chat column starts its model
+  selector. Each icon then sits two columns in from the panel's side
+  border, where a list row's text starts.
+- The cells are spaced one column apart (`CELL_GAP`), the gap between
+  panels side by side.
+- The app's name under the pointer stands in for a tooltip, in the lane
+  itself, so it never covers a panel.
 
 ### Panel Headers
 
@@ -1427,9 +1472,12 @@ maximize and close boxes. The box under the pointer fills with
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:
 the panels' tops are as far from the bar as the footer is from the
-window's bottom edge. The side columns end level with the input box, as
-in a terminal, so the footer sits under the Chat column alone and a
-notice takes the row under the right column.
+window's bottom edge. The left panel and the right column end level
+with the input box, as in a terminal, so the footer lane under them
+holds the dock's icons under the left panel, the footer under the Chat
+column, and a notice under the right column. The window paints the dock's
+icons over the cells the grid leaves for them (`App::dock_chrome`) and
+takes their clicks through the same cells.
 
 A panel's side border is a line down the middle of its cells, so the
 window runs the fill of the cells beside a border on to its line: a

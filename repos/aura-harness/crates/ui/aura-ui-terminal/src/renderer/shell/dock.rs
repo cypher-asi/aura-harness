@@ -1,132 +1,133 @@
-//! The dock under the left panel: a framed box with one cell per app,
-//! the app in front in the accent.
+//! The dock: one icon per app in the footer lane under the left panel,
+//! on the row the model selector takes under the Chat column. No frame
+//! and no labels; the app in front is in the accent.
 //!
 //! ```text
-//! ┌──────────┬──────────┬──────────┐
-//! │  ⌂ HOME  │☺ PROFILE │⚙ SETTINGS│
-//! └──────────┴──────────┴──────────┘
+//! └──────────────┘ └──────────────────────────────────────┘
+//!  ▓⌂▓  ☺   ⚙  HOME qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
-//! The icons are the shared Carbon set's ([`aura_ui::icon::Icon`]). A
-//! cell too narrow for its label shows the icon alone. The pointer
-//! changes the cell's fill only.
+//! The icons are the shared Carbon set's ([`aura_ui::icon::Icon`]). Each
+//! cell is a blank column, the icon's two columns and a blank column, so
+//! a front end that paints icons itself has the icon's second cell
+//! blank and the pointer's fill shows around it. The cells start one
+//! column in from the lane, as the footer under the Chat column does.
+//! The pointer fills the cell under it and writes the app's name in
+//! `muted` after the icons, in place of a tooltip.
 
 use crate::app::shell::ShellHover;
-use crate::renderer::chrome::{body_block, border_color};
-use crate::renderer::text::display_width;
+use crate::renderer::EDGE_INSET;
 use crate::{App, ShellApp, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
-/// Rows of the dock: its frame and the row of cells.
-pub(in crate::renderer) const DOCK_ROWS: u16 = 3;
+/// Columns of a dock cell: a blank column, the icon's two, a blank one.
+const CELL_WIDTH: u16 = 4;
 
-/// Shortest left column that keeps the dock: below it the panel keeps
-/// every row, so its section headings leave a list room.
-const MIN_COLUMN_ROWS: u16 = DOCK_ROWS + 20;
+/// Blank columns between two cells, and between the last and the name
+/// the pointer shows.
+const CELL_GAP: u16 = 1;
 
-/// Split the left column into the panel and the dock under it, when
-/// the column is tall enough for both.
-pub(in crate::renderer) fn split(column: Rect) -> (Rect, Option<Rect>) {
-    if column.height < MIN_COLUMN_ROWS {
-        return (column, None);
-    }
+/// Split the left `column` into the panel, which runs down to the
+/// footer lane, and the lane's `lane_rows` under it, which hold the
+/// dock. The panel ends where the Chat column's input box ends.
+pub(in crate::renderer) fn split(column: Rect, lane_rows: u16) -> (Rect, Option<Rect>) {
+    let lane_rows = lane_rows.min(column.height);
     let panel = Rect {
-        height: column.height - DOCK_ROWS,
+        height: column.height - lane_rows,
         ..column
     };
-    let dock = Rect {
+    if lane_rows == 0 {
+        return (panel, None);
+    }
+    let lane = Rect {
         y: panel.bottom(),
-        height: DOCK_ROWS,
+        height: lane_rows,
         ..column
     };
-    (panel, Some(dock))
+    (panel, Some(lane))
 }
 
-/// The cells of the dock's row inside its frame, one per app, equal
-/// widths with a divider column between them; the last takes what the
-/// division leaves.
-fn cells(inner: Rect) -> [Rect; 3] {
-    let count = u16::try_from(ShellApp::ALL.len()).unwrap_or(3);
-    let room = inner.width.saturating_sub(count - 1);
-    let width = room / count;
-    let mut out = [Rect::default(); 3];
-    let mut x = inner.x;
-    for (k, cell) in out.iter_mut().enumerate() {
-        let last = k + 1 == ShellApp::ALL.len();
-        let w = if last {
-            inner.right().saturating_sub(x)
-        } else {
-            width
-        };
-        *cell = Rect::new(x, inner.y, w, inner.height.min(1));
-        x = x.saturating_add(w + 1);
+/// The cells on the lane's first row, one per app, left-aligned one
+/// column in from each edge; a cell that doesn't fit is left out.
+fn cells(lane: Rect) -> [Option<Rect>; 3] {
+    let mut out = [None; 3];
+    if lane.height == 0 {
+        return out;
+    }
+    let end = lane.right().saturating_sub(EDGE_INSET);
+    let mut x = lane.x.saturating_add(EDGE_INSET);
+    for cell in &mut out {
+        let right = x.saturating_add(CELL_WIDTH);
+        if right > end {
+            break;
+        }
+        *cell = Some(Rect::new(x, lane.y, CELL_WIDTH, 1));
+        x = right.saturating_add(CELL_GAP);
     }
     out
 }
 
-/// Whether every cell, `width` columns wide, has room for its icon and
-/// label: the cells show them all, or the icons alone, so they match.
-fn labels_fit(width: u16, hosted: bool) -> bool {
-    ShellApp::ALL
-        .iter()
-        .all(|&app| display_width(&labelled(app, hosted)) <= usize::from(width))
+/// Where the name of the app under the pointer goes: after the last
+/// cell drawn and a gap, to a column short of the lane's right edge.
+fn caption(lane: Rect, cells: &[Option<Rect>; 3]) -> Option<Rect> {
+    let last = cells.iter().flatten().last()?;
+    let x = last.right().saturating_add(CELL_GAP);
+    let end = lane.right().saturating_sub(EDGE_INSET);
+    (x < end).then(|| Rect::new(x, last.y, end - x, 1))
 }
 
-/// An app's icon, as the front end draws it: the hosted character when
-/// it paints icons itself, else the plain glyph.
-fn icon_text(app: ShellApp, hosted: bool) -> Option<&'static str> {
-    app.icon().map(|icon| icon.glyph(hosted))
+/// What a cell shows for `app`: its icon alone, the hosted character
+/// when the front end paints icons itself, else the plain glyph; an app
+/// with no icon shows its initial.
+fn cell_text(app: ShellApp, hosted: bool) -> String {
+    app.icon().map_or_else(
+        || app.label().chars().take(1).collect(),
+        |icon| icon.glyph(hosted).to_string(),
+    )
 }
 
-/// An app's icon and its label.
-fn labelled(app: ShellApp, hosted: bool) -> String {
-    match icon_text(app, hosted) {
-        Some(icon) => format!("{icon} {}", app.label()),
-        None => app.label().to_string(),
+/// The app whose cell the pointer is over.
+fn hovered(app: &App) -> Option<ShellApp> {
+    match app.shell_hover() {
+        Some(ShellHover::Dock(target)) => Some(target),
+        _ => None,
     }
 }
 
-/// What a cell shows for `app`: its icon and label, or its icon alone;
-/// an app with no icon yet shows its initial.
-fn cell_text(app: ShellApp, labels: bool, hosted: bool) -> String {
-    if labels {
-        return labelled(app, hosted);
-    }
-    icon_text(app, hosted).map_or_else(|| app.label()[..1].to_string(), str::to_string)
-}
-
-/// Draw the dock in `area` and record its cells for the pointer.
-pub(in crate::renderer) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+/// Draw the dock in `lane` and record its cells for the pointer.
+pub(in crate::renderer) fn render(frame: &mut Frame, lane: Rect, app: &mut App, theme: &Theme) {
     let colors = &theme.colors;
-    // The panels' frame, blank while the theme has their borders off.
-    let block = body_block(false, theme);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    if inner.width < 3 || inner.height == 0 {
-        return;
-    }
-    let cells = cells(inner);
-    let buffer = frame.buffer_mut();
-    let divider = Style::default().fg(border_color(theme));
+    let cells = cells(lane);
     let hosted = app.host_icons();
-    let labels = labels_fit(cells[0].width, hosted);
-    for (k, (&target, cell)) in ShellApp::ALL.iter().zip(cells).enumerate() {
-        let front = app.shell_app() == target;
-        let hovered = app.shell_hover() == Some(ShellHover::Dock(target));
-        let mut style = Style::default().fg(if front { colors.success } else { colors.muted });
-        if hovered {
+    let front = app.shell_app();
+    let hovered = hovered(app);
+    let buffer = frame.buffer_mut();
+    for (&target, cell) in ShellApp::ALL.iter().zip(cells) {
+        let Some(cell) = cell else { continue };
+        let fg = if target == front {
+            colors.success
+        } else {
+            colors.muted
+        };
+        let mut style = Style::default().fg(fg);
+        if hovered == Some(target) {
             style = style.bg(colors.surface_hover);
         }
         buffer.set_style(cell, style);
-        let text = cell_text(target, labels, hosted);
-        let used = u16::try_from(display_width(&text)).unwrap_or(cell.width);
-        let pad = cell.width.saturating_sub(used) / 2;
-        buffer.set_stringn(cell.x + pad, cell.y, &text, usize::from(cell.width), style);
-        if theme.panel_borders && k + 1 < cells.len() && cell.right() < inner.right() {
-            buffer.set_string(cell.right(), cell.y, "│", divider);
-        }
+        let room = usize::from(cell.width - 1);
+        buffer.set_stringn(cell.x + 1, cell.y, cell_text(target, hosted), room, style);
     }
-    app.set_dock_areas(cells.map(Some));
+    if let (Some(target), Some(area)) = (hovered, caption(lane, &cells)) {
+        let style = Style::default().fg(colors.muted);
+        buffer.set_stringn(
+            area.x,
+            area.y,
+            target.label(),
+            usize::from(area.width),
+            style,
+        );
+    }
+    app.set_dock_areas(cells);
 }
 
 #[cfg(test)]
@@ -134,35 +135,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cells_share_the_row_with_dividers_between_them() {
-        let got = cells(Rect::new(1, 5, 30, 1));
-        assert_eq!(got[0], Rect::new(1, 5, 9, 1));
-        assert_eq!(got[1], Rect::new(11, 5, 9, 1));
-        assert_eq!(got[2], Rect::new(21, 5, 10, 1));
+    fn the_panel_runs_down_to_the_lane_which_spans_the_column() {
+        let column = Rect::new(1, 0, 20, 30);
+        let (panel, lane) = split(column, 1);
+        assert_eq!(panel, Rect::new(1, 0, 20, 29));
+        assert_eq!(lane, Some(Rect::new(1, 29, 20, 1)));
+        assert_eq!(split(column, 0), (column, None));
     }
 
     #[test]
-    fn narrow_cells_all_show_their_icons_alone() {
-        assert!(!labels_fit(7, false));
-        assert!(labels_fit(11, false));
-        assert_eq!(cell_text(ShellApp::Settings, false, false), "⚙");
-        assert_eq!(cell_text(ShellApp::Home, true, false), "⌂ HOME");
-        assert_eq!(cell_text(ShellApp::Profile, true, false), "☺ PROFILE");
+    fn cells_start_one_column_in_four_wide_and_one_apart() {
+        let got = cells(Rect::new(1, 29, 30, 1));
+        assert_eq!(got[0], Some(Rect::new(2, 29, 4, 1)));
+        assert_eq!(got[1], Some(Rect::new(7, 29, 4, 1)));
+        assert_eq!(got[2], Some(Rect::new(12, 29, 4, 1)));
     }
 
     #[test]
-    fn a_front_end_that_paints_icons_gets_their_characters() {
+    fn a_narrow_lane_leaves_out_the_cells_that_dont_fit() {
+        let got = cells(Rect::new(0, 0, 11, 1));
+        assert!(got[0].is_some() && got[1].is_some(), "{got:?}");
+        assert_eq!(got[2], None);
+        assert_eq!(cells(Rect::new(0, 0, 5, 1)), [None; 3]);
+        assert_eq!(cells(Rect::new(0, 0, 30, 0)), [None; 3]);
+    }
+
+    #[test]
+    fn the_name_goes_after_the_icons_short_of_the_right_edge() {
+        let lane = Rect::new(1, 29, 30, 1);
+        let at = caption(lane, &cells(lane));
+        assert_eq!(at, Some(Rect::new(17, 29, 13, 1)));
+        assert_eq!(caption(lane, &[None; 3]), None);
+    }
+
+    #[test]
+    fn cells_show_the_icon_alone_never_the_label() {
+        for app in ShellApp::ALL {
+            for hosted in [false, true] {
+                let text = cell_text(app, hosted);
+                assert!(!text.contains(app.label()), "{app:?}: {text}");
+            }
+        }
+        assert_eq!(cell_text(ShellApp::Home, false), "⌂");
+        assert_eq!(cell_text(ShellApp::Profile, false), "☺");
+        assert_eq!(cell_text(ShellApp::Settings, false), "⚙");
         let home = aura_ui::icon::Icon::Home.hosted();
-        assert_eq!(cell_text(ShellApp::Home, false, true), home);
-    }
-
-    #[test]
-    fn a_short_column_keeps_every_row_for_the_panel() {
-        let short = Rect::new(0, 0, 20, MIN_COLUMN_ROWS - 1);
-        assert_eq!(split(short), (short, None));
-        let tall = Rect::new(0, 2, 20, 30);
-        let (panel, dock) = split(tall);
-        assert_eq!(panel.bottom(), 29);
-        assert_eq!(dock, Some(Rect::new(0, 29, 20, DOCK_ROWS)));
+        assert_eq!(cell_text(ShellApp::Home, true), home);
     }
 }
