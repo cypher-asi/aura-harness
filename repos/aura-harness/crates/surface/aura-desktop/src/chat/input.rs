@@ -10,6 +10,7 @@ use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, ChatColors, Spacing, SANS};
 use super::pixels::{clip_into, pixels_of};
+use super::select::clamp;
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
@@ -69,6 +70,15 @@ impl InputPainted {
         self.rows.get(index).map(|(rect, _, _)| *rect)
     }
 
+    /// The text row `index` was painted with, the text being composed
+    /// in it.
+    #[cfg(test)]
+    pub fn row_text(&self, index: usize) -> Option<&str> {
+        self.rows
+            .get(index)
+            .map(|(_, layout, _)| layout.text.as_str())
+    }
+
     /// Where the caret was painted, for the input method's window: its
     /// top left and size.
     pub fn caret_area(&self) -> Option<(Point, Size)> {
@@ -122,7 +132,7 @@ fn paint_row(
     pen: &mut InputPen<'_>,
     canvas: &InputCanvas<'_>,
     (index, row, empty): (usize, &InputRow, bool),
-    [left, y, _, bottom]: [f32; 4],
+    [left, y, right, bottom]: [f32; 4],
     drawn: &mut Layers,
 ) -> (Arc<RichLayout>, Option<(f32, f32, f32)>) {
     let caret = canvas.input.caret.filter(|(at, _)| *at == index);
@@ -140,7 +150,9 @@ fn paint_row(
             *chip = chip.start + added..chip.end + added;
         }
         chips.push(byte..byte + added);
-        caret_byte = Some(byte + preedit.cursor.unwrap_or(added));
+        // Some input methods put their caret past the text they compose.
+        let cursor = preedit.cursor.map_or(added, |at| clamp(&preedit.text, at));
+        caret_byte = Some(byte + cursor);
     }
     let placeholder = canvas.input.placeholder.as_ref();
     if let Some(placeholder) = placeholder.filter(|_| empty && index == 0 && preedit.is_none()) {
@@ -152,7 +164,10 @@ fn paint_row(
         shade(&layout, chip.clone(), origin, pen.colors.surface, drawn);
     }
     pen.text.write_rich(&mut drawn.over, &layout, origin);
-    let caret = caret_byte.map(|byte| ((left + layout.caret(byte).1).round(), y, bottom - y));
+    // Text composed past the row's end is cut there; the caret, and the
+    // input method's window with it, stays in the box.
+    let inside = |x: f32| x.min(right - 2.0).max(left);
+    let caret = caret_byte.map(|byte| (inside(left + layout.caret(byte).1).round(), y, bottom - y));
     if let Some((x, _, _)) = caret.filter(|_| canvas.caret_on || preedit.is_some()) {
         let bar = Quad::solid(x, y + 2.0, x + 2.0, bottom - 2.0, pen.colors.fg);
         drawn.over.extend(bar);
@@ -173,7 +188,7 @@ fn with_preedit<'s>(
     for span in spans {
         let end = start + span.text.len();
         if !placed && at >= start && at <= end {
-            let cut = super::select::clamp(span.text, at - start);
+            let cut = clamp(span.text, at - start);
             let (before, after) = span.text.split_at(cut);
             out.extend((!before.is_empty()).then_some(RichSpan {
                 text: before,

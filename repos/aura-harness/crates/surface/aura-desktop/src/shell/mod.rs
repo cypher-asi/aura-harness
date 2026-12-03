@@ -334,6 +334,8 @@ impl Shell {
         if !focused {
             // The release may go to another window.
             self.pointer.tab_drag = None;
+            // Not every system ends a composing it took elsewhere.
+            self.ime_reset();
         }
         self.blink_from = now;
         self.dirty = true;

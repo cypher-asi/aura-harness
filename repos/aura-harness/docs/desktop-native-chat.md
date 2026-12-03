@@ -585,6 +585,27 @@ the reason is given.
     with keys switch at once, as in the grid (`desktop/chat/fold.rs`).
     The shell asks for frames while a fold is asked for or under way;
     any other frame checks one `Option`.
+24. **IME, checked before the manual pass.** Before anyone types
+    through a real input method, the IME path was read against winit
+    0.30's platform code and fed the event orders each platform sends
+    (`shell/window/ime/tests/`). Six gaps were fixed. A composition
+    that never heard its end took every key, so the shell now drops it
+    (`Shell::ime_reset`) when the input method is switched on or off,
+    when the window loses the keyboard, and when a key comes with the
+    input box no longer drawn natively. A composed commit of what the
+    last key had typed was dropped as that key's echo; any preedit now
+    clears the echo. A preedit caret past its text, or inside a
+    character, is clamped to it, and the caret (with the candidate
+    window) is kept inside its row however long the preedit grows.
+    The text past the row's end is cut until it is committed. X11
+    takes only a spot for the candidate window and puts the window's
+    top there, so it is given the caret's bottom; Windows and Wayland
+    get the caret's rectangle (`ImeState::requests`, now worked out
+    apart from the window so it is tested). A preedit counts as input
+    for frame pacing, as X11 and Wayland send no keys while composing.
+    A commit forwards the App's events and restarts the caret's blink,
+    as a key does. What's left for real machines is in
+    [`desktop-native-chat-ime-checklist.md`](desktop-native-chat-ime-checklist.md).
 
 ## 7. Progress
 
@@ -599,7 +620,7 @@ the reason is given.
 | 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles came with the follow-ups (decision 23) |
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
 | 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18). Later, with the quads of a block's unchanged elements kept from the revision before and only the elements on screen drawn: p99 3.9 ms, against 15.5 ms before, on an idle 4-core machine (decision 18) |
-| 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
+| 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20). Later, IME gaps fixed and covered by synthetic event tests before the manual check (decision 24, [checklist](desktop-native-chat-ime-checklist.md)) |
 | 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: removing the prose-packing path after the release |
 | Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
 | Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |
