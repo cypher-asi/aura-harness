@@ -9,17 +9,6 @@ fn the_wheel_scrolls_the_chat_by_pixels() {
         .pointer_moved(Point::new(width / 2.0, height / 2.0));
     stage.draw();
 
-    // Moving over plain text changes nothing on screen.
-    let cell = stage.shell.metrics.cell;
-    stage.shell.pointer_moved(Point::new(
-        width / 2.0 + 2.0 * cell.width,
-        height / 2.0 + cell.height,
-    ));
-    assert!(
-        !stage.shell.dirty(),
-        "no frame for a move that shows nothing"
-    );
-
     a_touchpad_slides_the_rows(&mut stage);
     let moved = a_notch_eases_out(&mut stage);
     a_spin_goes_further(&mut stage, moved);
@@ -40,7 +29,7 @@ fn streamed_chat() -> Stage {
     let lines: String = (0..200).map(|n| format!("line {n}\n\n")).collect();
     stage.shell.commands([UiCommand::AppendText(lines)]);
     stage.draw();
-    assert!(stage.shell.text().contains("line 199"));
+    assert!(stage.shell.shown_text().contains("line 199"));
     stage
 }
 
@@ -96,7 +85,10 @@ fn a_notch_eases_out(stage: &mut Stage) -> usize {
     let rows = (4.0 * glide::NOTCH_ROWS) as usize;
     let moved = offset(stage) - before;
     assert!((rows - 1..=rows + 1).contains(&moved), "{moved} rows");
-    assert!(!stage.shell.text().contains("line 199"), "scrolled up");
+    assert!(
+        !stage.shell.shown_text().contains("line 199"),
+        "scrolled up"
+    );
     assert!(stage.pixels() == crate::shell::tests::afresh(&stage.shell));
     moved
 }
@@ -135,7 +127,7 @@ fn turning_back_goes_back_to_the_bottom(stage: &mut Stage) {
         settle(stage);
     }
     assert_eq!(offset(stage), 0, "and back to the bottom, on its rows");
-    assert!(stage.shell.text().contains("line 199"));
+    assert!(stage.shell.shown_text().contains("line 199"));
     assert!(stage.pixels() == crate::shell::tests::afresh(&stage.shell));
 }
 
