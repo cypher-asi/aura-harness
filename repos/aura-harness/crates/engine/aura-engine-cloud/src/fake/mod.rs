@@ -56,6 +56,12 @@ struct State {
     named_proxies: HashMap<String, BTreeMap<String, u16>>,
     /// Whether pinning a domain fails ([`FakeProvider::refuse_proxy_pins`]).
     refuse_pins: bool,
+    /// How long each upload takes ([`FakeProvider::upload_slowly`]).
+    upload_time: Option<std::time::Duration>,
+    /// Uploads under way.
+    uploading: usize,
+    /// The most uploads that were under way at once.
+    most_uploading: usize,
 }
 
 /// The fake.
@@ -135,6 +141,17 @@ impl FakeProvider {
     /// their first `gets` reads, as boxd can a machine it has just made.
     pub fn appear_slowly(&self, gets: u32) {
         self.state.lock().unseen_gets = gets;
+    }
+
+    /// Make each upload take `time`, as one over a slow link does.
+    pub fn upload_slowly(&self, time: std::time::Duration) {
+        self.state.lock().upload_time = Some(time);
+    }
+
+    /// The most uploads that were under way at once.
+    #[must_use]
+    pub fn most_uploads_at_once(&self) -> usize {
+        self.state.lock().most_uploading
     }
 
     pub fn set_machine_limit(&self, max: u32) {

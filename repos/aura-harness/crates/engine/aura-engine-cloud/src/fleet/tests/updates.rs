@@ -1,7 +1,7 @@
 //! Bringing a node from before the merge queue up to the hub's aura.
 
 use super::*;
-use crate::fleet::update::STAGED_BINARY;
+use crate::fleet::build_upload::{unpack, STAGED_PACKED};
 use crate::fleet::{NodeUpdate, INSTALL_BINARY};
 use crate::snapshots::STOP_NODE;
 use aura_core_protocol::cloud::TURN_INPUT;
@@ -78,7 +78,9 @@ async fn an_old_node_gets_the_hubs_aura_and_offers_git_ship_after() {
         .expect("update");
     assert_eq!(update, NodeUpdate::Updated);
     assert_eq!(
-        fake.file("aura-re36-aa", STAGED_BINARY).as_deref(),
+        fake.file("aura-re36-aa", STAGED_PACKED)
+            .map(|packed| unpack(&packed))
+            .as_deref(),
         Some(&b"new aura"[..])
     );
     let ran = commands.lock().clone();
@@ -193,7 +195,7 @@ fn stages_seen(events: Vec<crate::BootEvent>) -> Seen {
 
 #[tokio::test]
 async fn an_update_reports_each_stage_in_order_and_the_bytes_it_sent() {
-    let (fleet, _fake, _commands) = old_node(false).await;
+    let (fleet, fake, _commands) = old_node(false).await;
     let (boot, mut rx) = BootReporter::channel();
     fleet
         .update_node("aa", b"new aura".to_vec(), &boot)
@@ -217,8 +219,12 @@ async fn an_update_reports_each_stage_in_order_and_the_bytes_it_sent() {
         .flat_map(|stage| [(*stage, false), (*stage, true)])
         .collect();
     assert_eq!(stages, expected, "each begun, then done, in order");
-    assert_eq!(sent.first(), Some(&(0, 8)), "from none sent");
-    assert_eq!(sent.last(), Some(&(8, 8)), "to all of it");
+    let packed = fake
+        .file("aura-re36-aa", STAGED_PACKED)
+        .map_or(0, |packed| packed.len() as u64);
+    assert!(packed > 0, "the build went up packed");
+    assert_eq!(sent.first(), Some(&(0, packed)), "from none sent");
+    assert_eq!(sent.last(), Some(&(packed, packed)), "to all of it");
 }
 
 #[tokio::test]

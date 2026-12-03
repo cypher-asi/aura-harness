@@ -186,14 +186,9 @@ impl VmFleet {
                 false,
                 format!("installing the hub's aura build {digest} before its first claim"),
             );
+            self.stage_build(machine, (binary, &digest), BootStage::Configure, boot)
+                .await?;
             let provider = &self.provider;
-            boot.wait(
-                BootStage::Configure,
-                format!("uploading aura {digest} to {machine}"),
-                Some(super::update::UPDATE_STEP_TIMEOUT),
-                provider.upload(machine, super::update::STAGED_BINARY, binary.to_vec()),
-            )
-            .await?;
             let restart = format!("{}; {STOP_NODE}; {START_NODE}", super::INSTALL_BINARY);
             let out = boot
                 .wait(

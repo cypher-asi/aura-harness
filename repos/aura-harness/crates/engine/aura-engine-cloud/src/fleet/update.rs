@@ -189,7 +189,8 @@ impl VmFleet {
             })?
             .machine
             .name;
-        self.put_build(&machine, binary, boot).await?;
+        self.put_build(&machine, (&binary, &hub_build), boot)
+            .await?;
         let gate = self.claim_gate(agent);
         let _one = gate.lock().await;
         // Recorded once the claim took: a failed claim retries the update.
@@ -208,26 +209,20 @@ impl VmFleet {
         Ok(NodeUpdate::Updated)
     }
 
-    /// Upload `binary` to `machine`, showing the bytes sent, then check it
-    /// starts there, install it and restart the node on it, each a stage
-    /// on `boot`.
+    /// Upload `binary` (digest `digest`) to `machine`, showing the bytes
+    /// sent, then check it starts there, install it and restart the node
+    /// on it, each a stage on `boot`.
     async fn put_build(
         &self,
         machine: &str,
-        binary: Vec<u8>,
+        (binary, digest): (&[u8], &str),
         boot: &BootReporter,
     ) -> CloudResult<()> {
         let provider = self.provider();
-        let size = binary.len() as u64;
-        boot.run(BootStage::UploadBuild, async {
-            boot.progress(BootStage::UploadBuild, 0, size);
-            let mut on_sent = |sent: u64, total: u64| {
-                boot.progress(BootStage::UploadBuild, sent, total);
-            };
-            provider
-                .upload_reported(machine, STAGED_BINARY, binary, &mut on_sent)
-                .await
-        })
+        boot.run(
+            BootStage::UploadBuild,
+            self.stage_build(machine, (binary, digest), BootStage::UploadBuild, boot),
+        )
         .await?;
         let steps = [
             (BootStage::CheckBuild, CHECK_STAGED.to_string()),

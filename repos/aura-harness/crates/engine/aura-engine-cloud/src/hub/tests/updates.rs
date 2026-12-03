@@ -130,10 +130,16 @@ async fn starting_work_on_an_old_node_puts_the_hubs_aura_on_it() {
         .expect("a node to run the turn on");
     assert!(installed.load(Ordering::SeqCst), "the hub's build went on");
     assert!(hub.fleet.node_offers(&hex, "git_ship"));
-    assert_eq!(
-        fake.file("aura-sc01-0101", "/tmp/aura.update").as_deref(),
-        Some(&b"new aura build"[..])
-    );
+    let packed = fake
+        .file("aura-sc01-0101", "/tmp/aura.update.gz")
+        .expect("the build went up packed");
+    let mut unpacked = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(packed.as_slice()),
+        &mut unpacked,
+    )
+    .expect("gzip");
+    assert_eq!(unpacked, b"new aura build");
 }
 
 #[tokio::test]

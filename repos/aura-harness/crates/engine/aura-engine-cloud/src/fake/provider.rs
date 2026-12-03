@@ -205,11 +205,19 @@ impl VmProvider for FakeProvider {
     async fn upload(&self, machine: &str, path: &str, bytes: Vec<u8>) -> CloudResult<u64> {
         self.log(format!("Upload({machine}, {path})"));
         let name = self.with_machine(machine, |info| Ok(info.name.clone()))?;
+        let time = {
+            let mut state = self.state.lock();
+            state.uploading += 1;
+            state.most_uploading = state.most_uploading.max(state.uploading);
+            state.upload_time
+        };
+        if let Some(time) = time {
+            tokio::time::sleep(time).await;
+        }
         let len = bytes.len() as u64;
-        self.state
-            .lock()
-            .files
-            .insert((name, path.to_string()), bytes);
+        let mut state = self.state.lock();
+        state.uploading -= 1;
+        state.files.insert((name, path.to_string()), bytes);
         Ok(len)
     }
 

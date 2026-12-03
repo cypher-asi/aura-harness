@@ -27,6 +27,8 @@
 //! - A machine's domain is pinned to its node's port before the hub calls
 //!   the node (see `domain`): a server an agent starts there never takes
 //!   it.
+//! - The hub's aura build goes to machines packed, a few at a time (see
+//!   `build_upload`).
 //!
 //! ## Failure modes
 //!
@@ -35,6 +37,7 @@
 //! `error` row. Usage calls refused for a non-admin key are remembered,
 //! and costs fall back to the estimate.
 
+mod build_upload;
 mod claim;
 mod configure;
 mod domain;
@@ -327,6 +330,10 @@ pub struct VmFleet {
     /// One wake and claim per agent at a time: two claims at once would
     /// leave the node holding a token other than the one kept here.
     wakes: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Turns to upload the hub's build to a machine.
+    build_uploads: tokio::sync::Semaphore,
+    /// The build packed last, packed again only when it changes.
+    packed_build: tokio::sync::Mutex<build_upload::PackedBuild>,
 }
 
 fn random_token() -> BoxdToken {
@@ -352,6 +359,8 @@ impl VmFleet {
             mesh_tokens: Mutex::new(HashMap::new()),
             usage_denied: Mutex::new(false),
             wakes: Mutex::new(HashMap::new()),
+            build_uploads: tokio::sync::Semaphore::new(build_upload::BUILD_UPLOADS_AT_ONCE),
+            packed_build: tokio::sync::Mutex::new(None),
         }
     }
 

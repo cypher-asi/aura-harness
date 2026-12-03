@@ -23,6 +23,17 @@ fn region_endpoints() {
 }
 
 #[test]
+fn an_upload_has_time_for_its_size() {
+    assert_eq!(upload_timeout(0), CREATE_TIMEOUT);
+    assert_eq!(
+        upload_timeout(48 * 1024 * 1024),
+        CREATE_TIMEOUT + Duration::from_secs(96),
+        "a packed aura build"
+    );
+    assert!(upload_timeout(126_000_000) > Duration::from_secs(400));
+}
+
+#[test]
 fn urls_are_normalized() {
     assert_eq!(normalize_url("boxd.sh:9443"), "https://boxd.sh:9443");
     assert_eq!(normalize_url("localhost:9443/"), "http://localhost:9443");

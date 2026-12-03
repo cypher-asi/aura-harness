@@ -19,7 +19,7 @@ use super::{
     SHORT_STEP_TIMEOUT, SNAPSHOT_MANIFEST, START_NODE, STEP_TIMEOUT, STOP_NODE,
 };
 use crate::boot::{human_bytes, BootReporter, BootStage};
-use crate::boxd::CREATE_TIMEOUT;
+use crate::boxd::{upload_timeout, CREATE_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
 use crate::machine_env::MachineEnv;
 use crate::names::{self, LABEL_INSTALL, LABEL_PROJECT, LABEL_ROLE, ROLE_BUILDER};
@@ -301,6 +301,7 @@ impl SnapshotBuilder {
         boot: &BootReporter,
     ) -> CloudResult<()> {
         let size = human_bytes(bytes.len() as u64);
+        let limit = upload_timeout(bytes.len() as u64);
         boot.log(
             BootStage::Snapshot,
             false,
@@ -309,13 +310,13 @@ impl SnapshotBuilder {
         boot.wait(
             BootStage::Snapshot,
             format!("uploading {path} ({size}) to {builder}"),
-            Some(CREATE_TIMEOUT),
+            Some(limit),
             self.provider
                 .upload_reported(builder, path, bytes, &mut |sent, total| {
                     boot.waiting(
                         BootStage::Snapshot,
                         uploading(path, sent, total, builder),
-                        Some(CREATE_TIMEOUT),
+                        Some(limit),
                     );
                 }),
         )

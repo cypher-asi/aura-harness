@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures_util::{stream, StreamExt as _};
 
-use super::{BoxdProvider, CREATE_TIMEOUT};
+use super::{upload_timeout, BoxdProvider, CREATE_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
 use crate::proto::{self, boxd_api_client::BoxdApiClient};
 use crate::provider::ExecOutput;
@@ -81,8 +81,9 @@ impl BoxdProvider {
             })?
     }
 
-    /// `UploadFileStream`: `bytes` to `path` on `machine`, telling
-    /// `on_sent` how far it has got every [`UPLOAD_REPORT_EVERY`].
+    /// `UploadFileStream`: `bytes` to `path` on `machine` within
+    /// [`upload_timeout`], telling `on_sent` how far it has got every
+    /// [`UPLOAD_REPORT_EVERY`].
     pub(super) async fn upload_stream(
         &self,
         machine: &str,
@@ -91,6 +92,7 @@ impl BoxdProvider {
         on_sent: &mut (dyn FnMut(u64, u64) + Send),
     ) -> CloudResult<u64> {
         let total = bytes.len() as u64;
+        let limit = upload_timeout(total);
         // Counted as tonic takes each chunk off the stream to send it:
         // with HTTP/2 flow control that tracks what went out closely.
         let sent = Arc::new(AtomicU64::new(0));
@@ -99,14 +101,14 @@ impl BoxdProvider {
             counter.fetch_add(chunk.data.len() as u64, Ordering::Relaxed);
         });
         let channel = self.channel(&self.endpoint_of(machine))?;
-        let request = self.request(chunks, CREATE_TIMEOUT).await?;
+        let request = self.request(chunks, limit).await?;
         let mut client = BoxdApiClient::new(channel);
-        let call = tokio::time::timeout(CREATE_TIMEOUT, client.upload_file_stream(request));
+        let call = tokio::time::timeout(limit, client.upload_file_stream(request));
         let written = report_while(call, &sent, total, on_sent)
             .await
             .map_err(|_| CloudError::Timeout {
                 op: UPLOAD_OP,
-                after: CREATE_TIMEOUT,
+                after: limit,
             })?
             .map_err(|status| CloudError::rpc(UPLOAD_OP, &status))?
             .into_inner()

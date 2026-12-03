@@ -49,6 +49,17 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CREATE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Limit on connecting to an endpoint.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The slowest upload, in bytes a second, that [`upload_timeout`] leaves
+/// time for (about 4 Mbit/s).
+const MIN_UPLOAD_RATE: u64 = 512 * 1024;
+
+/// Limit on uploading `bytes`: [`CREATE_TIMEOUT`], and the time they take
+/// at [`MIN_UPLOAD_RATE`] on top. An aura build is over 100 MB, and
+/// shares this computer's link with other uploads.
+#[must_use]
+pub const fn upload_timeout(bytes: u64) -> Duration {
+    Duration::from_secs(CREATE_TIMEOUT.as_secs() + bytes / MIN_UPLOAD_RATE)
+}
 
 /// Endpoint URL for `region` given the home endpoint `base`.
 #[must_use]

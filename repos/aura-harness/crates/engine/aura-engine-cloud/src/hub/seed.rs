@@ -162,6 +162,7 @@ impl CloudHub {
         let provider = self.fleet.provider();
         let machine = &view.machine.name;
         let size = human_bytes(bytes.len() as u64);
+        let limit = boxd::upload_timeout(bytes.len() as u64);
         boot.log(
             BootStage::SyncFiles,
             false,
@@ -170,12 +171,12 @@ impl CloudHub {
         boot.wait(
             BootStage::SyncFiles,
             format!("uploading {path} ({size}) to {machine}"),
-            Some(boxd::CREATE_TIMEOUT),
+            Some(limit),
             provider.upload_reported(machine, path, bytes, &mut |sent, total| {
                 boot.waiting(
                     BootStage::SyncFiles,
                     snapshots::uploading(path, sent, total, machine),
-                    Some(boxd::CREATE_TIMEOUT),
+                    Some(limit),
                 );
             }),
         )
