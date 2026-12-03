@@ -82,6 +82,7 @@ mod section_headings;
 mod sent_to_top;
 mod side_panel;
 mod side_panel_tabs;
+mod side_slide;
 mod sign_ins;
 mod spawn_folding;
 mod status_and_columns;

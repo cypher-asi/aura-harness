@@ -68,7 +68,9 @@ impl App {
     /// Ask for the listings a Sandbox tree of the machine still needs,
     /// while the tab shows and the machine is awake.
     pub(super) fn ask_sandbox_listings(&mut self) {
-        let shown = self.panels.sandbox_visible && self.side.tab == SidePanelTab::Sandbox;
+        let shown = self.panels.sandbox_visible
+            && self.panels.side_open
+            && self.side.tab == SidePanelTab::Sandbox;
         if !self.sandbox.is_remote() || !shown || self.machine_asleep() {
             return;
         }

@@ -149,6 +149,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
     app.stage_notification();
     app.begin_tab_frame();
+    app.begin_side_frame();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -173,6 +174,10 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         drop_covered(frame, app);
     });
     app.drew_plain_code(plain.then_some(colored));
+    // The right column slides on: draw the next frame too.
+    if app.side_sliding() {
+        app.request_redraw();
+    }
 }
 
 /// Lay out the header row, the side columns and the Chat column's rows. A

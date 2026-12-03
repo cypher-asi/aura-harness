@@ -22,6 +22,7 @@ mod menus;
 mod native_chat;
 mod native_follow;
 mod native_input;
+mod side_slide;
 mod support;
 mod taller_rows;
 mod todo_show_less;

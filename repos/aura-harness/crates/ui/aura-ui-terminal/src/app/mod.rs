@@ -98,6 +98,7 @@ mod settings;
 pub(crate) mod shell;
 pub(crate) mod shell_input;
 mod shell_prompt;
+mod side_column;
 mod side_panel;
 mod side_scope;
 mod slash_menu;

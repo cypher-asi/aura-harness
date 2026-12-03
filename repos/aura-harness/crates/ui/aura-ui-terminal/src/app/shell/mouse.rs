@@ -33,6 +33,14 @@ impl App {
         if home {
             return false;
         }
+        if contains(self.areas.side_toggle, column, row) {
+            // The header's hamburger is over every app.
+            self.hover = Some(crate::app::HoverTarget::SideToggle);
+            if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+                self.toggle_side_column();
+            }
+            return true;
+        }
         self.hover = None;
         self.shell.hover = self.shell_target(column, row);
         match mouse.kind {
