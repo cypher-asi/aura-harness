@@ -130,6 +130,31 @@ fn start_retries_wait_for_a_fix_when_the_project_failed() {
 }
 
 #[test]
+fn a_start_the_cloud_binary_failed_waits_for_it_to_change_without_a_cap() {
+    let recovery = Recovery::default();
+    let (a, b) = (agent(1), agent(2));
+    recovery.hold_for_cloud_binary(a, "node protocol 1, needs 2");
+    recovery.hold_for_cloud_binary(b, "node protocol 1, needs 2");
+    assert!(recovery.waits_for_cloud_binary());
+    assert!(recovery.cloud_binary_wait(a));
+    assert!(recovery.take_due(u64::MAX).is_empty(), "no wait lets it go");
+
+    recovery.cloud_binary_changed();
+    let mut started: Vec<AgentId> = recovery.take_due(0).into_iter().map(|(a, _)| a).collect();
+    started.sort_by_key(|a| a.to_hex());
+    assert_eq!(started, [a, b]);
+    assert!(!recovery.waits_for_cloud_binary());
+
+    // However often it fails so, its start retries stay as they were.
+    for _ in 0..2 * MAX_BLOCKED_START_RETRIES {
+        recovery.hold_for_cloud_binary(a, "still too old");
+    }
+    assert!(recovery.cloud_binary_wait(a));
+    assert_eq!(recovery.hold_start(a, "killed", false, 0), Some((1, MIN)));
+    assert!(!recovery.cloud_binary_wait(a), "held for the retry instead");
+}
+
+#[test]
 fn a_plan_hold_naming_its_reset_waits_for_it_whoever_else_works() {
     let recovery = Recovery::default();
     let spent = "node n1 turn failed: Claude plan limit reached; it resets in 1d 3h.";

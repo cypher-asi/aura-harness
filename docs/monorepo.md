@@ -575,7 +575,7 @@ cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
 **Paths in code and tests.**
 
 - Relative to the harness root, so unaffected: the 28
-  `CARGO_MANIFEST_DIR` uses (`hub/cloud_build.rs` reaching
+  `CARGO_MANIFEST_DIR` uses (`snapshots/cloud_build.rs` reaching
   `scripts/build-cloud-binary.sh`, `renderer/bench.rs`,
   `cloud_live.rs`), the `include_str!`s (built-in skills from
   `aura-engine-registry/skills/`, `continuity_eval`'s `evals/` file),

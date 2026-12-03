@@ -17,7 +17,10 @@
 //!   [`state::MAX_TURN_RETRIES`] times;
 //! - a cloud start, after 1, 2 then 4 minutes for its machine's failure,
 //!   or every 10 minutes, up to 6 times, for its project's (a fix may
-//!   land meanwhile): started again.
+//!   land meanwhile): started again;
+//! - a cloud start the cloud build failed (too old, or not starting on
+//!   the machines), once that build changes, rebuilt by the hub or by
+//!   hand: started again.
 //!
 //! Past a cap the agent fails as it did before. Trouble no pause or retry
 //! fixes ([`Trouble`] is `None`) fails at once. Work the user sends a
@@ -132,6 +135,29 @@ pub(crate) fn hold_start(
     ))
 }
 
+/// `agent`'s cloud start failed because of the cloud build (`why`): hold
+/// it, its work kept, until that build changes. Returns what its chat
+/// and row say of the wait; `rebuild_log` is where the hub's rebuild of
+/// the build writes, while one runs.
+pub(crate) fn hold_for_cloud_binary(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    why: &str,
+    rebuild_log: Option<&std::path::Path>,
+) -> String {
+    state.hub.recovery.hold_for_cloud_binary(agent, why);
+    warn!(%agent, %why, "A cloud start failed for the cloud binary; waiting for it to change");
+    state.hub.inbox.park(agent);
+    match rebuild_log {
+        Some(log) => format!(
+            "Aura is rebuilding the cloud binary now (log: {}); it starts by itself once that \
+             is installed, and its work waits.",
+            log.display()
+        ),
+        None => "It starts by itself once the cloud binary changes; its work waits.".to_string(),
+    }
+}
+
 /// A model call of `agent` worked: every agent waiting for a sign-in may
 /// go on, and does once its cooldown is over. A later hold of `agent`
 /// is news to its channel again.
@@ -159,8 +185,17 @@ pub(crate) async fn tick(state: &mut LoopState<'_>) {
 }
 
 /// Let go of the holds due at `now`: ask each held turn to carry on, and
-/// start each held cloud start again.
+/// start each held cloud start again, those waiting for the cloud build
+/// once it changed.
 pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
+    if state.hub.recovery.waits_for_cloud_binary() {
+        if let Some(hub) = state.cloud.hub() {
+            if hub.cloud_binary_changed().await {
+                info!("The cloud binary changed; starting the members waiting for it");
+                state.hub.recovery.cloud_binary_changed();
+            }
+        }
+    }
     for (agent, hold) in state.hub.recovery.take_due(now) {
         let live = super::subagents::lock(&state.hub.registry)
             .find(agent)
@@ -176,7 +211,7 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
                 resume(state, agent, opening).await;
             }
             Hold::Turn { why, .. } => resume(state, agent, &after_error(&why)).await,
-            Hold::Start { .. } => {
+            Hold::Start { .. } | Hold::CloudBinary { .. } => {
                 info!(%agent, "Retrying a cloud start");
                 super::cloud::retry_start(state, agent).await;
             }
@@ -194,7 +229,9 @@ pub(crate) async fn retry_now(state: &mut LoopState<'_>, agent: AgentId) -> bool
     info!(%agent, ?hold, "A coordinator retries a held member");
     state.hub.inbox.unpark(agent);
     match hold {
-        Hold::Start { .. } => super::cloud::retry_start(state, agent).await,
+        Hold::Start { .. } | Hold::CloudBinary { .. } => {
+            super::cloud::retry_start(state, agent).await;
+        }
         _ => resume(state, agent, RETRIED).await,
     }
     true

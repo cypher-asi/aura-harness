@@ -1,19 +1,22 @@
-//! Keeping the cloud build current: when the hub's own executable is
-//! newer than the cloud build it gives machines, the hub rebuilds that
-//! build with `scripts/build-cloud-binary.sh` from the source tree it was
-//! built from, in the background ([`CloudBuild::rebuild_if_stale`]).
+//! Keeping the cloud build current: the hub rebuilds the cloud build it
+//! gives machines with `scripts/build-cloud-binary.sh`, from the source
+//! tree it was built from, in the background: when that build is older
+//! than the hub's own executable ([`CloudBuild::rebuild_if_stale`]), and
+//! when a base build refused it ([`CloudBuild::rebuild`]).
 //!
 //! ## Invariants
 //!
 //! - One rebuild at a time, and one try per hub executable: a failed
 //!   rebuild isn't tried again until the hub itself is rebuilt, so a
 //!   broken build doesn't loop.
+//! - The hub's own executable, the cloud build when no other was found,
+//!   is never rebuilt over.
 //! - The script installs through a temporary file and a rename, so
 //!   machines never get a half-written build; the hub's next read of the
 //!   build (`CloudHub::hub_build`) sees the new file by its size and
 //!   time, and outdated machines are updated before their next turn.
-//! - Without the script (a hub installed without its source tree) nothing
-//!   runs and the old warning stays.
+//! - Without the script (a hub installed without its source tree, or a
+//!   test) nothing runs and the old warning stays.
 //! - The script runs with a time limit, killed with its process when it
 //!   passes it, its output in a log file next to the build.
 
@@ -29,7 +32,7 @@ use parking_lot::Mutex;
 const REBUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// The script, relative to the source tree's root.
-const SCRIPT: &str = "scripts/build-cloud-binary.sh";
+pub(super) const SCRIPT: &str = "scripts/build-cloud-binary.sh";
 
 /// Whether a cloud build last changed at `cloud` is older than the hub's
 /// executable, last changed at `hub`.
@@ -47,41 +50,89 @@ pub(super) fn source_script() -> Option<PathBuf> {
     script.is_file().then_some(script)
 }
 
+/// Where a rebuild of the cloud build at `out` writes its output.
+#[must_use]
+pub(super) fn log_path(out: &Path) -> PathBuf {
+    out.with_extension("build.log")
+}
+
+/// When the hub's executable last changed.
+fn hub_modified() -> Option<SystemTime> {
+    std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .and_then(|meta| meta.modified())
+        .ok()
+}
+
+/// Whether `path` is the hub's own executable (or can't be told apart
+/// from it).
+fn is_hub_executable(path: &Path) -> bool {
+    let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+    std::env::current_exe()
+        .ok()
+        .is_none_or(|exe| canonical(&exe) == canonical(path))
+}
+
 /// The hub's rebuilds of its cloud build.
 #[derive(Debug, Default)]
 pub(super) struct CloudBuild {
+    /// The rebuild script; `None` without the source tree, and in tests
+    script: Option<PathBuf>,
     running: Arc<AtomicBool>,
     /// The hub executable's time a rebuild was last tried for
     tried_for: Arc<Mutex<Option<SystemTime>>>,
 }
 
 impl CloudBuild {
-    /// Rebuild the cloud build at `path`, last changed at `modified`,
-    /// with `script` in the background when it is older than the hub's
-    /// executable and no rebuild ran for this executable yet. Returns
-    /// whether one started.
-    pub(super) fn rebuild_if_stale(
-        &self,
-        script: Option<PathBuf>,
-        path: &Path,
-        modified: SystemTime,
-    ) -> bool {
-        let hub = std::env::current_exe()
-            .and_then(std::fs::metadata)
-            .and_then(|meta| meta.modified());
-        let Ok(hub) = hub else {
+    /// Rebuilds with `script`.
+    pub(super) fn new(script: Option<PathBuf>) -> Self {
+        Self {
+            script,
+            ..Self::default()
+        }
+    }
+
+    /// Whether a rebuild runs.
+    pub(super) fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    /// Rebuild the cloud build at `path`, last changed at `modified`, in
+    /// the background when it is older than the hub's executable
+    /// ([`Self::rebuild`]). Returns whether one started.
+    pub(super) fn rebuild_if_stale(&self, path: &Path, modified: SystemTime) -> bool {
+        let Some(hub) = hub_modified() else {
             return false;
         };
         if !stale(modified, hub) {
             return false;
         }
-        let Some(script) = script else {
+        if self.script.is_none() {
             tracing::warn!(
                 path = %path.display(),
                 "the cloud build is older than this hub; rebuild it with {SCRIPT}"
             );
             return false;
+        }
+        self.start(path, hub)
+    }
+
+    /// Rebuild the cloud build at `path` in the background, however old
+    /// it is. Returns whether one started: not without the script, while
+    /// one runs, once one was tried for this hub executable, or when
+    /// `path` is that executable.
+    pub(super) fn rebuild(&self, path: &Path) -> bool {
+        hub_modified().is_some_and(|hub| self.start(path, hub))
+    }
+
+    /// Start a rebuild for the hub executable last changed at `hub`.
+    fn start(&self, path: &Path, hub: SystemTime) -> bool {
+        let Some(script) = self.script.clone() else {
+            return false;
         };
+        if is_hub_executable(path) {
+            return false;
+        }
         if self.tried_for.lock().replace(hub) == Some(hub) {
             return false;
         }
@@ -109,12 +160,12 @@ impl CloudBuild {
 }
 
 /// Run `script` to build and install the cloud build at `out`, within
-/// `timeout`, its output in `<out>.build.log`.
+/// `timeout`, its output in [`log_path`].
 ///
 /// # Errors
 /// The script couldn't start, failed, or took longer than `timeout`.
 pub(super) async fn run_script(script: &Path, out: &Path, timeout: Duration) -> Result<(), String> {
-    let log_path = out.with_extension("build.log");
+    let log_path = log_path(out);
     if let Some(dir) = log_path.parent() {
         tokio::fs::create_dir_all(dir)
             .await
@@ -220,17 +271,43 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         let out = dir.path().join("aura");
         let old = SystemTime::UNIX_EPOCH;
-        let build = CloudBuild::default();
-        assert!(build.rebuild_if_stale(Some(script.clone()), &out, old));
+        let build = CloudBuild::new(Some(script.clone()));
+        assert!(build.rebuild_if_stale(&out, old));
+        assert!(!build.rebuild_if_stale(&out, old), "once");
         assert!(
-            !build.rebuild_if_stale(Some(script.clone()), &out, old),
-            "once"
+            !build.rebuild(&out),
+            "nor again when a base build refuses it"
         );
         assert!(
-            !build.rebuild_if_stale(None, &out, old),
+            !CloudBuild::default().rebuild_if_stale(&out, old),
             "no script, no run"
         );
         let fresh = SystemTime::now() + Duration::from_secs(3600);
-        assert!(!CloudBuild::default().rebuild_if_stale(Some(script), &out, fresh));
+        assert!(!CloudBuild::new(Some(script)).rebuild_if_stale(&out, fresh));
+    }
+
+    #[tokio::test]
+    async fn a_refused_build_is_rebuilt_whatever_its_age_but_never_the_hub_itself() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let script = dir.path().join("build.sh");
+        std::fs::write(&script, "printf new > \"$AURA_CLOUD_BINARY_OUT\"\n")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let hub = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+        let build = CloudBuild::new(Some(script));
+        assert!(!build.rebuild(&hub), "the hub's executable");
+        assert!(!build.running());
+
+        let out = dir.path().join("aura");
+        assert!(build.rebuild(&out));
+        assert!(build.running());
+        for _ in 0..300 {
+            if !build.running() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!build.running(), "done");
+        assert_eq!(std::fs::read_to_string(&out).ok().as_deref(), Some("new"));
+        assert!(!build.rebuild(&out), "once per hub executable");
     }
 }

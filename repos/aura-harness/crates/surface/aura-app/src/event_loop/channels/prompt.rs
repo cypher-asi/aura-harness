@@ -131,6 +131,9 @@ fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str> {
         LiveState::SignIn(_) => Some("held: sign-in"),
         LiveState::PlanLimit(_) => Some("held: plan limit"),
         LiveState::Starting(_) => Some("starting"),
+        LiveState::Failed { .. } if hub.recovery.cloud_binary_wait(agent) => {
+            Some("held: cloud binary")
+        }
         LiveState::Failed { .. } if hub.recovery.is_held(agent) => Some("held: retrying"),
         LiveState::Failed { stalled: true, .. } => Some("stalled"),
         LiveState::Failed { .. } => Some("failed"),

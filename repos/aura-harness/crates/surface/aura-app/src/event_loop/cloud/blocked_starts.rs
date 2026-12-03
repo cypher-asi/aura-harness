@@ -39,6 +39,9 @@ pub(in crate::event_loop) struct StartFailure {
     pub(in crate::event_loop) why: String,
     /// Whether a new try may well work ([`aura_engine_cloud::exec_errors::is_transient`])
     pub(in crate::event_loop) transient: bool,
+    /// Whether the cloud build failed it, as it fails every start until
+    /// that file changes ([`aura_engine_cloud::CloudError::is_cloud_binary`])
+    pub(in crate::event_loop) cloud_binary: bool,
 }
 
 /// `work`, a placement, given up as failed after `limit`: its error, and
@@ -51,6 +54,7 @@ pub(super) async fn start_within<T>(
         Ok(Ok(done)) => Ok(done),
         Ok(Err(err)) => Err(StartFailure {
             transient: aura_engine_cloud::exec_errors::is_transient(&err),
+            cloud_binary: err.is_cloud_binary(),
             why: err.to_string(),
         }),
         Err(_) => Err(StartFailure {
@@ -59,6 +63,7 @@ pub(super) async fn start_within<T>(
                 limit.as_secs() / 60
             ),
             transient: true,
+            cloud_binary: false,
         }),
     }
 }
@@ -115,6 +120,7 @@ mod tests {
             Err(StartFailure {
                 why: "the machine did not start within 0 minutes".to_string(),
                 transient: true,
+                cloud_binary: false,
             })
         );
         let compile = aura_engine_cloud::CloudError::ExecFailed {
@@ -148,5 +154,38 @@ mod tests {
         ));
         let started = start_within(START_TIMEOUT, async { Ok(7) }).await;
         assert_eq!(started, Ok(7));
+    }
+
+    #[tokio::test]
+    async fn a_start_the_cloud_build_failed_says_so() {
+        let stale = aura_engine_cloud::CloudError::StaleBinary {
+            path: "/home/u/.aura/cloud/bin/aura".into(),
+            has: 1,
+            needs: 2,
+            install_to: "/home/u/.aura/cloud/bin/aura".into(),
+        };
+        let refused = start_within(START_TIMEOUT, async { Err::<(), _>(stale) }).await;
+        assert!(matches!(
+            refused,
+            Err(StartFailure {
+                transient: false,
+                cloud_binary: true,
+                ..
+            })
+        ));
+        let compile = aura_engine_cloud::CloudError::ExecFailed {
+            machine: "b".into(),
+            command: "cargo test --workspace --no-run".into(),
+            exit_code: 101,
+            stderr: "error[E0063]".into(),
+        };
+        let compile = start_within(START_TIMEOUT, async { Err::<(), _>(compile) }).await;
+        assert!(matches!(
+            compile,
+            Err(StartFailure {
+                cloud_binary: false,
+                ..
+            })
+        ));
     }
 }

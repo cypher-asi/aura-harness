@@ -256,6 +256,8 @@ fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> String {
         format!("held on a plan limit: this waits until {until}")
     } else if hub.recovery.sign_in_wait(agent).is_some() {
         "held for a sign-in: this waits until one works again".into()
+    } else if hub.recovery.cloud_binary_wait(agent) {
+        "held for the cloud binary: this waits until it is rebuilt".into()
     } else if hub.recovery.is_held(agent) {
         "held for a retry: this waits until it carries on".into()
     } else {

@@ -183,8 +183,9 @@ pub enum CloudError {
         /// The end of its stderr (e.g. the loader's complaint).
         stderr: String,
     },
-    /// The uploaded aura binary is older than this hub, found on the base
-    /// builder before the base snapshot is saved.
+    /// The aura binary to upload is older than this hub: it said so when
+    /// run here, or on the base builder before the base snapshot is
+    /// saved.
     #[error(
         "the aura binary at {} is older than this app (node protocol {has}, needs {needs}), \
          so cloud agents would lose their conversation between turns; rebuild it with \
@@ -256,6 +257,58 @@ impl CloudError {
                     .any(|word| message.contains(word))
             }
             _ => false,
+        }
+    }
+
+    /// Whether the cloud build is at fault (too new a glibc, too old a
+    /// node protocol, or not starting on the cloud image): every start
+    /// fails the same way until that file changes.
+    #[must_use]
+    pub fn is_cloud_binary(&self) -> bool {
+        matches!(
+            self,
+            Self::IncompatibleBinary { .. }
+                | Self::BinaryDoesNotRun { .. }
+                | Self::StaleBinary { .. }
+        )
+    }
+
+    /// A copy of a [`Self::is_cloud_binary`] error, given again to the
+    /// starts after it; `None` for any other.
+    pub(crate) fn cloud_binary_copy(&self) -> Option<Self> {
+        match self {
+            Self::IncompatibleBinary {
+                path,
+                needs,
+                has,
+                install_to,
+            } => Some(Self::IncompatibleBinary {
+                path: path.clone(),
+                needs: *needs,
+                has: *has,
+                install_to: install_to.clone(),
+            }),
+            Self::BinaryDoesNotRun {
+                machine,
+                exit_code,
+                stderr,
+            } => Some(Self::BinaryDoesNotRun {
+                machine: machine.clone(),
+                exit_code: *exit_code,
+                stderr: stderr.clone(),
+            }),
+            Self::StaleBinary {
+                path,
+                has,
+                needs,
+                install_to,
+            } => Some(Self::StaleBinary {
+                path: path.clone(),
+                has: *has,
+                needs: *needs,
+                install_to: install_to.clone(),
+            }),
+            _ => None,
         }
     }
 

@@ -38,15 +38,19 @@ impl SnapshotBuilder {
     ///
     /// # Errors
     ///
-    /// [`CloudError::IncompatibleBinary`] before any machine is made when
-    /// the binary needs a newer glibc than the machines have;
-    /// [`CloudError::BinaryDoesNotRun`] when it fails to start on the
-    /// builder anyway; otherwise when a build step fails.
+    /// Before any machine is made: the error the last base build refused
+    /// the same binary for, [`CloudError::IncompatibleBinary`] when it
+    /// needs a newer glibc than the machines have, and
+    /// [`CloudError::StaleBinary`] when it says here it speaks an older
+    /// node protocol than the hub. Then [`CloudError::BinaryDoesNotRun`]
+    /// or [`CloudError::StaleBinary`] when the builder finds so anyway;
+    /// otherwise when a build step fails.
     pub async fn ensure_base(&self) -> CloudResult<SnapshotRecord> {
         self.ensure_base_reported(&BootReporter::none()).await
     }
 
-    /// [`Self::ensure_base`], showing a build on `boot`.
+    /// [`Self::ensure_base`], showing a build on `boot`. The binary is
+    /// read only when the base is built: a cached base needs none.
     ///
     /// # Errors
     ///
@@ -54,7 +58,6 @@ impl SnapshotBuilder {
     pub async fn ensure_base_reported(&self, boot: &BootReporter) -> CloudResult<SnapshotRecord> {
         let gate = self.gate(BASE_SNAPSHOT);
         let _building = wait_for(&gate, BASE_SNAPSHOT, boot).await;
-        let local = self.local_binary().await?;
         // Not the build itself: a new build reaches new machines before
         // their first claim (`ProvisionRequest::update_to`), so a base
         // isn't rebuilt (and every project snapshot after it) for each
@@ -62,7 +65,6 @@ impl SnapshotBuilder {
         // can't be claimed to be updated.
         let version = base_key(&self.aura_version, aura_core_protocol::cloud::NODE_PROTOCOL);
         let fingerprint = base_fingerprint(self.size, &version);
-        let built_with = local.as_ref().map(|local| local.digest.clone());
         let current = self.record(BASE_SNAPSHOT).await;
         if self.usable(current.as_ref(), &fingerprint, boot).await? {
             if let Some(record) = current {
@@ -73,20 +75,25 @@ impl SnapshotBuilder {
                 return Ok(record);
             }
         }
-        boot.fact(
-            "base image",
-            format!(
-                "{BASE_SNAPSHOT}: building ({}, aura {version})",
-                rebuild_reason(current.as_ref(), &fingerprint, false)
-            ),
-        );
-        let steps = base_steps(local, &self.home)?;
-        self.build_base((fingerprint, built_with), steps, boot)
-            .await
+        let local = self.local_binary().await?;
+        let built_with = local.as_ref().map(|local| local.digest.clone());
+        let outcome: CloudResult<SnapshotRecord> = async {
+            let steps = self.binary_steps(local, boot).await?;
+            boot.fact(
+                "base image",
+                format!(
+                    "{BASE_SNAPSHOT}: building ({}, aura {version})",
+                    rebuild_reason(current.as_ref(), &fingerprint, false)
+                ),
+            );
+            self.build_base((fingerprint, built_with.clone()), steps, boot)
+                .await
+        }
+        .await;
+        self.remember_binary(built_with.as_deref(), &outcome, boot);
+        outcome
     }
 
-    /// The binary to upload, read and inspected off the async runtime;
-    /// `None` when the base packages install it.
     /// The file of the aura build machines get, when the hub uploads one.
     pub(crate) fn binary_path(&self) -> Option<std::path::PathBuf> {
         match &self.binary {
@@ -95,6 +102,8 @@ impl SnapshotBuilder {
         }
     }
 
+    /// The binary to upload, read and inspected off the async runtime;
+    /// `None` when the base packages install it.
     pub(crate) async fn local_binary(&self) -> CloudResult<Option<LocalBinary>> {
         match &self.binary {
             AuraBinary::Upload(path) => {
@@ -258,25 +267,36 @@ impl SnapshotBuilder {
         self.store(project_id, record.clone()).await?;
         Ok(record)
     }
-}
 
-/// The steps that put `local` on the base builder and check it starts
-/// there; none when the base packages install aura.
-fn base_steps(local: Option<LocalBinary>, home: &Path) -> CloudResult<Vec<Step>> {
-    let mut steps = Vec::new();
-    if let Some(local) = local {
-        local.ensure_loads_on_machines(home)?;
-        steps.push(Step::Upload {
-            path: "/tmp/aura".into(),
-            bytes: local.bytes,
-        });
-        steps.push(Step::Run {
-            command: "sudo install -m 0755 /tmp/aura /usr/local/bin/aura && rm -f /tmp/aura".into(),
-            timeout: SHORT_STEP_TIMEOUT,
-        });
-        steps.push(Step::CheckBinary { source: local.path });
+    /// The steps that put `local` on the base builder and check it starts
+    /// there; none when the base packages install aura. Refused before
+    /// any machine is made when the last base build refused the same
+    /// file, it needs a newer glibc than the machines have, or it says
+    /// here it speaks an older node protocol than the hub.
+    async fn binary_steps(
+        &self,
+        local: Option<LocalBinary>,
+        boot: &BootReporter,
+    ) -> CloudResult<Vec<Step>> {
+        let Some(local) = local else {
+            return Ok(Vec::new());
+        };
+        self.refuse_binary_again(&local, boot)?;
+        local.ensure_loads_on_machines(&self.home)?;
+        local.ensure_speaks_protocol(&self.home).await?;
+        Ok(vec![
+            Step::Upload {
+                path: "/tmp/aura".into(),
+                bytes: local.bytes,
+            },
+            Step::Run {
+                command: "sudo install -m 0755 /tmp/aura /usr/local/bin/aura && rm -f /tmp/aura"
+                    .into(),
+                timeout: SHORT_STEP_TIMEOUT,
+            },
+            Step::CheckBinary { source: local.path },
+        ])
     }
-    Ok(steps)
 }
 
 /// What of aura the base snapshot's fingerprint holds: its version and

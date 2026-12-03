@@ -7,7 +7,8 @@
 //!   cloud start retry ([`Hold`]).
 //! - Every retry is capped ([`MAX_TURN_RETRIES`], [`MAX_START_RETRIES`],
 //!   [`MAX_BLOCKED_START_RETRIES`]); past the cap the caller fails the
-//!   agent as before.
+//!   agent as before. A start the cloud build failed isn't tried at all
+//!   until that build changes, so it waits without a cap.
 //! - A sign-in pause ends only once it is cleared (a model call worked,
 //!   or the user signed in) and its cooldown is over. The cooldown is
 //!   0 for an agent's first pause, then 2 minutes doubling up to 30 for
@@ -69,6 +70,9 @@ pub(crate) enum Hold {
         /// Its project failed the start, not its machine
         blocked: bool,
     },
+    /// The cloud build failed its start, as it fails every start: it
+    /// starts again once that build `changed`
+    CloudBinary { why: String, changed: bool },
 }
 
 impl Hold {
@@ -84,6 +88,7 @@ impl Hold {
                 *cleared || until.is_some_and(|until| now >= until)
             }
             Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
+            Self::CloudBinary { changed, .. } => *changed,
         }
     }
 }
@@ -213,6 +218,44 @@ impl Recovery {
             },
         );
         Some((attempt, wait))
+    }
+
+    /// Hold `agent`, whose cloud start the cloud build failed (`why`),
+    /// until that build changes ([`Self::cloud_binary_changed`]). Not a
+    /// retry: nothing is tried meanwhile, so there is no cap.
+    pub(crate) fn hold_for_cloud_binary(&self, agent: AgentId, why: &str) {
+        self.state().held.insert(
+            agent,
+            Hold::CloudBinary {
+                why: why.to_string(),
+                changed: false,
+            },
+        );
+    }
+
+    /// Whether any start waits for the cloud build to change.
+    pub(crate) fn waits_for_cloud_binary(&self) -> bool {
+        self.state()
+            .held
+            .values()
+            .any(|hold| matches!(hold, Hold::CloudBinary { .. }))
+    }
+
+    /// Whether `agent`'s start waits for the cloud build to change.
+    pub(crate) fn cloud_binary_wait(&self, agent: AgentId) -> bool {
+        matches!(
+            self.state().held.get(&agent),
+            Some(Hold::CloudBinary { .. })
+        )
+    }
+
+    /// The cloud build changed: every start waiting for it goes on.
+    pub(crate) fn cloud_binary_changed(&self) {
+        for hold in self.state().held.values_mut() {
+            if let Hold::CloudBinary { changed, .. } = hold {
+                *changed = true;
+            }
+        }
     }
 
     /// A model call of `agent` worked: its sign-in works, and so does

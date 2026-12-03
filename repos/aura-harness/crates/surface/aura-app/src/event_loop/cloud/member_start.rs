@@ -101,24 +101,35 @@ pub(in crate::event_loop) async fn settle_start(state: &mut LoopState<'_>, agent
         let now = aura_core_types::time::now_ms();
         state.hub.status.block_start(agent, &failure.why, now);
     }
-    if !hold_failed_start(state, agent, &failure.why, !failure.transient, None).await {
+    if !hold_failed_start(state, agent, &failure, None).await {
         fail_cloud_start(state, agent, &failure.why, None).await;
     }
     true
 }
 
-/// Hold `agent`, whose start failed because of `why` (its project's doing
-/// when `blocked`), for a retry with its work kept, telling its chat and
-/// row so. Returns whether it is held: past the retries' cap it is not.
+/// Hold `agent`, whose start failed, with its work kept, telling its chat
+/// and row so: until the cloud build changes when that build failed it,
+/// else for a retry. Returns whether it is held: past the retries' cap it
+/// is not.
 async fn hold_failed_start(
     state: &LoopState<'_>,
     agent: AgentId,
-    why: &str,
-    blocked: bool,
+    failure: &StartFailure,
     console: Option<&BootConsoleUi>,
 ) -> bool {
-    let Some(retry) = crate::event_loop::recover::hold_start(state, agent, why, blocked) else {
-        return false;
+    let why = &failure.why;
+    let retry = if failure.cloud_binary {
+        let rebuild_log = state
+            .cloud
+            .hub()
+            .and_then(|hub| hub.cloud_binary_rebuild_log());
+        crate::event_loop::recover::hold_for_cloud_binary(state, agent, why, rebuild_log.as_deref())
+    } else {
+        let blocked = !failure.transient;
+        let Some(retry) = crate::event_loop::recover::hold_start(state, agent, why, blocked) else {
+            return false;
+        };
+        retry
     };
     let note = format!("{} {retry}", failed_start_note(why));
     state.hub.status.fail(agent, &note);
@@ -207,6 +218,17 @@ impl CloudState {
         let failure = StartFailure {
             why: why.to_string(),
             transient,
+            cloud_binary: false,
+        };
+        self.shared.failed_starts.lock().insert(agent, failure);
+    }
+
+    /// [`Self::fail_test_start`], the cloud build failing it.
+    pub(in crate::event_loop) fn fail_test_start_for_binary(&self, agent: AgentId, why: &str) {
+        let failure = StartFailure {
+            why: why.to_string(),
+            transient: false,
+            cloud_binary: true,
         };
         self.shared.failed_starts.lock().insert(agent, failure);
     }

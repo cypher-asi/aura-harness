@@ -240,6 +240,7 @@ fn ack_error(frame: MeshFrame) -> Option<String> {
 
 mod after_update;
 mod boundaries;
+mod cloud_binary;
 mod disk_full;
 mod domain_moved;
 mod github;

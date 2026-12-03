@@ -349,6 +349,40 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
     assert!(!why.contains("Retrying"), "{why}");
 }
 
+#[tokio::test]
+async fn a_start_the_cloud_binary_failed_waits_for_it_to_change() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    subagents::lock(&fixture.hub.cloud_members).insert(member);
+    state.cloud.begin_test_move(member);
+    state.hub.status.set_starting(member, true);
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+
+    let stale = "the aura binary at /home/u/.aura/cloud/bin/aura is older than this app \
+                 (node protocol 1, needs 2)";
+    state.cloud.fail_test_start_for_binary(member, stale);
+    cloud::handle_ended(&mut state, cloud::Ended::Move(member)).await;
+    assert!(state.hub.recovery.cloud_binary_wait(member));
+    assert_eq!(state.queued.len(member), 1, "the work is kept");
+    assert!(notices.try_recv().is_err(), "nobody told it failed");
+    let why = state.hub.status.failure(member).unwrap();
+    assert!(why.contains("once the cloud binary changes"), "{why}");
+    assert!(!why.contains("Retrying the start in"), "{why}");
+
+    // No wait lets it go: a try would fail the same way.
+    tick_at(&mut state, now() + 24 * 60 * MINUTE_MS).await;
+    assert!(state.hub.recovery.cloud_binary_wait(member));
+
+    state.hub.recovery.cloud_binary_changed();
+    tick_at(&mut state, now()).await;
+    assert!(!state.hub.recovery.is_held(member), "tried again");
+}
+
 /// The model trouble the recovery tests ask for: a revoked sign-in or a
 /// provider timeout on the turn that says so ("sign-in revoked",
 /// "provider timeout once"), or on every turn after one that did

@@ -614,14 +614,25 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   updated when next idle. Each turn logs `cloud turn's commit tools` with
   both builds and the decision.
 - A cloud build older than the hub's own executable is **rebuilt by the
-  hub** (`hub/cloud_build.rs`): it runs `scripts/build-cloud-binary.sh`
-  from the source tree it was built from, in the background, with a
-  one-hour limit and its output in `<build>.build.log`. One rebuild at a
-  time, and one try per hub executable, so a failing build doesn't loop.
-  The script installs through a rename; the hub's next read sees the new
-  build and updates machines before their next turn. Only file times
-  are compared, so rebuilding the hub after pulling is what triggers it.
-  A hub without its source tree only warns.
+  hub** (`snapshots/cloud_build.rs`) as soon as the hub starts: it runs
+  `scripts/build-cloud-binary.sh` from the source tree it was built
+  from, in the background, with a one-hour limit and its output in
+  `<build>.build.log`. One rebuild at a time, and one try per hub
+  executable, so a failing build doesn't loop. The script installs
+  through a rename; the hub's next read sees the new build and updates
+  machines before their next turn. Only file times are compared, so
+  rebuilding the hub after pulling is what triggers it. A hub without
+  its source tree only warns, and the hub's own executable is never
+  rebuilt over.
+- A cloud build a **base build refuses** (it says it speaks an older
+  node protocol, needs a newer glibc, or doesn't start on the image) is
+  asked its protocol on the hub's computer first, so most refusals need
+  no builder, and is remembered by its digest (`snapshots/refused.rs`):
+  every start after it is refused at once until the file changes. The
+  refusal also starts a rebuild, whatever the file's age, within the
+  same one try per hub executable. A member whose start was refused
+  that way waits, its work queued, until the app sees the file change
+  (`CloudHub::cloud_binary_changed`), with no retry cap.
 - Without a cloud build to compare (the machines run an installed aura),
   only the `git_ship` rule applies.
 
@@ -1114,8 +1125,9 @@ member did and act on its members (`coordinator_view/troubles.rs`,
 `member_log/`, `members/`, `agents/coordinated.rs`).
 
 **Held members look held.** The `<channel>` block's member lines say
-`held: sign-in`, `held: plan limit`, `held: retrying`, `starting`,
-`stalled` or `failed` where they used to say `free`; a working or free
+`held: sign-in`, `held: plan limit`, `held: cloud binary`,
+`held: retrying`, `starting`, `stalled` or `failed` where they used to
+say `free`; a working or free
 member's line is as before. `get_agent_state` says `waiting on a plan
 limit` with why, and `assign` to a held member says its work waits until
 the limit resets, or, when its error names no reset, until a model call

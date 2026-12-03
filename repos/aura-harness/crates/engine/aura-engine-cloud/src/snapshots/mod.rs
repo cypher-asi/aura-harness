@@ -27,14 +27,22 @@
 //! project's ledger; the previous snapshot (if any) stays in use.
 //! Builders also carry a delete-after of [`BUILDER_TTL_SECS`], so a hub
 //! that dies mid-build leaves nothing running for long.
+//!
+//! A base build that refuses the cloud build (too old a node protocol,
+//! too new a glibc, or not starting on the image) is remembered: later
+//! starts are refused at once, without a builder, until the file changes
+//! (`refused.rs`), and the hub rebuilds it meanwhile when it has its
+//! source tree (`cloud_build.rs`).
 
 mod binary;
 mod build;
 mod build_watch;
+mod cloud_build;
 mod ensure;
 mod fingerprint;
 mod index;
 mod project;
+mod refused;
 mod reuse;
 mod save;
 mod source;
@@ -170,6 +178,11 @@ pub struct SnapshotBuilder {
     /// The projects whose next snapshot builds in the background
     /// ([`reuse`]).
     rebuilding: tokio::sync::watch::Sender<HashSet<String>>,
+    /// The cloud build the last base build refused, refused again until
+    /// it changes ([`refused`])
+    refused: parking_lot::Mutex<Option<refused::RefusedBinary>>,
+    /// Rebuilds of the cloud build ([`cloud_build`])
+    cloud_build: cloud_build::CloudBuild,
 }
 
 impl SnapshotBuilder {
@@ -189,6 +202,13 @@ impl SnapshotBuilder {
             aura_version,
             binary,
         } = settings;
+        // Tests never run the real script: a stand-in binary older than
+        // the test executable would start a cargo build.
+        let script = if cfg!(test) {
+            None
+        } else {
+            cloud_build::source_script()
+        };
         Self {
             provider,
             ledger,
@@ -203,7 +223,17 @@ impl SnapshotBuilder {
             gates: parking_lot::Mutex::default(),
             failed: parking_lot::Mutex::default(),
             rebuilding: tokio::sync::watch::Sender::new(HashSet::new()),
+            refused: parking_lot::Mutex::default(),
+            cloud_build: cloud_build::CloudBuild::new(script),
         }
+    }
+
+    /// [`Self::new`], rebuilding the cloud build with `script` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn rebuilding_with(mut self, script: PathBuf) -> Self {
+        self.cloud_build = cloud_build::CloudBuild::new(Some(script));
+        self
     }
 
     /// The gate of snapshot `key` ([`Self::gates`]).
@@ -233,6 +263,8 @@ mod base_key_tests;
 mod build_once_tests;
 #[cfg(test)]
 mod pending_tests;
+#[cfg(test)]
+mod refused_tests;
 #[cfg(test)]
 mod repos_tests;
 #[cfg(test)]

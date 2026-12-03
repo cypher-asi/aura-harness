@@ -2,10 +2,16 @@
 //! for the machines, and whether that build can start there.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use aura_core_protocol::cloud::NODE_PROTOCOL;
 
 use crate::error::{CloudError, CloudResult};
 use crate::glibc::{self, GlibcVersion, MACHINE_GLIBC};
 use crate::provider::ExecOutput;
+
+/// How long the binary may take to say its node protocol here.
+const PROTOCOL_HERE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The first 16 hex characters of `path`'s blake3 hash. Blocking.
 ///
@@ -49,6 +55,27 @@ pub(super) fn printed_protocol(output: &ExecOutput) -> u32 {
     output.stdout_text().trim().parse().unwrap_or(0)
 }
 
+/// The node protocol the binary at `path` says it speaks when run here,
+/// as [`CHECK_PROTOCOL`] asks it on a builder; `None` when it can't run
+/// here (a build for another architecture), fails, or doesn't answer in
+/// time.
+async fn protocol_here(path: &Path) -> Option<u32> {
+    let run = tokio::process::Command::new(path)
+        .args(["node", "protocol"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(PROTOCOL_HERE_TIMEOUT, run)
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
 /// The aura binary to upload, read once for its digest, its glibc needs
 /// and the upload itself.
 pub(crate) struct LocalBinary {
@@ -71,6 +98,21 @@ impl LocalBinary {
             digest,
             glibc,
         })
+    }
+
+    /// [`CloudError::StaleBinary`] when it runs here and says it speaks
+    /// an older node protocol than the hub. One that can't run here is
+    /// left to the builder's check.
+    pub(super) async fn ensure_speaks_protocol(&self, home: &Path) -> CloudResult<()> {
+        match protocol_here(&self.path).await {
+            Some(has) if has < NODE_PROTOCOL => Err(CloudError::StaleBinary {
+                path: self.path.clone(),
+                has,
+                needs: NODE_PROTOCOL,
+                install_to: cloud_binary_path(home),
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// [`CloudError::IncompatibleBinary`] when the machines' glibc is

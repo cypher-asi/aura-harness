@@ -276,8 +276,7 @@ impl CloudHub {
                 return Some(seen.digest);
             }
         }
-        self.cloud_build
-            .rebuild_if_stale(super::cloud_build::source_script(), &path, modified);
+        self.snapshots.rebuild_binary_if_stale(&path, modified);
         let reading = path.clone();
         let digest = tokio::task::spawn_blocking(move || crate::snapshots::binary_digest(&reading))
             .await
@@ -290,6 +289,25 @@ impl CloudHub {
             digest: digest.clone(),
         });
         Some(digest)
+    }
+
+    /// Whether the cloud build is no longer the one the last base build
+    /// refused, or none is refused: starts that failed for it may try
+    /// again. Reads the file only when its size or time changed.
+    pub async fn cloud_binary_changed(&self) -> bool {
+        let Some(refused) = self.snapshots.refused_binary() else {
+            return true;
+        };
+        self.hub_build()
+            .await
+            .is_none_or(|digest| digest != refused)
+    }
+
+    /// Where the rebuild of the cloud build under way writes its output,
+    /// while one runs.
+    #[must_use]
+    pub fn cloud_binary_rebuild_log(&self) -> Option<std::path::PathBuf> {
+        self.snapshots.binary_rebuild_log()
     }
 
     /// Whether `agent`'s node can commit and ship this turn: it offers

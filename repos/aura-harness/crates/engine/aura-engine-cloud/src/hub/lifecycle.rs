@@ -84,7 +84,6 @@ impl CloudHub {
             reconnect_delays: Mutex::new(super::RECONNECT_DELAYS.to_vec()),
             updates: Mutex::new(HashMap::new()),
             hub_build: Mutex::new(None),
-            cloud_build: super::cloud_build::CloudBuild::default(),
             quiet: Mutex::new(HashMap::new()),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
@@ -122,7 +121,9 @@ impl CloudHub {
     /// timers. `keep` are the agents that still exist (hex). What the
     /// machines made while no hub watched is copied in the background;
     /// the turns they were asked for are followed with
-    /// [`Self::follow_turn`] ([`Self::unfinished_turns`]).
+    /// [`Self::follow_turn`] ([`Self::unfinished_turns`]). A cloud build
+    /// older than the hub starts rebuilding now, not when a turn first
+    /// reads it.
     pub async fn start(self: &Arc<Self>, keep: &HashSet<String>) {
         self.start_reported(keep, &BootReporter::none()).await;
     }
@@ -130,6 +131,8 @@ impl CloudHub {
     /// [`Self::start`], showing on `boot` each machine it takes back and
     /// the sweep, as the [`BootStage::Connect`] stage's waits.
     pub async fn start_reported(self: &Arc<Self>, keep: &HashSet<String>, boot: &BootReporter) {
+        let hub = Arc::clone(self);
+        tokio::spawn(async move { hub.hub_build().await });
         let placed = self.placed();
         let kept = placed.iter().filter(|(hex, _)| keep.contains(hex)).count();
         if kept > 0 {
