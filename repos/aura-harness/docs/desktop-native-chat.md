@@ -481,14 +481,28 @@ the reason is given.
     before it are laid out once. A streamed 2,000-line reply makes one
     layout per line plus about two per frame
     (`shell/bench/stream.rs::a_streamed_reply_lays_out_each_line_once`;
-    keyed by revision it made 104,283). The block's glyphs are still
-    written again each frame it changes, which the bench shows is within
-    decision 6, so the cache of written quads the plan held in reserve
-    was not built: `native_chat_stream_timings` (release, 4 cores) puts a
-    chunk on screen in p50 0.97 ms and p99 1.5 ms for a 200-line reply,
-    and p50 4.3 ms, p99 9.5 ms, max 12.1 ms at the end of a 2,000-line
-    one. Should longer replies miss 16 ms, the next step is keeping each
-    written layout's quads by its `Arc` and the atlas's generation. The
+    keyed by revision it made 104,283). At first the block's glyphs
+    were still written again each frame it changed:
+    `native_chat_stream_timings` (release, 4 cores) put a chunk on
+    screen in p50 0.97 ms and p99 1.5 ms for a 200-line reply, and
+    p50 4.3 ms, p99 9.5 ms, max 12.1 ms at the end of a 2,000-line
+    one. Ten runs on an idle 4-core machine later put the 2,000-line
+    reply at p50 7.1 ms, p95 13.7 ms and p99 15.5 ms (14.4 to 16.6),
+    nearly all of it in writing that one block's 2,000 paragraphs
+    again each frame (4 ms mean, 9.5 ms p99) and copying all their
+    quads into the frame. So a block painted at a new revision now
+    keeps the quads and spots of the elements it shares from the start
+    with the revision painted before (an element's quads depend only
+    on itself and where the ones before it end) and paints from the
+    first that differs (`chat/kept.rs`, `Pen::block`); a user's block,
+    whose band is sized to it, is still painted whole. Each block
+    keeps where each element's quads begin, so only the elements on
+    screen and one either side go into the frame
+    (`Painted::lowered_into`). Over ten runs on the same idle machine
+    the 2,000-line reply is at p50 2.0 ms, p95 3.4 ms, p99 3.9 ms
+    (3.3 to 4.6), max 4.9 to 10.9 ms, and the 200-line one at p99
+    1.9 ms; most of what is left is the App laying the conversation
+    out in cells. The
     spinner and the working line are painted from `HostedChat::tail`
     each frame and cost nothing measurable.
 19. **Native input (phase 9b).** The App keeps laying the input out in
@@ -581,8 +595,8 @@ the reason is given.
 | 5 | Landed: pixel scrolling from the App's rows through the anchor block's share (decision 14), the slide scaled to the block, the end kept filled, the jump flash; `shell/bench/scroll.rs::native_chat_scroll_timings` (debug build: a quarter row p99 5.9 ms, a notch p99 8.4 ms) |
 | 6 | Landed: hover, the hand and text cursors, links, copy buttons, step toggles and attachments by click (decision 15); thumbnails decoded off the window thread into the atlas. The fold animation on toggles came with the follow-ups (decision 23) |
 | 7 | Landed: selection by drag, double and triple click, past the edge while scrolling, shaded under the text; Ctrl+C and Ctrl+Shift+C copy it from the doc (decisions 16 and 17). The grid's copy no longer reads blank cells for the chat |
-| 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18) |
+| 8 | Landed: layouts kept by content, each streamed line laid out once; chunk to frame p99 9.5 ms on a 2,000-line reply (decision 18). Later, with the quads of a block's unchanged elements kept from the revision before and only the elements on screen drawn: p99 3.9 ms, against 15.5 ms before, on an idle 4-core machine (decision 18) |
 | 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
 | 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: removing the prose-packing path after the release |
-| Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms |
+| Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
 | Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |

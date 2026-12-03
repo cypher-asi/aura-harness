@@ -60,7 +60,7 @@ pub fn place(
     view: &HostedChat,
     space: Spacing,
     scroll: Scroll,
-    height_of: &mut dyn FnMut(&ChatBlock) -> f32,
+    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> Placed {
     let blocks = &view.doc.blocks;
     let anchor = view.anchor.filter(|_| !view.following).and_then(|anchor| {
@@ -90,7 +90,7 @@ fn from_anchor(
     space: Spacing,
     scroll: Scroll,
     (first, anchor): (usize, ChatAnchor),
-    height_of: &mut dyn FnMut(&ChatBlock) -> f32,
+    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
     let gap = space.gap;
     let above = if first > 0 { gap } else { 0.0 };
@@ -121,7 +121,7 @@ fn follow(
     blocks: &[Arc<ChatBlock>],
     space: Spacing,
     scroll: Scroll,
-    height_of: &mut dyn FnMut(&ChatBlock) -> f32,
+    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
     let limit = scroll.limit(space);
     let head = (blocks.iter())
@@ -148,7 +148,7 @@ fn from_end(
     space: Spacing,
     top: f32,
     end: f32,
-    height_of: &mut dyn FnMut(&ChatBlock) -> f32,
+    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> Placed {
     let mut y = end;
     let mut placed = Vec::new();

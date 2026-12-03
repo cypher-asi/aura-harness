@@ -170,7 +170,7 @@ fn the_sent_message_holds_still_until_the_reply_reaches_the_room_below() {
     for step in 1..120 {
         #[allow(clippy::cast_precision_loss)]
         let reply = step as f32 * 5.0;
-        let heights = &mut |block: &ChatBlock| if block.id == 7 { reply } else { 40.0 };
+        let heights = &mut |block: &Arc<ChatBlock>| if block.id == 7 { reply } else { 40.0 };
         let placed = place(&view, space, scroll(0.0, room), heights);
         let reply_top = top_of(&placed, 7).expect("the reply shows");
         let end = reply_top + reply;
