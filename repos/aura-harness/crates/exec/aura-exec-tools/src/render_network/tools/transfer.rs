@@ -8,7 +8,8 @@ use super::{RenderOp, RenderSession};
 use crate::render_network::api::Renderer;
 use crate::render_network::transfer::{
     check_room, inspect, is_there, renders_dir, run_download, run_upload, upload_path,
-    DownloadPlan, OutputFile, TransferHandle, TransferKind, UploadPlan, UploadRequest, RENDERS_DIR,
+    DownloadPlan, OutputFile, TransferHandle, TransferKind, TransferLimits, Transfers, UploadPlan,
+    UploadRequest, RENDERS_DIR,
 };
 use crate::render_network::RenderError;
 use serde_json::{json, Value};
@@ -32,7 +33,7 @@ fn workspace(session: &RenderSession, tool: &str) -> Result<PathBuf, RenderError
 }
 
 /// Run blocking `work` (file checks) off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     tool: &str,
     work: impl FnOnce() -> Result<T, RenderError> + Send + 'static,
 ) -> Result<T, RenderError> {
@@ -42,14 +43,14 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// What `upload_scene` sends: the file and Render's request for it.
-struct CheckedUpload {
-    file: PathBuf,
-    request: UploadRequest,
+pub(crate) struct CheckedUpload {
+    pub(crate) file: PathBuf,
+    pub(crate) request: UploadRequest,
 }
 
 /// Check the archive `args` name, in `workspace`.
-async fn check_upload(
-    session: &RenderSession,
+pub(crate) async fn check_upload(
+    limits: TransferLimits,
     tool: &str,
     args: &Value,
     workspace: PathBuf,
@@ -57,7 +58,6 @@ async fn check_upload(
     let path = args::string(tool, args, "path")?;
     let renderer = args::renderer(tool, args)?;
     let name = args::optional_string(tool, args, "name")?;
-    let limits = session.transfer_limits;
     let owned_tool = tool.to_string();
     let (file, archive) = blocking(tool, move || {
         let file = upload_path(&owned_tool, &workspace, &path)?;
@@ -84,13 +84,13 @@ async fn check_upload(
     })
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-const fn renderer_name(renderer: Renderer) -> &'static str {
+pub(crate) const fn renderer_name(renderer: Renderer) -> &'static str {
     match renderer {
         Renderer::Cycles => "cycles",
         Renderer::Octane => "octane",
@@ -114,7 +114,7 @@ pub(super) async fn upload_scene(
 ) -> Result<Value, RenderError> {
     let tool = RenderSession::tool(RenderOp::UploadScene);
     let workspace = workspace(session, &tool)?;
-    let checked = check_upload(session, &tool, args, workspace).await?;
+    let checked = check_upload(session.transfer_limits, &tool, args, workspace).await?;
     let request = checked.request;
     let handle = session
         .transfers
@@ -237,7 +237,7 @@ pub(super) async fn plan_download(
 
 /// The files of `plan` not yet in `dir`, and the bytes they hold when
 /// every size is known.
-pub(super) async fn still_missing(dir: &Path, plan: &DownloadPlan) -> (usize, Option<u64>) {
+pub(crate) async fn still_missing(dir: &Path, plan: &DownloadPlan) -> (usize, Option<u64>) {
     let mut missing = 0usize;
     let mut bytes = Some(0u64);
     for file in &plan.files {
@@ -253,21 +253,20 @@ pub(super) async fn still_missing(dir: &Path, plan: &DownloadPlan) -> (usize, Op
 }
 
 /// Whether `bytes` fit the download limit and the disk under `dir`.
-pub(super) async fn check_download_room(
-    session: &RenderSession,
+pub(crate) async fn check_download_room(
+    (transfers, limit): (&Transfers, u64),
     tool: &str,
     dir: &Path,
     bytes: Option<u64>,
 ) -> Result<(), RenderError> {
     let Some(bytes) = bytes else { return Ok(()) };
-    let limit = session.transfer_limits.max_download_bytes;
     if bytes > limit {
         return Err(RenderError::transfer_limit(
             tool,
             format!("the frames are {bytes} bytes and downloads are limited to {limit} (max_download_gb)"),
         ));
     }
-    let disk = session.transfers.disk();
+    let disk = transfers.disk();
     let owned = dir.to_path_buf();
     let free = tokio::task::spawn_blocking(move || disk.available(&owned))
         .await
@@ -297,7 +296,8 @@ pub(super) async fn download_outputs(
             "already_there": plan.files.len(), "waiting_for_approval": waiting,
         }));
     }
-    check_download_room(session, &tool, &dir, bytes).await?;
+    let limit = session.transfer_limits.max_download_bytes;
+    check_download_room((&session.transfers, limit), &tool, &dir, bytes).await?;
     let parts = u32::try_from(plan.files.len()).ok();
     let handle = session
         .transfers
@@ -358,9 +358,18 @@ async fn download_task(
 }
 
 pub(super) fn status(session: &RenderSession, args: &Value) -> Result<Value, RenderError> {
+    status_of(&session.transfers, &session.agent, args)
+}
+
+/// `agent`'s transfers in `table`, or the one `args` names.
+pub(crate) fn status_of(
+    table: &Transfers,
+    agent: &str,
+    args: &Value,
+) -> Result<Value, RenderError> {
     let tool = RenderSession::tool(RenderOp::TransferStatus);
     let wanted = args::optional_string(&tool, args, "transfer_id")?;
-    let mut transfers = session.transfers.of_agent(&session.agent);
+    let mut transfers = table.of_agent(agent);
     if let Some(id) = &wanted {
         transfers.retain(|view| &view.id == id);
         if transfers.is_empty() {

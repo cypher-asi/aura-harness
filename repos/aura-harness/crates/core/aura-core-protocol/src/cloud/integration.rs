@@ -34,6 +34,25 @@ pub struct HubTool {
     pub read_only: bool,
     /// How long the hub gives it, in milliseconds.
     pub timeout_ms: u64,
+    /// When set, the node runs the tool itself and asks the hub only for
+    /// the steps that need the credential (phase R4): a transfer moves
+    /// bytes that live on the machine. A node that doesn't know the
+    /// field calls the hub as for any tool, and the hub refuses it,
+    /// asking for an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_transfer: Option<NodeTransfer>,
+}
+
+/// Which transfer step a node runs itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeTransfer {
+    /// Upload an archive from the machine's workspace
+    Upload,
+    /// Download a job's frames into the machine's workspace
+    Download,
+    /// The machine's own transfers
+    Status,
 }
 
 /// A node's request that the hub run one integration tool.
@@ -123,5 +142,27 @@ mod tests {
         )
         .expect("parse");
         assert!(!tool.read_only);
+        assert_eq!(
+            tool.node_transfer, None,
+            "an older hub's tool runs on the hub"
+        );
+    }
+
+    #[test]
+    fn a_node_transfer_round_trips_and_is_left_out_when_unset() {
+        let mut tool = HubTool {
+            name: "render_network_upload_scene".to_string(),
+            description: "d".to_string(),
+            input_schema: serde_json::json!({}),
+            read_only: false,
+            timeout_ms: 30_000,
+            node_transfer: Some(NodeTransfer::Upload),
+        };
+        let text = serde_json::to_string(&tool).expect("serialize");
+        assert!(text.contains(r#""node_transfer":"upload""#), "{text}");
+        assert_eq!(serde_json::from_str::<HubTool>(&text).expect("parse"), tool);
+        tool.node_transfer = None;
+        let text = serde_json::to_string(&tool).expect("serialize");
+        assert!(!text.contains("node_transfer"), "{text}");
     }
 }
