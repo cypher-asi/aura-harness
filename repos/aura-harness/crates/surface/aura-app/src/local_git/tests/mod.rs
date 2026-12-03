@@ -4,6 +4,7 @@
 
 mod parse;
 mod review_repos;
+mod sweep_repos;
 mod sync_repos;
 
 use super::observe::Repo;

@@ -35,7 +35,8 @@ pub(super) enum Step {
     Panels,
     /// The cloud hub, and the cloud agents it runs
     Cloud,
-    /// What the last run cut short: turns, owed reports, queues
+    /// What the last run cut short: turns, owed reports, queues, and the
+    /// worktrees archived agents left
     Resume,
     /// The run trace's history and the model picker
     Extras,
@@ -101,6 +102,7 @@ impl Startup {
                 if let Some(restored) = self.restored.take() {
                     inbox::resume_saved(state, restored).await;
                 }
+                agents::release_archived(&state.hub).await;
             }
             Step::Extras => {
                 state.hub.traces.send_history(active).await;

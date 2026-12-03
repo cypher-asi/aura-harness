@@ -4,7 +4,9 @@ use crate::local_git::observe::{
     clashes, parse_counts, parse_status, parse_worktrees, Observation, Worktree,
 };
 use crate::local_git::review::valid_branch;
-use crate::local_git::sync::{decide, Block, Decision};
+use crate::local_git::sweep::{candidates, is_member_branch, parse_refs, Ref};
+use crate::local_git::sync::{decide, decide_with, recovery_branch, Block, Decision};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 fn behind(checkout: Option<&str>) -> Observation {
@@ -78,7 +80,7 @@ fn decide_blocks_what_would_clash_or_lose_work() {
         ..behind(None)
     };
     assert_eq!(
-        decide(&diverged),
+        decide_with(&diverged, false),
         Decision::Blocked(Block::Diverged {
             ahead: 1,
             behind: 2
@@ -89,6 +91,94 @@ fn decide_blocks_what_would_clash_or_lose_work() {
         ..behind(None)
     };
     assert!(matches!(decide(&no_origin), Decision::Unavailable(_)));
+}
+
+#[test]
+fn decide_recovers_a_diverged_target_only_where_a_fast_forward_would_go() {
+    let diverged = |checkout| Observation {
+        ahead: 3,
+        ..behind(checkout)
+    };
+    assert_eq!(decide_with(&diverged(None), true), Decision::Recover(None));
+    assert_eq!(
+        decide_with(&diverged(Some("/repo")), true),
+        Decision::Recover(Some(PathBuf::from("/repo")))
+    );
+    let clash = Observation {
+        dirty: vec!["src/lib.rs".to_string()],
+        ..diverged(Some("/repo"))
+    };
+    assert!(matches!(
+        decide_with(&clash, true),
+        Decision::Blocked(Block::Clash { .. })
+    ));
+    let merging = Observation {
+        in_progress: Some("a rebase"),
+        ..diverged(Some("/repo"))
+    };
+    assert!(matches!(
+        decide_with(&merging, true),
+        Decision::Blocked(Block::InProgress { .. })
+    ));
+    let ahead = Observation {
+        behind: 0,
+        ..diverged(None)
+    };
+    assert_eq!(
+        decide_with(&ahead, true),
+        Decision::Blocked(Block::Ahead { ahead: 3 }),
+        "commits that may wait for a push stay"
+    );
+    assert_eq!(
+        recovery_branch("main", "6d228f692aaaaaaa"),
+        "aura/recovered-main-6d228f69"
+    );
+}
+
+#[test]
+fn member_branches_are_named_after_an_agent_id() {
+    for member in [
+        "aura/agent-0214ba1b",
+        "aura/reviewer-005f3098",
+        "aura/rust-engineer-1cc7fc0e",
+    ] {
+        assert!(is_member_branch(member), "{member}");
+    }
+    for other in [
+        "main",
+        "aura/fix-login-rus220",
+        "aura/postgres-file-checkpoints-copy-fen6",
+        "aura/agent-0214BA1B",
+        "aura/agent-0214ba1",
+        "aura/agent-0214ba1bc",
+        "aura/-0214ba1b",
+        "aura/x/agent-0214ba1b",
+        "feature/agent-0214ba1b",
+    ] {
+        assert!(!is_member_branch(other), "{other}");
+    }
+}
+
+#[test]
+fn sweep_candidates_leave_kept_checked_out_and_pushed_branches() {
+    let refs = parse_refs(
+        "aaa refs/heads/main\n\
+         aaa refs/heads/aura/agent-00000001\n\
+         aaa refs/heads/aura/agent-00000002\n\
+         aaa refs/heads/aura/agent-00000003\n\
+         aaa refs/heads/aura/agent-00000004\n\
+         aaa refs/heads/aura/fix-rus1\n\
+         aaa refs/remotes/origin/aura/agent-00000004\n",
+    );
+    let keep = HashSet::from(["aura/agent-00000002".to_string()]);
+    let checked_out = HashSet::from(["aura/agent-00000003".to_string()]);
+    assert_eq!(
+        candidates(&refs, &keep, &checked_out),
+        [Ref {
+            sha: "aaa".to_string(),
+            name: "refs/heads/aura/agent-00000001".to_string()
+        }]
+    );
 }
 
 #[test]

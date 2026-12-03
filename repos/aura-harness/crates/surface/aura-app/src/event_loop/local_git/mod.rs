@@ -21,6 +21,10 @@
 //!   carrying on its state. Workers are not agents: nothing archives them.
 //! - A landing in a repo's merge queue wakes its worker
 //!   ([`LocalGitDesk::landed`]); no coordinator has to ask.
+//! - Every refresh gives the workers the member branches of live agents
+//!   ([`live_member_branches`]), which their sweeps leave; a worker
+//!   sweeps nothing before it has them. Archiving members gives them the
+//!   new set and wakes them ([`members_changed`]).
 //! - `AURA_LOCAL_GIT=off` starts none.
 
 pub(crate) mod reports;
@@ -170,15 +174,43 @@ pub(crate) async fn refresh(state: &LoopState<'_>) {
         }
     }
     let (channels, why_not) = local_channels(&summaries, &here);
+    let keep = live_member_branches(&state.hub);
     let hub = Arc::clone(&state.hub);
     tokio::spawn(async move {
         let desk = &hub.coordinated.local_git;
         let _done = Refreshed(&desk.refreshing);
-        let wanted = supervisor::resolve(channels, why_not).await;
+        let mut wanted = supervisor::resolve(channels, why_not).await;
+        wanted.keep = keep;
         if let Some(started) = desk.started.get() {
             desk.apply(wanted, &started.report, &started.quit);
         }
     });
+}
+
+/// The member branches of the agents that are neither archived nor
+/// removed: those the workers' sweeps never delete.
+pub(crate) fn live_member_branches(hub: &AgentHub) -> HashSet<String> {
+    lock(&hub.registry)
+        .agents()
+        .iter()
+        .filter(|agent| !agent.archived && !agent.removed)
+        .map(|agent| {
+            crate::isolation::member::member_branch(
+                agent.definition.as_deref(),
+                &agent.agent_id().to_hex(),
+            )
+        })
+        .collect()
+}
+
+/// Agents were archived: the workers sweep the branches no live member
+/// owns any more soon ([`LocalGitDesk::members_changed`]).
+pub(crate) fn members_changed(hub: &AgentHub) {
+    let desk = &hub.coordinated.local_git;
+    if desk.started.get().is_none() {
+        return;
+    }
+    desk.members_changed(&live_member_branches(hub));
 }
 
 /// Clears the refresh flag however the refresh ends, a panic included.

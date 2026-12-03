@@ -16,6 +16,19 @@ review what landed, or a member's branch, locally.
   member's branch locally. It calls `local_git` `checkout` with the branch;
   the agent fetches it and switches your checkout to it. `checkout main`
   takes the checkout back, and main catches up.
+- **A diverged main is recovered.** When your main has commits origin
+  lacks and origin has moved on, the commits go onto a new branch,
+  `aura/recovered-<target>-<sha8>`, and main is moved to origin's. The
+  same checks as a fast-forward apply: no merge or rebase under way, no
+  uncommitted change to a file the move changes. The channel is told the
+  branch's name; to land the commits, merge origin's main into it and
+  ship it. `AURA_LOCAL_GIT_RECOVER=off` leaves a diverged main alone.
+- **Leftover member branches are swept.** After each check the worker
+  deletes local member branches (`aura/<definition>-<id8>`) that no live
+  member owns, no worktree has checked out and origin doesn't have, but
+  only those whose every commit another branch or tag also holds, so no
+  commit is lost. Each deleted branch is logged with its commit in
+  `aura.log`, and the channel gets a note counting them.
 - **It says how things stand.** The coordinator sees a `local git` line in
   every turn: in sync, behind, blocked or unavailable, and why. The channel
   gets a short `Local git: ...` note when main moves, when it gets blocked
@@ -27,21 +40,25 @@ so.
 
 ## What it never does
 
-- It never discards or overwrites your work. Main moves only by
-  fast-forward. When uncommitted changes in your checkout touch files the
-  update changes, or a merge or rebase is under way, it stops and says
-  which files, and moves on once they are committed or stashed. Edits to
-  other files are kept as they are.
-- Local commits that are not on origin (ahead or diverged) are left alone.
+- It never discards or overwrites your work. Main moves by fast-forward,
+  or for a diverged main only once its commits are on a branch of their
+  own. When uncommitted changes in your checkout touch files the update
+  changes, or a merge or rebase is under way, it stops and says which
+  files, and moves on once they are committed or stashed. Edits to other
+  files are kept as they are.
+- Local commits on a main that is only ahead of origin are left alone.
 - A review checkout needs a checkout with no uncommitted change to a
   tracked file; a local branch with commits origin lacks is never moved; a
   branch a local member has checked out in its own worktree is not taken
   from it (you are told where it is).
-- It never pushes, resets, cleans, stashes or forces anything. Its git
-  runner allows only `fetch`, `rev-parse`, `rev-list`, `merge-base`,
-  `status`, `diff`, `merge --ff-only`, `switch`, `worktree list` and
-  `remote get-url`, and refuses forcing and discarding arguments
-  (`crates/surface/aura-app/src/local_git/git.rs`).
+- It never pushes, cleans, stashes or forces anything. Its git runner
+  allows only `fetch`, `rev-parse`, `rev-list`, `merge-base`, `status`,
+  `diff`, `merge --ff-only`, `switch`, `worktree list` and `prune`,
+  `for-each-ref` and `remote get-url`, and refuses forcing and discarding
+  arguments. Its writes come in fixed shapes only: `branch --no-track` to
+  keep a diverged main's commits, `reset --keep` and a compare-and-swap
+  `update-ref` to move main after that, and `branch -D` of member
+  branches by name (`crates/surface/aura-app/src/local_git/git.rs`).
 
 ## Running it
 
@@ -53,7 +70,8 @@ so.
   show as unavailable.
 - Your checkout is the repo's main worktree. With two channels on one repo
   in different worktrees, one worker serves both, in the main worktree.
-- `AURA_LOCAL_GIT=off` turns it off.
+- `AURA_LOCAL_GIT=off` turns it off. `AURA_LOCAL_GIT_RECOVER=off` keeps
+  it from recovering a diverged main.
 
 ## Code
 

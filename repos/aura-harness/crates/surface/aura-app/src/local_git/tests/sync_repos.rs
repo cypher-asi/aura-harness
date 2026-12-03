@@ -107,17 +107,68 @@ async fn local_commits_not_on_origin_are_left_alone() {
     let synced = sync(&world.repo()).await.unwrap();
     assert_eq!(synced.state.kind, SyncKind::Blocked);
     assert_eq!(synced.state.ahead, 1);
+    assert_eq!(synced.recovered, None);
     assert_eq!(world.tip("main"), mine);
+}
 
-    world.land("b.txt", "new\n");
+#[tokio::test]
+async fn a_diverged_main_keeps_its_commits_on_a_branch_and_follows_origin() {
+    let world = world();
+    let mine = world.commit_locally("mine.txt", "local\n");
+    let landed = world.land("b.txt", "new\n");
+    write(&world.clone, "a.txt", "my edit\n");
     let synced = sync(&world.repo()).await.unwrap();
-    assert_eq!(synced.state.kind, SyncKind::Blocked);
-    assert!(
-        synced.state.reason.unwrap().contains("both moved"),
-        "diverged"
+    assert_eq!(synced.state.kind, SyncKind::InSync, "{:?}", synced.state);
+    let recovered = synced.recovered.unwrap();
+    let branch = format!("aura/recovered-main-{}", &mine[..8]);
+    assert_eq!(
+        (recovered.branch.as_str(), recovered.commits),
+        (branch.as_str(), 1)
     );
+    assert_eq!(world.tip(&branch), mine, "the local commit is kept");
+    assert_eq!(world.tip("main"), landed);
+    assert_eq!(world.head_branch(), "main");
+    assert_eq!(read(&world.clone, "b.txt"), "new\n");
+    assert!(!world.clone.join("mine.txt").exists());
+    assert_eq!(
+        read(&world.clone, "a.txt"),
+        "my edit\n",
+        "the edit carries over"
+    );
+}
+
+#[tokio::test]
+async fn a_diverged_main_checked_out_nowhere_moves_from_the_tip_it_was_read_at() {
+    let world = world();
+    let mine = world.commit_locally("mine.txt", "local\n");
+    git(&world.clone, &["switch", "-q", "-c", "feature"]);
+    let landed = world.land("b.txt", "new\n");
+    let synced = sync(&world.repo()).await.unwrap();
+    assert_eq!(synced.state.kind, SyncKind::InSync, "{:?}", synced.state);
+    assert!(synced.recovered.is_some());
+    assert_eq!(world.tip("main"), landed);
+    assert_eq!(
+        world.tip(&format!("aura/recovered-main-{}", &mine[..8])),
+        mine
+    );
+    assert_eq!(
+        world.head_branch(),
+        "feature",
+        "the checkout stays where it is"
+    );
+}
+
+#[tokio::test]
+async fn a_diverged_main_with_an_edit_the_move_changes_stays_put() {
+    let world = world();
+    let mine = world.commit_locally("mine.txt", "local\n");
+    world.land("b.txt", "new\n");
+    write(&world.clone, "mine.txt", "edited again\n");
+    let synced = sync(&world.repo()).await.unwrap();
+    assert_eq!(synced.state.kind, SyncKind::Blocked, "{:?}", synced.state);
+    assert_eq!(synced.recovered, None);
     assert_eq!(world.tip("main"), mine);
-    assert_eq!(read(&world.clone, "mine.txt"), "local\n");
+    assert_eq!(read(&world.clone, "mine.txt"), "edited again\n");
 }
 
 #[tokio::test]
