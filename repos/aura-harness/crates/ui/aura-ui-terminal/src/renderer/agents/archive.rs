@@ -11,6 +11,7 @@
 //!  ▸  EARLIER
 //! ```
 
+use super::fold_icon;
 use super::projects::spawn_guides;
 use crate::app::{AgentsTab, ArchiveRow, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{format_ago, CellState, HeadingGap, StatusIcon};
@@ -108,14 +109,13 @@ impl Archive<'_> {
         let selected = self.shown_active == Some(index);
         let hovered = matches!(app.hover(), Some(HoverTarget::ArchivedRow(i)) if i == index)
             || matches!(self.menu_target, Some(MenuTarget::Archived(id)) if *id == agent.id);
-        // ▸ over folded agents under it, ▾ once opened.
-        let marker = match (app.archived_has_spawns(index), app.archived_folded(index)) {
-            (false, _) => "",
-            (true, true) => "▸",
-            (true, false) => "▾",
+        // The fold chevron over agents under it, folded as it starts.
+        let icon = if app.archived_has_spawns(index) {
+            fold_icon(app, !app.archived_folded(index), theme)
+        } else {
+            StatusIcon::new("", theme.colors.muted)
         };
         let state = CellState::of(selected, hovered);
-        let icon = StatusIcon::new(marker, theme.colors.muted);
         Some(ListItem {
             depth: agent.depth,
             guides: Some(spawn_guides(app.archived(), index)),

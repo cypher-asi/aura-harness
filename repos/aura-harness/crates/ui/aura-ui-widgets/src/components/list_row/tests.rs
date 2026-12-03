@@ -67,10 +67,11 @@ fn a_name_past_the_most_rows_is_cut_on_the_last_and_one_with_no_room_is_whole() 
 }
 
 #[test]
-fn a_hosted_archive_button_takes_the_glyphs_cell_and_nothing_else_moves() {
+fn a_hosted_archive_button_takes_the_glyphs_cells_and_nothing_else_moves() {
     let theme = Theme::default();
     let cell = cell_style(&theme, CellState::Hovered, list_primary(&theme));
-    let buttons = [(AgentButton::Archive, theme.colors.muted)];
+    let button = AgentButton::Archive.button();
+    let buttons = [(AgentButton::Archive, button.style(&theme))];
     for cloud in [false, true] {
         for ago in [Some("5m"), None] {
             let end = AgentRowEnd::agent(ago).with_cloud(cloud);
@@ -88,13 +89,54 @@ fn a_hosted_archive_button_takes_the_glyphs_cell_and_nothing_else_moves() {
                 ))
             };
             let (plain, hosted) = (row(false), row(true));
-            let archive = aura_ui::icon::Icon::Archive.hosted().trim_end();
-            assert_eq!(plain.replace(AgentButton::Archive.glyph(), archive), hosted);
+            assert_eq!(
+                plain.replace(&button.text(false), &button.text(true)),
+                hosted
+            );
             assert_eq!(plain.width(), hosted.width(), "{hosted:?}");
+            let archive = aura_ui::icon::Icon::Archive.hosted().trim_end();
             assert!(
                 hosted.contains(&format!("{archive} ")),
                 "a blank after it: {hosted:?}"
             );
         }
     }
+}
+
+#[test]
+fn the_archive_button_is_the_small_button_where_the_offset_says() {
+    let theme = Theme::default();
+    let cell = cell_style(&theme, CellState::Hovered, list_primary(&theme));
+    let button = AgentButton::Archive.button();
+    let lit = button.clone().with_hover(true).style(&theme);
+    let buttons = [(AgentButton::Archive, lit)];
+    let end = AgentRowEnd::agent(Some("5m"));
+    let line = tree_row(
+        30,
+        ("", theme.colors.faint),
+        StatusIcon::new(" ", theme.colors.muted),
+        ("Agent", None),
+        cell,
+        (&end, None),
+        (&buttons, false),
+    );
+    let start: usize = line
+        .spans
+        .iter()
+        .take_while(|span| span.content != button.text(false))
+        .map(ratatui::text::Span::width)
+        .sum();
+    let drawn = line
+        .spans
+        .iter()
+        .find(|span| span.content == button.text(false))
+        .expect("the button's span");
+    assert_eq!(drawn.style.bg, Some(theme.colors.surface_hover));
+    assert_eq!(drawn.style.fg, Some(theme.colors.list_primary));
+    let icon = usize::from(super::super::agent_button_offset(
+        30,
+        &end,
+        AgentButton::Archive,
+    ));
+    assert_eq!(start + button.size.padding(), icon, "{:?}", text(&line));
 }

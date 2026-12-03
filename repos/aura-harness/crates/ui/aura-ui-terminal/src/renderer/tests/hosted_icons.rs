@@ -48,14 +48,10 @@ fn icons_in_place(plain: &Buffer, hosted: &Buffer) -> Vec<Icon> {
     found
 }
 
-/// The plain glyphs `icon` is drawn in place of: its own, and for the
-/// archive icon the agent row's archive button, `✕` in a terminal.
+/// The plain glyphs `icon` is drawn in place of: its own. The agent
+/// row's archive button is the archive icon in a terminal too.
 fn stands_for(icon: Icon) -> Vec<&'static str> {
-    let mut glyphs = vec![icon.fallback()];
-    if icon == Icon::Archive {
-        glyphs.push(crate::components::AgentButton::Archive.glyph());
-    }
-    glyphs
+    vec![icon.fallback()]
 }
 
 fn assert_has(found: &[Icon], wanted: &[Icon]) {
@@ -233,8 +229,9 @@ fn a_hovered_agents_archive_button_is_hosted_in_place() {
     });
     let found = icons_in_place(&plain, &hosted);
     assert_has(&found, &[Icon::Archive]);
-    let row = row_of(&plain, " ✕ 3m ");
-    let (column, _) = find_cell(&plain, row, "✕").expect("the button");
+    let archive = Icon::Archive.fallback();
+    let row = row_of(&plain, &format!(" {archive}   3m "));
+    let (column, _) = find_cell(&plain, row, archive).expect("the button");
     assert_eq!(
         hosted[(column, row)].symbol(),
         Icon::Archive.hosted().trim_end()

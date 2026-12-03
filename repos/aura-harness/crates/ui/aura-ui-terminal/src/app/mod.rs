@@ -411,9 +411,17 @@ pub struct App {
     pub(super) settings: settings::SettingsState,
 }
 
-/// Columns of the " + " at the right end of a project's row, which adds an
-/// agent to the project when clicked.
-pub(crate) const PROJECT_ADD_WIDTH: u16 = 3;
+/// The button at the right end of a project's row, which adds an agent
+/// to the project when clicked: the design system's small `+` button,
+/// flush with the border, its padding the row's inset. The renderer
+/// draws it and the pointer finds it by its width, so the two agree.
+pub(crate) const fn project_add_button() -> crate::components::Button {
+    use crate::components::{Button, ButtonContent};
+    Button::new(
+        ButtonContent::Icon(crate::Icon::Add),
+        crate::design::ButtonSize::Small,
+    )
+}
 
 pub(crate) use crate::components::{agent_button_at, AgentButton, AgentRowEnd};
 
