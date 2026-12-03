@@ -703,8 +703,8 @@ to open a pull request. Three things keep them in the queue:
   - The branch starts at what is shipped, `origin/<target>` (the target
     `.aura/merge-queue.toml` names, else `main`), never at the shared
     checkout's HEAD, which is often an older member's task branch with
-    commits `origin` lacks. Without that ref it starts at HEAD. It tracks
-    nothing.
+    commits `origin` lacks. Without that ref it starts at the local
+    target branch, and only without that at HEAD. It tracks nothing.
   - The worktree is a checkout of the channel's repository: same history,
     same `origin`, and the same common git dir, which is what the merge
     queue keys on, so `git_ship` from it lands in the channel's queue.
@@ -721,8 +721,13 @@ to open a pull request. Three things keep them in the queue:
     `run_command` work there as in a main checkout. Only a real worktree
     counts: its gitdir must point back at the `.git` file naming it.
   - Archiving a member removes its worktree if it holds no uncommitted
-    work, and keeps it otherwise. The branch and its commits always
-    stay. Restoring the member adds the worktree back on its branch.
+    work, and keeps it otherwise; startup does the same for archived
+    members whose worktree is still there. The branch and its commits
+    stay, and restoring the member adds the worktree back on its
+    branch. The local git worker later deletes member branches no live
+    member owns, but only those whose every commit another branch or
+    tag holds, so no commit is lost (`local_git/sweep.rs`, see
+    `repos/aura-harness/docs/local-git.md`).
   - A member folder is a worktree or nothing. A folder under
     `worktrees/` without a `.git` of its own is no checkout: git there
     walks up to whatever repository holds the data dir, which is the

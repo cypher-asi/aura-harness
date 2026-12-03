@@ -1,13 +1,14 @@
 //! What the local channels on a repo hear from its local git worker: a
-//! note when main moves, when it gets blocked or unavailable for a new
-//! reason, when that clears, and when a branch is checked out for review.
+//! note when main moves, when a diverged main is recovered, when it gets
+//! blocked or unavailable for a new reason, when that clears, when member
+//! branches are swept, and when a branch is checked out for review.
 //! Notes are channel posts by the coordinator ([`post_note`]), which wake
 //! no model.
 
 use crate::event_loop::channels::post_note;
 use crate::event_loop::subagents::AgentHub;
 use crate::local_git::state::short;
-use crate::local_git::{Moved, SyncKind, SyncState};
+use crate::local_git::{Moved, Recovered, Swept, SyncKind, SyncState};
 use aura_core_types::AgentId;
 use aura_ui::UiCommand;
 use std::sync::Weak;
@@ -101,6 +102,33 @@ pub(crate) fn note_for(
     None
 }
 
+/// The note a recovery of a diverged target makes: where its local
+/// commits went, and what lands them.
+pub(crate) fn recovered_note(after: &SyncState, recovered: &Recovered) -> String {
+    let target = &after.target;
+    let branch = &recovered.branch;
+    format!(
+        "Local git: {target} had {} commit(s) not on origin while origin moved on. They are \
+         kept on {branch}, and {target} follows origin again at {} in {}. To land them, merge \
+         origin/{target} into {branch} and ship it through the merge queue.",
+        recovered.commits,
+        after.local.as_deref().map_or("?", short),
+        after.checkout.display()
+    )
+}
+
+/// The note a sweep makes; `None` when it deleted nothing.
+pub(crate) fn swept_note(swept: &Swept) -> Option<String> {
+    if swept.deleted.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Local git: deleted {} member branch(es) that held no work of their own (each with its \
+         commit in aura.log).",
+        swept.deleted.len()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +170,29 @@ mod tests {
         assert!(note.contains("back in sync"), "{note}");
         let starting = state(SyncKind::Starting, None);
         assert_eq!(note_for(&starting, &in_sync, None), None);
+    }
+
+    #[test]
+    fn a_recovery_names_the_branch_and_a_sweep_counts_what_went() {
+        let recovered = Recovered {
+            branch: "aura/recovered-main-6d228f69".to_string(),
+            commits: 3,
+        };
+        let note = recovered_note(&state(SyncKind::InSync, None), &recovered);
+        assert!(note.contains("main had 3 commit(s)"), "{note}");
+        assert!(
+            note.contains("kept on aura/recovered-main-6d228f69"),
+            "{note}"
+        );
+        assert!(note.contains("merge origin/main into"), "{note}");
+
+        assert_eq!(swept_note(&Swept::default()), None);
+        let swept = Swept {
+            deleted: vec![("aura/agent-0123abcd".to_string(), "f00".to_string())],
+            holding_work: Vec::new(),
+        };
+        assert!(swept_note(&swept)
+            .unwrap()
+            .contains("deleted 1 member branch"));
     }
 }
