@@ -72,6 +72,15 @@ impl VmFleet {
             .is_some_and(|entry| entry.node_tools.iter().any(|offered| offered == tool))
     }
 
+    /// Whether `agent`'s node named `feature` at its last claim.
+    #[must_use]
+    pub fn node_has(&self, agent: &str, feature: &str) -> bool {
+        self.machines
+            .lock()
+            .get(agent)
+            .is_some_and(|entry| entry.node_features.iter().any(|named| named == feature))
+    }
+
     /// Whether `agent`'s node was claimed and is older than the hub's
     /// cloud build: it lacks `git_ship`, or its build isn't `hub_build`
     /// (the digest of that build). Without a `hub_build` only the first

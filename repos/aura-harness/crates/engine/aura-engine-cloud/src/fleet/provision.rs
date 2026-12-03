@@ -387,6 +387,7 @@ impl VmFleet {
                 node_token: None,
                 node_protocol: 0,
                 node_tools: Vec::new(),
+                node_features: Vec::new(),
                 node_build: None,
                 installed_build: None,
                 usage: None,

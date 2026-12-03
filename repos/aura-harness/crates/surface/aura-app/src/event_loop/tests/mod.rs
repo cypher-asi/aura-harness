@@ -34,6 +34,7 @@ mod channels_projects;
 mod channels_projects_zode;
 mod cloud_members;
 mod cloud_reconnect;
+mod cloud_steer;
 mod cloud_waiting;
 mod commands_and_cancel;
 mod compare_runs;

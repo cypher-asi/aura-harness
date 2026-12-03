@@ -26,6 +26,10 @@ use crate::common::{ToolApprovalDecision, ToolApprovalRemember};
 pub enum InboundMessage {
     /// Send a user message for processing.
     UserMessage(UserMessage),
+    /// Give the turn under way more to read, which its agent loop takes
+    /// before its next model call. With no turn under way it is dropped:
+    /// it never starts one.
+    TurnInput(TurnInput),
     /// Cancel the current turn.
     Cancel,
     /// Respond to an approval request.
@@ -153,6 +157,14 @@ pub struct UserMessage {
     /// Optional image, text and file attachments (base64-encoded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<MessageAttachment>>,
+}
+
+/// Payload for `turn_input`: text for the turn under way, as the model
+/// is to see it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(TS), ts(export))]
+pub struct TurnInput {
+    pub content: String,
 }
 
 /// A user-supplied attachment (image or file) sent with a message.

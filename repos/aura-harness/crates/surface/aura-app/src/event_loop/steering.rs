@@ -7,8 +7,8 @@
 //! loop can run them as the next turn instead of dropping them.
 
 use super::subagents::lock;
-use aura_agent::{AgentRunnerHandle, SessionId, UserInput};
-use aura_model::{ContentBlock, Message, Role};
+use aura_agent::{took_input, AgentRunnerHandle, SessionId, UserInput};
+use aura_model::Message;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
@@ -85,18 +85,9 @@ impl Steering {
     pub(crate) fn finish(&self, messages: &[Message]) -> (Vec<String>, Vec<(SteerSource, String)>) {
         self.handle.close();
         let sent = std::mem::take(&mut *lock(&self.sent));
-        let user_text: Vec<&str> = messages
-            .iter()
-            .filter(|m| m.role == Role::User)
-            .flat_map(|m| m.content.iter())
-            .filter_map(|block| match block {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
         let (seen, unseen): (Vec<Sent>, Vec<Sent>) = sent
             .into_iter()
-            .partition(|sent| user_text.iter().any(|t| t.contains(&sent.wrapped)));
+            .partition(|sent| took_input(messages, &sent.wrapped));
         (
             seen.into_iter().map(|s| s.text).collect(),
             unseen.into_iter().map(|s| (s.source, s.text)).collect(),

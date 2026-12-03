@@ -1281,6 +1281,13 @@ alone, and a fold stops at one.
 - **A coordinator's fold** is the messages alone, and a message for an
   idle coordinator waits 20 seconds for others (§11).
 
+**Mid-turn.** A harness notice for an agent whose turn is running goes
+into that turn rather than the queue: its model reads it before its next
+call. A cloud agent gets it the same way once its machine's `aura` takes
+input mid-turn (`turn_input`, `event_loop/cloud/steer.rs`). When a cloud
+turn ends, a notice its conversation doesn't show goes back to the front
+of the queue. The user's own messages wait in the queue.
+
 **Seeing the backlog.** `<members_now>` adds `N queued` to a busy
 member's line, `list_agents` and `get_agent_state` give `queued`, and
 `assign` to a busy member says how much waits ahead of the new task.

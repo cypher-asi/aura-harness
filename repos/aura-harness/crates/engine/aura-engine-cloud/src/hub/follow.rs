@@ -31,6 +31,7 @@ use crate::{CloudError, CloudResult};
 use super::marks::TurnMark;
 use super::node_client::NodeClient;
 use super::turn::{connect_run, map_outbound, NodeSocket, RemoteEvent};
+use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
 
 /// First wait before attaching to a run again; it doubles each time, up
@@ -111,7 +112,7 @@ impl CloudHub {
                     return;
                 }
             };
-            let _streamed = hub.streaming_turn(&hex, mark.run_id.clone());
+            let mut streamed = hub.streaming_turn(&hex, mark.run_id.clone());
             let guard = hub.fleet.begin_work(&hex);
             let watch = RunWatch {
                 hub: &hub,
@@ -131,12 +132,14 @@ impl CloudHub {
                 .await;
             let end = if caught_up {
                 let deadline = deadline_from(mark.started_ms);
+                let input = &mut streamed.input;
                 watch
-                    .follow(None, Shown::Quiet, &tx, &cancel, deadline)
+                    .follow(None, input, Shown::Quiet, &tx, &cancel, deadline)
                     .await
             } else {
                 StreamEnd::Left
             };
+            drop(streamed);
             hub.finish_turn(&node, agent, Some(&mark.run_id), end, guard, &tx)
                 .await;
         });
@@ -181,10 +184,12 @@ fn timed_out_error() -> CloudError {
 impl RunWatch<'_> {
     /// Follow the run until its turn ends or `deadline` passes: on
     /// `socket` while it lasts, then on sockets attached again, which
-    /// are [`Shown::Quiet`].
+    /// are [`Shown::Quiet`]. What comes on `input` for the turn goes to
+    /// the socket attached at the time, waiting while none is.
     pub(super) async fn follow(
         &self,
         socket: Option<NodeSocket>,
+        input: &mut mpsc::UnboundedReceiver<String>,
         mut shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -200,7 +205,7 @@ impl RunWatch<'_> {
                 },
             };
             let relayed =
-                tokio::time::timeout_at(deadline, self.relay(open, shown, tx, cancel)).await;
+                tokio::time::timeout_at(deadline, self.relay(open, input, shown, tx, cancel)).await;
             match relayed {
                 Err(_) => return self.timed_out().await,
                 Ok(Relayed::Ended(end)) => return end,
@@ -315,9 +320,11 @@ impl RunWatch<'_> {
 
     /// Show what `socket` carries of the turn as `shown` says, copying
     /// the record as it runs, until the turn ends or the socket drops.
+    /// What comes on `input` meanwhile is written to the socket.
     async fn relay(
         &self,
         socket: NodeSocket,
+        input: &mut mpsc::UnboundedReceiver<String>,
         shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -337,6 +344,11 @@ impl RunWatch<'_> {
                     if !self.copy(shown, tx).await {
                         return Relayed::Ended(StreamEnd::Left);
                     }
+                }
+                Some(text) = input.recv() => {
+                    // Text a failed write loses is missing from the
+                    // conversation the turn's end copies.
+                    let _ = sink.send(input_frame(text)).await;
                 }
                 frame = stream.next() => match frame {
                     None => return Relayed::Dropped(self.closed()),

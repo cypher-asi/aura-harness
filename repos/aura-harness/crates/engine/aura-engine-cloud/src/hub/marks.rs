@@ -130,12 +130,13 @@ impl CloudHub {
     /// watched. Follow each with [`Self::follow_turn`].
     #[must_use]
     pub fn unfinished_turns(&self) -> Vec<(AgentId, TurnMark)> {
-        let streaming = self.streaming.lock().clone();
+        let streaming: std::collections::HashSet<String> =
+            self.streaming.lock().keys().cloned().collect();
         self.placements
             .lock()
             .agents
             .iter()
-            .filter(|(hex, _)| !streaming.contains_key(*hex))
+            .filter(|(hex, _)| !streaming.contains(*hex))
             .filter_map(|(hex, placed)| Some((AgentId::from_hex(hex).ok()?, placed.turn.clone()?)))
             .collect()
     }

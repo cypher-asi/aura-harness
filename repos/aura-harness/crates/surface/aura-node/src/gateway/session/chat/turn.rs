@@ -2,13 +2,14 @@
 //! config, then spawning the agent loop.
 
 use super::attachments::build_user_message;
+use super::input::TurnInputs;
 use super::{AgentTurn, TitleTask};
 use crate::gateway::session::helpers;
 use crate::gateway::session::{Session, WsContext};
 use crate::protocol::{AssistantMessageStart, ErrorMsg, OutboundMessage, UserMessage};
 use aura_agent::{
     AgentLoop, AgentLoopConfig, AgentLoopEvent, AgentLoopResult, KernelModelGateway,
-    KernelToolGateway,
+    KernelToolGateway, RunOptions,
 };
 use aura_agent_kernel::Kernel;
 use aura_model::Message;
@@ -256,7 +257,7 @@ async fn build_turn_kernel(
     }
 }
 
-async fn record_user_prompt(
+pub(super) async fn record_user_prompt(
     kernel: &Kernel,
     session: &Session,
     prompt: &aura_core_types::PromptPayload,
@@ -385,6 +386,8 @@ fn dispatch_turn_to_agent(
         title,
     } = prepared;
     let agent_loop = AgentLoop::new(config);
+    let input = TurnInputs::new(&cancel_token);
+    let handle = input.handle();
 
     let cancel_for_loop = cancel_token.clone();
     let cancel_for_check = cancel_token.clone();
@@ -392,15 +395,13 @@ fn dispatch_turn_to_agent(
     let (event_tx, event_rx) = mpsc::channel::<AgentLoopEvent>(1024);
 
     let join_handle = tokio::spawn(async move {
+        let options = RunOptions {
+            event_tx: Some(event_tx),
+            cancellation_token: Some(cancel_for_loop),
+            handle: Some(&handle),
+        };
         let mut result: anyhow::Result<AgentLoopResult> = agent_loop
-            .run_with_events(
-                &model_gateway,
-                &tool_gateway,
-                messages,
-                tools,
-                Some(event_tx),
-                Some(cancel_for_loop),
-            )
+            .run_with_session(&model_gateway, &tool_gateway, messages, tools, options)
             .await
             .map_err(Into::into);
 
@@ -426,6 +427,7 @@ fn dispatch_turn_to_agent(
         message_id,
         kernel,
         title,
+        input,
     }
 }
 

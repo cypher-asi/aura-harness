@@ -24,6 +24,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod turn_input;
+
 /// Answers from a script and keeps every request it was sent.
 struct Recording {
     script: MockProvider,

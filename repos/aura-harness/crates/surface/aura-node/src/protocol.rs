@@ -50,6 +50,16 @@ mod tests {
     }
 
     #[test]
+    fn test_inbound_turn_input() {
+        let json = serde_json::json!({"type": "turn_input", "content": "rebase first"});
+        let msg: InboundMessage = serde_json::from_value(json).unwrap();
+        match msg {
+            InboundMessage::TurnInput(input) => assert_eq!(input.content, "rebase first"),
+            _ => panic!("Expected TurnInput"),
+        }
+    }
+
+    #[test]
     fn test_inbound_cancel() {
         let json = serde_json::json!({"type": "cancel"});
         let msg: InboundMessage = serde_json::from_value(json).unwrap();

@@ -1,0 +1,77 @@
+//! Text sent into an agent turn while it runs
+//! ([`crate::protocol::InboundMessage::TurnInput`]). The turn's agent loop
+//! takes it before its next model call, and what the model saw is
+//! recorded with the turn, before its reply. Input that came as the turn
+//! ended never reached the model, so neither the conversation nor the
+//! record holds it: that is how its sender tells.
+
+use super::turn::record_user_prompt;
+use crate::gateway::session::Session;
+use aura_agent::{took_input, AgentRunnerHandle, SessionId, UserInput};
+use aura_agent_kernel::Kernel;
+use aura_model::Message;
+use tokio_util::sync::CancellationToken;
+use tracing::info;
+
+/// What an agent turn was sent while it ran.
+pub(super) struct TurnInputs {
+    handle: AgentRunnerHandle,
+    /// Oldest first.
+    sent: Vec<String>,
+}
+
+impl TurnInputs {
+    /// Input for a turn that `cancel` stops.
+    pub(super) fn new(cancel: &CancellationToken) -> Self {
+        Self {
+            handle: AgentRunnerHandle::new(SessionId::new_v4(), cancel.clone()),
+            sent: Vec::new(),
+        }
+    }
+
+    /// The handle the turn's agent loop takes its input from.
+    pub(super) fn handle(&self) -> AgentRunnerHandle {
+        self.handle.clone()
+    }
+
+    /// Send `content` into the turn of `session`.
+    pub(super) async fn send(&mut self, content: String, session: &Session) {
+        let input = UserInput::Message(content.clone());
+        if self.handle.send_user_input(input).await.is_err() {
+            dropped(session);
+            return;
+        }
+        info!(session_id = %session.session_id, chars = content.len(), "Input sent into the running turn");
+        self.sent.push(content);
+    }
+
+    /// Stop taking input, and record through the turn's `kernel` what of
+    /// it the turn's conversation `messages` shows the model got.
+    pub(super) async fn finish(
+        &mut self,
+        messages: &[Message],
+        kernel: &Kernel,
+        session: &Session,
+    ) {
+        self.handle.close();
+        for content in std::mem::take(&mut self.sent) {
+            if took_input(messages, &content) {
+                let prompt = aura_core_types::PromptPayload::new(content);
+                // A failure is logged where it happens; the turn ends either way.
+                let _ = record_user_prompt(kernel, session, &prompt).await;
+            }
+        }
+    }
+}
+
+/// Say that input came for `session` with no agent turn to take it.
+pub(super) fn dropped(session: &Session) {
+    crate::inbound_console::ws_rejection_line(
+        "framing",
+        "turn_input_dropped",
+        Some(&format!(
+            "session={} no agent turn takes input",
+            session.session_id
+        )),
+    );
+}

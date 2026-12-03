@@ -190,7 +190,7 @@ impl CloudHub {
             Ok(run_id) => run_id,
             Err(err) => return (None, StreamEnd::Seen(Err(err))),
         };
-        let _streamed = self.streaming_turn(&turn.agent.to_hex(), run_id.clone());
+        let mut streamed = self.streaming_turn(&turn.agent.to_hex(), run_id.clone());
         let (socket, head) = match self.send_prompt(node, &run_id, turn).await {
             Ok(sent) => sent,
             Err(err) => return (Some(run_id), StreamEnd::Seen(Err(err))),
@@ -203,8 +203,9 @@ impl CloudHub {
             run_id: &run_id,
             head,
         };
+        let input = &mut streamed.input;
         let end = watch
-            .follow(Some(socket), Shown::Live, tx, cancel, deadline)
+            .follow(Some(socket), input, Shown::Live, tx, cancel, deadline)
             .await;
         (Some(run_id), end)
     }

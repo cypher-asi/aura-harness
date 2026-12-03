@@ -98,6 +98,7 @@ pub mod store;
 #[doc(hidden)]
 pub mod test_support;
 mod turn;
+mod turn_input;
 mod unsaved;
 mod update_outcome;
 mod vault;
@@ -372,7 +373,7 @@ pub struct CloudHub {
     /// What each link's node has under way for its agent, by agent hex.
     work: Mutex<HashMap<String, machine_work::MachineWork>>,
     /// The chat run each agent's turn is streamed from, by agent hex.
-    streaming: Mutex<HashMap<String, String>>,
+    streaming: Mutex<HashMap<String, turn_input::StreamedRun>>,
     /// Each machine's preview links, by agent hex ([`previews`]).
     previews: Mutex<HashMap<String, previews::MachinePreviews>>,
     /// Reconnects to running machines under way, at most

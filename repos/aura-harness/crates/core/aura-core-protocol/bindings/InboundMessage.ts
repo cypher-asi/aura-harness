@@ -2,9 +2,10 @@
 import type { ApprovalResponse } from "./ApprovalResponse";
 import type { GenerationRequest } from "./GenerationRequest";
 import type { ToolApprovalResponse } from "./ToolApprovalResponse";
+import type { TurnInput } from "./TurnInput";
 import type { UserMessage } from "./UserMessage";
 
 /**
  * Top-level inbound message envelope.
  */
-export type InboundMessage = { "type": "user_message" } & UserMessage | { "type": "cancel" } | { "type": "approval_response" } & ApprovalResponse | { "type": "tool_approval_response" } & ToolApprovalResponse | { "type": "generation_request" } & GenerationRequest;
+export type InboundMessage = { "type": "user_message" } & UserMessage | { "type": "turn_input" } & TurnInput | { "type": "cancel" } | { "type": "approval_response" } & ApprovalResponse | { "type": "tool_approval_response" } & ToolApprovalResponse | { "type": "generation_request" } & GenerationRequest;

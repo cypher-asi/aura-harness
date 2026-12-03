@@ -19,6 +19,7 @@
 mod attachments;
 mod disk;
 mod idle;
+mod input;
 mod tools;
 mod turn;
 
@@ -60,6 +61,8 @@ struct AgentTurn {
     /// The chat's title being written beside the turn, when the request
     /// asked for one.
     title: Option<TitleTask>,
+    /// What the turn is sent while it runs.
+    input: input::TurnInputs,
 }
 
 /// A chat title being written through the turn's kernel and sent as soon
@@ -253,7 +256,7 @@ async fn drive_active_turn(
                 cmd = commands_rx.recv() => {
                     match cmd {
                         Some(msg) => {
-                            handle_msg_during_turn(msg, &agent.cancel_token, session, outbound_tx);
+                            handle_msg_during_agent_turn(msg, agent, session, outbound_tx).await;
                             TurnAction::Continue
                         }
                         // Command channel fully closed: registry entry
@@ -317,6 +320,14 @@ async fn complete_agent_turn(
             title.finish().await;
         }
     }
+    let messages = match &join_result {
+        Ok(Ok(result)) => result.messages.as_slice(),
+        _ => &[],
+    };
+    agent
+        .input
+        .finish(messages, agent.kernel.as_ref(), session)
+        .await;
     helpers::finalize_turn(
         session,
         join_result,
@@ -338,6 +349,20 @@ fn log_generation_join(join_result: Result<(), tokio::task::JoinError>, session:
     }
 }
 
+/// [`handle_msg_during_turn`] for an agent turn, which takes text sent
+/// into it.
+async fn handle_msg_during_agent_turn(
+    msg: InboundMessage,
+    agent: &mut AgentTurn,
+    session: &Session,
+    outbound_tx: &mpsc::Sender<OutboundMessage>,
+) {
+    match msg {
+        InboundMessage::TurnInput(input) => agent.input.send(input.content, session).await,
+        msg => handle_msg_during_turn(msg, &agent.cancel_token, session, outbound_tx),
+    }
+}
+
 fn handle_msg_during_turn(
     msg: InboundMessage,
     cancel_token: &CancellationToken,
@@ -352,6 +377,7 @@ fn handle_msg_during_turn(
         InboundMessage::ToolApprovalResponse(resp) => {
             respond_tool_approval(resp, session, outbound_tx);
         }
+        InboundMessage::TurnInput(_) => input::dropped(session),
         _ => {
             crate::inbound_console::ws_rejection_line(
                 "framing",

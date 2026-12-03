@@ -77,10 +77,11 @@ pub(super) async fn deliver_notice(
 }
 
 /// Whether the harness notice `text` went into `agent_id`'s running
-/// turn, which still takes input.
+/// turn, which still takes input: one here, or a cloud turn whose node
+/// takes input mid-turn ([`cloud::steer`]).
 async fn steered(state: &LoopState<'_>, agent_id: AgentId, text: &str) -> bool {
     let Some(steering) = state.hub.steering(agent_id) else {
-        return false;
+        return cloud::steer::steered(state, agent_id, text);
     };
     let source = SteerSource::Harness;
     let body = steered_body(state, agent_id, source, text).await;

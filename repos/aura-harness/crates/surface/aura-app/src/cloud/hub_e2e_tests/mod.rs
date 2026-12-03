@@ -33,6 +33,7 @@ mod record;
 mod restart;
 mod session;
 mod skills;
+mod turn_input;
 
 const MACHINE: &str = "aura-re36-0001";
 const ZNS: &str = "0://terminal/re36";

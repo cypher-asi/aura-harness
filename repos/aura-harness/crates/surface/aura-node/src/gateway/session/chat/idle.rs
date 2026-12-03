@@ -107,6 +107,10 @@ async fn dispatch_idle_message(
             debug!(session_id = %session.session_id, "Cancel received but no turn is active");
             IdleAction::Continue
         }
+        InboundMessage::TurnInput(_) => {
+            super::input::dropped(session);
+            IdleAction::Continue
+        }
         InboundMessage::ApprovalResponse(resp) => {
             debug!(
                 session_id = %session.session_id,

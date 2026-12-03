@@ -80,7 +80,7 @@ pub use runtime::{
     NewProcess, ProcessInfo, ProcessManager, ProcessManagerConfig, ProcessMeta, ProcessOutput,
     RunningProcess, RuntimeError,
 };
-pub use session::{AgentRunnerHandle, SessionId, UserInput};
+pub use session::{took_input, AgentRunnerHandle, SessionId, UserInput};
 pub use task_executor::run_project_build_check;
 pub use types::{
     AgentLoopResult, AgentToolExecutor, AutoBuildResult, BuildBaseline, FileChange, FileChangeKind,

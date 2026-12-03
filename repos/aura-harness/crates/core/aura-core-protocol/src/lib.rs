@@ -61,7 +61,7 @@ pub use chat_project_info::ChatProjectInfoWire;
 pub use client::{
     clamp_prompt_cache_key, ApprovalResponse, ConversationMessage, GenerationRequest,
     InboundMessage, IntentClassifierRule, IntentClassifierSpec, MessageAttachment,
-    SessionModelOverrides, ToolApprovalResponse, UserMessage, MAX_PROMPT_CACHE_KEY_LEN,
+    SessionModelOverrides, ToolApprovalResponse, TurnInput, UserMessage, MAX_PROMPT_CACHE_KEY_LEN,
 };
 pub use common::{ToolApprovalDecision, ToolApprovalRemember, ToolStateWire};
 pub use context::{ContextContents, ContextSegment};

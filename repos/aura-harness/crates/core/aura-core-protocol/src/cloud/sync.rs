@@ -300,10 +300,20 @@ pub struct NodeClaimed {
     /// its executable: the hub then counts it as outdated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
+    /// What else the node serves, by name ([`TURN_INPUT`]): a hub uses
+    /// each only with nodes that name it. Empty from nodes before it.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 /// The tool a node must offer to ship through the merge queue.
 pub const SHIP_TOOL: &str = "git_ship";
+
+/// The [`NodeClaimed::features`] entry of a node whose chat runs take
+/// [`crate::InboundMessage::TurnInput`] while a turn is under way. A
+/// node without it answers anything but a cancel during a turn with
+/// `turn_in_progress`.
+pub const TURN_INPUT: &str = "turn_input";
 
 #[cfg(test)]
 mod tests {
@@ -363,5 +373,6 @@ mod tests {
             serde_json::from_str(r#"{"node_id":"aura-re36-3f9c","port":8080,"sealed":0}"#)
                 .expect("parse");
         assert_eq!(claimed.protocol, 0);
+        assert!(claimed.features.is_empty(), "it names no features");
     }
 }

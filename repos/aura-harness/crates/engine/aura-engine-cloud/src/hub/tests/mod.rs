@@ -256,6 +256,7 @@ mod seeding;
 mod spawns;
 mod task_branches;
 mod tools_note;
+mod turn_input;
 mod turn_message;
 mod unsaved;
 mod update_outcome;

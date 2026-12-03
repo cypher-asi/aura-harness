@@ -262,6 +262,9 @@ struct Entry {
     /// The git tools its node offered at its last claim; empty until
     /// claimed, and from nodes before the merge queue.
     node_tools: Vec<String>,
+    /// The features its node named at its last claim; empty until
+    /// claimed, and from nodes before them.
+    node_features: Vec<String>,
     /// The build its node reported at its last claim (the digest of its
     /// executable); `None` until claimed, and from nodes before it.
     node_build: Option<String>,

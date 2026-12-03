@@ -84,6 +84,7 @@ mod saved_tests;
 mod spawns;
 #[cfg(test)]
 mod spawns_tests;
+pub(in crate::event_loop) mod steer;
 mod submit;
 #[cfg(test)]
 mod tests;
@@ -162,6 +163,7 @@ struct Shared {
     changed: tokio::sync::Notify,
     /// Cloud agents with a turn running, and how to stop it.
     running: Mutex<std::collections::HashMap<AgentId, CancellationToken>>,
+    steered: steer::Steered,
     /// Agents whose local session is older than their record.
     stale: Mutex<HashSet<AgentId>>,
     /// Where an ended turn or move is said, once the loop listens

@@ -4,6 +4,7 @@ use super::*;
 use crate::fleet::update::STAGED_BINARY;
 use crate::fleet::{NodeUpdate, INSTALL_BINARY};
 use crate::snapshots::STOP_NODE;
+use aura_core_protocol::cloud::TURN_INPUT;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What a node from before the merge queue answers a claim with: the
@@ -67,6 +68,10 @@ async fn an_old_node_gets_the_hubs_aura_and_offers_git_ship_after() {
         !fleet.node_offers("aa", "git_ship"),
         "a node from before the queue"
     );
+    assert!(
+        !fleet.node_has("aa", TURN_INPUT),
+        "nor does it take input mid-turn"
+    );
     let update = fleet
         .update_node("aa", b"new aura".to_vec(), &BootReporter::none())
         .await
@@ -91,6 +96,7 @@ async fn an_old_node_gets_the_hubs_aura_and_offers_git_ship_after() {
         .expect("claimed");
     assert!(install < restart && restart < claim, "{ran:?}");
     assert!(fleet.node_offers("aa", "git_ship"));
+    assert!(fleet.node_has("aa", TURN_INPUT));
 
     // Current now: nothing more is done.
     let again = fleet

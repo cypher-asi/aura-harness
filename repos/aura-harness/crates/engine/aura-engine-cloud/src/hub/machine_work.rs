@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 use crate::fleet::WorkGuard;
 use aura_core_protocol::cloud::MeshProcess;
 use aura_core_types::AgentId;
+use tokio::sync::mpsc;
 
+use super::turn_input::StreamedRun;
 use super::CloudHub;
 
 /// Most rows kept of what one machine says it has under way.
@@ -28,6 +30,9 @@ pub(super) struct MachineWork {
 pub(super) struct StreamedTurn<'a> {
     hub: &'a CloudHub,
     hex: String,
+    /// Text sent into the turn ([`CloudHub::send_into_turn`]), for the
+    /// socket that follows it to write.
+    pub(super) input: mpsc::UnboundedReceiver<String>,
 }
 
 impl Drop for StreamedTurn<'_> {
@@ -73,10 +78,13 @@ impl CloudHub {
     /// `hex`'s turn is streamed from `run` on its node until the guard
     /// drops.
     pub(super) fn streaming_turn(&self, hex: &str, run: String) -> StreamedTurn<'_> {
-        self.streaming.lock().insert(hex.to_string(), run);
+        let (sent, input) = mpsc::unbounded_channel();
+        let streamed = StreamedRun { run, input: sent };
+        self.streaming.lock().insert(hex.to_string(), streamed);
         StreamedTurn {
             hub: self,
             hex: hex.to_string(),
+            input,
         }
     }
 
@@ -90,7 +98,11 @@ impl CloudHub {
                 .fleet
                 .view(hex)
                 .is_some_and(|view| !view.state.is_asleep());
-        let streaming = self.streaming.lock().get(hex).cloned();
+        let streaming = self
+            .streaming
+            .lock()
+            .get(hex)
+            .map(|streamed| streamed.run.clone());
         let mut work = self.work.lock();
         let entry = work.entry(hex.to_string()).or_default();
         entry

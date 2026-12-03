@@ -37,6 +37,7 @@ pub(crate) mod input_queue;
 
 use std::sync::Arc;
 
+use aura_model::{ContentBlock, Message, Role};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -112,5 +113,37 @@ impl Session {
         let input_queue = handle.queue();
         let id = input_queue.session_id();
         Self { id, input_queue }
+    }
+}
+
+/// Whether the conversation `messages` shows the model got `input`, sent
+/// into a turn as a [`UserInput::Message`]: a user message's text holds
+/// it. Input sent as the turn ended may never have reached the model.
+#[must_use]
+pub fn took_input(messages: &[Message], input: &str) -> bool {
+    messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| message.content.iter())
+        .any(|block| matches!(block, ContentBlock::Text { text } if text.contains(input)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_user_message_s_text_counts_as_taken() {
+        let messages = vec![
+            Message::user("task"),
+            Message::assistant("Harness notice:\nlate"),
+            Message::user("tool result\n\nHarness notice:\nseen"),
+        ];
+        assert!(took_input(&messages, "Harness notice:\nseen"));
+        assert!(
+            !took_input(&messages, "Harness notice:\nlate"),
+            "the model's own text is not input it took"
+        );
+        assert!(!took_input(&messages, "Harness notice:\nnever sent"));
     }
 }

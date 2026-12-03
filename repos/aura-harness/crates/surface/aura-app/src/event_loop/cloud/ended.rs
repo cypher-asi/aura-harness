@@ -3,13 +3,20 @@
 use super::*;
 use crate::event_loop::{agents, channels, inbox};
 
-/// Let the agent `ended` names take work again: settle what its turn was
-/// asked, as a turn here does, archiving a member whose task the turn
-/// finished ([`agents::archive_finished`]), then start what it queued
-/// meanwhile where it runs now.
+/// Let the agent `ended` names take work again: queue again the notices
+/// sent into its turn that the turn didn't take ([`super::steer`]),
+/// settle what its turn was asked, as a turn here does, archiving a
+/// member whose task the turn finished ([`agents::archive_finished`]),
+/// then start what it queued meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
     let turn_ended = matches!(ended, Ended::Turn(..));
     let (agent, outcome) = state.cloud.free(ended);
+    if turn_ended {
+        let messages = outcome
+            .as_ref()
+            .and_then(|outcome| outcome.messages.as_deref());
+        super::steer::requeue_unseen(state, agent, messages);
+    }
     // A new member whose machine didn't start fails: nothing it was sent
     // runs here instead.
     if !turn_ended && super::member_start::settle_start(state, agent).await {

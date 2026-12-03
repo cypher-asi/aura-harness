@@ -42,6 +42,7 @@ fn claimed(claim: &NodeClaim, protocol: u32) -> crate::ExecOutput {
         protocol,
         tools: vec!["git_ship".to_string()],
         build: Some(crate::fleet::update::build_digest(HUB_BUILD_BYTES)),
+        features: vec![aura_core_protocol::cloud::TURN_INPUT.to_string()],
     };
     crate::ExecOutput {
         exit_code: 0,
