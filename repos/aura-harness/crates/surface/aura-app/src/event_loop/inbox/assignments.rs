@@ -2,6 +2,7 @@
 //! members ([`AssignTool`]).
 
 use super::*;
+use aura_exec_tools::todo::ASSIGNED_TO;
 
 /// What `assign` is called with.
 #[derive(Debug, Deserialize)]
@@ -144,7 +145,7 @@ async fn assign_now(
     sent?;
     let status = status_of(hub, &peer, new);
     let mut said = format!(
-        "Assigned to {} ({status}).{} Its report will arrive in your inbox.",
+        "{ASSIGNED_TO}{} ({status}).{} Its report will arrive in your inbox.",
         peer.agent.full(),
         super::placement::placement_note(args.placement.filter(|_| new))
     );

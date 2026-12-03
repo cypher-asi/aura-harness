@@ -17,8 +17,10 @@ use async_trait::async_trait;
 use std::time::Duration;
 
 mod gh;
+mod origin;
 
 pub use gh::{origin_slug, GhForge, RepoSlug, TokenSource};
+pub use origin::{origin_key, origin_key_of};
 
 /// Most open PRs one scan reads: one `gh pr list` call, a single page.
 pub const SCAN_LIMIT: usize = 100;

@@ -7,6 +7,7 @@ use crate::secret::Secret;
 use aura_core_types::ErrorChain;
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Longest service error message kept in an [`IntegrationError::Http`].
@@ -32,6 +33,8 @@ pub struct IntegrationContext {
     http: reqwest::Client,
     timeout: Duration,
     caller: Option<String>,
+    workspace: Option<PathBuf>,
+    from_cloud: bool,
 }
 
 impl IntegrationContext {
@@ -46,6 +49,8 @@ impl IntegrationContext {
             http,
             timeout,
             caller: None,
+            workspace: None,
+            from_cloud: false,
         }
     }
 
@@ -75,6 +80,35 @@ impl IntegrationContext {
     pub fn with_caller(mut self, agent: &str) -> Self {
         self.caller = Some(agent.to_string());
         self
+    }
+
+    /// This context for a call whose agent works in `workspace`: where an
+    /// integration that moves files (Render Network's transfers) may
+    /// read and write, and nowhere else.
+    #[must_use]
+    pub fn with_workspace(mut self, workspace: &Path) -> Self {
+        self.workspace = Some(workspace.to_path_buf());
+        self
+    }
+
+    /// The calling agent's workspace, when the call came with one.
+    #[must_use]
+    pub fn workspace(&self) -> Option<&Path> {
+        self.workspace.as_deref()
+    }
+
+    /// This context for a call a cloud machine sent through the hub
+    /// (phase C2): the agent's files are on the machine, not here.
+    #[must_use]
+    pub const fn with_from_cloud(mut self) -> Self {
+        self.from_cloud = true;
+        self
+    }
+
+    /// Whether a cloud machine sent this call through the hub.
+    #[must_use]
+    pub const fn from_cloud(&self) -> bool {
+        self.from_cloud
     }
 
     /// The agent whose tool call this is, if it is one: for records

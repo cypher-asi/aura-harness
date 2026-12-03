@@ -30,6 +30,20 @@ pub(super) fn description(op: RenderOp, limits: &SpendLimits) -> String {
              ({} credits per job, {} per month).",
             limits.max_credits_per_job, limits.max_credits_per_month
         ),
+        RenderOp::TransferStatus => "Where this agent's Render Network uploads and downloads \
+             are: bytes and parts done, and how each ended. Transfers are kept in memory only."
+            .to_string(),
+        RenderOp::UploadScene => "Upload a scene archive from your workspace to Render \
+             Network: a .zip of the packed scene and its assets (a Cycles ZIP holds a .blend at \
+             its top level, Redshift a .c4d, Octane an .orbx) or an .orbx. Checks the archive, \
+             starts the upload in the background and returns a transfer id; follow it with \
+             render_network_transfer_status. Spends nothing."
+            .to_string(),
+        RenderOp::DownloadOutputs => "Download a Render Network job's approved frames into \
+             renders/<job id>/ in your workspace, in the background; returns a transfer id. \
+             Frames already there are skipped, so running it again resumes. Refused when the \
+             frames would pass the download limit or the free disk space."
+            .to_string(),
         RenderOp::CancelJob => "Cancel a Render Network job. Frames already rendered are still \
              billed."
             .to_string(),
@@ -65,7 +79,10 @@ pub(super) fn input_schema(op: RenderOp) -> Value {
     match op {
         RenderOp::Account => object(&[], &[]),
         RenderOp::ListScenes | RenderOp::ListJobs => object(&[("limit", limit())], &[]),
-        RenderOp::JobStatus | RenderOp::CancelJob => object(&[("job_id", job_id())], &["job_id"]),
+        RenderOp::JobStatus | RenderOp::CancelJob | RenderOp::DownloadOutputs => {
+            object(&[("job_id", job_id())], &["job_id"])
+        }
+        RenderOp::TransferStatus | RenderOp::UploadScene => transfer_schema(op),
         RenderOp::Estimate => object(&job_fields(), &["tier", "first_frame", "last_frame"]),
         RenderOp::CreateJob => object(
             &job_fields(),
@@ -86,6 +103,39 @@ pub(super) fn input_schema(op: RenderOp) -> Value {
                 ),
             ],
             &["job_id", "frames"],
+        ),
+    }
+}
+
+/// The schema of `transfer_status`, else of `upload_scene`.
+fn transfer_schema(op: RenderOp) -> Value {
+    match op {
+        RenderOp::TransferStatus => object(
+            &[(
+                "transfer_id",
+                string("One transfer's id; all of yours without it."),
+            )],
+            &[],
+        ),
+        _ => object(
+            &[
+                (
+                    "path",
+                    string("The .zip or .orbx, relative to your workspace."),
+                ),
+                (
+                    "renderer",
+                    choice(
+                        "The scene's renderer; inferred from the archive when left out.",
+                        &["cycles", "octane", "redshift"],
+                    ),
+                ),
+                (
+                    "name",
+                    string("The scene's name on Render; the file's name by default."),
+                ),
+            ],
+            &["path"],
         ),
     }
 }

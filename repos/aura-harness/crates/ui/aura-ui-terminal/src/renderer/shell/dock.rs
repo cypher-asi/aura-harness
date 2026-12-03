@@ -1,31 +1,34 @@
 //! The dock: one icon per app in the footer lane under the left panel,
-//! on the row the model selector takes under the Chat column. No frame
-//! and no labels; the app in front is in the accent.
+//! on the row the model selector takes under the Chat column. No frame,
+//! no labels and no text on hover; the app in front is in the accent.
 //!
 //! ```text
 //! └──────────────┘ └──────────────────────────────────────┘
-//!  ▓⌂▓  ☺   ⚙  HOME qwen3:4b · auto thinking        ● Ready
+//!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
 //! The icons are the shared Carbon set's ([`aura_ui::icon::Icon`]). Each
-//! cell is a blank column, the icon's two columns and a blank column, so
-//! a front end that paints icons itself has the icon's second cell
-//! blank and the pointer's fill shows around it. The cells start one
-//! column in from the lane, as the footer under the Chat column does.
-//! The pointer fills the cell under it and writes the app's name in
-//! `muted` after the icons, in place of a tooltip.
+//! cell is the icon's own two columns on one row: a cell is about twice
+//! as tall as it is wide, so two columns by one row is the grid's
+//! square, and a front end that paints icons itself draws the icon
+//! square in the middle of it, over the second cell left blank. Every
+//! cell is the same size. The pointer fills the cell under it and
+//! writes nothing.
 
 use crate::app::shell::ShellHover;
 use crate::renderer::EDGE_INSET;
 use crate::{App, ShellApp, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
-/// Columns of a dock cell: a blank column, the icon's two, a blank one.
-const CELL_WIDTH: u16 = 4;
+/// Columns of a dock cell: the icon's two.
+const CELL_WIDTH: u16 = 2;
 
-/// Blank columns between two cells, and between the last and the name
-/// the pointer shows.
-const CELL_GAP: u16 = 1;
+/// Blank columns between two cells.
+const CELL_GAP: u16 = 3;
+
+/// Columns from each edge of the lane to the cells: the footer's inset
+/// and a blank column, so the first icon lines up with a list row's text.
+const LEAD: u16 = EDGE_INSET + 1;
 
 /// Split the left `column` into the panel, which runs down to the
 /// footer lane, and the lane's `lane_rows` under it, which hold the
@@ -47,15 +50,16 @@ pub(in crate::renderer) fn split(column: Rect, lane_rows: u16) -> (Rect, Option<
     (panel, Some(lane))
 }
 
-/// The cells on the lane's first row, one per app, left-aligned one
-/// column in from each edge; a cell that doesn't fit is left out.
+/// The cells on the lane's first row, one per app, left-aligned
+/// [`LEAD`] columns in from each edge; a cell that doesn't fit is left
+/// out.
 fn cells(lane: Rect) -> [Option<Rect>; 3] {
     let mut out = [None; 3];
     if lane.height == 0 {
         return out;
     }
-    let end = lane.right().saturating_sub(EDGE_INSET);
-    let mut x = lane.x.saturating_add(EDGE_INSET);
+    let end = lane.right().saturating_sub(LEAD);
+    let mut x = lane.x.saturating_add(LEAD);
     for cell in &mut out {
         let right = x.saturating_add(CELL_WIDTH);
         if right > end {
@@ -65,15 +69,6 @@ fn cells(lane: Rect) -> [Option<Rect>; 3] {
         x = right.saturating_add(CELL_GAP);
     }
     out
-}
-
-/// Where the name of the app under the pointer goes: after the last
-/// cell drawn and a gap, to a column short of the lane's right edge.
-fn caption(lane: Rect, cells: &[Option<Rect>; 3]) -> Option<Rect> {
-    let last = cells.iter().flatten().last()?;
-    let x = last.right().saturating_add(CELL_GAP);
-    let end = lane.right().saturating_sub(EDGE_INSET);
-    (x < end).then(|| Rect::new(x, last.y, end - x, 1))
 }
 
 /// What a cell shows for `app`: its icon alone, the hosted character
@@ -114,18 +109,8 @@ pub(in crate::renderer) fn render(frame: &mut Frame, lane: Rect, app: &mut App, 
             style = style.bg(colors.surface_hover);
         }
         buffer.set_style(cell, style);
-        let room = usize::from(cell.width - 1);
-        buffer.set_stringn(cell.x + 1, cell.y, cell_text(target, hosted), room, style);
-    }
-    if let (Some(target), Some(area)) = (hovered, caption(lane, &cells)) {
-        let style = Style::default().fg(colors.muted);
-        buffer.set_stringn(
-            area.x,
-            area.y,
-            target.label(),
-            usize::from(area.width),
-            style,
-        );
+        let room = usize::from(cell.width);
+        buffer.set_stringn(cell.x, cell.y, cell_text(target, hosted), room, style);
     }
     app.set_dock_areas(cells);
 }
@@ -144,11 +129,20 @@ mod tests {
     }
 
     #[test]
-    fn cells_start_one_column_in_four_wide_and_one_apart() {
+    fn cells_start_two_columns_in_two_wide_and_three_apart() {
         let got = cells(Rect::new(1, 29, 30, 1));
-        assert_eq!(got[0], Some(Rect::new(2, 29, 4, 1)));
-        assert_eq!(got[1], Some(Rect::new(7, 29, 4, 1)));
-        assert_eq!(got[2], Some(Rect::new(12, 29, 4, 1)));
+        assert_eq!(got[0], Some(Rect::new(3, 29, 2, 1)));
+        assert_eq!(got[1], Some(Rect::new(8, 29, 2, 1)));
+        assert_eq!(got[2], Some(Rect::new(13, 29, 2, 1)));
+    }
+
+    #[test]
+    fn every_cell_is_the_grids_square_and_the_same_size() {
+        for width in [11, 16, 30, 80] {
+            for cell in cells(Rect::new(0, 4, width, 1)).into_iter().flatten() {
+                assert_eq!((cell.width, cell.height), (2, 1), "{cell:?}");
+            }
+        }
     }
 
     #[test]
@@ -158,14 +152,6 @@ mod tests {
         assert_eq!(got[2], None);
         assert_eq!(cells(Rect::new(0, 0, 5, 1)), [None; 3]);
         assert_eq!(cells(Rect::new(0, 0, 30, 0)), [None; 3]);
-    }
-
-    #[test]
-    fn the_name_goes_after_the_icons_short_of_the_right_edge() {
-        let lane = Rect::new(1, 29, 30, 1);
-        let at = caption(lane, &cells(lane));
-        assert_eq!(at, Some(Rect::new(17, 29, 13, 1)));
-        assert_eq!(caption(lane, &[None; 3]), None);
     }
 
     #[test]

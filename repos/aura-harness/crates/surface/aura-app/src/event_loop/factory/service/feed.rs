@@ -77,7 +77,7 @@ impl QueueService {
             .found
             .is_none_or(|at| at.elapsed() >= CHANNELS_EVERY);
         if fresh || stale {
-            audience.channels = channels_on(&self.hub, &repo_queue.queue.repo().common).await;
+            audience.channels = channels_on(&self.hub, repo_queue.key()).await;
             audience.found = Some(Instant::now());
         }
         &audience.channels

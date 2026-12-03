@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use aura_core_types::{ToolDefinition, ToolResult};
 use tracing::{info, warn};
 
+use super::checkout::{check_tool, Act};
 use super::push::duration_millis_u64;
 use super::sandbox::{
     opt_bool, opt_str, push_branch_for, push_policy_for, str_arg, workspace_timeout,
@@ -81,6 +82,7 @@ impl Tool for GitCommitTool {
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
         let message = str_arg(&args, "message").map_err(ToolError::from)?;
+        check_tool(ctx, Act::Commit).await?;
         let workspace = ctx.sandbox.root().to_path_buf();
         let timeout = workspace_timeout(ctx);
 
@@ -148,6 +150,7 @@ impl Tool for GitPushTool {
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
+        check_tool(ctx, Act::Other).await?;
         let target = push_target(&args, ctx);
         let workspace = ctx.sandbox.root().to_path_buf();
         let policy = push_policy_for(ctx);
@@ -222,6 +225,7 @@ impl Tool for GitCommitPushTool {
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
         let parsed = parse_commit_push_args(&args, ctx)?;
+        check_tool(ctx, Act::Commit).await?;
         log_commit_push_dispatch(ctx, &parsed);
 
         match git_commit_push_impl(
