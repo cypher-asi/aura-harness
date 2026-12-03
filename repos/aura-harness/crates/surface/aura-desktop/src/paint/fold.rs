@@ -19,17 +19,14 @@ use crate::scene::Quad;
 use crate::shapes::{self, Side};
 use crate::tab_bar;
 use std::ops::Range;
-use std::time::Duration;
 
 /// How long a chevron takes to turn, and a list or the native chat's group
-/// of steps to open or close.
-pub(crate) const TURN: Duration = Duration::from_millis(150);
+/// of steps to open or close: the design system's one fold motion, so
+/// every collapsible moves the same.
+pub(crate) use aura_ui::design::FOLD as TURN;
 
 /// How far along a turn is `since` it started, 0 to 1, easing out.
-pub(crate) fn eased(since: Duration) -> f32 {
-    let t = since.as_secs_f32() / TURN.as_secs_f32();
-    1.0 - (1.0 - t.min(1.0)).powi(3)
-}
+pub(crate) use aura_ui::design::fold_progress as eased;
 
 /// A list part way between its length before the click and its length now.
 #[derive(Clone)]

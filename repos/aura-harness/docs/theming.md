@@ -13,7 +13,9 @@ never name a color. A test draws a busy screen in the day theme and
 fails on any cell in a night-only color (`renderer/tests/day_colors.rs`).
 The desktop draws the terminal UI's grid and builds its own `Palette`
 from the same `Theme` (`aura-desktop/src/grid.rs`), so a theme change
-reaches both.
+reaches both. The color roles components use over these tokens
+(`heading_text`, `item_text`, `button_hover`, ...) and the sizes and
+motion beside them are in the [design system](design-system.md).
 
 | Palette | File | Mode |
 |---|---|---|

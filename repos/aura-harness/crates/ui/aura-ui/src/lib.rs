@@ -14,6 +14,7 @@
 pub mod ansi;
 pub mod appearance;
 pub mod benchmarks;
+pub mod design;
 pub mod events;
 pub mod flow;
 pub mod format;

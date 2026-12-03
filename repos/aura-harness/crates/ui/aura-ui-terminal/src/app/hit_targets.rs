@@ -11,6 +11,8 @@ pub(crate) enum HoverTarget {
     ChatTab(ChatTab),
     /// The close button of the view over the chat panel.
     CloseDetail,
+    /// A copy button, lit apart from the heading or row it is drawn on.
+    CopyButton(CopyKey),
     /// The button that expands the chat panel or restores it.
     ExpandChat,
     /// The stop button in the input box, shown while a turn runs.

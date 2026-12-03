@@ -330,6 +330,13 @@ impl App {
     /// stay with the input.
     fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
+        // A copy button takes the press before what it is drawn on, so a
+        // copy never also folds the heading under it.
+        if self.press_copy_button(column, row) {
+            self.clear_selection();
+            self.hover = self.hover_target(column, row);
+            return;
+        }
         if panel == Pane::Chat
             && (self.remove_attachment_at(column, row)
                 || self.open_image_at(column, row)
@@ -396,21 +403,14 @@ impl App {
         true
     }
 
-    /// A row of the INBOX or MEMORY tab under the pointer.
-    fn hovered_inbox_or_memory(&self, column: u16, row: u16) -> Option<HoverTarget> {
-        if let Some(index) = self.inbox_row_at(column, row) {
-            return Some(HoverTarget::InboxRow(index));
-        }
-        if self.records.tab == RecordsTab::Memory {
-            return self.memory_hover_at(column, row);
-        }
-        None
-    }
-
     /// Clickable item at a screen cell, using the areas from the last frame.
     pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if self.on_notice(column, row) {
             return None;
+        }
+        // A copy button lights itself, not the heading or row under it.
+        if let Some(key) = self.copy_button_at(column, row).map(|spot| spot.key) {
+            return Some(HoverTarget::CopyButton(key));
         }
         if self.on_agent_tabs(column, row) {
             return self.agent_tab_at(column, row).map(HoverTarget::AgentTab);

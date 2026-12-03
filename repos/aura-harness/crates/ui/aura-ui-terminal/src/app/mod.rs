@@ -81,6 +81,8 @@ mod chat_jump;
 pub(crate) mod chat_links;
 mod chat_view;
 mod context_panel;
+mod copy_buttons;
+pub(crate) use copy_buttons::{CopyKey, CopySpot};
 mod detail;
 mod detail_state;
 mod drag_scroll;
