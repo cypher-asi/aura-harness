@@ -182,7 +182,9 @@ pub(super) async fn place_reported(
         start,
     } = placing;
     let agent = request.agent;
-    let result = start_within(START_TIMEOUT, hub.place(request, boot)).await;
+    let (watched, snapshot) = watch_snapshot_stage(boot);
+    let result = start_within(START_TIMEOUT, snapshot, hub.place(request, &watched)).await;
+    drop(watched);
     if result.is_ok() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
         ui.send(UiCommand::SetSandboxRemote(root)).await;

@@ -92,7 +92,7 @@ impl SnapshotBuilder {
     /// Remember how `project_id`'s build at `commit` and `fingerprint`
     /// ended: a failure for the code is refused next time
     /// ([`Self::refuse_failed_again`]); a success, or a failure of the
-    /// machine, forgets it.
+    /// machine or boxd, forgets it.
     pub(super) fn remember_build(
         &self,
         project_id: &str,
@@ -101,7 +101,7 @@ impl SnapshotBuilder {
     ) {
         let mut failed = self.failed.lock();
         match outcome {
-            Err(err) if !is_transient(err) => {
+            Err(err) if failed_for_the_code(err) => {
                 failed.insert(
                     project_id.to_string(),
                     FailedBuild {
@@ -116,6 +116,14 @@ impl SnapshotBuilder {
             }
         }
     }
+}
+
+/// Whether `err` is a build step's command failing for the project, not
+/// the machine or boxd failing it (a builder boxd can't find, a call
+/// timing out, a build killed for memory): only that fails the same way
+/// at the same commit.
+fn failed_for_the_code(err: &CloudError) -> bool {
+    matches!(err, CloudError::ExecFailed { .. }) && !is_transient(err)
 }
 
 /// [`project_fingerprint_at`], read off the async runtime.

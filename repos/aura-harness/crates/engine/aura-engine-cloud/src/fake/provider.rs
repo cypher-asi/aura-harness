@@ -42,6 +42,13 @@ impl VmProvider for FakeProvider {
         let Some(name) = Self::find(&state, machine) else {
             return Ok(None);
         };
+        if let Some(left) = state.unseen.get_mut(&name) {
+            *left -= 1;
+            if *left == 0 {
+                state.unseen.remove(&name);
+            }
+            return Ok(None);
+        }
         // A booting machine comes up after its reads.
         if let Some(left) = state.booting.get_mut(&name) {
             *left = left.saturating_sub(1);

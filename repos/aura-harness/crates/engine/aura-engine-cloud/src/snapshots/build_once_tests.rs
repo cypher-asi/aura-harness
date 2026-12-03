@@ -1,12 +1,25 @@
-//! Agents started together share one project build, and a build the
-//! machine failed is tried once more.
+//! Agents started together share one project build, which outlives the
+//! start that began it; a build the machine failed is tried once more,
+//! and isn't held against its commit.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
 
 use super::tests::{builder, project};
 use crate::fake::FakeProvider;
+use crate::CloudError;
 use aura_core_types::VmEvent;
+
+/// How many project builds `fake` ran.
+fn project_builds(fake: &FakeProvider) -> usize {
+    fake.calls()
+        .iter()
+        .filter(|c| c.contains("cargo fetch"))
+        .count()
+}
 
 #[tokio::test]
 async fn starts_launched_together_share_one_project_build() {
@@ -23,12 +36,81 @@ async fn starts_launched_together_share_one_project_build() {
         2,
         "the base and p1, once each"
     );
-    let builds = fake
-        .calls()
-        .iter()
-        .filter(|c| c.contains("cargo fetch"))
-        .count();
-    assert_eq!(builds, 1, "{:?}", fake.calls());
+    assert_eq!(project_builds(&fake), 1, "{:?}", fake.calls());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_stops_waiting_leaves_its_build_to_the_next_start() {
+    let dir = project();
+    let home = tempfile::tempdir().expect("home");
+    let fake = FakeProvider::new();
+    let (began, building) = std::sync::mpsc::channel();
+    let (finish, finishing) = std::sync::mpsc::channel::<()>();
+    let (began, finishing) = (Mutex::new(began), Mutex::new(finishing));
+    fake.on_exec(Arc::new(move |_, command, _| {
+        if command.contains("cargo fetch") {
+            let _ = began.lock().send(());
+            // The start's task may wait on this worker: hand it over.
+            tokio::task::block_in_place(|| {
+                let _ = finishing.lock().recv_timeout(Duration::from_secs(30));
+            });
+        }
+        crate::ExecOutput::default()
+    }));
+    let (builder, _) = builder(&fake, home.path());
+    let first = tokio::spawn({
+        let (builder, dir) = (Arc::clone(&builder), dir.path().to_path_buf());
+        async move { builder.ensure_project("p1", &dir, None, false).await }
+    });
+    tokio::task::spawn_blocking(move || building.recv_timeout(Duration::from_secs(30)))
+        .await
+        .expect("join")
+        .expect("the build began");
+    first.abort();
+    assert!(first.await.expect_err("stopped").is_cancelled());
+    finish.send(()).expect("finish");
+    builder
+        .ensure_project("p1", dir.path(), None, false)
+        .await
+        .expect("reuses the build the first start began");
+    assert_eq!(project_builds(&fake), 1, "{:?}", fake.calls());
+    assert_eq!(fake.calls_matching("SaveSnapshot(").len(), 2);
+}
+
+#[tokio::test]
+async fn a_builder_boxd_does_not_find_at_first_is_waited_for() {
+    let dir = project();
+    let home = tempfile::tempdir().expect("home");
+    let fake = FakeProvider::new();
+    fake.appear_slowly(3);
+    let (builder, _) = builder(&fake, home.path());
+    builder
+        .ensure_project("p1", dir.path(), None, false)
+        .await
+        .expect("built");
+    assert_eq!(project_builds(&fake), 1);
+    assert!(fake.machine_names().is_empty(), "both builders are gone");
+}
+
+#[tokio::test]
+async fn a_build_boxd_failed_is_tried_again_at_the_same_commit() {
+    let dir = project();
+    let home = tempfile::tempdir().expect("home");
+    let fake = FakeProvider::new();
+    let (builder, _) = builder(&fake, home.path());
+    builder.ensure_base().await.expect("base");
+    fake.appear_slowly(1_000);
+    let lost = builder
+        .ensure_project("p1", dir.path(), None, false)
+        .await
+        .expect_err("boxd never finds the builder");
+    assert!(matches!(lost, CloudError::NotFound { .. }), "{lost}");
+    fake.appear_slowly(0);
+    builder
+        .ensure_project("p1", dir.path(), None, false)
+        .await
+        .expect("built at the same commit");
+    assert_eq!(project_builds(&fake), 1);
 }
 
 /// A fake whose project build fails with `stderr` the first `fails`

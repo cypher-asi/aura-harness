@@ -143,6 +143,9 @@ impl State {
         if self.boot_gets > 0 {
             self.booting.insert(spec.name.clone(), self.boot_gets);
         }
+        if self.unseen_gets > 0 {
+            self.unseen.insert(spec.name.clone(), self.unseen_gets);
+        }
         let size = MachineSize::from_vcpu(basis.vcpu).unwrap_or_default();
         let info = MachineInfo {
             id: format!("vm-{}", self.next_id),

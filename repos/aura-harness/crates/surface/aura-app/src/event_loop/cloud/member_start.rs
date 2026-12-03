@@ -18,7 +18,8 @@ use crate::event_loop::inbox;
 /// Longest a machine may take to start: past it the start fails instead
 /// of leaving the agent moving, its work waiting, forever. A fresh
 /// machine usually starts in a few minutes; this leaves room for a slow
-/// one but not for a stuck one.
+/// one but not for a stuck one. Time on the project snapshot isn't
+/// counted ([`super::blocked_starts::start_within`]).
 pub(super) const START_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 /// Why a new member of a cloud channel can't start when its project gives

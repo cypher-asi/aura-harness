@@ -44,6 +44,11 @@ struct State {
     booting: HashMap<String, u32>,
     /// How many `get`s new machines boot for
     boot_gets: u32,
+    /// How many more `get`s answer a new machine as not found, by name
+    /// ([`FakeProvider::appear_slowly`])
+    unseen: HashMap<String, u32>,
+    /// How many `get`s new machines are not found for
+    unseen_gets: u32,
     /// Where each machine's domain points, by name; unlisted, unpinned
     /// on the node.
     proxy_ports: HashMap<String, crate::proxy_port::ProxyPort>,
@@ -124,6 +129,12 @@ impl FakeProvider {
     /// an `exec` on one meanwhile fails like boxd's: `wake timed out`.
     pub fn boot_slowly(&self, gets: u32) {
         self.state.lock().boot_gets = gets;
+    }
+
+    /// Make `get` answer machines created from now on as not found for
+    /// their first `gets` reads, as boxd can a machine it has just made.
+    pub fn appear_slowly(&self, gets: u32) {
+        self.state.lock().unseen_gets = gets;
     }
 
     pub fn set_machine_limit(&self, max: u32) {

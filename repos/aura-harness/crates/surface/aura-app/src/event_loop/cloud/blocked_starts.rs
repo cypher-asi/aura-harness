@@ -45,19 +45,23 @@ pub(in crate::event_loop) struct StartFailure {
 }
 
 /// `work`, a placement, given up as failed after `limit`: its error, and
-/// whether that was transient. Taking too long is.
+/// whether that was transient. Taking too long is. The time `snapshot`
+/// says the project snapshot stage ran isn't counted: every start of a
+/// project waits on its one build, which has limits of its own (each
+/// step's), and a first build can take longer than a start may.
 pub(super) async fn start_within<T>(
     limit: Duration,
+    snapshot: tokio::sync::watch::Receiver<bool>,
     work: impl std::future::Future<Output = aura_engine_cloud::CloudResult<T>>,
 ) -> Result<T, StartFailure> {
-    match tokio::time::timeout(limit, work).await {
-        Ok(Ok(done)) => Ok(done),
-        Ok(Err(err)) => Err(StartFailure {
+    match unpaused_within(limit, snapshot, work).await {
+        Some(Ok(done)) => Ok(done),
+        Some(Err(err)) => Err(StartFailure {
             transient: aura_engine_cloud::exec_errors::is_transient(&err),
             cloud_binary: err.is_cloud_binary(),
             why: err.to_string(),
         }),
-        Err(_) => Err(StartFailure {
+        None => Err(StartFailure {
             why: format!(
                 "the machine did not start within {} minutes",
                 limit.as_secs() / 60
@@ -66,6 +70,56 @@ pub(super) async fn start_within<T>(
             cloud_binary: false,
         }),
     }
+}
+
+/// `work`'s output, unless `limit` passes first, counting only the time
+/// `paused` says false.
+async fn unpaused_within<T>(
+    limit: Duration,
+    mut paused: tokio::sync::watch::Receiver<bool>,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::pin!(work);
+    let mut left = limit;
+    loop {
+        let stopped = *paused.borrow_and_update();
+        let since = tokio::time::Instant::now();
+        tokio::select! {
+            done = &mut work => return Some(done),
+            () = tokio::time::sleep(left), if !stopped => return None,
+            changed = paused.changed() => {
+                if !stopped {
+                    left = left.saturating_sub(since.elapsed());
+                }
+                if changed.is_err() {
+                    return tokio::time::timeout(left, work).await.ok();
+                }
+            }
+        }
+    }
+}
+
+/// A reporter passing on to `boot` what it is sent, and whether the
+/// project snapshot stage runs now, by what it was sent.
+pub(super) fn watch_snapshot_stage(
+    boot: &BootReporter,
+) -> (BootReporter, tokio::sync::watch::Receiver<bool>) {
+    let (watched, mut events) = BootReporter::channel();
+    let (running, snapshot) = tokio::sync::watch::channel(false);
+    let boot = boot.clone();
+    tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            if let BootEvent::Stage {
+                stage: BootStage::Snapshot,
+                state,
+            } = &event
+            {
+                running.send_replace(matches!(state, StageState::Started));
+            }
+            boot.send(event);
+        }
+    });
+    (watched, snapshot)
 }
 
 /// Whether `agent` may start now, for `cause`. When it may not, its work
@@ -110,11 +164,73 @@ fn blocked_note(why: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::time::{sleep, Instant};
+
+    /// A start's snapshot stage that never runs.
+    fn no_snapshot() -> tokio::sync::watch::Receiver<bool> {
+        tokio::sync::watch::channel(false).1
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn time_on_the_project_snapshot_is_not_counted() {
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        let (stage, snapshot) = tokio::sync::watch::channel(false);
+        let cold = async {
+            sleep(minutes(1)).await;
+            stage.send_replace(true);
+            sleep(minutes(90)).await;
+            stage.send_replace(false);
+            sleep(minutes(5)).await;
+            Ok(7)
+        };
+        assert_eq!(start_within(START_TIMEOUT, snapshot, cold).await, Ok(7));
+
+        let (stage, snapshot) = tokio::sync::watch::channel(false);
+        let stuck = async {
+            sleep(minutes(15)).await;
+            stage.send_replace(true);
+            sleep(minutes(30)).await;
+            stage.send_replace(false);
+            std::future::pending::<aura_engine_cloud::CloudResult<()>>().await
+        };
+        let began = Instant::now();
+        let failed = start_within(START_TIMEOUT, snapshot, stuck).await;
+        assert!(matches!(
+            failed,
+            Err(StartFailure {
+                transient: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            began.elapsed(),
+            minutes(50),
+            "20 counted, 30 on the snapshot"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_snapshot_stage_is_watched_on_its_way_to_the_console() {
+        let (boot, mut console) = BootReporter::channel();
+        let (watched, mut snapshot) = watch_snapshot_stage(&boot);
+        watched.begin(BootStage::Snapshot);
+        snapshot.changed().await.expect("began");
+        assert!(*snapshot.borrow_and_update());
+        watched.finish(BootStage::Snapshot, 5);
+        snapshot.changed().await.expect("ended");
+        assert!(!*snapshot.borrow_and_update());
+        drop((watched, boot));
+        let mut shown = Vec::new();
+        while let Some(event) = console.recv().await {
+            shown.push(event);
+        }
+        assert_eq!(shown.len(), 2, "{shown:?}");
+    }
 
     #[tokio::test]
     async fn a_start_that_never_ends_fails_as_transient() {
         let stuck = std::future::pending::<aura_engine_cloud::CloudResult<()>>();
-        let failed = start_within(Duration::from_millis(10), stuck).await;
+        let failed = start_within(Duration::from_millis(10), no_snapshot(), stuck).await;
         assert_eq!(
             failed,
             Err(StartFailure {
@@ -129,7 +245,10 @@ mod tests {
             exit_code: 101,
             stderr: "error[E0063]: missing field `run_started`".into(),
         };
-        let refused = start_within(START_TIMEOUT, async { Err::<(), _>(compile) }).await;
+        let refused = start_within(START_TIMEOUT, no_snapshot(), async {
+            Err::<(), _>(compile)
+        })
+        .await;
         assert!(matches!(
             refused,
             Err(StartFailure {
@@ -144,7 +263,10 @@ mod tests {
             code: "FailedPrecondition".into(),
             message: "wake timed out: VM d36b1950 still pending".into(),
         };
-        let pending = start_within(START_TIMEOUT, async { Err::<(), _>(pending) }).await;
+        let pending = start_within(START_TIMEOUT, no_snapshot(), async {
+            Err::<(), _>(pending)
+        })
+        .await;
         assert!(matches!(
             pending,
             Err(StartFailure {
@@ -152,7 +274,7 @@ mod tests {
                 ..
             })
         ));
-        let started = start_within(START_TIMEOUT, async { Ok(7) }).await;
+        let started = start_within(START_TIMEOUT, no_snapshot(), async { Ok(7) }).await;
         assert_eq!(started, Ok(7));
     }
 
@@ -164,7 +286,8 @@ mod tests {
             needs: 2,
             install_to: "/home/u/.aura/cloud/bin/aura".into(),
         };
-        let refused = start_within(START_TIMEOUT, async { Err::<(), _>(stale) }).await;
+        let refused =
+            start_within(START_TIMEOUT, no_snapshot(), async { Err::<(), _>(stale) }).await;
         assert!(matches!(
             refused,
             Err(StartFailure {
@@ -179,7 +302,10 @@ mod tests {
             exit_code: 101,
             stderr: "error[E0063]".into(),
         };
-        let compile = start_within(START_TIMEOUT, async { Err::<(), _>(compile) }).await;
+        let compile = start_within(START_TIMEOUT, no_snapshot(), async {
+            Err::<(), _>(compile)
+        })
+        .await;
         assert!(matches!(
             compile,
             Err(StartFailure {

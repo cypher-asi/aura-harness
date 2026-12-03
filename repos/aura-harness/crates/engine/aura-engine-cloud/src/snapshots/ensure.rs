@@ -1,11 +1,21 @@
 //! Keeping the base and each project's snapshot current: reused while
 //! the fingerprint holds and boxd still has it, built otherwise.
+//!
+//! # Invariant
+//!
+//! A snapshot has at most one build at a time, in a task of its own that
+//! holds the snapshot's gate until the build ends; every start that needs
+//! it waits on the gate, then reuses what was built. No start owns the
+//! build: one that stops waiting (its time ran out, it was stopped) leaves
+//! it running.
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 
 use aura_core_protocol::cloud::SnapshotOrigin;
 use aura_core_types::time::now_ms;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::binary::LocalBinary;
 use super::build::{Build, Step};
@@ -45,7 +55,7 @@ impl SnapshotBuilder {
     /// node protocol than the hub. Then [`CloudError::BinaryDoesNotRun`]
     /// or [`CloudError::StaleBinary`] when the builder finds so anyway;
     /// otherwise when a build step fails.
-    pub async fn ensure_base(&self) -> CloudResult<SnapshotRecord> {
+    pub async fn ensure_base(self: &Arc<Self>) -> CloudResult<SnapshotRecord> {
         self.ensure_base_reported(&BootReporter::none()).await
     }
 
@@ -55,9 +65,11 @@ impl SnapshotBuilder {
     /// # Errors
     ///
     /// As [`Self::ensure_base`].
-    pub async fn ensure_base_reported(&self, boot: &BootReporter) -> CloudResult<SnapshotRecord> {
-        let gate = self.gate(BASE_SNAPSHOT);
-        let _building = wait_for(&gate, BASE_SNAPSHOT, boot).await;
+    pub async fn ensure_base_reported(
+        self: &Arc<Self>,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        let building = wait_for(self.gate(BASE_SNAPSHOT), BASE_SNAPSHOT, boot).await;
         // Not the build itself: a new build reaches new machines before
         // their first claim (`ProvisionRequest::update_to`), so a base
         // isn't rebuilt (and every project snapshot after it) for each
@@ -75,6 +87,23 @@ impl SnapshotBuilder {
                 return Ok(record);
             }
         }
+        let this = Arc::clone(self);
+        detached(building, boot, move |boot| async move {
+            this.build_base_now((fingerprint, version), current.as_ref(), &boot)
+                .await
+        })
+        .await
+    }
+
+    /// Build the base for `fingerprint` (aura `version`), `current` being
+    /// the base it replaces: the binary read and checked first, and
+    /// whether the builder took it remembered.
+    async fn build_base_now(
+        &self,
+        (fingerprint, version): (String, String),
+        current: Option<&SnapshotRecord>,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
         let local = self.local_binary().await?;
         let built_with = local.as_ref().map(|local| local.digest.clone());
         let outcome: CloudResult<SnapshotRecord> = async {
@@ -83,7 +112,7 @@ impl SnapshotBuilder {
                 "base image",
                 format!(
                     "{BASE_SNAPSHOT}: building ({}, aura {version})",
-                    rebuild_reason(current.as_ref(), &fingerprint, false)
+                    rebuild_reason(current, &fingerprint, false)
                 ),
             );
             self.build_base((fingerprint, built_with.clone()), steps, boot)
@@ -201,8 +230,12 @@ impl SnapshotBuilder {
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
         let base = self.ensure_base_reported(boot).await?;
-        let gate = self.gate(project_id);
-        let _building = wait_for(&gate, &names::project_snapshot(project_id), boot).await;
+        let building = wait_for(
+            self.gate(project_id),
+            &names::project_snapshot(project_id),
+            boot,
+        )
+        .await;
         let command =
             build_command.map_or_else(|| default_build_command(project_dir), str::to_string);
         let from = self.build_from(project_dir, boot).await?;
@@ -232,7 +265,11 @@ impl SnapshotBuilder {
                 return Ok(self.start_from_last(last.clone(), wanted, boot));
             }
         }
-        self.build_now(wanted, current.as_ref(), force, boot).await
+        let this = Arc::clone(self);
+        detached(building, boot, move |boot| async move {
+            this.build_now(wanted, current.as_ref(), force, &boot).await
+        })
+        .await
     }
 
     /// Build `wanted` on the base while the start waits, `current` being
@@ -306,21 +343,54 @@ pub(super) fn base_key(aura_version: &str, protocol: u32) -> String {
     format!("{aura_version}+protocol{protocol}")
 }
 
-/// Hold `gate`, the one of `snapshot`, saying on `boot` when another
-/// start is building it: this one then reuses what it built.
-async fn wait_for<'a>(
-    gate: &'a tokio::sync::Mutex<()>,
+/// Hold `gate`, the one of `snapshot`, saying on `boot` when it is being
+/// built: this start then reuses what was built.
+async fn wait_for(
+    gate: Arc<Mutex<()>>,
     snapshot: &str,
     boot: &BootReporter,
-) -> tokio::sync::MutexGuard<'a, ()> {
-    if let Ok(held) = gate.try_lock() {
+) -> OwnedMutexGuard<()> {
+    if let Ok(held) = Arc::clone(&gate).try_lock_owned() {
         return held;
     }
     boot.fact(
         "snapshot",
-        format!("{snapshot}: another agent's start is building it; waiting to reuse it"),
+        format!("{snapshot}: already being built; waiting to reuse it"),
     );
-    gate.lock().await
+    gate.lock_owned().await
+}
+
+/// What `build` returns, run with a reporter of its own in a task that
+/// holds `gate` until it ends; what it shows goes on `boot` while this
+/// start waits on it. Dropping this future leaves the build running.
+async fn detached<F>(
+    gate: OwnedMutexGuard<()>,
+    boot: &BootReporter,
+    build: impl FnOnce(BootReporter) -> F,
+) -> CloudResult<SnapshotRecord>
+where
+    F: Future<Output = CloudResult<SnapshotRecord>> + Send + 'static,
+{
+    let (shown, mut events) = BootReporter::channel();
+    let work = build(shown);
+    let mut task = tokio::spawn(async move {
+        let _gate = gate;
+        work.await
+    });
+    loop {
+        tokio::select! {
+            biased;
+            Some(event) = events.recv() => boot.send(event),
+            ended = &mut task => {
+                while let Ok(event) = events.try_recv() {
+                    boot.send(event);
+                }
+                return ended.map_err(|err| {
+                    CloudError::io("build a snapshot", std::io::Error::other(err))
+                })?;
+            }
+        }
+    }
 }
 
 /// Why a snapshot is built now rather than reused.

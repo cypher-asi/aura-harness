@@ -93,7 +93,7 @@ mod update_note;
 mod view;
 
 pub(in crate::event_loop) use blocked_starts::StartCause;
-use blocked_starts::{start_within, StartFailure};
+use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
 use boot::BootConsoleUi;
 #[cfg(test)]
 pub(super) use boot::{show_start_events, show_turn_events};

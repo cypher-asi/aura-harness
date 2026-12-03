@@ -171,9 +171,10 @@ pub struct SnapshotBuilder {
     index_path: PathBuf,
     /// The snapshot index; also guards the index file.
     index: Mutex<Option<SnapshotIndex>>,
-    /// One gate per snapshot (the base, each project): a start that
-    /// needs a snapshot another start is building waits for that build
-    /// and reuses it, so agents launched together trigger one build.
+    /// One gate per snapshot (the base, each project), held by its build
+    /// for as long as that runs (`ensure.rs`): a start that needs a
+    /// snapshot being built waits for that build and reuses it, so agents
+    /// launched together trigger one build.
     gates: parking_lot::Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Each project's last build that failed for the code, refused again
     /// at the same commit ([`source`]).
