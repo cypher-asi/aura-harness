@@ -326,7 +326,7 @@ fn an_earlier_round_lists_its_items_and_a_replaced_failure_is_muted() {
 }
 
 #[test]
-fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
+fn work_of_today_goes_under_today_in_heading_capitals_at_the_icon_column() {
     let mut app = App::new();
     let now = aura_core_types::time::now_ms();
     let tasks = coder_tasks()
@@ -356,7 +356,7 @@ fn work_of_today_goes_under_today_in_first_tier_capitals_at_the_icon_column() {
         Theme::default().colors.muted,
         "its chevron"
     );
-    assert_eq!(buffer[(4, 0)].fg, Theme::default().colors.list_primary);
+    assert_eq!(buffer[(4, 0)].fg, Theme::default().colors.list_secondary);
 }
 
 /// The name row of `task` as the list draws it.

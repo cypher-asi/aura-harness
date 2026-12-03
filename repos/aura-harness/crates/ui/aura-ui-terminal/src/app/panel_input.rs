@@ -5,7 +5,7 @@
 //! hover, press, release, drag, wheel and the row's menu. The wheel keeps
 //! the fraction of a row, and commits whole rows.
 
-use super::{App, HoverTarget, Pane, QueueLink};
+use super::{App, CopyKey, HoverTarget, Pane, QueueLink};
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -228,6 +228,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelQueueRow(_)
         | HoverTarget::ChannelQueueDay(_)
         | HoverTarget::ChannelInfoHeading(_)
+        | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
         | HoverTarget::ChannelQueueTime(_) => Some(Pane::Side),
         _ => None,
     }

@@ -1,0 +1,154 @@
+//! The design system's tokens: the sizes, spacing and motion every AURA
+//! front end shares, in one place so a header, a row, an icon, a button
+//! and a fold look and move the same in every panel.
+//!
+//! This module is renderer-agnostic: columns are grid cells, sizes the
+//! desktop draws are computed from its cell, and motion is a progress
+//! from 0 to 1 over a [`Duration`]. Colors live with the theme
+//! (`aura_ui_widgets::design`), which names the roles over these tokens.
+//! `docs/design-system.md` describes them and where each is used.
+//!
+//! ```text
+//!  ▾  ACTIVE                        3     a heading
+//!  ●  rust-engineer              REN4     an item row
+//! ^  ^^ ^
+//! |  |  `-- NAME_COLUMN: where every label and name starts
+//! |  `----- ICON_COLUMNS wide, then ICON_GAP
+//! `-------- ROW_INSET
+//! ```
+
+use std::time::Duration;
+
+/// The blank a row or a heading starts with inside its panel's border,
+/// and leaves before the right border.
+pub const ROW_INSET: usize = 1;
+
+/// Columns of a row's icon column: wide enough for the aura ring, a
+/// two-cell icon or a fold chevron, so names line up whatever the icon.
+pub const ICON_COLUMNS: usize = 2;
+
+/// The blank between the icon column and the name.
+pub const ICON_GAP: usize = 1;
+
+/// The column every heading label and item name starts at.
+pub const NAME_COLUMN: usize = ROW_INSET + ICON_COLUMNS + ICON_GAP;
+
+/// Rows a heading takes: one, with no blank row after its content.
+pub const HEADING_ROWS: usize = 1;
+
+/// How long a fold takes: a chevron turning, and the list under it
+/// opening or closing. Every collapsible uses it.
+pub const FOLD: Duration = Duration::from_millis(150);
+
+/// How long a copy button shows that it copied before it reverts.
+pub const COPIED_FLASH: Duration = Duration::from_secs(2);
+
+/// How far along a fold is `since` it started, 0 to 1, easing out
+/// (cubic): quick at first, settling into place.
+#[must_use]
+pub fn fold_progress(since: Duration) -> f32 {
+    let t = since.as_secs_f32() / FOLD.as_secs_f32();
+    1.0 - (1.0 - t.min(1.0)).powi(3)
+}
+
+/// The two sizes of an icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconSize {
+    /// In a row's icon column, a heading or a small button: two cells
+    #[default]
+    Small,
+    /// In a bar or a large button: a square box of four cells, a blank
+    /// on each side of the icon
+    Large,
+}
+
+impl IconSize {
+    /// Grid columns the icon takes.
+    #[must_use]
+    pub const fn columns(self) -> usize {
+        match self {
+            Self::Small => ICON_COLUMNS,
+            Self::Large => ICON_COLUMNS + 2,
+        }
+    }
+
+    /// The icon's side in pixels, for cells `cell_w` by `cell_h` pixels.
+    /// Small is the largest even size that fits two cells across and one
+    /// down (16 px at the default 14 px font). Large is drawn in a box
+    /// `box_w` by `box_h` with strokes `line` pixels thick: as big as
+    /// makes Carbon's 2-unit lines `line` pixels thick, smaller in a box
+    /// without room for that and a `line` around it.
+    #[must_use]
+    pub fn pixels(
+        self,
+        (cell_w, cell_h): (f32, f32),
+        (box_w, box_h, line): (f32, f32, f32),
+    ) -> f32 {
+        match self {
+            Self::Small => ((cell_w * 2.0).min(cell_h) / 2.0).floor().max(1.0) * 2.0,
+            Self::Large => {
+                let room = ((box_w.min(box_h) - 2.0 * line) / 2.0).floor() * 2.0;
+                (16.0 * line).min(room).max(2.0)
+            }
+        }
+    }
+}
+
+/// The two sizes of a button. Both are one row tall; they differ in the
+/// padding on each side of what they show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonSize {
+    /// Inside a row or a heading
+    #[default]
+    Small,
+    /// In a bar, a dialog or a page header
+    Large,
+}
+
+impl ButtonSize {
+    /// Blank columns on each side of the button's content.
+    #[must_use]
+    pub const fn padding(self) -> usize {
+        match self {
+            Self::Small => 1,
+            Self::Large => 2,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_start_after_the_inset_the_icon_column_and_its_gap() {
+        assert_eq!(NAME_COLUMN, 4);
+        assert_eq!(IconSize::Small.columns(), ICON_COLUMNS);
+        assert_eq!(HEADING_ROWS, 1);
+    }
+
+    #[test]
+    fn fold_progress_eases_out_from_zero_to_one_over_fold() {
+        assert!(fold_progress(Duration::ZERO).abs() < f32::EPSILON);
+        let quarter = fold_progress(FOLD / 4);
+        let half = fold_progress(FOLD / 2);
+        assert!(quarter > 0.25 && half > 0.5, "eases out: {quarter} {half}");
+        assert!(half > quarter);
+        assert!((fold_progress(FOLD) - 1.0).abs() < f32::EPSILON);
+        assert!((fold_progress(FOLD * 3) - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn icon_sizes_are_even_and_large_is_boxed() {
+        assert!((IconSize::Small.pixels((8.4, 18.0), (0.0, 0.0, 1.0)) - 16.0).abs() < 0.01);
+        assert!((IconSize::Large.pixels((8.4, 18.0), (40.0, 40.0, 1.0)) - 16.0).abs() < 0.01);
+        assert!((IconSize::Large.pixels((8.4, 18.0), (12.0, 12.0, 1.0)) - 10.0).abs() < 0.01);
+        assert_eq!(IconSize::Large.columns(), 4);
+    }
+
+    #[test]
+    fn large_buttons_pad_more_than_small_ones() {
+        assert_eq!(ButtonSize::Small.padding(), 1);
+        assert_eq!(ButtonSize::Large.padding(), 2);
+    }
+}

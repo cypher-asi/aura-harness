@@ -1,5 +1,6 @@
 use super::*;
-use crate::components::ROW_INSET;
+use crate::components::{CopyVariant, ROW_INSET};
+use crate::design::ButtonSize;
 use ratatui::style::Color;
 
 fn text(line: &Line<'_>) -> String {
@@ -10,11 +11,13 @@ fn text(line: &Line<'_>) -> String {
 }
 
 #[test]
-fn a_plain_heading_is_in_capitals_from_the_icon_column() {
+fn a_plain_heading_is_in_capitals_from_the_name_column() {
     let theme = Theme::cyber();
     let lines = ListHeading::plain("Yesterday").lines(30, &theme);
     assert_eq!(lines.len(), 1);
-    assert_eq!(text(&lines[0]), format!("{:ROW_INSET$}YESTERDAY", ""));
+    let shown = text(&lines[0]);
+    assert_eq!(shown.trim_end(), format!("{:NAME_COLUMN$}YESTERDAY", ""));
+    assert_eq!(lines[0].width(), 30, "filled across");
 }
 
 #[test]
@@ -22,8 +25,8 @@ fn a_plain_heading_is_cut_to_the_row() {
     let theme = Theme::cyber();
     let line = ListHeading::plain("a very long heading indeed").title(12, &theme);
     let shown = text(&line);
-    assert!(shown.ends_with('…'), "{shown:?}");
-    assert!(UnicodeWidthStr::width(shown.as_str()) <= 12 - ROW_INSET);
+    assert!(shown.trim_end().ends_with('…'), "{shown:?}");
+    assert!(UnicodeWidthStr::width(shown.as_str()) <= 12);
 }
 
 #[test]
@@ -163,7 +166,7 @@ fn a_heading_with_a_count_ends_in_it_one_column_in_from_the_border() {
     let muted = Some(theme.colors.muted);
     for (heading, starts) in [
         (ListHeading::foldable("agents", true), " ▾  AGENTS"),
-        (ListHeading::plain("agents"), " AGENTS"),
+        (ListHeading::plain("agents"), "    AGENTS"),
     ] {
         let line = heading.with_count(12).title(20, &theme);
         let shown = text(&line);
@@ -228,10 +231,111 @@ fn an_edited_heading_shows_no_count() {
 }
 
 #[test]
-fn a_heading_without_a_count_is_drawn_as_before() {
+fn a_heading_without_a_count_ends_in_blanks() {
     let theme = Theme::cyber();
     let plain = ListHeading::plain("today").title(20, &theme);
-    assert_eq!(text(&plain), " TODAY", "unpadded, as before");
+    assert_eq!(text(&plain).trim_end(), "    TODAY");
     let folded = text(&ListHeading::foldable("x", false).title(12, &theme));
     assert_eq!(folded.trim_end(), " ▸  X");
+}
+
+/// The column `needle` starts at in `line`, counted in cells.
+fn column_of(line: &Line<'_>, needle: &str) -> usize {
+    let shown = text(line);
+    let at = shown.find(needle).expect("drawn");
+    UnicodeWidthStr::width(&shown[..at])
+}
+
+#[test]
+fn headings_line_up_with_item_rows() {
+    let theme = Theme::cyber();
+    let cell = crate::components::cell_style(&theme, CellState::Normal, design::item_text(&theme));
+    let item =
+        crate::components::list_row(30, 0, StatusIcon::new("●", Color::Gray), "name", cell, None);
+    let (icon, name) = (column_of(&item, "●"), column_of(&item, "name"));
+    let foldable = ListHeading::foldable("label", true).title(30, &theme);
+    assert_eq!(
+        column_of(&foldable, "▾"),
+        icon,
+        "the chevron sits in the icon column"
+    );
+    assert_eq!(column_of(&foldable, "LABEL"), name);
+    let plain = ListHeading::plain("label").title(30, &theme);
+    assert_eq!(
+        column_of(&plain, "LABEL"),
+        name,
+        "plain and foldable line up"
+    );
+    assert_eq!(name, NAME_COLUMN);
+}
+
+#[test]
+fn a_headings_label_is_the_secondary_gray_on_the_content_face() {
+    let theme = Theme::cyber();
+    for heading in [
+        ListHeading::plain("label"),
+        ListHeading::foldable("label", false),
+    ] {
+        for hovered in [false, true] {
+            let line = heading.clone().with_hover(hovered).title(30, &theme);
+            let label = line
+                .spans
+                .iter()
+                .find(|span| span.content.contains("LABEL"));
+            let style = label.expect("drawn").style;
+            assert_eq!(style.fg, Some(theme.colors.list_secondary), "{line:?}");
+            assert_eq!(style.underline_color, Some(crate::components::CONTENT_MARK));
+        }
+    }
+}
+
+#[test]
+fn a_button_ends_the_heading_after_its_count() {
+    let theme = Theme::cyber();
+    let button = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small);
+    let heading = ListHeading::foldable("channel", true)
+        .with_count(3)
+        .with_button(button);
+    let line = heading.title(24, &theme);
+    let shown = text(&line);
+    assert!(shown.ends_with(" 3  ⧉  "), "{shown:?}");
+    assert_eq!(line.width(), 24);
+    let columns = heading.button_columns(24).expect("room for it");
+    assert_eq!(columns, 24 - ROW_INSET - button.width()..24 - ROW_INSET);
+    assert_eq!(column_of(&line, "⧉"), columns.start + 1);
+}
+
+#[test]
+fn a_long_label_is_cut_so_the_count_and_the_button_stay() {
+    let theme = Theme::cyber();
+    let button = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small);
+    let heading = ListHeading::plain("a very long heading indeed")
+        .with_count(7)
+        .with_button(button);
+    let line = heading.title(26, &theme);
+    let shown = text(&line);
+    assert!(shown.contains('…'), "{shown:?}");
+    assert!(shown.contains(" 7 "), "{shown:?}");
+    assert!(shown.contains("⧉ Copy"), "{shown:?}");
+    assert_eq!(line.width(), 26);
+}
+
+#[test]
+fn a_copied_button_keeps_its_columns() {
+    let theme = Theme::cyber();
+    let button = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small);
+    let rest = ListHeading::foldable("project", true).with_button(button);
+    let copied = ListHeading::foldable("project", true).with_button(button.with_copied(true));
+    assert_eq!(rest.button_columns(30), copied.button_columns(30));
+    assert!(text(&copied.title(30, &theme)).contains("✓ Copied"));
+    assert_eq!(copied.title(30, &theme).width(), 30);
+}
+
+#[test]
+fn a_row_too_narrow_for_the_button_leaves_it_out() {
+    let theme = Theme::cyber();
+    let button = CopyButton::new(CopyVariant::Labeled, ButtonSize::Large);
+    let heading = ListHeading::foldable("x", true).with_button(button);
+    assert_eq!(heading.button_columns(12), None);
+    assert!(!text(&heading.title(12, &theme)).contains("Copy"));
 }
