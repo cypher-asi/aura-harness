@@ -32,8 +32,10 @@ pub(super) struct Head<'a> {
 #[derive(Serialize)]
 struct Tail<'a> {
     ended_at: String,
-    /// How long the boot took
+    /// How long the boot took, its lead included
     ms: u64,
+    /// How long its work ran before its console began
+    lead_ms: u64,
     /// `None` for one abandoned
     ok: Option<bool>,
     abandoned: bool,
@@ -126,6 +128,7 @@ impl BootRecord {
         Tail {
             ended_at: rfc3339(SystemTime::now()),
             ms,
+            lead_ms: self.lead_ms,
             ok,
             abandoned: ok.is_none(),
             summary,

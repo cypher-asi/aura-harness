@@ -22,6 +22,7 @@ impl BootRecord {
             who: Who::agent(agent),
             span,
             began: None,
+            lead_ms: 0,
             ended: false,
             most_in_flight: 0,
             plan: Vec::new(),
@@ -106,11 +107,32 @@ impl BootRecord {
         }
     }
 
-    /// Milliseconds from the boot's begin to `now`; none before it began.
+    /// Milliseconds from the boot's start (its begin, less its lead) to
+    /// `now`; none before it began.
     pub(super) fn since_begun(&self, now: Instant) -> u64 {
-        self.began
-            .as_ref()
-            .map_or(0, |began| ms_of(now.saturating_duration_since(began.at)))
+        self.began.as_ref().map_or(0, |began| {
+            ms_of(now.saturating_duration_since(began.at)) + self.lead_ms
+        })
+    }
+
+    /// `at`, when a stage that took `ms` ended, with the boot's start
+    /// moved back to the stage's when the stage began before it: then no
+    /// stage starts before its boot or runs past it.
+    fn reach_back(&mut self, at: u64, ms: Option<u64>) -> u64 {
+        let Some(extra) = ms
+            .and_then(|ms| ms.checked_sub(at))
+            .filter(|extra| *extra > 0)
+        else {
+            return at;
+        };
+        self.lead_ms += extra;
+        for run in &mut self.stages {
+            run.at_ms += extra;
+        }
+        for wait in &mut self.waits {
+            wait.at_ms += extra;
+        }
+        at + extra
     }
 
     /// Note that `stage` is in `state` now, `at` ms in. A stage begun
@@ -130,8 +152,12 @@ impl BootRecord {
                 (FAILED, ms, Some(why.clone()))
             }
         };
+        let at = self.reach_back(at, ms);
         if let Some(run) = running {
             let run = &mut self.stages[run];
+            if let Some(ms) = ms {
+                run.at_ms = run.at_ms.min(at.saturating_sub(ms));
+            }
             (run.state, run.ms, run.detail) = (state, ms, detail);
             return;
         }

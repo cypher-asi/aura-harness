@@ -165,6 +165,23 @@ fn a_boots_end_keeps_what_it_waited_on_found_out_and_printed() {
 }
 
 #[test]
+fn a_stage_begun_before_its_console_moves_the_boots_start_back_to_its_own() {
+    let (mut record, begun) = begun("boot-test-lead", BootKind::Reconnect, 3);
+    let at = |ms| begun + Duration::from_millis(ms);
+    let what = Some("reattaching to aura-x");
+    record.note_at(&waiting(BootStage::Wake, what, None), begun);
+    record.note_at(&stage(BootStage::Reattach, StageState::Started), begun);
+    let done = StageState::Done { ms: 860 };
+    record.note_at(&stage(BootStage::Reattach, done), at(713));
+    record.end_at(Some(true), "Reconnected", at(720));
+    let end = end_record("boot-test-lead");
+    assert_eq!((&end["ms"], &end["lead_ms"]), (&json!(867), &json!(147)));
+    assert_eq!(end["stages"][0]["at_ms"], 0, "{end}");
+    assert_eq!(end["stages"][0]["ms"], 860);
+    assert_eq!(end["waits"][0]["at_ms"], 147, "as seen, on the moved clock");
+}
+
+#[test]
 fn a_boot_dropped_before_it_ended_still_writes_its_end_as_abandoned() {
     {
         let (mut record, begun) = begun("boot-test-dropped", BootKind::Wake, 8);
@@ -253,6 +270,23 @@ impl std::io::Write for Logged {
     }
 }
 
+/// A wake of `agent` shown on a console begun at the user's word, run in
+/// its span; the console's id.
+async fn wake_shown(agent: AgentId) -> String {
+    let (commands, _ui) = tokio::sync::mpsc::channel(64);
+    let console = BootConsoleUi::new(AgentUi::new(commands, agent), BootKind::Wake).cause("user");
+    let (boot, events) = BootReporter::channel();
+    let shown = console.pump(events);
+    let waking = boot.run(BootStage::Wake, async { Ok::<_, String>(()) });
+    console.within(waking).await.expect("woke");
+    drop(boot);
+    shown.await.expect("shown");
+    console
+        .end(true, "The cloud machine is awake.".into())
+        .await;
+    console.id.clone()
+}
+
 #[test]
 fn what_runs_within_a_console_logs_in_its_span_and_its_end_sums_the_boot_up() {
     let logged = Logged::default();
@@ -267,21 +301,14 @@ fn what_runs_within_a_console_logs_in_its_span_and_its_end_sums_the_boot_up() {
             .enable_all()
             .build()
             .expect("a runtime");
-        runtime.block_on(async {
-            let (commands, _ui) = tokio::sync::mpsc::channel(64);
-            let console =
-                BootConsoleUi::new(AgentUi::new(commands, agent), BootKind::Wake).cause("user");
-            let (boot, events) = BootReporter::channel();
-            let shown = console.pump(events);
-            let waking = boot.run(BootStage::Wake, async { Ok::<_, String>(()) });
-            console.within(waking).await.expect("woke");
-            drop(boot);
-            shown.await.expect("shown");
-            console
-                .end(true, "The cloud machine is awake.".into())
-                .await;
-            console.id.clone()
-        })
+        // A callsite first reached on another thread, with no subscriber,
+        // as this one began can stay cached as never enabled: the first
+        // wake reaches every callsite, then the cache is rebuilt for this
+        // subscriber and only the second wake's lines are read.
+        runtime.block_on(wake_shown(agent));
+        tracing::callsite::rebuild_interest_cache();
+        logged.0.lock().clear();
+        runtime.block_on(wake_shown(agent))
     });
     let said = String::from_utf8_lossy(&logged.0.lock()).into_owned();
     let line = |message: &str| {

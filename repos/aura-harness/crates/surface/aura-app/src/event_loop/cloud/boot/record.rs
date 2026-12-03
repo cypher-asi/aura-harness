@@ -297,6 +297,10 @@ pub(super) struct BootRecord {
     /// The span its boot runs in, where its record is logged
     span: tracing::Span,
     began: Option<Began>,
+    /// How long its work ran before its console began: the engine can
+    /// start a stage first (a turn's reconnect). Every `at_ms` and its
+    /// `ms` count from that start.
+    lead_ms: u64,
     ended: bool,
     /// Most boots under way at once while it ran, itself included
     most_in_flight: usize,

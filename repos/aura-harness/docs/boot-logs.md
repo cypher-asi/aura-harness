@@ -26,7 +26,7 @@ Both records:
 | `agent` | `{id, name, code}`: the full 64-hex id, what the UI calls it, its code (`RUS253`). |
 | `project` | `{id, name}`: the agent's project and its folder's name, or `null`. |
 | `channel` | `{id, slug, title}`: the channel the agent is a member of, or `null`. |
-| `app` | `{version, git, built_at, pid, launched_at}`: the app's version, the commit it was built from (when the build said), when its executable was written, its process, and when this run of it began. Tells one build's boots from another's. |
+| `app` | `{version, git, built_at, pid, launched_at}`: the app's version, the commit it was built from (`AURA_GIT_SHA` when the build sets it, otherwise the repository's HEAD as it was built; `null` outside a git checkout), when its executable was written, its process, and when this run of it began. Tells one build's boots from another's. |
 | `begun_at` | When the boot began, RFC 3339 in UTC, to the millisecond. |
 | `in_flight` | Boots under way in this app as it began, itself included. |
 
@@ -34,7 +34,8 @@ The `end` record also has:
 
 | Field | What it holds |
 |-------|---------------|
-| `ended_at`, `ms` | When it ended, and how long it took in all. |
+| `ended_at`, `ms` | When it ended, and how long it took in all, `lead_ms` included. |
+| `lead_ms` | How long its work ran before its console began: the engine can start a stage before the app shows the boot (a turn's reconnect or wake). Every `at_ms` counts from that earlier start, so no stage begins before its boot or runs past it, and `ms` is `ended_at - begun_at` plus `lead_ms`. |
 | `ok`, `abandoned` | `true`/`false`, or `null` with `abandoned: true`. |
 | `summary` | What its console said as it ended: the error a failed boot showed the user. |
 | `most_in_flight` | Most boots under way at once while it ran, itself included. Above 1, boots competed for boxd, the snapshot builder and the link. |
