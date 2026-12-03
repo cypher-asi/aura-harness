@@ -395,10 +395,3 @@ impl App {
         });
     }
 }
-
-impl IntegrationsState {
-    /// How many integrations are listed, for the section heading's count.
-    pub(crate) fn len(&self) -> usize {
-        self.rows.len()
-    }
-}
