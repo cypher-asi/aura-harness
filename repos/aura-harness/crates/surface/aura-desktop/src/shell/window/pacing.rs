@@ -47,8 +47,8 @@ impl Pacer {
         }
     }
 
-    /// Note `event` if it is input: a key or text typed, a click or the
-    /// wheel.
+    /// Note `event` if it is input: a key or text typed or composed, a
+    /// click or the wheel.
     pub(super) fn heard(&mut self, event: &WindowEvent) {
         let input = match event {
             WindowEvent::KeyboardInput {
@@ -56,7 +56,9 @@ impl Pacer {
                 is_synthetic: false,
                 ..
             } => event.state.is_pressed(),
-            WindowEvent::Ime(Ime::Commit(_))
+            // Composing shows at once too: some systems send no keys
+            // while it goes on.
+            WindowEvent::Ime(Ime::Commit(_) | Ime::Preedit(..))
             | WindowEvent::MouseInput { .. }
             | WindowEvent::MouseWheel { .. } => true,
             _ => false,
