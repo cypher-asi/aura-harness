@@ -67,7 +67,7 @@ pg_sweep() {
             "$id" 2>/dev/null) || continue
         [[ "$host" == "$here" && -n "$pid" ]] || continue
         kill -0 "$pid" 2>/dev/null && continue
-        "$pg_engine" rm -f "$id" >/dev/null 2>&1 || true
+        "$pg_engine" rm -fv "$id" >/dev/null 2>&1 || true
     done
 }
 
@@ -141,10 +141,11 @@ CREATE DATABASE aura_test OWNER aura_test;
 SQL
 }
 
-# Remove this check's Postgres, if it started one.
+# Remove this check's Postgres, if it started one. `-v` takes its data
+# volume too, which a forced rm leaves behind even under `--rm`.
 queue_postgres_stop() {
     if [[ -n "$pg_name" && -n "$pg_engine" ]]; then
-        "$pg_engine" rm -f "$pg_name" >/dev/null 2>&1 || true
+        "$pg_engine" rm -fv "$pg_name" >/dev/null 2>&1 || true
         pg_name=''
     fi
 }

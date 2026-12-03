@@ -164,7 +164,7 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
             "the result says they ran: {}",
             ran.out
         );
-        // It is removed when the check ends.
+        // It is removed, with its volume, when the check ends.
         let name = started[0]
             .split(" --name ")
             .nth(1)
@@ -176,7 +176,7 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
             ran.docker
                 .last()
                 .unwrap()
-                .starts_with(&format!("rm -f {name}")),
+                .starts_with(&format!("rm -fv {name}")),
             "{:?}",
             ran.docker
         );
