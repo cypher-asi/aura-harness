@@ -223,6 +223,24 @@ that could leak from a public repo.
   lease. Clocks only decide when a lease may be taken over.
 - **Release.** The holder pushes a lease commit with `expires_at` in the
   past, again as a compare and swap.
+- **Never held for good.** A holder that stops renewing without
+  releasing (a crash, a machine gone, a hub closed) loses the lease at
+  `expires_at` plus the skew: the next claim of any other owner that may
+  take leases (a runner, or a hub whose gate is open) takes it at
+  `epoch + 1`. This was checked against the code and is tested
+  (`tests/it/lease.rs`). The one way it could be held for good was a
+  lease commit whose message isn't a lease record (written by hand, or
+  by another version): every claim failed to read it. Such a lease is now
+  held by `unreadable` until 10 minutes (the ttl) after its commit's
+  committer time, then taken like any expired lease
+  (`lease::UNREADABLE_OWNER`).
+- **One hub queue per repo.** A hub opens one queue, and so one
+  `RunnerHook` and one lease owner, per repo: separate clones of the repo
+  share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
+  "One queue per repo"). A
+  second hub queue of the same repo started the runner again every two
+  minutes, each start replacing the runner's token, which knocked out
+  the other queue's and filled the log with `401 Unauthorized`.
 
 A repo with no remote (a local target) has no runner and no lease; its
 local `ProcessorLock` is enough, as today.

@@ -5,6 +5,7 @@ use crate::file_checkpoints::FileCheckpoints;
 use crate::long_run::WebTools;
 use aura_agent_kernel::{ExecutorRouter, Kernel, KernelConfig};
 use aura_core_types::{AgentId, AgentPermissions};
+use aura_exec_tools::git_tool::CheckoutGuard;
 use aura_exec_tools::todo::TodoWriteTool;
 use aura_exec_tools::{BackgroundProcessHook, SubagentDispatchHook, ToolConfig, ToolExecutor};
 use aura_model::ModelProvider;
@@ -96,12 +97,36 @@ impl KernelParts {
         )));
     }
 
-    /// The tool config of `agent_id`: this hub's, with its commit credit.
+    /// The tool config of `agent_id`: this hub's, with its commit credit
+    /// and, for a channel agent, the checkout guard.
     fn tool_config_for(&self, agent_id: AgentId) -> ToolConfig {
         ToolConfig {
             commit_credit: self.commit_credit(agent_id),
+            checkout_guard: self.checkout_guard(agent_id),
             ..self.tool_config.clone()
         }
+    }
+
+    /// The guard of a channel agent's git tools, coordinators and
+    /// subagents included: never commit, push or branch in the user's
+    /// own checkouts (the repositories of every project folder), nor
+    /// commit on the queue's target. `None` for an agent in no channel.
+    fn checkout_guard(&self, agent_id: AgentId) -> Option<CheckoutGuard> {
+        let hub = self.hub.hub()?;
+        if !hub.channel_members.lock().ok()?.contains(&agent_id) {
+            return None;
+        }
+        let folders: Vec<PathBuf> = {
+            let registry = hub.registry.lock().ok()?;
+            registry
+                .projects()
+                .iter()
+                .map(|project| project.folder.clone())
+                .collect()
+        };
+        let shared =
+            crate::isolation::member::shared_checkouts(folders.iter().map(PathBuf::as_path));
+        Some(CheckoutGuard { shared })
     }
 
     /// Who `agent_id`'s commits credit: it and the user
