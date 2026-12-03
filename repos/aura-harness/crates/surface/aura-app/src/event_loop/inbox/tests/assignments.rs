@@ -99,6 +99,12 @@ async fn assigning_to_a_new_member_starts_a_top_level_agent_of_the_channel() {
                 Named::of(agent).full()
             )
         );
+        assert!(agent.code.is_some(), "a new member has a code");
+        assert_eq!(
+            aura_exec_tools::todo::assigned_member(&assigned.said),
+            agent.code.as_deref(),
+            "the todo can name the new member by its code"
+        );
     }
     assert!(lock(&fixture.hub.channel_members).contains(&member));
     assert!(

@@ -35,6 +35,7 @@ mod channel_scroll;
 mod channel_side_panel;
 mod channel_task_agents;
 mod channel_tasks;
+mod channel_todo_drawer_agents;
 mod chat_scrollbar;
 mod chat_switching_and_channels_tab;
 mod chat_waiting;
