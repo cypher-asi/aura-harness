@@ -25,6 +25,15 @@ impl Shell {
         self.dirty = true;
     }
 
+    /// The picker opened for `tab` failed, for `why`: its input asks for
+    /// a path instead.
+    pub fn picker_failed(&mut self, tab: u64, why: &str) {
+        if let Some(tab) = self.tabs.by_id_mut(tab) {
+            tab.tui.attach_picker_failed(why);
+        }
+        self.dirty = true;
+    }
+
     /// How putting `chars` characters on the clipboard went.
     pub fn copied(&mut self, chars: usize, result: Result<(), String>) {
         let result = result.map_err(std::io::Error::other);

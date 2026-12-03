@@ -62,8 +62,11 @@ pub enum Wake {
     /// Ctrl+C reached the process, or the system asked it to stop.
     Quit,
     /// The file picker a tab (by id) opened was closed, with the files
-    /// picked, if any.
-    FilesPicked { tab: u64, paths: Vec<PathBuf> },
+    /// picked, if any, or why it failed.
+    FilesPicked {
+        tab: u64,
+        picked: Result<Vec<PathBuf>, String>,
+    },
     /// The editor a tab (by id) opened on a file exited.
     EditorClosed {
         tab: u64,
@@ -334,7 +337,10 @@ impl ApplicationHandler<Wake> for Handler {
             Wake::Commands => {}
             Wake::SessionEnded => self.shell.session_ended(),
             Wake::Quit => event_loop.exit(),
-            Wake::FilesPicked { tab, paths } => self.shell.files_picked(tab, &paths),
+            Wake::FilesPicked { tab, picked } => match picked {
+                Ok(paths) => self.shell.files_picked(tab, &paths),
+                Err(why) => self.shell.picker_failed(tab, &why),
+            },
             Wake::EditorClosed { tab, path, result } => {
                 self.shell.editor_closed(tab, path, result);
             }

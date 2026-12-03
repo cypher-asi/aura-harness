@@ -17,8 +17,12 @@
 //! Nothing is laid out again for a fold: the block before the click is
 //! the one the painter kept, and the block after it is painted once, as
 //! any block whose revision moved. Folds made with keys switch at once.
+//! The pointer, meanwhile, reaches what the frame drew: the rows going
+//! while they are still in the gap, and nothing where the block is cut.
 
 use super::block::{Painted, Pen};
+use super::hits::{hit_in, ChatHit, Spot};
+use crate::geom::Point;
 use crate::paint::{eased, TURN};
 use crate::scene::{Layers, Quad};
 use crate::shapes::{self, ChevronFace};
@@ -46,8 +50,9 @@ struct Arrow {
 struct Folding {
     block: u64,
     started: Instant,
-    /// The block as painted before the click
-    before: Layers,
+    /// The block as painted before the click, and what the pointer
+    /// reaches in it
+    before: Painted,
     /// The height it starts from
     from: f32,
     /// The arrow's turn, in degrees from pointing right
@@ -73,6 +78,21 @@ impl Folding {
     fn degrees(&self, now: Instant) -> f32 {
         let (from, to) = self.degrees;
         from + (to - from) * self.along(now)
+    }
+
+    /// What the pointer reaches `y` below the block's top at `now`, the
+    /// block painted as `painted` once done: the rows [`Shown::draw`]
+    /// draws there, by the same rounded edges. Nothing is drawn past the
+    /// height reached; between the new height and it, the rows going.
+    fn spots_at<'a>(&'a self, painted: &'a Painted, y: f32, now: Instant) -> Option<&'a [Spot]> {
+        let height = self.height(painted.height, now);
+        if y >= height.round() {
+            None
+        } else if height > painted.height && y >= painted.height.round() {
+            Some(&self.before.spots)
+        } else {
+            Some(&painted.spots)
+        }
     }
 }
 
@@ -121,7 +141,7 @@ impl Folds {
         self.running = Some(Folding {
             block: block.id,
             started: now,
-            before: old.layers,
+            before: old,
             from,
             degrees: (start, if opens { 90.0 } else { 0.0 }),
             arrow,
@@ -136,6 +156,22 @@ impl Folds {
     /// How tall block `id`, `to` tall once it is done, is drawn at `now`.
     pub fn height(&self, id: u64, to: f32, now: Instant) -> f32 {
         self.current(id, now).map_or(to, |f| f.height(to, now))
+    }
+
+    /// What of block `id`, painted as `painted` with its top at `top`, is
+    /// at `at` as drawn at `now`: while it folds, the rows drawn there
+    /// and nothing where it is cut away.
+    pub fn hit(
+        &self,
+        (id, painted, top): (u64, &Painted, f32),
+        at: Point,
+        now: Instant,
+    ) -> Option<ChatHit> {
+        let spots = match self.current(id, now) {
+            Some(fold) => fold.spots_at(painted, at.y - top, now)?,
+            None => &painted.spots,
+        };
+        hit_in(id, spots, top, at)
     }
 
     /// Draw block `id`, painted as `painted`, with its top at `top` into
@@ -163,7 +199,7 @@ impl Folds {
         });
         let shown = Shown {
             now: (&painted.layers, painted.height),
-            before: &fold.before,
+            before: &fold.before.layers,
             height: fold.height(painted.height, now),
             skip,
         };
