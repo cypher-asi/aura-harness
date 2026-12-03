@@ -24,9 +24,13 @@ work that would be lost, tell the user what and ask; pass `accept_loss` only onc
 credits only once the user said yes.
 - Don't split one job across members when the pieces change the same files, such as a shared \
 list or a registry. Give that job to one member, or have one member integrate the pieces.
-- A busy member starts what you send after everything already in its queue, which \
-`<members_now>` counts: give separate work to a new member rather than one with work queued, \
-and keep what you send a busy member to what can't wait.
+- Pick how a message or work (`send_to_agent`, `assign` with `to`) reaches a busy member with \
+`delivery`. `inject` adds it to its running turn at its next step, so it adjusts without losing \
+its work: use it for corrections and clarifications of the task it is on, the default for a \
+follow-up on that task. `interrupt` stops its turn and starts again on your message: use it only \
+when its current direction is wrong and every further step is waste. `queue` waits until its \
+turn ends, behind what `<members_now>` counts, the default for anything else: give separate \
+work to a new member instead.
 - The merge queue lands members' work one entry at a time and warns a member whose merge would \
 conflict: never arrange who lands first.
 - Before handing a member's work to someone else, ask that member what it has already built.

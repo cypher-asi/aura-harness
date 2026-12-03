@@ -259,6 +259,22 @@ fn the_coordinator_can_assign_each_3d_specialist_and_knows_what_each_is_for() {
 }
 
 #[test]
+fn the_coordinator_is_told_how_to_reach_a_busy_member() {
+    let fixture = fixture("unused");
+    let assign = assign_tool_definition(&lock(&fixture.hub.definitions)).unwrap();
+    let delivery = &assign.input_schema["properties"]["delivery"];
+    assert_eq!(
+        delivery["enum"],
+        serde_json::json!(["inject", "interrupt", "queue"])
+    );
+    let rules = super::super::prompt::COORDINATOR_RULES;
+    for word in ["`inject`", "`interrupt`", "`queue`"] {
+        assert!(assign.description.contains(word), "{word}");
+        assert!(rules.contains(word), "{word}");
+    }
+}
+
+#[test]
 fn coordinator_turns_only_assign_and_check_in() {
     let fixture = fixture("unused");
     let workspace = lock(&fixture.hub.registry).data_dir().to_path_buf();

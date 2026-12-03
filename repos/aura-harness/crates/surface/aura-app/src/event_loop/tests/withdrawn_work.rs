@@ -19,6 +19,7 @@ fn take_back_from(code: &str) -> AssignArgs {
         withdraw: true,
         fresh: None,
         placement: None,
+        delivery: None,
     }
 }
 

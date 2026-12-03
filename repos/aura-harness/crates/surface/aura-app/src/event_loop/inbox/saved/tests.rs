@@ -22,6 +22,7 @@ fn owed(agent: &str, from: &str, id: &str, withdrawn: bool) -> SavedOwed {
         withdrawn,
         taken: false,
         fresh: false,
+        follow_up: false,
         pushes: Some(Vec::new()),
     }
 }
@@ -234,4 +235,44 @@ fn what_a_member_pushed_survives_a_restart_and_an_older_file_knows_nothing() {
     older.as_object_mut().unwrap().remove("pushes");
     let read: SavedOwed = serde_json::from_value(older).unwrap();
     assert_eq!(read.pushes, None, "not known: its report proves nothing");
+}
+
+#[test]
+fn a_follow_up_stays_one_after_a_restart_and_an_older_file_reads_none() {
+    let follow_up = SavedOwed {
+        follow_up: true,
+        ..owed("a", "b", "f1", false)
+    };
+    let json = serde_json::to_value(&follow_up).unwrap();
+    let back: SavedOwed = serde_json::from_value(json).unwrap();
+    assert!(back.follow_up, "its answer still folds into the report");
+    let older = serde_json::to_value(owed("a", "b", "f2", false)).unwrap();
+    assert!(older.get("follow_up").is_none(), "not written when not one");
+    let read: SavedOwed = serde_json::from_value(older).unwrap();
+    assert!(!read.follow_up);
+}
+
+#[tokio::test]
+async fn mail_sent_into_a_turn_stays_in_the_outbox_until_the_turn_ends() {
+    let fixture = fixture("unused");
+    let hub = &fixture.hub;
+    let _notices = hub.take_notices();
+    let (member, other) = (AgentId::new([7; 32]), AgentId::new([8; 32]));
+    let prompt = "COO2: Footer\n(inbox message 1a from COO2, coordinator)\n\nKeep the tabs.";
+    let notice = Notice {
+        to: member,
+        shown: String::new(),
+        prompt: prompt.to_string(),
+        inbox: Some(InboxKind::Request),
+        topic: None,
+        urgent: false,
+    };
+    send(hub, notice).unwrap();
+    let outbox = || lock(&hub.inbox.saved.outbox).len();
+
+    keep_until_turn_ends(hub, member, prompt);
+    turn_ended(hub, other);
+    assert_eq!(outbox(), 1, "another agent's turn keeps it");
+    turn_ended(hub, member);
+    assert_eq!(outbox(), 0, "its turn ended: it left");
 }

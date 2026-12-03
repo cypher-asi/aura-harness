@@ -76,8 +76,8 @@ pub use sandbox::Sandbox;
 pub use schema::{from_claude_json, to_claude_json, SchemaError};
 pub use tool::{
     AgentControlHook, AgentMessage, AgentReadHook, BackgroundJob, BackgroundProcess,
-    BackgroundProcessHook, CommandOutputHook, FileChangeHook, SubagentDispatchHook, Tool,
-    ToolContext,
+    BackgroundProcessHook, CommandOutputHook, DeliveryMode, FileChangeHook, SubagentDispatchHook,
+    Tool, ToolContext,
 };
 
 /// Command execution policy for `run_command`.
