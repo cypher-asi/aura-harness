@@ -360,6 +360,9 @@ pub trait VmProvider: Send + Sync {
     async fn set_idle_ignore_outbound(&self, machine: &str, enabled: bool) -> CloudResult<()>;
     /// Turn boxd's bot protection on or off for the machine's domain.
     async fn set_bot_protection(&self, machine: &str, enabled: bool) -> CloudResult<()>;
+    /// Destroy the machine `secs` seconds from now, replacing the
+    /// delete-after it had.
+    async fn set_delete_after(&self, machine: &str, secs: u64) -> CloudResult<()>;
     /// Pin the machine's domain to `port`, so nothing started in the
     /// machine takes it ([`crate::proxy_port`]); where it pointed before,
     /// when that could be read.

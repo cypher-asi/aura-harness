@@ -1,5 +1,6 @@
-//! One snapshot build: a builder machine is made, set up step by step,
-//! saved as the snapshot once its node runs, and destroyed.
+//! One snapshot build: a builder machine is made (or one a closed hub
+//! left mid-build is resumed), set up step by step, saved as the snapshot
+//! once its node runs, and destroyed.
 
 use crate::exec_errors::is_not_up_yet;
 use crate::machine_up::await_up;
@@ -12,6 +13,7 @@ use aura_core_types::{VmEvent, VmPayload};
 
 use super::binary::printed_protocol;
 use super::build_watch::BuildWatch;
+use super::resume::Busy;
 use super::{
     cloud_binary_path, SnapshotBuilder, BUILDER_TTL_SECS, CHECK_BINARY, CHECK_PROTOCOL,
     SHORT_STEP_TIMEOUT, SNAPSHOT_MANIFEST, START_NODE, STEP_TIMEOUT, STOP_NODE,
@@ -57,6 +59,9 @@ pub(super) struct Build<'a> {
     pub(super) snapshot: &'a str,
     /// What the builder machine is made from.
     pub(super) origin: MachineOrigin,
+    /// A builder made from `origin` that a closed hub left mid-build,
+    /// built on instead of a new one ([`super::resume`]).
+    pub(super) resume: Option<MachineInfo>,
     /// Setup commands, run before `steps`.
     pub(super) packages: Vec<String>,
     pub(super) steps: Vec<Step>,
@@ -77,21 +82,29 @@ pub(super) struct Built {
 }
 
 impl SnapshotBuilder {
-    /// Make a builder, run `build`'s packages and steps on it, save it as
-    /// the snapshot and destroy it, recording the outcome on the build's
-    /// ledger.
+    /// Make a builder (or resume the one `build` names), run `build`'s
+    /// packages and steps on it, save it as the snapshot and destroy it,
+    /// recording the outcome on the build's ledger.
     pub(super) async fn build(&self, build: Build<'_>, boot: &BootReporter) -> CloudResult<Built> {
         let Build {
             snapshot,
             origin,
+            resume,
             packages,
             steps,
             manifest,
             project,
             ledger,
         } = build;
-        let spec = self.builder_spec(snapshot, project);
-        let machine = self.create_builder(&spec, &origin, snapshot, boot).await?;
+        let (machine, _busy) = match resume {
+            Some(left) => (self.resume_builder(left, boot).await?, None),
+            None => {
+                let spec = self.builder_spec(snapshot, project);
+                let busy = Busy::mark(&self.busy, &spec.name);
+                let made = self.create_builder(&spec, &origin, snapshot, boot).await?;
+                (made, busy)
+            }
+        };
         let mut all = packages
             .into_iter()
             .map(|command| Step::Run {

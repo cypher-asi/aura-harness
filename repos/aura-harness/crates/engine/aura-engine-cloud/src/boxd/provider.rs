@@ -231,6 +231,10 @@ impl VmProvider for BoxdProvider {
         .map(|_| ())
     }
 
+    async fn set_delete_after(&self, machine: &str, secs: u64) -> CloudResult<()> {
+        self.delete_after(machine, secs).await
+    }
+
     async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
         self.pin_port(machine, port).await
     }

@@ -16,6 +16,7 @@
 //!   closing its side is end-of-input. Dropping the call (a timeout)
 //!   makes boxd kill the remote command.
 
+mod delete_after;
 mod named_proxy;
 mod provider;
 mod proxy_port;

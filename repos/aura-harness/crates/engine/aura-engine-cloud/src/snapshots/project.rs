@@ -1,7 +1,9 @@
 //! Building a project's snapshot: its history at the build commit cloned
 //! on a builder made from the base, then its build. A build on the
 //! project's last snapshot instead moves that one's workspace to the
-//! commit, so cargo rebuilds only what changed (a warm build).
+//! commit, so cargo rebuilds only what changed (a warm build), as does a
+//! build on the base resumed on the builder a closed hub left
+//! (`resume.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +18,7 @@ use crate::delta::{self, BuildSource, HistoryBundle};
 use crate::error::{CloudError, CloudResult};
 use crate::exec_errors::is_transient;
 use crate::names;
-use crate::provider::MachineOrigin;
+use crate::provider::{MachineInfo, MachineOrigin};
 
 /// Warm builds in a row before one is made on the base again: each keeps
 /// all the build output of the one before, what is outdated too.
@@ -40,7 +42,7 @@ pub(super) struct Wanted {
 #[derive(Clone)]
 pub(super) struct ProjectSource {
     /// The base snapshot a cold build's builder is made from.
-    base: String,
+    base: SnapshotRecord,
     /// The fingerprint it is built for.
     fingerprint: String,
     /// The project's history at the build commit.
@@ -50,8 +52,6 @@ pub(super) struct ProjectSource {
     watch: BuildWatch,
     /// About how many crates a build on the base compiles.
     crates: Option<u64>,
-    /// The aura build the base has.
-    base_build: Option<String>,
 }
 
 /// What a project build's builder is made from.
@@ -61,6 +61,9 @@ enum BuildOn<'a> {
     Base,
     /// The project's last snapshot: its build output is kept.
     Last(&'a SnapshotRecord),
+    /// The builder a closed hub left mid-way through a build on the base:
+    /// what that build had compiled is kept.
+    Left(&'a MachineInfo),
 }
 
 impl BuildOn<'_> {
@@ -77,21 +80,29 @@ impl BuildOn<'_> {
                 MachineOrigin::Snapshot(last.name.clone()),
                 crate::workspace::update_snapshot(commit, upstream)?,
             ),
+            Self::Left(_) => (
+                MachineOrigin::Snapshot(base),
+                crate::workspace::update_snapshot(commit, upstream)?,
+            ),
         })
     }
 
     /// The new record's aura build, warm builds in a row and crate
     /// estimate, after a build that compiled `compiled` crates on a
-    /// builder from this; `base_build` is the base's aura build.
+    /// builder from this; `base_build` is the base's aura build and
+    /// `expected` the estimate before.
     fn carried(
         self,
         base_build: Option<String>,
         compiled: u64,
+        expected: Option<u64>,
     ) -> (Option<String>, u32, Option<u64>) {
         match self {
             // A project snapshot is built on its base: its aura.
             Self::Base => (base_build, 0, Some(compiled).filter(|n| *n > 0)),
             Self::Last(last) => (last.aura_build.clone(), last.warm + 1, last.crates),
+            // It compiled only what the closed hub's build hadn't.
+            Self::Left(_) => (base_build, 0, expected),
         }
     }
 }
@@ -107,13 +118,12 @@ impl SnapshotBuilder {
     ) -> CloudResult<ProjectSource> {
         let history = bundle_history(&wanted.project_dir, &wanted.from, boot).await?;
         Ok(ProjectSource {
-            base: wanted.base.name.clone(),
+            base: wanted.base.clone(),
             fingerprint: wanted.fingerprint.clone(),
             history,
             command: wanted.command.clone(),
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
             crates,
-            base_build: wanted.base.aura_build.clone(),
         })
     }
 
@@ -152,13 +162,33 @@ impl SnapshotBuilder {
     /// Build the project's snapshot on the base, once more on a fresh
     /// builder when the first build failed for the machine's sake, not
     /// the code's ([`is_transient`]): killed for memory, out of disk, a
-    /// download.
+    /// download. A builder a closed hub left mid-build is built on first;
+    /// when that fails, a new one is made.
     pub(super) async fn build_project_retried(
         &self,
         project_id: &str,
         source: ProjectSource,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
+        if let Some(left) = self.left_behind(project_id, &source.base).await {
+            let on = BuildOn::Left(&left.machine);
+            match self
+                .build_project(project_id, source.clone(), on, boot)
+                .await
+            {
+                Ok(record) => return Ok(record),
+                Err(err) => {
+                    tracing::warn!(project = project_id, builder = %left.machine.name, error = %err, "a build resumed where a closed hub left it failed; building on a new builder");
+                    boot.fact(
+                        "snapshot",
+                        format!(
+                            "resuming the build left on {} failed, building on a new builder: {err}",
+                            left.machine.name
+                        ),
+                    );
+                }
+            }
+        }
         let again = source.clone();
         match self
             .build_project(project_id, source, BuildOn::Base, boot)
@@ -193,13 +223,14 @@ impl SnapshotBuilder {
             command,
             watch,
             crates,
-            base_build,
         } = source;
-        let (origin, script) = on.start(base, &history)?;
-        // A warm build compiles what changed, nothing like a full build.
-        let watch = match on {
-            BuildOn::Base => watch.expecting(crates),
-            BuildOn::Last(_) => watch,
+        let (origin, script) = on.start(base.name, &history)?;
+        // A warm or resumed build compiles what is left, nothing like a
+        // full build.
+        let (watch, resume) = match on {
+            BuildOn::Base => (watch.expecting(crates), None),
+            BuildOn::Last(_) => (watch, None),
+            BuildOn::Left(left) => (watch, Some(left.clone())),
         };
         let commit = history.commit.clone();
         let name = names::project_snapshot(project_id);
@@ -213,6 +244,7 @@ impl SnapshotBuilder {
         let build = Build {
             snapshot: &name,
             origin,
+            resume,
             packages: Vec::new(),
             steps: project_steps(history.bytes, script, &command, watch),
             manifest: &manifest,
@@ -221,7 +253,7 @@ impl SnapshotBuilder {
         };
         let built = self.build(build, boot).await?;
         boot.fact("snapshot", format!("{name} v{} (built)", built.version));
-        let (aura_build, warm, crates) = on.carried(base_build, built.crates);
+        let (aura_build, warm, crates) = on.carried(base.aura_build, built.crates, crates);
         Ok(SnapshotRecord {
             name,
             fingerprint,

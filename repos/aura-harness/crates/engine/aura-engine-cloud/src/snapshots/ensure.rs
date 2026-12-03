@@ -137,6 +137,7 @@ impl SnapshotBuilder {
         let build = Build {
             snapshot: BASE_SNAPSHOT,
             origin: MachineOrigin::Fresh,
+            resume: None,
             packages: base_packages(),
             steps,
             manifest: &origin,

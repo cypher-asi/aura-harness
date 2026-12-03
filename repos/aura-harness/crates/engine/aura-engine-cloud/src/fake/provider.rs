@@ -142,6 +142,11 @@ impl VmProvider for FakeProvider {
         self.with_machine(machine, |_| Ok(()))
     }
 
+    async fn set_delete_after(&self, machine: &str, secs: u64) -> CloudResult<()> {
+        self.log(format!("SetDeleteAfter({machine}, {secs})"));
+        self.with_machine(machine, |_| Ok(()))
+    }
+
     async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
         self.log(format!("PinProxyPort({machine}, {port})"));
         self.pin(machine, port)

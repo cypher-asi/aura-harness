@@ -26,7 +26,9 @@
 //! A builder that fails is destroyed and the error recorded on the
 //! project's ledger; the previous snapshot (if any) stays in use.
 //! Builders also carry a delete-after of [`BUILDER_TTL_SECS`], so a hub
-//! that dies mid-build leaves nothing running for long.
+//! that dies mid-build leaves nothing running for long. Until then, the
+//! project's next build on the base is made on the builder it left, so
+//! cargo carries on from what that build had compiled (`resume.rs`).
 //!
 //! A base build that refuses the cloud build (too old a node protocol,
 //! too new a glibc, or not starting on the image) is remembered: later
@@ -43,6 +45,7 @@ mod fingerprint;
 mod index;
 mod project;
 mod refused;
+mod resume;
 mod reuse;
 mod save;
 mod source;
@@ -183,6 +186,9 @@ pub struct SnapshotBuilder {
     refused: parking_lot::Mutex<Option<refused::RefusedBinary>>,
     /// Rebuilds of the cloud build ([`cloud_build`])
     cloud_build: cloud_build::CloudBuild,
+    /// The builders this hub's builds are on, never resumed by another
+    /// build ([`resume`]).
+    busy: resume::BusyBuilders,
 }
 
 impl SnapshotBuilder {
@@ -225,6 +231,7 @@ impl SnapshotBuilder {
             rebuilding: tokio::sync::watch::Sender::new(HashSet::new()),
             refused: parking_lot::Mutex::default(),
             cloud_build: cloud_build::CloudBuild::new(script),
+            busy: parking_lot::Mutex::default(),
         }
     }
 
@@ -267,6 +274,8 @@ mod pending_tests;
 mod refused_tests;
 #[cfg(test)]
 mod repos_tests;
+#[cfg(test)]
+mod resume_tests;
 #[cfg(test)]
 mod reuse_tests;
 #[cfg(test)]
