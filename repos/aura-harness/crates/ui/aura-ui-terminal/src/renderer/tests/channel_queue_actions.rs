@@ -116,7 +116,7 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
     let rows = render_rows_sized(&mut app, 140, 60);
     let waiting = line_with(&rows, "readme");
     assert!(
-        rows[waiting].contains("run next · cancel"),
+        rows[waiting].contains(" run next  cancel "),
         "{}",
         rows[waiting]
     );

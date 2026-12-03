@@ -54,6 +54,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   with item rows. It can carry a count and a copy button at its right
   end (`with_count`, `with_button`). `button_columns` says where the
   button went, so the click can be handled before the heading's.
+  `fold_chevron` is its chevron for an item row that folds.
 - **`list_row`** and friends (`list_row.rs`): every item row, with the
   icon column and name column above.
 - **`IconView`** (`icon_view.rs`): an `Icon` at `IconSize::Small` or
@@ -106,10 +107,51 @@ These were open questions, settled here. Change them here first.
   read `Copy log`). It shows `✓ Copied` when clicked, not when the
   clipboard reports back.
 - No blank row follows a section's content: removed between channel
-  INFO's sections and above CHANNELS' group headings. The lists by day of
-  QUEUE and HISTORY keep their blank row (`HeadingGap`,
-  `DAY_HEADING_ROWS = 2`) until the merge-queue panel work lands. They
-  are first in the rollout.
+  INFO's sections, above CHANNELS' group headings, and around every day
+  heading. A day heading is one row (`HEADING_ROWS`) however tall the
+  items under it are; QUEUE (four rows an item) and HISTORY (two) walk
+  their rows by height with `app/days.rs`' `line_of`, `row_at_line` and
+  `rows_that_fit`. `HeadingGap` stays for whoever needs it; nothing in
+  the side panel does.
+- A row that folds what hangs under it (a member with subagents, a TASKS
+  plan or round, REPO's uncommitted changes, a SANDBOX folder) draws the
+  heading's chevron, `fold_chevron` (`list_heading.rs`), in its own icon
+  column: `Icon::FoldOpen`/`FoldClosed` in `icon_color`, hosted where the
+  front end draws icons. A thread's message headers in INBOX draw it as
+  an `IconView` Small, with the message's text under the names.
+- Documents (POLICIES, HOST, a process's detail, QUEUE's lines above its
+  list and an entry's detail) head their sections with
+  `Info::list_headings`, not `ListHeading` rows: the title in capitals in
+  `heading_text`, from the column the document's facts and items start
+  in (its indent), a muted note after it, and no blank row above it. A
+  document sits inside the panel's side padding and its notes are words,
+  not counts, so it keeps its own columns while taking the heading's look.
+  The flag travels in `InfoDoc` so the desktop lays it out the same.
+- `Info::buttons` draws `Button`s (Small, hover from the flag). HOST's
+  actions use it, right under the last section, each label in the facts'
+  column. QUEUE's actions (Hold, Resume, Clear the history, an entry's
+  Queue again, Run next, Cancel) and `← QUEUE` are Small buttons on lines
+  of their own (`renderer/channel_queue/buttons.rs`), and only the
+  button's columns take the pointer. An entry's row ends in its actions
+  as Small buttons, with no `·` between them. MEMORY's `← MEMORY` is one
+  too.
+  An entry's buttons show once the pointer lights it, so one can land
+  under a pointer that has not moved: the app keeps the pointer's last
+  cell and hands the hover to that entry's own button after the frame
+  (`settle_queue_hover`); the wheel still leaves the hover alone.
+- KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
+  `fit_column`) stay in capitals: they are data columns, not headings.
+  Only their status dot's gray moves to `icon_color`.
+- REPO's filter strip is the tabs component (`draw_tabs` over a
+  `TabLayout` whose cells are the filters shown, each its label with a
+  blank on each side). Its overflow marks stay `‹` and `›` in
+  `icon_color`: no left chevron is among the icons, and adding one means
+  regenerating icon data.
+- TASKS' marks (`☐`, `⊘`, `✓`) and the PROCESSES status glyphs stay
+  glyphs, the gray ones in `icon_color`, as the copied check does.
+- The footer's placement switch (`host_tab::split_footer`) is chrome with
+  its own sweep, so it stays as it is; the header and chrome rollout owns
+  it.
 - Code-block copy buttons (terminal `components/code_block`, desktop
   `chat/code.rs`) keep their look until the rollout. Their hit check
   (`drop_covered_code_copies`) compares the drawn text, so it moves with
@@ -142,24 +184,13 @@ fold and should switch to the components above. Paths are under
 
 ### Info and side panel
 
-- `renderer/channel_queue/` (`list.rs`, `rows.rs`, `detail.rs`,
-  `history.rs`) and `app/apps/channels/queue_rows.rs`: day headings
-  without their blank row, action links as `Button`s. This waits on the
-  merge-queue panel work.
-- `renderer/channel_history.rs`, `renderer/day_heading.rs`,
-  `app/days.rs` (`DAY_HEADING_ROWS`): day headings without their blank
-  row.
-- `renderer/channel_side.rs`, `renderer/members.rs`: member fold markers
-  are hand-drawn chevrons.
-- `renderer/inbox/`, `renderer/memory.rs`, `renderer/processes.rs`,
-  `renderer/policies.rs`, `renderer/record_panel.rs`: headers drawn with
-  `to_uppercase` or hand-drawn chevrons go to `ListHeading`.
-- `renderer/host_tab.rs`: hand-drawn buttons go to `Button`.
-- `renderer/repo_tab/strip.rs`: the filter strip borrows `tab_style`. It
-  should be the tabs component. `renderer/repo_tab/rows.rs` has
-  hand-drawn chevrons.
-- `renderer/sandbox.rs`, `renderer/tasks/` (`mod.rs`, `mark.rs`):
-  hand-drawn chevrons and marks.
+Done (RUS289): QUEUE and HISTORY's day headings are one row; QUEUE's
+actions, `← QUEUE` and MEMORY's back are `Button`s; MEMBERS, TASKS,
+REPO, SANDBOX and INBOX fold with the shared chevron; POLICIES, HOST,
+the process detail and QUEUE's documents head their sections as lists
+do; HOST's actions are `Button`s; REPO's strip is the tabs component.
+The choices are under Decisions. `renderer/tests/side_panel_design.rs`
+checks the columns, the grays and that no row in these lists is blank.
 
 ### Chat column
 

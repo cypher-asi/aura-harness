@@ -3,6 +3,7 @@
 //! falls on, the header naming it, and a list split into its days, which
 //! fold to their heading.
 
+use crate::design::HEADING_ROWS;
 use chrono::{DateTime, Local, NaiveDate};
 
 /// The local day `ms` (Unix milliseconds) falls on; `None` when the time
@@ -36,10 +37,6 @@ pub(crate) fn day_name(day: Option<NaiveDate>, today: NaiveDate) -> String {
         day.format("%A, %B %-d %Y").to_string()
     }
 }
-
-/// Rows a day heading of a channel side panel's list takes: its own and
-/// its blank row, as MEMBERS' headings do.
-pub(crate) const DAY_HEADING_ROWS: usize = 2;
 
 /// A row of a list grouped by day: the heading of a day, or an item by
 /// its index in the list.
@@ -102,6 +99,58 @@ pub(crate) fn row_of_item(
     None
 }
 
+/// Screen rows `row` takes in a list whose items take `item_rows` each:
+/// a day's heading is one ([`HEADING_ROWS`]), with no blank row after
+/// it or after the day's last item.
+pub(crate) const fn day_row_lines(row: DayRow, item_rows: usize) -> usize {
+    match row {
+        DayRow::Day(_) => HEADING_ROWS,
+        DayRow::Item(_) => item_rows,
+    }
+}
+
+/// Screen rows above row `index` of `rows`, items `item_rows` tall.
+pub(crate) fn line_of(rows: &[DayRow], item_rows: usize, index: usize) -> usize {
+    let lines = |row| day_row_lines(row, item_rows);
+    rows.iter().take(index).copied().map(lines).sum()
+}
+
+/// The row of `rows`, items `item_rows` tall, that is `line` screen rows
+/// below the top of row `from`; `None` past the last.
+pub(crate) fn row_at_line(
+    rows: &[DayRow],
+    item_rows: usize,
+    (from, line): (usize, usize),
+) -> Option<usize> {
+    let mut at = 0;
+    for (index, &row) in rows.iter().enumerate().skip(from) {
+        at += day_row_lines(row, item_rows);
+        if line < at {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// How many rows of `rows`, items `item_rows` tall, from `from` fit whole
+/// in `lines` screen rows: at least one.
+pub(crate) fn rows_that_fit(
+    rows: &[DayRow],
+    item_rows: usize,
+    (from, lines): (usize, usize),
+) -> usize {
+    let mut used = 0;
+    let mut fit = 0;
+    for &row in rows.iter().skip(from) {
+        used += day_row_lines(row, item_rows);
+        if used > lines {
+            break;
+        }
+        fit += 1;
+    }
+    fit.max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,5 +202,29 @@ mod tests {
         assert_eq!(rfc3339_day(at), local.ok().map(|t| t.date_naive()));
         assert_eq!(rfc3339_day(""), None);
         assert_eq!(rfc3339_day("soon"), None);
+    }
+
+    #[test]
+    fn headings_take_one_row_and_items_their_own_height() {
+        let rows = [
+            DayRow::Day(None),
+            DayRow::Item(0),
+            DayRow::Item(1),
+            DayRow::Day(None),
+            DayRow::Item(2),
+        ];
+        for item in [2, 4] {
+            assert_eq!(line_of(&rows, item, 0), 0);
+            assert_eq!(line_of(&rows, item, 1), 1, "no blank row under a heading");
+            assert_eq!(line_of(&rows, item, 3), 1 + 2 * item, "none after a day");
+            assert_eq!(line_of(&rows, item, 5), 2 + 3 * item);
+            assert_eq!(row_at_line(&rows, item, (0, 0)), Some(0));
+            assert_eq!(row_at_line(&rows, item, (0, 1)), Some(1));
+            assert_eq!(row_at_line(&rows, item, (0, item)), Some(1));
+            assert_eq!(row_at_line(&rows, item, (1, item)), Some(2));
+            assert_eq!(row_at_line(&rows, item, (4, item)), None);
+            assert_eq!(rows_that_fit(&rows, item, (0, 1 + item)), 2);
+            assert_eq!(rows_that_fit(&rows, item, (1, 1)), 1, "at least one");
+        }
     }
 }

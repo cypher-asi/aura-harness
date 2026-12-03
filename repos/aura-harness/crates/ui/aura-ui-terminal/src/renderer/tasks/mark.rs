@@ -2,9 +2,12 @@
 //! says for it. Work not started yet is an empty box. Live and ended
 //! work shows the shared status dots, as on MEMBERS. Work proved done
 //! gets the filled success dot. Work closed without proof gets a green
-//! check and reads as done. Dropped work gets a muted barred circle.
+//! check and reads as done. Dropped work gets a barred circle, and work
+//! not started its box, in the icon gray (`design::icon_color`). The
+//! marks stay glyphs, as the copied check does: none is among the icons.
 
 use crate::components::{StatusDot, StatusIcon};
+use crate::design;
 use crate::events::{TaskState, TodoState, TodoView};
 use crate::Theme;
 
@@ -65,8 +68,8 @@ impl TaskMark {
     pub(super) fn icon(self, theme: &Theme) -> StatusIcon {
         match self {
             Self::Dot(dot) => StatusIcon::new(dot.glyph(), dot.color(theme)),
-            Self::NotStarted => StatusIcon::new(NOT_STARTED, theme.colors.muted),
-            Self::Cancelled => StatusIcon::new(CANCELLED_MARK, theme.colors.muted),
+            Self::NotStarted => StatusIcon::new(NOT_STARTED, design::icon_color(theme)),
+            Self::Cancelled => StatusIcon::new(CANCELLED_MARK, design::icon_color(theme)),
             Self::Closed => StatusIcon::new(DONE_MARK, theme.colors.success),
         }
     }

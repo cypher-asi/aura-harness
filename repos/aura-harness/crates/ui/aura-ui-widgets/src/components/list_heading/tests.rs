@@ -339,3 +339,27 @@ fn a_row_too_narrow_for_the_button_leaves_it_out() {
     assert_eq!(heading.button_columns(12), None);
     assert!(!text(&heading.title(12, &theme)).contains("Copy"));
 }
+
+#[test]
+fn an_item_rows_fold_chevron_is_the_headings_in_the_icon_gray() {
+    let theme = Theme::cyber();
+    for (open, icon) in [(true, Icon::FoldOpen), (false, Icon::FoldClosed)] {
+        for icons in [false, true] {
+            let lead = icon_lead(fold_chevron(open, icons, &theme), Style::default());
+            let glyph = &lead[1];
+            assert_eq!(glyph.content.as_ref(), icon.glyph(icons));
+            assert_eq!(glyph.style.fg, Some(design::icon_color(&theme)));
+            let heading = ListHeading::foldable("x", open).with_icons(icons);
+            let title = text(&heading.title(20, &theme));
+            assert!(
+                title.starts_with(&format!(" {}", icon.glyph(icons))),
+                "{title:?}"
+            );
+            let columns: usize = lead.iter().map(Span::width).sum();
+            assert_eq!(
+                columns, NAME_COLUMN,
+                "the name starts where a heading's label does"
+            );
+        }
+    }
+}

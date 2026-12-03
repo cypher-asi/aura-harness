@@ -85,6 +85,7 @@ fn render_list(frame: &mut Frame, area: Rect, list: Rect, app: &mut App, theme: 
         now: now_ms(),
         folded: app.repo_changes_folded(),
         nested: app.repo_filter() == RepoFilter::All,
+        icons: app.host_icons(),
     };
     let Some(view) = app.repo_view() else {
         return;

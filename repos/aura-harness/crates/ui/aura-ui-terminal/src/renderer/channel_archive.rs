@@ -25,7 +25,7 @@ use super::channel_side::{member_code, member_name};
 use super::day_heading::day_heading;
 use super::text::display_width;
 use crate::app::{DayList, HoverTarget};
-use crate::components::{CellState, HeadingGap, ListHeading, StatusDot, StatusIcon};
+use crate::components::{CellState, ListHeading, StatusDot, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
 use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow};
@@ -62,7 +62,7 @@ pub(super) fn row(
     if let Some(day) = app.channel_archive_day_at(index) {
         let open = app.channel_day_open(DayList::Archived, day);
         let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
-        let heading = day_heading(day, open, false, hovered).with_gap(HeadingGap::None);
+        let heading = day_heading(day, open, hovered);
         return Some(ListRow::Heading(heading));
     }
     let header = app.channel_archive_header()?;

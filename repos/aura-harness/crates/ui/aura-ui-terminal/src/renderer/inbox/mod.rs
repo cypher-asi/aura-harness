@@ -21,16 +21,19 @@ use super::side_list::{render_empty, Lit};
 use super::text::display_width;
 use crate::app::ThreadView;
 use crate::app::{DetailView, HoverTarget, InboxRow, MenuTarget};
-use crate::components::{truncate_record_info, CellState, CodeBlock};
+use crate::components::{truncate_record_info, CellState, CodeBlock, IconView};
+use crate::design::{self, IconSize, ICON_COLUMNS, ICON_GAP};
 use crate::events::MailView;
 use crate::view::{ListRow, ListView, MailRow};
 use crate::{App, PaneTab, RecordsTab, Theme};
+use aura_ui::icon::Icon;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{layout::Rect, text::Line, Frame};
 
-/// Columns before an unfolded message's text.
-const BODY_INDENT: usize = 2;
+/// Columns before an unfolded message's text: past the header's chevron
+/// and the gap after it, so the text sits under the names.
+const BODY_INDENT: usize = ICON_COLUMNS + ICON_GAP;
 
 /// Draw the inbox rows into `inner`, the body below the tab bar of the
 /// panel bordered by `area`.
@@ -122,14 +125,14 @@ fn mail_row(row: &InboxRow, state: CellState) -> MailRow {
 /// header with the message's id.
 ///
 /// ```text
-/// ▸ Lead → scout · 12:01   Please check the tokenizer…
-/// ▾ scout → Lead · 12:03 · reply
-///   Found two issues:
+/// ▸  Lead → scout · 12:01   Please check the tokenizer…
+/// ▾  scout → Lead · 12:03 · reply
+///    Found two issues:
 /// ```
 ///
 /// A folded message is its header and a preview on one line cut to
 /// `width`; an unfolded one is its header and its text as markdown,
-/// word-wrapped and indented two columns. One blank line parts messages,
+/// word-wrapped and indented to the names. One blank line parts messages,
 /// the layout `App::open_thread` scrolls by.
 pub(super) fn thread_lines(
     app: &App,
@@ -147,7 +150,8 @@ pub(super) fn thread_lines(
         headers.push((lines.len(), mail.id));
         let unfolded = view.unfolded.contains(&mail.id);
         let selected = view.selected == Some(mail.id);
-        lines.push(message_header(mail, unfolded, selected, width, theme));
+        let header = (unfolded, selected, app.host_icons());
+        lines.push(message_header(mail, header, width, theme));
         if unfolded {
             lines.extend(message_body(&mail.text, width, theme));
         }
@@ -194,24 +198,35 @@ fn message_body(text: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     lines
 }
 
-/// `▾ from → to · HH:MM · reply`, highlighted when `selected`, and a
-/// muted preview after it when folded, all cut to `width`.
+/// `▾  from → to · HH:MM · reply`: the fold chevron in the icon column
+/// (the front end's own icon when it draws `icons`), then the names,
+/// highlighted when `selected`, and a muted preview after them when
+/// folded, all cut to `width`.
 fn message_header(
     mail: &MailView,
-    unfolded: bool,
-    selected: bool,
+    (unfolded, selected, icons): (bool, bool, bool),
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let arrow = if unfolded { '▾' } else { '▸' };
+    let fold = if unfolded {
+        Icon::FoldOpen
+    } else {
+        Icon::FoldClosed
+    };
     let reply = if mail.reply { " · reply" } else { "" };
     let header = format!(
-        "{arrow} {} → {} · {}{reply}",
+        "{} → {} · {}{reply}",
         mail.from_name,
         mail.to_name,
         clock(mail.sent_ms)
     );
-    let header = truncate_record_info(&header, width);
+    let header = truncate_record_info(&header, width.saturating_sub(BODY_INDENT));
+    let fill = if selected {
+        Style::default().bg(theme.colors.selection)
+    } else {
+        Style::default()
+    };
+    let chevron = IconView::new(fold, IconSize::Small, design::icon_color(theme));
     let style = if selected {
         crate::components::as_content(
             theme,
@@ -222,8 +237,14 @@ fn message_header(
     } else {
         crate::components::chat_content(theme)
     };
-    let room = width.saturating_sub(display_width(&header) + 3);
-    let mut spans = vec![Span::styled(header, style)];
+    let room = width.saturating_sub(BODY_INDENT + display_width(&header) + 3);
+    // The gap stays off the content face, with the chevron, so the names
+    // start in their column however the content's runs are set.
+    let mut spans = vec![
+        chevron.span(icons, fill),
+        Span::styled(" ".repeat(ICON_GAP), fill),
+        Span::styled(header, style),
+    ];
     if !unfolded && room > 0 {
         let preview = truncate_record_info(&mail.text, room);
         if !preview.is_empty() {

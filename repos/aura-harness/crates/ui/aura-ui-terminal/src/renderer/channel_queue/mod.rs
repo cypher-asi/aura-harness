@@ -5,12 +5,10 @@
 //! MEMBERS draws its members (see `rows` and `list`):
 //!
 //! ```text
-//! MERGES INTO  main
+//!   MERGES INTO  main
 //!   ~/code/zode
 //!   Hold the queue
-//!
 //!  ▾  TODAY
-//!
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
 //!     testing in batch of 3 · 2 min
@@ -26,7 +24,10 @@
 //! broken when the queue found it so (`BROKEN`, with a failed dot), and
 //! the queue's hold: who held it and the link that resumes it, else the
 //! link that holds it; then when the history was last cleared and the
-//! link that clears it (see `history`). They are a document, so each
+//! link that clears it (see `history`). Its sections are headed as the
+//! side panel's lists head theirs (`Info::list_headings`), each action is
+//! a small button (see `buttons`), and no blank row parts them from the
+//! list's first day. They are a document, so each
 //! stays one grid row tall on the desktop; the list goes through
 //! `App::list_items`, so its items are drawn taller there.
 //! Under the list, `N older merges` says how many the session has not
@@ -47,6 +48,7 @@
 //! where merges come from.
 
 use super::chrome::{pad_sides, Body};
+use crate::app::agent_links::agent_link_id;
 use crate::app::{HoverTarget, Pane, QueueLink};
 use crate::components::{Info, InfoDoc, StatusDot, Value};
 use crate::events::{queue_action_url, MergeQueueView};
@@ -57,6 +59,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 mod agents;
+mod buttons;
 mod detail;
 mod history;
 mod list;
@@ -95,6 +98,9 @@ pub(super) struct QueueDoc {
     pub lines: Vec<Line<'static>>,
     pub doc: InfoDoc,
     pub links: Vec<(usize, String)>,
+    /// The lines of `links` that are buttons, which take the pointer
+    /// only on their own columns
+    pub buttons: Vec<usize>,
     pub times: Vec<usize>,
     pub due: Option<Duration>,
 }
@@ -105,16 +111,21 @@ type ScreenLinks = Vec<(QueueLink, Rect, String)>;
 /// What a document's parts add to it as it is built.
 struct Marks<'a> {
     look: QueueLook<'a>,
+    /// What its buttons are drawn in
+    theme: &'a Theme,
     links: Vec<(usize, String)>,
+    buttons: Vec<usize>,
     times: Vec<usize>,
     due: Option<Duration>,
 }
 
 impl<'a> Marks<'a> {
-    const fn new(look: QueueLook<'a>) -> Self {
+    const fn new(look: QueueLook<'a>, theme: &'a Theme) -> Self {
         Self {
             look,
+            theme,
             links: Vec::new(),
+            buttons: Vec::new(),
             times: Vec::new(),
             due: None,
         }
@@ -135,6 +146,7 @@ impl<'a> Marks<'a> {
             lines,
             doc,
             links: self.links,
+            buttons: self.buttons,
             times: self.times,
             due: self.due,
         }
@@ -212,7 +224,8 @@ fn doc_links(doc: &QueueDoc, rows: Rect, first: usize) -> ScreenLinks {
         .enumerate()
         .filter_map(|(at, (line, url))| {
             let area = line_area(*line, rows, first)?;
-            let area = agents::on_value(&doc.lines, *line, url, area);
+            let narrow = doc.buttons.contains(line) || agent_link_id(url).is_some();
+            let area = agents::on_last_span(&doc.lines, *line, narrow, area);
             Some((QueueLink::Line(at), area, url.clone()))
         })
         .collect()
@@ -265,32 +278,35 @@ fn empty_doc(
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
-    let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).side_panel().wrap_values();
+    let mut marks = Marks::new(look, theme);
+    let mut info = doc_info(width, theme);
     if let Some(queue) = queue {
         target_section(&mut info, queue);
         hold_lines(&mut info, queue, &mut marks);
         history::history_lines(&mut info, queue, &mut marks);
-        if !queue.target.trim().is_empty() {
-            info.blank();
-        }
     }
     info.note(&history::no_merges(queue));
     marks.into_doc(info.into_parts())
 }
 
-/// The lines above the list: the target, BROKEN and the hold, then a
-/// blank line before the first entry.
+/// The lines above the list: the target, BROKEN and the hold, with the
+/// first entry right under them.
 fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook<'_>) -> QueueDoc {
-    let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).side_panel().wrap_values();
+    let mut marks = Marks::new(look, theme);
+    let mut info = doc_info(width, theme);
     target_section(&mut info, queue);
     hold_lines(&mut info, queue, &mut marks);
     history::history_lines(&mut info, queue, &mut marks);
-    if info.line_count() > 0 {
-        info.blank();
-    }
     marks.into_doc(info.into_parts())
+}
+
+/// A QUEUE document `width` columns wide: in the side panel's gray, long
+/// values wrapped, its sections headed as the lists' are.
+fn doc_info(width: usize, theme: &Theme) -> Info<'_> {
+    Info::new(width, theme)
+        .side_panel()
+        .wrap_values()
+        .list_headings()
 }
 
 /// `MERGES INTO  main`, then the repo's folder under it, where its cloud
@@ -330,8 +346,8 @@ fn older_merges(older: u64) -> String {
     }
 }
 
-/// The queue's hold by hand, if one, and the link that holds or resumes
-/// it.
+/// The queue's hold by hand, if one, and the button that holds or
+/// resumes it.
 fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks<'_>) {
     if queue.target.trim().is_empty() {
         return;
@@ -343,7 +359,6 @@ fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks<'_>
         }
         None => ("hold", "Hold the queue"),
     };
-    let hovered = marks.next_hovered();
-    let line = info.link(label, hovered);
-    marks.links.push((line, queue_action_url(action, None)));
+    let button = (buttons::label(label), queue_action_url(action, None));
+    buttons::add_button(info, marks, button);
 }

@@ -2,7 +2,7 @@
 //! the timeline's events and the repo's branches, tags and worktrees.
 
 use crate::app::repo_tab::RepoRow;
-use crate::components::{format_ago, CellState, StatusIcon};
+use crate::components::{fold_chevron, format_ago, CellState, StatusIcon};
 use crate::renderer::side_list::Tone;
 use crate::repo::{
     ChangeKind, EventKind, EventState, PrState, RepoBranch, RepoChange, RepoEvent, RepoView,
@@ -21,6 +21,8 @@ pub(super) struct Look {
     pub(super) folded: bool,
     /// Whether the changes hang from a header, one level in
     pub(super) nested: bool,
+    /// Whether the front end draws icons itself, for the changes' chevron
+    pub(super) icons: bool,
 }
 
 /// What one row is drawn with: the list's [`Look`], the row's state and
@@ -121,19 +123,21 @@ fn summary_line(view: &RepoView, pen: &Pen<'_>) -> ListItem {
     pen.item(0, sync_icon(view, pen.theme), label, Tone::Active, end)
 }
 
-/// The header the changes fold under, and how many files they are.
+/// The header the changes fold under, with the shared fold chevron
+/// ([`fold_chevron`]), and how many files they are.
 fn changes_line(view: &RepoView, pen: &Pen<'_>) -> ListItem {
-    let fold = if pen.look.folded { "▸" } else { "▾" };
     let count = view.changes.len() + view.changes_more;
     let end = format!("{count} file{}", if count == 1 { "" } else { "s" });
     let name = ("Uncommitted changes", None);
-    pen.item(
+    let mut item = pen.item(
         0,
-        (fold, pen.theme.colors.muted),
+        ("", pen.theme.colors.muted),
         name,
         Tone::Active,
-        Some(end.as_str()),
-    )
+        Some(&end),
+    );
+    item.icon = fold_chevron(!pen.look.folded, pen.look.icons, pen.theme);
+    item
 }
 
 /// An uncommitted change, and how much of it is staged.

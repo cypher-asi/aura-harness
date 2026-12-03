@@ -6,7 +6,8 @@
 //!    title), and at the right end the code of the agent that pushed it,
 //!    the chat's agent link when the app can open that agent. While the
 //!    entry is lit (highlighted or under the pointer) its actions come
-//!    before the code as muted links: `run next · cancel`. A narrow row
+//!    before the code as small buttons (`Button`): ` run next  cancel `,
+//!    the one under the pointer lit. A narrow row
 //!    drops the code first, then the last actions, so the title keeps
 //!    [`MIN_TITLE`] columns; the keys and the detail still have them all;
 //! 2. the branch, a link to it on GitHub when the repo is there;
@@ -19,7 +20,8 @@
 //!
 //! Rows 2 to 4 are `detail_row`s under the title, in the list's second
 //! tier. The whole entry takes one fill when lit. Only the dot is colored, and the agent link
-//! under the pointer in the accent; the other links underline.
+//! under the pointer in the accent; the other links underline, and the
+//! buttons take the hover fill.
 
 use super::detail::pr_label;
 use super::{QueueLook, ScreenLinks};
@@ -27,8 +29,10 @@ use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{entry_actions, QueueLink, QUEUE_ROWS};
 use crate::components::{
-    cell_style, detail_row, list_primary, list_row, CellState, StatusDot, StatusIcon, ROW_INSET,
+    cell_style, detail_row, list_primary, list_row, Button, ButtonContent, CellState, StatusDot,
+    StatusIcon, ROW_INSET,
 };
+use crate::design::ButtonSize;
 use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::text::display_width;
 use crate::Theme;
@@ -197,7 +201,12 @@ impl End {
     }
 
     fn link(&mut self, key: QueueLink, text: &str, style: Style, url: String) {
-        let width = display_width(text);
+        self.add_link(key, Span::styled(text.to_string(), style), url);
+    }
+
+    /// `span`, a link opening `url`, its whole width taking the pointer.
+    fn add_link(&mut self, key: QueueLink, span: Span<'static>, url: String) {
+        let width = span.width();
         self.links.push(RowLink {
             key,
             line: 0,
@@ -205,7 +214,8 @@ impl End {
             width,
             url,
         });
-        self.push(text, style);
+        self.width += width;
+        self.spans.push(span);
     }
 }
 
@@ -225,17 +235,19 @@ fn end_of(
         width: 0,
         links: Vec::new(),
     };
-    end.push(" ", fill);
     let all = entry_actions(entry);
     let shown = &all[..actions.min(all.len())];
+    // A button's padding is the blank before it; a code alone keeps one.
+    if shown.is_empty() {
+        end.push(" ", fill);
+    }
     for (at, action) in shown.iter().enumerate() {
-        if at > 0 {
-            end.push(" · ", plain);
-        }
         let key = QueueLink::Entry(index, 3 + at);
-        let style = underlined(plain, ctx.look.hovered_link == Some(key));
+        let content = ButtonContent::Label(action.short.to_owned());
+        let button =
+            Button::new(content, ButtonSize::Small).with_hover(ctx.look.hovered_link == Some(key));
         let url = queue_action_url(action.action, Some(entry.id.trim()));
-        end.link(key, action.short, style, url);
+        end.add_link(key, button.span(ctx.theme, false, plain), url);
     }
     let label = entry
         .agent
