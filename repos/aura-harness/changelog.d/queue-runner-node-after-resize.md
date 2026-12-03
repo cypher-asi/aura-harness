@@ -1,4 +1,4 @@
-### The merge queue runner starts after boxd resizes its machine
+### The merge queue runner starts on its cloud machine
 
 ##### Fixed
 
@@ -10,3 +10,9 @@
   claim, Aura now asks the runner's machine whether its node answers and
   starts it when it doesn't, which also mends the runner machines left
   that way.
+- With its node up, the runner still couldn't be started: boxd's bot
+  check, which agent machines have turned off, was left on for the
+  runner's machine, so boxd answered every call to its node with a
+  challenge page (`503 Service Unavailable (node not reachable)`). Aura
+  now turns it off each time it makes, wakes or finds the runner's
+  machine, including the ones already made.

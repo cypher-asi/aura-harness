@@ -30,9 +30,9 @@ Status:
 - The hub's wiring (`aura-app` `event_loop/factory/runner.rs`): for a
   repo on GitHub with a boxd key set, unless `AURA_QUEUE_RUNNER=0`, the
   hub starts the runner through its cloud hub as soon as that is up
-  (`CloudHub::start_queue_runner`: base snapshot, resize, its node
-  started when it doesn't answer, the hub's build, a claim by machine
-  name, the clone), routes pushes through
+  (`CloudHub::start_queue_runner`: base snapshot, boxd's bot check off,
+  resize, its node started when it doesn't answer, the hub's build, a
+  claim by machine name, the clone), routes pushes through
   `RunnerLink`, and mirrors the runner's queue with its finishes and
   holds (`MergeQueue::mirror`). The user's machine builds, tests and
   lands nothing while the runner is on: the hub's gate starts shut, and
@@ -445,6 +445,7 @@ batch = 1                # the default: one at a time; up to 8 tested together
 | Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
+| boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |

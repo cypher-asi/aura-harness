@@ -68,6 +68,22 @@ async fn turned_on_it_makes_one_labelled_machine_that_hibernates_when_idle() {
 }
 
 #[tokio::test]
+async fn every_runner_start_turns_boxds_bot_check_off() {
+    let provider = FakeProvider::new();
+    let plan = plan(true);
+    let name = runner_name(&plan.repo);
+    ensure_runner(&provider, &plan).await.unwrap();
+    ensure_runner(&provider, &plan).await.unwrap();
+    provider.set_status(&name, MachineStatus::Hibernated);
+    ensure_runner(&provider, &plan).await.unwrap();
+    assert_eq!(
+        provider.calls_matching("SetBotProtection"),
+        vec![format!("SetBotProtection({name}, false)"); 3],
+        "made, found running, then woken"
+    );
+}
+
+#[tokio::test]
 async fn an_always_awake_runner_turns_both_idle_clocks_off() {
     let provider = FakeProvider::new();
     let mut plan = plan(true);

@@ -98,7 +98,9 @@ pub fn runner_name(repo: &str) -> String {
 
 /// Make sure `plan.repo` has a runner machine awake, when the runner is
 /// on: find it by its labels, wake it if it sleeps, else make it; then
-/// set its idle policy.
+/// set its idle policy. Its bot check is turned off each time, found
+/// running or not: while it is on, boxd's proxy answers the hub's calls
+/// to the node with a challenge page (a 503).
 ///
 /// # Errors
 /// boxd refused or couldn't be reached.
@@ -128,6 +130,12 @@ pub async fn ensure_runner(
     };
     if let Provisioned::Created(machine) | Provisioned::Woken(machine) = &provisioned {
         apply_idle(provider, &machine.name, &plan.config).await?;
+    }
+    if let Provisioned::Created(machine)
+    | Provisioned::Woken(machine)
+    | Provisioned::Running(machine) = &provisioned
+    {
+        provider.set_bot_protection(&machine.name, false).await?;
     }
     Ok(provisioned)
 }
