@@ -120,8 +120,10 @@ pub(super) fn place_cursor(
     }
 }
 
-/// Draw the attach button, [`Icon::Attach`] (`+` in a terminal) at column
-/// `x` of the box's first row, and return its cell. It is lit while the pointer is on it.
+/// Draw the attach button, [`Icon::Add`] (`+` in a terminal) and the
+/// blank cell after it, at column `x` of the box's first row, and return
+/// its cells. A front end that draws icons draws the `+` across both, so
+/// both light and click. It is lit while the pointer is on it.
 pub(super) fn render_attach_button(
     frame: &mut Frame,
     x: u16,
@@ -132,7 +134,7 @@ pub(super) fn render_attach_button(
     let cell = Rect {
         x,
         y: inner.y,
-        width: 1,
+        width: ATTACH_WIDTH.min(inner.right().saturating_sub(x)),
         height: 1,
     };
     let style = if app.hover() == Some(HoverTarget::AttachButton) {
@@ -142,10 +144,14 @@ pub(super) fn render_attach_button(
     } else {
         Style::default().fg(theme.colors.muted)
     };
-    let glyph = app.icon(Icon::Attach);
+    let glyph = format!("{} ", app.icon(Icon::Add));
     frame.render_widget(Paragraph::new(Span::styled(glyph, style)), cell);
     cell
 }
+
+/// Columns of the attach button: an icon is two cells wide on the
+/// desktop.
+const ATTACH_WIDTH: u16 = 2;
 
 /// Draw the stop button at column `x` on the box's first row and return
 /// its cells. It is in the error color, and lit while the pointer is on
