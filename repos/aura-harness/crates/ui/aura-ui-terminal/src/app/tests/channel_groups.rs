@@ -183,7 +183,7 @@ fn test_a_group_heading_menu_renames_adds_and_removes() {
     assert!(app.channel_groups().is_empty());
     assert_eq!(app.channels().len(), 1, "its channel stays");
     let text = drawn_text(&mut app);
-    // The WORKFLOWS section heading is not the group.
+    // The WORKFLOWS tab on the bar is not the group.
     let groups = text.replace("WORKFLOWS", "");
     assert!(
         text.contains("#  zode") && !groups.contains("WORK"),

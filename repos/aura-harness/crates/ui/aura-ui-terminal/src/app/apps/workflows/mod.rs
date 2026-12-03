@@ -278,10 +278,3 @@ impl App {
 fn workflow_id(id: &str) -> Option<WorkflowId> {
     WorkflowId::new(id).ok()
 }
-
-impl WorkflowsState {
-    /// How many workflows are listed, for the section heading's count.
-    pub(crate) fn len(&self) -> usize {
-        self.rows.len()
-    }
-}
