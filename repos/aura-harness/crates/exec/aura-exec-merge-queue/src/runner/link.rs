@@ -357,6 +357,20 @@ impl RunnerLink {
         self.stopped.load(Ordering::SeqCst)
     }
 
+    /// Have the runner replace itself with a fresh one on its node
+    /// ([`RunnerApi::restart`]): a processor stuck in a run is stopped,
+    /// and the new one recovers it. The next poll mirrors what it found.
+    ///
+    /// # Errors
+    /// The link was stopped, or the runner can't be reached or can't
+    /// restart in place (a node from before the call).
+    pub async fn restart(&self) -> Result<(), super::RunnerError> {
+        if self.is_stopped() {
+            return Err(super::RunnerError("the runner was stopped".to_string()));
+        }
+        self.api.restart().await.map(|_| ())
+    }
+
     /// Send the runner every waiting entry of the hub's it lacks.
     async fn resend(&self, page: &RunnerPage) {
         let known = |entry: &MergeEntry| {
