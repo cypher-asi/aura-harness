@@ -131,6 +131,7 @@ async fn the_sweep_never_asks_for_work_its_coordinator_took_back() {
         withdraw: true,
         fresh: None,
         placement: None,
+        delivery: None,
     };
     assign(&state.hub, coordinator, take_back).await.unwrap();
     assert!(state.hub.inbox.owing().is_empty(), "nothing owed any more");

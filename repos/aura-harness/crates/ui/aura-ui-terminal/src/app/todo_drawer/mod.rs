@@ -39,7 +39,7 @@
 //! progress, timed from when this app first saw it so.
 
 use super::App;
-use crate::events::{AgentSummary, TodoState, TodoView};
+use crate::events::{TodoState, TodoView};
 use crossterm::event::{MouseButton, MouseEventKind};
 #[cfg(test)]
 pub(crate) use paging::TODO_PAGE;
@@ -249,15 +249,25 @@ impl App {
 
     /// Note what of the drawer the pointer at `column`, `row` is on: its
     /// header, its `+N more`, an item, `Show less`, its maximize button.
+    /// Only an item whose agent can be opened is noted, so only those
+    /// light up as clickable.
     fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
         let on_more = super::contains(self.todo_drawer.more_row, column, row);
         self.todo_drawer.more_hovered = on_more;
         self.todo_drawer.hovered = on_header && !on_more;
-        self.todo_drawer.hovered_item = self
+        let item = self
             .todo_drawer
             .item_hits
             .iter()
-            .position(|(area, _)| super::contains(Some(*area), column, row));
+            .enumerate()
+            .find(|(_, (area, _))| super::contains(Some(*area), column, row));
+        self.todo_drawer.hovered_item = item
+            .filter(|(_, (_, assignee))| {
+                assignee
+                    .as_deref()
+                    .is_some_and(|a| self.assignee_agent(a).is_some())
+            })
+            .map(|(at, _)| at);
         self.hover_todo_maximize(column, row);
         self.hover_todo_less(column, row);
     }
@@ -322,47 +332,6 @@ impl App {
                 .entry((agent.to_string(), todo.content.clone()))
                 .or_insert_with(Instant::now);
         }
-    }
-
-    /// The agent `todo`, of the list on screen, was given to, if any.
-    #[must_use]
-    pub(crate) fn todo_agent(&self, todo: &TodoView) -> Option<TodoAgent> {
-        let assignee = todo.assignee.as_deref().map(str::trim)?;
-        if assignee.is_empty() {
-            return None;
-        }
-        let members = self
-            .open_channel()
-            .map(|channel| channel.members.as_slice());
-        let agent = find_assignee(members.unwrap_or_default(), assignee)
-            .or_else(|| find_assignee(&self.agents, assignee));
-        let running_for = self
-            .todo_drawer
-            .started
-            .get(&(self.active_agent_id().to_string(), todo.content.clone()))
-            .map(Instant::elapsed);
-        Some(TodoAgent {
-            label: agent
-                .and_then(|agent| agent.code.clone())
-                .unwrap_or_else(|| assignee.to_string()),
-            working: agent.map(|agent| agent.running),
-            running_for,
-        })
-    }
-
-    /// The agent `assignee` names, as `(id, name)`: among the open
-    /// channel's members first, then every agent listed.
-    pub(in crate::app) fn assignee_agent(&self, assignee: &str) -> Option<(String, String)> {
-        let assignee = assignee.trim();
-        if assignee.is_empty() {
-            return None;
-        }
-        let members = self
-            .open_channel()
-            .map(|channel| channel.members.as_slice());
-        find_assignee(members.unwrap_or_default(), assignee)
-            .or_else(|| find_assignee(&self.agents, assignee))
-            .map(|agent| (agent.id.clone(), agent.name.clone()))
     }
 
     /// Take a mouse event aimed at the drawer. Returns whether the drawer
@@ -442,25 +411,6 @@ impl App {
     }
 }
 
+mod assignee;
 mod maximize;
 mod paging;
-
-/// The agent `assignee` names among `agents`: the one with that code, else
-/// the only instance of that permanent agent or the only one by that name.
-fn find_assignee<'a>(agents: &'a [AgentSummary], assignee: &str) -> Option<&'a AgentSummary> {
-    let by_code = agents.iter().find(|agent| {
-        agent
-            .code
-            .as_deref()
-            .is_some_and(|code| code.eq_ignore_ascii_case(assignee))
-    });
-    by_code.or_else(|| {
-        let mut named = agents.iter().filter(|agent| {
-            agent.definition.as_deref() == Some(assignee) || agent.name == assignee
-        });
-        match (named.next(), named.next()) {
-            (Some(only), None) => Some(only),
-            _ => None,
-        }
-    })
-}

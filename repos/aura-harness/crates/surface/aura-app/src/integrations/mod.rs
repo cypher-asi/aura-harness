@@ -9,6 +9,8 @@
 //!   text ([`secrets`]).
 //! - Settings go in `<data_dir>/integrations/config.json`, and Render
 //!   Network's spend ledger in `render-network-ledger.json` beside it.
+//!   Render Network's transfers run on one table kept here, which tells
+//!   the agent when one ends ([`Integrations::set_transfer_notices`]).
 //! - Kernels are built synchronously, so which integrations are
 //!   connected is kept as a snapshot ([`Integrations::refresh`], at
 //!   startup and after every change), and their tools are registered on
@@ -22,6 +24,7 @@ use aura_engine_integrations::builtin::{builtin, BuiltinOptions};
 use aura_engine_integrations::{
     tool_name, IntegrationId, Registry, Secret, SecretStore, SECRETS_FILE, SETTINGS_FILE,
 };
+use aura_exec_tools::render_network::transfer::Transfers;
 use aura_exec_tools::{Tool, ToolExecutor};
 use aura_model::ToolDefinition;
 use aura_store_db::RocksStore;
@@ -35,6 +38,7 @@ pub mod cloud;
 mod cloud_tools;
 mod credit;
 mod secrets;
+mod transfers;
 mod ui;
 mod vault_cloud;
 mod vault_ui;
@@ -68,6 +72,8 @@ pub struct Integrations {
     vault: Arc<Vault>,
     /// How many vault actions have finished, numbering their notes
     vault_notes: std::sync::atomic::AtomicU64,
+    /// Render Network's transfers
+    render_transfers: Arc<Transfers>,
 }
 
 /// Open this process's integrations under `data_dir`, once; later calls
@@ -145,12 +151,17 @@ impl Integrations {
         let options = BuiltinOptions {
             github_app,
             dir: Some(dir),
+            render_transfers: None,
         };
         Self::with_registry(registry, options)
     }
 
     /// The built-ins added to `registry`.
-    pub fn with_registry(mut registry: Registry, options: BuiltinOptions) -> Self {
+    pub fn with_registry(mut registry: Registry, mut options: BuiltinOptions) -> Self {
+        let render_transfers = options
+            .render_transfers
+            .get_or_insert_with(|| Arc::new(Transfers::new(reqwest::Client::new())))
+            .clone();
         for integration in builtin(options) {
             if let Err(why) = registry.add(integration) {
                 warn!(%why, "A built-in integration was not added");
@@ -166,7 +177,15 @@ impl Integrations {
             cloud_hub: RwLock::default(),
             vault: Arc::new(Vault::in_memory(Arc::new(SystemClock))),
             vault_notes: std::sync::atomic::AtomicU64::new(0),
+            render_transfers,
         }
+    }
+
+    /// Tell agents through `notices` when their Render Network transfers
+    /// end, from now on: a chat line and a prompt.
+    pub(crate) fn set_transfer_notices(&self, notices: crate::event_loop::notices::NoticeSender) {
+        self.render_transfers
+            .set_notifier(Arc::new(transfers::TransferNotices(notices)));
     }
 
     /// The same, the VAULT screen showing `vault`: the one the

@@ -56,7 +56,7 @@ pub use id::IntegrationId;
 pub use integration::{default_status, HealthReport, Integration, Status};
 pub use manifest::{
     AuthKind, CloudDelivery, CloudTools, ConfigField, FieldKind, KeyAuth, LoginAuth, Manifest,
-    ToolEffect, ToolSpec,
+    NodeTransfer, ToolEffect, ToolSpec,
 };
 pub use registry::{IntegrationView, Registry, DEFAULT_TIMEOUT};
 pub use secret::{

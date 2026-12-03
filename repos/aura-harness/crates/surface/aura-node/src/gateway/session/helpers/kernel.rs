@@ -204,11 +204,21 @@ fn register_hub_tools(
         return resolver;
     };
     for spec in &session.hub_tools {
-        resolver.register(Box::new(crate::hub_tools::HubIntegrationTool::new(
-            Arc::clone(calls),
-            spec.clone(),
-            session.agent_id,
-        )));
+        // A transfer runs here, the bytes being on this machine (R4).
+        let tool: Box<dyn aura_exec_tools::Tool> = match spec.node_transfer {
+            Some(kind) => Box::new(crate::hub_tools::NodeTransferTool::new(
+                Arc::clone(calls),
+                spec.clone(),
+                session.agent_id,
+                kind,
+            )),
+            None => Box::new(crate::hub_tools::HubIntegrationTool::new(
+                Arc::clone(calls),
+                spec.clone(),
+                session.agent_id,
+            )),
+        };
+        resolver.register(tool);
     }
     resolver
 }

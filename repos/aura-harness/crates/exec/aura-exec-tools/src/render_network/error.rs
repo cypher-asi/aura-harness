@@ -42,6 +42,16 @@ pub enum RenderError {
         reason: String,
     },
 
+    /// A transfer limit refused the call (size, disk, transfers at
+    /// once); nothing was sent.
+    #[error("{tool} refused: {reason}. Nothing was sent to Render Network")]
+    TransferLimit {
+        /// The tool
+        tool: String,
+        /// Which limit, and what to do
+        reason: String,
+    },
+
     /// Render rejected the token for this call.
     #[error(
         "{call}: Render Network rejected the access token (HTTP {status}). Check it under \
@@ -118,6 +128,13 @@ pub enum RenderError {
 impl RenderError {
     pub(crate) fn invalid(tool: &str, reason: impl Into<String>) -> Self {
         Self::InvalidArgs {
+            tool: tool.to_string(),
+            reason: reason.into(),
+        }
+    }
+
+    pub(crate) fn transfer_limit(tool: &str, reason: impl Into<String>) -> Self {
+        Self::TransferLimit {
             tool: tool.to_string(),
             reason: reason.into(),
         }

@@ -167,6 +167,21 @@ fn queue_status_says_how_long_an_entry_has_been_testing() {
         .cloned()
         .unwrap_or_default();
     assert!(waiting["testing_minutes"].is_null());
+    let testing_id = testing["id"].as_str().unwrap_or_default().to_string();
+    assert_eq!(
+        waiting["waiting_for"],
+        format!("next, after {testing_id} finishes testing")
+    );
+    assert_eq!(testing["waiting_for"], "being built and tested here");
+    let landed = listed
+        .iter()
+        .find(|e| e["state"] == "landed")
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        landed["waiting_for"].is_null(),
+        "finished: waits for nothing"
+    );
 }
 
 #[test]

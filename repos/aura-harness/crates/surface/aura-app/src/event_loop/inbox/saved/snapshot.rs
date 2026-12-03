@@ -323,6 +323,7 @@ fn saved_owed(agent: AgentId, owed: &Owed) -> SavedOwed {
         withdrawn: owed.withdrawn,
         taken: owed.taken,
         fresh: owed.fresh,
+        follow_up: owed.follow_up,
         pushes: owed.pushes.clone(),
     }
 }
@@ -338,6 +339,7 @@ fn owed_of(saved: SavedOwed, from: AgentId) -> Owed {
         withdrawn: saved.withdrawn,
         taken: saved.taken,
         fresh: saved.fresh,
+        follow_up: saved.follow_up,
         pushes: saved.pushes,
     }
 }

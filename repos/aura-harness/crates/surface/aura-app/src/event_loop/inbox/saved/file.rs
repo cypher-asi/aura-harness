@@ -78,6 +78,10 @@ pub(super) struct SavedOwed {
     /// Its turn starts on a fresh conversation
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// It follows up work its agent was doing (`Owed::follow_up`).
+    /// Absent in files written before it existed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_up: bool,
     /// The branches its agent pushed since it got it; absent when that is
     /// not known, as in files written before it was kept
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -34,8 +34,10 @@ mod estimate;
 pub mod fake;
 mod ledger;
 mod limits;
+pub mod node;
 mod token;
 mod tools;
+pub mod transfer;
 mod unpublished;
 
 #[cfg(test)]

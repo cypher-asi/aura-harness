@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+mod delivery;
 pub mod domain;
 mod executor;
 mod hooks;
@@ -22,6 +23,7 @@ mod router;
 mod scratch;
 mod spawn_hook;
 
+pub use delivery::DeliveryMode;
 pub use domain::{DomainError, DomainResult};
 pub use executor::{
     decode_tool_effect, DecodedToolResult, ExecuteContext, ExecuteLimits, Executor, ExecutorError,

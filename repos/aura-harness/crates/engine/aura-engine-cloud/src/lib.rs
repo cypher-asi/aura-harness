@@ -82,6 +82,8 @@ pub mod replica;
 pub mod repos;
 pub mod sizes;
 pub mod snapshots;
+#[cfg(test)]
+mod test_git;
 pub mod token;
 pub mod vault_sync;
 pub mod workspace;
