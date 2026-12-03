@@ -260,6 +260,7 @@ impl VmProvider for FakeProvider {
             status: "ready".into(),
             size_bytes: 6 << 30,
             vcpu,
+            failure_reason: String::new(),
         };
         state.snapshots.insert(name.to_string(), snapshot.clone());
         Ok(snapshot)

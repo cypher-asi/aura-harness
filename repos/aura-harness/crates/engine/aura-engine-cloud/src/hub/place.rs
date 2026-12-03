@@ -7,7 +7,6 @@ use crate::fleet::{MachineView, ProvisionRequest};
 use crate::github::{BotIdentity, RepoRef};
 use crate::machine_env::{MachineEnv, WORKSPACE_DIR};
 use crate::repos::RepoStatus;
-use crate::snapshots::SnapshotRecord;
 use crate::workspace::{self};
 use crate::{delta, names, BootReporter, BootStage, CloudError, CloudResult, MachineOrigin};
 use aura_core_protocol::cloud::{GitClaim, PlanTemplate};
@@ -238,45 +237,6 @@ impl CloudHub {
         self.place_in_directory(hex, placed, view);
         self.open_link(hex);
         Ok(())
-    }
-
-    /// The project snapshot a new machine starts from, rebuilt from HEAD
-    /// when this repository no longer has the snapshot's commit (the
-    /// delta is taken against it).
-    async fn project_snapshot(
-        &self,
-        request: &PlaceRequest,
-        boot: &BootReporter,
-    ) -> CloudResult<SnapshotRecord> {
-        let ensure = |force| {
-            self.snapshots.ensure_project_reported(
-                &request.project_id,
-                &request.project_dir,
-                request.build_command.as_deref(),
-                force,
-                boot,
-            )
-        };
-        let record = ensure(false).await?;
-        let missing = match record.commit.clone() {
-            Some(commit) => {
-                let dir = request.project_dir.clone();
-                !tokio::task::spawn_blocking(move || delta::has_commit(&dir, &commit))
-                    .await
-                    .unwrap_or(false)
-            }
-            None => false,
-        };
-        if !missing {
-            return Ok(record);
-        }
-        tracing::info!(project = %request.project_id, "the project snapshot's commit is gone here; rebuilding it");
-        boot.log(
-            BootStage::Snapshot,
-            false,
-            "the snapshot's commit is gone here; rebuilding it from HEAD",
-        );
-        ensure(true).await
     }
 
     /// Hand the project's GitHub token to boxd as the repository's

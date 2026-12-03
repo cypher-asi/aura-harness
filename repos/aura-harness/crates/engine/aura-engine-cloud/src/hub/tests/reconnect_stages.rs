@@ -4,6 +4,7 @@
 
 use super::reconnects::{answer_claims, mark, place_on, until_reconnected};
 use super::*;
+use crate::hub::RECONNECTED;
 use crate::{BootEvent, BootStage, MachineStatus, StageState};
 use std::time::Duration;
 
@@ -68,7 +69,8 @@ async fn a_reconnect_plans_its_stages_and_reattaches_after_claiming() {
     place_on(&hub, &fake, agent, "aura-sc01-0101", MachineStatus::Running).await;
     hub.mark_turn(agent, mark("run-1"));
     let mut rx = hub.follow_turn(agent, mark("run-1"), CancellationToken::new());
-    let events = boot_events(&until_reconnected(&mut rx).await);
+    let all = until_reconnected(&mut rx).await;
+    let events = boot_events(&all);
     assert_eq!(
         events.first(),
         Some(&BootEvent::Plan(vec![
@@ -84,27 +86,90 @@ async fn a_reconnect_plans_its_stages_and_reattaches_after_claiming() {
         ),
         "{claim:?}"
     );
-    assert_eq!(
-        states_of(&events, BootStage::Reattach),
-        [StageState::Started]
+    // Its console ends once every stage is done: the reattach ends,
+    // after the record caught up, before the stream says it reconnected.
+    let reattach = states_of(&events, BootStage::Reattach);
+    assert!(
+        matches!(
+            reattach.as_slice(),
+            [StageState::Started, StageState::Done { .. }]
+        ),
+        "{reattach:?}"
     );
-    // Once the record caught up, the stream says it reattached.
-    let reattached = tokio::time::timeout(Duration::from_secs(10), async {
-        while let Some(event) = rx.recv().await {
-            if matches!(
+    assert!(
+        matches!(all.last(), Some(RemoteEvent::Status(s)) if s == RECONNECTED),
+        "{all:?}"
+    );
+    let reconnected_at = all.len() - 1;
+    let reattached_at = all
+        .iter()
+        .position(|event| {
+            matches!(
                 event,
                 RemoteEvent::Boot(BootEvent::Stage {
                     stage: BootStage::Reattach,
                     state: StageState::Done { .. },
                 })
-            ) {
-                return true;
+            )
+        })
+        .expect("reattached");
+    assert!(reattached_at < reconnected_at);
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn a_machine_woken_for_a_marked_turn_shows_no_reattach_stage() {
+    let (hub, fake, _dir) = hub();
+    answer_claims(&fake, false);
+    let agent = AgentId::generate();
+    place_on(
+        &hub,
+        &fake,
+        agent,
+        "aura-sc01-0103",
+        MachineStatus::Hibernated,
+    )
+    .await;
+    hub.mark_turn(agent, mark("run-3"));
+    let cancel = CancellationToken::new();
+    let mut rx = hub.follow_turn(agent, mark("run-3"), cancel.clone());
+    let all = tokio::time::timeout(Duration::from_secs(30), async {
+        let mut all = Vec::new();
+        while let Some(event) = rx.recv().await {
+            let claimed = matches!(
+                &event,
+                RemoteEvent::Boot(BootEvent::Stage {
+                    stage: BootStage::Claim,
+                    state: StageState::Done { .. },
+                })
+            );
+            all.push(event);
+            if claimed {
+                // Nothing runs there to follow: stop it, so the stream
+                // ends with all it said.
+                cancel.cancel();
             }
         }
-        false
+        all
     })
-    .await;
-    assert_eq!(reattached, Ok(true));
+    .await
+    .expect("the stream ends");
+    let boot = boot_events(&all);
+    assert!(
+        states_of(&boot, BootStage::Claim)
+            .iter()
+            .any(|state| matches!(state, StageState::Done { .. })),
+        "{all:?}"
+    );
+    assert!(
+        states_of(&boot, BootStage::Reattach).is_empty(),
+        "a wake has no reattach stage: {all:?}"
+    );
+    assert!(
+        !all.iter()
+            .any(|e| matches!(e, RemoteEvent::Status(s) if s == RECONNECTED)),
+        "{all:?}"
+    );
     hub.shutdown();
 }
 

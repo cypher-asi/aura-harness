@@ -4,7 +4,9 @@
 
 use std::path::Path;
 
-use super::{project_fingerprint_at, SnapshotBuilder, SnapshotRecord};
+use super::fingerprint::project_key_at;
+use super::why::Key;
+use super::{default_build_command_at, SnapshotBuilder, SnapshotRecord};
 use crate::boot::{BootReporter, BootStage};
 use crate::delta::{self, BuildSource};
 use crate::error::{CloudError, CloudResult};
@@ -126,16 +128,25 @@ fn failed_for_the_code(err: &CloudError) -> bool {
     matches!(err, CloudError::ExecFailed { .. }) && !is_transient(err)
 }
 
-/// [`project_fingerprint_at`], read off the async runtime.
-pub(super) async fn fingerprint_at(
+/// [`project_key_at`], read off the async runtime.
+pub(super) async fn key_at(
     dir: &Path,
     commit: &str,
     base: &str,
     command: &str,
-) -> CloudResult<String> {
+) -> CloudResult<Key> {
     let dir = dir.to_path_buf();
     let (commit, base, command) = (commit.to_string(), base.to_string(), command.to_string());
-    tokio::task::spawn_blocking(move || project_fingerprint_at(&dir, &commit, &base, &command))
+    tokio::task::spawn_blocking(move || project_key_at(&dir, &commit, &base, &command))
         .await
         .map_err(|err| CloudError::io("fingerprint project", std::io::Error::other(err)))
+}
+
+/// [`default_build_command_at`], read off the async runtime.
+pub(super) async fn default_command_at(dir: &Path, commit: &str) -> CloudResult<String> {
+    let dir = dir.to_path_buf();
+    let commit = commit.to_string();
+    tokio::task::spawn_blocking(move || default_build_command_at(&dir, &commit))
+        .await
+        .map_err(|err| CloudError::io("find the default build", std::io::Error::other(err)))
 }

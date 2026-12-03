@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use super::fingerprint::toolchain_files;
 use super::project::Wanted;
+use super::why::not_on_boxd;
 use super::{project_fingerprint_at, SnapshotBuilder, SnapshotRecord};
 use crate::boot::{BootReporter, BootStage};
 use crate::boxd::CALL_TIMEOUT;
@@ -21,21 +22,23 @@ use crate::delta;
 use crate::error::{CloudError, CloudResult};
 
 impl SnapshotBuilder {
-    /// Whether boxd has `record` ready.
-    pub(super) async fn on_boxd(
+    /// Why boxd can't start machines from `record`, from what it says of
+    /// it; `None` when it has a ready version, even while a newer one is
+    /// being saved ([`SnapshotInfo::has_ready_version`](crate::provider::SnapshotInfo::has_ready_version)).
+    pub(super) async fn missing_on_boxd(
         &self,
         record: &SnapshotRecord,
         boot: &BootReporter,
-    ) -> CloudResult<bool> {
-        Ok(boot
+    ) -> CloudResult<Option<String>> {
+        let found = boot
             .wait(
                 BootStage::Snapshot,
                 format!("boxd is looking up snapshot {}", record.name),
                 Some(CALL_TIMEOUT),
                 self.provider.snapshot(&record.name),
             )
-            .await?
-            .is_some_and(|snapshot| snapshot.is_ready()))
+            .await?;
+        Ok(not_on_boxd(&record.name, found.as_ref()))
     }
 
     /// Whether `last`, the project's last snapshot, can stand in for
@@ -64,7 +67,7 @@ impl SnapshotBuilder {
         if !same {
             return Ok(false);
         }
-        self.on_boxd(last, boot).await
+        Ok(self.missing_on_boxd(last, boot).await?.is_none())
     }
 
     /// Start from `last` (fit for it, [`Self::fit_to_start_from`]) while

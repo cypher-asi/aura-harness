@@ -482,11 +482,9 @@ into an icon keeps its key.
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
 
-Under the bar the panel keeps a section per list, each under the shared
-list heading (see Interactive Elements):
-the shown tab's section is open, the others folded to their headings. A
-tab and its section's heading open the same list, and the pointer over
-either shades both.
+Under the bar the panel shows the shown tab's list and nothing else: no
+heading for its own list or any other tab's. The bar is the one way to
+the other lists (Alt+1 to Alt+7 aside).
 
 ### BENCH
 
@@ -1318,7 +1316,7 @@ column with its panel; the agents panel stays.
   and its label where names start (MEMBERS' ACTIVE and ARCHIVED, and
   every day heading: ARCHIVE, TASKS, QUEUE, HISTORY). A heading over a
   whole list it folds away ends in how many items the list holds
-  (`ListHeading::with_count`): the left panel's sections, CHANNELS'
+  (`ListHeading::with_count`): CHANNELS'
   groups (the channels still listed) and MEMBERS' ACTIVE and ARCHIVED.
   The count sits one column in from the right border in `muted`, on the
   heading's fill, as a row's time does; a label too long is cut, never
@@ -1328,8 +1326,8 @@ column with its panel; the agents panel stays.
   columns. The chevron is
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
-  handed over as a view (`Body::draw_rows`) and the agents panel's
-  section headings follow `App::host_icons` on their own. Either may take
+  handed over as a view (`Body::draw_rows`) follows `App::host_icons`
+  on its own. A heading may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font
   draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)

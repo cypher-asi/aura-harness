@@ -34,9 +34,9 @@ fn the_agents_bar_ends_in_benchs_wrench_instead_of_its_label() {
         // The cells are padded at roomier widths and tight at others.
         let after: String = bar[wrench + "🔧".len()..].chars().take(3).collect();
         assert!(after == "  │" || after.starts_with(" │"), "{bar}");
-        // BENCH's name shows only as its section's heading, under the bar.
-        let heading = rows.iter().position(|row| row.contains("BENCH"));
-        assert!(heading.is_some_and(|row| row > tabs), "{rows:#?}");
+        // BENCH's name shows nowhere: not on the bar, nor as a heading
+        // under it.
+        assert!(!rows.iter().any(|row| row.contains("BENCH")), "{rows:#?}");
     }
 }
 

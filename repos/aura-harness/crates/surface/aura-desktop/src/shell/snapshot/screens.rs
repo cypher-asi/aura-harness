@@ -148,7 +148,7 @@ fn an_empty_archive_says_how_agents_get_there() {
     let mut h = stage();
     session(&mut h);
     let archive = PaneTab::Agents(AgentsTab::Archive);
-    // ARCHIVE's box on the agents bar opens its section.
+    // ARCHIVE's box on the agents bar opens its list.
     let tab = h.shell.chrome.spot(archive).expect("the tab is drawn");
     h.drag(tab, tab);
     let screen = h.screen();
