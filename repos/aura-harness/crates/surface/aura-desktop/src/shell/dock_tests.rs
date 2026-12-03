@@ -54,3 +54,34 @@ fn the_dock_is_drawn_under_the_agents_panel() {
     assert!(cells.iter().all(|cell| cell.area.y > agents.bottom() - 1));
     assert!(stage.shell.text().contains("SETTINGS"));
 }
+
+#[test]
+fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.commands([aura_ui::UiCommand::SetModels {
+        options: Vec::new(),
+        current: String::new(),
+        route: None,
+        user: Some("Ada".into()),
+        account: Some(aura_ui::events::ZosAccountView {
+            zid: "0://ada".into(),
+            user_id: "u-1815".into(),
+            // 2025-06-15 15:06:40 UTC
+            signed_in_at_ms: 1_750_000_000_000,
+        }),
+        plans: Vec::new(),
+        thinking: None,
+    }]);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("p", "P", "P"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Profile);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+        assert!(text.contains(shown), "{shown} missing:\n{text}");
+    }
+}

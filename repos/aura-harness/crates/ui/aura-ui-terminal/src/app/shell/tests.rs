@@ -4,6 +4,7 @@
 use super::super::tests_support::{alt_shift, app_with_agents, click, screen, text_of};
 use super::*;
 use crate::app::{AgentsTab, Dialog};
+use crate::events::UiCommand;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -156,4 +157,82 @@ fn a_hosted_chat_is_not_handed_over_under_profile_or_settings() {
         assert!(app.chat_view().is_none(), "{shell:?}");
         assert!(app.chat_clip().is_empty(), "{shell:?}");
     }
+}
+
+/// The session's model list for `user`, with `account` as its zOS
+/// session.
+fn signed_in(user: &str, account: Option<crate::events::ZosAccountView>) -> UiCommand {
+    UiCommand::SetModels {
+        options: Vec::new(),
+        current: String::new(),
+        route: None,
+        user: Some(user.to_string()),
+        account,
+        plans: Vec::new(),
+        thinking: None,
+    }
+}
+
+fn ada() -> crate::events::ZosAccountView {
+    crate::events::ZosAccountView {
+        zid: "0://ada".to_string(),
+        user_id: "u-1815".to_string(),
+        // 2025-06-15 15:06:40 UTC
+        signed_in_at_ms: 1_750_000_000_000,
+    }
+}
+
+#[test]
+fn profile_shows_the_zid_user_id_and_sign_in_date_the_session_sent() {
+    let (mut app, _rx) = app_with_agents();
+    app.process_command(signed_in("Ada", Some(ada())));
+    app.switch_shell_app(ShellApp::Profile);
+    let drawn = screen(&mut app);
+    for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+        assert!(drawn.contains(shown), "{shown} missing:\n{drawn}");
+    }
+    // Settings' Account area shows the same.
+    app.switch_shell_app(ShellApp::Settings);
+    app.pick_shell_area(4);
+    let drawn = screen(&mut app);
+    assert!(
+        drawn.contains("0://ada") && drawn.contains("u-1815"),
+        "{drawn}"
+    );
+}
+
+#[test]
+fn profile_says_not_available_for_a_sign_in_without_a_session() {
+    let (mut app, _rx) = app_with_agents();
+    app.process_command(signed_in("AURA_GATEWAY_JWT", None));
+    app.switch_shell_app(ShellApp::Profile);
+    let drawn = screen(&mut app);
+    assert!(
+        drawn.contains("zID") && drawn.contains("not available"),
+        "{drawn}"
+    );
+}
+
+#[test]
+fn a_guest_sees_no_identity_rows_and_signing_out_clears_them() {
+    let (mut app, _rx) = app_with_agents();
+    app.switch_shell_app(ShellApp::Profile);
+    let drawn = screen(&mut app);
+    assert!(
+        !drawn.contains("zID") && !drawn.contains("User id"),
+        "{drawn}"
+    );
+
+    app.process_command(signed_in("Ada", Some(ada())));
+    app.process_command(UiCommand::SetModels {
+        options: Vec::new(),
+        current: String::new(),
+        route: None,
+        user: None,
+        account: None,
+        plans: Vec::new(),
+        thinking: None,
+    });
+    let drawn = screen(&mut app);
+    assert!(!drawn.contains("0://ada"), "{drawn}");
 }

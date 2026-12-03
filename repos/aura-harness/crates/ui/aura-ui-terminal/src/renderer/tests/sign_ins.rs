@@ -50,6 +50,7 @@ fn select_model(app: &mut crate::App, id: &str, provider: Option<&str>, route: O
         current: id.to_string(),
         route: route.map(str::to_string),
         user: app.user().map(str::to_string),
+        account: None,
         plans: app.plans().to_vec(),
         thinking: None,
     });
@@ -138,6 +139,7 @@ fn test_input_shows_gate_instead_of_its_pick() {
         current: "gate".to_string(),
         route: Some("claude-sonnet-4-6 (claude plan)".to_string()),
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -167,6 +169,7 @@ fn test_status_line_under_gate_counts_models_instead_of_context() {
         current: "gate".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -210,6 +213,7 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
         current: "aura-claude-haiku-4-5".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });

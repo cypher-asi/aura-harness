@@ -214,6 +214,7 @@ fn thinking_command_and_alt_t_ask_the_event_loop() {
             current: "local/qwen3:4b".to_string(),
             route: None,
             user: None,
+            account: None,
             plans: Vec::new(),
             thinking: level.map(str::to_string),
         });
