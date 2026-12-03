@@ -28,6 +28,14 @@ pub fn fade_in(lines: &mut [Line<'static>], progress: (usize, usize), theme: &Th
     }
 }
 
+/// `color` drawn `progress` (`part / whole`) of the way from the
+/// background to it, for one piece of text fading in. A color, or a
+/// background, with no fixed value is left as it is.
+#[must_use]
+pub fn fade_color(color: Color, progress: (usize, usize), theme: &Theme) -> Color {
+    rgb(theme.colors.background).map_or(color, |from| toward(from, color, progress))
+}
+
 /// The cells of `area` in `buf` drawn `progress` (`part / whole`) of the
 /// way from the background to their colours, for content already drawn.
 /// Cells outside the buffer are skipped.
@@ -105,5 +113,23 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 2, 1));
         fade_area(&mut buf, Rect::new(1, 0, 10, 5), (0, 180), &theme);
         assert_eq!(buf[(0, 0)].symbol(), " ");
+    }
+
+    #[test]
+    fn a_color_fades_from_the_background_to_itself() {
+        let mut theme = Theme::default();
+        theme.colors.background = Color::Rgb(0, 0, 0);
+        let muted = Color::Rgb(120, 80, 40);
+        let cases = [
+            ((0, 4), Color::Rgb(0, 0, 0)),
+            ((2, 4), Color::Rgb(60, 40, 20)),
+            ((4, 4), muted),
+        ];
+        for (progress, faded) in cases {
+            assert_eq!(fade_color(muted, progress, &theme), faded, "{progress:?}");
+        }
+        assert_eq!(fade_color(Color::Reset, (1, 4), &theme), Color::Reset);
+        theme.colors.background = Color::Reset;
+        assert_eq!(fade_color(muted, (1, 4), &theme), muted, "no background");
     }
 }

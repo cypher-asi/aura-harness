@@ -155,7 +155,7 @@ fn draw_entries(
         visible: body.visible(),
         first: queue_line_of(&list, first),
     };
-    body.draw(frame, lines.clone(), view, theme);
+    body.draw(frame, &lines, view, theme);
     show_entries(app, area, body.rows(), (lines, first, list.len()), used);
     if last + 1 >= list.len() {
         app.queue_end_reached();

@@ -9,7 +9,7 @@ mod swipe;
 pub use swipe::{swipe_progress, AccentSpan, TabSwipe, TAB_SWIPE};
 
 pub use aura::{aura_ring, AURA_WIDTH};
-pub use fade::{fade_area, fade_in};
+pub use fade::{fade_area, fade_color, fade_in};
 pub use shimmer::{
     hold_glyphs, shimmer_pass_frames, shimmer_rgba, shimmer_spans, Hold, SHIMMER_MARK,
 };

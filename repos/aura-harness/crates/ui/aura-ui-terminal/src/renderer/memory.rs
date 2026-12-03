@@ -67,7 +67,7 @@ pub(super) fn render_memory(
             visible: body.visible(),
             first,
         };
-        body.draw(frame, shown, view, theme);
+        body.draw(frame, &shown, view, theme);
         return;
     }
     if app.memories().is_empty() {
