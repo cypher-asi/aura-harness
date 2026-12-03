@@ -35,6 +35,10 @@ impl InboxKind {
 /// What the line naming a message starts with.
 const NAME_OPEN: &str = "(inbox ";
 
+/// The line the harness's own messages to an agent open with: its
+/// notices, and other agents' messages it sends into a running turn.
+pub const HARNESS_LABEL: &str = "Harness notice:\n";
+
 /// The first two lines of message `id` of `kind` from the agent with code
 /// `from_code` (`from_name` in full), about `subject`:
 ///

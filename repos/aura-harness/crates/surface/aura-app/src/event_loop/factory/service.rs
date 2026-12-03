@@ -8,9 +8,12 @@
 //!   shares them. The queue's file lock keeps other processes out.
 //! - Queues of the channels' projects that have a queue file are opened
 //!   at start, which recovers what a crash left and resumes processing.
-//! - A failed merge goes back to the agent that pushed it as a notice,
-//!   which starts a turn for it to fix and ship again; every change goes
-//!   to the QUEUE tab of each channel on the repo.
+//! - A failed merge goes back to the agent that pushed it as an urgent
+//!   notice, which starts a turn for it to fix and ship again; every
+//!   change goes to the QUEUE tab of each channel on the repo.
+//! - What the queue tells an agent about a branch's entry is on the
+//!   branch's topic: a new push of the branch, its landing or its cancel
+//!   drops what still waits in the agent's queue about it.
 
 mod coordinators;
 mod reports;
@@ -24,6 +27,7 @@ use super::repos::{
 };
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::handlers::system_message;
+use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::{
@@ -203,6 +207,7 @@ impl QueueService {
             }
             .map_err(|e| e.to_string())?;
             if !matches!(enqueued, Enqueued::Duplicate(_)) {
+                self.retire(agent, &branch);
                 self.scan_overlaps(&repo_queue, enqueued.id());
             }
             Ok::<_, String>(queued_note(&branch, &repo_queue.target, &enqueued))
@@ -214,6 +219,23 @@ impl QueueService {
         if let Some(note) = note {
             info!(%agent, %note, "Push queued");
             ui.send(system_message(note)).await;
+        }
+    }
+
+    /// Drop what waits in `agent`'s queue about `branch`'s entry
+    /// ([`super::conflicts::entry_topic`]): its new push makes that stale.
+    /// It goes ahead of the new head's warnings, which share the channel.
+    fn retire(&self, agent: AgentId, branch: &str) {
+        let notice = Notice {
+            to: agent,
+            shown: String::new(),
+            prompt: String::new(),
+            inbox: None,
+            topic: Some(super::conflicts::entry_topic(branch)),
+            urgent: false,
+        };
+        if self.hub.notices.send(notice).is_err() {
+            warn!(%agent, "The loop is gone; stale merge queue notices stay queued");
         }
     }
 
@@ -342,7 +364,7 @@ impl QueueService {
                         .workflows
                         .live
                         .send_event(crate::event_loop::workflows::AppEvent::merge(&entry));
-                    self.send_back(&entry, &repo_queue.target).await;
+                    self.send_back(&entry, &repo_queue.target);
                     if entry.status == MergeStatus::Merged {
                         // The target moved: re-probe what is queued.
                         let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());

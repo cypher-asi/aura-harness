@@ -118,6 +118,8 @@ impl CutShort {
             shown: CARRIES_ON.to_string(),
             prompt: self.resume.clone(),
             inbox: None,
+            topic: None,
+            urgent: false,
         };
         if self.notices.send(notice).is_err() {
             tracing::warn!(agent = %self.agent, "The terminal is shutting down; the agent is not asked to carry on");

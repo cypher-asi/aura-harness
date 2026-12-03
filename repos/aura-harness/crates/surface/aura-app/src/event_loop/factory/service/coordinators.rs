@@ -98,8 +98,9 @@ impl QueueService {
         });
     }
 
-    /// Tell the owner of the entry `acted` changed what `by` did, unless
-    /// the owner did it.
+    /// Put what `by` did to the entry `acted` changed in its owner's chat,
+    /// unless the owner did it. The owner gets no turn for it: whoever
+    /// wants something done about it says so.
     fn tell_owner(&self, acted: &Acted, by: &str, by_agent: Option<AgentId>) {
         let Some(entry) = &acted.entry else {
             return;
@@ -112,18 +113,7 @@ impl QueueService {
             return;
         }
         let shown = format!("Merge queue: {} (by {by})", acted.said);
-        let prompt = format!(
-            "{by} changed your merge queue entry for `{}` by hand: {}. Nothing to do unless \
-             you were told more.",
-            entry.branch, acted.said
-        );
-        let notice = Notice {
-            to,
-            shown,
-            prompt,
-            inbox: None,
-        };
-        if self.hub.notices.send(notice).is_err() {
+        if self.hub.notices.send(Notice::line(to, shown)).is_err() {
             warn!(%to, "The loop is gone; an owner was not told of a change to its entry");
         }
     }
@@ -137,6 +127,8 @@ impl QueueService {
                 shown,
                 prompt,
                 inbox: None,
+                topic: None,
+                urgent: false,
             };
             if self.hub.notices.send(notice).is_err() {
                 warn!(%to, "The loop is gone; a merge queue note was not sent");

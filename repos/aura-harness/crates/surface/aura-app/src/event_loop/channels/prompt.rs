@@ -24,6 +24,11 @@ work that would be lost, tell the user what and ask; pass `accept_loss` only onc
 credits only once the user said yes.
 - Don't split one job across members when the pieces change the same files, such as a shared \
 list or a registry. Give that job to one member, or have one member integrate the pieces.
+- A busy member starts what you send after everything already in its queue, which \
+`<members_now>` counts: give separate work to a new member rather than one with work queued, \
+and keep what you send a busy member to what can't wait.
+- The merge queue lands members' work one entry at a time and warns a member whose merge would \
+conflict: never arrange who lands first.
 - Before handing a member's work to someone else, ask that member what it has already built.
 - When you run on the user's computer, the local git agent keeps their checkout in step: local \
 main follows each landing on its own, and the `local git` line of `<members_now>` says whether it \
@@ -81,9 +86,10 @@ pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String
 /// What the members of the channel `agent_id` coordinates are doing as
 /// its turn starts, for the turn's message: each top-level member
 /// `working`, `free`, or what keeps it from its work ([`state_word`]),
-/// with the title of what it is (or last was) on and how many subagents
-/// it has. `None` when `agent_id` coordinates no channel, the channel has
-/// no member but it, or it can't be read.
+/// with the title of what it is (or last was) on, how much waits in its
+/// queue and how many subagents it has. `None` when `agent_id`
+/// coordinates no channel, the channel has no member but it, or it can't
+/// be read.
 pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
     let (channel, members) = read_channel(hub, agent_id)?;
     if channel.coordinator != agent_id {
@@ -93,11 +99,19 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
         .iter()
         .filter_map(|member| Some((member.agent_id, state_word(hub, member.agent_id)?)))
         .collect();
+    let queued: HashMap<AgentId, usize> = members
+        .iter()
+        .filter_map(|member| Some((member.agent_id, hub.standing.queued(member.agent_id)?)))
+        .collect();
     let registry = lock(&hub.registry);
     let mut lines = String::new();
     for member in top_level_members(&registry, &members) {
         if member.agent_id != channel.coordinator {
-            member_line(&mut lines, &registry, member, &members, &states);
+            let now = Now {
+                state: states.get(&member.agent_id).copied(),
+                queued: queued.get(&member.agent_id).copied().unwrap_or(0),
+            };
+            member_line(&mut lines, &registry, member, &members, now);
         }
     }
     drop(registry);
@@ -126,24 +140,35 @@ fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str> {
 
 const WORKING: &str = "working";
 
+/// What a member is doing, for its line of [`members_now`].
+#[derive(Clone, Copy)]
+struct Now {
+    /// What keeps it from being free ([`state_word`])
+    state: Option<&'static str>,
+    /// How much waits in its queue
+    queued: usize,
+}
+
 /// `member`'s line of [`members_now`].
 fn member_line(
     out: &mut String,
     registry: &AgentRegistry,
     member: &MemberRecord,
     members: &[MemberRecord],
-    states: &HashMap<AgentId, &'static str>,
+    now: Now,
 ) {
-    let state = states.get(&member.agent_id).copied();
-    let busy = state == Some(WORKING);
+    let busy = now.state == Some(WORKING);
     let _ = write!(out, "- {}", code_or_name(registry, member.agent_id));
-    let _ = write!(out, ": {}", state.unwrap_or("free"));
+    let _ = write!(out, ": {}", now.state.unwrap_or("free"));
     if let Some(title) = registry
         .find(member.agent_id)
         .and_then(|agent| agent.title.as_deref())
     {
         let on = if busy { " on" } else { ", last on" };
         let _ = write!(out, "{on} \"{title}\"");
+    }
+    if now.queued > 0 {
+        let _ = write!(out, ", {} queued", now.queued);
     }
     let subagents = members
         .iter()
@@ -253,8 +278,9 @@ fn render_member(
         out,
         "- How you do your work is your call, including whether to hand parts of it to \
          subagents with `task`.\n\
-         - Settle details with the other members directly with `send_to_agent`, by code; \
-         their answers come back on their own.\n\
+         - Ask another member with `send_to_agent`, by code, only what it alone knows; its \
+         answer comes back on its own. Make a change you need in another member's code on \
+         your own branch, or ask {coordinator} to assign it.\n\
          - Keep {coordinator} to results, blockers and decisions. End each piece of work \
          with a short report: it goes back to whoever asked.\n"
     );

@@ -87,6 +87,8 @@ pub(super) fn task_notice(
                 report(true)
             ),
             inbox: None,
+            topic: None,
+            urgent: false,
         },
         Err(reason) => Notice {
             to: parent,
@@ -96,6 +98,8 @@ pub(super) fn task_notice(
                 report(false)
             ),
             inbox: None,
+            topic: None,
+            urgent: false,
         },
     }
 }

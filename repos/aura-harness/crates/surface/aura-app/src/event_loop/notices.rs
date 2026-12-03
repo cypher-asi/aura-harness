@@ -3,13 +3,17 @@
 //! agent it spawned replied.
 //!
 //! A notice goes into the agent's running turn if it has one, else it
-//! starts a turn, whether or not the agent is on screen.
+//! starts a turn, whether or not the agent is on screen. A notice with
+//! no prompt is only a line in the agent's chat: it starts no turn.
+//!
+//! A notice on a topic stands for every earlier one on it: while one
+//! waits in the agent's queue, the next takes its place, and one with no
+//! prompt drops it, its news being over (an entry that landed).
 
 use super::agent_events::AgentUi;
 use super::handlers::system_message;
 use super::processes::ProcessTable;
-use super::steering::SteerSource;
-use super::{deliver, LoopState};
+use super::LoopState;
 use aura_agent_kernel::Kernel;
 use aura_core_types::{ActionResultPayload, AgentId, Transaction};
 use aura_ui::events::ProcessSummary;
@@ -25,30 +29,74 @@ const LOG_TAIL_LINES: usize = 20;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub to: AgentId,
-    /// One line for the chat.
+    /// One line for the chat; empty for none.
     pub shown: String,
-    /// What the agent is told.
+    /// What the agent is told; empty when only the chat is told.
     pub prompt: String,
     /// What it is when another agent sent it through the inbox (see
     /// [`super::inbox`]); `None` for the harness's own notices.
     pub inbox: Option<InboxKind>,
+    /// What it is about, when a later notice on the same thing makes it
+    /// stale (`merge-queue:<branch>`)
+    pub topic: Option<String>,
+    /// Whether it waits ahead of the agent's other queued messages
+    pub urgent: bool,
+}
+
+impl Notice {
+    /// A line for `to`'s chat that the agent never gets.
+    pub(crate) const fn line(to: AgentId, shown: String) -> Self {
+        Self {
+            to,
+            shown,
+            prompt: String::new(),
+            inbox: None,
+            topic: None,
+            urgent: false,
+        }
+    }
 }
 
 /// Where notices are sent, for work that finishes off the event loop.
 pub type NoticeSender = mpsc::UnboundedSender<Notice>;
 
 /// Show `notice` in its agent's chat and give it to the agent. An inbox
-/// message goes its own way ([`super::inbox::deliver`]).
+/// message goes its own way ([`super::inbox::deliver`]). A notice with
+/// no prompt only shows its line, and drops the agent's queued notices
+/// on its topic.
 pub(super) async fn handle_notice(state: &mut LoopState<'_>, notice: Notice) {
     if let Some(kind) = notice.inbox {
         super::inbox::deliver(state, notice, kind).await;
         return;
     }
     info!(agent = %notice.to, shown = %notice.shown, "Delivering a notice");
-    AgentUi::new(state.commands.clone(), notice.to)
-        .send(system_message(notice.shown))
-        .await;
-    deliver(state, notice.to, SteerSource::Harness, notice.prompt, false).await;
+    let Notice {
+        to,
+        shown,
+        prompt,
+        topic,
+        urgent,
+        ..
+    } = notice;
+    if !shown.is_empty() {
+        AgentUi::new(state.commands.clone(), to)
+            .send(system_message(shown))
+            .await;
+    }
+    if !prompt.is_empty() {
+        super::delivery::deliver_notice(state, to, &prompt, topic, urgent).await;
+    } else if let Some(topic) = topic {
+        drop_topic(state, to, &topic).await;
+    }
+}
+
+/// Drop what waits in `agent`'s queue on `topic`, which is over.
+async fn drop_topic(state: &mut LoopState<'_>, agent: AgentId, topic: &str) {
+    let dropped = state.queued.drop_topic(agent, topic);
+    if dropped > 0 {
+        info!(%agent, %topic, dropped, "Dropped queued notices that are over");
+        super::hud::send_queued(state, agent).await;
+    }
 }
 
 /// The notice for the background command whose completion is `tx`, after
@@ -122,6 +170,8 @@ pub fn command_notice(to: AgentId, row: &ProcessSummary) -> Notice {
         shown: format!("Background command {how}: {}", row.label),
         prompt,
         inbox: None,
+        topic: None,
+        urgent: false,
     }
 }
 

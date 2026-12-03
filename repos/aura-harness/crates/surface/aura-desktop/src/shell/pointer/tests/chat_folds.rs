@@ -34,6 +34,7 @@ fn chat_lists() -> Stage {
             id: 1,
             text: "Fix the header too".into(),
             editable: true,
+            urgent: false,
         }]),
     ]);
     stage.draw();

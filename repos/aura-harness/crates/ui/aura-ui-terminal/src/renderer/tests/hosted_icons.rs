@@ -71,6 +71,7 @@ fn the_queue_panels_actions_and_toggle_are_hosted_in_place() {
             id: 1,
             text: "message".into(),
             editable: true,
+            urgent: false,
         }]));
         app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
     });

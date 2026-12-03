@@ -67,6 +67,7 @@ fn test_a_selected_queue_item_takes_esc_before_a_member_chat() {
         id: 1,
         text: "later".to_string(),
         editable: true,
+        urgent: false,
     }]));
     app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
     assert_eq!(app.queue_selected(), Some(0));

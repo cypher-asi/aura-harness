@@ -32,6 +32,8 @@ fn saved_item(agent: AgentId, work: &Work) -> SavedQueued {
             mentions: prompt.mentions,
             preamble: prompt.preamble.clone(),
             attachments: prompt.attachments.clone(),
+            topic: prompt.topic.clone(),
+            urgent: prompt.urgent,
             ..SavedQueued::default()
         },
         Work::Command { command, cols } => SavedQueued {
@@ -56,7 +58,8 @@ fn saved_item(agent: AgentId, work: &Work) -> SavedQueued {
     }
 }
 
-/// The work `saved` keeps, as it is queued again.
+/// The work `saved` keeps, as it is queued again. A message the user
+/// typed is urgent, whatever a file from before urgency says.
 pub(super) fn work_of(saved: SavedQueued) -> Work {
     match saved.work {
         SavedWorkKind::Prompt => Work::Prompt {
@@ -66,6 +69,8 @@ pub(super) fn work_of(saved: SavedQueued) -> Work {
                 attachments: saved.attachments,
                 request: request_of(saved.request),
                 preamble: saved.preamble,
+                topic: saved.topic,
+                urgent: saved.urgent || saved.mentions,
             },
             shown: false,
         },
@@ -80,6 +85,28 @@ pub(super) fn work_of(saved: SavedQueued) -> Work {
             path: saved.argument,
         },
     }
+}
+
+/// What the overlap heads-up of an earlier build opens with, as it was
+/// queued. Overlaps are only chat lines now
+/// ([`crate::event_loop::factory::overlap`]).
+const OVERLAP_HEADS_UP: &str = "Harness notice:\nHeads-up from the merge queue: your work `";
+
+/// Whether `saved` is an overlap heads-up an earlier build queued, which
+/// doesn't come back: it would start a turn about nothing to do.
+pub(super) fn is_overlap_heads_up(saved: &SavedQueued) -> bool {
+    saved.work == SavedWorkKind::Prompt
+        && saved.text.starts_with(OVERLAP_HEADS_UP)
+        && saved.text.contains("changes the same files as")
+}
+
+/// What a chat says of the `dropped` overlap heads-ups its queue had
+/// before the restart ([`is_overlap_heads_up`]).
+pub(super) fn dropped_overlaps_note(dropped: usize) -> String {
+    format!(
+        "{dropped} merge queue overlap heads-up(s) waiting from before the app's restart were \
+         dropped: an overlap is only a line in the chat now, with nothing to do about it."
+    )
 }
 
 /// What a chat says of a queued message that came back from a restart

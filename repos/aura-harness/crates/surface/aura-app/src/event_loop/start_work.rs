@@ -179,7 +179,7 @@ async fn turn_task(
     let steering = Some(turn_steering.clone());
     spawn_title(state, session, &agent_loop, &prompt);
     let task = Task::Turn {
-        prompt,
+        prompt: Box::new(prompt),
         planning: state.hub.mode_of(agent_id) == PermissionMode::Plan,
         agent_loop: Box::new(agent_loop),
         tools,

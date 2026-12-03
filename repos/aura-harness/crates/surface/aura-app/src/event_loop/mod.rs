@@ -98,7 +98,7 @@ use aura_agent_kernel::Kernel;
 use aura_auth::{AuthManager, PendingLink};
 use aura_core_types::{AgentId, Transaction};
 use aura_ui::{UiCommand, UiEvent};
-use delivery::{deliver, start_next, submit};
+use delivery::{start_next, submit};
 use lifecycle::{handle_completion, handle_work_done, shut_down};
 use power_stop::LoopEnd;
 use std::collections::HashMap;

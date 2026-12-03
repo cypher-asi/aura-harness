@@ -20,7 +20,7 @@
 //!   seen: one still queued or undelivered starts its own turn, which
 //!   answers it.
 
-use super::queue_items::dropped_images_note;
+use super::queue_items::{dropped_images_note, dropped_overlaps_note};
 use super::*;
 use crate::event_loop::handlers::system_message;
 use std::collections::HashSet;
@@ -36,6 +36,7 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
         queued,
         running,
         images_dropped,
+        overlaps_dropped,
     } = resume;
     // Routing between members needs their peers before anything runs.
     crate::event_loop::cloud::refresh_reach(state).await;
@@ -60,6 +61,9 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     }
     for (agent, dropped) in images_dropped {
         note(state, agent, dropped_images_note(dropped)).await;
+    }
+    for (agent, dropped) in overlaps_dropped {
+        note(state, agent, dropped_overlaps_note(dropped)).await;
     }
     for agent in queued {
         if !is_busy(state, agent) {

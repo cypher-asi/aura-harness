@@ -48,6 +48,7 @@ fn sample() -> Snapshot {
             shown: "✉ REN4 replied: Footer".to_string(),
             prompt: "REN4 replied: Footer\n(inbox reply 9 from REN4, y)\n\nDone.".to_string(),
             kind: SavedKind::Reply,
+            urgent: false,
         }],
         ..Snapshot::default()
     }

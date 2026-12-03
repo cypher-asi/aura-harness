@@ -26,7 +26,7 @@ fn overlap_of(subject: &Work, other: &Work) -> Overlap {
 }
 
 #[test]
-fn both_owners_are_told_with_the_other_named() {
+fn both_owners_get_a_line_naming_the_other_and_no_turn() {
     let subject = work(Some(2), "aura/a", 1, "RUS1", &["src/x.rs", "src/y.rs"]);
     let other = work(None, "aura/b", 2, "RUS2", &["src/y.rs"]);
     let found = overlap_of(&subject, &other);
@@ -34,22 +34,21 @@ fn both_owners_are_told_with_the_other_named() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0].to, AgentId::new([1; 32]));
     assert!(sent[0].shown.contains("q2 aura/a"), "{}", sent[0].shown);
-    assert!(sent[0].prompt.contains("RUS2"), "{}", sent[0].prompt);
-    assert!(sent[0].prompt.contains("src/y.rs"), "{}", sent[0].prompt);
-    assert!(
-        sent[0].prompt.contains("send_to_agent"),
-        "{}",
-        sent[0].prompt
-    );
-    assert!(!sent[0].prompt.contains("src/x.rs"), "only shared files");
+    assert!(sent[0].shown.contains("(RUS2)"), "{}", sent[0].shown);
+    assert!(sent[0].shown.contains("src/y.rs"), "{}", sent[0].shown);
+    assert!(!sent[0].shown.contains("src/x.rs"), "only shared files");
     assert_eq!(sent[1].to, AgentId::new([2; 32]));
-    assert!(sent[1].prompt.contains("RUS1"), "{}", sent[1].prompt);
+    assert!(sent[1].shown.contains("(RUS1)"), "{}", sent[1].shown);
     assert!(
         sent[1].shown.contains("worktree aura/b"),
         "{}",
         sent[1].shown
     );
-    assert!(sent.iter().all(|notice| notice.inbox.is_none()));
+    assert!(
+        sent.iter()
+            .all(|notice| notice.prompt.is_empty() && notice.inbox.is_none()),
+        "a line in the chat, nothing for the agent: {sent:?}"
+    );
 }
 
 #[test]

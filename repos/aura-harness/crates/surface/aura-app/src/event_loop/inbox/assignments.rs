@@ -240,13 +240,17 @@ pub(super) fn named(field: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// How soon the member `peer`, `new` or not, starts the work assigned.
+/// How soon the member `peer`, `new` or not, starts the work assigned:
+/// behind what already waits in its queue when it is busy.
 fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> String {
     let agent = peer.agent.agent_id;
     if new {
         "new member".into()
     } else if hub.is_working(agent) {
-        "busy: it starts when free".into()
+        match hub.standing.queued(agent).unwrap_or(0) {
+            0 => "busy: it starts when free".into(),
+            ahead => format!("busy, {ahead} queued ahead: it starts after those"),
+        }
     } else if let Some(why) = hub.recovery.plan_wait(agent) {
         let until = crate::event_loop::recover::plan_wait_until(&why);
         format!("held on a plan limit: this waits until {until}")

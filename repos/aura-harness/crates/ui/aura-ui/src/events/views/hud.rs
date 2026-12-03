@@ -86,6 +86,9 @@ pub struct QueuedItemView {
     pub text: String,
     /// Whether the entry is a message whose text the user may edit
     pub editable: bool,
+    /// Whether it waits ahead of the entries that aren't: the user's own
+    /// work, and messages their senders marked urgent
+    pub urgent: bool,
 }
 
 /// Estimated make-up of an agent's context.

@@ -362,6 +362,8 @@ pub(crate) fn notice(to: AgentId, lines: &[Line]) -> Notice {
         shown,
         prompt,
         inbox: None,
+        topic: None,
+        urgent: false,
     }
 }
 

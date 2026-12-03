@@ -141,6 +141,12 @@ pub(super) struct SavedQueued {
     /// `/compact`'s focus or `/build`'s path
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument: Option<String>,
+    /// What a notice is about, when a later one on it replaces it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    /// Whether a prompt waits ahead of the others
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
 }
 
 const fn is_zero(n: &usize) -> bool {
@@ -158,6 +164,9 @@ pub(super) struct SavedNotice {
     pub shown: String,
     pub prompt: String,
     pub kind: SavedKind,
+    /// Whether it waits ahead of the agent's other messages
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
 }
 
 /// A turn under way at the last save.

@@ -11,6 +11,9 @@
 //! - An entry is told once per head, target tip and file set ([`Told`]):
 //!   a re-probe that finds the same conflict stays quiet.
 //! - Only `Queued` entries are probed; the running one is being merged.
+//! - A warning is urgent and on its branch's topic ([`entry_topic`]): one
+//!   for a newer target tip takes the waiting one's place, and the
+//!   branch's next push or landing drops it, so an agent acts on one.
 
 use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::AgentHub;
@@ -101,7 +104,15 @@ fn notice(entry: &MergeEntry, target: &str, found: &Conflict) -> Option<Notice> 
             head = entry.short_head(),
         ),
         inbox: None,
+        topic: Some(entry_topic(&entry.branch)),
+        urgent: true,
     })
+}
+
+/// The topic of the merge queue's notices about `branch`'s entry, its
+/// conflict warning and its failure ([`Notice::topic`]).
+pub(super) fn entry_topic(branch: &str) -> String {
+    format!("merge-queue:{branch}")
 }
 
 /// `files`, the first [`SHOWN_FILES`], backticked.
@@ -197,6 +208,11 @@ mod tests {
         );
         assert!(notice.prompt.contains("3f1cb0eb"), "{}", notice.prompt);
         assert!(notice.prompt.contains("still queued"), "{}", notice.prompt);
+        assert!(notice.urgent);
+        assert_eq!(
+            notice.topic.as_deref(),
+            Some("merge-queue:aura/channel-history-tab-rus201")
+        );
         let mut stranger = entry("h");
         stranger.origin.agent = None;
         assert!(super::notice(&stranger, "main", &conflict("t")).is_none());

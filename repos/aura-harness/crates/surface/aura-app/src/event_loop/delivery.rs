@@ -45,16 +45,50 @@ pub(crate) async fn deliver_with_attachments(
     // A user's message waits its turn in the queue, and the user can send
     // it now (`UiEvent::SendQueuedNow`). Harness notices still go straight
     // into the running turn.
-    if source == SteerSource::Harness {
-        if let Some(steering) = state.hub.steering(agent_id) {
-            let body = steered_body(state, agent_id, source, &text).await;
-            if steering.send(source, text.clone(), body).await {
-                info!(%agent_id, ?source, "Sent notice into the running turn");
-                return;
-            }
-        }
+    if source == SteerSource::Harness && steered(state, agent_id, &text).await {
+        return;
     }
     submit(state, agent_id, prompt_work(source, text, shown)).await;
+}
+
+/// Give the harness notice `text` about `topic` to `agent_id`: into its
+/// running turn if it has one that still takes input, else as a prompt
+/// that waits `urgent` or not ([`super::notices::Notice`]).
+pub(super) async fn deliver_notice(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    text: &str,
+    topic: Option<String>,
+    urgent: bool,
+) {
+    if steered(state, agent_id, text).await {
+        return;
+    }
+    let prompt = Prompt {
+        topic,
+        urgent,
+        ..notice_prompt(text)
+    };
+    let work = Work::Prompt {
+        prompt,
+        shown: false,
+    };
+    submit(state, agent_id, work).await;
+}
+
+/// Whether the harness notice `text` went into `agent_id`'s running
+/// turn, which still takes input.
+async fn steered(state: &LoopState<'_>, agent_id: AgentId, text: &str) -> bool {
+    let Some(steering) = state.hub.steering(agent_id) else {
+        return false;
+    };
+    let source = SteerSource::Harness;
+    let body = steered_body(state, agent_id, source, text).await;
+    let sent = steering.send(source, text.to_string(), body).await;
+    if sent {
+        info!(%agent_id, ?source, "Sent notice into the running turn");
+    }
+    sent
 }
 
 /// What the model gets for `text` sent into a running turn: a user's
@@ -87,10 +121,15 @@ pub(super) fn prompt_work(source: SteerSource, text: String, shown: bool) -> Wor
             shown,
         },
         SteerSource::Harness => Work::Prompt {
-            prompt: Prompt::notice(format!("{}{text}", source.prefix())),
+            prompt: notice_prompt(&text),
             shown: false,
         },
     }
+}
+
+/// The prompt of the harness notice `text`, labelled as one.
+fn notice_prompt(text: &str) -> Prompt {
+    Prompt::notice(format!("{}{text}", SteerSource::Harness.prefix()))
 }
 
 /// Give `work` to `agent_id`: now if it is idle, else once its current

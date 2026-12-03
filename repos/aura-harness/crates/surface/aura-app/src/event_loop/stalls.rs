@@ -122,6 +122,8 @@ fn stuck_command_notice(to: AgentId, name: &str) -> Notice {
         shown: format!("{name}'s command ran past its timeout and would not end."),
         prompt: line,
         inbox: None,
+        topic: None,
+        urgent: false,
     }
 }
 

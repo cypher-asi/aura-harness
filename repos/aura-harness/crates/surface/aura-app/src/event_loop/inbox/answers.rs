@@ -43,7 +43,8 @@ pub(crate) fn answer_seen(hub: &AgentHub, agent_id: AgentId, messages: &[Message
 /// [`answer_seen`] for a cloud turn, whose reply streamed here as `said`
 /// (its last text, after its last tool call): those are its last words,
 /// whatever the copy of its conversation, which can be the one an
-/// earlier turn left when this turn's copy failed, holds.
+/// earlier turn left when this turn's copy failed, holds. A turn that
+/// answers several senders gives each its own part ([`super::parts`]).
 pub(crate) fn answer_turn(
     hub: &AgentHub,
     agent_id: AgentId,
@@ -51,11 +52,14 @@ pub(crate) fn answer_turn(
     said: Option<&str>,
 ) {
     let streamed = said.filter(|said| !said.trim().is_empty());
-    for (owed, at) in take_answered(hub, agent_id, messages) {
+    let answered = take_answered(hub, agent_id, messages);
+    let codes = super::parts::sender_codes(hub, &answered);
+    for (owed, at) in answered {
         let said = streamed
             .map(str::to_string)
             .or_else(|| words_since(messages, at))
             .unwrap_or_else(|| "(finished without a word)".to_string());
+        let said = super::parts::part_for(&said, owed.from, &codes).unwrap_or(said);
         let pushed = pushed_since(messages, at);
         reply(
             hub,
@@ -339,6 +343,8 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, s
         shown: shown(&header),
         prompt,
         inbox: Some(InboxKind::Reply),
+        topic: None,
+        urgent: false,
     };
     if super::saved::send(hub, notice).is_err() {
         warn!(agent = %agent_id.to_hex(), "Inbox reply after the event loop ended; dropped");

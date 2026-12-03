@@ -48,6 +48,7 @@ fn queued() -> UiCommand {
         id: 1,
         text: "Fix the header too".to_string(),
         editable: true,
+        urgent: false,
     }])
 }
 

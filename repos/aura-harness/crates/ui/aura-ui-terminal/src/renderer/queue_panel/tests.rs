@@ -11,6 +11,7 @@ fn queue_of(texts: &[&str]) -> UiCommand {
                 id,
                 text: (*text).to_string(),
                 editable: !text.starts_with('/'),
+                urgent: false,
             })
             .collect(),
     )
@@ -207,6 +208,7 @@ fn an_inbox_message_shows_its_summary_and_who_sent_it() {
         id: 1,
         text: REPLY.to_string(),
         editable: true,
+        urgent: false,
     }]));
     let rows = rows(&mut app);
     let (at, first) = row_with(&rows, "RE36 replied: Parser done").expect("the summary");
@@ -218,6 +220,53 @@ fn an_inbox_message_shows_its_summary_and_who_sent_it() {
     );
     let (_, header) = row_with(&rows, "1 queued").unwrap();
     assert!(header.contains("· 1 from agents"), "{header:?}");
+}
+
+#[test]
+fn a_harness_notice_says_what_it_is_about_and_whether_it_is_urgent() {
+    let item = |id, text: &str, urgent| QueuedItemView {
+        id,
+        text: text.to_string(),
+        editable: true,
+        urgent,
+    };
+    let mut app = App::new();
+    app.process_command(UiCommand::SetQueue(vec![
+        item(
+            1,
+            "Harness notice:\nHeads-up from the merge queue: your queued push of `aura/x` \
+             would conflict.\n\nResolve it.",
+            true,
+        ),
+        item(2, REPLY, true),
+        item(3, "Harness notice:\nThe job `cargo test` finished.", false),
+    ]));
+    let rows = rows(&mut app);
+    let (at, _) = row_with(&rows, "Your queued push of `aura/x` would conflict.").expect("about");
+    assert!(
+        rows[at + 1].contains("notice · urgent"),
+        "{:?}",
+        rows[at + 1]
+    );
+    let (at, _) = row_with(&rows, "RE36 replied: Parser done").expect("the reply");
+    assert!(
+        rows[at + 1].contains("reply from RE36, Reviewer · urgent"),
+        "{:?}",
+        rows[at + 1]
+    );
+    let (at, _) = row_with(&rows, "The job `cargo test` finished.").expect("the job");
+    let detail = &rows[at + 1];
+    assert!(detail.contains("notice"), "{detail:?}");
+    assert!(
+        !detail.contains("urgent") && !detail.contains("your message"),
+        "{detail:?}"
+    );
+    let (_, header) = row_with(&rows, "3 queued").unwrap();
+    assert!(header.contains("· 1 from agents · 2 notices"), "{header:?}");
+    assert!(
+        !rows.iter().any(|row| row.contains("Harness notice:")),
+        "{rows:?}"
+    );
 }
 
 /// The color of the cell where `needle` starts, on a screen of
@@ -240,6 +289,7 @@ fn an_entry_reads_in_two_tiers_its_headline_then_what_it_is() {
         id: 1,
         text: REPLY.to_string(),
         editable: true,
+        urgent: false,
     }]));
     let theme = Theme::cyber();
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();

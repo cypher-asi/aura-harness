@@ -27,6 +27,7 @@ pub(super) fn send(
         id: new_id(),
         from: &circle.me,
         to: &to.agent,
+        urgent: kind == InboxKind::Request && circle.coordinates(),
     };
     let filed = envelope.file(&mut lock(&hub.inbox.state), subject, text, todo);
     let Some((subject, thread)) = filed else {
@@ -42,6 +43,9 @@ struct Envelope<'a> {
     id: String,
     from: &'a Named,
     to: &'a Named,
+    /// Whether it waits ahead of the recipient's other queued messages: a
+    /// coordinator's request does
+    urgent: bool,
 }
 
 impl Envelope<'_> {
@@ -121,6 +125,8 @@ impl Envelope<'_> {
             shown: shown(&header),
             prompt,
             inbox: Some(kind),
+            topic: None,
+            urgent: self.urgent,
         };
         super::saved::send(hub, notice).map_err(|()| "the terminal is shutting down".to_string())
     }
@@ -213,17 +219,22 @@ pub(super) fn new_id() -> String {
 /// Give the inbox message `notice` of `kind` to its agent. An assignment
 /// is a new task; any other message starts a turn that carries on with
 /// the agent's latest task. Either waits in the agent's queue while it
-/// is busy: a message never goes into a running turn, which would make
-/// the turn carry on past the reply it was writing, and never stops one.
-/// A new member of a channel whose agents run in the cloud first starts
-/// moving to a machine of its own, and the message waits for the move.
+/// is busy, an urgent one ahead of the others: a message never goes into
+/// a running turn, which would make the turn carry on past the reply it
+/// was writing, and never stops one. A new member of a channel whose
+/// agents run in the cloud first starts moving to a machine of its own,
+/// and the message waits for the move.
 pub(in crate::event_loop) async fn deliver(
     state: &mut LoopState<'_>,
     notice: Notice,
     kind: InboxKind,
 ) {
     let Notice {
-        to, shown, prompt, ..
+        to,
+        shown,
+        prompt,
+        urgent,
+        ..
     } = notice;
     super::saved::delivered(&state.hub, to, &prompt);
     info!(agent = %to, %shown, "Delivering an inbox message");
@@ -250,7 +261,10 @@ pub(in crate::event_loop) async fn deliver(
         Request::Resume
     };
     let work = Work::Prompt {
-        prompt: Prompt::inbox(prompt, request),
+        prompt: Prompt {
+            urgent,
+            ..Prompt::inbox(prompt, request)
+        },
         shown: false,
     };
     super::submit(state, to, work).await;

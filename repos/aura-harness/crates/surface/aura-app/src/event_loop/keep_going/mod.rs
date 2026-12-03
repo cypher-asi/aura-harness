@@ -274,6 +274,8 @@ async fn ask(state: &mut LoopState<'_>, coordinator: AgentId, unstarted: &[&Todo
         shown: words::shown(unstarted.len()),
         prompt: words::ask(unstarted),
         inbox: None,
+        topic: None,
+        urgent: false,
     };
     handle_notice(state, notice).await;
 }

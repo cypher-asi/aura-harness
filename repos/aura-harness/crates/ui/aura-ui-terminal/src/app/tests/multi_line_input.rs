@@ -194,6 +194,7 @@ fn enter_on_a_blank_prompt_sends_the_queued_message_now() {
         id: 1,
         text: "second".to_string(),
         editable: true,
+        urgent: false,
     }]));
     app.handle_key(shift_enter());
 

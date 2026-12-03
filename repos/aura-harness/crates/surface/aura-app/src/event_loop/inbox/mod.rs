@@ -18,14 +18,18 @@
 //!
 //! A message reaches its agent as the prompt of a turn that carries on
 //! with its latest task; an assignment is a task of its own instead.
-//! Either waits in the agent's queue while the agent is busy: a message
-//! never goes into a running turn, nor stops one. A message's first line says who sent it and what about
-//! and its second names it ([`aura_ui::inbox`]), so chats fold
-//! it to one line. Every message also goes to the INBOX tab.
+//! Either waits in the agent's queue while the agent is busy, a
+//! coordinator's request ahead of the rest: a message never goes into a
+//! running turn, nor stops one. The messages waiting when a turn starts
+//! go in together ([`super::gather`]). A message's first line says who
+//! sent it and what about and its second names it ([`aura_ui::inbox`]),
+//! so chats fold it to one line. Every message also goes to the INBOX
+//! tab.
 //!
 //! A request or an assignment is answered on its own: when the turn that
 //! saw it ends, the agent's last words go back as a reply, which closes
-//! the todo it was for. Work that stops early tells the sender so, with
+//! the todo it was for; a turn that answers several senders gives each
+//! its own part (`parts`). Work that stops early tells the sender so, with
 //! what the agent said before it stopped. A turn the user stops to carry
 //! on (Esc, sending a queued message now, killing its Processes row)
 //! doesn't stop the work: what it owes waits for the agent's next turn
@@ -37,6 +41,7 @@
 //! - `peers`: who an agent is and the peers it can reach
 //! - `messages`: a message sent, and given to its agent
 //! - `answers`: what an agent was asked, answered when its turn ends
+//! - `parts`: one turn's answer split among the senders it answers
 //! - `hooks`: `send_to_agent`, `list_agents` and `get_agent_state`, and
 //!   the requests of members on cloud machines
 //! - `assignments`: `assign`
@@ -88,6 +93,7 @@ mod dropped;
 pub(in crate::event_loop) mod fresh;
 mod hooks;
 mod messages;
+mod parts;
 mod peers;
 mod placement;
 mod refusals;

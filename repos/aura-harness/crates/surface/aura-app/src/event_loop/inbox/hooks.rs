@@ -27,6 +27,7 @@ pub(super) fn peer_row(hub: &AgentHub, peer: &Peer) -> serde_json::Value {
         "working": working,
         "state": standing.state,
         "messages_to_answer": owes,
+        "queued": hub.standing.queued(peer.agent.agent_id).unwrap_or(0),
     });
     if let Some(why) = standing.why {
         row["why"] = serde_json::json!(why);
@@ -391,6 +392,8 @@ pub(super) fn refusal(from: AgentId, to: &str, subject: &str, why: &str) -> Noti
              send it again once that is fixed, or tell whoever is waiting on it."
         ),
         inbox: None,
+        topic: None,
+        urgent: false,
     }
 }
 

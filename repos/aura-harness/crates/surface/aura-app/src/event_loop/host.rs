@@ -128,6 +128,8 @@ impl ParentInbox for TerminalInbox {
             shown,
             prompt: message.render(),
             inbox: None,
+            topic: None,
+            urgent: false,
         };
         self.notices
             .send(notice)

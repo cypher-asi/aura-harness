@@ -1,6 +1,9 @@
 //! What the merge queue tells agents: how an entry ended, that it waits
-//! on a hold, and that the target is broken.
+//! on a hold, and that the target is broken. A failure and a broken
+//! target are urgent, each on its own topic, so one of each waits in an
+//! agent's queue ([`crate::event_loop::notices::Notice::topic`]).
 
+use super::super::conflicts::entry_topic;
 use super::super::notes::{broken_target_prompt, failure_prompt, held_line, outcome_line, Named};
 use super::super::repos::coordinators_on;
 use super::{QueueService, RepoQueue};
@@ -13,9 +16,12 @@ use aura_exec_merge_queue::{FailureKind, Hold, MergeEntry, MergeStatus, Origin};
 use tracing::warn;
 
 impl QueueService {
-    /// Tell the agent that pushed `entry` how its merge ended: a line in
-    /// its chat when it merged, a notice it acts on when it failed.
-    pub(super) async fn send_back(&self, entry: &MergeEntry, target: &str) {
+    /// Tell the agent that pushed `entry` how its merge ended: an urgent
+    /// notice it acts on when it failed, else a line in its chat. Either
+    /// is on the branch's topic ([`entry_topic`]): a failure takes the
+    /// place of a conflict warning still waiting, and a landing or a
+    /// cancel drops what waits, which is over.
+    pub(super) fn send_back(&self, entry: &MergeEntry, target: &str) {
         let Some(agent) = entry
             .origin
             .agent
@@ -24,31 +30,25 @@ impl QueueService {
         else {
             return;
         };
-        let line = outcome_line(entry);
-        if entry
+        let cancelled = entry
             .failure
             .as_ref()
-            .is_some_and(|failure| failure.kind == FailureKind::Cancelled)
-        {
-            AgentUi::new(self.commands.clone(), agent)
-                .send(system_message(line))
-                .await;
-            return;
-        }
-        if entry.status == MergeStatus::Failed {
-            let notice = Notice {
-                to: agent,
-                shown: line.clone(),
-                prompt: failure_prompt(entry, target),
-                inbox: None,
-            };
-            if self.hub.notices.send(notice).is_err() {
-                warn!(%agent, "The loop is gone; a merge failure was not delivered");
-            }
-        } else {
-            AgentUi::new(self.commands.clone(), agent)
-                .send(system_message(line))
-                .await;
+            .is_some_and(|failure| failure.kind == FailureKind::Cancelled);
+        let failed = entry.status == MergeStatus::Failed && !cancelled;
+        let notice = Notice {
+            to: agent,
+            shown: outcome_line(entry),
+            prompt: if failed {
+                failure_prompt(entry, target)
+            } else {
+                String::new()
+            },
+            inbox: None,
+            topic: Some(entry_topic(&entry.branch)),
+            urgent: failed,
+        };
+        if self.hub.notices.send(notice).is_err() {
+            warn!(%agent, "The loop is gone; how a merge ended was not delivered");
         }
     }
 
@@ -85,6 +85,7 @@ impl QueueService {
         let named = named_suspects(hold, &origins);
         let target = &repo_queue.target;
         let shown = format!("Merge queue: {target} is broken; {}", hold.reason);
+        let topic = format!("broken-target:{common}:{target}");
         warn!(%target, %tip, "The merge queue found the target broken");
         let coordinators = coordinators_on(&self.hub, &repo_queue.queue.repo().common).await;
         let suspects = origins
@@ -107,6 +108,8 @@ impl QueueService {
                 shown: shown.clone(),
                 prompt: broken_target_prompt(target, hold, &named, to_suspect),
                 inbox: None,
+                topic: Some(topic.clone()),
+                urgent: true,
             };
             if self.hub.notices.send(notice).is_err() {
                 warn!(%to, "The loop is gone; a broken target was not reported");

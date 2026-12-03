@@ -114,8 +114,8 @@ pub(in crate::event_loop) async fn refused(state: &LoopState<'_>, agent: AgentId
 /// Start the work queued for `agent` where it runs now, through
 /// [`submit`]: on its machine an item at a time while it has no turn
 /// running, as one that starts none (a command, a refusal) leaves the
-/// next free to; else the first item on this computer. A coordinator's
-/// messages behind the first go in with it
+/// next free to; else the first item on this computer. The messages
+/// behind the first go in with it
 /// ([`crate::event_loop::gather::take_next`]). Nothing starts while it
 /// moves.
 pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent: AgentId) {

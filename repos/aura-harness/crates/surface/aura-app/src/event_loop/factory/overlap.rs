@@ -1,8 +1,10 @@
 //! Overlap warnings: when a push is queued, the hub records which files
-//! its entry changes and tells both agents when other work in flight
-//! changes the same ones, so they can agree who lands first. Nothing is
-//! blocked. See `docs/software-factory.md` §8 and
-//! [`aura_exec_merge_queue::overlap`].
+//! its entry changes, and when other work in flight changes the same
+//! ones it puts a line in both agents' chats. The line starts no turn:
+//! the queue lands one entry at a time, and an entry whose merge would
+//! conflict is told what to fix ([`super::conflicts`]), so there is
+//! nothing for the two to settle. Nothing is blocked. See
+//! `docs/software-factory.md` §8 and [`aura_exec_merge_queue::overlap`].
 //!
 //! The work in flight is the queue's open entries plus each local
 //! worktree in the repo that one agent works in, on a branch other than
@@ -132,8 +134,8 @@ fn solo_folders(hub: &AgentHub) -> Vec<(PathBuf, AgentId, String)> {
         .collect()
 }
 
-/// The notices for `subject` overlapping `found`: one to each owner
-/// whose agent is known.
+/// The lines for `subject` overlapping `found`: one to each owner whose
+/// agent is known, for its chat only.
 fn notices(subject: &Work, found: &Overlap) -> Vec<Notice> {
     let files = file_list(&found.files);
     let mut out = Vec::new();
@@ -145,27 +147,13 @@ fn notices(subject: &Work, found: &Overlap) -> Vec<Notice> {
         else {
             continue;
         };
-        let other = theirs.owner();
-        out.push(Notice {
-            to,
-            shown: format!(
-                "Merge queue: {} changes the same files as {} ({other}): {files}.",
-                mine.place(),
-                theirs.place()
-            ),
-            prompt: format!(
-                "Heads-up from the merge queue: your work `{}` ({}) changes the same files as \
-                 {other}'s `{}` ({}): {files}.\n\nNothing is blocked. Message {other} with \
-                 send_to_agent to agree who lands first, and have the other pull main and \
-                 resolve before it ships, so the second merge doesn't conflict. Keep it short; \
-                 then carry on with your task.",
-                mine.branch,
-                mine.place(),
-                theirs.branch,
-                theirs.place(),
-            ),
-            inbox: None,
-        });
+        let shown = format!(
+            "Merge queue: {} changes the same files as {} ({}): {files}.",
+            mine.place(),
+            theirs.place(),
+            theirs.owner()
+        );
+        out.push(Notice::line(to, shown));
     }
     out
 }

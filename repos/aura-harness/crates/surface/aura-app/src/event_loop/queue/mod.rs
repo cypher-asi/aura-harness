@@ -7,17 +7,43 @@
 //!
 //! An agent with an empty queue has no entry in the map, so "has queued
 //! work" is a map lookup.
+//!
+//! # Order
+//!
+//! Urgent work ([`is_urgent`]: what the user typed or asked for, and the
+//! messages their senders marked urgent, a coordinator's and the merge
+//! queue's) waits behind the urgent work at the front of its queue, the
+//! rest at the back, each oldest first. Work put at the front counts as
+//! urgent. A harness notice on a topic that already waits takes the
+//! waiting one's text instead, keeping its place, so one notice per
+//! topic waits. The user's moves change the order as they like.
 
 use super::standing::QueueCounts;
 use super::turns::Work;
 use aura_core_types::AgentId;
 use aura_ui::events::QueuedItemView;
 use std::collections::{HashMap, VecDeque};
+use std::time::Instant;
 
 /// One piece of queued work and its id.
 pub(super) struct Queued {
     pub id: u64,
     pub work: Work,
+    /// Whether it waits ahead of the work that isn't
+    pub urgent: bool,
+    /// When it was queued
+    pub queued_at: Instant,
+}
+
+impl Queued {
+    fn new(id: u64, work: Work, urgent: bool) -> Self {
+        Self {
+            id,
+            work,
+            urgent,
+            queued_at: Instant::now(),
+        }
+    }
 }
 
 /// What became of an edit of a queued entry.
@@ -42,7 +68,7 @@ impl EditOutcome {
     }
 }
 
-/// Queues of the agents, oldest first.
+/// Queues of the agents, in the order their work runs.
 #[derive(Default)]
 pub(super) struct WorkQueues {
     by_agent: HashMap<AgentId, VecDeque<Queued>>,
@@ -79,13 +105,34 @@ impl WorkQueues {
         };
     }
 
-    /// Queue `work` behind what `agent_id` already waits for.
+    /// Queue `work` for `agent_id`: urgent work behind the urgent work at
+    /// the front of its queue, the rest at the back. A notice on a topic
+    /// that waits already takes the waiting one's text instead.
     pub(super) fn push_back(&mut self, agent_id: AgentId, work: Work) {
+        let Some(work) = self.supersede(agent_id, work) else {
+            return;
+        };
+        let urgent = is_urgent(&work);
+        let id = self.fresh_id();
+        let queue = self.by_agent.entry(agent_id).or_default();
+        let at = if urgent {
+            queue.iter().take_while(|queued| queued.urgent).count()
+        } else {
+            queue.len()
+        };
+        queue.insert(at, Queued::new(id, work, urgent));
+        self.count(agent_id);
+    }
+
+    /// Queue `work` behind everything `agent_id` waits for, whatever it
+    /// is: a saved queue comes back in its own order.
+    pub(super) fn push_last(&mut self, agent_id: AgentId, work: Work) {
+        let urgent = is_urgent(&work);
         let id = self.fresh_id();
         self.by_agent
             .entry(agent_id)
             .or_default()
-            .push_back(Queued { id, work });
+            .push_back(Queued::new(id, work, urgent));
         self.count(agent_id);
     }
 
@@ -95,22 +142,54 @@ impl WorkQueues {
         self.by_agent
             .entry(agent_id)
             .or_default()
-            .push_front(Queued { id, work });
+            .push_front(Queued::new(id, work, true));
         self.count(agent_id);
     }
 
-    /// Take the oldest work of `agent_id`.
-    pub(super) fn pop_front(&mut self, agent_id: AgentId) -> Option<Work> {
+    /// Put the text of `work`, a notice on a topic, in place of the
+    /// queued prompt of `agent_id` on the same topic, when one waits.
+    /// Gives `work` back when none does.
+    fn supersede(&mut self, agent_id: AgentId, work: Work) -> Option<Work> {
+        let Work::Prompt { prompt, shown } = work else {
+            return Some(work);
+        };
+        let waiting = prompt.topic.as_deref().and_then(|topic| {
+            self.by_agent
+                .get_mut(&agent_id)?
+                .iter_mut()
+                .find_map(|queued| match &mut queued.work {
+                    Work::Prompt { prompt: old, .. } if old.topic.as_deref() == Some(topic) => {
+                        Some(old)
+                    }
+                    _ => None,
+                })
+        });
+        match waiting {
+            Some(old) => {
+                old.text = prompt.text;
+                None
+            }
+            None => Some(Work::Prompt { prompt, shown }),
+        }
+    }
+
+    /// Take the work `agent_id` runs next, with when it was queued.
+    pub(super) fn take_front(&mut self, agent_id: AgentId) -> Option<Queued> {
         let queue = self.by_agent.get_mut(&agent_id)?;
         let next = queue.pop_front();
         if queue.is_empty() {
             self.by_agent.remove(&agent_id);
         }
         self.count(agent_id);
-        next.map(|queued| queued.work)
+        next
     }
 
-    /// The oldest work of `agent_id`, left queued.
+    /// Take the work `agent_id` runs next.
+    pub(super) fn pop_front(&mut self, agent_id: AgentId) -> Option<Work> {
+        self.take_front(agent_id).map(|queued| queued.work)
+    }
+
+    /// The work `agent_id` runs next, left queued.
     pub(super) fn front(&self, agent_id: AgentId) -> Option<&Work> {
         self.by_agent
             .get(&agent_id)?
@@ -133,6 +212,22 @@ impl WorkQueues {
     pub(super) fn drop_all(&mut self, agent_id: AgentId) {
         self.by_agent.remove(&agent_id);
         self.count(agent_id);
+    }
+
+    /// Drop the prompts waiting for `agent_id` on `topic`. Returns how
+    /// many there were.
+    pub(super) fn drop_topic(&mut self, agent_id: AgentId, topic: &str) -> usize {
+        let Some(queue) = self.by_agent.get_mut(&agent_id) else {
+            return 0;
+        };
+        let before = queue.len();
+        queue.retain(|queued| topic_of(&queued.work) != Some(topic));
+        let dropped = before - queue.len();
+        if queue.is_empty() {
+            self.by_agent.remove(&agent_id);
+        }
+        self.count(agent_id);
+        dropped
     }
 
     /// Drop every agent's queue.
@@ -223,7 +318,8 @@ impl WorkQueues {
     }
 
     /// Every queued item with its agent, the agents in hex order and each
-    /// queue oldest first: what survives a restart ([`super::inbox`]).
+    /// queue in the order it runs: what survives a restart
+    /// ([`super::inbox`]).
     pub(super) fn items(&self) -> Vec<(AgentId, &Work)> {
         let mut agents: Vec<(&AgentId, &VecDeque<Queued>)> = self.by_agent.iter().collect();
         agents.sort_by_cached_key(|(agent, _)| agent.to_hex());
@@ -243,6 +339,23 @@ impl WorkQueues {
     }
 }
 
+/// Whether `work` waits ahead of the rest of its queue: what the user
+/// typed or asked for, and the messages their senders marked urgent.
+fn is_urgent(work: &Work) -> bool {
+    match work {
+        Work::Prompt { prompt, .. } => prompt.urgent,
+        Work::Command { .. } | Work::Compact { .. } | Work::Build { .. } => true,
+    }
+}
+
+/// The topic of `work`, a notice on one.
+fn topic_of(work: &Work) -> Option<&str> {
+    match work {
+        Work::Prompt { prompt, .. } => prompt.topic.as_deref(),
+        Work::Command { .. } | Work::Compact { .. } | Work::Build { .. } => None,
+    }
+}
+
 /// `queued` as the UI shows it: a message's text, or a label naming the
 /// command that typed the other work.
 fn view(queued: &Queued) -> QueuedItemView {
@@ -256,6 +369,7 @@ fn view(queued: &Queued) -> QueuedItemView {
         id: queued.id,
         text,
         editable,
+        urgent: queued.urgent,
     }
 }
 
@@ -267,182 +381,4 @@ fn with_argument(command: &str, argument: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::turns::Prompt;
-    use super::*;
-
-    fn agent() -> AgentId {
-        AgentId::from_hex(&"ab".repeat(32)).unwrap()
-    }
-
-    fn prompt(text: &str) -> Work {
-        Work::Prompt {
-            prompt: Prompt::typed(text.to_string(), Vec::new()),
-            shown: false,
-        }
-    }
-
-    fn queue_of(texts: &[&str]) -> WorkQueues {
-        let mut queues = WorkQueues::default();
-        for text in texts {
-            queues.push_back(agent(), prompt(text));
-        }
-        queues
-    }
-
-    fn texts(queues: &WorkQueues) -> Vec<String> {
-        queues.views(agent()).into_iter().map(|v| v.text).collect()
-    }
-
-    fn id_at(queues: &WorkQueues, at: usize) -> u64 {
-        queues.views(agent())[at].id
-    }
-
-    #[test]
-    fn entries_get_distinct_ids_in_run_order() {
-        let mut queues = queue_of(&["a", "b"]);
-        queues.push_front(agent(), prompt("unseen"));
-        let views = queues.views(agent());
-        assert_eq!(texts(&queues), ["unseen", "a", "b"]);
-        let mut ids: Vec<u64> = views.iter().map(|v| v.id).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), 3, "every entry has its own id");
-    }
-
-    #[test]
-    fn views_label_work_that_is_not_a_message() {
-        let mut queues = WorkQueues::default();
-        let work = [
-            Work::Command {
-                command: "ls -la".to_string(),
-                cols: 80,
-            },
-            Work::Compact { focus: None },
-            Work::Compact {
-                focus: Some("tests".to_string()),
-            },
-            Work::Build { path: None },
-            Work::Build {
-                path: Some("plan.md".to_string()),
-            },
-            prompt("hi"),
-        ];
-        for work in work {
-            queues.push_back(agent(), work);
-        }
-        let views = queues.views(agent());
-        let shown: Vec<(&str, bool)> = views
-            .iter()
-            .map(|v| (v.text.as_str(), v.editable))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("! ls -la", false),
-                ("/compact", false),
-                ("/compact tests", false),
-                ("/build", false),
-                ("/build plan.md", false),
-                ("hi", true),
-            ]
-        );
-    }
-
-    #[test]
-    fn removing_the_last_entry_drops_the_agents_queue() {
-        let mut queues = queue_of(&["only"]);
-        let id = id_at(&queues, 0);
-        assert!(queues.remove(agent(), id).is_some());
-        assert!(queues.is_empty());
-        assert_eq!(queues.len(agent()), 0);
-        assert!(queues.remove(agent(), id).is_none(), "already gone");
-    }
-
-    #[test]
-    fn remove_takes_only_the_named_entry() {
-        let mut queues = queue_of(&["a", "b", "c"]);
-        let id = id_at(&queues, 1);
-        assert!(queues.remove(agent(), id).is_some());
-        assert_eq!(texts(&queues), ["a", "c"]);
-    }
-
-    #[test]
-    fn move_to_reorders_and_clamps_the_index() {
-        let mut queues = queue_of(&["a", "b", "c"]);
-        let c = id_at(&queues, 2);
-        assert!(queues.move_to(agent(), c, 0));
-        assert_eq!(texts(&queues), ["c", "a", "b"]);
-        let a = id_at(&queues, 1);
-        assert!(queues.move_to(agent(), a, 99));
-        assert_eq!(texts(&queues), ["c", "b", "a"]);
-        assert!(!queues.move_to(agent(), 12_345, 0), "unknown id");
-        assert_eq!(texts(&queues), ["c", "b", "a"]);
-    }
-
-    #[test]
-    fn edit_replaces_a_message_and_keeps_its_images() {
-        let mut queues = WorkQueues::default();
-        let image = aura_core_types::attachments::AttachmentRef {
-            upload_id: aura_core_types::attachments::UploadId::parse("1-abcdef").unwrap(),
-            name: "a.png".to_string(),
-            media_type: "image/png".to_string(),
-            kind: aura_core_types::attachments::AttachmentKind::Image,
-            bytes: 3,
-            label: 1,
-        };
-        queues.push_back(
-            agent(),
-            Work::Prompt {
-                prompt: Prompt::typed("old [image 1]".to_string(), vec![image]),
-                shown: false,
-            },
-        );
-        let id = id_at(&queues, 0);
-        assert_eq!(
-            queues.edit(agent(), id, "new [image 1]".to_string()),
-            EditOutcome::Applied
-        );
-        assert_eq!(texts(&queues), ["new [image 1]"]);
-        let Some(Work::Prompt { prompt, .. }) = queues.pop_front(agent()) else {
-            panic!("the message is still queued");
-        };
-        assert_eq!(prompt.attachments.len(), 1);
-        assert!(prompt.mentions);
-    }
-
-    #[test]
-    fn edit_of_work_that_is_not_a_message_is_ignored() {
-        let mut queues = WorkQueues::default();
-        queues.push_back(
-            agent(),
-            Work::Command {
-                command: "make".to_string(),
-                cols: 80,
-            },
-        );
-        let id = id_at(&queues, 0);
-        assert_eq!(
-            queues.edit(agent(), id, "rm -rf /".to_string()),
-            EditOutcome::NotAMessage
-        );
-        assert_eq!(texts(&queues), ["! make"]);
-        assert_eq!(
-            queues.edit(agent(), id + 1, "x".to_string()),
-            EditOutcome::Gone
-        );
-    }
-
-    #[test]
-    fn pop_front_takes_the_oldest_and_empties_the_map() {
-        let mut queues = queue_of(&["a", "b"]);
-        assert!(
-            matches!(queues.pop_front(agent()), Some(Work::Prompt { prompt, .. }) if prompt.text == "a")
-        );
-        assert!(
-            matches!(queues.pop_front(agent()), Some(Work::Prompt { prompt, .. }) if prompt.text == "b")
-        );
-        assert!(queues.pop_front(agent()).is_none());
-        assert!(queues.is_empty());
-    }
-}
+mod tests;

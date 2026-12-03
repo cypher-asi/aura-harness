@@ -5,6 +5,7 @@ pub(super) fn item(id: u64, text: &str, editable: bool) -> QueuedItemView {
         id,
         text: text.to_string(),
         editable,
+        urgent: false,
     }
 }
 

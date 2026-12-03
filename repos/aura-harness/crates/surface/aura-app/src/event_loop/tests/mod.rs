@@ -63,6 +63,7 @@ mod live_member_state;
 mod load;
 mod lost_reports;
 mod managed_members;
+mod member_backlog;
 mod memories;
 mod messages;
 mod offline_cloud;

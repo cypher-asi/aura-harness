@@ -300,6 +300,8 @@ impl NodeRunner for HubRunner {
             shown: format!("Workflow {}: {}", job.workflow_name, job.label),
             prompt: job.prompt.clone(),
             inbox: None,
+            topic: None,
+            urgent: false,
         };
         if self.hub.notices.send(notice).is_err() {
             lock(&self.hub.workflows.live.waits).remove(&agent_id);

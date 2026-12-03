@@ -1007,15 +1007,17 @@ under a fold arrow, then the timeline, newest first.
   opens the plan over the chat. On a short screen it gives up its rows
   after the to-do drawer and before the benchmark and queue panels.
 - **Queued panel**: while the agent on screen has queued work, a
-  `⏵ N queued` header, then `· N from agents` and `· N commands` when
-  there are any, and its `—`/`+` toggle. Each entry's first row is a
-  `faint` `›` and its headline: an inbox message's folded summary
-  (`RE36 replied: Parser done`), the first line of the user's message,
-  or the label of other work (`muted`). Its second row, in
-  `list_secondary`, says what it is and who sent it: `reply from RE36,
-  Reviewer`, `assignment from …`,
-  `message from …`, `your message` (` · N lines` when longer), or
-  `command`/`work`. `Send Now ⏎`, `✎` and `✕` show on the first row of
+  `⏵ N queued` header, then `· N from agents`, `· N notices` and
+  `· N commands` when there are any, and its `—`/`+` toggle. Each
+  entry's first row is a `faint` `›` and its headline: an inbox
+  message's folded summary (`RE36 replied: Parser done`), what a harness
+  notice is about (its first line, past the merge queue's `Heads-up`
+  opener), the first line of the user's message, or the label of other
+  work (`muted`). Its second row, in `list_secondary`, says what it is
+  and who sent it: `reply from RE36, Reviewer`, `assignment from …`,
+  `message from …`, `notice`, `your message` (` · N lines` when longer),
+  or `command`/`work`; a message or notice that waits ahead of the rest
+  adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
   moves the entry, and a drop rail runs down both rows. Up to five
   entries show; `+N more` in the header, or the wheel over them, shows

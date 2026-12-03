@@ -4,7 +4,7 @@
 use super::file::{
     SavedFlow, SavedKind, SavedNotice, SavedOwed, SavedQueued, SavedRunning, SavedThreads, Snapshot,
 };
-use super::queue_items::work_of;
+use super::queue_items::{is_overlap_heads_up, work_of};
 use super::*;
 
 /// What the loop holds that the file keeps, as of the loop's last save:
@@ -110,6 +110,8 @@ pub(super) fn live_entries(hub: &AgentHub, snapshot: Snapshot) -> Restored {
             shown: saved.shown,
             prompt: saved.prompt,
             inbox: Some(kind_of(saved.kind)),
+            topic: None,
+            urgent: saved.urgent,
         })
     });
     let running = snapshot
@@ -157,6 +159,8 @@ pub(in crate::event_loop) struct Resume {
     pub(super) running: Vec<(AgentId, SavedRunning)>,
     /// Queued messages that came back without images, how many each
     pub(super) images_dropped: Vec<(AgentId, usize)>,
+    /// Overlap heads-ups of an earlier build left out, how many per agent
+    pub(super) overlaps_dropped: Vec<(AgentId, usize)>,
 }
 
 #[cfg(test)]
@@ -248,15 +252,27 @@ fn live_agent(hub: &AgentHub, hex: &str) -> Option<AgentId> {
     })
 }
 
-/// Queue `queued` again, noting in `resume` who got work back and which
-/// messages came back without images.
+/// Queue `queued` again in its order, noting in `resume` who got work
+/// back, which messages came back without images, and how many overlap
+/// heads-ups of an earlier build each agent's queue left out.
 fn requeue(state: &mut LoopState<'_>, queued: Vec<(AgentId, SavedQueued)>, resume: &mut Resume) {
     for (agent, saved) in queued {
+        if is_overlap_heads_up(&saved) {
+            match resume
+                .overlaps_dropped
+                .iter_mut()
+                .find(|(a, _)| *a == agent)
+            {
+                Some((_, count)) => *count += 1,
+                None => resume.overlaps_dropped.push((agent, 1)),
+            }
+            continue;
+        }
         let dropped = saved.images_dropped + saved.images.len();
         if dropped > 0 {
             resume.images_dropped.push((agent, dropped));
         }
-        state.queued.push_back(agent, work_of(saved));
+        state.queued.push_last(agent, work_of(saved));
         if !resume.queued.contains(&agent) {
             resume.queued.push(agent);
         }
@@ -291,6 +307,7 @@ pub(super) fn saved_notice(notice: &Notice, kind: InboxKind) -> SavedNotice {
         shown: notice.shown.clone(),
         prompt: notice.prompt.clone(),
         kind: saved_kind(kind),
+        urgent: notice.urgent,
     }
 }
 

@@ -1,6 +1,7 @@
 //! Turns, the queue, attachments and titles.
 
 use super::*;
+use crate::event_loop::delivery::deliver;
 
 #[tokio::test]
 async fn another_agent_works_while_the_first_is_busy() {

@@ -148,6 +148,7 @@ async fn the_coordinator_block_stays_the_same_while_members_come_and_go_from_wor
         .unwrap();
     lock(&fixture.hub.cloud_turns).insert(member);
     spawn_under(&mut fixture, member).await;
+    fixture.hub.standing.set_queued(member, 2);
 
     assert_eq!(
         channel_prompt(&fixture.hub, lead).unwrap(),
@@ -157,9 +158,10 @@ async fn the_coordinator_block_stays_the_same_while_members_come_and_go_from_wor
     assert_eq!(
         members_now(&fixture.hub, lead).unwrap(),
         format!(
-            "<members_now>\n- {code}: working on \"Review the footer\", 1 subagent(s)\n</members_now>"
+            "<members_now>\n- {code}: working on \"Review the footer\", 2 queued, 1 subagent(s)\n</members_now>"
         )
     );
+    fixture.hub.standing.set_queued(member, 0);
     lock(&fixture.hub.cloud_turns).remove(&member);
     assert!(members_now(&fixture.hub, lead)
         .unwrap()
@@ -199,7 +201,8 @@ async fn channel_prompt_tells_a_member_how_members_work_together() {
         "{prompt}"
     );
     assert!(prompt.contains("whether to hand parts of it to subagents with `task`"));
-    assert!(prompt.contains("with `send_to_agent`"));
+    assert!(prompt.contains("with `send_to_agent`, by code, only what it alone knows"));
+    assert!(prompt.contains(&format!("or ask {lead} to assign it.")));
     assert!(prompt.contains(&format!("Keep {lead} to results, blockers and decisions.")));
     assert_eq!(
         channel_prompt(&fixture.hub, subagent),

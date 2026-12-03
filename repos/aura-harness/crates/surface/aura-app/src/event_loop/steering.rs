@@ -27,7 +27,7 @@ impl SteerSource {
     pub(crate) const fn prefix(self) -> &'static str {
         match self {
             Self::User => "The user sent this message while you were working:\n",
-            Self::Harness => "Harness notice:\n",
+            Self::Harness => aura_ui::inbox::HARNESS_LABEL,
         }
     }
 }

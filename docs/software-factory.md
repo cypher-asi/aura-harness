@@ -783,14 +783,20 @@ other.
   branch other than the target counts too, with its committed and
   uncommitted changes. A cloud member's work counts once it is pushed.
 - When the new entry shares files with any of them, both owning agents
-  get a notice naming the other agent, its branch and the shared files,
-  and asking them to agree who lands first (`send_to_agent`). A pair is
+  get a line in their chat naming the other agent, its entry or branch
+  and the shared files. The line starts no turn and asks nothing: the
+  queue lands one entry at a time, and an entry whose merge would
+  conflict gets its own warning with the files to fix (§13). A pair is
   told once per process, so re-pushing the same overlap stays quiet.
   Code: `aura-app/src/event_loop/factory/overlap.rs`.
 - The QUEUE tab lists an entry's overlaps under it ("Overlaps", one line
   per other piece of work: its entry or branch, its agent and the
   shared files).
-- Nothing is blocked. Overlap is a reason to talk, not to wait.
+- Nothing is blocked, and nobody needs to talk about it. Overlap
+  heads-ups used to be notices that asked both agents to agree who
+  lands first; on busy members they queued up as turns that only sent
+  messages about landing order. A restart drops the ones an earlier
+  build saved, and says how many in the agent's chat.
 
 ## 9. Commit credit: the agent and the user
 
@@ -1044,7 +1050,14 @@ It is only a warning:
 - nothing is blocked.
 
 An entry is told once per head, target tip and file set, so the same
-conflict found again stays quiet.
+conflict found again stays quiet. The warning is urgent and on its
+branch's topic (`merge-queue:<branch>`, §17), so an agent acts on one:
+- **A newer warning** (the target moved again) takes the place of the
+  one still waiting in the agent's queue.
+- **The entry failing** takes its place too: the failure is the newer
+  news, on the same topic.
+- **A new push of the branch, or its landing or cancel,** drops what
+  still waits on the topic, which is over.
 
 ## 14. The coordinator replaces a stuck cloud machine
 
@@ -1223,6 +1236,59 @@ are read from its open session, or from the session it last saved when it
 was let go of. A coordinator that last worked over a day ago is left
 alone, since its channel was set aside, not stalled. `AURA_KEEP_GOING=0`
 turns the sweep off.
+
+## 17. A busy agent's queue
+
+A busy member's queue used to fill with turns: overlap heads-ups, a
+notice per merge-queue event, and replies from other members, each run
+as a turn of its own in the order it arrived. A merge failure waited
+behind chatter about landing order. Now what reaches a busy agent is
+ordered, kept current, and folded into as few turns as fit
+(`aura-app/src/event_loop/queue/`, `gather.rs`, `notices.rs`,
+`inbox/parts.rs`).
+
+**What starts a turn.** Only what the agent has to act on. A line in the
+chat starts none: overlaps (§8), a landing, a cancel, and a change
+someone made to its entry by hand.
+
+**Order.** Urgent work waits ahead of the rest, in the order it came:
+
+| Urgent | Not urgent |
+|---|---|
+| the user's own messages, commands and builds | replies, and requests from other members |
+| the coordinator's requests | assignments (new tasks) |
+| merge-queue notices: a conflict warning, a failure, a broken target | other harness notices |
+
+The factory's next step (build, ship) goes to the very front. A queue
+saved by an earlier build comes back in its own order.
+
+**Topics.** A harness notice can name what it is about (`merge-queue:<branch>`,
+`broken-target:<repo>:<target>`). A later notice on the same topic takes
+the waiting one's place, keeping its place in the queue; a line on the
+topic drops it (§13).
+
+**Folding.** When a turn starts, the messages right behind the first
+queued item go in with it, up to 20 messages or 24,000 characters; the
+rest wait for the next turn. Only messages fold: inbox messages and
+harness notices that carry on the agent's task. The user's messages,
+commands, builds, assignments and the factory's own prompts start
+alone, and a fold stops at one.
+- **A member's fold** opens with a line saying how many messages it
+  holds. When more than one sender asked something, it asks for one
+  answer per sender, each starting on its own line with the sender's
+  code (`RUS2: …`). Each sender then gets its own part as its reply; a
+  sender whose code starts no line gets the whole answer.
+- **A coordinator's fold** is the messages alone, and a message for an
+  idle coordinator waits 20 seconds for others (§11).
+
+**Seeing the backlog.** `<members_now>` adds `N queued` to a busy
+member's line, `list_agents` and `get_agent_state` give `queued`, and
+`assign` to a busy member says how much waits ahead of the new task.
+The coordinator gives separate work to a new member rather than one with
+work queued, and nobody arranges landing order. In a chat's queued
+panel, a notice reads as `notice` (it used to read as `your message`),
+an urgent message or notice adds `· urgent`, and the header counts
+`N notices`.
 
 ## Defaults chosen
 

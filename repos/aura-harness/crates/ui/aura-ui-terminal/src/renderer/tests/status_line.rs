@@ -137,6 +137,7 @@ fn test_status_line_shows_cache_cost_and_the_context_ring() {
         id: 1,
         text: "next".to_string(),
         editable: true,
+        urgent: false,
     }]));
 
     let rows = render_rows(&mut app, 170);

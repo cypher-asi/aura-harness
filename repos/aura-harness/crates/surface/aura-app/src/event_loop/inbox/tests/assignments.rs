@@ -180,6 +180,20 @@ async fn assigning_to_a_member_by_code_reuses_it() {
         .unwrap_err();
     assert!(error.contains("#site has no member `NOPE9`"), "{error}");
     assert!(error.contains(&code), "the members are listed: {error}");
+
+    lock(&fixture.hub.cloud_turns).insert(member);
+    fixture.hub.standing.set_queued(member, 3);
+    let said = assign(
+        &fixture.hub,
+        coordinator,
+        to_member(&format!("@{code}"), "Then the footer."),
+    )
+    .await
+    .unwrap();
+    assert!(
+        said.contains("(busy, 3 queued ahead: it starts after those)"),
+        "the coordinator sees the backlog: {said}"
+    );
 }
 
 #[tokio::test]

@@ -6,18 +6,31 @@ use super::*;
 use aura_ui::inbox::InboxKind;
 
 /// A message for `to` saying `text`: from the harness, or from the inbox
-/// as `inbox`.
-fn notice(to: AgentId, text: &str, inbox: Option<InboxKind>) -> notices::Notice {
+/// as `inbox`, under the header its sender's inbox gives it.
+pub(super) fn notice(to: AgentId, text: &str, inbox: Option<InboxKind>) -> notices::Notice {
+    let prompt = match inbox {
+        Some(kind) => {
+            let header = aura_ui::inbox::header(kind, "1", "RUS1", "Member", text);
+            format!("{header}\n\n{text}")
+        }
+        None => text.to_string(),
+    };
     notices::Notice {
         to,
         shown: text.to_string(),
-        prompt: text.to_string(),
+        prompt,
         inbox,
+        topic: None,
+        urgent: false,
     }
 }
 
 /// Finish the turn `agent` runs.
-async fn finish(state: &mut LoopState<'_>, done: &mut mpsc::Receiver<WorkDone>, agent: AgentId) {
+pub(super) async fn finish(
+    state: &mut LoopState<'_>,
+    done: &mut mpsc::Receiver<WorkDone>,
+    agent: AgentId,
+) {
     let finished = next_done(done).await;
     assert_eq!(finished.agent_id, agent);
     handle_work_done(state, finished).await;
@@ -74,9 +87,11 @@ async fn a_busy_coordinators_replies_start_as_one_turn_after_its_own() {
     let texts = user_texts(&state, coordinator);
     assert_eq!(texts.len(), 2, "{texts:?}");
     assert!(
-        texts[1].ends_with("The footer is done.\n\nThe header is done."),
-        "{texts:?}"
+        !texts[1].contains("messages arrived while you worked"),
+        "a coordinator's fold has no header: {texts:?}"
     );
+    assert!(texts[1].contains("The footer is done.\n\n"), "{texts:?}");
+    assert!(texts[1].ends_with("The header is done."), "{texts:?}");
 }
 
 #[tokio::test]

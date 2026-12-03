@@ -367,6 +367,7 @@ fn enter_on_an_empty_prompt_sends_the_queued_message_now() {
         id: 1,
         text: "second".to_string(),
         editable: true,
+        urgent: false,
     }]));
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     assert!(matches!(
