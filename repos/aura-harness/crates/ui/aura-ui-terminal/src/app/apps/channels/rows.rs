@@ -1,18 +1,16 @@
 //! The rows of the CHANNELS list, once the user has groups.
 //!
 //! The list keeps its channels in their sections: the ungrouped channels
-//! first, with no heading, then each group in the order it was made, a
-//! blank row and its heading above its channels. A folded group shows its
-//! heading alone. Inside a section, channels keep the user's dragged
+//! first, with no heading, then each group in the order it was made, its
+//! heading above its channels, with no blank row between one section's
+//! last row and the next heading. A folded group shows its heading alone. Inside a section, channels keep the user's dragged
 //! order. With no groups the rows are the channels, one each, as before
 //! groups came.
 //!
 //! ```text
 //!  #  zode
-//!
 //!  ▾  COMPANIES
 //!  #  acme
-//!
 //!  ▸  PERSONAL
 //! ```
 //!
@@ -32,8 +30,6 @@ use std::collections::HashMap;
 pub(crate) enum ChannelRow {
     /// A channel, by its index in the list
     Channel(usize),
-    /// The blank row above a group's heading
-    Gap,
     /// A group's heading, by the group's id
     Group(String),
 }
@@ -61,9 +57,6 @@ impl ChannelState {
             .map(ChannelRow::Channel)
             .collect();
         for (at, group) in self.groups.as_slice().iter().enumerate() {
-            if !rows.is_empty() {
-                rows.push(ChannelRow::Gap);
-            }
             rows.push(ChannelRow::Group(group.id.clone()));
             if !group.folded {
                 let inside = (0..self.list.len())
@@ -84,7 +77,6 @@ impl ChannelState {
                 .get(*index)
                 .map_or(Lit::Row(self.selected), |c| Lit::Channel(c.id.clone())),
             Some(ChannelRow::Group(id)) => Lit::Group(id.clone()),
-            Some(ChannelRow::Gap) => Lit::Row(self.selected),
             None => Lit::NewChannel,
         }
     }
@@ -122,7 +114,7 @@ impl ChannelState {
     pub(super) fn channel_on_row(&self, row: usize) -> Option<&ChannelSummary> {
         match self.rows.get(row)? {
             ChannelRow::Channel(index) => self.list.get(*index),
-            ChannelRow::Gap | ChannelRow::Group(_) => None,
+            ChannelRow::Group(_) => None,
         }
     }
 

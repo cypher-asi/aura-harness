@@ -104,6 +104,15 @@ impl App {
             }
         }
     }
+
+    /// Take the body's print again once the chat was handed to the front
+    /// end and its cells blanked, so the blanking is not taken for
+    /// something drawn over the chat.
+    pub(crate) fn reprint_chat_scroll(&mut self, buffer: &Buffer) {
+        if let Some(view) = self.chat.smooth.view {
+            self.chat.smooth.print = print(buffer, view.body);
+        }
+    }
 }
 
 /// What the cells of `area` in `buffer` hold, in short.

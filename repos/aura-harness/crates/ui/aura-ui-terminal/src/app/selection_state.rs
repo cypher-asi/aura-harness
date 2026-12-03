@@ -40,6 +40,8 @@ pub(crate) struct SelectionState {
     pub(crate) copy_pending_text: Option<String>,
     /// What that text is, for the notice once it is copied
     pub(crate) copy_label: Option<String>,
+    /// The copy buttons drawn this frame and the last one pressed
+    pub(crate) copy_buttons: super::copy_buttons::CopyButtons,
 }
 
 impl SelectionState {

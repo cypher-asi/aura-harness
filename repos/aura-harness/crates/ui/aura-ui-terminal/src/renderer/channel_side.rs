@@ -15,7 +15,9 @@
 //! that spawned it. Either shows the spinner there while it works. A member that runs in the cloud has the `☁` PROJECTS shows
 //! after its name, with its owner's name when it is another user's; one
 //! in plan mode, such as a member planning its task, has PROJECTS' `(P)`
-//! there instead. ACTIVE heads them and ARCHIVED lists the members
+//! there instead. The channel's system members come last (the merge
+//! runner, the supervisor: parts of the app, not agents), each saying
+//! how it stands, in red when it can't do its work. ACTIVE heads them and ARCHIVED lists the members
 //! archived once their task was done, under the day each was archived;
 //! a click on any heading folds that section or day (see
 //! `channel_archive`):
@@ -293,6 +295,9 @@ pub(super) fn member_name(member: &AgentSummary) -> &str {
 /// line slide when they change.
 fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
     let fixed = |text: String, color: Color| (MemberLine::fixed(text), color);
+    if member.system.is_some() {
+        return system_status(member, theme);
+    }
     if let Some(why) = &member.error {
         return fixed(
             format!("{FAILED}: {why}"),
@@ -326,6 +331,21 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine
     }
     let said = live_line(app, member).unwrap_or_else(|| resting_line(app, member));
     (said, theme.colors.muted)
+}
+
+/// What a system member's second row says: in red why it can't do its
+/// work, else how it stands, which slides when it changes.
+fn system_status(member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
+    match &member.error {
+        Some(why) => (
+            MemberLine::fixed(why.clone()),
+            crate::renderer::failure_color(theme),
+        ),
+        None => (
+            MemberLine::resting(member.title.clone().unwrap_or_else(|| IDLE.to_string())),
+            theme.colors.muted,
+        ),
+    }
 }
 
 /// The step a working member is on, from its chat.

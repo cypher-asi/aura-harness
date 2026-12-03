@@ -113,7 +113,6 @@ fn list_row(
         ChannelRow::Channel(at) => app.channels().get(*at).map_or(ListRow::Blank, |channel| {
             ListRow::Item(channel_item(app, channel, state, theme))
         }),
-        ChannelRow::Gap => ListRow::Blank,
         ChannelRow::Group(id) => {
             let Some(group) = app.channel_group(id) else {
                 return ListRow::Blank;

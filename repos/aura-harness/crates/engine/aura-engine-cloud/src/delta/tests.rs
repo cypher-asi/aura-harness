@@ -28,13 +28,7 @@ fn env_files_and_build_dirs_are_denied() {
 }
 
 fn sh(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .status()
-        .expect("git");
-    assert!(status.success(), "git {args:?}");
+    crate::test_git::git(dir, args);
 }
 
 fn repo() -> tempfile::TempDir {
@@ -131,13 +125,17 @@ fn a_shallow_clone_is_refused_with_what_to_do() {
         dir.path(),
         &["commit", "-q", "--allow-empty", "-m", "second"],
     );
-    let status = Command::new("git")
-        .args(["clone", "-q", "--depth", "1"])
-        .arg(format!("file://{}", dir.path().display()))
-        .arg(shallow.path())
-        .status()
-        .expect("git clone");
-    assert!(status.success());
+    sh(
+        shallow.path(),
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            &format!("file://{}", dir.path().display()),
+            ".",
+        ],
+    );
     let err = bundle_head(shallow.path()).expect_err("shallow");
     assert!(err.to_string().contains("git fetch --unshallow"), "{err}");
 }

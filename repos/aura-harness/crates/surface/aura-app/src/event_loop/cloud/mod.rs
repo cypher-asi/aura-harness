@@ -123,7 +123,7 @@ pub(super) use replace::handle_machine_ask;
 use submit::plan_of_model;
 #[cfg(test)]
 pub(super) use submit::refused;
-pub(super) use submit::{start_queued, submit};
+pub(super) use submit::{start_queued, submit, STOPPED};
 use view::{build_view, placement_state};
 
 /// What a cloud task tells the loop it is done with.

@@ -11,7 +11,7 @@ use crate::local_git::observe::{Repo, REMOTE};
 use crate::local_git::SyncState;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::RepoPaths;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -26,11 +26,13 @@ pub(crate) struct RepoGroup {
 }
 
 /// What the local channels need: a worker per repo, keyed by its common
-/// git dir, and why the coordinators left out have none.
+/// git dir, why the coordinators left out have none, and the member
+/// branches of live agents that the workers' sweeps leave.
 #[derive(Debug, Default)]
 pub(crate) struct Wanted {
     pub(crate) groups: HashMap<PathBuf, RepoGroup>,
     pub(crate) why_not: HashMap<AgentId, String>,
+    pub(crate) keep: HashSet<String>,
 }
 
 /// Group `channels` by repo, leaving out (with why) those whose project
@@ -40,8 +42,8 @@ pub(crate) async fn resolve(
     why_not: HashMap<AgentId, String>,
 ) -> Wanted {
     let mut wanted = Wanted {
-        groups: HashMap::new(),
         why_not,
+        ..Wanted::default()
     };
     for channel in channels {
         let Ok(paths) = RepoPaths::of(&channel.folder).await else {
@@ -117,10 +119,21 @@ impl LocalGitDesk {
                 inner.of_coordinator.insert(*coordinator, common.clone());
             }
             let kept = inner.workers.remove(&common);
-            let worker = keep_or_start(kept, group, reporter, quit);
+            let worker = keep_or_start(kept, group, &wanted.keep, reporter, quit);
             inner.workers.insert(common, worker);
         }
         inner.why_not = wanted.why_not;
+    }
+
+    /// The live members changed (one was archived): give every worker
+    /// `keep`, the member branches of live agents, and wake it, so the
+    /// branches no member owns any more are swept soon.
+    pub(crate) fn members_changed(&self, keep: &HashSet<String>) {
+        let inner = crate::event_loop::subagents::lock(&self.inner);
+        for worker in inner.workers.values() {
+            *crate::event_loop::subagents::lock(&worker.shared.keep) = Some(keep.clone());
+            worker.wake();
+        }
     }
 }
 
@@ -130,12 +143,14 @@ impl LocalGitDesk {
 fn keep_or_start(
     kept: Option<WorkerHandle>,
     group: RepoGroup,
+    keep: &HashSet<String>,
     reporter: &Arc<dyn Report>,
     quit: &CancellationToken,
 ) -> WorkerHandle {
     let shared = match kept {
         Some(worker) if !worker.is_finished() && worker.repo == group.repo => {
             *crate::event_loop::subagents::lock(&worker.shared.channels) = group.channels;
+            *crate::event_loop::subagents::lock(&worker.shared.keep) = Some(keep.clone());
             return worker;
         }
         Some(worker) => {
@@ -144,6 +159,7 @@ fn keep_or_start(
             }
             worker.stop();
             *crate::event_loop::subagents::lock(&worker.shared.channels) = group.channels;
+            *crate::event_loop::subagents::lock(&worker.shared.keep) = Some(keep.clone());
             worker.shared
         }
         None => {
@@ -151,6 +167,7 @@ fn keep_or_start(
             Arc::new(Shared {
                 state: tokio::sync::watch::Sender::new(starting),
                 channels: Mutex::new(group.channels),
+                keep: Mutex::new(Some(keep.clone())),
             })
         }
     };

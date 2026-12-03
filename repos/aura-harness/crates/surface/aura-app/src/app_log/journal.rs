@@ -28,17 +28,24 @@ pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub(crate) const KEEP: usize = 4;
 
 /// A rotating file of JSON lines.
-struct Journal(Mutex<Rotating>);
+pub(super) struct Journal(Mutex<Rotating>);
 
 impl Journal {
-    /// The journal at `path`, opened to append.
+    /// The journal at `path`, opened to append, keeping [`KEEP`] rotated
+    /// files.
     fn open(path: PathBuf) -> io::Result<Self> {
-        Ok(Self(Mutex::new(Rotating::open(path, MAX_BYTES, KEEP)?)))
+        Self::open_keeping(path, KEEP)
+    }
+
+    /// The journal at `path`, opened to append, keeping `keep` rotated
+    /// files of [`MAX_BYTES`] each.
+    pub(super) fn open_keeping(path: PathBuf, keep: usize) -> io::Result<Self> {
+        Ok(Self(Mutex::new(Rotating::open(path, MAX_BYTES, keep)?)))
     }
 
     /// Append `line`, a record, masked; one that can't be written is
     /// dropped.
-    fn append(&self, line: &str) {
+    pub(super) fn append(&self, line: &str) {
         let line = format!("{}\n", super::mask::mask(line));
         if let Ok(mut file) = self.0.lock() {
             let _ = file.write_all(line.as_bytes());

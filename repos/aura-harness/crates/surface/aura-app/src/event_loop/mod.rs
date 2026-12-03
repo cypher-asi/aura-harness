@@ -61,6 +61,7 @@ mod start_work;
 mod startup;
 pub(crate) mod steering;
 pub(crate) mod subagents;
+mod swarm_log;
 pub(crate) mod task_check;
 pub(crate) mod tasks;
 pub(crate) mod timing;
@@ -280,6 +281,7 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
         integrations.set_transfer_notices(state.hub.notices.clone());
     }
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
+    swarm_log::start(&state.hub, inbox.quit.clone());
     local_git::start(&state.hub, commands.clone(), inbox.quit.clone());
     state.hub.name_agents();
     state.hub.record_panel.set(state.active);

@@ -127,15 +127,12 @@ fn an_archived_agent_says_how_long_ago_under_a_foldable_day() {
 }
 
 #[test]
-fn a_day_header_is_drawn_like_a_project_header() {
+fn a_day_header_is_drawn_in_the_headings_gray() {
     let mut app = lists_app();
-    let mut header = |digit: char, label: &str| {
-        show_app(&mut app, digit);
-        let row = line_with(&agents_panel(&render_rows(&mut app, 200)), label);
-        let buffer = render_buffer(&mut app, 200);
-        find_cell(&buffer, u16::try_from(row).unwrap(), label).map(|(_, style)| style)
-    };
-    let project = header('2', "PLANNER");
-    assert!(project.is_some());
-    assert_eq!(header('5', "EARLIER"), project);
+    show_app(&mut app, '5');
+    let row = line_with(&agents_panel(&render_rows(&mut app, 200)), "EARLIER");
+    let buffer = render_buffer(&mut app, 200);
+    let style = find_cell(&buffer, u16::try_from(row).unwrap(), "EARLIER").map(|(_, style)| style);
+    let heading = crate::design::heading_text(&test_theme());
+    assert_eq!(style.and_then(|style| style.fg), heading.fg);
 }

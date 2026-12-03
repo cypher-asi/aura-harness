@@ -88,6 +88,7 @@ mod sign_ins;
 mod spawn_folding;
 mod status_and_columns;
 mod status_line;
+mod system_members;
 mod tab_swipe;
 mod terminal_inline;
 mod terminal_pane;
