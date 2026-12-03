@@ -1,5 +1,7 @@
 use super::*;
+use crate::animation::AURA_WIDTH;
 use crate::themes::Theme;
+use unicode_width::UnicodeWidthStr;
 
 fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|span| &*span.content).collect()
@@ -54,6 +56,27 @@ fn a_long_name_wraps_under_itself_clear_of_the_time_column() {
         );
     }
     assert!(text(&lines[0]).ends_with(" 5m "), "{:?}", text(&lines[0]));
+}
+
+#[test]
+fn a_full_wrapped_line_is_not_cut_while_the_name_goes_on() {
+    let theme = Theme::default();
+    let width = 40;
+    let columns = width - ROW_INSET - AURA_WIDTH - 1;
+    let full = "x".repeat(columns);
+    let title = format!("{full} {full} tail");
+    let names = wrap_name(width, 0, &title, 0);
+    assert_eq!(names, [full.clone(), full.clone(), "tail".to_string()]);
+    let cell = cell_style(&theme, CellState::Normal, list_primary(&theme));
+    let icon = StatusIcon::new("●", theme.colors.success);
+    let lines = wrapped_list_row(width, 0, icon, &names, cell, None);
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    assert!(
+        rows[1].contains(&full) && !rows[1].contains('…'),
+        "the line filled the row and the name goes on: {rows:?}"
+    );
+    assert!(rows[2].contains("tail"), "{rows:?}");
+    assert!(rows.iter().all(|row| row.width() == width), "{rows:?}");
 }
 
 #[test]
