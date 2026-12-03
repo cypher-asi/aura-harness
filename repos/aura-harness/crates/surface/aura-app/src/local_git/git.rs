@@ -3,9 +3,11 @@
 //! or force anything, each command run with a timeout and no prompt.
 //!
 //! This file is a declared §1 exception (docs/invariants.md): it runs in
-//! the user's own checkout, but only moves a branch by fast-forward,
-//! switches branches only when git itself keeps every local change, and
-//! never pushes.
+//! the user's own checkout, but only moves a branch by fast-forward or,
+//! for a diverged target, after its commits are kept on a branch of
+//! their own; switches branches only when git itself keeps every local
+//! change; deletes only member branches whose every commit another ref
+//! holds; and never pushes.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -16,7 +18,8 @@ use tokio::process::Command;
 pub(crate) const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The subcommands the local git agent runs. There is no `push`,
-/// `reset`, `clean`, `stash`, `checkout`, `branch` or `update-ref`.
+/// `clean`, `stash` or `checkout`; `branch`, `reset` and `update-ref`
+/// run only in the shapes [`check_writes`] lets through.
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",
     "rev-parse",
@@ -28,6 +31,10 @@ pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "switch",
     "worktree",
     "remote",
+    "for-each-ref",
+    "branch",
+    "reset",
+    "update-ref",
 ];
 
 /// Arguments refused anywhere in a command: forcing, discarding,
@@ -88,10 +95,11 @@ pub(crate) struct GitOutput {
 /// Whether the guard lets `git <args>` run; `Err` says why not.
 ///
 /// # Errors
-/// The subcommand isn't in [`ALLOWED_SUBCOMMANDS`], an argument forces,
-/// discards or deletes, a `merge` isn't `--ff-only`, a `worktree` isn't
-/// `list`, a `remote` isn't `get-url`, or a forced (`+`) refspec writes
-/// outside `refs/remotes/`.
+/// The subcommand isn't in [`ALLOWED_SUBCOMMANDS`], a `branch`, `reset`
+/// or `update-ref` isn't a shape [`check_writes`] takes, an argument
+/// forces, discards or deletes, a `merge` isn't `--ff-only`, a `worktree`
+/// isn't `list` or `prune`, a `remote` isn't `get-url`, or a forced (`+`)
+/// refspec writes outside `refs/remotes/`.
 pub(crate) fn check_args(args: &[&str]) -> Result<(), String> {
     let Some((&subcommand, rest)) = args.split_first() else {
         return Err("no subcommand".to_string());
@@ -99,13 +107,16 @@ pub(crate) fn check_args(args: &[&str]) -> Result<(), String> {
     if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
         return Err(format!("`{subcommand}` is not a subcommand it runs"));
     }
+    if matches!(subcommand, "branch" | "reset" | "update-ref") {
+        return check_writes(subcommand, rest);
+    }
     if let Some(arg) = rest.iter().find(|arg| is_refused(arg)) {
         return Err(format!("`{arg}` could discard or force something"));
     }
     match subcommand {
         "merge" if !rest.contains(&"--ff-only") => Err("a merge must be --ff-only".to_string()),
-        "worktree" if rest != ["list", "--porcelain"] => {
-            Err("only `worktree list --porcelain` runs".to_string())
+        "worktree" if rest != ["list", "--porcelain"] && rest != ["prune"] => {
+            Err("only `worktree list --porcelain` and `worktree prune` run".to_string())
         }
         "remote" if rest.first() != Some(&"get-url") => {
             Err("only `remote get-url` runs".to_string())
@@ -113,6 +124,53 @@ pub(crate) fn check_args(args: &[&str]) -> Result<(), String> {
         "fetch" => check_refspecs(rest),
         _ => Ok(()),
     }
+}
+
+/// The only shapes of the commands that write refs:
+///
+/// - `branch --no-track <name> <commit id>`: a new branch at a full
+///   commit id (git refuses a name that exists, as there is no `-f`);
+/// - `branch -D -- <member branch>...`: deleting member branches only
+///   ([`super::sweep::is_member_branch`]), the sweep having checked that
+///   another ref holds each of their commits;
+/// - `reset --quiet --keep <commit id>`: git refuses it rather than drop
+///   an uncommitted change;
+/// - `update-ref refs/heads/<branch> <new id> <old id>`: only from the
+///   tip it was read at.
+fn check_writes(subcommand: &str, rest: &[&str]) -> Result<(), String> {
+    let fine = match (subcommand, rest) {
+        ("branch", ["--no-track", name, id]) => {
+            super::review::valid_branch(name).is_ok() && is_object_id(id)
+        }
+        ("branch", ["-D", "--", names @ ..]) => {
+            !names.is_empty()
+                && names
+                    .iter()
+                    .all(|name| super::sweep::is_member_branch(name))
+        }
+        ("reset", ["--quiet", "--keep", id]) => is_object_id(id),
+        ("update-ref", [reference, new, old]) => {
+            reference
+                .strip_prefix("refs/heads/")
+                .is_some_and(|name| super::review::valid_branch(name).is_ok())
+                && is_object_id(new)
+                && is_object_id(old)
+        }
+        _ => false,
+    };
+    if fine {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{subcommand} {}` is not a shape it runs",
+            rest.join(" ")
+        ))
+    }
+}
+
+/// Whether `id` is a full commit id (40 or 64 lower-case hex digits).
+fn is_object_id(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Whether `arg` is refused in any command.
@@ -206,11 +264,50 @@ mod tests {
             &["switch", "-c", "aura/x", "--track", "origin/aura/x"],
             &["switch", "main"],
             &["worktree", "list", "--porcelain"],
+            &["worktree", "prune"],
             &["remote", "get-url", "origin"],
             &["status", "--porcelain", "-z"],
+            &["for-each-ref", "--format=%(objectname) %(refname)"],
+            &["branch", "--no-track", "aura/recovered-main-0123abcd", ID],
+            &[
+                "branch",
+                "-D",
+                "--",
+                "aura/reviewer-0123abcd",
+                "aura/agent-89abcdef",
+            ],
+            &["reset", "--quiet", "--keep", ID],
+            &["update-ref", "refs/heads/main", ID, OLD],
         ];
         for args in allowed {
             assert_eq!(check_args(args), Ok(()), "{args:?}");
+        }
+    }
+
+    const ID: &str = "0123456789abcdef0123456789abcdef01234567";
+    const OLD: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn the_guard_takes_ref_writes_only_in_their_shapes() {
+        let refused: &[&[&str]] = &[
+            &["branch", "-D", "--", "main"],
+            &["branch", "-D", "--", "aura/fix-login-rus220"],
+            &["branch", "-D", "--", "aura/reviewer-0123abcd", "main"],
+            &["branch", "-D", "--"],
+            &["branch", "-D", "aura/reviewer-0123abcd"],
+            &["branch", "-f", "main", ID],
+            &["branch", "--no-track", "main", "origin/main"],
+            &["branch", "--no-track", "-f", ID],
+            &["reset", "--hard", ID],
+            &["reset", "--quiet", "--keep", "origin/main"],
+            &["reset", "--quiet", "--merge", ID],
+            &["update-ref", "-d", "refs/heads/main"],
+            &["update-ref", "refs/heads/main", ID],
+            &["update-ref", "refs/remotes/origin/main", ID, OLD],
+            &["update-ref", "refs/heads/main", "origin/main", OLD],
+        ];
+        for args in refused {
+            assert!(check_args(args).is_err(), "{args:?}");
         }
     }
 

@@ -260,7 +260,6 @@ impl App {
                 let id = id.clone();
                 self.toggle_channel_group(&id);
             }
-            Some(ChannelRow::Gap) => {}
             None => self.start_new_channel(),
         }
     }

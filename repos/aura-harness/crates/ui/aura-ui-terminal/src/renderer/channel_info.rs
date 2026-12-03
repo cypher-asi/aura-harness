@@ -6,26 +6,26 @@
 //! section, and each channel remembers which are folded. Its details sit
 //! on lines under the heading's label; an agent is a row with the dot of
 //! how it stands (see `channel_side::member_dot`) and its code at the
-//! right. Nothing is bold. A right click anywhere in it opens the
+//! right. The CHANNEL heading ends in a copy button that copies the
+//! `#slug`, and PROJECT, when the project has a folder, one that copies
+//! the folder; a click on either copies without folding the section. No
+//! blank row sits between one section's content and the next heading.
+//! Nothing is bold. A right click anywhere in it opens the
 //! channel's menu, whose "Edit channel…" changes the project and where
 //! agents run.
 //!
 //! ```text
-//!  ▾  CHANNEL
+//!  ▾  CHANNEL                           ⧉
 //!     #zode
 //!     Zode release
 //!     Ship the zode crate and its docs.
-//!
 //!  ▾  COORDINATOR
 //!  ●  Coordinator                       CO
-//!
 //!  ▾  MEMBERS
 //!     2 agents
 //!  ●  Coordinator                       CO
 //!  ●  rust-engineer                   REN4
-//!
-//!  ▸  PROJECT
-//!
+//!  ▸  PROJECT                           ⧉
 //!  ▾  AGENTS RUN
 //!     In the cloud
 //! ```
@@ -42,8 +42,9 @@ use super::channel_archive::code_width;
 use super::channel_side::{member_code, member_dot, member_name};
 use super::chrome::Body;
 use super::modals::placement_name;
-use crate::app::{HoverTarget, InfoSection, Pane};
-use crate::components::{CellState, Info, ListHeading, StatusIcon, Value};
+use crate::app::{CopyKey, CopySpot, HoverTarget, InfoSection, Pane};
+use crate::components::{CellState, CopyButton, CopyVariant, Info, ListHeading, StatusIcon, Value};
+use crate::design::ButtonSize;
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
@@ -79,7 +80,7 @@ pub(super) fn render_channel_info(
     app.set_document_rows(Pane::Side, body.rows(), first);
     let shown: Vec<(Option<InfoSection>, ListRow)> =
         rows.into_iter().skip(first).take(body.visible()).collect();
-    let headings = shown
+    let headings: Vec<(InfoSection, Rect)> = shown
         .iter()
         .zip(body.rows().y..)
         .filter_map(|((section, _), y)| {
@@ -91,6 +92,7 @@ pub(super) fn render_channel_info(
             Some(((*section)?, row))
         })
         .collect();
+    record_copy_buttons(app, &channel, &shown, &headings);
     app.set_channel_info_headings(headings);
     let list = ListView {
         rows: shown.into_iter().map(|(_, row)| row).collect(),
@@ -105,8 +107,9 @@ pub(super) fn render_channel_info(
 }
 
 /// INFO's rows, each one screen row: every section's heading (marked
-/// with its section) after a blank row, then its details while it is
-/// open. A detail line's text is `text` columns wide.
+/// with its section), then its details while it is open, and no blank
+/// row before the next heading. A detail line's text is `text` columns
+/// wide.
 fn info_rows(
     app: &App,
     channel: &ChannelSummary,
@@ -115,12 +118,12 @@ fn info_rows(
 ) -> Vec<(Option<InfoSection>, ListRow)> {
     let mut rows = Vec::new();
     for section in InfoSection::ALL {
-        if !rows.is_empty() {
-            rows.push((None, ListRow::Blank));
-        }
         let open = app.channel_info_open(section);
         let hovered = app.hover() == Some(HoverTarget::ChannelInfoHeading(section));
-        let heading = ListHeading::foldable(section.title(), open).with_hover(hovered);
+        let mut heading = ListHeading::foldable(section.title(), open).with_hover(hovered);
+        if copy_text(channel, section).is_some() {
+            heading = heading.with_button(copy_button(app, section));
+        }
         rows.push((Some(section), ListRow::Heading(heading)));
         if open {
             let details = section_rows(app, channel, section, text, theme);
@@ -128,6 +131,77 @@ fn info_rows(
         }
     }
     rows
+}
+
+/// What the copy button on `section`'s heading copies, and what that is:
+/// the channel's `#slug`, and the project's folder when it has one.
+/// `None` for a section without a button.
+fn copy_text(channel: &ChannelSummary, section: InfoSection) -> Option<(String, &'static str)> {
+    match section {
+        InfoSection::Channel => Some((format!("#{}", channel.slug), "the channel's name")),
+        InfoSection::Project => channel
+            .project
+            .as_ref()
+            .map(|project| project.folder.clone())
+            .filter(|folder| !folder.is_empty())
+            .map(|folder| (folder, "the project's folder")),
+        _ => None,
+    }
+}
+
+/// The copy button on `section`'s heading: the copy icon alone, lit under
+/// the pointer, a check for a moment after it copied.
+fn copy_button(app: &App, section: InfoSection) -> CopyButton {
+    let key = CopyKey::ChannelInfo(section);
+    CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small)
+        .with_hover(app.hover() == Some(HoverTarget::CopyButton(key)))
+        .with_copied(app.copied_recently(key))
+}
+
+/// Record where the copy buttons on the headings on screen went, each
+/// heading in `headings` drawn as its row of `shown`.
+fn record_copy_buttons(
+    app: &mut App,
+    channel: &ChannelSummary,
+    shown: &[(Option<InfoSection>, ListRow)],
+    headings: &[(InfoSection, Rect)],
+) {
+    let icons = app.host_icons();
+    for (section, row) in headings {
+        let heading = shown.iter().find_map(|(at, drawn)| match drawn {
+            ListRow::Heading(heading) if *at == Some(*section) => Some(heading),
+            _ => None,
+        });
+        let Some(heading) = heading else { continue };
+        let (Some(button), Some(columns)) = (
+            heading.button,
+            heading.button_columns(usize::from(row.width)),
+        ) else {
+            continue;
+        };
+        let Some((text, what)) = copy_text(channel, *section) else {
+            continue;
+        };
+        let at = |column: usize| {
+            row.x
+                .saturating_add(u16::try_from(column).unwrap_or(u16::MAX))
+        };
+        let area = Rect::new(
+            at(columns.start),
+            row.y,
+            at(columns.end) - at(columns.start),
+            1,
+        );
+        let key = CopyKey::ChannelInfo(*section);
+        let drawn = button.text(icons);
+        app.add_copy_button(CopySpot {
+            area,
+            key,
+            text,
+            what,
+            drawn,
+        });
+    }
 }
 
 /// What `section` says, a row a line.

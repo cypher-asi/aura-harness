@@ -18,6 +18,7 @@ use super::pen::stamp;
 use crate::geom::{Point, Rectangle};
 use crate::scene::Quad;
 use crate::text::{Atlas, ShapeKey};
+use aura_ui::design::IconSize;
 use aura_ui::icon::{Icon, Segment, GRID};
 use tiny_skia::{FillRule, Paint, Pixmap, Transform};
 
@@ -71,7 +72,7 @@ fn turned(segments: &[Segment], degrees: f32) -> Vec<Segment> {
 /// pixels that fits two cells across and one down, 16 at the default
 /// 14 px font.
 pub fn cell_size(cell: Rectangle) -> f32 {
-    ((cell.width * 2.0).min(cell.height) / 2.0).floor().max(1.0) * 2.0
+    IconSize::Small.pixels((cell.width, cell.height), (0.0, 0.0, 0.0))
 }
 
 /// The size of an icon in a title bar's box `rect`, its strokes `line`
@@ -79,8 +80,7 @@ pub fn cell_size(cell: Rectangle) -> f32 {
 /// thick (16 px at the default font), smaller in a box without room for
 /// that and a `line` around it.
 pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
-    let room = ((rect.width.min(rect.height) - 2.0 * line) / 2.0).floor() * 2.0;
-    (16.0 * line).min(room).max(2.0)
+    IconSize::Large.pixels((0.0, 0.0), (rect.width, rect.height, line))
 }
 
 /// Stamp `icon`, `size` pixels square, in the middle of `rect`.

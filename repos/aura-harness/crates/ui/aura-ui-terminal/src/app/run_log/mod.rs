@@ -4,7 +4,7 @@
 //! disk), its turns and the runs below it. A new run opens on its last
 //! turn; a turn on its steps; a step on its fields, thinking, reply, calls
 //! and output. The runs of spawned agents sit under the step whose call
-//! started them. `Copy log` puts the whole `log.json` on the clipboard.
+//! started them. Its copy button puts the whole `log.json` on the clipboard.
 //! While steps are being recorded the log reloads about once a second.
 //!
 //! Invariants:
@@ -104,7 +104,7 @@ pub struct LogState {
     parked: Vec<(String, ParkedLog)>,
     /// The panel each line drawn last frame belongs to, from its top
     hits: Vec<(u16, LogPanel)>,
-    /// Where `Copy log` was drawn
+    /// Where its copy button was drawn
     copy_button: Option<Rect>,
     /// A step was recorded since the log was asked for
     stale: bool,
@@ -112,14 +112,7 @@ pub struct LogState {
     requested: Option<Instant>,
     /// The agent whose log to show once the switch to it lands
     pending_agent: Option<String>,
-    /// A copy from the tab waits for the next frame
-    copying: bool,
-    /// When a copy from the tab last went through
-    copied_at: Option<Instant>,
 }
-
-/// How long `Copy log` says it copied.
-const COPIED_FLASH: Duration = Duration::from_secs(2);
 
 /// How often an open log is reloaded while steps are being recorded.
 const LIVE_EVERY: Duration = Duration::from_secs(1);
@@ -254,7 +247,8 @@ impl App {
             Some(text) => {
                 self.select.copy_pending_text = Some(text);
                 self.select.copy_label = Some(what.to_string());
-                self.log.copying = true;
+                // The tab's copy button shows the copy at once.
+                self.stamp_copied(super::CopyKey::RunLog);
             }
             None => {
                 self.notifications.show(Some((
@@ -347,7 +341,7 @@ impl App {
         true
     }
 
-    /// A click in the LOG tab: `Copy log` copies the log, a panel's
+    /// A click in the LOG tab: the copy button copies the log, a panel's
     /// header opens or shuts it. Returns whether it hit either.
     pub(crate) fn click_log(&mut self, column: u16, row: u16) -> bool {
         if super::contains(self.log.copy_button, column, row) {
