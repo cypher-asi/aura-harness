@@ -57,10 +57,11 @@ impl Stage {
         ]);
     }
 
-    /// The grid of the tab in front as last drawn, a line per row.
+    /// The tab in front as last drawn: the grid, a line per row, then
+    /// the conversation the chat painted on screen.
     pub(super) fn screen(&mut self) -> String {
         self.shell.frame(self.now);
-        self.shell.text()
+        self.shell.shown_text()
     }
 }
 

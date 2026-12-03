@@ -330,7 +330,6 @@ fn swarm_scroll_timings() {
 fn native_chat_scroll_timings() {
     let mut stage = stage();
     seed(&mut stage);
-    stage.shell.tabs.front_mut().tui.set_host_chat(true);
     stage.apply([
         UiCommand::SetActiveAgent("a1".into()),
         UiCommand::LoadConversation(long_chat()),

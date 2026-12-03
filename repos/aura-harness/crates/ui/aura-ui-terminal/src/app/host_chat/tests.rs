@@ -80,6 +80,20 @@ fn with_the_switch_on_the_body_is_blank_and_the_doc_is_published() {
 }
 
 #[test]
+fn the_hosted_chat_still_scrolls_by_pixels_unless_a_menu_covers_it() {
+    let mut app = chat();
+    app.set_host_chat(true);
+    app.set_smooth_scroll(true);
+    draw(&mut app);
+    let body = app.chat_view().expect("handed over").body;
+    let view = app.chat_scroll().expect("blanking the body covers nothing");
+    assert_eq!(view.body, body);
+    app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    draw(&mut app);
+    assert_eq!(app.chat_scroll(), None, "the slash menu is over the body");
+}
+
+#[test]
 fn a_menu_drawn_over_the_hosted_body_is_left_out_of_its_clip() {
     let mut app = chat();
     app.set_host_chat(true);

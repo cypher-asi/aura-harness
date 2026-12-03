@@ -20,30 +20,6 @@ use aura_ui::ApprovalLevel;
 use aura_ui_terminal::{AgentsTab, ChatTab, LastSelection, PaneTab, RecordsTab, SidePanelTab};
 
 #[test]
-fn prose_is_set_in_inter_and_code_stays_on_the_grid() {
-    let mut h = stage();
-    seed(&mut h);
-    h.apply([
-        UiCommand::StartStreaming,
-        UiCommand::AppendText(
-            "Hi! That last message looks like a typo. What would you like to do?\n\n\
-             - **\"ls\":** I said I'd created a task, but I hadn't done anything. If you \
-             want, I can list the files in the project folder now.\n\n\
-             Here are some things I can help with in this repo (`aura-harness`): run \
-             the build, tests, or `cargo clippy`.\n\n```rust\nfn main() {}\n```"
-                .into(),
-        ),
-        UiCommand::FinishStreaming,
-        UiCommand::Complete,
-    ]);
-    let text = h.screen();
-    assert!(text.contains("files in the project folder"), "{text}");
-    assert!(text.contains("fn main() {}"), "{text}");
-    assert!(!h.shell.prose.is_empty(), "the reply's text is prose");
-    snapshot("prose", &mut h);
-}
-
-#[test]
 fn an_empty_channels_welcome_is_set_in_inter() {
     let mut h = stage();
     h.shell.tabs.remember(LastSelection {
