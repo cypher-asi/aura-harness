@@ -1,5 +1,5 @@
-//! The chat painted natively (`AURA_DESKTOP_NATIVE_CHAT`), with a sent
-//! message carrying an image and a file.
+//! The chat as the window paints it, with a sent message carrying an
+//! image and a file.
 
 use super::fixtures::seed;
 use super::support::snapshot;
@@ -40,7 +40,6 @@ fn png() -> Arc<[u8]> {
 fn the_native_chat_paints_messages_code_and_attachments() {
     let mut h = stage();
     seed(&mut h);
-    h.shell.tabs.front_mut().tui.set_host_chat(true);
     let mut sent = MessageData::new(MessageRole::User, "What is in [image 1] and [file 1]?");
     sent.attachments = vec![
         attachment(AttachmentKind::Image, "screen.png", 1),
@@ -53,7 +52,8 @@ fn the_native_chat_paints_messages_code_and_attachments() {
          println!(\"hello\");\n}\n```\n\n| file | lines |\n|---|--:|\n| a.rs | 12 |",
     );
     h.apply([UiCommand::LoadConversation(vec![sent, reply])]);
-    let text = h.screen();
+    h.shell.frame(h.now);
+    let text = h.shell.text();
     assert!(
         !text.contains("The screenshot shows"),
         "the grid leaves it blank: {text}"
@@ -76,7 +76,6 @@ fn the_native_chat_paints_messages_code_and_attachments() {
 fn the_native_input_paints_its_text_chips_and_strip() {
     let mut h = stage();
     seed(&mut h);
-    h.shell.tabs.front_mut().tui.set_host_chat(true);
     let image = image::RgbaImage::from_pixel(40, 30, image::Rgba([10, 120, 200, 255]));
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).unwrap();
@@ -92,6 +91,10 @@ fn the_native_input_paints_its_text_chips_and_strip() {
         .hosted_input()
         .expect("handed over");
     assert!(input.rows[0].text().starts_with("[image 1]"));
-    assert!(!h.screen().contains("what is in this"), "not in the cells");
+    h.shell.frame(h.now);
+    assert!(
+        !h.shell.text().contains("what is in this"),
+        "not in the cells"
+    );
     snapshot("native_input", &mut h);
 }
