@@ -129,13 +129,9 @@ fn test_channel_info_top_is_a_foldable_heading_with_its_details_under_its_label(
         at(header + 3)
     );
     assert!(
-        at(header + 4).trim().is_empty(),
-        "a blank row, then COORDINATOR"
-    );
-    assert!(
-        rows[header + 5].contains("▾  COORDINATOR"),
-        "{}",
-        rows[header + 5]
+        rows[header + 4].contains("▾  COORDINATOR"),
+        "no blank row after a section's content: {}",
+        rows[header + 4]
     );
 
     // Nothing on INFO is bold, the title included.
@@ -225,4 +221,36 @@ fn test_an_agents_dot_is_red_once_its_work_failed_in_info_and_members() {
     assert_eq!(dot_color(&mut app), red, "INFO");
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
     assert_eq!(dot_color(&mut app), red, "MEMBERS");
+}
+
+#[test]
+fn test_no_blank_row_sits_between_a_sections_content_and_the_next_heading() {
+    use crate::events::ChannelProjectView;
+    let mut app = channel_info_app(Some(ChannelProjectView {
+        id: "p1".to_string(),
+        name: "zodeproj".to_string(),
+        folder: "/src/zodeproj".to_string(),
+    }));
+    let rows = render_rows(&mut app, 140);
+    let info = |row: usize| -> String {
+        let text = &rows[row];
+        text.rsplit('│')
+            .nth(1)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let first = info_row(&rows, "▾  CHANNEL ");
+    let last = info_row(&rows, "Locally");
+    assert_eq!(info(first + 1), "#zode", "reads INFO's column");
+    let blanks: Vec<usize> = (first..=last).filter(|&row| info(row).is_empty()).collect();
+    assert!(
+        blanks.is_empty(),
+        "blank rows {blanks:?}:\n{}",
+        rows.join("\n")
+    );
+    for heading in ["COORDINATOR", "MEMBERS", "PROJECT", "AGENTS RUN"] {
+        let row = info_row(&rows, &format!("▾  {heading}"));
+        assert!(!info(row - 1).is_empty(), "{heading}");
+    }
 }

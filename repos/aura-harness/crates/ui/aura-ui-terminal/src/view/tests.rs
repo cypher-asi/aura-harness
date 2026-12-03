@@ -1,5 +1,6 @@
 use super::*;
-use crate::components::{StatusIcon, ROW_INSET};
+use crate::components::StatusIcon;
+use crate::design::NAME_COLUMN;
 use ratatui::style::Modifier;
 
 fn item(name: &str, state: CellState) -> ListItem {
@@ -67,12 +68,12 @@ fn an_empty_list_says_so_on_its_first_row_and_nothing_else() {
 }
 
 #[test]
-fn a_heading_is_in_capitals_where_the_icons_are() {
+fn a_heading_is_in_capitals_where_the_names_are() {
     let theme = Theme::cyber();
     let heading = ListRow::Heading(ListHeading::plain("Yesterday"));
     assert_eq!(
-        text(&heading.line(30, &theme)),
-        format!("{:ROW_INSET$}YESTERDAY", "")
+        text(&heading.line(30, &theme)).trim_end(),
+        format!("{:NAME_COLUMN$}YESTERDAY", "")
     );
     assert_eq!(heading.item(), None);
 }
