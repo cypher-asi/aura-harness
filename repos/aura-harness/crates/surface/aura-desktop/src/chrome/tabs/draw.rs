@@ -1,4 +1,4 @@
-//! The tabs as quads: their boxes and labels or icon, and the accent
+//! The tabs as quads: their boxes and labels or icons, and the accent
 //! border swiping between them.
 
 use super::TabStrip;
@@ -33,15 +33,17 @@ impl TabStrip {
                 Point::new(rect.center_x(), rect.center_y()),
             );
         }
-        if let Some((rect, tab)) = self.icon {
+        for (rect, tab) in self.icons() {
             let rect = lowered(rect, pen);
             let ink = self.tab_box(&mut out.under, rect, (tab, hover), pen);
-            // The one icon tab is HOST's computer, the side panel's: the
-            // agents panel's lists are sections with no tab bar.
+            // The agents panel's ARCHIVE box, INTEGRATIONS plug and BENCH
+            // tools, or HOST's computer, the side panel's.
             let icon = match tab {
-                PaneTab::Side(side) => side.icon().unwrap_or(Icon::Computer),
-                _ => Icon::Computer,
-            };
+                PaneTab::Agents(agents) => agents.icon(),
+                PaneTab::Side(side) => side.icon(),
+                _ => None,
+            }
+            .unwrap_or(Icon::Computer);
             let size = boxed_size(rect, pen.line);
             let atlas = text.atlas_mut();
             icon_in(&mut out.under, atlas, icon, rect, size, rgba(ink));

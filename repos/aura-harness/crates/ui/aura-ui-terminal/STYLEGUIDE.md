@@ -425,17 +425,23 @@ their glyphs, and on a bar narrower still `⤢` goes.
 The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
 then ends the same way in three icon tabs, each in a cell of its own:
 ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
-All light as the labelled tabs do when shown or under the pointer.
-While the pointer is over an icon tab, its name (`Archive`,
-`Integrations`, `Bench`, `Host`) shows on the row under the bar,
-right-aligned under the icon and shaded like a hovered button. Alt+1 to
-Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4,
-ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an
-icon keeps its key.
+The icons are `Icon::Archive`, `Icon::Plug` and `Icon::Tools`, written
+through `App::icon` (Carbon in a terminal whose font has it) and drawn
+as Carbon's outlines by the desktop. All light as the labelled tabs do
+when shown or under the pointer, and an icon tab shows no name under
+it. Alt+1 to Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3,
+BENCH 4, ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns
+into an icon keeps its key.
 
 ```text
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
+
+Under the bar the panel keeps a section per list, each under the shared
+list heading (see Interactive Elements):
+the shown tab's section is open, the others folded to their headings. A
+tab and its section's heading open the same list, and the pointer over
+either shades both.
 
 ### BENCH
 
@@ -1071,8 +1077,7 @@ under a fold arrow, then the timeline, newest first.
   the middle of a wheel gesture over it. Folding the drawer, another agent's list, or a list that fits
   the first view again brings back the first view. Left of the toggle,
   a `muted` `⤢` (`foreground` under the pointer, with a ` Maximize `
-  name under it on `surface_hover`, as a header's icon tabs name
-  themselves) grows the drawer to the chat panel's whole height below
+  name under it on `surface_hover`) grows the drawer to the chat panel's whole height below
   its header bar, the input still under it; it then shows `⤡` (
   ` Restore `), and it or Esc puts the drawer back to its height.
   Maximized, the drawer loads the next page each time its last loaded
@@ -1441,8 +1446,8 @@ BENCH's `🔧` as a square box at the agents bar's end with an upright
 open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
 just left of it with an upright plug (two prongs, a body and a cord),
 and ARCHIVE's `📦` as the same box left of that with an archive box (a
-lid over a narrower body, a handle slot across its front). Hovering any
-of them shows its name in a box under it, over the grid.
+lid over a narrower body, a handle slot across its front). Each icon is
+Carbon's (`screen`, `tools`, `plug`, `archive`), centred in its box.
 
 The context ring ends the footer, past the placement switch. On the
 desktop (`App::set_host_rings`) those cells stay blank and the window
