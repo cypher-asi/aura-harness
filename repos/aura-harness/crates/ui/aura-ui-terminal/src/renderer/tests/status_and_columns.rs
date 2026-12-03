@@ -40,6 +40,7 @@ fn test_thinking_level_sits_after_the_model() {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: Some("high".to_string()),
     });

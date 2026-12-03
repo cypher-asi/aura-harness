@@ -78,6 +78,7 @@ pub(super) fn app_with_auth(user: Option<&str>, plans: &[&str]) -> crate::App {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: user.map(str::to_string),
+        account: None,
         plans: plans.iter().map(|p| (*p).to_string()).collect(),
         thinking: None,
     });

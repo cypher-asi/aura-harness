@@ -339,6 +339,7 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
                 current: "local/m00".to_string(),
                 route: None,
                 user: None,
+                account: None,
                 plans: Vec::new(),
                 thinking: None,
             });

@@ -200,6 +200,7 @@ pub(super) fn app_with_models(user: Option<&str>) -> (App, mpsc::Receiver<UiEven
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: user.map(str::to_string),
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });

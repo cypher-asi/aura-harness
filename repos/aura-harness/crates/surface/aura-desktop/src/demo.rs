@@ -218,6 +218,7 @@ impl Demo {
             current: self.model.clone(),
             route: None,
             user: Some("demo@aura.dev".into()),
+            account: None,
             plans: Vec::new(),
             thinking: None,
         }
