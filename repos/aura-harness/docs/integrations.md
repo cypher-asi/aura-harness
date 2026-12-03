@@ -426,7 +426,7 @@ Runpod.
 Render Network ([rendernetwork.com](https://rendernetwork.com)) renders
 Blender Cycles, Octane and Redshift jobs on rented GPUs, paid in prepaid
 Render Credits (1 credit = 1 EUR). It isn't Render, the hosting service;
-its id is `render-network`. These are phases R1 and R2 of
+its id is `render-network`. These are phases R1, R2 and R4 of
 [render-network-and-vault.md](render-network-and-vault.md): the tools
 and transfers live in `aura-exec-tools/src/render_network`, the adapter
 in `aura-engine-integrations/src/builtin/render_network.rs`.
@@ -527,6 +527,12 @@ on server and network errors (3 retries); a download writes
 without bytes. Transfers are kept in memory: after a restart, run a
 download again and it skips frames already there.
 
+Cloud agents get the same tools (phase R4). Spending and reads run on
+the hub with its token and limits; uploads and downloads run on the
+machine, which asks the hub only for presigned URLs, so no token
+reaches it. On a machine there is no message when a transfer ends:
+the agent polls `render_network_transfer_status`.
+
 ### Skills and assisted mode
 
 The `render` agent picks Render Network for final Cycles, Octane and
@@ -563,8 +569,8 @@ These are not done yet:
   `Access::Only { channels }` only applies where a caller passes one.
 - **OAuth sign-in flows** (`AuthKind::OAuth` is declared only), and
   **GitHub agent tools** (pull requests, issues).
-- **Render Network's API client and cloud agents** are designed in
+- **Render Network's API client** is designed in
   [render-network-and-vault.md](render-network-and-vault.md); its
-  transfers (R2), integration tools for cloud agents through the hub
-  (C2) and the secrets vault are built. The client waits on Render's
-  API reference.
+  transfers (R2), its cloud agents (R4), integration tools for cloud
+  agents through the hub (C2) and the secrets vault are built. The
+  client waits on Render's API reference.

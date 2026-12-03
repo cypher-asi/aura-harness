@@ -88,7 +88,7 @@ fn optional_bool(tool: &str, args: &Value, name: &str) -> Result<Option<bool>, R
 
 /// A required scene or job id: letters, digits, `-` and `_` only, so a
 /// backend can put it in a URL path safely.
-pub(super) fn id(tool: &str, args: &Value, name: &str) -> Result<String, RenderError> {
+pub(crate) fn id(tool: &str, args: &Value, name: &str) -> Result<String, RenderError> {
     let value = string(tool, args, name)?;
     let valid = value.len() <= MAX_ID_LEN
         && value

@@ -1,6 +1,6 @@
 # Render Network and a secrets vault
 
-Status: **R1, R2, R3, V1, V2, V3, V4, C1 and C2 built; the rest is design.**
+Status: **R1, R2, R3, R4, V1, V2, V3, V4, C1 and C2 built; the rest is design.**
 
 - **R1** is built behind a seam that makes no Render call: the token,
   the manifest, the tools, the limits, the ledger and the watchdog,
@@ -19,6 +19,10 @@ Status: **R1, R2, R3, V1, V2, V3, V4, C1 and C2 built; the rest is design.**
   `IntegrationContext`, tested against a stand-in (the fake, an
   in-memory byte store and a loopback HTTP server). See section 3,
   "Timeouts and sizes", "As built (R2)".
+- **R4** is built: cloud agents get Render Network's tools, the
+  spending ones run on the hub (C2) and the transfers on the machine
+  with presigned URLs the hub asks for. See section 3, "Cloud agents",
+  "As built (R4)".
 - **V1** is built: `crates/store/aura-store-vault` and the `vault` and
   `vault_audit` families, not yet wired into the app (V2 does that).
 - **V2** is built, `AuthKind::Login` and Connect's two prompts
@@ -37,7 +41,7 @@ Status: **R1, R2, R3, V1, V2, V3, V4, C1 and C2 built; the rest is design.**
   a VM gets a secret" describes; its "As built" notes say what differs.
 - **C2** is built, in two parts: the frames, `NODE_PROTOCOL` 2 and the
   node's side, then the hub running the calls. Cloud agents get
-  Runpod's tools, run on the hub; Render Network's wait for R4. See
+  Runpod's tools, run on the hub, and since R4 Render Network's. See
   section 3, "Cloud agents", "As built", and the decisions listed
   there.
 - **V3** is built: the shadow domains `vault` (codes 28-29) and `spend`
@@ -488,7 +492,10 @@ because its reference isn't published and no backend speaks it:
 - which token scopes each call needs, and whether a 401 or 403 from a
   store means an expired link;
 - the job states Render reports and how they map onto `JobState`;
-- the cost fields the watchdog reads, and when credits are charged.
+- the cost fields the watchdog reads, and when credits are charged;
+- for cloud agents (R4), that presigned URLs work from a cloud machine
+  without the token, and that they last long enough for the machine to
+  page through a download plan before fetching.
 
 What is tested: the tools, limits, ledger, watchdog, plans' checks,
 archive checks, paths, retries, stalls, the byte and disk caps, the
@@ -562,8 +569,8 @@ integration, Runpod included:
     (`hub/integration_calls.rs`).
   - **Decisions (C2), each changeable:**
     - *Opt-in per integration.* `Manifest::cloud_tools` decides.
-      Runpod is `OnHub`; Render Network stays `Never` until R4
-      (decision 4); GitHub and boxd have no tools.
+      Runpod is `OnHub`, and Render Network since R4 (decision 4);
+      GitHub and boxd have no tools.
     - *Versions fail loudly.* A new hub with an old node updates the
       node before the turn, or fails it with `OutdatedNode`, as earlier
       bumps do. An old hub lists no hub tools, and a call made anyway
@@ -624,8 +631,43 @@ sequenceDiagram
     N->>R: frames into workspace
 ```
 
-Until R4 lands, Render Network is for local agents only. A cloud
-agent that needs a render asks a local `render` agent by mail.
+**As built (R4).** Render Network's manifest says
+`CloudTools::OnHub`, so cloud agents get its tools through C2, with
+Access, the limits, the ledger and the token on the hub.
+
+- **Transfers run on the machine.** A `ToolSpec` can say `on_node`
+  (`Upload`, `Download`, `Status`), carried to the node as
+  `HubTool::node_transfer` (serde default, so an older node ignores
+  it). The node registers `NodeTransferTool` for such a tool
+  (`aura-node`'s `hub_tools/transfer.rs`), which runs
+  `aura-exec-tools`'s `render_network::node`:
+  - *upload* checks the path and the archive in the machine's
+    workspace, asks the hub for the plan (`{"node": {"step": "plan",
+    "request"}}`; the hub checks `max_upload_gb` and Render's plan),
+    sends the parts to the presigned URLs, then asks the hub to finish
+    with the receipts (`"step": "finish"`);
+  - *download* asks the hub for the approved files in pages of 200
+    (`"step": "plan", "offset"`), with the hub's download limit, checks
+    the machine's disk, and writes `renders/<job>/` on the machine;
+  - *status* reads the machine's own transfers table, kept on
+    `HubCalls`.
+- **No token reaches the machine:** the hub answers presigned URLs
+  only. The machine's paths never go to the hub.
+- **Decisions (R4), each changeable:**
+  - *Presigned URLs; the host-bound transfer token is not built.* If
+    Render's transfers turn out to need the token, a narrow token as a
+    boxd host-bound secret (C1) is the fallback this section describes.
+  - *No `NODE_PROTOCOL` bump.* A machine whose aura predates R4 calls
+    the hub without a step, and the hub refuses it with "Update this
+    machine's aura". A local call with a step is refused.
+  - *No inbox line on a machine:* a transfer's end shows in
+    `render_network_transfer_status`, which the skill tells cloud agents
+    to poll.
+  - *Sizes:* a step's answer must fit under C2's 256 KiB result limit,
+    so an upload from a machine is limited to about 25 GB (roughly 400
+    parts with their URLs); a larger one is refused before anything is
+    sent, asking to upload from the app's computer. Download plans come
+    in pages, so a long job fits.
 
 ### Without API access
 
@@ -1030,7 +1072,7 @@ days or crosses the hub-node protocol.
 | **R1** (built) | M | Render Network control plane: client, the manifest, Test, the Read, Spends and `cancel_job` tools, the limits and spend ledger, against a fake Render server in tests. The token lives in today's store (and in the vault once V2 lands, with no change here) | 0 |
 | **R2** (built) | M | Render transfers: chunked upload, download into `renders/<job>/`, size and disk checks, background transfers with `transfer_status` and an inbox line, the workspace root in `IntegrationContext` | R1 |
 | **R3** (built) | S | `render.md`, the `batch-renders` and `blender-render-settings` skills (packing, test frame, estimate, approve, download), and assisted mode; `docs/integrations.md`'s Render Network section | R1 (assisted mode needs only 0's answer) |
-| **R4** | M | Render for cloud agents: spending tools through C2, transfers on the node with presigned URLs or the host-bound transfer token | R2, C1, C2 |
+| **R4** (built) | M | Render for cloud agents: spending tools through C2, transfers on the node with presigned URLs or the host-bound transfer token | R2, C1, C2 |
 | **X** | L | *Optional:* `run_command` gets `secrets: [name]`, injected as env variables for that command, with every form of the value (plain, base64, URL-encoded) replaced by `[secret:name]` in its output. Breaks "agents never see secrets" (section 4), so only if the user wants it | V2 |
 
 **The questions Phase 0 asks Render:**
@@ -1162,8 +1204,13 @@ would change.
    *Recommended:* local only first (R1 to R3). R4 comes once C1 and C2
    have landed for other reasons, since C2 also brings Runpod to cloud
    agents.
-   - **Chosen:** local agents only first. Render's tools stay off cloud
-     machines (`CloudDelivery::Never`) until C1 and C2 land; then R4.
+   - **Chosen:** local agents only first, then R4 once C1 and C2 had
+     landed. **As built (R4):** spending through the hub (C2), and
+     transfers on the machine with presigned URLs the hub asks Render
+     for, so no token reaches the machine; the narrow host-bound
+     transfer token is the fallback, not built. The account token stays
+     `CloudDelivery::Never`. Changing it back means setting the
+     manifest's `cloud_tools` to `Never`.
 5. **Default spend limits:** 25 credits (€25) per job, 100 per month,
    250 frames, Economy tier only, 2 GPUs, VRAM up to 11 GB, approval
    off, 10 GB uploads and 20 GB downloads. *Recommended:* these. Raise
