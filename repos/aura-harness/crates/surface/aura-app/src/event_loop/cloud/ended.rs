@@ -16,6 +16,7 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
             .as_ref()
             .and_then(|outcome| outcome.messages.as_deref());
         super::steer::requeue_unseen(state, agent, messages);
+        inbox::turn_ended(&state.hub, agent);
     }
     // A new member whose machine didn't start fails: nothing it was sent
     // runs here instead.

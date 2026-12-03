@@ -1,7 +1,7 @@
-//! Harness notices sent into a cloud agent's running turn, as a local turn
-//! takes them ([`crate::event_loop::steering`]), when the agent's node
-//! takes input mid-turn. A notice the turn's model never saw runs next, at
-//! the front of the agent's queue.
+//! Harness notices and inbox follow-ups sent into a cloud agent's running
+//! turn, as a local turn takes them ([`crate::event_loop::steering`]),
+//! when the agent's node takes input mid-turn. A message the turn's model
+//! never saw runs next, at the front of the agent's queue.
 
 use std::collections::HashMap;
 
@@ -16,61 +16,76 @@ use crate::event_loop::delivery::prompt_work;
 use crate::event_loop::steering::SteerSource;
 use crate::event_loop::LoopState;
 
-/// The harness notices sent into each cloud agent's running turn, oldest
-/// first, until the turn ends: what its model was to see, and the notice.
+/// A message sent into a cloud agent's running turn: who it is from,
+/// what its model was to see, and the message.
+type SentIn = (SteerSource, String, String);
+
+/// The messages sent into each cloud agent's running turn, oldest first,
+/// until the turn ends.
 #[derive(Default)]
-pub(super) struct Steered(Mutex<HashMap<AgentId, Vec<(String, String)>>>);
+pub(super) struct Steered(Mutex<HashMap<AgentId, Vec<SentIn>>>);
 
 impl CloudState {
-    /// Keep the harness notice `text`, sent into `agent`'s running turn
-    /// as `wrapped`, until the turn ends.
+    /// Keep `text` from `source`, sent into `agent`'s running turn as
+    /// `wrapped`, until the turn ends.
     pub(in crate::event_loop) fn note_steered(
         &self,
         agent: AgentId,
+        source: SteerSource,
         wrapped: String,
         text: String,
     ) {
         let mut steered = self.shared.steered.0.lock();
-        steered.entry(agent).or_default().push((wrapped, text));
+        steered
+            .entry(agent)
+            .or_default()
+            .push((source, wrapped, text));
     }
 }
 
-/// Whether the harness notice `text` went into `agent`'s running cloud
-/// turn: its node takes input mid-turn, and the hub streams the turn.
-pub(in crate::event_loop) fn steered(state: &LoopState<'_>, agent: AgentId, text: &str) -> bool {
+/// Whether `text` from `source` went into `agent`'s running cloud turn:
+/// its node takes input mid-turn, and the hub streams the turn.
+pub(in crate::event_loop) fn steered(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    source: SteerSource,
+    text: &str,
+) -> bool {
     let Some(hub) = state.cloud.hub().filter(|_| state.cloud.is_running(agent)) else {
         return false;
     };
-    let wrapped = format!("{}{text}", SteerSource::Harness.prefix());
+    let wrapped = format!("{}{text}", source.prefix());
     if !hub.send_into_turn(agent, wrapped.clone()) {
         return false;
     }
-    state.cloud.note_steered(agent, wrapped, text.to_string());
-    info!(%agent, "Sent notice into the running cloud turn");
+    state
+        .cloud
+        .note_steered(agent, source, wrapped, text.to_string());
+    info!(%agent, ?source, "Sent a message into the running cloud turn");
     true
 }
 
-/// Put the notices sent into `agent`'s turn, which just ended, that its
+/// Put the messages sent into `agent`'s turn, which just ended, that its
 /// conversation `messages` doesn't show the model got at the front of its
 /// queue, the oldest to run first. Without a conversation to tell by, all
-/// of them: a notice run twice beats one lost.
+/// of them: a message run twice beats one lost.
 pub(super) fn requeue_unseen(
     state: &mut LoopState<'_>,
     agent: AgentId,
     messages: Option<&[Message]>,
 ) {
     let sent = state.cloud.shared.steered.0.lock().remove(&agent);
-    for text in unseen(sent.unwrap_or_default(), messages).into_iter().rev() {
-        let work = prompt_work(SteerSource::Harness, text, false);
+    for (source, text) in unseen(sent.unwrap_or_default(), messages).into_iter().rev() {
+        let work = prompt_work(source, text, false);
         state.queued.push_front(agent, work);
     }
 }
 
-/// The notices of `sent` that `messages` doesn't show the model got.
-fn unseen(sent: Vec<(String, String)>, messages: Option<&[Message]>) -> Vec<String> {
+/// The messages of `sent` that `messages` doesn't show the model got.
+fn unseen(sent: Vec<SentIn>, messages: Option<&[Message]>) -> Vec<(SteerSource, String)> {
     sent.into_iter()
-        .filter(|(wrapped, _)| !messages.is_some_and(|messages| took_input(messages, wrapped)))
-        .map(|(_, text)| text)
+        .filter(|(_, wrapped, _)| !messages.is_some_and(|messages| took_input(messages, wrapped)))
+        .map(|(source, _, text)| (source, text))
         .collect()
 }
 
@@ -78,11 +93,24 @@ fn unseen(sent: Vec<(String, String)>, messages: Option<&[Message]>) -> Vec<Stri
 mod tests {
     use super::*;
 
-    fn sent(texts: &[&str]) -> Vec<(String, String)> {
-        let label = SteerSource::Harness.prefix();
+    fn sent(texts: &[&str]) -> Vec<SentIn> {
+        let source = SteerSource::Harness;
         texts
             .iter()
-            .map(|text| (format!("{label}{text}"), (*text).to_string()))
+            .map(|text| {
+                (
+                    source,
+                    format!("{}{text}", source.prefix()),
+                    (*text).to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn harness(texts: &[&str]) -> Vec<(SteerSource, String)> {
+        texts
+            .iter()
+            .map(|text| (SteerSource::Harness, (*text).to_string()))
             .collect()
     }
 
@@ -95,7 +123,7 @@ mod tests {
         ];
         assert_eq!(
             unseen(sent(&["seen", "late"]), Some(&messages)),
-            vec!["late".to_string()]
+            harness(&["late"])
         );
     }
 
@@ -103,7 +131,23 @@ mod tests {
     fn without_a_conversation_every_notice_runs_again_in_order() {
         assert_eq!(
             unseen(sent(&["first", "second"]), None),
-            vec!["first".to_string(), "second".to_string()]
+            harness(&["first", "second"])
+        );
+    }
+
+    #[test]
+    fn an_unseen_follow_up_keeps_where_it_came_from() {
+        let source = SteerSource::Inbox;
+        let text = "COO2: Footer\n(inbox message 1a from COO2, coordinator)\n\nKeep the tabs.";
+        let sent = vec![(
+            source,
+            format!("{}{text}", source.prefix()),
+            text.to_string(),
+        )];
+        let messages = vec![Message::user("task")];
+        assert_eq!(
+            unseen(sent, Some(&messages)),
+            vec![(SteerSource::Inbox, text.to_string())]
         );
     }
 }

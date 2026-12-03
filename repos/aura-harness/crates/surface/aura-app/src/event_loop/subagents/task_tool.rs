@@ -227,7 +227,12 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
              `placement` to start one elsewhere: `cloud` for heavy or long work that \
              should have a machine of its own in a local channel, `local` for work that \
              needs this computer's files, tools or sign-ins in a cloud channel. It keeps \
-             running there for later work.\n\
+             running there for later work. Work for a busy member (`to`) reaches it as \
+             `delivery` says: `inject` adds it to its running turn at its next step, \
+             for a correction or clarification of the task it is on (the default for \
+             a member working on your task); `interrupt` stops that turn and starts \
+             again on this, only when its current direction is wrong and every further \
+             step is waste; `queue` waits until its turn ends.\n\
              Permanent agents:\n{}",
             catalog.join("\n")
         ),
@@ -269,6 +274,11 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             "withdraw": {
                 "type": "boolean",
                 "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. `subject` and `prompt` may then say why."
+            },
+            "delivery": {
+                "type": "string",
+                "enum": ["inject", "interrupt", "queue"],
+                "description": "How the work reaches a member in `to` that is busy: `inject` into its running turn at its next step (corrections and clarifications of the task it is on), `interrupt` its turn and restart on this (its direction is wrong), or `queue` until its turn ends. Default: `inject` while it works on a task of yours, `queue` otherwise. A member that isn't working starts at once. `fresh` work is always queued."
             },
             "placement": {
                 "type": "string",

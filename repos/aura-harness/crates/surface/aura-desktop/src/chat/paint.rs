@@ -129,11 +129,13 @@ impl ChatPainter {
     ) {
         self.laid = Laid::default();
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
+        // Before a thumbnail's clear below: the fold takes the block as
+        // painted before the click from the blocks kept.
+        self.start_fold(canvas);
         if self.thumbs.take_ready() {
             // Blocks painted with a placeholder get their thumbnail.
             self.blocks.clear();
         }
-        self.start_fold(canvas);
         let space = Spacing::of(&metrics);
         let [_, top, _, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
         // The text keeps to the grid's column: the chat's side padding,
@@ -253,6 +255,13 @@ impl ChatPainter {
     /// come soon to show them.
     pub fn waiting(&self) -> bool {
         self.thumbs.waiting()
+    }
+
+    /// Block until the thumbnails asked for are decoded; the next frame
+    /// takes them.
+    #[cfg(test)]
+    pub fn wait_for_thumbnails(&mut self) {
+        self.thumbs.wait_decoded();
     }
 
     /// Drop the painted blocks unless they were painted with `basis`. A

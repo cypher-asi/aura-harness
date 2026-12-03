@@ -62,6 +62,9 @@ pub(crate) struct Keeper {
     outbox: Mutex<Vec<SavedNotice>>,
     /// The loop's part as of its last save
     loop_part: Mutex<LoopPart>,
+    /// Inbox mail sent into a running turn, by agent: it stays in the
+    /// outbox until that turn ends ([`turn_ended`])
+    in_turn: Mutex<Vec<(AgentId, String)>>,
 }
 
 impl Keeper {
@@ -92,6 +95,31 @@ pub(in crate::event_loop) fn delivered(hub: &AgentHub, to: AgentId, prompt: &str
         .position(|saved| saved.to == to && saved.prompt == prompt)
     {
         outbox.remove(at);
+    }
+}
+
+/// The inbox message `prompt` went into `to`'s running turn: it stays in
+/// the outbox until that turn ends ([`turn_ended`]), so a restart
+/// meanwhile sends it again rather than losing it. By the turn's end the
+/// model saw it, and its conversation keeps it, or it waits in the
+/// agent's queue again.
+pub(super) fn keep_until_turn_ends(hub: &AgentHub, to: AgentId, prompt: &str) {
+    lock(&hub.inbox.saved.in_turn).push((to, prompt.to_string()));
+}
+
+/// `agent`'s turn ended: the inbox mail sent into it leaves the outbox
+/// ([`keep_until_turn_ends`]).
+pub(in crate::event_loop) fn turn_ended(hub: &AgentHub, agent: AgentId) {
+    let ended: Vec<String> = {
+        let mut in_turn = lock(&hub.inbox.saved.in_turn);
+        let (ended, kept) = std::mem::take(&mut *in_turn)
+            .into_iter()
+            .partition(|(to, _)| *to == agent);
+        *in_turn = kept;
+        ended.into_iter().map(|(_, prompt)| prompt).collect()
+    };
+    for prompt in ended {
+        delivered(hub, agent, &prompt);
     }
 }
 
