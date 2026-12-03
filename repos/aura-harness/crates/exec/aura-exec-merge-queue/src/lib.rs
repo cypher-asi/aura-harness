@@ -39,6 +39,7 @@
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
 //!   asks for it, and narrowing down a failed one.
+//! - [`waiting`]: what each open entry waits for, in a sentence.
 
 mod batch;
 pub mod changelog;
@@ -78,6 +79,7 @@ mod state;
 mod store;
 mod target;
 pub mod union_files;
+mod waiting;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
 pub use checks::{BASE_ENV, BATCH_ENV};
@@ -97,3 +99,4 @@ pub use state::{
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
 pub use union_files::UnionFiles;
+pub use waiting::waits;

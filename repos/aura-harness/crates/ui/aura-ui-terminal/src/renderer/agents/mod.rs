@@ -1,8 +1,7 @@
 //! The agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS header
 //! bar ending in ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench,
-//! over a section per list, the open one showing the list of the app in
-//! front, one module per app. A tab and its section's heading open the
-//! same list.
+//! over the list of the app in front and nothing else, one module per
+//! app.
 //!
 //! Every app lays its rows out alike, so names line up from one app to
 //! the next (drawn here without the row's inset):
@@ -33,7 +32,6 @@ mod bench;
 pub(super) mod channels;
 mod drop_marks;
 mod integrations;
-mod sections;
 mod workflows;
 
 pub(super) use workflows::{ignition_text, last_run_text, next_run_text};
@@ -52,22 +50,18 @@ use crate::{
 use ratatui::{layout::Rect, Frame};
 
 /// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
-/// header bar ending in the icon tabs, over its sections, the channels,
-/// the live agents, the roster of permanent agents, the workflows, the
-/// integrations, the benchmarks and the archived agents, one open at a
-/// time (see [`sections`]): the shown tab's.
+/// header bar ending in the icon tabs, over the shown tab's list alone:
+/// the channels, the live agents, the roster of permanent agents, the
+/// workflows, the integrations, the benchmarks or the archived agents.
+/// The body holds no heading for any other tab; the bar is the only way
+/// to them.
 pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let panel = area;
     let (bar, area) = header::split(area, app.host_chrome());
     let header = agents_header(app, bar);
     header::show(frame, app, (Pane::Agents, panel, bar), &header, theme);
 
-    let Some(inner) = render_body_block(frame, area, header.hosted, theme) else {
-        return;
-    };
-    let layout = sections::layout(inner, app.agents_tab());
-    sections::render_headings(frame.buffer_mut(), &layout, app, theme);
-    let Some(body) = layout.body else {
+    let Some(body) = render_body_block(frame, area, header.hosted, theme) else {
         return;
     };
     match app.agents_tab() {

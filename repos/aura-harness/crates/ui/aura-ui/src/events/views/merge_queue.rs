@@ -88,6 +88,11 @@ pub struct MergeEntryView {
     /// own push
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found_on_github: bool,
+    /// What it waits for, in a sentence, while it waits or runs: `waits
+    /// behind q16`, `being built and tested on the cloud runner`. `None`
+    /// once it finished, and in views from before it was sent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
 }
 
 /// A repo's merge queue.

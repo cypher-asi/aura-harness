@@ -139,8 +139,23 @@ fn a_hosted_copy_button_still_copies_its_code() {
 }
 
 #[test]
-fn the_section_headings_chevrons_are_hosted_in_place() {
-    let (plain, hosted) = twin(|_| {});
+fn a_lists_fold_headings_chevrons_are_hosted_in_place() {
+    // Two channel groups, the second folded: an open and a folded
+    // heading, the shared foldable list heading.
+    let grouped = |hosted: bool| {
+        let mut app = super::channels::channels_app();
+        app.set_host_icons(hosted);
+        let open = app.add_channel_group().expect("room for a group");
+        assert!(app.move_channel_to_group("c1", Some(&open)));
+        let folded = app.add_channel_group().expect("room for a group");
+        app.toggle_channel_group(&folded);
+        app
+    };
+    let (mut plain, mut hosted) = (grouped(false), grouped(true));
+    let (plain, hosted) = (
+        render_buffer(&mut plain, 120),
+        render_buffer(&mut hosted, 120),
+    );
     assert_has(
         &icons_in_place(&plain, &hosted),
         &[Icon::FoldOpen, Icon::FoldClosed],
@@ -179,8 +194,8 @@ fn a_channels_info_headings_are_hosted_in_place() {
     );
     let found = icons_in_place(&plain, &hosted);
     assert!(
-        found.iter().filter(|&&icon| icon == Icon::FoldOpen).count() > 2,
-        "the info sections and the open section heading: {found:?}"
+        found.iter().filter(|&&icon| icon == Icon::FoldOpen).count() > 1,
+        "the info sections: {found:?}"
     );
     // The hosted panel's view draws the same cells as the grid.
     let mut app = plain_app();

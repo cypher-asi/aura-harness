@@ -11,10 +11,11 @@
 use crate::gateway::RouterState;
 use aura_engine::automaton::AutomatonBridge;
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::response::Response;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::{info, warn};
@@ -46,6 +47,7 @@ pub(in crate::gateway) async fn run_ws_handler(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
     Path(run_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     State(state): State<RouterState>,
 ) -> Response {
     if let Some(rejection) = run_ws_auth_rejection(&state, &headers, &run_id) {
@@ -54,6 +56,9 @@ pub(in crate::gateway) async fn run_ws_handler(
     let Some(permit) = acquire_run_ws_slot(&state, &run_id) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let mark_replay = query
+        .get(crate::protocol::MARK_REPLAY_QUERY)
+        .is_some_and(|value| value == "true" || value == "1");
 
     // Part C dispatch: chat runs live in `chat_runs` (a driver task
     // owns the session); automaton runs are looked up via the bridge.
@@ -70,7 +75,8 @@ pub(in crate::gateway) async fn run_ws_handler(
     {
         return ws
             .on_upgrade(move |socket| async move {
-                crate::gateway::session::handle_chat_ws_attach(socket, handle, run_id).await;
+                crate::gateway::session::handle_chat_ws_attach(socket, handle, run_id, mark_replay)
+                    .await;
                 drop(permit);
             })
             .into_response();

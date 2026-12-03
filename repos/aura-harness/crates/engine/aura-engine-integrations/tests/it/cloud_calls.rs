@@ -38,6 +38,7 @@ fn echo(id: &str, cloud_tools: CloudTools) -> Arc<dyn Integration> {
         input_schema: serde_json::json!({"type": "object"}),
         effect: ToolEffect::Read,
         timeout: None,
+        on_node: None,
     }];
     manifest.cloud_tools = cloud_tools;
     Arc::new(Echo { manifest })
@@ -178,13 +179,13 @@ async fn a_key_from_the_hubs_environment_works_without_a_vault_entry() {
 }
 
 #[test]
-fn of_the_built_ins_only_runpod_runs_for_cloud_agents() {
+fn of_the_built_ins_runpod_and_render_network_run_for_cloud_agents() {
     use aura_engine_integrations::builtin::{builtin, BuiltinOptions};
     let on_hub: Vec<String> = builtin(BuiltinOptions::default())
         .iter()
         .filter(|integration| integration.manifest().cloud_tools == CloudTools::OnHub)
         .map(|integration| integration.manifest().id.to_string())
         .collect();
-    // Render Network waits for R4 (`docs/render-network-and-vault.md`).
-    assert_eq!(on_hub, ["runpod"]);
+    // Render Network since R4 (`docs/render-network-and-vault.md`).
+    assert_eq!(on_hub, ["runpod", "render-network"]);
 }

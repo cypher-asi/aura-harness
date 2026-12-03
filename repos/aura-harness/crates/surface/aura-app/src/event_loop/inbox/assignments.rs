@@ -2,9 +2,10 @@
 //! members ([`AssignTool`]).
 
 use super::*;
+use aura_exec_tools::todo::ASSIGNED_TO;
 
 /// What `assign` is called with.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct AssignArgs {
     /// Code of the member to give the work to
     #[serde(default)]
@@ -30,6 +31,11 @@ pub(crate) struct AssignArgs {
     /// ([`super::placement`])
     #[serde(default)]
     pub placement: Option<aura_store_db::ChannelPlacement>,
+    /// How the work reaches `to` when it is busy; unset, a fix or tweak of
+    /// the task it is on goes into its running turn
+    /// ([`super::follow_up`])
+    #[serde(default)]
+    pub delivery: Option<DeliveryMode>,
 }
 
 /// `assign`: how a channel's coordinator hands work to the channel's
@@ -116,19 +122,19 @@ async fn assign_now(
         return take_back(hub, caller, &circle, &args);
     }
     let brief = brief_of(&args)?;
+    refuse_fresh_follow_up(&args)?;
     super::placement::refuse_moving(&args)?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
     let fresh = starts_fresh(new, &args);
-    let sent = send(
-        hub,
-        &circle,
-        InboxKind::Assignment,
-        &peer,
+    let letter = Letter {
         subject,
-        brief,
-        args.todo_id.as_deref(),
-    );
+        todo: args.todo_id.as_deref(),
+        delivery: args.delivery,
+        fresh,
+        ..Letter::new(InboxKind::Assignment, brief)
+    };
+    let sent = send_letter(hub, &circle, &peer, letter);
     let mut taken_from = Vec::new();
     if sent.is_ok() {
         if fresh {
@@ -141,10 +147,10 @@ async fn assign_now(
     }
     // A new member shows even when its work could not be sent.
     hub.send_agent_list().await;
-    sent?;
-    let status = status_of(hub, &peer, new);
+    let sent = sent?;
+    let status = status_of(hub, &peer, new, sent.mode);
     let mut said = format!(
-        "Assigned to {} ({status}).{} Its report will arrive in your inbox.",
+        "{ASSIGNED_TO}{} ({status}).{} Its report will arrive in your inbox.",
         peer.agent.full(),
         super::placement::placement_note(args.placement.filter(|_| new))
     );
@@ -241,15 +247,21 @@ pub(super) fn named(field: Option<&str>) -> Option<String> {
 }
 
 /// How soon the member `peer`, `new` or not, starts the work assigned:
-/// behind what already waits in its queue when it is busy.
-fn status_of(hub: &AgentHub, peer: &Peer, new: bool) -> String {
+/// when it is busy, as `mode` gets it there ([`super::follow_up`]).
+fn status_of(hub: &AgentHub, peer: &Peer, new: bool, mode: DeliveryMode) -> String {
     let agent = peer.agent.agent_id;
     if new {
         "new member".into()
     } else if hub.is_working(agent) {
-        match hub.standing.queued(agent).unwrap_or(0) {
-            0 => "busy: it starts when free".into(),
-            ahead => format!("busy, {ahead} queued ahead: it starts after those"),
+        match (mode, hub.standing.queued(agent).unwrap_or(0)) {
+            (DeliveryMode::Inject, _) => "busy: added to its running turn at its next step".into(),
+            (DeliveryMode::Interrupt, _) => {
+                "busy: its running turn stops and restarts on this".into()
+            }
+            (DeliveryMode::Queue, 0) => "busy: it starts when free".into(),
+            (DeliveryMode::Queue, ahead) => {
+                format!("busy, {ahead} queued ahead: it starts after those")
+            }
         }
     } else if let Some(why) = hub.recovery.plan_wait(agent) {
         let until = crate::event_loop::recover::plan_wait_until(&why);
@@ -298,6 +310,26 @@ fn brief_of(args: &AssignArgs) -> Result<&str, String> {
         );
     }
     Ok(brief)
+}
+
+/// Refuse a `fresh` assignment sent into a running turn or stopping one:
+/// a fresh conversation can only start once the member is free.
+///
+/// # Errors
+/// What the coordinator is told.
+fn refuse_fresh_follow_up(args: &AssignArgs) -> Result<(), String> {
+    let into_turn = matches!(
+        args.delivery,
+        Some(DeliveryMode::Inject | DeliveryMode::Interrupt)
+    );
+    if args.fresh == Some(true) && into_turn {
+        return Err(
+            "assign: `fresh` work starts a new conversation, so it can only wait for \
+             the member's turn to end; drop `fresh`, or set `delivery` to `queue`"
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 /// Whether the work `args` assign starts its member (`new` when just

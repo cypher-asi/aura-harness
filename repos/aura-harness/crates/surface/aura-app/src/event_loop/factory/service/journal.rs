@@ -12,11 +12,17 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// Which repo `repo_queue` lands: its GitHub slug, else its folder.
+/// Which repo `repo_queue` lands: `owner/name` on GitHub, else its
+/// `origin`'s key, else its folder.
 fn repo_of(repo_queue: &RepoQueue) -> String {
-    repo_queue.slug.as_ref().map_or_else(
+    repo_queue.origin.as_deref().map_or_else(
         || repo_queue.queue.repo().top.display().to_string(),
-        |slug| format!("{}/{}", slug.owner, slug.name),
+        |origin| {
+            origin
+                .strip_prefix("github.com/")
+                .unwrap_or(origin)
+                .to_string()
+        },
     )
 }
 

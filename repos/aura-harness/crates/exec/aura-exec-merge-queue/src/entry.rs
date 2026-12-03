@@ -251,11 +251,19 @@ pub struct MergeEntry {
     /// target too ([`crate::HoldKind::TargetBroken`])
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked_at: Option<String>,
-    /// A later entry of the same branch that merged after this one
-    /// failed: the failure is history, not something to fix. Set by
-    /// [`crate::QueueState::finish`]; the entry stays `Failed`.
+    /// A later entry of the same branch that replaced this one: it merged
+    /// after this one failed ([`crate::QueueState::finish`]), or it is a
+    /// newer push of the branch that waited beside it
+    /// ([`crate::QueueState::mirror`]). The failure is history, not
+    /// something to fix; the entry stays `Failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<EntryId>,
+    /// Who tests it, when another queue does: the lease owner of the
+    /// cloud runner (`runner:<machine>`) whose run this queue mirrors
+    /// ([`crate::QueueState::mirror`]). A running entry without it runs
+    /// in this queue's own processor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_by: Option<String>,
 }
 
 impl MergeEntry {
@@ -393,6 +401,7 @@ mod tests {
             }),
             parked_at: Some("feedc0de".to_string()),
             superseded_by: Some(EntryId::from_seq(9)),
+            tested_by: Some("runner:m1".to_string()),
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);

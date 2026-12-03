@@ -70,6 +70,11 @@ pub enum RemoteEvent {
     /// asked for, shows no more than how it ends: its chat shows the
     /// turn from the record instead.
     Copied,
+    /// A socket attached to the turn again finished replaying what the
+    /// run sent before, and the record was copied up to now: the chat is
+    /// shown from the record as it stands, and the turn's events stream
+    /// live from here on, starting with those of the step under way.
+    CaughtUp,
     /// The turn ended, with the session's usage and context so far
     /// (empty for a turn that ended while no hub watched).
     Done(Box<SessionUsage>),
@@ -425,9 +430,11 @@ async fn start_run(
 }
 
 /// Open the event stream of chat run `run_id` on `node`: its history
-/// first, then what it sends from now on.
+/// first, then the [`aura_core_protocol::PROGRESS_REPLAYED`] marker from
+/// a node that sends it, then what it sends from now on.
 pub(super) async fn connect_run(node: &NodeClient, run_id: &str) -> CloudResult<NodeSocket> {
-    let url = ws_url(node.base(), &format!("/stream/{run_id}"));
+    let marker = aura_core_protocol::MARK_REPLAY_QUERY;
+    let url = ws_url(node.base(), &format!("/stream/{run_id}?{marker}=true"));
     let connect = tokio_tungstenite::connect_async(ws_request(&url, node.token())?);
     match tokio::time::timeout(NODE_TIMEOUT, connect).await {
         Ok(Ok((socket, _))) => Ok(socket),

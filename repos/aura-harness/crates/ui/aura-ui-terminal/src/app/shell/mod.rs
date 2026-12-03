@@ -49,8 +49,8 @@ impl ShellApp {
     /// Every app, in the dock's order, left to right.
     pub const ALL: [Self; 3] = [Self::Home, Self::Profile, Self::Settings];
 
-    /// The app's name, as the title bars show it and the dock writes it
-    /// beside its icon under the pointer.
+    /// The app's name, as the title bars show it. The dock shows the
+    /// icon alone and writes no name, not even under the pointer.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

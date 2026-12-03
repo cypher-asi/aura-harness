@@ -11,6 +11,7 @@ fn send_to_agent_requires_control_capability() {
         content: "hello".into(),
         attachments: None,
         subject: None,
+        delivery: None,
     };
     let err = SendToAgentTool::evaluate(&ctx(caller), &input).unwrap_err();
     assert!(err.to_string().contains("permissions:"), "got: {err}");
@@ -31,6 +32,7 @@ fn send_to_agent_denies_out_of_scope_target() {
         content: "hello".into(),
         attachments: None,
         subject: None,
+        delivery: None,
     };
     let err = SendToAgentTool::evaluate(&ctx(caller), &input).unwrap_err();
     assert!(err.to_string().contains("permissions:"), "got: {err}");
@@ -51,6 +53,7 @@ fn send_to_agent_allows_in_scope_target() {
         content: "hello".into(),
         attachments: None,
         subject: None,
+        delivery: None,
     };
     let outcome = SendToAgentTool::evaluate(&ctx(caller), &input).unwrap();
     assert_eq!(outcome.target_agent_id, "target-id");
@@ -72,6 +75,7 @@ fn send_to_agent_universe_scope_allows_any_target() {
         content: "hi".into(),
         attachments: None,
         subject: None,
+        delivery: None,
     };
     assert!(SendToAgentTool::evaluate(&ctx(caller), &input).is_ok());
 }

@@ -293,6 +293,17 @@ hub without a boxd key.
   - A repo's queue is keyed by its common git dir. Every worktree and
     clone path of the repo inside the hub therefore shares one queue and
     one processor.
+  - A separate full clone (a common git dir of its own) whose `origin` is
+    the same repo shares it too: a push from it goes to the queue of the
+    channel project's repo it is a clone of, and a clone's QUEUE tab
+    shows that queue (`factory/repos.rs` `queue_repo`, `RepoKey`). The
+    `origin` is compared normalized: `github.com/<owner>/<name>` for any
+    form of a GitHub URL, host and path for another host, the canonical
+    path for a local one (`aura_exec_merge_queue::forge::origin_key`).
+    Each queue with a cloud runner starts the runner, and each start
+    hands it a fresh token that knocks out the other queue's, so two
+    queues of one repo fought with `401 Unauthorized` errors until a clone
+    shared its repo's queue.
   - Only a `Processor` lands entries, and one exists per repo: it holds an
     OS lock on `merge-queue.lock` for as long as it lives. The lock goes
     with its process however that ends, so nothing refreshes it and no
@@ -712,11 +723,66 @@ to open a pull request. Three things keep them in the queue:
   - Archiving a member removes its worktree if it holds no uncommitted
     work, and keeps it otherwise. The branch and its commits always
     stay. Restoring the member adds the worktree back on its branch.
+  - A member folder is a worktree or nothing. A folder under
+    `worktrees/` without a `.git` of its own is no checkout: git there
+    walks up to whatever repository holds the data dir, which is the
+    user's checkout when the app runs from it, on `main`. The app made
+    such folders: viewing an archived member re-created its folder empty,
+    a remove that failed halfway left one, and restoring only re-added a
+    worktree whose folder was gone. Now every session open
+    (`agents/worktrees.rs` `session_folder`) and every restore makes a
+    member worktree without `.git` again first: an empty folder is
+    removed, one with files is moved aside to `<id>.stray-<unix secs>`,
+    stale registrations are pruned (`git worktree prune`), the worktree
+    is added on the member's branch, and git must then find the worktree
+    itself as its top. A session never opens in a member folder that
+    can't be made a worktree again. Nothing creates a missing member
+    folder any more.
+  - A member a coordinator spawns with `task` gets its worktree when it
+    joins the channel, and its first session opens only after that, in
+    the worktree (`subagents/spawn.rs` `open_instance`). It used to open
+    first, in the coordinator's folder, the user's checkout, and often
+    worked there until the app restarted.
+  - The git tools guard the user's checkout
+    (`aura-exec-tools/src/git_tool/checkout.rs`). Every one of
+    `git_commit`, `git_push`, `git_commit_push`, `git_ship` and
+    `git_start_task` refuses a workspace without a `.git` of its own.
+    For a channel agent (coordinators and subagents included) the hub
+    also sets a `CheckoutGuard`: the tools refuse the repository top of
+    any project folder, the user's own checkouts, and refuse to commit
+    while `HEAD` is on `main`, `master` or the queue's target. Every
+    refusal comes before anything is staged, and says what to do.
   - A project folder outside git, or a repository with no commit yet,
     keeps the old shared folder. There the hub still doesn't ask an
     agent to ship in a folder another member shares.
+  - A member a coordinator adds with `manage_members` is not added when
+    its worktree can't be made. One that joins through a `task` spawn
+    shares the project folder then (logged), and the guard keeps its
+    commits out of it.
   - A member that joined before worktrees existed keeps the project
     folder it was given; nothing moves it.
+
+### Decisions (agent workspaces and one queue per repo)
+
+The user can change these; each is the safe default chosen.
+
+- **Strays are moved aside, never deleted.** A member folder that lost
+  its `.git` but holds files goes to `<id>.stray-<unix secs>` next to it,
+  with a warning, before the worktree is made again.
+- **Channel agents never commit in the user's checkout.** That includes
+  coordinators and members of older channels that still work in the
+  project folder: they get a clear error and work from their own
+  worktree. Agents outside channels, the dev loop and cloud nodes keep
+  working as before; only the missing-`.git` refusal applies to them,
+  and git failed there already.
+- **A spawn that can't get a worktree still runs.** The `task` join path
+  warns and shares the project folder, protected by the guard;
+  `manage_members` refuses instead.
+- **Clones are matched by `origin`.** A clone whose `origin` points at
+  the user's checkout (not GitHub) gets another key and keeps its own
+  queue, as before; that case starts no runner. When two clones both
+  have queue files, the one opened first keeps landing and the other's
+  file is left as it is.
 
 ## 8. Fewer conflicts between parallel agents
 

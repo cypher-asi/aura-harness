@@ -3,13 +3,12 @@
 //!
 //! ## Invariants
 //!
-//! - A repo has one queue and one processor in this process, keyed by
-//!   its common git dir, so every worktree path of a repo shares them.
-//!   A separate clone of a GitHub repo that has a queue (its own common
-//!   dir, the same `origin`) shares that queue too: each queue starts its
-//!   own cloud runner, and every start claims the runner's machine anew,
-//!   which revokes the token any other queue's link to it holds. The
-//!   queue's file lock keeps other processes out.
+//! - A repo has one queue, one processor and one cloud runner in this
+//!   process, keyed by its common git dir, so every worktree of a repo
+//!   shares them; a separate clone of it (a common dir of its own, the
+//!   same `origin`) shares them too ([`super::repos::queue_repo`]), its
+//!   common dir kept as another key of the same queue. The queue's file
+//!   lock keeps other processes out.
 //! - Queues of the channels' projects that have a queue file are opened
 //!   at start, which recovers what a crash left and resumes processing.
 //! - A failed merge goes back to the agent that pushed it as an urgent
@@ -21,6 +20,7 @@
 
 mod coordinators;
 mod journal;
+mod open;
 mod reports;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 pub(crate) use journal::queues_now;
@@ -29,8 +29,8 @@ use super::notes::queued_note;
 use super::observe::{self, ObservedPush};
 use super::pages::{self, Windows};
 use super::repos::{
-    channel_folders, channels_on, coordinators_on, forge_of, has_queue_file, project_clone_of,
-    project_folders,
+    channel_folders, channels_on, coordinators_on, has_queue_file, project_folders, queue_repo,
+    RepoKey,
 };
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::channels::system;
@@ -38,10 +38,9 @@ use crate::event_loop::handlers::system_message;
 use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::forge::{origin_slug, RepoSlug};
+use aura_exec_merge_queue::forge::origin_key;
 use aura_exec_merge_queue::{
-    Enqueued, GitIntegrator, HoldKind, Limits, MergeQueue, MergeRequest, MergeStatus, Origin,
-    QueueConfig, QueueEvent, RepoPaths,
+    Enqueued, HoldKind, MergeQueue, MergeRequest, MergeStatus, Origin, QueueEvent, RepoPaths,
 };
 use aura_ui::events::ChannelCommand;
 use aura_ui::UiCommand;
@@ -56,11 +55,39 @@ use tracing::{info, warn};
 struct RepoQueue {
     queue: MergeQueue,
     target: String,
-    /// The GitHub repo its `origin` is, when it is on github.com
-    slug: Option<RepoSlug>,
     /// Its cloud runner, unless `AURA_QUEUE_RUNNER` is off, the repo
     /// isn't on GitHub or no boxd key is set
     runner: Option<Arc<super::runner::RunnerHook>>,
+    /// Its `origin`'s key, which its clones share
+    origin: Option<String>,
+}
+
+impl RepoQueue {
+    /// The repo it lands in, as its channels and coordinators are found.
+    fn key(&self) -> RepoKey<'_> {
+        RepoKey {
+            common: &self.queue.repo().common,
+            origin: self.origin.as_deref(),
+        }
+    }
+}
+
+/// The open queue of the repo whose common dir is `common`, or of one
+/// whose `origin` is `origin`: the repo `common` is a clone of.
+fn known(
+    queues: &HashMap<PathBuf, Arc<RepoQueue>>,
+    common: &std::path::Path,
+    origin: Option<&str>,
+) -> Option<Arc<RepoQueue>> {
+    queues
+        .get(common)
+        .or_else(|| {
+            let origin = origin?;
+            queues
+                .values()
+                .find(|found| found.origin.as_deref() == Some(origin))
+        })
+        .cloned()
 }
 
 /// Every repo's queue.
@@ -175,22 +202,26 @@ impl QueueService {
         let Some((_, folder)) = folders.into_iter().find(|(id, _)| id == channel_id) else {
             return;
         };
-        let Ok(repo) = RepoPaths::of(&folder).await else {
+        let Ok(repo) = queue_repo(&self.hub, &folder).await else {
             return;
         };
-        let known = self.queues.lock().await.get(&repo.common).cloned();
-        let repo_queue = match known {
-            Some(found) => found,
-            None if has_queue_file(&repo).await => match self.queue_for(repo).await {
-                Ok(opened) => opened,
-                Err(why) => {
-                    warn!(%channel_id, %why, "Could not open a channel's merge queue");
-                    return;
-                }
-            },
-            None => return,
-        };
-        self.publish(&repo_queue).await;
+        match self.existing(repo).await {
+            Ok(Some(repo_queue)) => self.publish(&repo_queue).await,
+            Ok(None) => {}
+            Err(why) => warn!(%channel_id, %why, "Could not open a channel's merge queue"),
+        }
+    }
+
+    /// The queue of `repo`, or of the repo it is a clone of: the one open,
+    /// else opened when `repo` has a queue file. `Ok(None)` for neither.
+    async fn existing(self: &Arc<Self>, repo: RepoPaths) -> Result<Option<Arc<RepoQueue>>, String> {
+        let origin = origin_key(&repo.top).await;
+        let found = known(&*self.queues.lock().await, &repo.common, origin.as_deref());
+        match found {
+            Some(found) => Ok(Some(found)),
+            None if has_queue_file(&repo).await => self.queue_for(repo).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Queue `observed` in the queue of the repo its agent works in.
@@ -205,8 +236,9 @@ impl QueueService {
             return;
         };
         let queued = async {
-            let repo = RepoPaths::of(&folder).await.map_err(|e| e.to_string())?;
-            let repo = self.repo_for_push(repo).await;
+            let repo = queue_repo(&self.hub, &folder)
+                .await
+                .map_err(|e| e.to_string())?;
             let repo_queue = self.queue_for(repo).await?;
             let request = MergeRequest {
                 push,
@@ -234,16 +266,6 @@ impl QueueService {
             info!(%agent, %note, "Push queued");
             ui.send(system_message(note)).await;
         }
-    }
-
-    /// The repo whose queue a push made in `repo` goes to: `repo`, unless
-    /// it has no queue yet and is a separate clone of a channel project's
-    /// repo ([`project_clone_of`]), whose queue it then shares.
-    async fn repo_for_push(&self, repo: RepoPaths) -> RepoPaths {
-        if self.queues.lock().await.contains_key(&repo.common) {
-            return repo;
-        }
-        project_clone_of(&self.hub, &repo).await.unwrap_or(repo)
     }
 
     /// Drop what waits in `agent`'s queue about `branch`'s entry
@@ -274,52 +296,26 @@ impl QueueService {
         });
     }
 
-    /// The queue of `repo`, opened (and its processor started) the first
-    /// time; the open queue of the same GitHub repo when `repo` is a
-    /// separate clone of it.
+    /// The queue of `repo`, opened (and its processor, scan and runner
+    /// started) the first time. A clone of a repo whose queue is open gets
+    /// that queue, its common dir kept as another key of it: a repo never
+    /// gets a second queue, nor its runner a second start.
     async fn queue_for(self: &Arc<Self>, repo: RepoPaths) -> Result<Arc<RepoQueue>, String> {
         let mut queues = self.queues.lock().await;
         if let Some(found) = queues.get(&repo.common) {
             return Ok(Arc::clone(found));
         }
-        let slug = origin_slug(&repo.top).await;
-        if let Some(found) = open_on(&queues, slug.as_ref()) {
-            info!(clone = %repo.top.display(), repo = %found.queue.repo().top.display(), "A clone of a repo with a merge queue shares its queue");
-            return Ok(Arc::clone(found));
+        let origin = origin_key(&repo.top).await;
+        if let Some(found) = known(&queues, &repo.common, origin.as_deref()) {
+            info!(
+                clone = %repo.top.display(),
+                repo = %found.queue.repo().top.display(),
+                "A clone shares its repo's merge queue; a queue file of its own is left as it is"
+            );
+            queues.insert(repo.common.clone(), Arc::clone(&found));
+            return Ok(found);
         }
-        // The target as committed on main, so every worktree agrees; the
-        // checks come from each entry's target commit, not this folder.
-        let target = aura_exec_merge_queue::resolve_target(&repo.top).await;
-        let config = QueueConfig::unchecked(&target);
-        let mut integrator = GitIntegrator::new(repo.clone(), config.clone());
-        let forge = slug.as_ref().map(forge_of);
-        if let Some(forge) = &forge {
-            integrator = super::repos::on_github(integrator, forge);
-        }
-        // Each merge commit credits its agent and the user, as local
-        // agents' own commits do.
-        integrator = integrator.with_credit(Arc::new(|code: Option<&str>| {
-            crate::integrations::get()?.local_credit(code)
-        }));
-        // A cloud runner lands a repo on GitHub; any other lands here.
-        let runner = match &forge {
-            Some(forge) => super::runner::RunnerHook::from_env(&repo, Arc::clone(forge) as _).await,
-            None => None,
-        };
-        if let Some(runner) = &runner {
-            integrator = integrator.with_lease(runner.lease());
-        }
-        let integrator = Arc::new(integrator);
-        let queue = MergeQueue::open(repo.clone(), integrator, Limits::default())
-            .await
-            .map_err(|e| e.to_string())?;
-        info!(repo = %repo.top.display(), target = %config.target, "Merge queue opened");
-        let repo_queue = Arc::new(RepoQueue {
-            queue,
-            target: config.target,
-            slug,
-            runner,
-        });
+        let (repo_queue, forge) = open::open_queue(repo.clone(), origin).await?;
         queues.insert(repo.common.clone(), Arc::clone(&repo_queue));
         drop(queues);
         journal::opened(&repo_queue);
@@ -424,7 +420,7 @@ impl QueueService {
     /// runner lands merges.
     async fn publish(&self, repo_queue: &RepoQueue) {
         let queue = &repo_queue.queue;
-        let channels = channels_on(&self.hub, &queue.repo().common).await;
+        let channels = channels_on(&self.hub, repo_queue.key()).await;
         let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
         let says = repo_queue.runner.as_ref().map(|runner| runner.says());
@@ -446,17 +442,6 @@ impl QueueService {
             crate::event_loop::channels::send_channels(&self.hub).await;
         }
     }
-}
-
-/// The open queue of `queues` on the GitHub repo `slug`, if any.
-fn open_on<'a>(
-    queues: &'a HashMap<PathBuf, Arc<RepoQueue>>,
-    slug: Option<&RepoSlug>,
-) -> Option<&'a Arc<RepoQueue>> {
-    let slug = slug?;
-    queues
-        .values()
-        .find(|open| open.slug.as_ref() == Some(slug))
 }
 
 /// Until what the QUEUE tab says of `runner` changed; never, without one.

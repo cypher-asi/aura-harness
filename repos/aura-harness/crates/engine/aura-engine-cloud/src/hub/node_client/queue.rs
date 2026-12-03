@@ -3,9 +3,10 @@
 
 use super::NodeClient;
 use aura_exec_merge_queue::runner::{
-    ActAnswer, ActRequest, EnqueueAnswer, Handoff, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi, RunnerError,
+    RunnerPage, RunnerSpec,
 };
-use aura_exec_merge_queue::{MergeEntry, MergeRequest};
+use aura_exec_merge_queue::MergeEntry;
 
 fn runner_error(error: &crate::CloudError) -> RunnerError {
     RunnerError(error.to_string())
@@ -20,7 +21,7 @@ impl RunnerApi for NodeClient {
             .map_err(|e| runner_error(&e))
     }
 
-    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
+    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         let url = format!("{}/v1/queue/entries", self.base);
         self.read("queue enqueue", self.http.post(url).json(request))
             .await

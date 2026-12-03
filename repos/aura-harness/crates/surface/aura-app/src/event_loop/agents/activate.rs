@@ -29,23 +29,22 @@ pub(super) fn open_session_from(
     })
 }
 
-/// Open the registered agent `agent_id` in its project's folder with
-/// `open`.
+/// Open the registered agent `agent_id` in the folder it works in with
+/// `open`: its project's, or its own member worktree, made again first
+/// when it lost its `.git` ([`super::session_folder`]).
 pub(super) fn open_registered(
     hub: &AgentHub,
     agent_id: AgentId,
     open: impl FnOnce(&RegisteredAgent, Option<PathBuf>) -> anyhow::Result<AgentSession>,
 ) -> Result<AgentSession, String> {
-    let (registered, folder) = {
-        let registry = lock(&hub.registry);
-        (
-            registry.find(agent_id).cloned(),
-            registry.project_folder(agent_id),
-        )
-    };
+    let registered = lock(&hub.registry).find(agent_id).cloned();
     let Some(registered) = registered else {
         return Err("Unknown agent".to_string());
     };
+    let folder = super::session_folder(hub, agent_id).map_err(|e| {
+        warn!(error = %e, "A member's worktree is broken; its session is not opened");
+        format!("Could not open agent {}: {e}", registered.name)
+    })?;
     open(&registered, folder).map_err(|e| {
         warn!(error = %e, "Failed to open agent kernel");
         format!("Could not open agent {}: {e}", registered.name)
@@ -130,6 +129,12 @@ pub(crate) fn newer_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<Messag
     if lock(&hub.shown_chats).kept(agent_id, head).is_some() {
         return None;
     }
+    current_chat(hub, agent_id)
+}
+
+/// The chat of `agent_id` as its record has it now, shown already or
+/// not. Reads the record, as [`newer_chat`] does.
+pub(crate) fn current_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<MessageData>> {
     read_for_switch(hub, agent_id, false, true, false).chat
 }
 
@@ -283,8 +288,11 @@ pub(super) async fn show_active_agent(
 
 /// Point the Sandbox panel at the active agent's workspace, creating it
 /// so the panel has something to show before the first tool call. A
-/// cloud agent's workspace is on its machine, which the panel lists, as
-/// is an agent's spawned there.
+/// member worktree that is gone is not created: an empty folder there is
+/// no checkout, and git run in it would reach the checkout around it
+/// (its session makes it a worktree again when it opens). A cloud
+/// agent's workspace is on its machine, which the panel lists, as is an
+/// agent's spawned there.
 pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
     if state.cloud.machine_of(state.active).is_some() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
@@ -295,8 +303,14 @@ pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
         return;
     };
     let workspace = kernel.agent_workspace();
-    if let Err(e) = tokio::fs::create_dir_all(&workspace).await {
-        warn!(path = %workspace.display(), error = %e, "Failed to create agent workspace");
+    let member = crate::isolation::member::is_member_worktree(
+        lock(&state.hub.registry).data_dir(),
+        &workspace,
+    );
+    if !member {
+        if let Err(e) = tokio::fs::create_dir_all(&workspace).await {
+            warn!(path = %workspace.display(), error = %e, "Failed to create agent workspace");
+        }
     }
     let _ = state
         .commands

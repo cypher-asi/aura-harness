@@ -133,8 +133,9 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     subcommands in its `READ_ONLY` list, for the REPO tab). Declared
 #     exception in docs/invariants.md.
 #   * `crates/surface/aura-app/src/isolation/member.rs` — a local channel
-#     member's own worktree: `worktree add` / `worktree remove` / `status` /
-#     `rev-parse`, local only. Declared in docs/invariants.md.
+#     member's own worktree: `worktree add` / `worktree prune` /
+#     `worktree remove` / `status` / `rev-parse`, local only. Declared in
+#     docs/invariants.md.
 #   * `crates/surface/aura-app/src/isolation/mod.rs` — `git worktree add` /
 #     `worktree remove` for the workspace copies `/compare` runs in.
 #     Isolation infrastructure, not a mutating commit/push. Declared

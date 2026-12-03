@@ -69,7 +69,7 @@ impl QueueState {
 
     /// What a push of `branch` at `now` is told while its branch waits:
     /// when it may start, and why.
-    pub(super) fn throttle_note(&self, branch: &str, now: DateTime<Utc>) -> Option<String> {
+    pub(crate) fn throttle_note(&self, branch: &str, now: DateTime<Utc>) -> Option<String> {
         let at = self.retry_at(branch).filter(|at| now < *at)?;
         let failures = self
             .entries

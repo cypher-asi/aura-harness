@@ -1,45 +1,30 @@
 //! Where the hub's merge queues are: the channels' repos, their
 //! coordinators, and the forge each repo's PRs live on.
+//!
+//! A repo is known by its common git dir and, across separate clones of
+//! it, by its `origin` ([`RepoKey`]): a clone shares its repo's one queue
+//! and cloud runner ([`queue_repo`]). Two queues of one repo would each
+//! start the runner, and each start hands it a fresh token that knocks
+//! out the other's.
 
 use crate::event_loop::subagents::AgentHub;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::credentials::GitCredentials;
-use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge, RepoSlug};
-use aura_exec_merge_queue::{GitIntegrator, RepoPaths};
+use aura_exec_merge_queue::forge::{origin_key, Forge, GhForge};
+use aura_exec_merge_queue::{GitIntegrator, QueueError, RepoPaths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::info;
 
-/// The forge the PRs of the GitHub repo `slug` (its `origin`'s) live on:
-/// GitHub through `gh` (its own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`).
-/// A repo not on github.com has none and lands entries by push. It is
-/// also the queue's git login: pushes sign in with the token its `gh`
-/// uses.
-pub(super) fn forge_of(slug: &RepoSlug) -> Arc<GhForge> {
+/// The forge the PRs of the repo at `top` live on: GitHub through `gh`
+/// (its own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`) when `origin` is on
+/// github.com; `None` lands entries by push. It is also the queue's git
+/// login: pushes sign in with the token its `gh` uses.
+pub(super) async fn forge_of(top: &Path) -> Option<Arc<GhForge>> {
+    let slug = aura_exec_merge_queue::forge::origin_slug(top).await?;
     info!(repo = %slug, "The merge queue lands this repo through its pull requests");
-    let forge = GhForge::new(slug.clone()).with_token_source(Arc::new(github_token));
-    Arc::new(forge)
-}
-
-/// The repo of a channel's project that `repo` is a separate clone of: a
-/// different common git dir whose `origin` is the same GitHub repo.
-/// `None` when `repo` is a project's repo itself, or no project's repo
-/// is on its GitHub repo.
-pub(crate) async fn project_clone_of(hub: &AgentHub, repo: &RepoPaths) -> Option<RepoPaths> {
-    let slug = origin_slug(&repo.top).await?;
-    let mut found = None;
-    for folder in project_folders(hub).await {
-        let Ok(project) = RepoPaths::of(&folder).await else {
-            continue;
-        };
-        if project.common == repo.common {
-            return None;
-        }
-        if found.is_none() && origin_slug(&project.top).await.as_ref() == Some(&slug) {
-            found = Some(project);
-        }
-    }
-    found
+    let forge = GhForge::new(slug).with_token_source(Arc::new(github_token));
+    Some(Arc::new(forge))
 }
 
 /// `integrator` landing through `gh`'s PRs, and signing its git in with
@@ -95,25 +80,85 @@ pub(super) async fn channel_folders(hub: &AgentHub) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// The channels whose project is in the repo whose common git dir is
-/// `common`.
-pub(super) async fn channels_on(hub: &AgentHub, common: &Path) -> Vec<String> {
+/// A repo as its queue knows it: its common git dir and its `origin`'s
+/// key ([`origin_key`]). A folder is on it when it is in the repo, or in
+/// a separate clone of it (its own common dir, the same `origin`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RepoKey<'a> {
+    /// The common git dir of the repo the queue was opened on
+    pub(super) common: &'a Path,
+    /// Its `origin`'s key; `None` when it has no `origin`
+    pub(super) origin: Option<&'a str>,
+}
+
+impl RepoKey<'_> {
+    /// Whether `repo` is this repo or a clone of it.
+    pub(super) async fn matches(&self, repo: &RepoPaths) -> bool {
+        if repo.common == self.common {
+            return true;
+        }
+        match self.origin {
+            Some(origin) => origin_key(&repo.top).await.as_deref() == Some(origin),
+            None => false,
+        }
+    }
+
+    /// Whether `folder` is in this repo or a clone of it.
+    pub(super) async fn holds(&self, folder: &Path) -> bool {
+        match RepoPaths::of(folder).await {
+            Ok(repo) => self.matches(&repo).await,
+            Err(_) => false,
+        }
+    }
+}
+
+/// The repo whose queue a push from `folder` goes to. A repo has one
+/// queue and one cloud runner, however many clones of it the hub's
+/// agents push from: when `folder`'s repo is, or is a clone of, a
+/// channel project's repo, the queue is that project's (one with a queue
+/// file first, then the first by folder); else `folder`'s own.
+///
+/// # Errors
+/// `folder` is in no git repository.
+pub(crate) async fn queue_repo(hub: &AgentHub, folder: &Path) -> Result<RepoPaths, QueueError> {
+    let own = RepoPaths::of(folder).await?;
+    let origin = origin_key(&own.top).await;
+    let key = RepoKey {
+        common: &own.common,
+        origin: origin.as_deref(),
+    };
+    let mut first = None;
+    for project in project_folders(hub).await {
+        let Ok(repo) = RepoPaths::of(&project).await else {
+            continue;
+        };
+        if !key.matches(&repo).await {
+            continue;
+        }
+        if has_queue_file(&repo).await {
+            return Ok(repo);
+        }
+        first.get_or_insert(repo);
+    }
+    Ok(first.unwrap_or(own))
+}
+
+/// The channels whose project is on the repo `key` names, or a clone
+/// of it.
+pub(super) async fn channels_on(hub: &AgentHub, key: RepoKey<'_>) -> Vec<String> {
     let mut found = Vec::new();
     for (channel_id, folder) in channel_folders(hub).await {
-        if RepoPaths::of(&folder)
-            .await
-            .is_ok_and(|repo| repo.common == common)
-        {
+        if key.holds(&folder).await {
             found.push(channel_id);
         }
     }
     found
 }
 
-/// The coordinators of the channels whose project is in the repo whose
-/// common git dir is `common`.
-pub(super) async fn coordinators_on(hub: &AgentHub, common: &Path) -> Vec<AgentId> {
-    coordinated_channels_on(hub, common)
+/// The coordinators of the channels whose project is on the repo `key`
+/// names, or a clone of it.
+pub(super) async fn coordinators_on(hub: &AgentHub, key: RepoKey<'_>) -> Vec<AgentId> {
+    coordinated_channels_on(hub, key)
         .await
         .into_iter()
         .map(|(coordinator, _)| coordinator)
@@ -123,7 +168,7 @@ pub(super) async fn coordinators_on(hub: &AgentHub, common: &Path) -> Vec<AgentI
 /// [`coordinators_on`], each with the id of the channel it coordinates.
 pub(super) async fn coordinated_channels_on(
     hub: &AgentHub,
-    common: &Path,
+    key: RepoKey<'_>,
 ) -> Vec<(AgentId, String)> {
     let summaries = crate::event_loop::channels::channel_summaries(hub)
         .await
@@ -133,9 +178,7 @@ pub(super) async fn coordinated_channels_on(
         let Some(folder) = channel.project.map(|project| project.folder) else {
             continue;
         };
-        let on_repo = RepoPaths::of(Path::new(&folder))
-            .await
-            .is_ok_and(|repo| repo.common == common);
+        let on_repo = key.holds(Path::new(&folder)).await;
         if let (true, Ok(id)) = (on_repo, AgentId::from_hex(&channel.coordinator_id)) {
             found.push((id, channel.id));
         }

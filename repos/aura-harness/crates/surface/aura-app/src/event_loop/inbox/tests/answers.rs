@@ -137,6 +137,7 @@ async fn a_finished_assignment_reports_back_and_closes_the_coordinators_todo() {
         withdraw: false,
         fresh: None,
         placement: None,
+        delivery: None,
     };
     assign(&fixture.hub, coordinator, args).await.unwrap();
     let [assigned] = take_all(&mut notices).try_into().unwrap();

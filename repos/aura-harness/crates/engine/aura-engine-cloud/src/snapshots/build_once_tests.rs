@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::feed::{SHARED, SHARED_BUILD};
-use super::tests::{builder, project, Shown};
+use super::tests::{builder, git, project, Shown};
 use crate::boot::{BootEvent, BootReporter};
 use crate::fake::FakeProvider;
 use crate::CloudError;
@@ -379,15 +379,8 @@ async fn a_commit_that_failed_to_build_is_not_built_again_until_it_moves() {
 
     // A new commit builds again.
     std::fs::write(dir.path().join("fix.rs"), "fixed").expect("write");
-    for args in [&["add", "-A"][..], &["commit", "-qm", "fix"][..]] {
-        assert!(std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir.path())
-            .args(args)
-            .status()
-            .expect("git")
-            .success());
-    }
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "fix"]);
     builder
         .ensure_project("p1", dir.path(), None, false)
         .await

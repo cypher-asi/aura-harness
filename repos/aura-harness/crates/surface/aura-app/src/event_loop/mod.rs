@@ -75,6 +75,8 @@ pub(crate) use agent_events::forward_agent_events;
 pub use agents::{AgentSession, KernelBuilder, KernelFactory};
 pub use approvals::TerminalApprovals;
 pub(crate) use cloud::cloud_home;
+#[cfg(test)]
+pub(crate) use cloud::forward_followed;
 pub use command_output::TerminalCommandOutput;
 pub use coordinator_view::actions::{ActionKind, QueueActionTool};
 pub use coordinator_view::machines::{CloudReplaceTool, CloudStatusTool};
@@ -273,6 +275,11 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
         link_tx,
         quit,
     };
+    if let Some(integrations) = crate::integrations::get() {
+        // Render Network transfers end off the loop: their agents hear
+        // of it as notices.
+        integrations.set_transfer_notices(state.hub.notices.clone());
+    }
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
     swarm_log::start(&state.hub, inbox.quit.clone());
     local_git::start(&state.hub, commands.clone(), inbox.quit.clone());

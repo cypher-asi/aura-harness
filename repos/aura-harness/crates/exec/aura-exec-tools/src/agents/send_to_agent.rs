@@ -27,7 +27,7 @@
 //! that owns the post-back side of this contract.
 
 use crate::error::ToolError;
-use crate::tool::{AgentMessage, Tool, ToolContext};
+use crate::tool::{AgentMessage, DeliveryMode, Tool, ToolContext};
 use async_trait::async_trait;
 use aura_core_types::{Capability, ToolDefinition, ToolResult};
 use bytes::Bytes;
@@ -50,6 +50,10 @@ pub struct SendToAgentInput {
     /// thread with the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// How the message reaches a target whose turn is running; `None`
+    /// lets the target's host pick ([`DeliveryMode`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<DeliveryMode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -101,7 +105,15 @@ impl SendToAgentTool {
              agent's reply is delivered back to you automatically as a new \
              message in this conversation when it finishes. Do not poll the \
              target or call get_agent_state to retrieve the reply — just end \
-             your turn; you will be re-invoked with the reply when it is ready.",
+             your turn; you will be re-invoked with the reply when it is ready. \
+             When the target is busy, `delivery` picks how the message reaches it: \
+             `inject` adds it to its running turn at its next step, for a \
+             correction or clarification of the work it is on; `interrupt` stops \
+             that turn and starts again on the message, only when its current \
+             direction is wrong and every further step is waste; `queue` waits \
+             until its turn ends, for separate work that can wait. Left out, a \
+             follow-up on the work it is doing for you (same subject) is \
+             injected and anything else queued. An idle target starts at once.",
             serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -112,6 +124,17 @@ impl SendToAgentTool {
                         "description": "Short subject of the conversation. Reuse the same \
                                         subject to continue a conversation; use a new subject \
                                         for a new topic."
+                    },
+                    "delivery": {
+                        "type": "string",
+                        "enum": ["inject", "interrupt", "queue"],
+                        "description": "How the message reaches a busy target: `inject` \
+                                        into its running turn at its next step (corrections \
+                                        and clarifications of the work it is on), `interrupt` \
+                                        its turn and restart on this (its direction is \
+                                        wrong), or `queue` until its turn ends (separate \
+                                        work). Default: `inject` for a follow-up on the work \
+                                        it is doing for you, `queue` otherwise."
                     },
                     "attachments": {}
                 },
@@ -209,6 +232,7 @@ impl Tool for SendToAgentTool {
             content: &input.content,
             attachments: input.attachments.clone(),
             model: ctx.caller_model_id.as_deref(),
+            delivery: input.delivery,
         };
         match hook
             .deliver_message_in_thread(message, input.subject.as_deref())

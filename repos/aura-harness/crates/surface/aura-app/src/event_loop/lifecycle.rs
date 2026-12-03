@@ -121,6 +121,7 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
         refused_models,
         health,
     } = done;
+    inbox::turn_ended(&state.hub, agent_id);
     if !refused_models.is_empty() {
         for model in &refused_models {
             state.models.drop_model(model);

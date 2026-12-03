@@ -3,8 +3,12 @@
 //! what the machine made meanwhile.
 
 use super::*;
+use crate::event_loop::agent_events::AgentUi;
 use aura_core_types::time::now_ms;
-use aura_engine_cloud::hub::{TurnAsk, TurnMark};
+use aura_engine_cloud::hub::{TurnAsk, TurnMark, RECONNECTED};
+use aura_engine_cloud::{BootEvent, BootStage, StageState};
+use aura_ui::events::BootUpdate;
+use aura_ui::UiCommand;
 
 /// Long enough that the turn still runs when its hub goes.
 const MODEL_LATENCY_MS: u64 = 1_500;
@@ -43,14 +47,17 @@ async fn left_running(p: &Placed) -> TurnMark {
         .expect("the turn is marked")
 }
 
-/// How the turn `events` follows ended; it never streams its reply.
+/// How the turn `events` follows ended; it streams nothing of its reply
+/// until it caught up on what the machine did while no hub watched.
 async fn ending(events: &mut tokio::sync::mpsc::Receiver<RemoteEvent>) -> RemoteEvent {
     let followed = async {
         let mut end = None;
+        let mut caught_up = false;
         while let Some(event) = events.recv().await {
             match event {
-                RemoteEvent::Text(_) | RemoteEvent::ToolStart { .. } => {
-                    panic!("a followed turn's chat comes from its record: {event:?}")
+                RemoteEvent::CaughtUp => caught_up = true,
+                RemoteEvent::Text(_) | RemoteEvent::ToolStart { .. } if !caught_up => {
+                    panic!("a followed turn's chat comes from its record until it caught up: {event:?}")
                 }
                 event @ (RemoteEvent::Done(_) | RemoteEvent::Failed(_)) => end = Some(event),
                 _ => {}
@@ -216,6 +223,131 @@ async fn a_turn_whose_stream_dropped_is_followed_once_and_ends_once_across_reope
     let again = p.restarted().await;
     assert!(again.unfinished_turns().is_empty());
     again.shutdown();
+}
+
+/// Long enough that the turn is still mid-step once the next hub has
+/// reconnected to it.
+const MID_STEP_LATENCY_MS: u64 = 5_000;
+
+/// What `ui`'s agent's chat was sent, unwrapped.
+fn chat_commands(chat: &mut tokio::sync::mpsc::Receiver<UiCommand>) -> Vec<UiCommand> {
+    let mut sent = Vec::new();
+    while let Ok(command) = chat.try_recv() {
+        match command {
+            UiCommand::ForAgent { command, .. } => sent.push(*command),
+            other => sent.push(other),
+        }
+    }
+    sent
+}
+
+/// Where in `said` the first event `is` holds of sits.
+fn position(said: &[RemoteEvent], is: impl Fn(&RemoteEvent) -> bool) -> Option<usize> {
+    said.iter().position(is)
+}
+
+/// `said`, short enough to read in a failure: an end's usage left out.
+fn brief(said: &[RemoteEvent]) -> Vec<String> {
+    said.iter()
+        .map(|event| match event {
+            RemoteEvent::Done(_) => "Done".to_string(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+/// Follow `mark` on `hub` through the app's chat for a followed turn.
+/// Returns what the hub said and what the chat was sent.
+async fn follow_in_chat(
+    hub: &Arc<CloudHub>,
+    agent: AgentId,
+    mark: TurnMark,
+) -> (Vec<RemoteEvent>, Vec<UiCommand>) {
+    let mut from_hub = hub.follow_turn(agent, mark, CancellationToken::new());
+    let (relay_tx, mut relayed) = tokio::sync::mpsc::channel(256);
+    let said = tokio::spawn(async move {
+        let mut said = Vec::new();
+        while let Some(event) = from_hub.recv().await {
+            said.push(event.clone());
+            if relay_tx.send(event).await.is_err() {
+                break;
+            }
+        }
+        said
+    });
+    let (ui_tx, mut chat) = tokio::sync::mpsc::channel(1024);
+    let ui = AgentUi::new(ui_tx, agent);
+    let shown = crate::event_loop::forward_followed(&ui, &mut relayed);
+    tokio::time::timeout(PATIENCE, shown)
+        .await
+        .expect("the followed turn ends");
+    let said = said.await.expect("relayed");
+    (said, chat_commands(&mut chat))
+}
+
+/// How many boot consoles `sent` began.
+fn consoles(sent: &[UiCommand]) -> usize {
+    sent.iter()
+        .filter(|c| {
+            matches!(
+                c,
+                UiCommand::Boot {
+                    update: BootUpdate::Begin { .. },
+                    ..
+                }
+            )
+        })
+        .count()
+}
+
+#[tokio::test]
+async fn a_turn_followed_after_a_reopen_reconnects_once_then_streams_live() {
+    let p = placed_slow(MID_STEP_LATENCY_MS).await;
+    p.import().await;
+    // Aura quits mid-turn, then opens again.
+    let mark = left_running(&p).await;
+    let hub = p.restarted().await;
+    let (said, sent) = follow_in_chat(&hub, p.agent, mark).await;
+    let shown = brief(&said);
+
+    assert_eq!(consoles(&sent), 1, "one reconnect, one console: {shown:?}");
+    let at = |is: fn(&RemoteEvent) -> bool, what: &str| {
+        position(&said, is).unwrap_or_else(|| panic!("never {what}: {shown:?}"))
+    };
+    let reattached = at(
+        |e| {
+            matches!(
+                e,
+                RemoteEvent::Boot(BootEvent::Stage {
+                    stage: BootStage::Reattach,
+                    state: StageState::Done { .. },
+                })
+            )
+        },
+        "reattached",
+    );
+    let reconnected = at(
+        |e| matches!(e, RemoteEvent::Status(s) if s == RECONNECTED),
+        "reconnected",
+    );
+    let caught_up = at(|e| matches!(e, RemoteEvent::CaughtUp), "caught up");
+    let streamed = at(|e| matches!(e, RemoteEvent::Text(_)), "streamed its reply");
+    let done = at(|e| matches!(e, RemoteEvent::Done(_)), "ended");
+    assert!(
+        reattached < reconnected && reconnected < caught_up,
+        "{shown:?}"
+    );
+    assert!(caught_up < streamed && streamed < done, "{shown:?}");
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, UiCommand::AppendText(text) if text.contains("done"))),
+        "the chat shows the reply as it streams"
+    );
+    assert!(
+        hub.unfinished_turns().is_empty(),
+        "its mark goes once it ended"
+    );
+    hub.shutdown();
 }
 
 /// A node model that notes, at its first call (once the node got the
