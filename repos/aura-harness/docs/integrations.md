@@ -426,10 +426,10 @@ Runpod.
 Render Network ([rendernetwork.com](https://rendernetwork.com)) renders
 Blender Cycles, Octane and Redshift jobs on rented GPUs, paid in prepaid
 Render Credits (1 credit = 1 EUR). It isn't Render, the hosting service;
-its id is `render-network`. This is phase R1 of
+its id is `render-network`. These are phases R1 and R2 of
 [render-network-and-vault.md](render-network-and-vault.md): the tools
-live in `aura-exec-tools/src/render_network`, the adapter in
-`aura-engine-integrations/src/builtin/render_network.rs`.
+and transfers live in `aura-exec-tools/src/render_network`, the adapter
+in `aura-engine-integrations/src/builtin/render_network.rs`.
 
 ### The token
 
@@ -438,7 +438,9 @@ with the **Scenes, Jobs, Frames and Frame Outputs** permissions, not All.
 Paste it under Integrations > Render Network > Connect…. It is kept in
 the vault as `integration.render-network`; without one there,
 `RENDER_NETWORK_TOKEN` is read. It never goes to a cloud machine, and
-aura never asks for the OTOY username and password.
+aura never asks for the OTOY username and password. With neither, the
+status says "Render API key not set", and every tool call and Test
+fails at once with that message.
 
 ### Waiting on Render's API reference
 
@@ -451,9 +453,14 @@ Until a client speaking Render's API replaces it:
   spaces), and say "not checked with Render". For this integration a
   passing Test doesn't yet prove the token works.
 - **Agents get only `render_network_estimate`**, which works locally.
-  The other tools are built and tested against a fake backend, but a
-  tool is offered only when the backend can make every call it needs.
-  Nothing billable can be submitted.
+  The other tools, transfers included, are built and tested against a
+  stand-in, but a tool is offered only when the backend can make every
+  call it needs. Nothing billable can be submitted, and nothing is
+  uploaded.
+- Adding the token doesn't change this by itself: it reaches every
+  call with no code change, but live calls need a client for Render's
+  reference. The design doc lists what is untested against the live
+  API.
 
 To get the rest, request API access on render.x.io (Permissions >
 Request API Access) and ask Render support for the reference.
@@ -467,6 +474,9 @@ Request API Access) and ask Render support for the reference.
 | `render_network_list_jobs` | Jobs with state, frames done and cost so far | read |
 | `render_network_job_status` | One job, and whether aura created it | read |
 | `render_network_estimate` | A job's cost: Render's estimate, else OB score × hours per frame × frames × the tier's rate | read |
+| `render_network_transfer_status` | This agent's uploads and downloads: bytes and parts done, how each ended | read |
+| `render_network_upload_scene` | Check a `.zip` or `.orbx` in the workspace and upload it in the background; returns a transfer id | changes |
+| `render_network_download_outputs` | Download a job's approved frames into `renders/<job id>/` in the background; skips frames already there | changes |
 | `render_network_cancel_job` | Cancel a job; rendered frames are still billed. Never limited | changes |
 | `render_network_create_job` | Submit a job on an uploaded scene | spends money |
 | `render_network_approve_frames` | Approve frames of a job aura created | spends money |
@@ -488,6 +498,8 @@ refused. Set them under Integrations > Render Network > Settings:
 | `auto_approve` | false | Whether a job may approve its frames without review |
 | `ob_score` | none | Your OctaneBench score, for local estimates |
 | `economy_credits_per_obh`, `priority_credits_per_obh` | none | Each tier's rate as its card in the web app shows it; Render publishes no rates |
+| `max_upload_gb` | 10 | One uploaded archive (Render allows 100) |
+| `max_download_gb` | 20 | What one download writes |
 
 Every job aura creates is a row in the spend ledger,
 `render-network-ledger.json` in the integrations folder: job, agent,
@@ -497,6 +509,23 @@ can't be read refuses spending rather than forgetting the month. A job
 aura created whose reported cost passes 1.5 × `max_credits_per_job` is
 cancelled when a tool next reads it; jobs from the web app are never
 cancelled.
+
+### Transfers
+
+An upload or download can't fit a tool call's time, so the tool checks
+its arguments, starts the transfer in the background and returns its
+id. Follow it with `render_network_transfer_status`; when it ends the
+agent gets a line in its chat and a prompt. Transfers read and write
+only in the calling agent's workspace: an upload's path must resolve
+inside it (symlinks included), and frames go to `renders/<job id>/`.
+A Cycles ZIP must hold its `.blend` at the top level, Redshift a
+`.c4d` and an Octane ZIP an `.orbx`. A download needs its size plus
+10% free on disk before it starts. At most 2 transfers run per agent
+and 4 in all. Uploads go in parts of at most 64 MiB, each tried again
+on server and network errors (3 retries); a download writes
+`<file>.part` and renames it when complete, and fails after 5 minutes
+without bytes. Transfers are kept in memory: after a restart, run a
+download again and it skips frames already there.
 
 ### Skills and assisted mode
 
@@ -534,7 +563,8 @@ These are not done yet:
   `Access::Only { channels }` only applies where a caller passes one.
 - **OAuth sign-in flows** (`AuthKind::OAuth` is declared only), and
   **GitHub agent tools** (pull requests, issues).
-- **Render Network's API client, transfers and cloud agents**, and
-  integration tools for cloud agents through the hub (C2), are designed
-  in [render-network-and-vault.md](render-network-and-vault.md). The
-  secrets vault it describes is built.
+- **Render Network's API client and cloud agents** are designed in
+  [render-network-and-vault.md](render-network-and-vault.md); its
+  transfers (R2), integration tools for cloud agents through the hub
+  (C2) and the secrets vault are built. The client waits on Render's
+  API reference.

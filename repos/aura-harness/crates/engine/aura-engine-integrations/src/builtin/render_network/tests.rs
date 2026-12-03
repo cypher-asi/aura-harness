@@ -59,11 +59,14 @@ fn only_the_tools_the_backend_can_back_are_offered() {
     let fake: Arc<dyn RenderApi> = Arc::new(FakeRender::new(TOKEN));
     let full = RenderNetwork::with_api(fake, ledger());
     let manifest = crate::Integration::manifest(&full);
-    assert_eq!(manifest.tools.len(), 8);
+    assert_eq!(manifest.tools.len(), 11);
     let effect = |name: &str| manifest.tool(name).unwrap().effect.label();
     assert_eq!(effect("create_job"), "spends money");
     assert_eq!(effect("approve_frames"), "spends money");
     assert_eq!(effect("cancel_job"), "changes");
+    assert_eq!(effect("upload_scene"), "changes");
+    assert_eq!(effect("download_outputs"), "changes");
+    assert_eq!(effect("transfer_status"), "reads");
     assert_eq!(effect("job_status"), "reads");
 }
 

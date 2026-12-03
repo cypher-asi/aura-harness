@@ -36,6 +36,7 @@ mod ledger;
 mod limits;
 mod token;
 mod tools;
+pub mod transfer;
 mod unpublished;
 
 #[cfg(test)]
