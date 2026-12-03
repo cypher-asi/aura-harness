@@ -125,8 +125,8 @@ fn test_chat_keeps_room_below_a_reply_that_reaches_the_bottom() {
     app.process_command(UiCommand::AppendText("line 00".to_string()));
     let rows = render_rows(&mut app, 100);
     let height = app.areas.chat_text.expect("the chat is drawn").height;
-    let room = usize::from(height) / 3;
-    assert!(room > 1, "a third of {height} rows");
+    let room = usize::from(height) / 4;
+    assert!(room > 1, "a quarter of {height} rows");
     let (_, under) = rows_under(&rows, "line 00");
     assert!(under > room, "a short reply leaves the rest blank");
 

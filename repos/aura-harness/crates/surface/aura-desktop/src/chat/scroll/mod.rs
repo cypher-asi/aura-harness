@@ -14,8 +14,8 @@
 //! (`renderer/chat_panel/rows.rs::end_padding`): the head, the latest
 //! message the user sent (or the first block when none was), sits at the
 //! top of the body and the reply streams in below it with the view
-//! still. Once the end would reach the blank bottom third
-//! ([`Scroll::room`]), the end sits on that third's top edge and the head
+//! still. Once the end would reach the blank bottom quarter
+//! ([`Scroll::room`]), the end sits on that room's top edge and the head
 //! scrolls up off the top. Both put the end in the same place at the
 //! crossover, so nothing jumps.
 //!

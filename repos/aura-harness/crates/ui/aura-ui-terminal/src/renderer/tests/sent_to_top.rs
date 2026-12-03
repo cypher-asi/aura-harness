@@ -1,6 +1,7 @@
 //! A message the user sends comes to the top of the chat, and the reply
 //! streams in below it with the view still until it reaches the blank
-//! bottom third; from there the chat follows the end with the third kept.
+//! blank bottom quarter; from there the chat follows the end with the
+//! quarter kept.
 
 use super::chat_view::rows_under;
 use super::*;
@@ -51,13 +52,13 @@ fn a_sent_message_comes_to_the_top_of_the_chat() {
 }
 
 #[test]
-fn the_reply_streams_below_the_sent_message_until_it_reaches_the_bottom_third() {
+fn the_reply_streams_below_the_sent_message_until_it_reaches_the_room_below() {
     let mut app = sent_from_scrolled_up();
     let rows = render_rows_sized(&mut app, 100, 40);
     let top = line_with(&rows, SENT);
     let room = chat_room(&app);
     let height = usize::from(app.areas.chat_text.unwrap().height);
-    assert_eq!(room, height / 3, "the bottom third of {height} rows");
+    assert_eq!(room, height / 4, "the bottom quarter of {height} rows");
 
     app.process_command(UiCommand::StartStreaming);
     let (mut still, mut followed) = (false, false);
@@ -72,24 +73,24 @@ fn the_reply_streams_below_the_sent_message_until_it_reaches_the_bottom_third() 
         let screen = rows.join("\n");
         let (_, under) = rows_under(&rows, &format!("line {i:02}"));
         let sent = rows.iter().position(|row| row.contains(SENT));
-        assert!(under >= room, "line {i:02} in the bottom third:\n{screen}");
+        assert!(under >= room, "line {i:02} in the room below:\n{screen}");
         if under > room {
             assert_eq!(sent, Some(top), "the view holds still:\n{screen}");
             still = true;
         }
         if sent != Some(top) {
-            assert_eq!(under, room, "it follows with the third kept:\n{screen}");
+            assert_eq!(under, room, "it follows with the room kept:\n{screen}");
             followed = true;
         }
     }
     assert!(
         still && followed,
-        "the reply outgrew the space above the third"
+        "the reply outgrew the space above the room"
     );
 }
 
 #[test]
-fn the_hosted_chat_gets_the_text_column_and_the_bottom_third() {
+fn the_hosted_chat_gets_the_text_column_and_the_room_below() {
     let mut app = crate::App::new();
     app.add_message(Message::new(MessageRole::User, SENT));
     app.set_host_chat(true);
@@ -98,5 +99,5 @@ fn the_hosted_chat_gets_the_text_column_and_the_bottom_third() {
     let view = app.chat_view().expect("the chat is handed over");
     assert_eq!(view.text, text, "the grid's column, padding and all");
     assert!(view.text.x > view.body.x && view.text.right() < view.body.right());
-    assert_eq!(usize::from(view.room), usize::from(text.height) / 3);
+    assert_eq!(usize::from(view.room), usize::from(text.height) / 4);
 }

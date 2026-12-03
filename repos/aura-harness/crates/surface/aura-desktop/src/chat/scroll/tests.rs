@@ -148,7 +148,7 @@ fn near_the_end_the_chat_sits_on_its_end_rather_than_leave_a_gap() {
 fn following_puts_the_latest_sent_message_at_the_top_with_the_reply_below() {
     let space = space();
     let view = exchange(10, None);
-    let placed = place(&view, space, scroll(0.0, 400.0 / 3.0), &mut |_| 40.0);
+    let placed = place(&view, space, scroll(0.0, 400.0 / 4.0), &mut |_| 40.0);
     let head = space.pad / 2.0 + space.gap;
     assert_eq!(placed[0], (11, head), "the sent message heads the view");
     assert_eq!(
@@ -160,9 +160,9 @@ fn following_puts_the_latest_sent_message_at_the_top_with_the_reply_below() {
 }
 
 #[test]
-fn the_sent_message_holds_still_until_the_reply_reaches_the_bottom_third() {
+fn the_sent_message_holds_still_until_the_reply_reaches_the_room_below() {
     let space = space();
-    let room = 400.0 / 3.0;
+    let room = 400.0 / 4.0;
     let line = 400.0 - room;
     let head = space.pad / 2.0 + space.gap;
     let view = exchange(5, None);
@@ -185,7 +185,7 @@ fn the_sent_message_holds_still_until_the_reply_reaches_the_bottom_third() {
         } else {
             assert!(
                 (end - line).abs() < 0.01,
-                "the end sits on the third: {end}"
+                "the end sits on the room line: {end}"
             );
             if let Some(sent) = sent {
                 let moved = head - sent;
@@ -201,7 +201,7 @@ fn the_sent_message_holds_still_until_the_reply_reaches_the_bottom_third() {
 fn a_short_chat_with_nothing_sent_sits_at_the_top() {
     let space = space();
     let view = chat(2, None);
-    let placed = place(&view, space, scroll(0.0, 400.0 / 3.0), &mut |_| 40.0);
+    let placed = place(&view, space, scroll(0.0, 400.0 / 4.0), &mut |_| 40.0);
     assert_eq!(placed[0], (1, space.pad / 2.0));
     assert_eq!(placed[1], (2, space.pad / 2.0 + 40.0 + space.gap));
 }
@@ -209,15 +209,15 @@ fn a_short_chat_with_nothing_sent_sits_at_the_top() {
 #[test]
 fn scrolled_up_above_a_sent_message_at_the_top_keeps_its_place() {
     let space = space();
-    let third = scroll(0.0, 400.0 / 3.0);
-    let following = place(&exchange(5, None), space, third, &mut |_| 40.0);
+    let quarter = scroll(0.0, 400.0 / 4.0);
+    let following = place(&exchange(5, None), space, quarter, &mut |_| 40.0);
     let anchor = ChatAnchor {
         block: 5,
         rows: 3,
         of: 4,
     };
     let view = exchange(5, Some(anchor));
-    let placed = place(&view, space, third, &mut |_| 40.0);
+    let placed = place(&view, space, quarter, &mut |_| 40.0);
     assert_eq!(placed[0].0, 5, "the block above the sent message shows");
     let (sent, head) = (top_of(&placed, 6).unwrap(), top_of(&following, 6).unwrap());
     assert!(sent > head, "the sent message lower than following: {sent}");

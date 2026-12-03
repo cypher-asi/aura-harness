@@ -208,7 +208,7 @@ pub struct HostedChat {
     /// side padding, width limit and centering, as the grid lays it out
     pub text: ratatui::layout::Rect,
     /// Rows kept blank under the conversation's end while it follows the
-    /// end: the bottom third of the chat
+    /// end: the bottom quarter of the chat
     pub room: u16,
     /// The input box under it, which the grid still draws
     pub input: Option<ratatui::layout::Rect>,

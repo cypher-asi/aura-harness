@@ -359,8 +359,8 @@ fn push_tail_toggles(
 /// Blank rows after the end. Following the end (sending scrolls there),
 /// they bring the latest prompt to the top of the view, and the reply
 /// streams in below it with the view still. Once the prompt and reply
-/// reach the blank bottom third ([`breathing_room`]), the padding is that
-/// third alone, so the view follows the end with the third kept blank
+/// reach the blank bottom quarter ([`breathing_room`]), the padding is
+/// that room alone, so the view follows the end with the room kept blank
 /// and the prompt scrolls up off the top. At the crossover both give the
 /// same padding, so nothing jumps. The terminal's output runs to the
 /// bottom row, as a terminal's does.

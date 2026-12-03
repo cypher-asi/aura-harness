@@ -1,3 +1,4 @@
+use super::hits::SpotKind;
 use super::*;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -229,4 +230,88 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         out.over.iter().any(|quad| quad.color == reply),
         "the new theme's text color"
     );
+}
+
+/// The grid's column of `needle`'s first character in `app` drawn as
+/// cells, 120 by 40, the chat not hosted.
+fn grid_column(app: &mut App, needle: &str) -> u16 {
+    app.set_host_chat(false);
+    let theme = Theme::by_name("cyber");
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    terminal
+        .draw(|frame| aura_ui_terminal::render(frame, app, &theme))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let width = buffer.area.width;
+    let found = (0..buffer.area.height).find_map(|y| {
+        let row: Vec<&str> = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+        let text: String = row.concat();
+        let at = text.find(needle)?;
+        Some(u16::try_from(text[..at].chars().count()).unwrap())
+    });
+    found.unwrap_or_else(|| panic!("{needle:?} not drawn"))
+}
+
+/// A message sent, a step and a reply with prose, a list and code.
+fn exchange_with_content() -> App {
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::User, "see this please"));
+    let tool = aura_ui_terminal::Activity::tool("c1", "read_file", "{\"path\":\"a.rs\"}");
+    let mut step = Message::activity(tool, false);
+    step.update_activity(|activity| activity.finish("read"));
+    app.add_message(step);
+    let reply = "Some words of prose.\n\n- read it\n\n```rust\nfn main() {}\n```";
+    app.add_message(Message::new(MessageRole::Assistant, reply));
+    app
+}
+
+#[test]
+fn the_text_and_its_content_sit_where_the_grid_put_them() {
+    let mut app = exchange_with_content();
+    let grid = [
+        grid_column(&mut app, "see this"),
+        grid_column(&mut app, "Read a.rs"),
+        grid_column(&mut app, "Some words"),
+        grid_column(&mut app, "fn main"),
+        grid_column(&mut app, "\u{256d}\u{2500} Rust"),
+    ];
+    hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    let (out, _) = paint(&app, &mut painter);
+    let view = app.chat_view().unwrap();
+    let cell = Metrics::new(14.0).cell.width;
+    let x = |column: u16| f32::from(column) * cell;
+    let spots = painter.painted_spots();
+    let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {
+        let (_, spots) = spots[block];
+        spots
+            .iter()
+            .find(|spot| want(&spot.kind))
+            .expect("painted")
+            .rect[0]
+    };
+    let text = |element| move |kind: &SpotKind| matches!(kind, SpotKind::Text { element: e, .. } if *e == element);
+    // The user's text after its arrow, the step's name after its two
+    // blanks, arrow and mark, prose, code.
+    let arrow = cell * 2.0;
+    let steps = left_of(1, &|kind| matches!(kind, SpotKind::Cells { .. }));
+    let placed = [
+        left_of(0, &text(0)) + arrow,
+        steps + cell * 6.0,
+        left_of(2, &text(0)),
+        left_of(2, &text(3)),
+    ];
+    for (native, column) in placed.iter().zip(grid) {
+        assert!(
+            (native - x(column)).abs() < 1.0,
+            "{native} for column {column}"
+        );
+    }
+    assert_eq!(view.text.x, grid[4], "the code box starts on the column");
+    // The user's band reaches two cells past the column, as its frame.
+    let band = out.under.iter().find(|quad| quad.radius > 0).unwrap();
+    let left = f32::from(i16::try_from(band.x).unwrap());
+    assert!((left - x(view.text.x - 2)).abs() < 1.0, "{left}");
+    let right = left + f32::from(u16::try_from(band.w).unwrap());
+    assert!((right - x(view.text.right() + 2)).abs() < 1.0, "{right}");
 }
