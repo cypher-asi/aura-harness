@@ -7,6 +7,7 @@
 
 use super::flow::{Next, Planning, TurnEnd};
 use super::observe::{self, ObservedPush};
+use super::plan_row;
 use super::turn;
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::agents::AgentSession;
@@ -14,7 +15,7 @@ use crate::event_loop::handlers::system_message;
 use crate::event_loop::subagents::{lock, AgentHub};
 use crate::event_loop::turns::{Prompt, Request, Work};
 use crate::event_loop::{channels, inbox, modes, plan_mode, LoopState, Permissions};
-use aura_context_prompts::model_messages::build_plan::build_plan_prompt;
+use aura_context_prompts::model_messages::build_plan::build_plan_prompt_on_machine;
 use aura_core_types::AgentId;
 use aura_model::Message;
 use aura_ui::{PermissionMode, UiCommand};
@@ -266,6 +267,7 @@ pub(crate) async fn after_local_turn(
     let shipped = !turn::pushes(&session.messages, prompt.as_deref()).is_empty();
     let kernel = Arc::clone(&session.kernel);
     let folder = kernel.agent_workspace();
+    let before = state.hub.factory_flows.stage(agent);
     let end = TurnEnd {
         ok,
         wrote_plan: wrote.as_deref(),
@@ -274,7 +276,7 @@ pub(crate) async fn after_local_turn(
     };
     let next = state.hub.factory_flows.turn_ended(agent, end);
     let work = match &next {
-        Next::Build(path) => Some(build_work(false, path)),
+        Next::Build(path) => Some(build_work(false, path, &[])),
         Next::AskToShip if shares_folder(&state.hub, agent, &folder) => {
             state.hub.factory_flows.leave(agent);
             let line = "Built. Not shipped on its own: other members work in this folder, \
@@ -282,7 +284,7 @@ pub(crate) async fn after_local_turn(
             AgentUi::new(state.commands.clone(), agent)
                 .send(system_message(line.to_string()))
                 .await;
-            return false;
+            None
         }
         // A local agent runs this aura, which has `git_ship`.
         Next::AskToShip => Some(ship_work(true)),
@@ -299,6 +301,7 @@ pub(crate) async fn after_local_turn(
         info!(%agent, ?next, "Software factory: the agent carries on");
         state.queued.push_front(agent, work);
     }
+    plan_row::stage_moved(state, agent, before, false).await;
     next.defers_answer()
 }
 
@@ -327,6 +330,7 @@ pub(crate) async fn after_cloud_turn(
     }
     let wrote = turn::wrote_plan(messages, prompt.as_deref());
     let asked = turn::asked(messages, prompt.as_deref());
+    let before = follow_turns_list(&state.hub, agent, messages, prompt.as_deref());
     let end = TurnEnd {
         ok,
         wrote_plan: wrote.as_deref(),
@@ -340,7 +344,8 @@ pub(crate) async fn after_cloud_turn(
             AgentUi::new(state.commands.clone(), agent)
                 .send(system_message(BUILDING_PLAN.to_string()))
                 .await;
-            Some(build_work(true, path))
+            let todos = start_progress(&state.hub, agent, path, messages, prompt.as_deref());
+            Some(build_work(true, path, &todos))
         }
         Next::AskToShip => {
             let offers = crate::event_loop::cloud::node_offers_ship(state, agent);
@@ -356,15 +361,61 @@ pub(crate) async fn after_cloud_turn(
         info!(%agent, ?next, "Software factory: the cloud agent carries on");
         state.queued.push_front(agent, work);
     }
+    plan_row::stage_moved(state, agent, before, true).await;
     next.defers_answer()
 }
 
+/// Where cloud member `agent` was in the flow as its turn (`messages`,
+/// started with `prompt`) ended; a turn that built its plan moves the
+/// plan's steps on to the todo list it left.
+fn follow_turns_list(
+    hub: &AgentHub,
+    agent: AgentId,
+    messages: &[Message],
+    prompt: Option<&str>,
+) -> Option<super::Stage> {
+    let before = hub.factory_flows.stage(agent);
+    if let Some(list) = turn::todo_list(messages, prompt) {
+        plan_row::follow_turn(&hub.factory_flows, agent, before, &list);
+    }
+    before
+}
+
+/// Keep the plan at `path` that cloud member `agent`'s planning turn
+/// (`messages`, started with `prompt`) wrote, for its plan row. Returns
+/// its todos, id and content, for the build prompt; none when the call
+/// can't be read, and the build then takes them from the plan file.
+fn start_progress(
+    hub: &AgentHub,
+    agent: AgentId,
+    path: &str,
+    messages: &[Message],
+    prompt: Option<&str>,
+) -> Vec<(String, String)> {
+    let Some((_, plan)) = turn::written_plan(messages, prompt).filter(|(at, _)| at == path) else {
+        return Vec::new();
+    };
+    let todos = plan
+        .meta
+        .todos
+        .iter()
+        .map(|todo| (todo.id.clone(), todo.content.clone()))
+        .collect();
+    hub.factory_flows.progress.start(agent, path, plan);
+    todos
+}
+
 /// The turn building the plan at `path`: the `/build` work for a local
-/// agent, the build prompt for a `cloud` one, whose machine has the plan.
-pub(in crate::event_loop) fn build_work(cloud: bool, path: &str) -> Work {
+/// agent, the build prompt for a `cloud` one, whose machine has the plan
+/// and whose todo list it seeds with the plan's `todos` (id, content).
+pub(in crate::event_loop) fn build_work(
+    cloud: bool,
+    path: &str,
+    todos: &[(String, String)],
+) -> Work {
     if cloud {
         Work::Prompt {
-            prompt: Prompt::build(build_plan_prompt(path)),
+            prompt: Prompt::build(build_plan_prompt_on_machine(path, todos)),
             shown: false,
         }
     } else {

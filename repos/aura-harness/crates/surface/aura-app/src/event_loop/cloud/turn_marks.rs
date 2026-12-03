@@ -77,6 +77,30 @@ pub(super) async fn shows_plan_fallback(
     true
 }
 
+/// Show the todo list `event` carries, if it is one: in the chat's to-do
+/// drawer, and, through the agent whose rows the turn marks, on the plan
+/// row of the plan the factory builds ([`plan_row::todos_updated`]).
+/// Returns whether it was.
+///
+/// [`plan_row::todos_updated`]: crate::event_loop::factory::plan_row::todos_updated
+pub(super) async fn follows_todos(
+    ui: &AgentUi,
+    extras: &super::forward::TurnExtras,
+    event: &RemoteEvent,
+) -> bool {
+    let RemoteEvent::Todos(items) = event else {
+        return false;
+    };
+    ui.send(UiCommand::SetTodos(crate::event_loop::hud::todo_views(
+        items,
+    )))
+    .await;
+    if let Some(mark) = &extras.waiting {
+        crate::event_loop::factory::plan_row::todos_updated(&mark.hub, ui, mark.agent, items).await;
+    }
+    true
+}
+
 /// What a turn's boot console is, from its first event: a wake, an
 /// update of an awake machine's node, or a reconnect; and the title its
 /// agent's rows give its steps.
