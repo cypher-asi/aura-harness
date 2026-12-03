@@ -26,5 +26,6 @@ mod queue_show_less;
 mod side_slide;
 mod support;
 mod taller_rows;
+mod todo_rows_open_agent;
 mod todo_show_less;
 mod window;

@@ -219,19 +219,30 @@ impl LoopState {
 
     /// Close the todos of the `task` calls in `calls` that reported back
     /// in `results`: done when the agent finished, pending again when it
-    /// failed. Detached tasks report later, in a notice.
+    /// failed. Detached tasks report later, in a notice. An `assign`
+    /// call's todo goes to the member its result names by code, in place
+    /// of the role it was started from, which its other instances share.
     pub(super) fn observe_task_results(
         &mut self,
         calls: &[crate::types::ToolCallInfo],
         results: &[crate::types::ToolCallResult],
         event_tx: Option<&tokio::sync::mpsc::Sender<crate::events::AgentLoopEvent>>,
     ) {
-        use aura_exec_tools::todo::{report_task, reported_pushes, task_todo};
+        use aura_exec_tools::todo::{name_assignee, report_task, reported_pushes, task_todo};
         let mut changed = false;
         for result in results {
             let Some(call) = calls.iter().find(|call| call.id == result.tool_use_id) else {
                 continue;
             };
+            let named = (!result.is_error)
+                .then(|| {
+                    name_assignee(&self.result.todos, &call.name, &call.input, &result.content)
+                })
+                .flatten();
+            if let Some(next) = named {
+                self.result.todos = next;
+                changed = true;
+            }
             let Some((id, true)) = task_todo(&call.name, &call.input) else {
                 continue;
             };
@@ -432,6 +443,8 @@ impl LoopState {
     }
 }
 
+#[cfg(test)]
+mod assign_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]

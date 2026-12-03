@@ -113,6 +113,21 @@ impl ChannelState {
         })
     }
 
+    /// The index of MEMBERS that [`Self::member_at`] reads as the member
+    /// with id `id`: its place among the channel's members, else past
+    /// the ARCHIVED header its place among the archived. `None` for an
+    /// agent that is no member of the open channel.
+    pub(super) fn member_index(&self, id: &str) -> Option<usize> {
+        let members = self.members();
+        members
+            .iter()
+            .position(|member| member.id == id)
+            .or_else(|| {
+                let at = self.archived_members().iter().position(|m| m.id == id)?;
+                Some(members.len() + 1 + at)
+            })
+    }
+
     /// Whether `index` is the ACTIVE or ARCHIVED header, or the heading
     /// of an archived day.
     pub(super) fn section_header(&self, index: usize) -> bool {
@@ -182,6 +197,14 @@ impl App {
     #[must_use]
     pub(crate) fn channel_member_at(&self, index: usize) -> Option<&AgentSummary> {
         self.channels.member_at(index)
+    }
+
+    /// The index of MEMBERS of the open channel's member `id`, archived or
+    /// not, as [`Self::open_channel_member`] takes it; `None` for an agent
+    /// that is no member, or with no channel open.
+    #[must_use]
+    pub(crate) fn channel_member_index(&self, id: &str) -> Option<usize> {
+        self.channels.member_index(id)
     }
 
     /// Fold or open the ACTIVE section (`archived` false) or ARCHIVED.
