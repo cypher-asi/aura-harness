@@ -64,6 +64,21 @@ fn clicking_a_dock_cell_brings_its_app_to_the_front() {
 }
 
 #[test]
+fn a_click_between_or_after_the_icons_switches_nothing() {
+    let (mut app, _rx) = app_with_agents();
+    app.switch_shell_app(ShellApp::Profile);
+    screen(&mut app);
+    let cells = app.dock_chrome();
+    let gap = cells[ShellApp::Profile.index()].area.right();
+    let after = cells[ShellApp::Settings.index()].area.right() + 2;
+    for column in [gap, after] {
+        click(&mut app, column, cells[0].area.y);
+        assert_eq!(app.shell_app(), ShellApp::Profile, "column {column}");
+        screen(&mut app);
+    }
+}
+
+#[test]
 fn the_dock_reports_its_cells_for_a_front_end() {
     let (mut app, _rx) = app_with_agents();
     screen(&mut app);

@@ -1,10 +1,9 @@
-//! The dock: a framed box at the bottom of the left column, one cell per
-//! app, which brings the app clicked to the front.
+//! The dock: one icon per app in the footer lane under the left panel,
+//! which brings the app clicked to the front.
 //!
 //! ```text
-//! ┌──────────┬──────────┬──────────┐
-//! │ ⌂ HOME   │ ◉ PROFILE│ ⚙ SETTINGS│
-//! └──────────┴──────────┴──────────┘
+//! └──────────────┘ └──────────────────────────────────────┘
+//!  ▓⌂▓  ☺   ⚙       qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
 //! A front end that draws icons itself paints them over the cells
@@ -18,9 +17,11 @@ use ratatui::layout::Rect;
 /// icons itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DockCell {
+    /// The app the cell brings to the front; [`ShellApp::label`] names
+    /// it, since the cell shows the icon alone
     pub app: ShellApp,
-    /// The cell's columns and its row, inside the dock's frame; the
-    /// terminal centers the icon and label in it
+    /// The cell's four columns on the footer row: a blank column, the
+    /// icon's two and a blank one
     pub area: Rect,
     /// Whether the app is in front
     pub active: bool,
