@@ -224,7 +224,10 @@ async fn removing_the_launch_project_keeps_channel_members() {
 
     // They are still listed, so the channel still shows them.
     let summaries = channel_summaries(&fixture.hub).await.unwrap();
-    let ids: Vec<String> = summaries[0].members.iter().map(|m| m.id.clone()).collect();
+    let ids: Vec<String> = (summaries[0].members.iter())
+        .filter(|m| m.system.is_none())
+        .map(|m| m.id.clone())
+        .collect();
     assert_eq!(ids, [channel.coordinator.to_hex(), agent.to_hex()]);
 }
 

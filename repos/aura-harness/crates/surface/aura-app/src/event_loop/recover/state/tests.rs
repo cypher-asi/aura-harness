@@ -72,18 +72,23 @@ fn a_pause_straight_after_a_resume_waits_a_growing_cooldown() {
 }
 
 #[test]
-fn turn_retries_back_off_and_stop_at_the_cap() {
+fn turn_retries_back_off_slow_down_and_stop_at_the_cap() {
     let recovery = Recovery::default();
     let a = agent(1);
     let mut waits = Vec::new();
-    for _ in 0..MAX_TURN_RETRIES {
+    for _ in 0..MAX_TURN_RETRIES + SLOW_RETRIES {
         let (_, wait) = recovery.hold_turn(a, "408", 0).expect("under the cap");
         waits.push(wait);
         assert!(recovery.take_due(wait - 1).is_empty(), "not due yet");
         assert_eq!(recovery.take_due(wait).len(), 1);
     }
-    assert_eq!(waits, [MIN, 2 * MIN, 4 * MIN]);
-    assert_eq!(recovery.hold_turn(a, "408", 0), None, "the fourth fails");
+    assert_eq!(waits[..3], [MIN, 2 * MIN, 4 * MIN]);
+    assert!(waits[3..].iter().all(|wait| *wait == SLOW_RETRY_MS));
+    assert_eq!(
+        recovery.hold_turn(a, "408", 0),
+        None,
+        "past the slow ones it fails"
+    );
     assert!(!recovery.is_held(a));
     assert_eq!(
         recovery.hold_turn(a, "408", 0),
@@ -110,8 +115,16 @@ fn start_retries_wait_for_a_fix_when_the_project_failed() {
     for _ in 1..MAX_START_RETRIES {
         recovery.hold_start(machine, "killed", false, 0).unwrap();
     }
+    assert_eq!(
+        recovery.hold_start(machine, "killed", false, 0),
+        Some((MAX_START_RETRIES + 1, SLOW_RETRY_MS)),
+        "past the quick ones, slow ones"
+    );
+    for _ in 1..SLOW_RETRIES {
+        recovery.hold_start(machine, "killed", false, 0).unwrap();
+    }
     assert_eq!(recovery.hold_start(machine, "killed", false, 0), None);
-    for _ in 1..MAX_BLOCKED_START_RETRIES {
+    for _ in 1..MAX_BLOCKED_START_RETRIES + SLOW_RETRIES {
         recovery
             .hold_start(project, "does not build", true, 0)
             .unwrap();
@@ -172,6 +185,44 @@ fn a_plan_hold_naming_its_reset_waits_for_it_whoever_else_works() {
         recovery.take_due(reset).as_slice(),
         [(a, Hold::PlanLimit { cleared: false, .. })] if *a == agent(1)
     ));
+}
+
+#[test]
+fn pauses_nothing_clears_are_probed_one_at_a_time() {
+    let recovery = Recovery::default();
+    recovery.pause_for_sign_in(agent(1), "401", 0);
+    recovery.pause_for_sign_in(agent(2), "401", MIN);
+    recovery.pause_for_plan(agent(3), "Insufficient credits: 402", 0);
+    recovery.pause_for_plan(agent(4), "plan limit; it resets in 2d", 0);
+    assert!(recovery.take_due(SIGN_IN_PROBE_MS - 1).is_empty());
+    let first = recovery.take_due(SIGN_IN_PROBE_MS + MIN);
+    assert!(
+        matches!(first.as_slice(), [(a, hold)] if *a == agent(1) && hold.is_probe()),
+        "the longest due first, alone: {first:?}"
+    );
+    assert_eq!(recovery.take_due(SIGN_IN_PROBE_MS + MIN)[0].0, agent(2));
+    let plan = recovery.take_due(PLAN_PROBE_MS);
+    assert!(matches!(plan.as_slice(), [(a, _)] if *a == agent(3)));
+    assert!(
+        recovery.take_due(PLAN_PROBE_MS * 10).is_empty(),
+        "a hold naming its reset is never probed"
+    );
+}
+
+#[test]
+fn a_probe_refused_again_waits_its_doubled_cooldown_at_least() {
+    let recovery = Recovery::default();
+    let a = agent(1);
+    for _ in 0..8 {
+        recovery.pause_for_sign_in(a, "401", 0);
+        recovery.take_due(u64::MAX);
+    }
+    recovery.pause_for_sign_in(a, "401", 0);
+    assert!(
+        recovery.take_due(29 * MIN).is_empty(),
+        "the 30 minute cooldown"
+    );
+    assert_eq!(recovery.take_due(30 * MIN).len(), 1);
 }
 
 #[test]

@@ -15,6 +15,7 @@ pub(super) mod plans;
 pub(super) mod policies;
 pub(super) mod processes;
 pub(super) mod records;
+pub(super) mod system_members;
 pub(super) mod trace;
 pub(super) mod usage;
 pub(super) mod vault;

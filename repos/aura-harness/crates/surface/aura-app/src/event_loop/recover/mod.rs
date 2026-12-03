@@ -9,15 +9,18 @@
 //! of the holds that are due:
 //!
 //! - a sign-in pause, once any model call works again or the user signs
-//!   in, and its cooldown is over: the agent is asked to carry on;
+//!   in, and its cooldown is over: the agent is asked to carry on; with
+//!   nothing to clear it, one paused agent at a time is tried every
+//!   15 minutes or so;
 //! - a plan or credit limit, at the reset its error names, else once any
-//!   model call works again; either way on a sign-in: asked to carry on;
+//!   model call works again or after 30 minutes, as a probe; either way
+//!   on a sign-in: asked to carry on;
 //! - a turn that failed on transient trouble while it owed a report,
-//!   after 1, 2 then 4 minutes: asked to carry on, up to
-//!   [`state::MAX_TURN_RETRIES`] times;
+//!   after 1, 2 then 4 minutes, then every 30 minutes for 6 hours: asked
+//!   to carry on;
 //! - a cloud start, after 1, 2 then 4 minutes for its machine's failure,
-//!   or every 10 minutes, up to 6 times, for its project's (a fix may
-//!   land meanwhile): started again;
+//!   or every 10 minutes, 6 times, for its project's (a fix may land
+//!   meanwhile), then every 30 minutes for 6 hours: started again;
 //! - a cloud start the cloud build failed (too old, or not starting on
 //!   the machines), once that build changes, rebuilt by the hub or by
 //!   hand: started again.
@@ -124,11 +127,12 @@ pub(crate) fn hold_start(
     let (attempt, wait) = state.hub.recovery.hold_start(agent, why, blocked, now())?;
     warn!(%agent, %why, attempt, blocked, "A cloud start failed; retrying");
     state.hub.inbox.park(agent);
-    let cap = if blocked {
-        state::MAX_BLOCKED_START_RETRIES
-    } else {
-        state::MAX_START_RETRIES
-    };
+    let cap = state::SLOW_RETRIES
+        + if blocked {
+            state::MAX_BLOCKED_START_RETRIES
+        } else {
+            state::MAX_START_RETRIES
+        };
     Some(format!(
         "Retrying the start in {} (try {attempt} of {cap}); its work waits.",
         minutes(wait)
@@ -204,10 +208,18 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
         if !live {
             continue;
         }
+        if hold.is_probe() {
+            info!(%agent, ?hold, "Probing a pause nothing ended");
+        }
         match hold {
+            Hold::SignIn { cleared: false, .. } => resume(state, agent, SIGN_IN_PROBE).await,
             Hold::SignIn { .. } => resume(state, agent, SIGNED_IN).await,
-            Hold::PlanLimit { cleared, .. } => {
-                let opening = if cleared { PLAN_ROOM } else { PLAN_RESET };
+            Hold::PlanLimit { cleared, until, .. } => {
+                let opening = match (cleared, until) {
+                    (true, _) => PLAN_ROOM,
+                    (false, None) => PLAN_PROBE,
+                    (false, Some(_)) => PLAN_RESET,
+                };
                 resume(state, agent, opening).await;
             }
             Hold::Turn { why, .. } => resume(state, agent, &after_error(&why)).await,
@@ -288,13 +300,25 @@ const PLAN_ROOM: &str = "The plan limit that stopped you may have room again.";
 /// plan limit named.
 const PLAN_RESET: &str = "The plan limit that stopped you has reset.";
 
+/// The opening of the prompt trying an agent whose sign-in was refused,
+/// nothing having shown it works again.
+const SIGN_IN_PROBE: &str = "Trying your model sign-in again: it was refused a while ago.";
+
+/// The opening of the prompt trying an agent held on a plan limit that
+/// named no reset, nothing having shown it has room.
+const PLAN_PROBE: &str = "Trying again in case the plan limit that stopped you has room now.";
+
 /// What a chat says while its agent waits out a plan or credit limit.
 fn plan_note(why: &str) -> String {
     let until = plan_wait_until(why);
     let why = why.trim().trim_end_matches('.');
+    let retried = if reset_in(why).is_some() {
+        "It is not retried until then."
+    } else {
+        "It is tried again every 30 minutes meanwhile."
+    };
     format!(
-        "Waiting on a plan limit: {why}. Its work waits, and it carries on once {until}. It is \
-         not retried until then."
+        "Waiting on a plan limit: {why}. Its work waits, and it carries on once {until}. {retried}"
     )
 }
 
@@ -338,7 +362,7 @@ pub(crate) fn sign_in_note(why: &str) -> String {
     let why = why.trim().trim_end_matches('.');
     format!(
         "Waiting for sign-in: {why}. It carries on by itself once a model call works again or \
-         you sign in (`/login`)."
+         you sign in (`/login`), and tries again every 15 minutes or so meanwhile."
     )
 }
 
@@ -348,7 +372,7 @@ fn retry_note(why: &str, attempt: u32, wait: u64) -> String {
     let why = why.trim().trim_end_matches('.');
     format!(
         "Retrying after an error ({attempt}/{}) in {}: {why}",
-        state::MAX_TURN_RETRIES,
+        state::MAX_TURN_RETRIES + state::SLOW_RETRIES,
         minutes(wait)
     )
 }

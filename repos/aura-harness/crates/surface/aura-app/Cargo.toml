@@ -79,6 +79,10 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 [build-dependencies]
 walkdir = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+# The freeze watchdog's SIGKILL to its own process when exiting hangs.
+rustix = { version = "1", features = ["process"] }
+
 [features]
 # Heap-profile the load harness (`event_loop/tests/load/heap.rs`); test
 # builds only, as it replaces the allocator.
