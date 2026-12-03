@@ -4,8 +4,12 @@
 //! On by default; `AURA_DESKTOP_NATIVE_CHAT=0` turns it off for this
 //! release. The terminal UI then leaves the conversation's cells and the
 //! input's text blank and hands them over (`App::chat_view`,
-//! `App::hosted_input`), which [`ChatPainter`] paints. The input box's
-//! frame and buttons, menus and dialogs stay on the grid.
+//! `App::hosted_input`), which [`ChatPainter`] paints. The input is
+//! handed over and painted whenever the chat is hosted, a conversation on
+//! screen or not: an empty, loading or welcome chat and the TERMINAL
+//! tab's prompt take an input method as a conversation's input does
+//! (decision 25). The input box's frame and buttons, menus and dialogs
+//! stay on the grid.
 
 mod attach;
 mod block;

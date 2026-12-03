@@ -55,7 +55,7 @@ fn paint_with(app: &App, painter: &mut ChatPainter, text: &mut TextSystem) -> (L
     let metrics = Metrics::new(14.0);
     let view = app.chat_view().expect("the chat is handed over");
     let canvas = ChatCanvas {
-        view,
+        view: Some(view),
         clip: app.chat_clip(),
         colors: ChatColors::of(&theme, palette),
         slide: 0.0,
@@ -217,7 +217,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
     let palette = Palette::from_theme(&day);
     let colors = ChatColors::of(&day, palette);
     let canvas = ChatCanvas {
-        view: app.chat_view().unwrap(),
+        view: Some(app.chat_view().unwrap()),
         clip: app.chat_clip(),
         colors,
         slide: 0.0,

@@ -528,9 +528,13 @@ the reason is given.
     failed chips are unchanged, as they were the App's already; tests
     cover the `+`, the ✕ hover and click, the attach-path prompt, a
     dropped file's chip and a waiting image's thumbnail with the native
-    input on. The terminal draws its input as before.
+    input on. The terminal app draws its input as before. At first the
+    input was handed over only beside a conversation; since decision 25
+    it is handed over in every state of a hosted chat and on the
+    TERMINAL tab.
 20. **IME (phase 9b).** The window allows an input method only while
-    the input is drawn natively and keeps its candidate window under the
+    the input is drawn natively (in every chat state and on the
+    TERMINAL tab since decision 25) and keeps its candidate window under the
     caret (`shell/window/ime.rs`). Text being composed is drawn at the
     caret, shaded like a chip, and never reaches the App; while it is
     being composed, keys are the input method's and the window does not
@@ -621,7 +625,33 @@ the reason is given.
     composition, which the App now wraps with the typed text
     (`App::set_input_composing`, `InputRow::composing`) instead of the
     caret's row holding it all.
-
+25. **Native input in every chat state.** The input was handed over,
+    and an input method allowed, only beside a conversation: a chat
+    with no messages, one waiting for its history, an empty channel's
+    welcome, an app with nothing to show and the TERMINAL tab's prompt
+    kept the grid's input, which takes no input method, so a first
+    message could not be composed through ibus, fcitx5 or the Windows
+    IME, and an image attached there showed blank cells where its
+    thumbnail goes. Now `render_input` hands the input over whenever the
+    chat is hosted, and the terminal's inline prompt
+    (`renderer/input/inline.rs`) does too; its prompt (`[u@h d]$`)
+    stays in the grid's cells as the box's `+` and stop button do.
+    `App::take_chat_marks` takes the input's and the thumbnails' clip
+    with no conversation on screen. On the desktop `ChatCanvas::view` is
+    an `Option`, so the painter paints the input alone, keeping its laid
+    out blocks for when the conversation comes back, and
+    `ChatPainter::forget_frame` drops the input painted in an earlier
+    frame once nothing of the chat is painted, so a click or the input
+    method's window never goes where an input was frames ago. The
+    terminal's prompt is set in the chat's prose face (Inter) as the
+    box's text is; a monospace face for shell commands is a possible
+    follow-up. Tests: `terminal/app/host_chat/states_tests.rs` (each
+    state hands its input over and wraps a composition in it; with the
+    switch off the grid draws it) and
+    `desktop/shell/window/ime/tests/states.rs` (the first message
+    composed, committed once and sent in each state; the terminal's
+    prompt composes; a cancel leaves nothing; no caret is left for the
+    input method once the input is no longer native).
 ## 7. Progress
 
 | Phase | State |
@@ -639,3 +669,4 @@ the reason is given.
 | 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: removing the prose-packing path after the release |
 | Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
 | Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |
+| Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 25) |

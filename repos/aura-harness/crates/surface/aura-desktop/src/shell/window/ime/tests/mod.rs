@@ -13,6 +13,7 @@ use winit::keyboard::{ModifiersState, NamedKey};
 mod cancel;
 mod caret;
 mod compose;
+mod states;
 mod wrap;
 
 /// A chat with an agent, its input box drawn natively.

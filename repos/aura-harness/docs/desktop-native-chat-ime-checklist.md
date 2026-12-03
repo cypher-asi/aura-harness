@@ -62,13 +62,20 @@ to it.
    hold it, and the caret and the candidate window follow it to its
    last row. Escape gives the rows back. Report any text past the box's
    right edge.
+10. **The first message.** Create a new agent (or open one whose chat
+    has no messages), then open an empty channel, then the TERMINAL
+    tab. In each, before anything else is in the chat, compose and
+    confirm `nihon`: composing shows at the caret, shaded, and the
+    candidate window opens next to it. Press Enter: `日本` is sent (on
+    TERMINAL it runs as a command). Do it once while a chat you just
+    switched to is still loading, too.
 
 ## Windows
 
 Use Microsoft IME for Japanese (Settings > Time & language > Language),
 and Microsoft Korean IME if you can.
 
-- Run "Every platform" steps 1 to 9.
+- Run "Every platform" steps 1 to 10.
 - **Korean.** Type `gksrmf` (한글). Each syllable is shown at the caret
   while you type and is confirmed as the next one starts. You get
   `한글`, each syllable once.
@@ -83,7 +90,7 @@ Use IBus with Mozc (`ibus-mozc`) on GNOME, or fcitx5 with Mozc
 (`echo $XDG_SESSION_TYPE` reads `wayland`, and `WAYLAND_DISPLAY` is
 set when it starts).
 
-- Run "Every platform" steps 1 to 9.
+- Run "Every platform" steps 1 to 10.
 - With fcitx5 on KDE, the candidate window should follow the caret. Some
   compositors put it at the window's corner whatever the app asks.
   Report it with the compositor's name and version if so.
@@ -97,7 +104,7 @@ $XDG_SESSION_TYPE` reads `x11`), or force X11 under Wayland with
 `WAYLAND_DISPLAY= aura-desktop`. Check that `XMODIFIERS` is set
 (`@im=ibus` or `@im=fcitx`).
 
-- Run "Every platform" steps 1 to 9.
+- Run "Every platform" steps 1 to 10.
 - **The candidate window must not cover the line being composed.** X11
   takes only a point for the candidate window, and the desktop gives it
   the caret's bottom, so the list should open just under the line.
@@ -106,7 +113,7 @@ $XDG_SESSION_TYPE` reads `x11`), or force X11 under Wayland with
 
 ## What to report
 
-For each platform, say which of steps 1 to 9 passed, plus the platform's
+For each platform, say which of steps 1 to 10 passed, plus the platform's
 own checks. Name the input method and its version. Name the compositor
 too on Wayland. For a failure, say what you typed, what showed and what
 you expected, with a screenshot of the candidate window if it's in the
@@ -140,6 +147,12 @@ sends them:
   is given the caret's bottom.
 - The frame that shows a preedit goes before the session's commands
   waiting (`shell/window/tests.rs`).
+- The first message, composed, committed once and sent in a chat with
+  no messages, one loading and an empty channel's welcome; the
+  TERMINAL tab's prompt composing; a cancel in an empty chat; and no
+  caret left for the input method once the input is no longer native
+  (`states.rs`, decision 25 of
+  [`desktop-native-chat.md`](desktop-native-chat.md)).
 
 The tests can't check the system's own part: that its candidate window
 goes where it's told, and that the window manager hands the keyboard

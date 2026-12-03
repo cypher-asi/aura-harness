@@ -277,7 +277,9 @@ struct ChatInputs {
     now: Instant,
 }
 
-/// The chat the window draws in `front`, its input included, if any.
+/// The chat the window draws in `front`, its input included, if any: a
+/// conversation, an input handed over with no conversation on screen
+/// (an empty, loading or welcome chat, the terminal), or both.
 fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::ChatCanvas<'_>> {
     let tui = &front.tui;
     let input = tui
@@ -289,7 +291,8 @@ fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::ChatCanvas<'_>>
             caret_on: with.caret_on,
             composing: with.composing,
         });
-    tui.chat_view().map(|view| crate::chat::ChatCanvas {
+    let view = tui.chat_view();
+    (view.is_some() || input.is_some()).then(|| crate::chat::ChatCanvas {
         view,
         clip: tui.chat_clip(),
         colors: with.colors,
