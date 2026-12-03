@@ -22,6 +22,7 @@ pub mod host;
 pub mod icon;
 pub mod inbox;
 pub mod mode_command;
+pub mod notice;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;

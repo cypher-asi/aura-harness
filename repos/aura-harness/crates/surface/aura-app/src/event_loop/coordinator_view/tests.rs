@@ -377,6 +377,46 @@ fn a_landed_line_carries_the_marker_that_proves_its_todos_done() {
 }
 
 #[test]
+fn the_coordinator_gets_the_notice_word_for_word() {
+    let lines = [
+        "q1 landed: #226 RUS1 aura/a-rus1 (merge 1a2b3c4d)\n\
+         <queue_landed branch=\"aura/a-rus1\" merge=\"1a2b3c4d5e6f\"/>"
+            .to_string(),
+        "q2 failed: RUS2 aura/b-rus2: test `cargo test`".to_string(),
+    ];
+    let (_, prompt) = notice_text(&lines);
+    assert_eq!(
+        prompt,
+        "Merge queue changes since the last notice:\n\
+         - q1 landed: #226 RUS1 aura/a-rus1 (merge 1a2b3c4d)\n\
+         <queue_landed branch=\"aura/a-rus1\" merge=\"1a2b3c4d5e6f\"/>\n\
+         - q2 failed: RUS2 aura/b-rus2: test `cargo test`\n\
+         \nUpdate your status from these if you track it; call queue_status for the whole \
+         queue. Nothing here needs an answer."
+    );
+}
+
+#[test]
+fn the_chat_reads_the_notice_as_a_line_per_change() {
+    let state = queue();
+    let lines: Vec<String> = ["landed", "failed"]
+        .into_iter()
+        .filter_map(|outcome| outcome_line(&entry_of(&state, outcome)).map(|(_, line)| line))
+        .collect();
+    let (_, prompt) = notice_text(&lines);
+    let told = format!("{}{prompt}", aura_ui::inbox::HARNESS_LABEL);
+    let shown = aura_ui::notice::readable(&told).unwrap_or_default();
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].starts_with("Merge queue: ") && shown[0].contains("landed: #226 RUS1"));
+    assert!(shown[1].contains("failed: RUS2 aura/b-rus2: test `cargo test`"));
+    let all = shown.join("\n");
+    assert!(
+        !all.contains("queue_landed") && !all.contains("queue_status"),
+        "{all}"
+    );
+}
+
+#[test]
 fn each_queue_action_tool_reads_its_arguments() {
     use super::actions::ActionKind;
     use aura_exec_merge_queue::QueueAction;
