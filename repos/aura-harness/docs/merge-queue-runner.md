@@ -20,7 +20,7 @@ twice.
 Status:
 
 - Built: batching (`batch` in `.aura/merge-queue.toml`, default 1: one
-  entry at a time), the landing lease (`aura_exec_merge_queue::lease`), the runner
+  entry at a time; this repo sets `batch = 4` since 2026-12-03, §7), the landing lease (`aura_exec_merge_queue::lease`), the runner
   (`aura_exec_merge_queue::runner::QueueRunner`, served by a cloud node
   at `/v1/queue/*`, called through `NodeClient` as a `RunnerApi`), the
   hub's side of it (`runner::RunnerLink`: journal, mirror, fallback,
@@ -301,7 +301,35 @@ tested. Nothing untested lands either way.
 
 `batch = N` in `.aura/merge-queue.toml` sets the largest batch, at most
 8. The default is 1: no batches, so each entry's own checks pass before
-it lands, one at a time.
+it lands, one at a time. **This repo runs batches of 4** (`batch = 4` in
+its `.aura/merge-queue.toml`, since 2026-12-03, §12): with 15 entries
+waiting at 4 to 5 minutes each, one at a time left the queue an hour
+behind. The queue reads the size from the target's config file at each
+step (`GitIntegrator::configured_batch`), so a change to it takes effect
+on the next run after it lands, with no restart; `batch = 1` turns
+batches off the same way.
+
+### When a batch fails
+
+- **A failing batch never lands a broken entry.** Nothing of a failed
+  batch lands; the target only ever moves to a tested chain tip, in one
+  push. Its entries go back to their places uncharged, and the next run
+  tries half as many (bisection, below) until the culprit runs alone,
+  fails with its own report and is the only entry failed.
+- **A passing entry isn't stuck behind a failing one.** Once the culprit
+  is out, the entries before and after it are tested together again and
+  land; with a culprit at the front, the two behind it land as their own
+  batch (`tests/it/batch.rs`, a culprit in the middle and at the front).
+- **What isn't the entries' fault is decided first.** A conflict, a
+  commit gone, an entry already on the target, a moved branch or a
+  closed PR cuts the chain before anything is tested, and that entry
+  runs on its own next. A failing test is rerun on the target (a broken
+  target parks the queue) and on the batch tip (a flaky test passes),
+  as for one entry. A batch that runs past the entry timeout lands
+  nothing more and the next entry runs alone.
+- **Repeated failures fall back to one at a time.** Every failed run
+  halves the size tried next and every pass grows it by one, so a run of
+  failures soon tests entries alone.
 
 ### Building a batch
 
@@ -402,7 +430,7 @@ Without the adaptive size, batching loses badly once more than a quarter
 of entries fail their checks; with it, the worst case stays within 15% of
 one at a time. `N = 4` gets nearly all of the gain at low failure rates,
 and small batches keep each bisection short; a repo that wants it sets
-it, and the default stays one at a time. Conflicts,
+it (this one does: `batch = 4`), and the default stays one at a time. Conflicts,
 closed PRs and already-landed entries cut the chain before any test, so
 they don't count towards `p`. The history file will tell the real check
 failure rate; until then, 34 of 75 ids not landing today is an upper
@@ -474,7 +502,7 @@ The lease lasts 10 minutes and is renewed every minute
 
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
-batch = 1                # the default: one at a time; up to 8 tested together
+batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together
 ```
 
 ## 10. Failure cases
@@ -523,3 +551,13 @@ Each step is its own PR through the queue:
   or expired past the skew is left alone, so polls don't push it again.
   It assumes no two hubs share an owner, as the lease already does: two
   hubs of one owner would each renew the other's lease.
+- **This repo tests up to 4 entries together** (`batch = 4`). Four is
+  §7's pick: at 5 to 10% of entries failing their checks it brings test
+  runs per entry down to 0.44 to 0.60, nearly what 8 gets, while each
+  bisection stays two halvings short, and with the adaptive size the
+  worst case stays within 15% of one at a time. The costs: entries of a
+  batch land together only once the whole batch passed, with
+  `--no-fail-fast`, so a failing batch takes longer to report; a flaky
+  test the rerun doesn't catch costs a bisection; PRs show a pending
+  "in a batch" status while tested. If failures climb past a quarter of
+  entries, `batch = 1` turns it off with no restart.
