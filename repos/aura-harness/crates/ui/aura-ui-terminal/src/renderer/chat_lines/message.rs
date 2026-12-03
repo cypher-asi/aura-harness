@@ -55,25 +55,37 @@ pub(super) fn message_lines(
         };
         return (laid, more);
     }
-    let role = message.role();
-    if let Some(why) = error_text(message) {
-        return (linked(error_lines(why, width, theme)), MoreRows::new());
-    }
-    let (prompt, prompt_color, msg_color) = message_style(role, theme);
-    if is_notice(message) {
-        let notice = linked_prefixed_lines(
-            (prompt, prompt_color),
-            message.content(),
-            msg_color,
-            width,
-            theme,
-        );
-        return (linked(notice), MoreRows::new());
+    if let Some(laid) = harness_lines(message, width, theme) {
+        return (laid, MoreRows::new());
     }
     (
-        content_lines(message.content(), role, (width, measure), theme),
+        content_lines(message.content(), message.role(), (width, measure), theme),
         MoreRows::new(),
     )
+}
+
+/// The lines of a message from the harness: an error it showed, a notice
+/// it gave the agent ([`harness_notice_lines`]), or a one-line notice;
+/// `None` for any other message.
+fn harness_lines(message: &Message, width: usize, theme: &Theme) -> Option<Laid> {
+    if let Some(why) = error_text(message) {
+        return Some(linked(error_lines(why, width, theme)));
+    }
+    if let Some(lines) = message.harness_notice() {
+        return Some(harness_notice_lines(&lines, width, theme));
+    }
+    if !is_notice(message) {
+        return None;
+    }
+    let (prompt, prompt_color, msg_color) = message_style(message.role(), theme);
+    let notice = linked_prefixed_lines(
+        (prompt, prompt_color),
+        message.content(),
+        msg_color,
+        width,
+        theme,
+    );
+    Some(linked(notice))
 }
 
 /// The lines of the text a message of `role` says, whether each is prose,
@@ -132,6 +144,19 @@ fn linked((lines, links): (Vec<ratatui::text::Line<'static>>, Vec<crate::app::Li
         links,
         ..Laid::of(lines)
     }
+}
+
+/// A notice the harness gave the agent, which started a turn, drawn as
+/// the quiet system lines `readable` holds (one per thing it reports;
+/// see [`aura_ui::notice::readable`]) rather than as the user's message.
+fn harness_notice_lines(readable: &[String], width: usize, theme: &Theme) -> Laid {
+    let (prompt, prompt_color, text_color) = message_style(MessageRole::System, theme);
+    let mut laid = Laid::default();
+    for line in readable {
+        let drawn = linked_prefixed_lines((prompt, prompt_color), line, text_color, width, theme);
+        laid.add(linked(drawn));
+    }
+    laid
 }
 
 /// Before an error in the chat, in the Stop button's red.
