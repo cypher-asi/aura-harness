@@ -36,11 +36,14 @@ impl Drop for AttachGuard {
 /// stream live events, while forwarding inbound frames to the driver's
 /// command channel. Multiple concurrent attaches to the same run are
 /// allowed. A WS close ends only this attach — it never cancels the
-/// turn (plan Part C).
+/// turn (plan Part C). With `mark_replay`, a
+/// [`PROGRESS_REPLAYED`](crate::protocol::PROGRESS_REPLAYED) frame
+/// follows the history, so the client knows where live events begin.
 pub(crate) async fn handle_chat_ws_attach(
     socket: axum::extract::ws::WebSocket,
     handle: Arc<ChatRunHandle>,
     run_id: String,
+    mark_replay: bool,
 ) {
     use futures_util::StreamExt;
 
@@ -81,13 +84,7 @@ pub(crate) async fn handle_chat_ws_attach(
     // Writer: replay history first (exactly the messages an early
     // attach would have seen), then live until the WS closes or the run
     // terminates.
-    let mut closed = false;
-    for msg in history {
-        if send_outbound_frame(&mut ws_tx, &msg).await.is_err() {
-            closed = true;
-            break;
-        }
-    }
+    let closed = !write_history(&mut ws_tx, history, mark_replay).await;
 
     if !closed && !already_done {
         write_live(&mut ws_tx, &attach_closed, &mut ctrl_rx, &mut live).await;
@@ -95,6 +92,35 @@ pub(crate) async fn handle_chat_ws_attach(
 
     reader.abort();
     tracing::info!(run_id = %run_id, "Chat run WS attach ended");
+}
+
+/// Send the replayed `history`, then, with `mark_replay`, the frame
+/// saying the replay is over. Returns `false` once the socket failed.
+async fn write_history<S>(ws_tx: &mut S, history: Vec<OutboundMessage>, mark_replay: bool) -> bool
+where
+    S: futures_util::Sink<axum::extract::ws::Message> + Unpin,
+{
+    for msg in history {
+        if send_outbound_frame(ws_tx, &msg).await.is_err() {
+            return false;
+        }
+    }
+    if !mark_replay {
+        return true;
+    }
+    send_outbound_frame(ws_tx, &replayed_frame()).await.is_ok()
+}
+
+/// The frame that ends a replay.
+fn replayed_frame() -> OutboundMessage {
+    OutboundMessage::Progress(crate::protocol::ProgressMsg {
+        stage: crate::protocol::PROGRESS_REPLAYED.into(),
+        tool_name: None,
+        elapsed_ms: None,
+        message: None,
+        reset_text_bytes: None,
+        reset_thinking_bytes: None,
+    })
 }
 
 /// Forward inbound WS frames to the driver's command channel until the
@@ -214,5 +240,45 @@ where
             tracing::warn!(error = %e, "Failed to serialize outbound chat message");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{TextDelta, PROGRESS_REPLAYED};
+    use axum::extract::ws::Message as WsMessage;
+
+    fn text(s: &str) -> OutboundMessage {
+        OutboundMessage::TextDelta(TextDelta { text: s.into() })
+    }
+
+    /// What `write_history` sends of `history`, as JSON values.
+    async fn written(history: Vec<OutboundMessage>, mark_replay: bool) -> Vec<serde_json::Value> {
+        let mut sink: Vec<WsMessage> = Vec::new();
+        assert!(write_history(&mut sink, history, mark_replay).await);
+        sink.into_iter()
+            .filter_map(|msg| match msg {
+                WsMessage::Text(json) => serde_json::from_str(json.as_str()).ok(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn an_attach_that_asks_gets_the_replay_marker_after_the_history() {
+        let sent = written(vec![text("a"), text("b")], true).await;
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert_eq!(sent[0]["text"], "a");
+        assert_eq!(sent[1]["text"], "b");
+        assert_eq!(sent[2]["type"], "progress");
+        assert_eq!(sent[2]["stage"], PROGRESS_REPLAYED);
+    }
+
+    #[tokio::test]
+    async fn an_attach_that_does_not_ask_gets_no_marker() {
+        let sent = written(vec![text("a")], false).await;
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent.iter().all(|frame| frame["type"] != "progress"));
     }
 }

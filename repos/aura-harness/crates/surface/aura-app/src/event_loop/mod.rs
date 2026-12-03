@@ -74,6 +74,8 @@ pub(crate) use agent_events::forward_agent_events;
 pub use agents::{AgentSession, KernelBuilder, KernelFactory};
 pub use approvals::TerminalApprovals;
 pub(crate) use cloud::cloud_home;
+#[cfg(test)]
+pub(crate) use cloud::forward_followed;
 pub use command_output::TerminalCommandOutput;
 pub use coordinator_view::actions::{ActionKind, QueueActionTool};
 pub use coordinator_view::machines::{CloudReplaceTool, CloudStatusTool};

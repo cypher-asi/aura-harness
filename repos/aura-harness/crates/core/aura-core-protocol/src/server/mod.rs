@@ -277,6 +277,17 @@ pub struct ErrorMsg {
     pub support_id: Option<String>,
 }
 
+/// The [`ProgressMsg::stage`] a chat run's stream sends once it has
+/// replayed the run's history to a socket that just attached: what
+/// follows is live. Sent only to a socket that asked for it with
+/// [`MARK_REPLAY_QUERY`], so clients that show unknown stages never see
+/// it.
+pub const PROGRESS_REPLAYED: &str = "replayed";
+
+/// The query parameter (`?mark_replay=true`) on `/stream/{run_id}` that
+/// asks for the [`PROGRESS_REPLAYED`] frame after the history replay.
+pub const MARK_REPLAY_QUERY: &str = "mark_replay";
+
 /// Payload for `progress` heartbeat / status events.
 ///
 /// `stage` is the only required field and carries a free-form short

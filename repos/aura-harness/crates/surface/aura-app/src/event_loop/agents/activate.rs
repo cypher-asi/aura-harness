@@ -130,6 +130,12 @@ pub(crate) fn newer_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<Messag
     if lock(&hub.shown_chats).kept(agent_id, head).is_some() {
         return None;
     }
+    current_chat(hub, agent_id)
+}
+
+/// The chat of `agent_id` as its record has it now, shown already or
+/// not. Reads the record, as [`newer_chat`] does.
+pub(crate) fn current_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<MessageData>> {
     read_for_switch(hub, agent_id, false, true, false).chat
 }
 
