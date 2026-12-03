@@ -17,24 +17,31 @@
 //!   Until then only the token's shape is checked, and the report says
 //!   it wasn't checked with Render: for this integration a passing Test
 //!   does not yet prove the token works.
+//! - **No key**: every tool and Test fails at once with "Render API key
+//!   not set", and the status says the same; nothing waits on Render.
 //! - **Tools**: only those the backend can back are offered; with
 //!   `UnpublishedApi` that is `estimate`, which works locally. So
 //!   nothing billable can be submitted until a real backend lands.
 //!   Spending limits and the ledger's month limit are checked before
 //!   anything that spends is sent, at every approval level.
+//! - **Transfers** (phase R2): `upload_scene` and `download_outputs`
+//!   read and write only in the calling agent's workspace
+//!   ([`IntegrationContext::workspace`]) and run in the background on
+//!   the hub's [`Transfers`], which the app tells when one ends.
 
 use super::mask_email;
 use crate::context::IntegrationContext;
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
 use crate::integration::{default_status, HealthReport, Integration, Status};
-use crate::manifest::{AuthKind, ConfigField, FieldKind, KeyAuth, Manifest, ToolEffect, ToolSpec};
+use crate::manifest::{AuthKind, KeyAuth, Manifest, ToolEffect, ToolSpec};
 use async_trait::async_trait;
+use aura_exec_tools::render_network::transfer::{TransferLimits, Transfers};
 use aura_exec_tools::render_network::{
     AccessToken, ApiCall, RenderApi, RenderError, RenderOp, RenderSession, SpendLedger,
     SpendLimits, SystemClock, ToolKind, UnpublishedApi, RENDER_NETWORK_TOKEN_ENV,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,6 +49,14 @@ use std::time::Duration;
 const TOKEN_HINT: &str = "create one in Render's web app (render.x.io) under Access Tokens with \
      the Scenes, Jobs, Frames and Frame Outputs permissions, not All. Job tools also need API \
      access (Permissions > Request API Access)";
+
+mod config;
+
+/// What every call says when no token is stored or in the environment.
+const NO_KEY: &str = "Render API key not set: create an access token in Render's web app \
+     (render.x.io) under Access Tokens with the Scenes, Jobs, Frames and Frame Outputs \
+     permissions, not All, and paste it under Integrations > Render Network > Connect, or set \
+     RENDER_NETWORK_TOKEN";
 
 /// Time limit of every tool: a spending check makes a few calls before
 /// the one that spends.
@@ -56,6 +71,7 @@ pub struct RenderNetwork {
     manifest: Manifest,
     api: Arc<dyn RenderApi>,
     ledger: Arc<SpendLedger>,
+    transfers: Arc<Transfers>,
 }
 
 impl RenderNetwork {
@@ -79,11 +95,20 @@ impl RenderNetwork {
             manifest: manifest(api.as_ref()),
             api,
             ledger,
+            transfers: Arc::new(Transfers::new(reqwest::Client::new())),
         }
     }
 
+    /// The same, running transfers on `transfers`: the app's, which it
+    /// tells the agents about when they end.
+    #[must_use]
+    pub fn with_transfers(mut self, transfers: Arc<Transfers>) -> Self {
+        self.transfers = transfers;
+        self
+    }
+
     fn session(&self, ctx: &IntegrationContext) -> Result<RenderSession, IntegrationError> {
-        let secret = ctx.require_secret(TOKEN_HINT)?;
+        let secret = ctx.require_secret(NO_KEY)?;
         let token =
             AccessToken::new(secret.expose()).map_err(|error| bad_token(ctx.id(), &error))?;
         Ok(RenderSession {
@@ -92,6 +117,10 @@ impl RenderNetwork {
             limits: SpendLimits::from_lookup(lookup(ctx)),
             token,
             agent: ctx.caller().unwrap_or("unknown").to_string(),
+            workspace: ctx.workspace().map(Path::to_path_buf),
+            from_cloud: ctx.from_cloud(),
+            transfers: Arc::clone(&self.transfers),
+            transfer_limits: TransferLimits::from_lookup(lookup(ctx)),
         })
     }
 }
@@ -103,8 +132,15 @@ impl Integration for RenderNetwork {
     }
 
     async fn status(&self, ctx: &IntegrationContext) -> Status {
-        if let Err(why) = SpendLimits::validate(lookup(ctx)) {
+        let valid =
+            SpendLimits::validate(lookup(ctx)).and_then(|()| TransferLimits::validate(lookup(ctx)));
+        if let Err(why) = valid {
             return Status::Misconfigured { why };
+        }
+        if ctx.secret().is_none() {
+            return Status::NotConnected {
+                hint: NO_KEY.to_string(),
+            };
         }
         default_status(&self.manifest, ctx)
     }
@@ -178,7 +214,9 @@ fn integration_error(id: &IntegrationId, tool: &str, error: &RenderError) -> Int
             tool: tool.to_string(),
             message,
         },
-        RenderError::Limit { .. } | RenderError::NotPublished { .. } => IntegrationError::Refused {
+        RenderError::Limit { .. }
+        | RenderError::TransferLimit { .. }
+        | RenderError::NotPublished { .. } => IntegrationError::Refused {
             id: id.clone(),
             reason: message,
         },
@@ -219,86 +257,9 @@ fn manifest(api: &dyn RenderApi) -> Manifest {
         env: vec![RENDER_NETWORK_TOKEN_ENV.to_string()],
         hint: TOKEN_HINT.to_string(),
     });
-    manifest.config = config_fields();
+    manifest.config = config::config_fields();
     manifest.tools = tool_specs(api);
     manifest
-}
-
-/// The number fields: key, label and whether it is whole.
-const NUMBER_FIELDS: [(&str, &str, bool); 8] = [
-    (
-        "max_credits_per_job",
-        "Most one job may cost (credits, 1 = 1 EUR)",
-        false,
-    ),
-    (
-        "max_credits_per_month",
-        "Most jobs may cost in a month (credits)",
-        false,
-    ),
-    ("max_frames_per_job", "Most frames in one job", true),
-    ("max_gpus", "Most GPUs per node", true),
-    (
-        "max_vram_gb",
-        "Highest minimum VRAM a job may ask for (GB)",
-        true,
-    ),
-    ("ob_score", "Your OctaneBench score, for estimates", false),
-    (
-        "economy_credits_per_obh",
-        "Economy rate (credits per OctaneBench-hour)",
-        false,
-    ),
-    (
-        "priority_credits_per_obh",
-        "Priority rate (credits per OctaneBench-hour)",
-        false,
-    ),
-];
-
-/// Config field `key`'s default under `limits`; the estimate's inputs
-/// have none, since Render publishes no rates.
-fn default_of(key: &str, limits: &SpendLimits) -> Option<String> {
-    match key {
-        "max_credits_per_job" => Some(format!("{:.2}", limits.max_credits_per_job)),
-        "max_credits_per_month" => Some(format!("{:.2}", limits.max_credits_per_month)),
-        "max_frames_per_job" => Some(limits.max_frames.to_string()),
-        "max_gpus" => Some(limits.max_gpus.to_string()),
-        "max_vram_gb" => Some(limits.max_vram_gb.to_string()),
-        "allowed_tiers" => Some("economy".to_string()),
-        "auto_approve" => Some(limits.allow_auto_approve.to_string()),
-        _ => None,
-    }
-}
-
-fn config_fields() -> Vec<ConfigField> {
-    let limits = SpendLimits::default();
-    let field = |key: &str, label: &str, kind: FieldKind| {
-        let mut field = ConfigField::new(key, label, kind);
-        field.default = default_of(key, &limits);
-        field
-    };
-    let mut fields: Vec<ConfigField> = NUMBER_FIELDS
-        .into_iter()
-        .map(|(key, label, integer)| {
-            let kind = FieldKind::Number {
-                min: Some(0.0),
-                max: None,
-                integer,
-            };
-            field(key, label, kind)
-        })
-        .collect();
-    let tiers = ["economy", "priority", "economy,priority"].map(str::to_string);
-    let tiers = field(
-        "allowed_tiers",
-        "Tiers jobs may use",
-        FieldKind::Choice(tiers.to_vec()),
-    );
-    fields.insert(3, tiers);
-    let approve = "Let jobs approve frames without review";
-    fields.insert(6, field("auto_approve", approve, FieldKind::Bool));
-    fields
 }
 
 /// One spec per tool `api` can back, described under the default limits.
@@ -327,3 +288,5 @@ const fn effect(kind: ToolKind) -> ToolEffect {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transfer_tests;

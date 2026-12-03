@@ -83,13 +83,16 @@ impl Tool for IntegrationTool {
 
     async fn execute(
         &self,
-        _ctx: &ToolContext,
+        ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
         let caller = (self.agent.as_str(), self.channel.as_deref());
+        // The agent's workspace: integrations that move files (Render
+        // Network's transfers) stay inside it.
+        let workspace = Some(ctx.sandbox.root());
         let answer = self
             .registry
-            .call(self.id.as_str(), &self.spec.name, args, caller)
+            .call_at(self.id.as_str(), &self.spec.name, args, caller, workspace)
             .await
             .map_err(|error| ToolError::ExternalToolError(error.to_string()))?;
         let text = serde_json::to_string(&answer)
