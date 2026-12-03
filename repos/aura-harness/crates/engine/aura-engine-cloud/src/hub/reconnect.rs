@@ -80,7 +80,7 @@ impl CloudHub {
         };
         if matches!(reached, Ok(Some(_))) {
             // Ended by the turn's follow once it caught up
-            // ([`super::follow`]).
+            // ([`super::reopen`]).
             boot.begin(BootStage::Reattach);
         }
         drop(boot);

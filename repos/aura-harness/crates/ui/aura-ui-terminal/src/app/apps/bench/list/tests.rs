@@ -362,7 +362,7 @@ fn l_shows_a_run_s_log_under_its_benchmark() {
 }
 
 /// The screen at `width` columns, a line per row; tall enough for the
-/// open BENCH section's tree under the folded section headings.
+/// BENCH tree.
 fn screen(app: &mut App, width: u16) -> Vec<String> {
     use ratatui::{backend::TestBackend, Terminal};
     let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();

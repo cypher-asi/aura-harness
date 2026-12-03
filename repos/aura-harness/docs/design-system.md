@@ -126,8 +126,9 @@ fold and should switch to the components above. Paths are under
 - `renderer/agents/projects.rs`: project rows are headers over their
   agents but draw as items in `list_primary`, and their `+` is a bare
   glyph. Move them to `heading_text`, and the `+` to `Button`/`IconView`.
-- `renderer/agents/sections.rs`: already `ListHeading`. The section
-  layout (headings stacking top and bottom) has no fold motion.
+- `renderer/agents/mod.rs`: the panel's top tabs are already the tabs
+  component; its icon tabs (archive, plug, wrench) go to `IconView`
+  Large.
 - `renderer/agents/roster.rs`, `renderer/agents/workflows.rs`,
   `renderer/agents/integrations.rs`,
   `renderer/agents/integrations/vault.rs` (the pinned `‹ Vault` row),

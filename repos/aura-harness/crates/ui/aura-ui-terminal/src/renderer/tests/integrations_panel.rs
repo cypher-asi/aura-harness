@@ -1,5 +1,6 @@
-//! The Integrations panel: its plug just before BENCH's wrench, its
-//! section heading, and its connected and not-connected rows.
+//! The Integrations panel: its plug just before BENCH's wrench, opening
+//! its list with no heading over it, and its connected and not-connected
+//! rows.
 
 use super::*;
 use crate::app::{AgentsTab, HoverTarget};
@@ -44,17 +45,11 @@ fn plug_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
     (column, row)
 }
 
-fn heading_cell(buffer: &ratatui::buffer::Buffer) -> (u16, u16) {
-    let row = row_of(buffer, "INTEGRATIONS");
-    let (column, _) = find_cell(buffer, row, "INTEGRATIONS").unwrap();
-    (column, row)
-}
-
-/// The app with the INTEGRATIONS heading clicked, then the list sent.
+/// The app with INTEGRATIONS' plug clicked, then the list sent.
 pub(super) fn integrations_app() -> crate::App {
     let mut app = crate::App::new();
     let buffer = render_buffer(&mut app, 140);
-    let at = heading_cell(&buffer);
+    let at = plug_cell(&buffer);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     app.settle_tab_swipes();
@@ -63,19 +58,16 @@ pub(super) fn integrations_app() -> crate::App {
 }
 
 #[test]
-fn clicking_the_heading_opens_integrations_under_it() {
+fn clicking_the_plug_opens_integrations_with_no_heading() {
     let mut app = integrations_app();
     assert_eq!(app.agents_tab(), AgentsTab::Integrations);
     let buffer = render_buffer(&mut app, 140);
-    let (column, row) = heading_cell(&buffer);
-    let heading: String = (0..buffer.area.width)
-        .map(|x| buffer[(x, row)].symbol())
-        .collect();
-    assert!(heading.contains('▾'), "open: {heading}");
-    // Drawn by the shared heading, in its gray.
-    let gray = crate::design::heading_text(&test_theme()).fg;
-    assert_eq!(Some(buffer[(column, row)].fg), gray);
-    mouse_at(&mut app, MouseEventKind::Moved, (column, row));
+    let bar = row_of(&buffer, "🔌");
+    let under_the_bar = (bar + 1..buffer.area.height)
+        .find(|&row| find_cell(&buffer, row, "INTEGRATIONS").is_some());
+    assert_eq!(under_the_bar, None, "no INTEGRATIONS heading in the body");
+    let (column, _) = plug_cell(&buffer);
+    mouse_at(&mut app, MouseEventKind::Moved, (column, bar));
     assert_eq!(
         app.hover(),
         Some(HoverTarget::AgentTab(AgentsTab::Integrations))

@@ -314,41 +314,11 @@ fn test_clicking_tab_bar_switches_tabs() {
     assert_eq!(app.agents_tab(), AgentsTab::Channels);
 }
 
-/// Section headings on rows `rows`, one per section in order, across
-/// columns 0 to 24.
-fn headings_on(app: &mut App, rows: [u16; 7]) {
-    app.set_section_headings(rows.map(|y| Some(Rect::new(0, y, 24, 1))));
-}
-
-#[test]
-fn test_clicking_a_section_heading_opens_it() {
-    let (mut app, _rx) = app_with_agents();
-    app.areas.swarm = Some(Rect::new(0, 0, 24, 30));
-    headings_on(&mut app, [1, 2, 3, 24, 25, 26, 27]);
-    let row = |tab: AgentsTab| [1, 2, 3, 24, 25, 26, 27][tab.section_index()];
-
-    app.handle_mouse(mouse(
-        MouseEventKind::Down(MouseButton::Left),
-        5,
-        row(AgentsTab::Roster),
-    ));
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
-    // A click on the open heading changes nothing.
-    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 9, 3));
-    assert_eq!(app.agents_tab(), AgentsTab::Roster);
-
-    for tab in [AgentsTab::Archive, AgentsTab::Bench, AgentsTab::Channels] {
-        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, row(tab)));
-        assert_eq!(app.agents_tab(), tab);
-    }
-}
-
 #[test]
 fn test_mouse_move_hovers_clickable_items() {
     use crossterm::event::{MouseButton, MouseEventKind};
 
     let (mut app, _rx) = app_with_agent_areas();
-    headings_on(&mut app, [0, 1, 2, 16, 17, 18, 19]);
 
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 4));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(0)));
@@ -362,11 +332,9 @@ fn test_mouse_move_hovers_clickable_items() {
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 8));
     assert_eq!(app.hover(), None);
 
+    // The body above the list holds no section heading to hover.
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 1));
-    assert_eq!(
-        app.hover(),
-        Some(HoverTarget::AgentTab(AgentsTab::Projects))
-    );
+    assert_eq!(app.hover(), None);
 
     app.handle_mouse(mouse(MouseEventKind::Moved, 30, 0));
     assert_eq!(app.hover(), None);
@@ -406,7 +374,6 @@ fn test_mouse_move_hovers_clickable_items() {
 fn test_hidden_tab_ignores_clicks_on_its_old_rows() {
     let (mut app, mut rx) = app_with_definitions();
     app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
-    headings_on(&mut app, [0, 1, 2, 16, 17, 18, 19]);
     app.set_agent_rows_area(Rect::new(1, 3, 22, 10));
     app.set_definition_rows_area(Rect::new(1, 3, 22, 10));
 
