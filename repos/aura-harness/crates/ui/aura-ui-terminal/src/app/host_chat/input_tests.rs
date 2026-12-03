@@ -132,6 +132,22 @@ fn the_attach_button_keeps_its_hover_and_asks_for_files() {
 }
 
 #[test]
+fn the_attach_buttons_second_cell_lights_and_clicks_too() {
+    // The desktop draws the `+` icon across the button's cell and the
+    // next, so a press on its right half is a press on the button.
+    let mut app = chat();
+    app.set_host_chat(true);
+    draw(&mut app);
+    let plus = app.areas.input_attach.expect("the + is drawn");
+    assert_eq!(plus.width, 2);
+    let right = (plus.x + 1, plus.y);
+    mouse(&mut app, MouseEventKind::Moved, right);
+    assert_eq!(app.hover(), Some(HoverTarget::AttachButton));
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), right);
+    assert!(app.take_attach_request());
+}
+
+#[test]
 fn the_attach_path_prompt_is_handed_over_too() {
     let mut app = chat();
     app.set_host_chat(true);

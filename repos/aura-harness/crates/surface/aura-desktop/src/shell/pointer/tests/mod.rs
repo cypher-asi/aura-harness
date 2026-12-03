@@ -10,10 +10,12 @@ use winit::dpi::PhysicalPosition;
 use winit::keyboard::{ModifiersState, NamedKey};
 use winit::window::CursorIcon;
 
+mod attach_button;
 mod canvas;
 mod chat;
 mod chat_folds;
 mod chat_select;
+mod dock;
 mod list_folds;
 mod lists;
 mod menus;

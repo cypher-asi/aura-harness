@@ -38,7 +38,7 @@ fn alt_shift_s_opens_settings_without_the_chat() {
 }
 
 #[test]
-fn the_dock_is_drawn_under_the_agents_panel() {
+fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.frame(stage.now);
@@ -51,6 +51,21 @@ fn the_dock_is_drawn_under_the_agents_panel() {
         .find(|pane| pane.pane == aura_ui_terminal::Pane::Agents)
         .map(|pane| pane.area)
         .expect("the agents panel");
-    assert!(cells.iter().all(|cell| cell.area.y > agents.bottom() - 1));
-    assert!(stage.shell.text().contains("SETTINGS"));
+    // The agents panel runs down to the footer row, the last above the
+    // window's bottom edge, and the dock's icons are on it.
+    assert_eq!(agents.bottom(), stage.shell.rows - 1);
+    assert!(cells.iter().all(|cell| cell.area.y == agents.bottom()));
+    let text = stage.shell.text();
+    let lane: String = text
+        .lines()
+        .nth(usize::from(agents.bottom()))
+        .expect("the footer row")
+        .chars()
+        .skip(usize::from(agents.x))
+        .take(usize::from(agents.width))
+        .collect();
+    for app in ShellApp::ALL {
+        assert!(!lane.contains(app.label()), "{lane:?}");
+    }
+    assert!(!lane.contains(['┌', '└', '│', '─']), "{lane:?}");
 }

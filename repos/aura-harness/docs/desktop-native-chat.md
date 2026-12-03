@@ -370,7 +370,16 @@ the reason is given.
     `+`, Alt+A and `/attach` now open the picker
     (`shell/window/picker.rs`), and the files picked attach through
     `App::attach_paths`. The chip upload state and the hover on the
-    remove buttons came next (decision 13).
+    remove buttons came next (decision 13). The picker first called
+    rfd's blocking dialog on a plain thread, and zbus (built with tokio
+    as its only runtime) panicked there for want of one, so the `+` did
+    nothing: it now awaits rfd's async dialog on a one-worker tokio
+    runtime of the picker's own, kept for the process since ashpd keeps
+    its D-Bus connection, and the task reading it, for good. A picker
+    that fails or panics comes back as `Err` and the input asks for a
+    path (`App::attach_picker_failed`). The `+` is Carbon's `add`
+    (`Icon::Add`) and takes two cells, its icon's and the one it spills
+    into, so both light and click.
 11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
     an image's pixel size is not in the model and is decoded off the
     window thread. `ChatDoc`'s `Attachments` comes from

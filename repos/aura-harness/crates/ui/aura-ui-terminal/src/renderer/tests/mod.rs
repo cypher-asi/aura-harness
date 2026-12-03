@@ -53,6 +53,7 @@ mod code_colors;
 mod context_panel;
 mod copy_buttons;
 mod day_colors;
+mod dock_lane;
 mod drag_scroll;
 mod edge_gaps;
 mod hosted_icons;
