@@ -67,8 +67,9 @@ pub(in crate::event_loop) async fn start_in_cloud(
     state.hub.status.begin_start(agent);
     state.hub.send_agent_list().await;
     let ui = AgentUi::new(state.commands.clone(), agent);
-    let console = BootConsoleUi::new(ui, "Starting in the cloud")
-        .tracking_start(Arc::clone(&state.hub), agent);
+    let console = BootConsoleUi::new(ui, BootKind::Start)
+        .tracking_start(Arc::clone(&state.hub), agent)
+        .cause(&cause_of(state, agent, cause));
     let why = match connect(state, Some(&console)).await {
         Ok(hub) => match place_request(state, &hub, agent, true) {
             Some(request) => {
@@ -84,6 +85,16 @@ pub(in crate::event_loop) async fn start_in_cloud(
     // fixes: it fails as before.
     fail_cloud_start(state, agent, &why, Some(&console)).await;
     false
+}
+
+/// What started `agent`'s start, as its boot's records say: `work`,
+/// `user`, or `retry <n>`.
+fn cause_of(state: &LoopState<'_>, agent: AgentId, cause: StartCause) -> String {
+    match cause {
+        StartCause::Work => "work".to_string(),
+        StartCause::User => "user".to_string(),
+        StartCause::Retry => format!("retry {}", state.hub.recovery.start_retries_used(agent)),
+    }
 }
 
 /// After `agent`'s move ended: whether it was a new member's start that

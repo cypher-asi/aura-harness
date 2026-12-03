@@ -47,6 +47,7 @@ docker build -t aura . && docker run -p 8080:8080 aura
 | [Built-in agents](docs/agents.md) | The permanent agents AURA ships, the 3D specialists and their built-in skills, and what is tested. |
 | [Integrations](docs/integrations.md) | The standard way to plug in an external service (GitHub, boxd, RunPod, ...): manifest, credentials, health checks, agent tools. |
 | [Run traces](docs/run-traces.md) | Recorded runs, rewards, the graph view, evals, branching and training-data export. |
+| [Boot logs](docs/boot-logs.md) | What each cloud machine boot recorded (the boot journal and the app's log) and how to find slow or failing boots across days, builds and channels. |
 | [Architecture](docs/architecture.md) | The ten-layer crate map, request flow, mode resolution, tool authorization, per-crate reference. |
 | [Invariants](docs/invariants.md) | The 15 guarantees behind the principles and the CI checks that enforce them. |
 | [Development](docs/development.md) | Format, lint and test commands, CI gates, how to add crates and tools. |

@@ -102,7 +102,12 @@ impl SnapshotBuilder {
     /// clear the project's mark under its gate.
     fn rebuild_in_background(self: &Arc<Self>, last: SnapshotRecord, wanted: Wanted) {
         let this = Arc::clone(self);
-        tokio::spawn(async move {
+        let span = tracing::info_span!(
+            "snapshot_build",
+            snapshot = %crate::names::project_snapshot(&wanted.project_id),
+            background = true
+        );
+        let task = async move {
             let project = wanted.project_id.clone();
             tracing::info!(%project, from = %last.name, "building the next project snapshot in the background");
             let boot = BootReporter::none();
@@ -127,7 +132,8 @@ impl SnapshotBuilder {
                 }
             }
             this.done_rebuilding(&project);
-        });
+        };
+        tokio::spawn(tracing::Instrument::instrument(task, span));
     }
 
     /// Mark `project_id` as building in the background; false when it

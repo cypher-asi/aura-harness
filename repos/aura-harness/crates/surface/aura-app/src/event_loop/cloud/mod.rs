@@ -94,9 +94,9 @@ mod view;
 
 pub(in crate::event_loop) use blocked_starts::StartCause;
 use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
-use boot::BootConsoleUi;
 #[cfg(test)]
-pub(super) use boot::{show_start_events, show_turn_events};
+pub(super) use boot::{fail_start_events, show_start_events, show_turn_events};
+use boot::{BootConsoleUi, BootKind};
 pub(super) use ended::handle_ended;
 pub(in crate::event_loop) use machine::node_offers_ship;
 use machine::MachineRows;
@@ -440,25 +440,12 @@ async fn connect(
     }
     let (boot, events) = BootReporter::channel();
     let shown = console.pump(events);
-    let hub = boot.run(BootStage::Connect, ensure_hub(state, &boot)).await;
+    let hub = console
+        .within(boot.run(BootStage::Connect, ensure_hub(state, &boot)))
+        .await;
     drop(boot);
     let _ = shown.await;
     hub
-}
-
-/// Say why a move or a return can't go ahead: on its console, if shown.
-async fn refuse(
-    state: &LoopState<'_>,
-    console: Option<&BootConsoleUi>,
-    agent: AgentId,
-    note: String,
-) {
-    match console {
-        Some(console) => {
-            console.end(false, note).await;
-        }
-        None => system(state, agent, note).await,
-    }
 }
 
 /// Why `agent` takes no work, `/new` or move from here: it was spawned

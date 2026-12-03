@@ -317,6 +317,18 @@ fn read_channel(hub: &AgentHub, agent: AgentId) -> Option<(ChannelRecord, Vec<Me
     read_members(hub, agent, &channel_id)
 }
 
+/// The channel `agent` is in, archived or not, to name it by; `None` for
+/// an agent in none, or when it can't be read (logged). Reads the channel
+/// store synchronously, as [`circle_of`] does.
+pub(crate) fn agent_channel(hub: &AgentHub, agent: AgentId) -> Option<ChannelRecord> {
+    let channel_id = channel_id_of(hub, agent)?;
+    let store = hub.channels.as_ref()?;
+    store.get(&channel_id).unwrap_or_else(|error| {
+        warn!(agent = %agent.to_hex(), %error, "Could not read an agent's channel to name it");
+        None
+    })
+}
+
 /// The id of the channel `agent` is in, when it is a channel member;
 /// `None` when it can't be read (logged).
 fn channel_id_of(hub: &AgentHub, agent: AgentId) -> Option<String> {

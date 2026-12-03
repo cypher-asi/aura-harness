@@ -98,11 +98,13 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
     let mark = MoveMark::take(&state.cloud.shared, agent);
     let shared = Arc::clone(&state.cloud.shared);
     let ui = AgentUi::new(state.commands.clone(), agent);
-    let title = match what {
-        Confirm::MoveAnyway => "Moving the agent back anyway",
-        Confirm::Destroy => "Destroying the cloud machine",
+    let kind = match what {
+        Confirm::MoveAnyway => BootKind::MoveAnyway,
+        Confirm::Destroy => BootKind::Destroy,
     };
-    let console = BootConsoleUi::new(ui.clone(), title);
+    let console = BootConsoleUi::new(ui.clone(), kind)
+        .about(&state.hub)
+        .cause("user");
     let workspace = lock(&state.hub.registry).project_folder(agent);
     tokio::spawn(async move {
         console.begin().await;
@@ -115,7 +117,8 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
             shared,
             workspace,
         };
-        let result = destroy_reported(destroying, "destroyed at the user's word", &boot).await;
+        let destroy = destroy_reported(destroying, "destroyed at the user's word", &boot);
+        let result = console.within(destroy).await;
         drop(boot);
         let _ = shown.await;
         let (ok, note) = match result {

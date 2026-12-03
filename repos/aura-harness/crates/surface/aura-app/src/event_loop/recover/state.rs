@@ -283,6 +283,12 @@ impl Recovery {
         self.state().start_retries.remove(&agent);
     }
 
+    /// How many of `agent`'s start retries are used: which retry a start
+    /// retrying is.
+    pub(crate) fn start_retries_used(&self, agent: AgentId) -> u32 {
+        self.state().start_retries.get(&agent).copied().unwrap_or(0)
+    }
+
     /// Take the holds due at `now`, in no particular order. A sign-in
     /// pause taken leaves its cooldown for the next one.
     pub(crate) fn take_due(&self, now: u64) -> Vec<(AgentId, Hold)> {

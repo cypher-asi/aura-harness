@@ -21,6 +21,7 @@ use aura_core_types::time::now_ms;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::{JoinError, JoinHandle};
+use tracing::Instrument;
 
 use super::binary::LocalBinary;
 use super::build::{Build, Step};
@@ -353,6 +354,8 @@ pub(super) fn base_key(aura_version: &str, protocol: u32) -> String {
 struct Held {
     lock: OwnedMutexGuard<()>,
     feed: BuildFeed,
+    /// The snapshot's name, which its build's log lines carry
+    snapshot: String,
 }
 
 /// Hold `gate`, the one of `snapshot`. While another start holds it,
@@ -360,8 +363,13 @@ struct Held {
 /// if any ([`BuildFeed::join`]): it then reuses what was built.
 async fn wait_for(gate: Gate, snapshot: &str, boot: &BootReporter) -> Held {
     let Gate { lock, feed } = gate;
+    let snapshot_name = snapshot.to_string();
     if let Ok(lock) = Arc::clone(&lock).try_lock_owned() {
-        return Held { lock, feed };
+        return Held {
+            lock,
+            feed,
+            snapshot: snapshot_name,
+        };
     }
     tracing::info!(snapshot, "a start waits on the snapshot's gate");
     boot.fact(
@@ -371,14 +379,19 @@ async fn wait_for(gate: Gate, snapshot: &str, boot: &BootReporter) -> Held {
     let watching = feed.join(boot);
     let lock = lock.lock_owned().await;
     watching.waited();
-    Held { lock, feed }
+    Held {
+        lock,
+        feed,
+        snapshot: snapshot_name,
+    }
 }
 
 /// What `build` returns, run with a reporter of its own in a task that
 /// holds `gate` until it ends. What it shows goes to every start waiting
 /// on the gate, and on `boot` while this start waits for it. Dropping
 /// this future leaves the build running, shown to the starts still
-/// waiting.
+/// waiting. The build logs in a span of its own, `snapshot_build`: no
+/// one start's.
 async fn detached<F>(
     gate: Held,
     boot: &BootReporter,
@@ -389,7 +402,8 @@ where
 {
     let _watching = gate.feed.begin(boot);
     let (shown, events) = BootReporter::channel();
-    let work = tokio::spawn(build(shown));
+    let span = tracing::info_span!("snapshot_build", snapshot = %gate.snapshot);
+    let work = tokio::spawn(build(shown).instrument(span));
     tokio::spawn(relayed(gate, work, events))
         .await
         .map_err(build_lost)?

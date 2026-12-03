@@ -77,16 +77,10 @@ pub(super) async fn shows_plan_fallback(
     true
 }
 
-/// A boot console's title when the machine wakes.
-pub(super) const WAKING: &str = "Waking cloud machine";
-
-/// A boot console's title when a node is brought up to the hub's aura.
-pub(super) const UPDATING: &str = "Updating its cloud node";
-
 /// What a turn's boot console is, from its first event: a wake, an
-/// update of an awake machine's node, or a reconnect; its title, and the
-/// title its agent's rows give its steps.
-pub(super) fn console_kind(event: &BootEvent) -> (&'static str, &'static str) {
+/// update of an awake machine's node, or a reconnect; and the title its
+/// agent's rows give its steps.
+pub(super) fn console_kind(event: &BootEvent) -> (BootKind, &'static str) {
     use aura_engine_cloud::BootStage;
     let stage = match event {
         BootEvent::Plan(stages) => stages.first().copied(),
@@ -97,11 +91,11 @@ pub(super) fn console_kind(event: &BootEvent) -> (&'static str, &'static str) {
         BootEvent::Fact { .. } => None,
     };
     if wakes(event) {
-        return (WAKING, "Waking");
+        return (BootKind::Wake, "Waking");
     }
     match stage {
-        Some(BootStage::CheckVersion) => (UPDATING, "Updating"),
-        _ => (crate::cloud::hub::RECONNECTING, "Reconnecting"),
+        Some(BootStage::CheckVersion) => (BootKind::Update, "Updating"),
+        _ => (BootKind::Reconnect, "Reconnecting"),
     }
 }
 

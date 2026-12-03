@@ -13,6 +13,7 @@ use futures_util::SinkExt;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 use super::follow::{RunWatch, Shown, StreamEnd};
 use super::marks::TurnMark;
@@ -133,7 +134,7 @@ impl CloudHub {
     ) -> mpsc::Receiver<RemoteEvent> {
         let (tx, rx) = mpsc::channel(256);
         let hub = Arc::clone(self);
-        tokio::spawn(async move {
+        let task = async move {
             let hex = agent.to_hex();
             let _ = tx
                 .send(RemoteEvent::Status("Waking cloud machine".into()))
@@ -171,7 +172,8 @@ impl CloudHub {
             // there: the best moment to bring an outdated node up to its
             // build, so the next turn has its commit tools.
             hub.update_after_turn(&hex).await;
-        });
+        };
+        tokio::spawn(task.instrument(tracing::info_span!("turn", %agent)));
         rx
     }
 

@@ -214,6 +214,13 @@ pub fn owner_ledger(owner_tag: &str) -> String {
 /// Name of the base snapshot (toolchains and the aura binary).
 pub const BASE_SNAPSHOT: &str = "aura-base";
 
+/// An agent's hex id as log lines name it: its first 16 digits, as
+/// `AgentId` displays.
+#[must_use]
+pub fn short_hex(hex: &str) -> &str {
+    hex.get(..16).unwrap_or(hex)
+}
+
 /// Longest DNS label.
 const MAX_LABEL: usize = 63;
 
@@ -377,6 +384,13 @@ mod tests {
         ] {
             assert!(!is_repo_secret(not), "{not}");
         }
+    }
+
+    #[test]
+    fn a_short_hex_is_what_an_agent_id_displays() {
+        let id = AgentId::new([0x3f; 32]);
+        assert_eq!(short_hex(&id.to_hex()), id.to_string());
+        assert_eq!(short_hex("3f3f"), "3f3f");
     }
 
     #[test]

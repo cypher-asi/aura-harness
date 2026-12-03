@@ -115,7 +115,9 @@ pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;
 use messages::{mail_view, new_id, send, shown};
-pub(crate) use peers::{archived_member, channel_member, coordinates, member_channel};
+pub(crate) use peers::{
+    agent_channel, archived_member, channel_member, coordinates, member_channel,
+};
 use peers::{circle, circles_of, Circle, Named, Peer, Relation};
 #[cfg(test)]
 pub(super) use saved::save_now;

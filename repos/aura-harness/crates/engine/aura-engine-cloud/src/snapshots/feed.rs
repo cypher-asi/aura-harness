@@ -15,6 +15,8 @@
 //!   the feed's copy of its reporter. A start's console ends only once
 //!   every copy of its reporter is gone, so the feed must not keep one
 //!   for a start that stopped waiting.
+//! - What the feed shows a start is not logged again ([`tell`]): the
+//!   build logged it as it happened, and it runs in another start's span.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -94,7 +96,7 @@ impl CatchUp {
     /// Show `boot` what was kept.
     fn replay(&self, boot: &BootReporter) {
         for (key, value) in &self.facts {
-            boot.fact(key.clone(), value.clone());
+            tell(boot, key, value);
         }
         for (stage, stderr, line) in &self.lines {
             boot.log(*stage, *stderr, line.clone());
@@ -156,7 +158,7 @@ impl BuildFeed {
         feed.building = true;
         feed.catch_up = CatchUp::default();
         for watcher in feed.watchers.iter_mut().filter(|watcher| !watcher.told) {
-            watcher.boot.fact(SHARED_BUILD, SHARED);
+            tell(&watcher.boot, SHARED_BUILD, SHARED);
             watcher.told = true;
         }
         let id = feed.watch(starter, false);
@@ -170,7 +172,7 @@ impl BuildFeed {
         let mut feed = self.feed.lock();
         let building = feed.building;
         if building {
-            boot.fact(SHARED_BUILD, SHARED);
+            tell(boot, SHARED_BUILD, SHARED);
             feed.catch_up.replay(boot);
         }
         let id = feed.watch(boot, building);
@@ -223,9 +225,18 @@ impl Watching {
             .iter()
             .find(|watcher| watcher.id == self.id && watcher.told)
         {
-            watcher.boot.fact(SHARED_BUILD, SHARED_OVER);
+            tell(&watcher.boot, SHARED_BUILD, SHARED_OVER);
         }
     }
+}
+
+/// Show `boot` fact `key` is `value`, without logging it as
+/// [`BootReporter::fact`] does.
+fn tell(boot: &BootReporter, key: &str, value: &str) {
+    boot.send(BootEvent::Fact {
+        key: key.to_string(),
+        value: value.to_string(),
+    });
 }
 
 impl Drop for Watching {

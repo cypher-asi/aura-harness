@@ -182,6 +182,14 @@ pub use aura_home::{AuraHome, AuraHomeError, AuraHomeSource};
 pub fn app_log_path(home: &std::path::Path) -> std::path::PathBuf {
     home.join("logs").join("aura.log")
 }
+
+/// Where the app keeps its boot journal in `home`: `logs/boots.jsonl`, a
+/// JSON record a line for each cloud machine boot, rotated beside it as
+/// `boots.jsonl.1` and on (`docs/boot-logs.md`).
+#[must_use]
+pub fn boot_journal_path(home: &std::path::Path) -> std::path::PathBuf {
+    home.join("logs").join("boots.jsonl")
+}
 pub use automaton::AutomatonConfig;
 pub use cloud::{
     BoxdApiKey, BoxdCredential, BoxdToken, CloudConfig, GithubAppConfig, MachineSize,

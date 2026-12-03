@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use aura_core_types::AgentId;
 use futures_util::StreamExt;
+use tracing::Instrument;
 
+use crate::names::short_hex;
 use crate::BootReporter;
 
 use super::marks::slept_unchanged;
@@ -34,7 +36,10 @@ impl CloudHub {
             "copying what cloud machines made while no hub watched"
         );
         futures_util::stream::iter(due)
-            .for_each_concurrent(AT_ONCE, |hex| async move { self.catch_up_on(&hex).await })
+            .for_each_concurrent(AT_ONCE, |hex| async move {
+                let span = tracing::info_span!("catch_up", agent = %short_hex(&hex));
+                self.catch_up_on(&hex).instrument(span).await;
+            })
             .await;
     }
 

@@ -264,19 +264,23 @@ async fn swap(
     reason: &str,
 ) -> (bool, String) {
     let member = destroying.agent;
-    let console = BootConsoleUi::new(ui, "Replacing the cloud machine")
-        .tracking_start(Arc::clone(agents), member);
+    let console = BootConsoleUi::new(ui, BootKind::Replace)
+        .tracking_start(Arc::clone(agents), member)
+        .cause("coordinator");
     console.begin().await;
     let (boot, events) = BootReporter::channel();
     let shown = console.pump(events);
     let why = format!("replaced at a coordinator's word: {reason}");
-    let (ok, note) = match destroy_reported(destroying, &why, &boot).await {
-        Ok(saved) => {
-            let (ok, placed) = place_reported(placing, request, &boot).await;
-            (ok, format!("Old machine destroyed: {saved}. {placed}"))
+    let swapping = async {
+        match destroy_reported(destroying, &why, &boot).await {
+            Ok(saved) => {
+                let (ok, placed) = place_reported(placing, request, &boot).await;
+                (ok, format!("Old machine destroyed: {saved}. {placed}"))
+            }
+            Err(why) => (false, why),
         }
-        Err(why) => (false, why),
     };
+    let (ok, note) = console.within(swapping).await;
     drop(boot);
     let _ = shown.await;
     console.end(ok, note.clone()).await;

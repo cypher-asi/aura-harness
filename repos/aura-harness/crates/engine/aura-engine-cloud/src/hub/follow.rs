@@ -25,6 +25,7 @@ use tokio::time::Instant;
 use crate::boot::{BootEvent, BootStage, StageState};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 use crate::{CloudError, CloudResult};
 
@@ -99,7 +100,7 @@ impl CloudHub {
     ) -> mpsc::Receiver<RemoteEvent> {
         let (tx, rx) = mpsc::channel(256);
         let hub = Arc::clone(self);
-        tokio::spawn(async move {
+        let task = async move {
             let hex = agent.to_hex();
             // Its machine runs the turn: reconnect, never wake or update.
             let node = match hub.reconnect_for_turn(&hex, &tx).await {
@@ -142,7 +143,8 @@ impl CloudHub {
             drop(streamed);
             hub.finish_turn(&node, agent, Some(&mark.run_id), end, guard, &tx)
                 .await;
-        });
+        };
+        tokio::spawn(task.instrument(tracing::info_span!("follow", %agent)));
         rx
     }
 

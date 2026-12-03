@@ -183,9 +183,10 @@ impl CloudHub {
     /// told ([`Self::tell_refused`]).
     fn send_direct(&self, agent: &str, mail: MeshMail) {
         let fleet = Arc::clone(&self.fleet);
+        let span = tracing::info_span!("mail", agent = %names::short_hex(agent));
         let agent = agent.to_string();
         let teller = self.refusal_teller(&mail);
-        tokio::spawn(async move {
+        let task = async move {
             let why = match deliver_direct(&fleet, &agent, &mail).await {
                 Ok(()) => return,
                 Err(why) => why,
@@ -194,7 +195,8 @@ impl CloudHub {
             if let Some(teller) = teller {
                 teller.tell(&why);
             }
-        });
+        };
+        tokio::spawn(tracing::Instrument::instrument(task, span));
     }
 }
 

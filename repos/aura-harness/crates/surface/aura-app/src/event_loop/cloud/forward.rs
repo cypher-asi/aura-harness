@@ -292,8 +292,8 @@ impl<'a> TurnChat<'a> {
     async fn show_boot(&mut self, event: BootEvent) {
         if self.waking.is_none() {
             self.reconnect = !wakes(&event);
-            let (title, row_title) = console_kind(&event);
-            let console = BootConsoleUi::new(self.ui.clone(), title);
+            let (kind, row_title) = console_kind(&event);
+            let console = BootConsoleUi::new(self.ui.clone(), kind).cause("turn");
             self.waking = Some(match &self.rows {
                 Some((hub, agent)) => console.tracking_steps(Arc::clone(hub), *agent, row_title),
                 None => console,

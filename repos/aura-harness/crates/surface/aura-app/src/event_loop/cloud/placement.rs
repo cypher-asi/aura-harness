@@ -21,10 +21,9 @@ pub(in crate::event_loop) async fn handle_set_placement(
     let mark = MoveMark::take(&state.cloud.shared, agent);
     let placed = state.cloud.hub().is_some_and(|hub| hub.is_placed(agent));
     let console = (matches!(placement, PlacementView::Cloud) && !placed).then(|| {
-        BootConsoleUi::new(
-            AgentUi::new(state.commands.clone(), agent),
-            "Moving to the cloud",
-        )
+        BootConsoleUi::new(AgentUi::new(state.commands.clone(), agent), BootKind::Move)
+            .about(&state.hub)
+            .cause("user")
     });
     let hub = match connect(state, console.as_ref()).await {
         Ok(hub) => hub,
@@ -150,7 +149,9 @@ pub(super) fn place(
             shared,
             start,
         };
-        let (ok, note) = place_reported(placing, request, &boot).await;
+        let (ok, note) = console
+            .within(place_reported(placing, request, &boot))
+            .await;
         drop(boot);
         let _ = shown.await;
         console.end(ok, note).await;
@@ -217,13 +218,15 @@ fn recall(
     let shared = Arc::clone(&state.cloud.shared);
     let hub = Arc::clone(hub);
     let ui = AgentUi::new(state.commands.clone(), agent);
-    let console = BootConsoleUi::new(ui.clone(), "Bringing the agent back");
+    let console = BootConsoleUi::new(ui.clone(), BootKind::Recall)
+        .about(&state.hub)
+        .cause(reason);
     let workspace = lock(&state.hub.registry).project_folder(agent);
     tokio::spawn(async move {
         console.begin().await;
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
-        let result = hub.recall(agent, reason, &boot).await;
+        let result = console.within(hub.recall(agent, reason, &boot)).await;
         drop(boot);
         let _ = shown.await;
         let (ok, note) = match result {
@@ -342,8 +345,11 @@ pub(in crate::event_loop) async fn handle_host_action(
         return;
     }
     let ui = AgentUi::new(state.commands.clone(), agent);
+    let agents = Arc::clone(&state.hub);
+    let span = tracing::info_span!("host", %agent, ?action);
     tokio::spawn(async move {
-        let Some(note) = host_action_note(&hub, placed, action, &ui).await else {
+        let noting = host_action_note(&hub, &agents, placed, action, &ui);
+        let Some(note) = tracing::Instrument::instrument(noting, span).await else {
             return;
         };
         ui.send(UiCommand::ShowMessage(MessageData::new(
@@ -354,10 +360,12 @@ pub(in crate::event_loop) async fn handle_host_action(
     });
 }
 
-/// Run `action` on `agent`'s machine. Returns the note to show, or
-/// `None` when there is none (a wake's console already says how it went).
+/// Run `action` on `agent`'s machine, `agents` naming who in a wake's
+/// records. Returns the note to show, or `None` when there is none (a
+/// wake's console already says how it went).
 async fn host_action_note(
     hub: &Arc<CloudHub>,
+    agents: &Arc<AgentHub>,
     agent: AgentId,
     action: HostAction,
     ui: &AgentUi,
@@ -372,10 +380,12 @@ async fn host_action_note(
             Err(err) => format!("Could not put the machine to sleep: {err}"),
         },
         HostAction::Wake => {
-            let console = BootConsoleUi::new(ui.clone(), "Waking cloud machine");
+            let console = BootConsoleUi::new(ui.clone(), BootKind::Wake)
+                .about(agents)
+                .cause("user");
             let (boot, events) = BootReporter::channel();
             let shown = console.pump(events);
-            let result = hub.wake(agent, &boot).await;
+            let result = console.within(hub.wake(agent, &boot)).await;
             drop(boot);
             let _ = shown.await;
             let (ok, note) = match result {
@@ -431,6 +441,21 @@ pub(in crate::event_loop) async fn handle_setup(state: &mut LoopState<'_>) {
         )))
         .await;
     });
+}
+
+/// Say why a move or a return can't go ahead: on its console, if shown.
+async fn refuse(
+    state: &LoopState<'_>,
+    console: Option<&BootConsoleUi>,
+    agent: AgentId,
+    note: String,
+) {
+    match console {
+        Some(console) => {
+            console.end(false, note).await;
+        }
+        None => system(state, agent, note).await,
+    }
 }
 
 fn env_file() -> PathBuf {

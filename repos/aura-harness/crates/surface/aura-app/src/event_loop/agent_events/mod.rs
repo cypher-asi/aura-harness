@@ -54,6 +54,11 @@ impl AgentUi {
         }
     }
 
+    /// The agent whose chat this is.
+    pub(crate) const fn agent_id(&self) -> AgentId {
+        self.agent_id
+    }
+
     /// Let [`Self::send_if_shown`] know which agent is on screen.
     #[must_use]
     pub(crate) fn with_shown(mut self, shown: RecordPanelAgent) -> Self {

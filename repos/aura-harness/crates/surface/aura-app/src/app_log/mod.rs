@@ -1,4 +1,5 @@
-//! The app's log file, `AURA_HOME/logs/aura.log`.
+//! The app's log file, `AURA_HOME/logs/aura.log`, and beside it the boot
+//! journal ([`journal`]).
 //!
 //! Terminal mode draws on stdout and reads stderr's terminal, so its
 //! `tracing` output can't go to either: it goes to this file instead.
@@ -18,8 +19,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+use tracing::Subscriber;
+use tracing_subscriber::field::RecordFields;
+use tracing_subscriber::fmt::format::{DefaultFields, Writer};
+use tracing_subscriber::fmt::FormatFields;
+use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::{fmt, prelude::*, EnvFilter, Layer};
 
+pub(crate) mod journal;
 mod mask;
 
 /// Largest a log file grows before it rotates.
@@ -148,6 +155,35 @@ fn log_file(home: &Path) -> io::Result<LogFile> {
     Ok(LogFile(Arc::new(Mutex::new(file))))
 }
 
+/// Fields as the log file writes them, the way [`DefaultFields`] does,
+/// under a type of their own: a layer keeps each span's fields formatted
+/// once per formatter type, and the desktop's stderr layer formats them
+/// in colour.
+#[derive(Default)]
+struct FileFields(DefaultFields);
+
+impl<'writer> FormatFields<'writer> for FileFields {
+    fn format_fields<R: RecordFields>(
+        &self,
+        writer: Writer<'writer>,
+        fields: R,
+    ) -> std::fmt::Result {
+        self.0.format_fields(writer, fields)
+    }
+}
+
+/// The layer writing `tracing` output to `file`, without colour.
+fn file_layer<S>(file: LogFile) -> impl Layer<S>
+where
+    S: Subscriber + for<'span> LookupSpan<'span>,
+{
+    fmt::layer()
+        .with_ansi(false)
+        .with_target(true)
+        .fmt_fields(FileFields::default())
+        .with_writer(move || file.clone())
+}
+
 /// Send the terminal app's `tracing` output to [`log_path`] in `home`,
 /// never to stdout or stderr. Returns the log's path, or why it couldn't
 /// be opened (the app then runs without one).
@@ -158,15 +194,12 @@ fn log_file(home: &Path) -> io::Result<LogFile> {
 /// installed.
 pub(crate) fn init(home: &Path) -> io::Result<PathBuf> {
     let file = log_file(home)?;
-    let layer = fmt::layer()
-        .with_ansi(false)
-        .with_target(true)
-        .with_writer(move || file.clone());
     tracing_subscriber::registry()
         .with(filter())
-        .with(layer)
+        .with(file_layer(file))
         .try_init()
         .map_err(io::Error::other)?;
+    journal::open(home);
     Ok(log_path(home))
 }
 
@@ -174,20 +207,16 @@ pub(crate) fn init(home: &Path) -> io::Result<PathBuf> {
 /// it through, to stderr and to the log in `AURA_HOME`. A log that can't
 /// be opened is skipped: stderr still gets everything.
 pub fn start_desktop(filter: EnvFilter) {
-    let file = aura_config::AuraHome::resolve()
-        .ok()
-        .and_then(|home| log_file(&home.path).ok());
-    let to_file = file.map(|file| {
-        fmt::layer()
-            .with_ansi(false)
-            .with_target(true)
-            .with_writer(move || file.clone())
-    });
+    let home = aura_config::AuraHome::resolve().ok();
+    let file = home.as_ref().and_then(|home| log_file(&home.path).ok());
     let started = tracing_subscriber::registry()
         .with(filter)
         .with(fmt::layer().with_writer(io::stderr))
-        .with(to_file)
+        .with(file.map(file_layer))
         .try_init();
+    if let Some(home) = &home {
+        journal::open(&home.path);
+    }
     if started.is_ok() {
         tracing::info!(
             version = env!("CARGO_PKG_VERSION"),
@@ -289,6 +318,32 @@ mod tests {
         );
         assert!(!said.contains("not at info"));
         assert!(!said.contains('\u{1b}'), "no colour codes in a file");
+    }
+
+    #[test]
+    fn span_fields_reach_the_file_without_another_layers_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aura.log");
+        let file = LogFile(Arc::new(Mutex::new(
+            Rotating::open(path.clone(), MAX_BYTES, KEEP).unwrap(),
+        )));
+        let subscriber = tracing_subscriber::registry()
+            .with(fmt::layer().with_ansi(true).with_writer(io::sink))
+            .with(file_layer(file));
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("boot", kind = "start", agent = "ab12");
+            let _in_boot = span.enter();
+            tracing::info!(stage = "claim", "boot stage done");
+        });
+        let said = read(&path);
+        assert!(
+            said.contains("boot{kind=\"start\" agent=\"ab12\"}"),
+            "{said}"
+        );
+        assert!(
+            !said.contains('\u{1b}'),
+            "no colour codes in a file: {said}"
+        );
     }
 
     #[test]

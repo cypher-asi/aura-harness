@@ -14,6 +14,10 @@
 //!   is unbounded and a closed receiver is ignored.
 //! - A waiting line is cleared when its wait ends, however it ends
 //!   (done, failed or dropped).
+//! - What a reporter is told is logged at info where it happens (stages,
+//!   waits with what they waited on and for how long, facts, plans), so
+//!   the span it runs in names the boot (`docs/boot-logs.md`); progress
+//!   and command output are only shown.
 
 use std::fmt::Display;
 use std::future::Future;
@@ -239,28 +243,36 @@ impl BootReporter {
 
     /// Report the stages to come.
     pub fn plan(&self, stages: &[BootStage]) {
+        let keys: Vec<&str> = stages.iter().map(|stage| stage.key()).collect();
+        tracing::info!(stages = keys.join(","), "boot plan");
         self.send(BootEvent::Plan(stages.to_vec()));
     }
 
     /// Report a fact.
     pub fn fact(&self, key: impl Into<String>, value: impl Into<String>) {
-        self.send(BootEvent::Fact {
-            key: key.into(),
-            value: value.into(),
-        });
+        let (key, value) = (key.into(), value.into());
+        tracing::info!(key = key.as_str(), value = value.as_str(), "boot fact");
+        self.send(BootEvent::Fact { key, value });
     }
 
     /// Report `stage` as not needed.
     pub fn skip(&self, stage: BootStage, reason: impl Into<String>) {
+        let reason = reason.into();
+        tracing::info!(
+            stage = stage.key(),
+            reason = reason.as_str(),
+            "boot stage skipped"
+        );
         self.send(BootEvent::Stage {
             stage,
-            state: StageState::Skipped(reason.into()),
+            state: StageState::Skipped(reason),
         });
     }
 
     /// Report `stage` as begun, for one whose end comes some other way
     /// than [`Self::run`] (a stream that attaches later).
     pub fn begin(&self, stage: BootStage) {
+        tracing::info!(stage = stage.key(), "boot stage started");
         self.send(BootEvent::Stage {
             stage,
             state: StageState::Started,
@@ -269,6 +281,7 @@ impl BootReporter {
 
     /// Report `stage` as done after `ms`.
     pub fn finish(&self, stage: BootStage, ms: u64) {
+        tracing::info!(stage = stage.key(), ms, "boot stage done");
         self.send(BootEvent::Stage {
             stage,
             state: StageState::Done { ms },
@@ -318,11 +331,18 @@ impl BootReporter {
         work: impl Future<Output = T>,
     ) -> T {
         let what = what.into();
-        tracing::debug!(stage = stage.key(), %what, ?limit, "boot waits");
-        self.waiting(stage, what, limit);
+        let limit_ms = limit.map(ms_of);
+        tracing::info!(
+            stage = stage.key(),
+            what = what.as_str(),
+            limit_ms,
+            "boot waits"
+        );
+        self.waiting(stage, what.clone(), limit);
         let _clear = ClearWait {
             reporter: self,
             stage,
+            what,
             started: Instant::now(),
         };
         work.await
@@ -346,7 +366,7 @@ impl BootReporter {
         tracing::info!(stage = stage.key(), "boot stage started");
         let started = Instant::now();
         let result = work.await;
-        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let ms = ms_of(started.elapsed());
         let state = match &result {
             Ok(_) => {
                 tracing::info!(stage = stage.key(), ms, "boot stage done");
@@ -378,15 +398,22 @@ impl BootReporter {
 struct ClearWait<'a> {
     reporter: &'a BootReporter,
     stage: BootStage,
+    what: String,
     started: Instant,
 }
 
 impl Drop for ClearWait<'_> {
     fn drop(&mut self) {
-        let ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        tracing::debug!(stage = self.stage.key(), ms, "boot wait ended");
+        let ms = ms_of(self.started.elapsed());
+        let what = self.what.as_str();
+        tracing::info!(stage = self.stage.key(), what, ms, "boot wait ended");
         self.reporter.done_waiting(self.stage);
     }
+}
+
+/// `duration` in whole milliseconds.
+fn ms_of(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 mod output;
