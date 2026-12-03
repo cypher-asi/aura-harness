@@ -1426,6 +1426,27 @@ window's bottom edge. The side columns end level with the input box, as
 in a terminal, so the footer sits under the Chat column alone and a
 notice takes the row under the right column.
 
+The hamburger is one switch for the whole window: every section of the
+left panel (CHANNELS, PROJECTS, AGENTS, WORKFLOWS and the rest), Profile
+and Settings, and every window tab share whether the right column is
+open (`App::side_column_open`). A press slides the column out or back
+over 150 ms, easing out, the timing of the tab swipe and the fold
+chevrons (`TAB_SWIPE`, `swipe_progress`), on the frame clock: the column
+keeps to the right edge and narrows or widens, the main panel takes or
+gives back its room, and the left column stays put. A column narrower
+than three cells mid-slide is not drawn. The layout changes only on the
+frames the slide is drawn on (a front end keeps drawing while
+`App::side_sliding`), and each of those frames records where the panels
+are, so a press during or after the slide lands on what is drawn. A
+terminal draws the same slide at its frame pace. A press during the
+slide turns it back from where it is. Only the hamburger slides:
+switching sections or apps, `/record`, `/files`, `/inbox`, `/members`,
+`/policies` and `/repo` opening a closed column, and restoring an
+expanded chat show the column at once. Profile, Settings and a section
+with nothing open have no right column, so there the press only flips
+the switch, leaving the layout and an expanded chat as they are, and
+the next place with a column shows it that way.
+
 A panel's side border is a line down the middle of its cells, so the
 window runs the fill of the cells beside a border on to its line: a
 hovered or selected row spans its panel from line to line, beside the

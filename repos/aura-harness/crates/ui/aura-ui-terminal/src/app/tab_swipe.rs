@@ -120,6 +120,12 @@ impl App {
         self.tab_swipes.moving()
     }
 
+    /// The time of the frame being drawn, or of the last one: the clock
+    /// the right column's slide runs on too.
+    pub(crate) fn frame_now(&self) -> Instant {
+        self.tab_swipes.now()
+    }
+
     /// Run the tab bars' swipes on the front end's clock: each frame
     /// drawn from now on is taken to be at `now`. `None` goes back to the
     /// system clock.

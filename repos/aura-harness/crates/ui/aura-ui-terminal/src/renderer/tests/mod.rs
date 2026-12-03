@@ -78,6 +78,7 @@ mod running_group_fold;
 mod section_headings;
 mod side_panel;
 mod side_panel_tabs;
+mod side_slide;
 mod sign_ins;
 mod spawn_folding;
 mod status_and_columns;

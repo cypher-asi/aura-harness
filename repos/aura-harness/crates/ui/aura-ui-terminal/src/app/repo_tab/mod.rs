@@ -250,7 +250,7 @@ impl App {
             };
             self.set_repo_filter(filter);
         }
-        self.panels.sandbox_visible = true;
+        self.reveal_column_panel(crate::app::side_column::ColumnPanel::Side);
         self.panels.chat_expanded = false;
         self.show_side_tab(SidePanelTab::Repo);
         if self.repo_on_screen() {

@@ -171,6 +171,7 @@ fn test_a_member_chat_bar_stays_faint() {
 fn test_a_member_chat_with_the_channel_panel_hidden_keeps_its_close_button() {
     let (mut app, _rx) = worker_chat_app();
     app.toggle_side_column();
+    app.settle_side_slide();
 
     click_the_member_chat_close_button(&mut app);
     assert_eq!(app.active_agent_id(), "co");
