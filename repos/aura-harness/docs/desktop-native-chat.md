@@ -625,9 +625,11 @@ the reason is given.
     - Tests that only looked for the conversation's words read them
       from what the chat painted on screen (`Shell::shown_text`, from
       `ChatPainter::shown_text`), and the queue and to-do `Show less`
-      tests run once, with the chat hosted. Two IME tests that turned
-      the hosting off to take the input box away now empty the chat
-      instead.
+      tests run once, with the chat hosted, as does RUS282's
+      `todo_rows_open_agent` test (a channel's to-do row opens its
+      member), which landed checking both chats. Two IME tests that
+      turned the hosting off to take the input box away now empty the
+      chat instead.
     - Painting a frame afresh in the tests paints the chat too
       (`refresh::chat_of`). The streaming test compares the grid's kept
       rows outside the chat's body; with the body in, the kept frame
