@@ -30,7 +30,9 @@ use std::process::Command;
 use crate::error::{CloudError, CloudResult};
 
 mod source;
-pub use source::{build_source, bundle_source, file_at, resolve_commit, BuildSource};
+pub use source::{
+    build_source, bundle_source, dirs_at, fetch_commit, file_at, resolve_commit, BuildSource,
+};
 
 /// Largest delta archive or history bundle uploaded to a machine.
 pub const MAX_DELTA_BYTES: u64 = 512 * 1024 * 1024;

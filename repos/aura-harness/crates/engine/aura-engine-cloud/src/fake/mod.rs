@@ -191,6 +191,15 @@ impl FakeProvider {
         }
     }
 
+    /// Set what boxd says of snapshot `name`, as a save in progress or a
+    /// failed one would; nothing when it has no such snapshot.
+    pub fn set_snapshot_state(&self, name: &str, status: &str, version: u64) {
+        if let Some(info) = self.state.lock().snapshots.get_mut(name) {
+            info.status = status.to_string();
+            info.version = version;
+        }
+    }
+
     /// Add a machine as if made elsewhere (for orphan sweeps).
     pub fn insert_machine(&self, info: MachineInfo) {
         self.state.lock().machines.insert(info.name.clone(), info);

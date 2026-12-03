@@ -250,13 +250,25 @@ pub struct SnapshotInfo {
     pub size_bytes: u64,
     /// vCPUs machines made from it get.
     pub vcpu: u32,
+    /// Why its last save failed, when one did; empty otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub failure_reason: String,
 }
 
 impl SnapshotInfo {
-    /// Whether machines can be created from it.
+    /// Whether its latest version is ready.
     #[must_use]
     pub fn is_ready(&self) -> bool {
         self.status.eq_ignore_ascii_case("ready")
+    }
+
+    /// Whether machines can be created from it: boxd has a ready version
+    /// of it. `version` is the latest ready one, so a snapshot whose next
+    /// version is still being saved (`pending`), or failed to save, keeps
+    /// the one before; `failed` means none was ever ready.
+    #[must_use]
+    pub fn has_ready_version(&self) -> bool {
+        self.is_ready() || (self.version > 0 && !self.status.eq_ignore_ascii_case("failed"))
     }
 }
 
