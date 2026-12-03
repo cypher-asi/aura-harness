@@ -204,8 +204,16 @@ With the runner on, the hub:
 ### Live feed and progress
 
 The QUEUE tab follows each run as it happens, the way an agent's chat
-shows its work, and shows a bar for every merge in flight. Design
-choices, each one the user can revisit:
+shows its work, and shows a bar for every merge in flight.
+
+This design (PR #424, RUS271) was chosen by the channel's coordinator
+over a parallel one (`aura/live-progress-in-the-merge-queue-view-2-rus276`,
+RUS276), which was cancelled in the queue: it builds on the fix that
+makes the tab show the runner's entry under test with one id per entry
+(PR #423), and it covers the live feed from the runner, the IN FLIGHT
+bars and the estimates from recent runs.
+
+Design choices, each one the user can revisit:
 
 - **Four steps.** A run is `merge` (fetch the branch, merge it with the
   target), `build`, `test` and `land` (push the tested merge to the
