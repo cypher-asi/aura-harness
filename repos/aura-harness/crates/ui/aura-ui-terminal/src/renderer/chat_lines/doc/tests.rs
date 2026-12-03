@@ -344,6 +344,46 @@ fn a_run_of_notices_is_one_block_of_notices_with_their_links() {
 }
 
 #[test]
+fn a_harness_notice_that_started_a_turn_is_a_block_of_notices() {
+    let landed = "q1 landed: #4 RUS1 aura/a-rus1 (merge 1a2b3c4d)";
+    let failed = "q2 failed: RUS2 aura/b-rus2: test `cargo test` failed";
+    let notice = |changes: &[&str]| {
+        let mut text = format!(
+            "{}{}\n",
+            aura_ui::inbox::HARNESS_LABEL,
+            aura_ui::notice::QUEUE_CHANGES
+        );
+        for change in changes {
+            text.push_str(&format!(
+                "- {change}\n<queue_landed branch=\"b\" merge=\"m\"/>\n"
+            ));
+        }
+        text + "\nUpdate your status from these. Nothing here needs an answer."
+    };
+    for (changes, want) in [
+        (vec![landed], vec![landed]),
+        (vec![failed], vec![failed]),
+        (vec![landed, failed], vec![landed, failed]),
+    ] {
+        let chat = VecDeque::from([Message::new(MessageRole::User, &notice(&changes))]);
+        let doc = laid_out(&chat);
+        let [block] = doc.blocks.as_slice() else {
+            panic!("one block: {:?}", doc.blocks.len());
+        };
+        assert_eq!(
+            block.role,
+            BlockRole::System,
+            "the harness's, not the user's"
+        );
+        let want: Vec<String> = want
+            .iter()
+            .map(|change| format!("notice Merge queue: {change}"))
+            .collect();
+        assert_eq!(outline(block), want);
+    }
+}
+
+#[test]
 fn a_block_is_built_again_only_when_its_revision_or_the_theme_moves() {
     let message = Message::new(MessageRole::Assistant, "kept");
     let members = [&message];

@@ -76,11 +76,14 @@ pub struct PaneChrome {
     pub bar: Rect,
     pub tabs: Vec<PaneTab>,
     /// A tab drawn as its icon at the bar's end, left of the scope and
-    /// expand buttons: HOST's computer
+    /// expand buttons: HOST's computer, or BENCH's wrench
     pub icon_tab: Option<PaneTab>,
+    /// More tabs drawn as their icons, left of `icon_tab`, from left to
+    /// right: the agents panel's Archive box and Integrations plug
+    pub lead_icon_tabs: Vec<PaneTab>,
     pub active: Option<PaneTab>,
     /// Where the accent border is this frame, in tab-index space over
-    /// `tabs`, then `icon_tab`: on the active tab,
+    /// `tabs`, then `lead_icon_tabs`, then `icon_tab`: on the active tab,
     /// or swiping to it (see [`crate::animation::TabSwipe`]). `None` on a
     /// bar showing none of its tabs; [`Self::accent_span`] rests it on the
     /// active tab then.
@@ -107,7 +110,11 @@ pub struct PaneChrome {
 impl PaneChrome {
     /// Every tab of the bar, left to right: the accent's tab-index space.
     pub fn tab_order(&self) -> impl Iterator<Item = PaneTab> + '_ {
-        self.tabs.iter().copied().chain(self.icon_tab)
+        self.tabs
+            .iter()
+            .chain(&self.lead_icon_tabs)
+            .copied()
+            .chain(self.icon_tab)
     }
 
     /// Where the accent border is: [`Self::accent`], or at rest on the

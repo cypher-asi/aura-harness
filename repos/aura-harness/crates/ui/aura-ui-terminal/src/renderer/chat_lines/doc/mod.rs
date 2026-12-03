@@ -3,10 +3,12 @@
 //!
 //! A block of the user's or the agent's text becomes elements read with
 //! the parsers the terminal's chat uses, and a run of the harness's
-//! notices one notice or error a line, each keeping its links. Every
-//! other block (steps, diffs, shell runs, boot consoles, inbox messages
-//! folded short) keeps the rows the terminal laid it out in, as one
-//! [`Element::Mono`].
+//! notices one notice or error a line, each keeping its links. A notice
+//! the harness gave the agent, which started a turn, reads as the
+//! harness's too: a notice per line [`aura_ui::notice::readable`] gives,
+//! never its raw prompt. Every other block (steps, diffs, shell runs,
+//! boot consoles, inbox messages folded short) keeps the rows the
+//! terminal laid it out in, as one [`Element::Mono`].
 //!
 //! Blocks are kept by id and revision, so a frame builds only the ones
 //! that changed, and a reply being written builds only what is new
@@ -118,6 +120,8 @@ impl DocBuilder {
 /// text or a run of notices, whose web addresses stay links.
 fn role_of(members: &[&Message]) -> BlockRole {
     match members {
+        // A notice the harness gave the agent reads as the harness's.
+        [message] if message.harness_notice().is_some() => BlockRole::System,
         [message] if !is_rows(message) => match message.role() {
             MessageRole::User => BlockRole::User,
             MessageRole::Assistant => BlockRole::Agent,
@@ -195,7 +199,10 @@ fn body(
     let mut text = DocText::default();
     if role == BlockRole::System {
         for member in members {
-            notice(&mut text, member.content(), theme);
+            match member.harness_notice() {
+                Some(lines) => notice_lines(&mut text, lines.iter().map(String::as_str), theme),
+                None => notice(&mut text, member.content(), theme),
+            }
         }
         return text;
     }
@@ -232,14 +239,20 @@ fn body(
 /// a notice a line, each web address in it a link numbered after those
 /// `text` holds.
 fn notice(text: &mut DocText, content: &str, theme: &Theme) {
-    let link = Style::default().fg(theme.colors.muted);
     if let Some(why) = content.strip_prefix(crate::events::ERROR_PREFIX) {
+        let link = Style::default().fg(theme.colors.muted);
         let red = Style::default().fg(crate::renderer::failure_color(theme));
         let spans = text.plain_linked(why, (red, link), theme);
         text.elements.push(Element::Error(spans));
         return;
     }
-    for line in content.lines().filter(|line| !line.trim().is_empty()) {
+    notice_lines(text, content.lines(), theme);
+}
+
+/// `lines` added to `text` as notices, one each, blank ones left out.
+fn notice_lines<'a>(text: &mut DocText, lines: impl Iterator<Item = &'a str>, theme: &Theme) {
+    let link = Style::default().fg(theme.colors.muted);
+    for line in lines.filter(|line| !line.trim().is_empty()) {
         let spans = text.plain_linked(line, (link, link), theme);
         text.elements.push(Element::Notice(spans));
     }

@@ -49,7 +49,7 @@ fn test_sandbox_panel_sits_below_record() {
 }
 
 #[test]
-fn test_side_panel_header_lines_up_with_the_agents_title() {
+fn test_side_panel_header_matches_the_agents_header() {
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 150);
     let (tabs, widths) = header_bar(&rows, "SBX");
@@ -68,8 +68,10 @@ fn test_side_panel_header_lines_up_with_the_agents_title() {
         widths[..5].iter().all(|w| w.abs_diff(widths[0]) <= 1),
         "{widths:?}"
     );
+    // The agents bar, found by BENCH's wrench at its end: its labels
+    // name the sections under it too.
     assert_eq!(
-        header_bar(&rows, "HOME").0,
+        header_bar(&rows, "🔧").0,
         header_bar(&rows, "KRN").0,
         "top bars line up"
     );

@@ -428,15 +428,15 @@ pub enum UiCommand {
         options: Vec<ModelOptionView>,
         /// Id of the selected model (`gate` when Gate picks it)
         current: String,
-        /// The model and route Gate sends the next turn to, e.g.
-        /// `claude-sonnet-4-6 (claude plan)`; `None` for a pinned model
+        /// Gate's pick for the next turn, e.g. `claude-sonnet-4-6 (claude plan)`; `None` if pinned
         route: Option<String>,
         /// Display name of the logged-in user, `None` when browsing as guest
         user: Option<String>,
+        /// The zOS account's zID, user id and sign-in time; `None` when unknown
+        account: Option<ZosAccountView>,
         /// Labels of the linked plans that can serve requests (e.g. "Claude")
         plans: Vec<String>,
-        /// Thinking level pinned for every turn (`high`, `off`, ...);
-        /// `None` when each model picks its own
+        /// Thinking level pinned for every turn (`high`, ...); `None`: each model picks
         thinking: Option<String>,
     },
 

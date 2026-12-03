@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn test_agents_header_is_a_bar_of_equal_tabs() {
+    use crate::app::AgentsTab;
+    let mut app = crate::App::new();
+    for width in [120, 160] {
+        let rows = render_rows(&mut app, width);
+        // Found by BENCH's wrench at its end: the labels, long or short,
+        // name the sections under the bar too.
+        let (tabs, cells) = header_bar(&rows, "🔧");
+        // The last cells are the icon tabs (ARCHIVE's box, INTEGRATIONS'
+        // plug and BENCH's wrench); the labelled tabs lay out in the bar
+        // up to the divider before them.
+        let widths = &cells[..cells.len() - AgentsTab::ICON_TABS.len()];
+        let bar_width = widths.iter().sum::<usize>() + widths.len() + 1;
+        let layout = AgentsTab::layout(u16::try_from(bar_width).unwrap());
+        let tab_order: Vec<AgentsTab> = layout.cells.iter().map(|cell| cell.tab).collect();
+        assert_eq!(tab_order, AgentsTab::LABELLED);
+        let order: Vec<Option<usize>> = layout
+            .cells
+            .iter()
+            .map(|cell| rows[tabs].find(cell.label))
+            .collect();
+        assert!(order.iter().all(Option::is_some), "{}", rows[tabs]);
+        assert!(
+            order.windows(2).all(|pair| pair[0] < pair[1]),
+            "{}",
+            rows[tabs]
+        );
+        assert_eq!(
+            widths.len(),
+            AgentsTab::LABELLED.len(),
+            "the tabs fill the bar: {widths:?}"
+        );
+        let (min, max) = (widths.iter().min(), widths.iter().max());
+        assert!(max.zip(min).is_some_and(|(a, b)| a - b <= 1), "{widths:?}");
+    }
+}
+
 /// Rows of the project list: the first project, its selected agent, the
 /// next project right under it and its agent, then a row past the list.
 #[derive(Clone, Copy)]

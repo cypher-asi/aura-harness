@@ -13,9 +13,11 @@ mod code;
 mod fold;
 pub mod hits;
 pub mod input;
+mod kept;
 pub mod layout;
 mod look;
 mod paint;
+mod pixels;
 mod scroll;
 pub mod select;
 #[cfg(test)]

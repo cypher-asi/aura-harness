@@ -226,6 +226,15 @@ impl App {
         std::mem::take(&mut self.input.attach_requested)
     }
 
+    /// The frontend's file picker failed, for `why`: say so, and ask for
+    /// a path on the input line instead, as the terminal does.
+    pub fn attach_picker_failed(&mut self, why: &str) {
+        let notice = format!("The file picker didn't open ({why}); type the file's path");
+        self.notifications
+            .show(Some((notice, NotificationType::Warning)));
+        self.ask_attach_path();
+    }
+
     /// Ask for a path on the input line, setting the draft aside until
     /// it is answered.
     pub fn ask_attach_path(&mut self) {

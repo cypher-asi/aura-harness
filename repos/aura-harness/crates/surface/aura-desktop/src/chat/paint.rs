@@ -8,12 +8,14 @@
 //! the top, as far into it as the grid's rows say, and blocks are taken
 //! downward.
 
-use super::block::{Painted, Pen};
+use super::block::Pen;
 use super::fold::Folds;
-use super::hits::{hit_in, mark_in, ChatHit};
+use super::hits::{mark_in, ChatHit};
 use super::input::{InputCanvas, InputPainted, InputPen};
+use super::kept::{painted, Kept, Laid};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
+use super::pixels::{clip_into, pixels_of};
 use super::scroll::{place, Scroll};
 use super::select::{light, Mark};
 use super::thumbs::Thumbs;
@@ -26,6 +28,9 @@ use ratatui::layout::Rect;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use std::time::Instant;
+
+#[cfg(test)]
+mod probe;
 
 /// The chat to paint this frame.
 #[derive(Clone, Copy)]
@@ -51,14 +56,6 @@ const FLASH_ALPHA: u8 = 48;
 /// How opaque the shade under selected text is.
 const SELECTION_ALPHA: u8 = 80;
 
-/// A block as painted, and what it was painted for.
-struct Kept {
-    revision: u64,
-    /// Left edge and width it was painted at, as bits
-    frame: (u32, u32),
-    painted: Painted,
-}
-
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]
 pub struct ChatPainter {
@@ -66,8 +63,8 @@ pub struct ChatPainter {
     blocks: FxHashMap<u64, Kept>,
     /// What the kept blocks were painted with
     basis: Option<(Metrics, ChatColors, u64)>,
-    /// Blocks painted anew in the last frame
-    laid: usize,
+    /// Blocks and elements painted anew in the last frame
+    laid: Laid,
     thumbs: Thumbs,
     /// Each block on screen last frame and its top, for the pointer
     shown: Vec<(u64, f32)>,
@@ -79,6 +76,8 @@ pub struct ChatPainter {
     input: InputPainted,
     /// A group of steps opening or closing
     folds: Folds,
+    /// When the last frame was drawn, for the pointer over a fold
+    drawn_at: Option<Instant>,
 }
 
 impl ChatPainter {
@@ -103,7 +102,14 @@ impl ChatPainter {
     /// Blocks painted anew in the last frame.
     #[cfg(test)]
     pub const fn laid(&self) -> usize {
-        self.laid
+        self.laid.blocks
+    }
+
+    /// Elements painted anew in the last frame, not kept from the
+    /// revision of their block painted before.
+    #[cfg(test)]
+    pub const fn elements_laid(&self) -> usize {
+        self.laid.elements
     }
 
     /// Text layouts made since the theme last changed, not taken from
@@ -121,7 +127,7 @@ impl ChatPainter {
         origin: Point,
         out: &mut Layers,
     ) {
-        self.laid = 0;
+        self.laid = Laid::default();
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
         if self.thumbs.take_ready() {
             // Blocks painted with a placeholder get their thumbnail.
@@ -129,7 +135,10 @@ impl ChatPainter {
         }
         self.start_fold(canvas);
         let space = Spacing::of(&metrics);
-        let [left, top, right, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
+        let [_, top, _, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
+        // The text keeps to the grid's column: the chat's side padding,
+        // width limit and centering.
+        let [left, _, right, _] = pixels_of(canvas.view.text, (origin, &metrics));
         let mut pen = Pen {
             text,
             layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
@@ -137,15 +146,18 @@ impl ChatPainter {
             palette,
             colors: canvas.colors,
             space,
-            left: left + space.pad,
-            width: (right - left - space.pad * 2.0).max(space.cell_w * 8.0),
+            left,
+            width: (right - left).max(space.cell_w * 8.0),
             thumbs: &mut self.thumbs,
         };
         let mut drawn = Layers::default();
         let tail = pen.mono(&canvas.view.tail, 0.0, &mut Layers::default());
+        // The working line comes a gap under the last block.
+        let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
         let scroll = Scroll {
             top,
-            bottom: bottom - tail,
+            bottom: bottom - under,
+            room: f32::from(canvas.view.room) * space.cell_h,
             slide: canvas.slide,
         };
         let (blocks, laid, folds, now) =
@@ -155,7 +167,7 @@ impl ChatPainter {
         });
         let end = draw_placed(
             (&self.blocks, &self.folds),
-            &placed,
+            (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
         );
@@ -167,6 +179,7 @@ impl ChatPainter {
         self.cut(canvas.clip, (origin, &metrics), &drawn, out);
         self.paint_input(canvas, (text, metrics), origin, out);
         self.shown = placed;
+        self.drawn_at = Some(canvas.now);
         self.forget_gone(&canvas.view.doc.blocks);
     }
 
@@ -181,7 +194,8 @@ impl ChatPainter {
         }
         let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
         let kept = self.blocks.get(id)?;
-        hit_in(*id, &kept.painted.spots, top.round(), at)
+        let drawn_at = self.drawn_at?;
+        (self.folds).hit((*id, &kept.painted, top.round()), at, drawn_at)
     }
 
     /// The place in the text nearest `at`, in the window, as last
@@ -193,50 +207,6 @@ impl ChatPainter {
             .or_else(|| self.shown.first())?;
         let kept = self.blocks.get(id)?;
         mark_in(*id, &kept.painted.spots, top.round(), at)
-    }
-
-    /// Each block on screen as last painted, and its spots.
-    #[cfg(test)]
-    pub fn painted_spots(&self) -> Vec<(u64, &[super::hits::Spot])> {
-        (self.shown.iter())
-            .filter_map(|(id, _)| Some((*id, self.blocks.get(id)?.painted.spots.as_slice())))
-            .collect()
-    }
-
-    /// A point of the window a press at would put the caret before
-    /// `mark`, as last painted.
-    #[cfg(test)]
-    pub fn point_of(&self, mark: Mark) -> Option<Point> {
-        use super::hits::SpotKind;
-        let top = self
-            .shown
-            .iter()
-            .find(|(id, _)| *id == mark.block)?
-            .1
-            .round();
-        let kept = self.blocks.get(&mark.block)?;
-        let spot = (kept.painted.spots.iter())
-            .find(|spot| spot.kind.text_part() == Some((mark.element, mark.part)))?;
-        let [x0, y0, _, _] = spot.rect;
-        let (x, y) = match &spot.kind {
-            SpotKind::Text { layout, .. } => {
-                let (line, x) = layout.caret(mark.byte);
-                let line = layout.lines.get(line)?;
-                (x, line.top + line.height / 2.0)
-            }
-            SpotKind::Cells { text, cell, .. } => {
-                let columns = super::hits::columns_of(text.get(..mark.byte)?);
-                (columns * cell, (spot.rect[3] - y0) / 2.0)
-            }
-            _ => return None,
-        };
-        Some(Point::new(x0 + x + 0.5, top + y0 + y))
-    }
-
-    /// The top of block `id` as last painted, in the window.
-    #[cfg(test)]
-    pub fn top_of(&self, id: u64) -> Option<f32> {
-        (self.shown.iter()).find_map(|(shown, top)| (*shown == id).then_some(*top))
     }
 
     /// The top and bottom of the body as last painted, in the window.
@@ -277,31 +247,6 @@ impl ChatPainter {
         let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
         (self.open.iter())
             .any(|[x0, y0, x1, y1]| (*x0..*x1).contains(&x) && (*y0..*y1).contains(&y))
-    }
-
-    /// A point of the window where `want` is under the pointer, scanning
-    /// what was painted two pixels at a time.
-    #[cfg(test)]
-    pub fn find(&self, want: impl Fn(&ChatHit) -> bool) -> Option<Point> {
-        for (id, top) in &self.shown {
-            let kept = self.blocks.get(id)?;
-            for spot in &kept.painted.spots {
-                let [x0, y0, x1, y1] = spot.rect;
-                let mut y = top.round() + y0 + 1.0;
-                while y < top.round() + y1 {
-                    let mut x = x0 + 1.0;
-                    while x < x1 {
-                        let at = Point::new(x, y);
-                        if self.hit(at).as_ref().is_some_and(&want) {
-                            return Some(at);
-                        }
-                        x += 2.0;
-                    }
-                    y += 2.0;
-                }
-            }
-        }
-        None
     }
 
     /// Whether thumbnails are being decoded, so another frame should
@@ -405,7 +350,7 @@ impl ChatPainter {
         if self
             .blocks
             .get(&id)
-            .is_some_and(|kept| kept.revision != block.revision)
+            .is_some_and(|kept| kept.block.revision != block.revision)
         {
             if let Some(old) = self.blocks.remove(&id) {
                 self.folds.start(block, old.painted, canvas.now);
@@ -422,38 +367,12 @@ impl ChatPainter {
     }
 }
 
-/// The height of `block`, painting it unless it was painted as it is.
-fn painted(
-    kept: &mut FxHashMap<u64, Kept>,
-    laid: &mut usize,
-    pen: &mut Pen<'_>,
-    block: &ChatBlock,
-) -> f32 {
-    let frame = (pen.left.to_bits(), pen.width.to_bits());
-    if let Some(kept) = kept.get(&block.id) {
-        if kept.revision == block.revision && kept.frame == frame {
-            return kept.painted.height;
-        }
-    }
-    *laid += 1;
-    let painted = pen.block(block);
-    let height = painted.height;
-    kept.insert(
-        block.id,
-        Kept {
-            revision: block.revision,
-            frame,
-            painted,
-        },
-    );
-    height
-}
-
-/// Draw the blocks `placed` into `drawn` as `kept` holds them, one
-/// folding part way. Returns where the last of them ends.
+/// Draw what of the blocks `placed` shows in the body between its top
+/// and bottom into `drawn`, as `kept` holds them, one folding part way.
+/// Returns where the last of them ends.
 fn draw_placed(
     (kept, folds): (&FxHashMap<u64, Kept>, &Folds),
-    placed: &[(u64, f32)],
+    (placed, body): (&[(u64, f32)], (f32, f32)),
     (pen, now): (&mut Pen<'_>, Instant),
     drawn: &mut Layers,
 ) -> Option<f32> {
@@ -465,36 +384,9 @@ fn draw_placed(
         let painted = &kept.painted;
         if !folds.draw((id, painted, top), (pen, now), drawn) {
             #[allow(clippy::cast_possible_truncation)]
-            drawn.extend_lowered(&painted.layers, top.round() as i32);
+            painted.lowered_into(top.round() as i32, body, drawn);
         }
         end = Some(top + folds.height(id, painted.height, now));
     }
     end
-}
-
-/// The pixels of `cells`, the grid's top left at `origin`: left, top,
-/// right and bottom.
-pub(super) fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
-    let (w, h) = (metrics.cell.width, metrics.cell.height);
-    let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round();
-    [
-        edge(origin.x, cells.x, w),
-        edge(origin.y, cells.y, h),
-        edge(origin.x, cells.right(), w),
-        edge(origin.y, cells.bottom(), h),
-    ]
-}
-
-/// `drawn` cut to the pixels of `open`, into `out`.
-pub(super) fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
-    let cut = |quads: &[Quad], into: &mut Vec<Quad>| {
-        for quad in quads {
-            into.extend(
-                open.iter()
-                    .filter_map(|rect| crate::canvas::clipped(quad, *rect)),
-            );
-        }
-    };
-    cut(&drawn.under, &mut out.under);
-    cut(&drawn.over, &mut out.over);
 }

@@ -11,6 +11,7 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         accent: None,
         tabs,
         icon_tab: None,
+        lead_icon_tabs: Vec::new(),
         title: None,
         info: None,
         info_short: None,
@@ -366,20 +367,20 @@ fn a_dialogs_backdrop_covers_the_bars() {
     assert!(Layout::of(&model).bands.is_empty());
 }
 
-#[test]
-fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
-    use crate::scene::{Fill, Layers, Quad};
+/// The quads `model`'s bars draw.
+fn bar_quads(model: Model) -> (Chrome, crate::scene::Layers) {
     use crate::text::TextSystem;
-    let mut model = four_panes();
-    model.panes[3].icon_tab = Some(PaneTab::Side(SidePanelTab::Host));
     let mut chrome = Chrome::default();
     chrome.update(model, None);
-    let (mut text, mut out) = (TextSystem::new(), Layers::default());
+    let (mut text, mut out) = (TextSystem::new(), crate::scene::Layers::default());
     chrome.quads(&mut text, &mut out, 0.0);
-    let (rect, _) = chrome.layout.bars[3]
-        .tabs
-        .icon
-        .expect("room for HOST's box");
+    (chrome, out)
+}
+
+/// Checks a Carbon icon, a mask quad, is drawn centred in the tab box
+/// `rect`, across and down, to a pixel and a half.
+fn assert_icon_centred(out: &crate::scene::Layers, rect: Rectangle) {
+    use crate::scene::{Fill, Quad};
     let inside = |q: &&Quad| rect.contains(Point::new(q.x as f32, q.y as f32));
     let icon = out
         .under
@@ -400,3 +401,17 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
         "{icon:?} {rect:?}"
     );
 }
+
+#[test]
+fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
+    let mut model = four_panes();
+    model.panes[3].icon_tab = Some(PaneTab::Side(SidePanelTab::Host));
+    let (chrome, out) = bar_quads(model);
+    let (rect, _) = chrome.layout.bars[3]
+        .tabs
+        .icon
+        .expect("room for HOST's box");
+    assert_icon_centred(&out, rect);
+}
+
+mod agents_bar;

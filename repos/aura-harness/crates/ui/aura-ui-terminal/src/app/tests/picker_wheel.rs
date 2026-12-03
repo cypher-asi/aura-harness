@@ -25,6 +25,7 @@ fn model_selector(count: usize) -> App {
         current: "local/m00".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });

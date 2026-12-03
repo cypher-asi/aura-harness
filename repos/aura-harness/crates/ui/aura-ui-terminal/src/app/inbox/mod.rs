@@ -217,7 +217,7 @@ impl App {
             self.notify_no_agent_panels();
             return;
         }
-        self.panels.record_visible = true;
+        self.reveal_column_panel(crate::app::side_column::ColumnPanel::Records);
         self.panels.side_expanded = false;
         self.show_records_tab(RecordsTab::Inbox);
     }

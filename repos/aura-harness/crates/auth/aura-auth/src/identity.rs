@@ -5,6 +5,30 @@
 //! `aura-auth-zos`.
 
 use aura_core_auth::{Owner, ProviderKind, StoredSession};
+use chrono::{DateTime, Utc};
+
+/// The signed-in zOS account as the UI may show it: who it is and when
+/// the session began. It has no token, so it is safe to hand to any
+/// front end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZosAccount {
+    /// Primary zID, e.g. `0://alice`.
+    pub zid: String,
+    /// zOS user id.
+    pub user_id: String,
+    /// When the session was made, at sign-in.
+    pub signed_in_at: DateTime<Utc>,
+}
+
+impl From<&StoredSession> for ZosAccount {
+    fn from(session: &StoredSession) -> Self {
+        Self {
+            zid: session.primary_zid.clone(),
+            user_id: session.user_id.clone(),
+            signed_in_at: session.created_at,
+        }
+    }
+}
 
 /// Who owns subscription links on this machine right now.
 #[derive(Debug, Clone)]
@@ -40,6 +64,16 @@ impl Identity {
         match self {
             Self::Local => None,
             Self::Zos(session) => Some(&session.display_name),
+        }
+    }
+
+    /// The signed-in account's zID, user id and sign-in time, `None`
+    /// when local.
+    #[must_use]
+    pub fn zos_account(&self) -> Option<ZosAccount> {
+        match self {
+            Self::Local => None,
+            Self::Zos(session) => Some(ZosAccount::from(session)),
         }
     }
 

@@ -214,9 +214,9 @@ fn fold_tops(stage: &mut Stage, id: u64) -> [f32; 3] {
     [start, middle, top(stage)]
 }
 
-#[test]
-fn a_group_of_steps_folds_open_and_shut_over_the_turn() {
-    let mut stage = native();
+/// Two finished steps under the chat, as one group; its block's id and
+/// top as drawn.
+fn add_steps(stage: &mut Stage) -> (u64, f32) {
     for (call, path) in [("c1", "a.rs"), ("c2", "b.rs")] {
         let input = format!("{{\"path\":\"{path}\"}}");
         let tool = aura_ui_terminal::Activity::tool(call, "read_file", &input);
@@ -228,7 +228,17 @@ fn a_group_of_steps_folds_open_and_shut_over_the_turn() {
     let id = (stage.shell.tabs.front().tui.chat_view())
         .and_then(|view| Some(view.doc.blocks.last()?.id))
         .unwrap();
-    let closed = stage.shell.painter.chat().top_of(id).unwrap();
+    (id, stage.shell.painter.chat().top_of(id).unwrap())
+}
+
+#[test]
+fn a_group_of_steps_folds_open_and_shut_over_the_turn() {
+    let mut stage = native();
+    // A reply longer than the chat, so it follows the end.
+    let long: Vec<String> = (0..60).map(|i| format!("line {i}")).collect();
+    let reply = MessageData::new(MessageRole::Assistant, long.join("\n\n"));
+    stage.shell.commands([UiCommand::ShowMessage(reply)]);
+    let (id, closed) = add_steps(&mut stage);
 
     // Sitting on the end, the group grows upward as it opens.
     let [start, middle, open] = fold_tops(&mut stage, id);
@@ -243,4 +253,14 @@ fn a_group_of_steps_folds_open_and_shut_over_the_turn() {
     assert!((start - open).abs() < 0.5, "{start} from {open}");
     assert!(start < middle && middle < shut, "{start} {middle} {shut}");
     assert!((shut - closed).abs() < 0.5, "{shut} back at {closed}");
+}
+
+#[test]
+fn under_a_short_exchange_a_group_of_steps_opens_downward() {
+    let mut stage = native();
+    let (id, closed) = add_steps(&mut stage);
+    // The sent message heads the view, so the group's top holds still.
+    for top in fold_tops(&mut stage, id) {
+        assert!((top - closed).abs() < 0.5, "{top} from {closed}");
+    }
 }

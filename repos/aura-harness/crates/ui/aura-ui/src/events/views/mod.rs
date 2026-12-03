@@ -1,6 +1,7 @@
 //! View and summary types the commands and events carry, one file per
 //! domain. Everything is re-exported from [`crate::events`].
 
+pub(super) mod account;
 pub(super) mod agents;
 pub(super) mod attachments;
 pub(super) mod boot;

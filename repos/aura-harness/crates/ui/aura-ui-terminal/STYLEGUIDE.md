@@ -245,9 +245,11 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 - **Code blocks and step rules**: `faint`
 - **Spacing**: panels side by side sit one blank column apart and one
   column in from the screen's edges. A cell is about twice as tall as it
-  is wide, so that matches panels stacked on rows that touch. The side
-  columns end level with the input box; the footer sits under the Chat
-  column alone.
+  is wide, so that matches panels stacked on rows that touch. The left
+  panel and the right column run down to the input box's bottom border,
+  level with it. The row under the panels is the footer lane: the dock
+  under the left panel, the footer under the Chat column and a notice
+  under the right column.
 - **Padding**: a panel's body starts on the first row under its top
   border and runs to the last row above its bottom border. On the
   desktop the rows run on to those strokes, which sit in the middle of
@@ -261,6 +263,49 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
   gap. The chat keeps its breathing room above the input.
+
+### The Dock
+
+The dock switches between the shell's apps, Home, Profile and Settings.
+It is their three Carbon icons (`home`, `user`, `settings`) in the
+footer lane under the left panel, on the row the model selector takes
+under the Chat column. It has no frame and no labels, and the left panel
+above it runs the full height of the column.
+
+```text
+┌──────────────┐ ┌──────────────────────────────────────┐
+│ HOME         │ │ CHAT                                 │
+│ ...          │ │ ...                                  │
+│              │ ├──────────────────────────────────────┤
+│              │ │ > message                            │
+└──────────────┘ └──────────────────────────────────────┘
+ ⌂   ▓☺▓  ⚙  PROFILE qwen3:4b · auto thinking   ● Ready
+```
+
+- **Cells**: four columns each, a blank column, the icon's two columns
+  and a blank column, so a front end painting the icon has its second
+  cell blank. The cells are one blank column apart. A cell the lane
+  can't fit is left out.
+- **Colors**: the app in front takes the accent (`success`), the others
+  `muted`. The pointer fills its cell with `surface_hover`, the same as
+  a list row.
+- **The name**: neither front end has tooltips, so the pointer on an
+  icon writes the app's name in `muted` one blank column after the last
+  icon, cut to the lane. Nothing is written while the pointer is
+  elsewhere, and a click on the name or a gap switches nothing.
+- The dock shows whenever the left column does.
+
+**Decisions** (RUS258; change them here and in
+`renderer/shell/dock.rs`):
+
+- The icons are left-aligned, starting one column in from the lane
+  (`EDGE_INSET`), as the footer under the Chat column starts its model
+  selector. Each icon then sits two columns in from the panel's side
+  border, where a list row's text starts.
+- The cells are spaced one column apart (`CELL_GAP`), the gap between
+  panels side by side.
+- The app's name under the pointer stands in for a tooltip, in the lane
+  itself, so it never covers a panel.
 
 ### Panel Headers
 
@@ -425,17 +470,23 @@ their glyphs, and on a bar narrower still `⤢` goes.
 The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
 then ends the same way in three icon tabs, each in a cell of its own:
 ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
-All light as the labelled tabs do when shown or under the pointer.
-While the pointer is over an icon tab, its name (`Archive`,
-`Integrations`, `Bench`, `Host`) shows on the row under the bar,
-right-aligned under the icon and shaded like a hovered button. Alt+1 to
-Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3, BENCH 4,
-ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns into an
-icon keeps its key.
+The icons are `Icon::Archive`, `Icon::Plug` and `Icon::Tools`, written
+through `App::icon` (Carbon in a terminal whose font has it) and drawn
+as Carbon's outlines by the desktop. All light as the labelled tabs do
+when shown or under the pointer, and an icon tab shows no name under
+it. Alt+1 to Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3,
+BENCH 4, ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns
+into an icon keeps its key.
 
 ```text
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
+
+Under the bar the panel keeps a section per list, each under the shared
+list heading (see Interactive Elements):
+the shown tab's section is open, the others folded to their headings. A
+tab and its section's heading open the same list, and the pointer over
+either shades both.
 
 ### BENCH
 
@@ -859,12 +910,27 @@ under a fold arrow, then the timeline, newest first.
   Before any call has been counted, USED is the loop's estimate, and it
   says so. `/context text` writes the old report into the chat.
 
-- The conversation is inset two columns, starts a row below the border
-  and runs at most 110 columns wide.
-- **Room below**: once the conversation reaches the bottom, a quarter of
-  the chat's rows stay blank under its last line, so new text scrolls up
-  with space below it instead of running into the border. The terminal
+- **Side padding** (`renderer/chat_panel/text_area.rs`): the
+  conversation's text column is the body less two columns a side (one
+  below 40 columns), at most 110 columns wide, then 17% narrower
+  (rounded to a column) and centered, so the blank space on either side
+  matches. It starts a row below the border. Inside the column: a sent
+  message's frame sits two columns outside it on each side with its
+  text on the column's first cell; prose, list markers and a code box's
+  left border sit on the column's first cell, and the code's text two
+  cells in; a group of steps' arrow sits two cells in.
+- **Room below**: once the conversation reaches it, a quarter of the
+  chat's rows (rounded down) stays blank under its last line, so new
+  text scrolls up with space below it instead of running into the
+  border. It has been a quarter since the rule began. The terminal
   pane's output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat so the message sits
+  at the top, under its frame's border, even when the chat was scrolled
+  up. The reply streams in below it and the view holds still. Once the
+  reply's last line reaches the blank room below, the chat follows the
+  end with that room kept blank, and the sent message scrolls up off
+  the top. Nothing jumps where one gives way to the other. A chat with
+  nothing sent yet starts at its first message.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1071,8 +1137,7 @@ under a fold arrow, then the timeline, newest first.
   the middle of a wheel gesture over it. Folding the drawer, another agent's list, or a list that fits
   the first view again brings back the first view. Left of the toggle,
   a `muted` `⤢` (`foreground` under the pointer, with a ` Maximize `
-  name under it on `surface_hover`, as a header's icon tabs name
-  themselves) grows the drawer to the chat panel's whole height below
+  name under it on `surface_hover`) grows the drawer to the chat panel's whole height below
   its header bar, the input still under it; it then shows `⤡` (
   ` Restore `), and it or Esc puts the drawer back to its height.
   Maximized, the drawer loads the next page each time its last loaded
@@ -1089,9 +1154,14 @@ under a fold arrow, then the timeline, newest first.
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
-  `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
-  `Add a follow-up`) set one column past the cursor so the cursor never
-  covers its first letter. Login prompts replace the arrow. The terminal
+  `muted` `+` attach button where the prompt goes (`Icon::Add`: `+` in a
+  terminal, Carbon's `add` on the desktop) and a `muted` placeholder
+  (`Ask anything`, then `Add a follow-up`) where typing starts. The
+  button takes two cells, the icon's and the one it spills into; under
+  the pointer both take `surface_hover` and the `+` reads in `primary`,
+  as the stop button lights. A click asks for files: the desktop's
+  picker, or `Attach file: ` on the input line in a terminal or when the
+  picker fails. Login prompts replace the `+`. The terminal
   has none: its prompt follows its output (see **Terminal**). It grows to
   8 rows, then scrolls: the wheel moves the view and leaves the cursor
   where it is, and a key that moves the cursor brings the view back to
@@ -1368,6 +1438,19 @@ so they follow the name as it is set instead of keeping the columns
 after its cells; a shape, such as BENCH's fold chevron, keeps to its
 cells.
 
+The native chat (`docs/desktop-native-chat.md`) sets its text in the
+chat's column as the grid lays it out (`HostedChat::text`): the same
+side padding, width limit and centering, so its lines wrap where the
+grid's do: in pixels, the column's left edge is its first cell's
+(column times the cell width) and its right edge its last cell's. A
+sent message's band reaches two cells past the column on each side, as
+the grid's frame does; a code box spans the column with its text and
+copy button two cells in; a step's row is painted from the column's
+first cell, as the grid's. It keeps the same blank room below
+(`HostedChat::room`, a quarter of the chat's rows) when it sits on the
+end, while a reply streams and after the window is resized, and follows
+the **Sending** rule above.
+
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen
 and draws it through `Body::draw_list` (or `Body::draw_rows`, when a
@@ -1422,9 +1505,33 @@ maximize and close boxes. The box under the pointer fills with
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:
 the panels' tops are as far from the bar as the footer is from the
-window's bottom edge. The side columns end level with the input box, as
-in a terminal, so the footer sits under the Chat column alone and a
-notice takes the row under the right column.
+window's bottom edge. The left panel and the right column end level
+with the input box, as in a terminal, so the footer lane under them
+holds the dock's icons under the left panel, the footer under the Chat
+column, and a notice under the right column. The window paints the dock's
+icons over the cells the grid leaves for them (`App::dock_chrome`) and
+takes their clicks through the same cells.
+
+The hamburger is one switch for the whole window: every section of the
+left panel (CHANNELS, PROJECTS, AGENTS, WORKFLOWS and the rest), Profile
+and Settings, and every window tab share whether the right column is
+open (`App::side_column_open`). A press slides the column out or back
+over 150 ms, easing out, the timing of the tab swipe and the fold
+chevrons (`TAB_SWIPE`, `swipe_progress`), on the frame clock: the column
+keeps to the right edge and narrows or widens, the main panel takes or
+gives back its room, and the left column stays put. A column narrower
+than three cells mid-slide is not drawn. The layout changes only on the
+frames the slide is drawn on (a front end keeps drawing while
+`App::side_sliding`), and each of those frames records where the panels
+are, so a press during or after the slide lands on what is drawn. A
+terminal draws the same slide at its frame pace. A press during the
+slide turns it back from where it is. Only the hamburger slides:
+switching sections or apps, `/record`, `/files`, `/inbox`, `/members`,
+`/policies` and `/repo` opening a closed column, and restoring an
+expanded chat show the column at once. Profile, Settings and a section
+with nothing open have no right column, so there the press only flips
+the switch, leaving the layout and an expanded chat as they are, and
+the next place with a column shows it that way.
 
 A panel's side border is a line down the middle of its cells, so the
 window runs the fill of the cells beside a border on to its line: a
@@ -1441,8 +1548,8 @@ BENCH's `🔧` as a square box at the agents bar's end with an upright
 open-end wrench centered in it, and INTEGRATIONS' `🔌` as the same box
 just left of it with an upright plug (two prongs, a body and a cord),
 and ARCHIVE's `📦` as the same box left of that with an archive box (a
-lid over a narrower body, a handle slot across its front). Hovering any
-of them shows its name in a box under it, over the grid.
+lid over a narrower body, a handle slot across its front). Each icon is
+Carbon's (`screen`, `tools`, `plug`, `archive`), centred in its box.
 
 The context ring ends the footer, past the placement switch. On the
 desktop (`App::set_host_rings`) those cells stay blank and the window

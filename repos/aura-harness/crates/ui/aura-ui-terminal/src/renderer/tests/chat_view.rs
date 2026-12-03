@@ -91,7 +91,7 @@ fn test_chat_bottom_leaves_room_below_latest_prompt() {
 
 /// The row of `needle` in `rows`, and how many blank rows lie between it
 /// and the chat's bottom border.
-fn rows_under(rows: &[String], needle: &str) -> (usize, usize) {
+pub(super) fn rows_under(rows: &[String], needle: &str) -> (usize, usize) {
     let screen = rows.join("\n");
     let row = rows
         .iter()

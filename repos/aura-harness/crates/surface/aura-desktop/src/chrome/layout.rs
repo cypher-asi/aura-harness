@@ -257,7 +257,7 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
         .expand
         .and_then(|expanded| Some((row.square(true)?, expanded)));
     let scope = pane.scope.and_then(|on| row.scope(on));
-    let mut tabs = TabStrip::place_icon(&mut row, pane);
+    let mut tabs = TabStrip::place_icons(&mut row, pane);
     let (title, x) = title_box(&row, pane);
     let x = tabs.place_labels(&row, pane, x);
     let after = if title.is_none() && tabs.labels.is_empty() {

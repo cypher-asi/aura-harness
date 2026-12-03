@@ -155,9 +155,13 @@ impl App {
                 current,
                 route,
                 user,
+                account,
                 plans,
                 thinking,
-            } => self.cmd_set_models(options, current, route, user, plans, thinking),
+            } => {
+                self.account.zos = account;
+                self.cmd_set_models(options, current, route, user, plans, thinking);
+            }
             UiCommand::PromptLinkCode { provider } => self.cmd_prompt_link_code(&provider),
             UiCommand::EndLink => self.cmd_end_link(),
             _ => {}

@@ -2,9 +2,8 @@
 //! title bar draws its tabs with, nested in the bar's layout
 //! (`BarLayout::tabs`).
 //!
-//! It lays out the tab boxes, labelled ones packed from the left and a
-//! square icon box at the right end (HOST's computer), says which the
-//! pointer is over,
+//! It lays out the tab boxes, labelled ones packed from the left and
+//! square icon boxes at the right end, says which the pointer is over,
 //! and draws them: each outlined faintly, the shown one's label in the
 //! content gray, and the accent border where the terminal UI's swipe
 //! has it ([`AccentSpan`]), stroke by stroke to the pixel.
@@ -29,6 +28,9 @@ pub(super) struct Labelled {
 pub(super) struct TabStrip {
     /// The labelled tabs that fit, from the left
     pub labels: Vec<Labelled>,
+    /// The boxes of tabs drawn as their icons left of `icon`, from left
+    /// to right
+    pub lead_icons: Vec<(Rectangle, PaneTab)>,
     /// The box of the tab drawn as its icon at the right end
     pub icon: Option<(Rectangle, PaneTab)>,
     pub active: Option<PaneTab>,
@@ -67,12 +69,22 @@ fn labels(pane: &PaneChrome, short: bool) -> Vec<(String, PaneTab)> {
 }
 
 impl TabStrip {
-    /// Place `pane`'s icon tab, if it has one, at the right end of `row`
-    /// against what is already there; left out without room.
-    pub(super) fn place_icon(row: &mut Row, pane: &PaneChrome) -> Self {
+    /// Place `pane`'s icon tabs at the right end of `row`, the icon tab
+    /// against what is already there and the others left of it, from the
+    /// right: ARCHIVE's box, then INTEGRATIONS' plug, before BENCH's
+    /// wrench. Icons without room are left out.
+    pub(super) fn place_icons(row: &mut Row, pane: &PaneChrome) -> Self {
         let icon = pane.icon_tab.and_then(|tab| icon_box(row, tab));
+        let mut lead_icons: Vec<(Rectangle, PaneTab)> = pane
+            .lead_icon_tabs
+            .iter()
+            .rev()
+            .map_while(|&tab| icon_box(row, tab))
+            .collect();
+        lead_icons.reverse();
         Self {
             labels: Vec::new(),
+            lead_icons,
             icon,
             active: pane.active,
             accent: pane.accent_span(),
@@ -114,12 +126,17 @@ impl TabStrip {
         x
     }
 
+    /// Every icon tab's box, from left to right.
+    pub(super) fn icons(&self) -> impl Iterator<Item = (Rectangle, PaneTab)> + '_ {
+        self.lead_icons.iter().copied().chain(self.icon)
+    }
+
     /// Every drawn tab's box, labelled ones first.
     pub(super) fn boxes(&self) -> impl Iterator<Item = (Rectangle, PaneTab)> + '_ {
         self.labels
             .iter()
             .map(|label| (label.rect, label.tab))
-            .chain(self.icon)
+            .chain(self.icons())
     }
 
     /// The tab whose box is under `at`.

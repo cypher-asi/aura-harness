@@ -87,7 +87,14 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
             let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
             if app.host_chat() && !terminal {
-                app.hand_over_chat(frame.buffer_mut(), (body, rows.first), &tail.lines, theme);
+                let room = breathing_room(usize::from(padded.height));
+                let place = crate::app::HandOver {
+                    body,
+                    text: padded,
+                    room: u16::try_from(room).unwrap_or(padded.height),
+                    first: rows.first,
+                };
+                app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
             }
             render_chat_scroll(frame, app, (area, padded), &rows, theme);
         }

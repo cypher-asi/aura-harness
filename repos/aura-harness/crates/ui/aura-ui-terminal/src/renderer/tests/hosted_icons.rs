@@ -153,10 +153,18 @@ fn the_footers_local_mark_is_the_laptop_and_the_docks_home_the_house() {
     let found = icons_in_place(&plain, &hosted);
     assert_has(&found, &[Icon::Laptop, Icon::Home]);
     let footer = hosted.area.height - 1;
-    let on_footer =
-        |c: char| (0..hosted.area.width).any(|x| hosted[(x, footer)].symbol().starts_with(c));
-    assert!(on_footer(Icon::Laptop.codepoint()), "local is the laptop");
-    assert!(!on_footer(Icon::Home.codepoint()), "not Home's house");
+    let on_footer = |c: char| {
+        (0..hosted.area.width)
+            .filter(|&x| hosted[(x, footer)].symbol().starts_with(c))
+            .count()
+    };
+    assert_eq!(
+        on_footer(Icon::Laptop.codepoint()),
+        1,
+        "local is the laptop"
+    );
+    // The footer row's one house is the dock's, under the left panel.
+    assert_eq!(on_footer(Icon::Home.codepoint()), 1, "not Home's house");
 }
 
 #[test]

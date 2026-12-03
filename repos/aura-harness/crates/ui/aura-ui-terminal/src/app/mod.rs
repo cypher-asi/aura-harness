@@ -26,6 +26,7 @@ mod frame_notes;
 #[doc(hidden)]
 pub use frame_notes::{FrameNotes, LayoutNotes};
 mod host_chat;
+pub(crate) use host_chat::HandOver;
 mod host_chrome;
 mod host_tab;
 pub(crate) use aura_ui::format;
@@ -97,6 +98,7 @@ mod settings;
 pub(crate) mod shell;
 pub(crate) mod shell_input;
 mod shell_prompt;
+mod side_column;
 mod side_panel;
 mod side_scope;
 mod slash_menu;

@@ -199,6 +199,7 @@ fn test_header_hamburger_hides_and_restores_the_right_column() {
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left)));
     assert!(!app.side_column_shown());
     assert!(!app.record_panel_visible());
+    app.settle_side_slide();
     let hidden = render_rows(&mut app, 120);
     assert!(
         !hidden.iter().any(|row| row.contains("No records yet")),

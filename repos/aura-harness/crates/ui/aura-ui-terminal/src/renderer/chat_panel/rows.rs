@@ -356,11 +356,14 @@ fn push_tail_toggles(
     tail_toggle
 }
 
-/// Blank rows after the end, enough that scrolling to the bottom can
-/// bring the latest prompt to the top with the reply filling in below,
-/// and never fewer than the conversation's breathing room, so a reply
-/// that reaches the bottom scrolls up with space left under it. The
-/// terminal's output runs to the bottom row, as a terminal's does.
+/// Blank rows after the end. Following the end (sending scrolls there),
+/// they bring the latest prompt to the top of the view, and the reply
+/// streams in below it with the view still. Once the prompt and reply
+/// reach the blank bottom quarter ([`breathing_room`]), the padding is
+/// that room alone, so the view follows the end with the room kept blank
+/// and the prompt scrolls up off the top. At the crossover both give the
+/// same padding, so nothing jumps. The terminal's output runs to the
+/// bottom row, as a terminal's does.
 fn end_padding(
     terminal: bool,
     last_prompt_row: Option<usize>,
