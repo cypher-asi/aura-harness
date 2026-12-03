@@ -42,5 +42,11 @@ pub use run::{
 pub use template::{RenderInputs, Slot, Template};
 pub use validate::{is_timezone, GraphError, ValidGraph};
 
+// `workspace-hack` is here only to unify dependency features
+// (cargo-hakari); no code names it. This crate has no other workspace
+// dependency that would resolve it, so without this import cargo's
+// `unused_dependencies` lint warns about it.
+use workspace_hack as _;
+
 #[cfg(test)]
 mod tests;
