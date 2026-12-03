@@ -27,6 +27,7 @@ pub(super) fn to_new(agent: &str, subject: &str, prompt: &str) -> AssignArgs {
         withdraw: false,
         fresh: None,
         placement: None,
+        delivery: None,
     }
 }
 
@@ -41,6 +42,7 @@ pub(super) fn to_member(to: &str, prompt: &str) -> AssignArgs {
         withdraw: false,
         fresh: None,
         placement: None,
+        delivery: None,
     }
 }
 

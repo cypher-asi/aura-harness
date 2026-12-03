@@ -79,6 +79,21 @@ pub fn marker(kind: InboxKind, id: &str) -> String {
     format!("{NAME_OPEN}{} {id} ", kind.word())
 }
 
+/// The id of the inbox message `text`, as its naming line says: `3f9a`
+/// for `(inbox assignment 3f9a from PRC1, coordinator)`, perhaps after a
+/// label line; `None` for text that is no inbox message.
+#[must_use]
+pub fn id_of(text: &str) -> Option<&str> {
+    let name = text
+        .lines()
+        .take(3)
+        .find(|line| kind_named(line).is_some())?;
+    let rest = name.strip_prefix(NAME_OPEN)?;
+    let (_, rest) = rest.split_once(' ')?;
+    let (id, rest) = rest.split_once(' ')?;
+    (!id.is_empty() && rest.starts_with("from ")).then_some(id)
+}
+
 /// An inbox message as a chat folds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Folded<'a> {
@@ -192,6 +207,19 @@ mod tests {
         assert_eq!(fold("a\n(inbox nothing 1 from X, y)"), None);
         assert_eq!(fold("a\n(inbox message 1 from X, y"), None);
         assert_eq!(fold("a\nb\nc\n(inbox message 1 from X, y)"), None);
+    }
+
+    #[test]
+    fn the_id_is_read_from_the_naming_line() {
+        let text = format!(
+            "{}\n\nFix it.",
+            header(InboxKind::Request, "3f9a2c1b", "PRC1", "lead", "Footer")
+        );
+        assert_eq!(id_of(&text), Some("3f9a2c1b"));
+        let labelled = format!("Follow-up, sent while you worked:\n{text}");
+        assert_eq!(id_of(&labelled), Some("3f9a2c1b"));
+        assert_eq!(id_of("just a prompt"), None);
+        assert_eq!(id_of("a\n(inbox message from X, y)"), None);
     }
 
     #[test]

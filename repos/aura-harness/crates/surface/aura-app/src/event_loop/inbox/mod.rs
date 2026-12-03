@@ -18,10 +18,13 @@
 //!
 //! A message reaches its agent as the prompt of a turn that carries on
 //! with its latest task; an assignment is a task of its own instead.
-//! Either waits in the agent's queue while the agent is busy, a
-//! coordinator's request ahead of the rest: a message never goes into a
-//! running turn, nor stops one. The messages waiting when a turn starts
-//! go in together ([`super::gather`]). A message's first line says who
+//! While the agent is busy, its sender picks how a message reaches it
+//! (`follow_up`): added to the running turn at its next step, stopping
+//! that turn to run first, or waiting in the agent's queue, a
+//! coordinator's request ahead of the rest. Left out, a follow-up on the
+//! work the agent is doing for its sender goes into the running turn and
+//! anything else waits. The messages waiting when a turn starts go in
+//! together ([`super::gather`]). A message's first line says who
 //! sent it and what about and its second names it ([`aura_ui::inbox`]),
 //! so chats fold it to one line. Every message also goes to the INBOX
 //! tab.
@@ -42,6 +45,8 @@
 //! - `messages`: a message sent, and given to its agent
 //! - `answers`: what an agent was asked, answered when its turn ends
 //! - `parts`: one turn's answer split among the senders it answers
+//! - `follow_up`: how a message reaches a busy agent: inject, interrupt
+//!   or queue
 //! - `hooks`: `send_to_agent`, `list_agents` and `get_agent_state`, and
 //!   the requests of members on cloud machines
 //! - `assignments`: `assign`
@@ -76,7 +81,7 @@ use aura_core_types::{AgentId, ToolDefinition, ToolResult};
 use aura_engine::AgentHooks;
 use aura_exec_tools::todo::{task_report_line, ASSIGN_TOOL_NAME};
 use aura_exec_tools::{
-    AgentControlHook, AgentMessage, AgentReadHook, Tool, ToolContext, ToolError,
+    AgentControlHook, AgentMessage, AgentReadHook, DeliveryMode, Tool, ToolContext, ToolError,
 };
 use aura_model::{Message, Role};
 use aura_store_db::{ChannelRecord, MemberRecord};
@@ -90,6 +95,7 @@ use tracing::{info, warn};
 mod answers;
 mod assignments;
 mod dropped;
+mod follow_up;
 pub(in crate::event_loop) mod fresh;
 mod hooks;
 mod messages;
@@ -114,7 +120,7 @@ pub(super) use dropped::{settle_dropped, REMOVED_BY_USER};
 pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;
-use messages::{mail_view, new_id, send, shown};
+use messages::{mail_view, new_id, send, send_letter, shown, Letter};
 pub(crate) use peers::{
     agent_channel, archived_member, channel_member, coordinates, member_channel,
 };
@@ -127,7 +133,7 @@ pub(super) use saved::SAVED_FILE;
 #[cfg(test)]
 pub(super) use saved::{delivered, keep_saved};
 pub(super) use saved::{
-    flush_saved, restore_saved, resume_prompt_for, resume_saved, save_due, save_paced,
+    flush_saved, restore_saved, resume_prompt_for, resume_saved, save_due, save_paced, turn_ended,
 };
 pub(super) use starts::give_up_unstarted;
 pub(super) use withdraw::{take_back, take_withdrawn, withdraw};
@@ -165,6 +171,10 @@ struct State {
     /// Agents the user stopped to carry on, whose reports wait for their
     /// next work ([`Inbox::park`]); the stall sweep leaves them be.
     parked: HashSet<AgentId>,
+    /// How each message on its way to its agent reaches it when the agent
+    /// is busy, by message id, when not by waiting in its queue
+    /// ([`follow_up`])
+    deliveries: HashMap<String, DeliveryMode>,
 }
 
 /// Branches kept per owed request; past that the oldest go, and what it
@@ -191,6 +201,10 @@ struct Owed {
     /// the software factory's last turn after it, answers it, whether or
     /// not its message is still in the conversation when the turn ends
     taken: bool,
+    /// Whether it follows up work its agent is doing, sent into its
+    /// running turn or stopping it ([`follow_up`]): its answer folds into
+    /// the report on that work when one turn answers both
+    follow_up: bool,
     /// The branches the agent pushed since it got it ([`note_push`]), kept
     /// with it across restarts; `None` once that is no longer known (read
     /// from a file that did not keep it, or too many to keep), when its

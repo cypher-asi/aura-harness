@@ -135,8 +135,12 @@ pub fn wrapped_list_row<'a>(
         " ".repeat(AURA_WIDTH + 1)
     );
     let lead_width = display_width(&lead);
+    // The same columns the first row gives its name, time included. A
+    // right inset the first row does not have cuts a full line with `…`
+    // while the next line still carries the rest of the name.
+    let end_width = display_width(&AgentRowEnd::time(time).text(false));
     for name in names.iter().skip(1) {
-        let name = truncate_record_info(name, width.saturating_sub(lead_width + ROW_INSET));
+        let name = truncate_record_info(name, width.saturating_sub(lead_width + end_width));
         let padding = width.saturating_sub(lead_width + display_width(&name));
         lines.push(Line::from(vec![
             Span::styled(lead.clone(), fill),
