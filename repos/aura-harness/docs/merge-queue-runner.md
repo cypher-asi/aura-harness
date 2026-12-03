@@ -196,7 +196,9 @@ With the runner on, the hub:
    starts it again every 2 minutes. Only the user's stop opens the gate.
    A lease left by an earlier run of the hub, before a restart, isn't
    taken back while the gate is shut: a gated lease renews only one it
-   holds itself, in this process. A link with a fallback (the library's
+   holds itself, in this process. It lets go of it instead, dated expired
+   (`lease/stale.rs`), so the runner takes it on its next poll rather
+   than waiting out the ttl and the skew (§12). A link with a fallback (the library's
    default) instead takes the lease once the runner missed three polls in
    a row (`FALLBACK_MISSES`) and its lease expired.
 
@@ -246,7 +248,13 @@ that could leak from a public repo.
   by another version): every claim failed to read it. Such a lease is now
   held by `unreadable` until 10 minutes (the ttl) after its commit's
   committer time, then taken like any expired lease
-  (`lease::UNREADABLE_OWNER`).
+  (`lease::UNREADABLE_OWNER`). A hub restarted while it landed (its
+  runner stopped) comes back with its runner on and its gate shut; the
+  lease its earlier run left still names it, so the runner waited the
+  full 12 minutes for it (2026-12-03: q819 landed by the hub at 20:55:30,
+  the app restarted, and the runner started q827 only at 21:10:44). Now
+  the restarted hub's first claim lets go of that lease, and the runner
+  lands within a poll (§12).
 - **One hub queue per repo.** A hub opens one queue, and so one
   `RunnerHook` and one lease owner, per repo: separate clones of the repo
   share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
@@ -500,3 +508,18 @@ Each step is its own PR through the queue:
    on `FakeProvider`.
 6. The hub as a client: the journal, mirroring for the Queue tab and
    notices, fallback and hand-back.
+
+## 12. Decisions
+
+- **A restarted hub lets go of its earlier run's lease at once**, rather
+  than leaving it to expire (ttl plus skew, 12 minutes of nothing
+  landing). A gated claim that finds a live lease under its own owner
+  that it doesn't hold in this process releases it with the usual
+  compare-and-swap, dated expired. It is safe because owners are one per
+  queue (`hub:` and a tag of the repo's common dir) and only a processor,
+  holding the repo's OS-level `ProcessorLock`, claims: such a lease was
+  left by a run that is gone. Were that run somehow alive, its fenced
+  push finds the lease moved and lands nothing. A lease already released
+  or expired past the skew is left alone, so polls don't push it again.
+  It assumes no two hubs share an owner, as the lease already does: two
+  hubs of one owner would each renew the other's lease.

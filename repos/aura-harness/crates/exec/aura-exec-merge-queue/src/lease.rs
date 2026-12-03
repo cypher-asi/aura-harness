@@ -21,7 +21,9 @@
 //! - Nothing holds the lease for good: a holder that stops renewing it
 //!   loses it at expiry plus the skew, to any queue that may take leases,
 //!   and a lease commit that says no record expires [`LeaseTimes::ttl`]
-//!   after its commit ([`UNREADABLE_OWNER`]).
+//!   after its commit ([`UNREADABLE_OWNER`]). A queue that may not take
+//!   the lease lets go of its own owner's live one it doesn't hold, an
+//!   earlier run's, at once (`lease/stale.rs`).
 //! - Taking, renewing and the fenced push are serialized in this process
 //!   (one async lock), so a renewal never races this queue's own landing.
 
@@ -251,6 +253,9 @@ impl RemoteLease {
             Ok(epoch) => epoch,
             Err(ownership) => {
                 *held = None;
+                if ownership == Ownership::Standby {
+                    self.let_go_of_earlier_run(current.as_ref(), now).await;
+                }
                 return Ok(ownership);
             }
         };
@@ -297,8 +302,9 @@ impl RemoteLease {
         match current {
             // Its own lease: renewed while this queue holds it and it is
             // live, or taken back while this queue may take leases (a
-            // runner after a restart). A hub whose gate is shut leaves the
-            // lease an earlier run of it held to expire: its runner lands.
+            // runner after a restart). A hub whose gate is shut lets go of
+            // the lease an earlier run of it held (`stale.rs`): its runner
+            // lands.
             Some(found)
                 if own(found)
                     && (self.may_take() || (holding && now < found.record.expires_at)) =>
@@ -474,5 +480,6 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
     }
 }
 
+mod stale;
 #[cfg(test)]
 mod tests;
