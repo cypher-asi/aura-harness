@@ -7,6 +7,8 @@ use std::time::Duration;
 
 #[path = "dock_tests.rs"]
 mod dock_tests;
+#[path = "stream_tests.rs"]
+mod stream_tests;
 
 impl Shell {
     /// The grid as text, a line per row, as the window shows it.
@@ -17,6 +19,22 @@ impl Shell {
             for cell in self.shown_row(y).iter() {
                 out.push_str(cell.symbol());
             }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The window's text as it reads: the grid's rows, then what the
+    /// chat painted of the conversation on screen, a line per text, then
+    /// each row of the input as painted.
+    pub fn shown_text(&self) -> String {
+        let mut out = self.text();
+        if let Some(view) = self.tabs.front().tui.chat_view() {
+            out.push_str(&self.painter.chat().shown_text(&view.doc));
+        }
+        let input = self.painter.chat().input();
+        for row in (0..input.rows()).filter_map(|index| input.row_text(index)) {
+            out.push_str(row);
             out.push('\n');
         }
         out
@@ -37,9 +55,6 @@ pub(super) fn stage() -> Stage {
         verbose: false,
         tabs_file: None,
         selection_file: None,
-        // The grid's chat, which most tests read; the native chat's
-        // tests turn it on (`set_host_chat`).
-        native_chat: false,
     };
     let now = Instant::now();
     let mut shell = Shell::new(events, &options, now);
@@ -135,7 +150,7 @@ fn commands_reach_the_tabs_and_ask_for_a_frame() {
     ]);
     assert!(stage.shell.dirty());
     let after = stage.pixels();
-    assert!(stage.shell.text().contains("a reply from the agent"));
+    assert!(stage.shell.shown_text().contains("a reply from the agent"));
     assert!(before != after, "the reply is on screen");
     assert!(stage.shell.take_effects().is_empty());
 }
@@ -193,7 +208,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         panes: &shell.panes,
         bands: shell.tabs.front().tui.list_bands(),
         lists,
-        cursor: shell.cursor.filter(|_| shell.cursor_shown),
+        cursor: shell.grid_cursor(),
         metrics: shell.metrics,
         palette: shell.palette,
         bar: &shell.bar,
@@ -204,7 +219,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         workflow: None,
         context: shell.context.as_ref(),
         fold: None,
-        chat: None,
+        chat: super::refresh::chat_of(shell.tabs.front(), shell.chat_inputs()),
     };
     let mut pixels = Vec::new();
     text::with(|text| {
@@ -214,31 +229,6 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         raster::paint(painter.scene(), text.atlas(), &mut pixels);
     });
     pixels
-}
-
-#[test]
-fn a_streaming_reply_is_drawn_from_kept_rows_as_it_would_be_afresh() {
-    let mut stage = stage();
-    // A small window: every frame is rasterized twice.
-    stage.shell.resized(Size::new(700.0, 420.0), 1.0);
-    stage.seed(true);
-    stage.shell.commands([UiCommand::StartStreaming]);
-    let reply = "The **kernel** records every step, then `cargo test` runs.\n\n\
-                 - one thing that wraps over more than a single line of the chat\n\
-                 - another\n\n```rust\nfn main() {}\n```\n\n";
-    let text: Vec<char> = reply.repeat(6).chars().collect();
-    let mut kept = 0;
-    for (i, chunk) in text.chunks(9).enumerate() {
-        stage
-            .shell
-            .commands([UiCommand::AppendText(chunk.iter().collect())]);
-        // Spinners turn and the cursor blinks as it streams.
-        stage.pass(Duration::from_millis(50));
-        let drawn = stage.pixels();
-        kept += usize::from(stage.shell.painter.built() < usize::from(stage.shell.rows));
-        assert!(drawn == afresh(&stage.shell), "chunk {i} left a stale row");
-    }
-    assert!(kept > 50, "rows were kept from frame to frame: {kept}");
 }
 
 #[test]

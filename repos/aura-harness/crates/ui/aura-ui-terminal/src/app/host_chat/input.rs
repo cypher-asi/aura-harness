@@ -4,7 +4,7 @@
 //! cells, so wrapping, the box's height, the buttons, hover and every
 //! attachment rule stay its own. They are handed over in every state of
 //! a hosted chat, a conversation on screen or not, and the TERMINAL
-//! tab's prompt is too (decision 25).
+//! tab's prompt is too (decision 26).
 
 use super::super::App;
 use crate::view::chat::{HostedInput, PendingThumb};

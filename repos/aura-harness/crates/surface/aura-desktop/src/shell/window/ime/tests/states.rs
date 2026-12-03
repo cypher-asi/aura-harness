@@ -1,6 +1,6 @@
 //! The first message of a chat composed through an input method, in
 //! every state with no conversation on screen yet, and the TERMINAL
-//! tab's prompt (decision 25 of `docs/desktop-native-chat.md`): each
+//! tab's prompt (decision 26 of `docs/desktop-native-chat.md`): each
 //! hands its input over, so it takes an input method as a
 //! conversation's input does.
 

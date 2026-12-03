@@ -55,7 +55,7 @@ The native panel took the input method in every cell, so the demo's
 chat had a conversation on screen: at the time the input was handed
 over, and an input method allowed, only beside one. A chat with no
 messages, one loading, an empty channel's welcome and the TERMINAL
-tab's prompt have taken it since (decision 25 of
+tab's prompt have taken it since (decision 26 of
 [`desktop-native-chat.md`](desktop-native-chat.md)); this run did not
 cover them, step 10 of the
 [checklist](desktop-native-chat-ime-checklist.md) does.

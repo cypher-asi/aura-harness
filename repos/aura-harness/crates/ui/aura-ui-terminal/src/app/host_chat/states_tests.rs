@@ -1,5 +1,5 @@
 //! The input handed over in every state of a hosted chat, not only
-//! beside a conversation (decision 25 of `docs/desktop-native-chat.md`):
+//! beside a conversation (decision 26 of `docs/desktop-native-chat.md`):
 //! a chat with no messages, one waiting for its history, an empty
 //! channel's welcome, an app with nothing to show and the TERMINAL tab's
 //! prompt. Each takes an input method's composition as a conversation's

@@ -110,6 +110,7 @@ impl App {
             .block_at_row(place.first)
             .map(|(block, rows, of)| ChatAnchor { block, rows, of });
         blank(buffer, place.body);
+        self.reprint_chat_scroll(buffer);
         self.set_prose_rows(Vec::new());
         self.host.chat.view = Some(HostedChat {
             doc,
