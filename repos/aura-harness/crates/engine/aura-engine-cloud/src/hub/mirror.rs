@@ -107,7 +107,14 @@ impl CloudHub {
     /// a copy runs fold into one more copy after it, so a busy node costs
     /// at most two copies in flight per agent, and the caller (the mesh
     /// socket) never waits on one.
+    ///
+    /// An agent whose turn is streamed here is passed over: its turn's
+    /// follow copies its record, and tells the chat each time it does
+    /// ([`super::reopen`]).
     pub(super) fn copy_soon(self: &Arc<Self>, agent: AgentId) {
+        if self.streaming.lock().contains_key(&agent.to_hex()) {
+            return;
+        }
         {
             let mut copies = self.copies.lock();
             if let Some(again) = copies.get_mut(&agent) {
