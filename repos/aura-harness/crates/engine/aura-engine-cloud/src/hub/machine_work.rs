@@ -3,6 +3,7 @@
 //! and the agents they spawned there.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::fleet::WorkGuard;
 use aura_core_protocol::cloud::MeshProcess;
@@ -36,6 +37,20 @@ pub(super) struct StreamedTurn<'a> {
 }
 
 impl Drop for StreamedTurn<'_> {
+    fn drop(&mut self) {
+        self.hub.streaming.lock().remove(&self.hex);
+    }
+}
+
+/// [`StreamedTurn`] owning its hub: held by a task of its own.
+pub(super) struct HeldTurn {
+    hub: Arc<CloudHub>,
+    hex: String,
+    /// Text sent into the turn, as [`StreamedTurn::input`].
+    pub(super) input: mpsc::UnboundedReceiver<String>,
+}
+
+impl Drop for HeldTurn {
     fn drop(&mut self) {
         self.hub.streaming.lock().remove(&self.hex);
     }
@@ -78,14 +93,30 @@ impl CloudHub {
     /// `hex`'s turn is streamed from `run` on its node until the guard
     /// drops.
     pub(super) fn streaming_turn(&self, hex: &str, run: String) -> StreamedTurn<'_> {
-        let (sent, input) = mpsc::unbounded_channel();
-        let streamed = StreamedRun { run, input: sent };
-        self.streaming.lock().insert(hex.to_string(), streamed);
         StreamedTurn {
             hub: self,
             hex: hex.to_string(),
-            input,
+            input: self.register_streaming(hex, run),
         }
+    }
+
+    /// [`Self::streaming_turn`] held by a guard that owns its hub, for a
+    /// task of its own.
+    pub(super) fn held_streaming_turn(self: &Arc<Self>, hex: &str, run: String) -> HeldTurn {
+        HeldTurn {
+            hub: Arc::clone(self),
+            hex: hex.to_string(),
+            input: self.register_streaming(hex, run),
+        }
+    }
+
+    /// Note `hex`'s turn as streamed from `run`; returns where text sent
+    /// into it comes.
+    fn register_streaming(&self, hex: &str, run: String) -> mpsc::UnboundedReceiver<String> {
+        let (sent, input) = mpsc::unbounded_channel();
+        let streamed = StreamedRun { run, input: sent };
+        self.streaming.lock().insert(hex.to_string(), streamed);
+        input
     }
 
     /// Keep what `hex`'s node says it has under way, holding the machine
