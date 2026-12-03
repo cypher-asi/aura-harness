@@ -252,13 +252,31 @@ fn prompt_keys_are_stable_trimmed_and_never_a_post_seq() {
 }
 
 #[test]
-fn typed_prompts_leave_out_empty_text_and_inbox_mail() {
+fn typed_prompts_leave_out_empty_text_inbox_mail_and_harness_notices() {
     use super::is_typed_prompt;
+    use crate::inbox::HARNESS_LABEL;
+    use crate::notice::QUEUE_CHANGES;
+    let reply = "RE36: Parser done\n(inbox reply 7 from RE36, Parser)\nAll green.";
+    let queue = format!(
+        "{HARNESS_LABEL}{QUEUE_CHANGES}\n- q1 landed: #4 aura/x (merge 1234abcd)\n\
+         <queue_landed branch=\"aura/x\" merge=\"1234abcd\"/>\n\nNothing here needs an answer."
+    );
+    let failed = format!(
+        "{HARNESS_LABEL}The merge queue could not merge your push of `aura/x` into main: \
+         tests failed\n\nFix it on this same branch."
+    );
+    let folded = [queue.as_str(), reply].join("\n\n");
     assert!(is_typed_prompt("ship it"));
+    assert!(
+        is_typed_prompt("Harness notice: is what it says"),
+        "no label line"
+    );
     assert!(!is_typed_prompt("   "));
-    assert!(!is_typed_prompt(
-        "RE36: Parser done\n(inbox reply 7 from RE36, Parser)\nAll green."
-    ));
+    assert!(!is_typed_prompt(reply));
+    assert!(!is_typed_prompt(&format!("{HARNESS_LABEL}{reply}")));
+    assert!(!is_typed_prompt(&queue));
+    assert!(!is_typed_prompt(&failed));
+    assert!(!is_typed_prompt(&folded), "a folded notice turn");
 }
 
 #[test]
