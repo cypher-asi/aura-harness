@@ -276,7 +276,14 @@ fn summaries_are_asked_of_haiku_when_the_user_reaches_it() {
 #[test]
 fn the_coordinators_typed_messages_are_listed_under_their_prompt_key() {
     use aura_ui::events::{ActivityData, MessageData, MessageRole};
+    use aura_ui::inbox::HARNESS_LABEL;
+    use aura_ui::notice::QUEUE_CHANGES;
     let typed = |text: &str| MessageData::new(MessageRole::User, text);
+    // Long enough to want a summary, were it typed.
+    let notice = format!(
+        "{HARNESS_LABEL}{QUEUE_CHANGES}\n- q1 landed: #4 rust-engineer #3 aura/parser-rus3 \
+         (merge 1234abcd)\n\nNothing here needs an answer."
+    );
     let history = vec![
         typed(LONG),
         MessageData::new(MessageRole::Assistant, "Done."),
@@ -292,6 +299,10 @@ fn the_coordinators_typed_messages_are_listed_under_their_prompt_key() {
             ..typed("hm")
         },
         typed("RE36: Parser done\n(inbox reply 7 from RE36, Parser)\nAll green."),
+        typed(&notice),
+        typed(&format!(
+            "{notice}\n\n{HARNESS_LABEL}The job `cargo test` finished."
+        )),
         typed("  "),
         typed("ship it"),
     ];
