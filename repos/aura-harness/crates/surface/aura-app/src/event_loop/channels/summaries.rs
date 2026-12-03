@@ -107,8 +107,8 @@ pub(crate) fn spawn_for(
 
 /// The messages the user typed in a coordinator's conversation `history`,
 /// as [`spawn_for`] takes them: each under its [`prompt_key`], with its
-/// text. Shell commands, agent steps and mail other agents sent are not
-/// the user's.
+/// text. Shell commands, agent steps, mail other agents sent and the
+/// harness's notices are not the user's ([`is_typed_prompt`]).
 pub(crate) fn prompts_of(history: &[MessageData]) -> Vec<(u64, String)> {
     history
         .iter()

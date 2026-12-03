@@ -37,6 +37,33 @@ fn only_what_the_user_typed_is_listed() {
 }
 
 #[test]
+fn harness_notices_alone_or_folded_are_not_typed() {
+    use aura_ui::inbox::HARNESS_LABEL;
+    use aura_ui::notice::QUEUE_CHANGES;
+    let queue = format!(
+        "{HARNESS_LABEL}{QUEUE_CHANGES}\n- q1 landed: #4 aura/x (merge 1234abcd)\n\n\
+         Nothing here needs an answer."
+    );
+    let folded = format!(
+        "{queue}\n\n{HARNESS_LABEL}The job `cargo test` finished.\n\n\
+         RE36: Parser done\n(inbox reply 7 from RE36, Parser)\nAll green."
+    );
+    let messages: VecDeque<Message> = [
+        Message::new(MessageRole::User, "fix the parser"),
+        Message::new(MessageRole::User, &queue),
+        Message::new(MessageRole::Assistant, "Noted."),
+        Message::new(MessageRole::User, &folded),
+        Message::new(MessageRole::User, "now ship it"),
+    ]
+    .into_iter()
+    .collect();
+    let items = typed_items(&messages, None);
+    let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(texts, ["fix the parser", "now ship it"]);
+    assert!(!is_typed(&messages[1]) && !is_typed(&messages[3]));
+}
+
+#[test]
 fn posts_and_typed_messages_merge_newest_first_and_one_sent_both_ways_once() {
     let posts = vec![
         item(HistoryKind::Post, "@RE36 and @CO1 look", 9_100),

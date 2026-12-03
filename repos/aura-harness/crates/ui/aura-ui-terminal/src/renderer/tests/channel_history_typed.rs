@@ -26,6 +26,12 @@ fn at(role: MessageRole, text: &str, ms: u64) -> MessageData {
 /// coordinator far back, mail from an agent, a long reply after them, and
 /// one post to a member, on the HISTORY tab.
 fn typed_app() -> crate::App {
+    typed_app_with(Vec::new())
+}
+
+/// [`typed_app`] with `more` in the coordinator's chat after the typed
+/// messages.
+fn typed_app_with(more: Vec<MessageData>) -> crate::App {
     let mut app = channels_app();
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.open_channel_by_id("c1");
@@ -39,6 +45,7 @@ fn typed_app() -> crate::App {
         ),
         at(MessageRole::User, "now ship it", 4_000),
     ];
+    history.extend(more);
     history.extend((0..80).map(|n| at(MessageRole::Assistant, &format!("note {n}"), 10_000 + n)));
     app.process_command(UiCommand::LoadConversation(history));
     app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
@@ -132,4 +139,51 @@ fn test_a_members_chat_keeps_the_typed_messages_listed() {
     );
     click_text(&mut app, "Please make every link");
     assert!(app.chat_jumping(), "the jump waits for the channel's chat");
+}
+
+/// The harness's notices in the coordinator's chat: a merge queue notice,
+/// and a turn that folded a failed merge's notice with an inbox reply.
+fn notices() -> Vec<MessageData> {
+    use aura_ui::inbox::HARNESS_LABEL;
+    use aura_ui::notice::QUEUE_CHANGES;
+    let queue = format!(
+        "{HARNESS_LABEL}{QUEUE_CHANGES}\n- q7 landed: #41 aura/footer-wk1 (merge 1234abcd)\n\
+         <queue_landed branch=\"aura/footer-wk1\" merge=\"1234abcd\"/>\n\n\
+         Nothing here needs an answer."
+    );
+    let folded = format!(
+        "{HARNESS_LABEL}The merge queue could not merge your push of `aura/tabs` into main: \
+         tests failed\n\nFix it on this same branch.\n\n\
+         WK1: Tabs\n(inbox reply 4 from WK1, Tabs)\nPushed again."
+    );
+    vec![
+        at(MessageRole::User, &queue, 5_000),
+        at(MessageRole::Assistant, "Footer landed.", 5_500),
+        at(MessageRole::User, &folded, 6_000),
+    ]
+}
+
+#[test]
+fn test_harness_notices_are_neither_listed_nor_counted_as_typed() {
+    let mut app = typed_app_with(notices());
+    assert_eq!(
+        listed(&app),
+        [
+            (HistoryKind::Typed, "now ship it".to_string()),
+            (HistoryKind::Post, "@WK1 check the footer".to_string()),
+            (HistoryKind::Typed, LONG.to_string()),
+        ],
+        "only what the user typed, the notices and the folded turn left out"
+    );
+    let rows = render_rows_sized(&mut app, 160, 40).join("\n");
+    // The panel cuts the detail row: `01-02 12:53 · to the coordina…`.
+    assert_eq!(rows.matches("· to the coordina").count(), 2, "{rows}");
+    assert_eq!(rows.matches("· to members").count(), 1, "{rows}");
+    for raw in [
+        "Harness notice",
+        "Merge queue changes since",
+        "Nothing here needs",
+    ] {
+        assert!(!rows.contains(raw), "{raw} drawn in:\n{rows}");
+    }
 }
