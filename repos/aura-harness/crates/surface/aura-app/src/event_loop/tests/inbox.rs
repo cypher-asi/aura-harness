@@ -5,6 +5,7 @@
 use super::*;
 use crate::event_loop::inbox::{assign, AssignArgs};
 use aura_exec_tools::todo::task_report_line;
+use aura_exec_tools::DeliveryMode;
 use aura_store_db::NewChannel;
 
 /// A channel `#site` with the fixture's second agent as a member, as
@@ -93,7 +94,8 @@ pub(super) async fn assign_footer(fixture: &Fixture, coordinator: AgentId, worke
     assign_footer_asking(fixture, coordinator, worker, "Make the footer links work.").await
 }
 
-/// [`assign_footer`], asking `prompt`.
+/// [`assign_footer`], asking `prompt`: work that waits in the member's
+/// queue while it is busy (`delivery: queue`).
 pub(super) async fn assign_footer_asking(
     fixture: &Fixture,
     coordinator: AgentId,
@@ -112,6 +114,7 @@ pub(super) async fn assign_footer_asking(
             withdraw: false,
             fresh: None,
             placement: None,
+            delivery: Some(DeliveryMode::Queue),
         },
     )
     .await

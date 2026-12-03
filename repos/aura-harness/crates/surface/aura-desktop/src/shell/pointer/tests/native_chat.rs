@@ -9,6 +9,15 @@ const REPLY: &str = "Read [the docs](https://example.com/docs) first.\n\n```sh\n
 /// A stage whose chat the window draws, with a message carrying an
 /// image and a file and a reply with a link and code.
 pub(super) fn native() -> Stage {
+    let mut stage = unpainted();
+    stage.draw();
+    stage.draw();
+    stage
+}
+
+/// The stage of [`native`] before any frame, so no thumbnail is asked
+/// for yet.
+fn unpainted() -> Stage {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.tabs.front_mut().tui.set_host_chat(true);
@@ -21,8 +30,6 @@ pub(super) fn native() -> Stage {
         UiCommand::ShowMessage(sent),
         UiCommand::ShowMessage(MessageData::new(MessageRole::Assistant, REPLY)),
     ]);
-    stage.draw();
-    stage.draw();
     stage
 }
 
@@ -205,6 +212,9 @@ fn fold_tops(stage: &mut Stage, id: u64) -> [f32; 3] {
     stage.draw();
     let start = top(stage);
     assert!(stage.shell.dirty, "frames keep coming while it folds");
+    // `dirty` holds while the click's request waits; this, only once the
+    // frame took it and started the fold.
+    assert!(stage.shell.painter.chat().folding(stage.now), "under way");
     stage.now += crate::paint::TURN / 3;
     stage.draw();
     let middle = top(stage);
@@ -263,4 +273,25 @@ fn under_a_short_exchange_a_group_of_steps_opens_downward() {
     for top in fold_tops(&mut stage, id) {
         assert!((top - closed).abs() < 0.5, "{top} from {closed}");
     }
+}
+
+/// A thumbnail decoded on the frame of the click: the painter drops the
+/// blocks painted with its placeholder, and the group must still fold
+/// from the rows it had before.
+#[test]
+fn a_thumbnail_landing_with_the_click_leaves_the_fold_running() {
+    let mut stage = unpainted();
+    // The first frame asks for the image; no frame takes it until the
+    // click's.
+    let (id, closed) = add_steps(&mut stage);
+    assert!(
+        stage.shell.painter.chat().waiting(),
+        "the image is asked for"
+    );
+    stage.shell.painter.chat_mut().wait_for_thumbnails();
+
+    for top in fold_tops(&mut stage, id) {
+        assert!((top - closed).abs() < 0.5, "{top} from {closed}");
+    }
+    assert!(!stage.shell.painter.chat().waiting(), "it landed");
 }
