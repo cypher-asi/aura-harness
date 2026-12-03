@@ -1,8 +1,9 @@
 //! The input handed to a front end that draws its text itself
 //! ([`HostedInput`]): the rows the plan wrapped, the caret and the
-//! placeholder, in place of the cells they would take.
+//! placeholder, in place of the cells they would take, and which of each
+//! row's bytes an input method is composing.
 
-use super::{Plan, TextArea};
+use super::{composing, Plan, TextArea};
 use crate::view::chat::{HostedInput, InputRow, Span, SpanStyle};
 use crate::App;
 use ratatui::buffer::Buffer;
@@ -22,7 +23,17 @@ pub(super) fn hosted(
     let caret = app.modal().is_none();
     let shown = plan.shown;
     let rows: Vec<InputRow> = (plan.rows.iter().take(shown.visible).enumerate())
-        .map(|(i, spans)| row(spans, plan.starts.get(shown.top + i).copied()))
+        .map(|(i, spans)| {
+            let first = plan.starts.get(shown.top + i).copied();
+            let end = plan.starts.get(shown.top + i + 1).copied();
+            let mut row = row(spans, first);
+            if let (Some(composing), Some(first)) = (&plan.composing, first) {
+                let chars = first..end.unwrap_or(usize::MAX);
+                row.composing = composing::row_bytes(&row.text(), chars, composing);
+                row.start = composing::typed_start(first, composing);
+            }
+            row
+        })
         .collect();
     let (row, col) = plan.cursor;
     let caret = (caret && (shown.top..shown.top + shown.visible).contains(&row)).then(|| {
@@ -80,6 +91,7 @@ fn row(spans: &[ratatui::text::Span<'static>], start: Option<usize>) -> InputRow
     InputRow {
         spans,
         chips,
+        composing: None,
         start: start.unwrap_or(0),
     }
 }

@@ -92,7 +92,10 @@ fn a_long_preedit_keeps_the_caret_in_the_box() {
     let long = "\u{3042}".repeat(200);
     preedit(&mut stage, &long, Some(long.len()));
     let (at, _) = area(&mut stage);
-    let frame = row(&stage, 0);
+    let hosted = stage.shell.tabs.front().tui.hosted_input().unwrap().clone();
+    let (caret_row, _) = hosted.caret.expect("the caret is shown");
+    assert!(caret_row > 0, "it wrapped");
+    let frame = row(&stage, caret_row);
     assert!(inside(frame, at), "{at:?} in {frame:?}");
     assert_eq!(input(&stage), "", "not typed");
 }
@@ -189,6 +192,39 @@ fn x11_is_given_the_caret_s_bottom() {
     let at = (Point::new(10.0, 20.0), Size::new(1.0, 18.0));
     let asked = state.requests(true, Some(at), true);
     assert_eq!(asked.area, Some((Point::new(10.0, 38.0), at.1)));
+}
+
+/// B2 of `docs/desktop-native-chat-ime.md`: X11 puts the top of the
+/// input method's windows at the spot, so a spot at the caret's top put
+/// them over the text row. On the box's first row and on a wrapped row
+/// it scrolled to, the spot is at the painted row's bottom, on the
+/// caret; elsewhere the caret's own rectangle goes.
+#[test]
+fn x11_s_spot_keeps_the_input_methods_windows_off_the_text_row() {
+    let mut stage = native();
+    typed(&mut stage, "word");
+    for scrolled in [false, true] {
+        if scrolled {
+            typed(&mut stage, &" word".repeat(400));
+        }
+        preedit(&mut stage, "\u{306b}", Some(3));
+        let (caret, size) = area(&mut stage);
+        let hosted = stage.shell.tabs.front().tui.hosted_input().unwrap().clone();
+        let (caret_row, _) = hosted.caret.expect("the caret is shown");
+        assert_eq!(caret_row > 0, scrolled, "on a wrapped row: {scrolled}");
+        let [x0, top, x1, bottom] = row(&stage, caret_row);
+        let mut state = ImeState::default();
+        let spot = state.requests(true, Some((caret, size)), true).area;
+        let (spot, _) = spot.expect("told where");
+        assert!(spot.y >= bottom - 0.5, "{spot:?} under {top}..{bottom}");
+        assert!(spot.y <= bottom + size.height, "{spot:?} just under it");
+        assert!((x0..=x1).contains(&spot.x) && (spot.x - caret.x).abs() < 0.5);
+        let mut state = ImeState::default();
+        let rect = state.requests(true, Some((caret, size)), false).area;
+        assert_eq!(rect, Some((caret, size)), "the caret, elsewhere");
+        assert!((caret.y - top).abs() < 0.5 && (size.height - (bottom - top)).abs() < 0.5);
+        commit(&mut stage, "\u{306b}");
+    }
 }
 
 #[test]

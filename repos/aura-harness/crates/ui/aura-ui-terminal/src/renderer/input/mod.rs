@@ -21,6 +21,7 @@
 //! In the terminal the prompt has no box: it follows the output in the
 //! Chat body, as a terminal's does (see `chat_panel::terminal`).
 
+mod composing;
 mod draw;
 mod inline;
 mod native;
@@ -102,6 +103,8 @@ struct Plan<'a> {
     starts: Vec<usize>,
     /// Row and column of the cursor within `rows`.
     cursor: (usize, usize),
+    /// Chars of the text as drawn an input method is composing
+    composing: Option<std::ops::Range<usize>>,
     /// Shown in place of the text while nothing is typed.
     placeholder: Option<String>,
     /// Column of the stop button, shown on the first row while a turn
@@ -135,6 +138,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         shown,
         starts: shape.starts,
         cursor: shape.cursor,
+        composing: shape.composing,
         placeholder: shape.placeholder,
         stop_x: shape.stop_x,
     }
@@ -148,13 +152,16 @@ struct Shape<'a> {
     prompt_x: u16,
     typing_x: u16,
     width: usize,
-    /// The text as drawn: typed, or masked for a secret
+    /// The text as drawn: typed, or masked for a secret, with what an
+    /// input method composes set in at the cursor
     display: String,
     /// Whether the text is a shell command
     command: bool,
     /// Char offsets where each row of `display` starts
     starts: Vec<usize>,
     cursor: (usize, usize),
+    /// Chars of `display` an input method is composing
+    composing: Option<std::ops::Range<usize>>,
     placeholder: Option<String>,
     stop_x: Option<u16>,
 }
@@ -172,8 +179,9 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let input = app.input();
     let command = app.input_is_command();
     let (prompt, display_input, display_before) = prompt_and_display(app, command);
+    let spliced = composing::splice(app, command, display_input, display_before);
     let prompt_width = u16::try_from(display_width(prompt)).unwrap_or(u16::MAX);
-    let placeholder = placeholder(app, input, prompt);
+    let placeholder = placeholder(app, input, prompt).filter(|_| spliced.composing.is_none());
 
     let prompt_x = if prompt == CHAT_PROMPT {
         area.x + 1 + u16::try_from(crate::components::ROW_INSET).unwrap_or(1)
@@ -188,18 +196,19 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let right = text_right(stop_x, full_right);
     let width = usize::from(right.saturating_sub(typing_x).max(1));
 
-    let starts = row_starts(&display_input, width);
-    let cursor = wrapped_cursor(&display_input, &starts, display_before, width);
+    let starts = row_starts(&spliced.display, width);
+    let cursor = wrapped_cursor(&spliced.display, &starts, spliced.before, width);
 
     Shape {
         prompt,
         prompt_x,
         typing_x,
         width,
-        display: display_input,
+        display: spliced.display,
         command,
         starts,
         cursor,
+        composing: spliced.composing,
         placeholder,
         stop_x,
     }

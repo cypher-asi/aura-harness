@@ -14,7 +14,7 @@ mod tests;
 mod text;
 
 pub use light::light;
-pub use text::{clamp, line_text};
+pub use text::line_text;
 
 use aura_ui_terminal::view::chat::ChatDoc;
 

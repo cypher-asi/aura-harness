@@ -13,6 +13,7 @@ use crate::geom::{Point, Size};
 use std::time::Instant;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::Ime;
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
@@ -102,6 +103,19 @@ pub fn heard(shell: &mut Shell, ime: Ime, now: Instant) {
         Ime::Commit(text) => shell.ime_commit(&text, now),
         // Composing starts afresh, or ends whatever it was.
         Ime::Enabled | Ime::Disabled => shell.ime_reset(),
+    }
+}
+
+impl ImeState {
+    /// A key went down at `now`, heard raw, apart from the window's keys.
+    /// On X11 an input method takes the keys while it composes and ibus
+    /// says nothing when Escape cancels, so an Escape here may be the
+    /// composition's end ([`Shell::ime_escape_heard`]). Elsewhere the
+    /// input method says so itself.
+    pub fn raw_key(&self, shell: &mut Shell, key: PhysicalKey, now: Instant) {
+        if self.spot_only == Some(true) && key == PhysicalKey::Code(KeyCode::Escape) {
+            shell.ime_escape_heard(now);
+        }
     }
 }
 

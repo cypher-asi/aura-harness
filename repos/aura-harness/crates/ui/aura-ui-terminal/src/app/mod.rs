@@ -26,7 +26,7 @@ mod frame_notes;
 #[doc(hidden)]
 pub use frame_notes::{FrameNotes, LayoutNotes};
 mod host_chat;
-pub(crate) use host_chat::HandOver;
+pub(crate) use host_chat::{Composing, HandOver};
 mod host_chrome;
 mod host_tab;
 pub(crate) use aura_ui::format;

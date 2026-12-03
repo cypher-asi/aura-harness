@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::SmolStr;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -395,6 +395,22 @@ impl ApplicationHandler<Wake> for Handler {
             #[allow(clippy::cast_possible_truncation)]
             WindowEvent::PinchGesture { delta, .. } => self.shell.pinch(delta as f32),
             _ => {}
+        }
+    }
+
+    // Keys heard raw: on X11 the Escape an input method takes, which
+    // may end its composition without it saying so.
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device: DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::Key(key) = event {
+            if key.state.is_pressed() {
+                self.ime
+                    .raw_key(&mut self.shell, key.physical_key, Instant::now());
+            }
         }
     }
 

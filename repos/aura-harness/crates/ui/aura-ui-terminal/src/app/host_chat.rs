@@ -38,6 +38,9 @@ pub(crate) struct HostChat {
     /// The cells of the input's text and the strip's thumbnails nothing
     /// was drawn over
     input_clip: Vec<Rect>,
+    /// Text an input method is composing at the cursor, wrapped with the
+    /// input's text while it is handed over
+    composing: Option<Composing>,
 }
 
 /// Where the grid laid the conversation out this frame, for
@@ -310,6 +313,9 @@ fn blank(buffer: &mut Buffer, area: Rect) {
 }
 
 mod input;
+pub(crate) use input::Composing;
+#[cfg(test)]
+mod composing_tests;
 #[cfg(test)]
 mod input_tests;
 #[cfg(test)]

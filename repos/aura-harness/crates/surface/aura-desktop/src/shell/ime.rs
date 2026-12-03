@@ -14,13 +14,27 @@
 //! ends when the input method is switched on or off, when the window
 //! loses the keyboard, and when the input box is no longer drawn
 //! natively (decision 24).
+//!
+//! ibus over XIM (X11) sends nothing when Escape cancels a composition,
+//! and winit, still composing, then hands every key over as a commit of
+//! its text: Enter as `"\r"`. So a commit's control characters act as
+//! their keys, and an Escape the window saw (raw, since the input method
+//! took it) that the input method doesn't answer within
+//! [`CANCEL_GRACE`] ends the composition shown.
 
-use super::keys::{typed, Press};
-use super::Shell;
+use super::keys::{key_events, typed, Press};
+use super::{Effect, Shell};
 use crate::chat::input::Preedit;
 use crate::geom::{Point, Size};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use winit::keyboard::{Key, NamedKey};
+
+/// How long an Escape pressed while composing waits for the input
+/// method's answer before the composition shown is dropped. An input
+/// method that only steps back (Mozc from its candidates to the reading)
+/// answers well within it, so the composition doesn't flicker.
+pub const CANCEL_GRACE: Duration = Duration::from_millis(150);
 
 /// The input method's state.
 #[derive(Default)]
@@ -29,6 +43,22 @@ pub struct Ime {
     pub(super) preedit: Option<Preedit>,
     /// What the last key press typed, since the last commit or composing
     typed: String,
+    /// When an Escape was pressed while composing, with no word from the
+    /// input method since
+    escaped: Option<Instant>,
+}
+
+/// The key a control character committed by an input method stands for;
+/// `None` for the others, which are dropped.
+fn control_key(c: char) -> Option<NamedKey> {
+    match c {
+        '\r' | '\n' => Some(NamedKey::Enter),
+        '\t' => Some(NamedKey::Tab),
+        '\u{8}' => Some(NamedKey::Backspace),
+        '\u{7f}' => Some(NamedKey::Delete),
+        '\u{1b}' => Some(NamedKey::Escape),
+        _ => None,
+    }
 }
 
 impl Shell {
@@ -47,6 +77,7 @@ impl Shell {
     /// The input method is composing `text`, its caret `cursor` bytes in;
     /// empty text ends the composing.
     pub fn ime_preedit(&mut self, text: String, cursor: Option<usize>) {
+        self.ime.escaped = None;
         let preedit = (!text.is_empty()).then_some(Preedit { text, cursor });
         if preedit.is_some() {
             // What it commits was composed, not typed by the last key.
@@ -59,10 +90,12 @@ impl Shell {
     }
 
     /// The input method committed `text`: type it, unless the last key
-    /// already did.
+    /// already did. Its control characters act as their keys: `"\r"` is
+    /// Enter, which sends.
     pub fn ime_commit(&mut self, text: &str, now: Instant) {
         let started = Instant::now();
         self.ime.preedit = None;
+        self.ime.escaped = None;
         let already = std::mem::take(&mut self.ime.typed);
         self.dirty = true;
         if text.is_empty() || already.ends_with(text) {
@@ -70,9 +103,21 @@ impl Shell {
         }
         // The cursor shows while typing.
         self.blink_from = now;
-        let tui = &mut self.tabs.front_mut().tui;
         for c in text.chars() {
-            tui.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            if !c.is_control() {
+                let tui = &mut self.tabs.front_mut().tui;
+                tui.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+                continue;
+            }
+            let Some(named) = control_key(c) else {
+                continue;
+            };
+            for event in key_events(&Key::Named(named), None, self.modifiers) {
+                if self.key_press(event) {
+                    self.effects.push(Effect::Exit);
+                    return;
+                }
+            }
         }
         self.settle(started);
     }
@@ -81,8 +126,32 @@ impl Shell {
     /// the window or the input box lost the keyboard.
     pub fn ime_reset(&mut self) {
         self.ime.typed.clear();
+        self.ime.escaped = None;
         if self.ime.preedit.take().is_some() {
             self.dirty = true;
+        }
+    }
+
+    /// Escape went down at `now` while the input method takes the keys
+    /// (heard raw, on X11): unless the input method answers within
+    /// [`CANCEL_GRACE`], the composition shown ends.
+    pub fn ime_escape_heard(&mut self, now: Instant) {
+        if self.ime.preedit.is_some() {
+            self.ime.escaped = Some(now);
+        }
+    }
+
+    /// When an unanswered Escape ends the composition shown, if one
+    /// waits.
+    pub(super) fn ime_cancel_due(&self) -> Option<Instant> {
+        self.ime.escaped.map(|at| at + CANCEL_GRACE)
+    }
+
+    /// End the composition shown when an unanswered Escape is due by
+    /// `now`.
+    pub(super) fn ime_cancel_if_due(&mut self, now: Instant) {
+        if self.ime_cancel_due().is_some_and(|due| due <= now) {
+            self.ime_reset();
         }
     }
 

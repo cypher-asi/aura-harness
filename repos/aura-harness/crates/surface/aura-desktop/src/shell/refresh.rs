@@ -56,6 +56,9 @@ impl Shell {
         }
         let (tui, tui_theme) = (&mut tab.tui, &self.tui_theme);
         tui.set_list_pitch(self.metrics.list_pitch());
+        // What the input method composes wraps with the typed text.
+        let preedit = self.ime.preedit.as_ref();
+        tui.set_input_composing(preedit.map(|it| (it.text.as_str(), it.cursor)));
         // This frame shows whatever changed so far.
         tui.take_redraw();
         // Spinners, the working line and aura rings stay put in the cells
@@ -101,7 +104,7 @@ impl Shell {
         let front = self.tabs.front();
         let chat = ChatInputs {
             selection: self.chat_selection(),
-            preedit: self.ime.preedit.as_ref(),
+            composing: self.ime.preedit.is_some(),
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
             caret_on: self.cursor_shown,
@@ -265,9 +268,9 @@ pub(super) fn canvas_of<'a>(
 
 /// What the native chat is painted with besides the App's view of it.
 #[derive(Clone, Copy)]
-struct ChatInputs<'a> {
+struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
-    preedit: Option<&'a crate::chat::input::Preedit>,
+    composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
     caret_on: bool,
@@ -275,7 +278,7 @@ struct ChatInputs<'a> {
 }
 
 /// The chat the window draws in `front`, its input included, if any.
-fn chat_of<'a>(front: &'a Tab, with: ChatInputs<'a>) -> Option<crate::chat::ChatCanvas<'a>> {
+fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::ChatCanvas<'_>> {
     let tui = &front.tui;
     let input = tui
         .hosted_input()
@@ -284,7 +287,7 @@ fn chat_of<'a>(front: &'a Tab, with: ChatInputs<'a>) -> Option<crate::chat::Chat
             thumbs: tui.pending_thumbs(),
             clip: tui.input_clip(),
             caret_on: with.caret_on,
-            preedit: with.preedit,
+            composing: with.composing,
         });
     tui.chat_view().map(|view| crate::chat::ChatCanvas {
         view,
