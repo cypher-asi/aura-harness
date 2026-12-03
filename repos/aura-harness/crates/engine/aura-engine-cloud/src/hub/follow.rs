@@ -30,7 +30,8 @@ use crate::{CloudError, CloudResult};
 
 use super::marks::TurnMark;
 use super::node_client::NodeClient;
-use super::turn::{connect_run, map_outbound, NodeSocket, RemoteEvent};
+use super::outbound::map_outbound;
+use super::turn::{connect_run, NodeSocket, RemoteEvent};
 use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
 
@@ -385,7 +386,9 @@ impl RunWatch<'_> {
                 let _ = tx.send(event).await;
                 Some(StreamEnd::Seen(Ok(())))
             }
-            event @ RemoteEvent::Title(_) => {
+            // State rather than stream: a chat shown from its record
+            // still takes its title and its todo list.
+            event @ (RemoteEvent::Title(_) | RemoteEvent::Todos(_)) => {
                 tx.send(event).await.is_err().then_some(StreamEnd::Left)
             }
             event if shown == Shown::Live => {

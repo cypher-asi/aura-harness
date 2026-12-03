@@ -146,6 +146,9 @@ pub(crate) struct Flows {
     /// ([`finishes`]), until the loop takes it ([`Flows::take_finished`])
     /// as the turn settles
     finished: Mutex<HashSet<AgentId>>,
+    /// The plan each cloud member builds, with its steps' progress, for
+    /// its plan row ([`super::plan_row`])
+    pub(crate) progress: super::plan_row::PlanProgress,
 }
 
 /// One agent's place in the flow, as it is saved.
@@ -262,6 +265,7 @@ impl Flows {
         locked(&self.resumed).clear();
         locked(&self.handed_out).clear();
         locked(&self.finished).clear();
+        self.progress.forget_all();
     }
 
     /// `agent` got a new task: the work it starts plans first.

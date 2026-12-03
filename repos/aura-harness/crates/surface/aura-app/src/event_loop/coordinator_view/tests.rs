@@ -245,12 +245,14 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
             name: "RUS207".into(),
             stage: Some(Stage::Building),
             plan: Some(".aura/plans/p.plan.md".into()),
+            progress: None,
         },
         MemberStage {
             agent: "bb".into(),
             name: "RUS208".into(),
             stage: None,
             plan: None,
+            progress: None,
         },
     ];
     let view = channel_tasks(&tasks, &members, 40);
@@ -418,4 +420,21 @@ fn each_queue_action_tool_reads_its_arguments() {
             "{name} is a coordinator tool"
         );
     }
+}
+
+/// A cloud member has no task here: its progress is its plan's steps as
+/// the hub followed them, still there once it shipped.
+#[test]
+fn channel_tasks_shows_a_cloud_members_plan_progress_without_a_task() {
+    let members = [MemberStage {
+        agent: "cc".into(),
+        name: "RUS253".into(),
+        stage: None,
+        plan: Some(".aura/plans/bench.plan.md".into()),
+        progress: Some((7, 7)),
+    }];
+    let view = channel_tasks(&[], &members, 40);
+    assert_eq!(view["members"][0]["plan"], ".aura/plans/bench.plan.md");
+    assert_eq!(view["members"][0]["progress"]["done"], 7);
+    assert_eq!(view["members"][0]["progress"]["total"], 7);
 }

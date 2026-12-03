@@ -5,9 +5,7 @@ use std::sync::Arc;
 use crate::fleet::WorkGuard;
 use crate::{BootEvent, BootReporter, CloudError, CloudResult};
 use aura_config::BoxdToken;
-use aura_core_protocol::{
-    InboundMessage, OutboundMessage, RuntimeRequest, SessionUsage, UserMessage,
-};
+use aura_core_protocol::{InboundMessage, RuntimeRequest, SessionUsage, UserMessage};
 use aura_core_types::AgentId;
 use futures_util::SinkExt;
 use tokio::sync::mpsc;
@@ -85,6 +83,8 @@ pub enum RemoteEvent {
     /// A `claude/*` call of the turn ran on its zOS twin because the
     /// plan's limit was reached, or went back to the plan.
     PlanFallback(aura_agent::PlanFallbackNotice),
+    /// The agent's whole todo list, after a change to it.
+    Todos(Vec<aura_exec_tools::todo::TodoItem>),
 }
 
 impl CloudHub {
@@ -438,58 +438,4 @@ pub(super) async fn connect_run(node: &NodeClient, run_id: &str) -> CloudResult<
             after: NODE_TIMEOUT,
         }),
     }
-}
-
-/// What a node's stream frame shows, if anything.
-#[must_use]
-pub fn map_outbound(message: OutboundMessage) -> Option<RemoteEvent> {
-    Some(match message {
-        OutboundMessage::TextDelta(delta) => RemoteEvent::Text(delta.text),
-        OutboundMessage::ThinkingDelta(delta) => RemoteEvent::Thinking(delta.thinking),
-        OutboundMessage::ToolUseStart(start) => RemoteEvent::ToolStart {
-            id: start.id,
-            name: start.name,
-        },
-        OutboundMessage::ToolCallSnapshot(snapshot) => RemoteEvent::ToolInput {
-            id: snapshot.id,
-            input: snapshot.input.to_string(),
-        },
-        OutboundMessage::ToolOutput(output) => RemoteEvent::ToolOutput {
-            id: output.id,
-            chunk: output.chunk,
-        },
-        OutboundMessage::ToolResult(result) => RemoteEvent::ToolResult {
-            id: result.tool_use_id.unwrap_or_default(),
-            result: result.result,
-            is_error: result.is_error,
-        },
-        OutboundMessage::AssistantMessageEnd(end) => RemoteEvent::Done(Box::new(end.usage)),
-        OutboundMessage::ChatTitle(title) => RemoteEvent::Title(title.title),
-        OutboundMessage::IterationComplete(_) => RemoteEvent::ModelCallEnd,
-        OutboundMessage::Error(err) if !err.recoverable => RemoteEvent::Failed(err.message),
-        OutboundMessage::Error(err) => RemoteEvent::Warning(err.message),
-        // What the model's provider waits out before it tries again.
-        OutboundMessage::Progress(progress) if progress.stage == "model_retrying" => {
-            RemoteEvent::Status(progress.message?)
-        }
-        OutboundMessage::Progress(progress)
-            if progress.stage == aura_agent::PROGRESS_PLAN_FALLBACK =>
-        {
-            RemoteEvent::PlanFallback(serde_json::from_str(&progress.message?).ok()?)
-        }
-        // A call another of the plan's accounts served.
-        OutboundMessage::Progress(progress)
-            if progress.stage == aura_agent::PROGRESS_PLAN_SWITCH =>
-        {
-            let notice: aura_agent::PlanSwitchNotice =
-                serde_json::from_str(&progress.message?).ok()?;
-            let text = notice.chat_text(aura_core_types::time::now_ms() / 1000);
-            if notice.warns() {
-                RemoteEvent::Warning(text)
-            } else {
-                RemoteEvent::Status(text)
-            }
-        }
-        _ => return None,
-    })
 }

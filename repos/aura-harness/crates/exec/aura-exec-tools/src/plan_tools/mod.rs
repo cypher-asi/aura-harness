@@ -174,6 +174,45 @@ impl PlanFile {
             .count();
         (closed, self.meta.todos.len())
     }
+
+    /// Give each todo the status of its item on the agent's todo list
+    /// `items`: the item with its id, else the one with its content
+    /// (trimmed). When no todo matched either way and the list is as
+    /// long as the plan, they go by position, as a list the agent wrote
+    /// with ids of its own would. Todos are never added or dropped.
+    /// Returns whether a status changed.
+    pub fn follow_todos(&mut self, items: &[TodoItem]) -> bool {
+        let matched: Vec<Option<TodoStatus>> = self
+            .meta
+            .todos
+            .iter()
+            .map(|todo| {
+                items
+                    .iter()
+                    .find(|item| item.id == todo.id)
+                    .or_else(|| {
+                        items
+                            .iter()
+                            .find(|item| item.content.trim() == todo.content.trim())
+                    })
+                    .map(|item| item.status)
+            })
+            .collect();
+        let by_position = matched.iter().all(Option::is_none) && items.len() == matched.len();
+        let mut changed = false;
+        for (at, todo) in self.meta.todos.iter_mut().enumerate() {
+            let status = if by_position {
+                items.get(at).map(|item| item.status)
+            } else {
+                matched.get(at).copied().flatten()
+            };
+            if let Some(status) = status.filter(|status| *status != todo.status) {
+                todo.status = status;
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 /// The plan path a successful `create_plan` reported.

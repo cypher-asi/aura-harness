@@ -169,7 +169,12 @@ pub(crate) fn plan_view_among(
         .or_else(|| plan_view(workspace, path))
 }
 
-fn view_of(path: &str, plan: PlanFile, tasks: &PlanTasks, changed: Option<SystemTime>) -> PlanView {
+pub(crate) fn view_of(
+    path: &str,
+    plan: PlanFile,
+    tasks: &PlanTasks,
+    changed: Option<SystemTime>,
+) -> PlanView {
     PlanView {
         path: path.to_string(),
         name: plan.meta.name,
