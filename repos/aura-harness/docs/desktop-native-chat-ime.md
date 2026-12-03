@@ -325,12 +325,14 @@ for Windows. It doesn't show that the IME code runs there.
 ## 8. After the fixes (RUS284, run 3)
 
 The same scenario, run again on the fixed native panel (grid cells left
-out: the grid is being removed). Run 3 judged with two judge fixes made
-alongside run 2's (an input method window under the input isn't taken
-for the input box, and fcitx5's own-window style is n/a for inline
-preedit); on merging, run 2's versions of both were kept, as they do the
-same. `IME_CHECK_SCREEN=WxH` and `IME_CHECK_RUST_LOG` now let a run use
-another screen size and log level. The app now logs each input method
+out: the grid is being removed). Two changes to the check came with
+it. The judge finds the input box on the composing frame itself, with
+the pixels under the input method's windows left out (`find_box`'s
+`windows`), instead of run 2's frame before the composition: a long
+composition now grows the box, so the box before it is the wrong one.
+And `IME_CHECK_SCREEN=WxH` and `IME_CHECK_RUST_LOG` let a run use
+another screen size and log level. Run 2's n/a for fcitx5's own-window
+style is kept as it was. The app now logs each input method
 event's kind and length (never its text) at debug.
 
 | Check | x11 ibus | x11 fcitx5 | x11 fcitx5-popup | sway fcitx5 |
