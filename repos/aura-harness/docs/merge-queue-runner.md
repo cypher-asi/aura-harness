@@ -150,7 +150,7 @@ That's the same path cloud agents push with today.
 | Route | What it does |
 |---|---|
 | `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
-| `POST /v1/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head |
+| `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
@@ -169,12 +169,25 @@ With the runner on, the hub:
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
    second entry.
-2. **Mirrors the runner.** It polls `page` and imports what it reads into
-   its local copy (`QueueState::import`: the record changed last wins, a
-   finish beats a wait). The Queue tab, the agent
-   notices and the overlap warnings read that copy, so they behave the
-   same whether the runner or the hub lands.
-3. **Doesn't land.** Its local processor's lease is gated
+2. **Mirrors the runner.** It polls `page` and mirrors what it reads
+   into its local copy (`QueueState::mirror`): the runner's state wins,
+   so the entry it tests shows as testing, with its start time, marked
+   `tested_by` the runner's lease owner. The hub never recovers such a
+   run as its own; it puts it back to wait only once it lands itself.
+   A branch left waiting twice keeps its newest push; the older entry
+   fails as superseded by it. The Queue tab, the agent notices and the
+   overlap warnings read that copy, so they behave the same whether the
+   runner or the hub lands, and each open entry says what it waits for
+   (`waits`): `being built and tested on the cloud runner`, `next, after
+   q15 finishes testing`, `waits behind q16 and 2 more`.
+3. **Names the entries.** Every push it sends carries the hub's id, and
+   the runner's copy takes it; an entry queued before (or one whose id
+   the runner had given to another) gets the hub's id on the next poll
+   (`RunnerLink::match_ids`, through `handoff`), unless it is already
+   under test, whose id can't change mid-run: a change by hand on it is
+   answered in the hub's id. So `q808` is `q808` in the tab, in
+   `queue_status` and in the runner's answers.
+4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
    fallback (`RunnerLink::without_fallback`): a runner that misses polls
