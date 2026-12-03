@@ -5,6 +5,10 @@ AURA terminal UI and the desktop window that draws it. The default theme
 (`cyber`) is graphite and gray: the chrome is neutral, and color is kept
 for status.
 
+The sizes, spacing, motion and shared components (headings, rows, icons,
+buttons, the copy button, tabs, the fold) are in the design system:
+[`docs/design-system.md`](../../../docs/design-system.md).
+
 ## Palette
 
 | Color      | Hex Code  | RGB               | Rust Constant | Usage                                  |

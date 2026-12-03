@@ -118,7 +118,7 @@ fn a_hovered_heading_changes_its_fill_only() {
     let cell = &buffer[(column, row)];
     assert_eq!(cell.bg, colors.surface_hover);
     // The label keeps the shared heading's gray.
-    let gray = crate::components::content_text(&test_theme()).fg;
+    let gray = crate::design::heading_text(&test_theme()).fg;
     assert_eq!(Some(cell.fg), gray);
 }
 

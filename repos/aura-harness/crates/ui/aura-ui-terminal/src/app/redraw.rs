@@ -106,6 +106,7 @@ impl App {
             self.ticks.redraw = true;
         }
         self.timed_steps();
+        self.expire_copied();
         self.ask_sandbox_listings();
         self.refresh_live_log();
         self.refresh_repo_tab();
@@ -318,8 +319,8 @@ impl App {
 
     /// Whether what changes from tick to tick is more than spinner glyphs:
     /// the agent on screen at work, a notification, a selection scrolling
-    /// the chat, or the chat, the LOG tab, BENCH or the placement switch
-    /// animating.
+    /// the chat, the chat, the LOG tab, BENCH or the placement switch
+    /// animating, or a copy button showing it copied until it reverts.
     pub(super) fn animates_every_tick(&self) -> bool {
         self.is_busy()
             || self.notifications.busy()
@@ -329,6 +330,7 @@ impl App {
             || self.chat_animating()
             || self.placement_switch_animating()
             || self.status_sliding()
+            || self.copy_flashing()
     }
 
     /// Whether a spinner turns for an agent, task or process at work.

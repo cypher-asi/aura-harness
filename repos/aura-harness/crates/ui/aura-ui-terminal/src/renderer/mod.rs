@@ -150,6 +150,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.stage_notification();
     app.begin_tab_frame();
     app.begin_side_frame();
+    app.begin_copy_frame();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -361,6 +362,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.drop_covered_prose(frame.buffer_mut());
     app.cover_list_bands(frame.buffer_mut());
     app.drop_covered_code_copies(frame.buffer_mut());
+    app.drop_covered_copy_buttons(frame.buffer_mut());
     app.drop_covered_links(frame.buffer_mut());
     app.drop_covered_chat(frame.buffer_mut());
     app.trim_covered_scrollbar(frame.buffer_mut());
