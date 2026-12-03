@@ -30,6 +30,7 @@ async fn reported_pushes(
         withdraw: false,
         fresh: None,
         placement: None,
+        delivery: None,
     };
     assign(&fixture.hub, coordinator, args).await.unwrap();
     let [assigned] = take_all(&mut notices).try_into().unwrap();
