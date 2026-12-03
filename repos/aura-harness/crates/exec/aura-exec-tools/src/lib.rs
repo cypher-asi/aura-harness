@@ -297,6 +297,11 @@ pub struct ToolConfig {
     /// `Co-authored-by:` trailers `git_commit`, `git_commit_push` and
     /// `git_ship` add. `None` commits as git's own config would.
     pub commit_credit: Option<aura_core_types::commit_credit::CommitCredit>,
+    /// The checkouts the git tools keep out of, and the branches they
+    /// never commit on ([`git_tool::CheckoutGuard`]). The hub sets one
+    /// for every channel agent; `None` refuses only a workspace without a
+    /// `.git` of its own.
+    pub checkout_guard: Option<git_tool::CheckoutGuard>,
     /// Extra filesystem paths to allow beyond the workspace root.
     /// Granted by skill permissions at runtime.
     pub extra_allowed_paths: Vec<std::path::PathBuf>,
@@ -337,6 +342,7 @@ impl ToolConfig {
             git_push_attempts: 2,
             push_branch: None,
             commit_credit: None,
+            checkout_guard: None,
             extra_allowed_paths: vec![],
         }
     }

@@ -61,6 +61,7 @@ pub(crate) use finished::archive_finished;
 pub(crate) use finished::ARCHIVED_DONE;
 pub(crate) use handlers::*;
 pub use kernel::*;
+pub(crate) use worktrees::session_folder;
 
 #[cfg(test)]
 mod check_notice_tests;

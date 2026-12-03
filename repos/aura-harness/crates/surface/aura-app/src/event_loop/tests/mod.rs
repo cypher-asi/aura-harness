@@ -30,6 +30,7 @@ mod blocked_starts;
 mod boot_records;
 mod channel_chat;
 mod channel_plan;
+mod channel_queue_clone;
 mod channel_queue_open;
 mod channels_projects;
 mod channels_projects_zode;
