@@ -12,6 +12,7 @@ use aura_core_types::time::now_ms;
 
 use super::build::{Build, Step};
 use super::build_watch::BuildWatch;
+use super::why::KeyParts;
 use super::{SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT};
 use crate::boot::{human_bytes, BootReporter, BootStage};
 use crate::delta::{self, BuildSource, HistoryBundle};
@@ -35,6 +36,9 @@ pub(super) struct Wanted {
     /// Whether `command` is the project's default build.
     pub(super) default: bool,
     pub(super) fingerprint: String,
+    /// What `fingerprint` was made of, kept on the record to say what
+    /// changed when the next start rebuilds it.
+    pub(super) parts: KeyParts,
     pub(super) from: BuildSource,
 }
 
@@ -43,8 +47,9 @@ pub(super) struct Wanted {
 pub(super) struct ProjectSource {
     /// The base snapshot a cold build's builder is made from.
     base: SnapshotRecord,
-    /// The fingerprint it is built for.
+    /// The fingerprint it is built for, and what it was made of.
     fingerprint: String,
+    parts: KeyParts,
     /// The project's history at the build commit.
     history: HistoryBundle,
     /// The build run on it, and what follows its output.
@@ -120,6 +125,7 @@ impl SnapshotBuilder {
         Ok(ProjectSource {
             base: wanted.base.clone(),
             fingerprint: wanted.fingerprint.clone(),
+            parts: wanted.parts.clone(),
             history,
             command: wanted.command.clone(),
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
@@ -219,6 +225,7 @@ impl SnapshotBuilder {
         let ProjectSource {
             base,
             fingerprint,
+            parts,
             history,
             command,
             watch,
@@ -263,6 +270,7 @@ impl SnapshotBuilder {
             aura_build,
             warm,
             crates,
+            parts: Some(parts),
         })
     }
 }

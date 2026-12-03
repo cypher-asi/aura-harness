@@ -314,6 +314,7 @@ impl VmProvider for BoxdProvider {
             status: answer.status,
             size_bytes: 0,
             vcpu: 0,
+            failure_reason: String::new(),
         })
     }
 
