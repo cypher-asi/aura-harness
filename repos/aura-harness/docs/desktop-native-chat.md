@@ -620,7 +620,6 @@ the reason is given.
     composition, which the App now wraps with the typed text
     (`App::set_input_composing`, `InputRow::composing`) instead of the
     caret's row holding it all.
-
 25. **The grid's chat removed.** The desktop no longer has a way back
     to the grid's chat: `AURA_DESKTOP_NATIVE_CHAT`, `chat::enabled`,
     `shell::Options::native_chat` and `tab::Settings::native_chat` are

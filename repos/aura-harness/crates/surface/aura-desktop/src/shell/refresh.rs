@@ -102,7 +102,7 @@ impl Shell {
         self.cursor_shown = self.cursor_on(now);
         self.drawn = now;
         let front = self.tabs.front();
-        let chat = self.chat_inputs();
+        let chat = self.chat_inputs(self.ime.preedit.is_some());
         let view = View {
             size: self.window,
             cells: &self.cells,
@@ -142,11 +142,12 @@ impl Shell {
     }
 
     /// What the native chat of the frame last drawn is painted with
-    /// besides the App's view of it.
-    pub(super) fn chat_inputs(&self) -> ChatInputs {
+    /// besides the App's view of it, `composing` saying whether an input
+    /// method composes (the App wraps its text into the input's rows).
+    pub(super) fn chat_inputs(&self, composing: bool) -> ChatInputs {
         ChatInputs {
             selection: self.chat_selection(),
-            composing: self.ime.preedit.is_some(),
+            composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
             caret_on: self.cursor_shown,

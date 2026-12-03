@@ -222,7 +222,10 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         workflow: None,
         context: shell.context.as_ref(),
         fold: None,
-        chat: super::refresh::chat_of(shell.tabs.front(), shell.chat_inputs()),
+        chat: super::refresh::chat_of(
+            shell.tabs.front(),
+            shell.chat_inputs(shell.ime.preedit.is_some()),
+        ),
     };
     let mut pixels = Vec::new();
     text::with(|text| {

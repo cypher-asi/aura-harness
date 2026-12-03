@@ -153,6 +153,21 @@ pub struct ThreadView {
 }
 
 impl App {
+    /// A row of the INBOX or MEMORY tab under the pointer.
+    pub(in crate::app) fn hovered_inbox_or_memory(
+        &self,
+        column: u16,
+        row: u16,
+    ) -> Option<super::HoverTarget> {
+        if let Some(index) = self.inbox_row_at(column, row) {
+            return Some(super::HoverTarget::InboxRow(index));
+        }
+        if self.records.tab == RecordsTab::Memory {
+            return self.memory_hover_at(column, row);
+        }
+        None
+    }
+
     /// Rows of the INBOX tab: the threads of the run on screen, the most
     /// recently active first, each unfolded one followed by its messages.
     #[must_use]
