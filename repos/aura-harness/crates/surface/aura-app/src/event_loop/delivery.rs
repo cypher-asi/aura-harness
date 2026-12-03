@@ -136,6 +136,7 @@ fn notice_prompt(text: &str) -> Prompt {
 /// Give `work` to `agent_id`: now if it is idle, else once its current
 /// work ends.
 pub(super) async fn submit(state: &mut LoopState<'_>, agent_id: AgentId, work: Work) {
+    super::agents::bring_back_for_work(state, agent_id).await;
     // A held agent keeps its work queued until the recovery lets it go;
     // work the user sends it lets it go now.
     if state.hub.recovery.is_held(agent_id) {

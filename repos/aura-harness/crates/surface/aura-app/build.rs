@@ -1,7 +1,8 @@
 //! Embeds the example coding tasks the BENCH tab offers: every task of
 //! `evals/coding`, `evals/gate_cost`, `evals/gate_hard`, `evals/polyglot`,
 //! `evals/codebases` and `evals/swe_bench_pro_hard`, as
-//! `$OUT_DIR/bench_pack.rs` (see `src/bench_pack.rs`).
+//! `$OUT_DIR/bench_pack.rs` (see `src/bench_pack.rs`). Also stamps the
+//! build with its commit ([`stamp_commit`]).
 
 // Build script: a panic is how it reports failure, so it may unwrap/expect.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -56,7 +57,40 @@ fn list(out: &mut String, files: &[(String, PathBuf)]) {
     out.push(']');
 }
 
+/// `git` run with `args` here, its output trimmed; `None` when it fails.
+fn git(args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git").args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Stamp the build with the commit it is built from, as `AURA_GIT_SHA`
+/// (boot records name it), unless the environment sets it; built again
+/// when HEAD moves. Paths that don't exist aren't watched: cargo would
+/// rerun the script on every build.
+fn stamp_commit() {
+    println!("cargo:rerun-if-env-changed=AURA_GIT_SHA");
+    if std::env::var_os("AURA_GIT_SHA").is_some() {
+        return;
+    }
+    let Some(sha) = git(&["rev-parse", "--short=12", "HEAD"]) else {
+        return;
+    };
+    println!("cargo:rustc-env=AURA_GIT_SHA={sha}");
+    let head = git(&["symbolic-ref", "-q", "HEAD"]);
+    for watched in ["HEAD", "packed-refs"].into_iter().chain(head.as_deref()) {
+        if let Some(path) = git(&["rev-parse", "--git-path", watched]) {
+            if Path::new(&path).exists() {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
+}
+
 fn main() {
+    stamp_commit();
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let evals = manifest.join("../../../evals");
     println!("cargo:rerun-if-changed={}", evals.display());
