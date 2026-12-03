@@ -250,6 +250,7 @@ mod mail_acks;
 mod node_log;
 mod plan_routes;
 mod previews;
+mod queue_runner;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;

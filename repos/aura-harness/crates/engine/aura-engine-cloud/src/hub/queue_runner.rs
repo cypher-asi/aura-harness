@@ -5,8 +5,10 @@
 //!
 //! The machine starts from the base snapshot (toolchain, `gh`, the node),
 //! which is captured at one size, so a new runner is resized to its own
-//! after it comes up. The repository's GitHub token reaches it only as its
-//! boxd secret, as for agent machines.
+//! after it comes up. boxd reboots it for that, and the node the snapshot
+//! had running doesn't come back, so a runner whose node doesn't answer
+//! has it started before its claim. The repository's GitHub token reaches
+//! it only as its boxd secret, as for agent machines.
 //!
 //! A runner made, or woken from sleep, whose node runs another aura than
 //! the hub's cloud build gets the hub's before it starts: the runner lands
@@ -97,10 +99,10 @@ impl CloudHub {
         })
     }
 
-    /// The runner's machine as `plan` says, up and at its size, and
-    /// whether nothing runs on it yet: made or woken just now, rather
-    /// than found running.
-    async fn runner_machine(
+    /// The runner's machine as `plan` says, up, at its size and with its
+    /// node running, and whether nothing runs on it yet: made or woken
+    /// just now, rather than found running.
+    pub(super) async fn runner_machine(
         &self,
         plan: &RunnerPlan,
         boot: &BootReporter,
@@ -118,6 +120,9 @@ impl CloudHub {
         };
         await_up(provider.as_ref(), &machine.name, BootStage::Create, boot).await?;
         let machine = self.sized(machine, plan.size, boot).await?;
+        if self.fleet.start_node_unless_up(&machine.name).await? {
+            tracing::info!(machine = %machine.name, "Started the merge queue runner's node: it didn't answer on its machine");
+        }
         Ok((machine, quiet))
     }
 

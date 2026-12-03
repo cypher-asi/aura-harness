@@ -10,6 +10,12 @@
 //! node again. Only a domain pinned to the node already leaves the proxy
 //! itself lost: nothing here can mend that, and the agent needs moving to a
 //! new machine.
+//!
+//! A machine boxd rebooted (to resize it, or to start it from stopped)
+//! comes back without the node its snapshot had running, but with that
+//! node's claim socket on disk, so a claim is refused. One that runs no
+//! agent (the merge queue runner's) has its node asked the same way and
+//! started when it doesn't answer ([`VmFleet::start_node_unless_up`]).
 
 use super::{VmFleet, CLAIM_TIMEOUT};
 use crate::error::{CloudError, CloudResult};
@@ -92,8 +98,27 @@ impl VmFleet {
             })
     }
 
-    /// Stop and start the node on `machine`, `agent`'s, and claim it.
-    async fn restart_on(&self, agent: &str, machine: &str) -> CloudResult<()> {
+    /// Start the node on `machine` unless it answers there already.
+    /// Returns whether it was started; the hub claims it next.
+    ///
+    /// # Errors
+    ///
+    /// When boxd can't run the check, or the node won't start (the error
+    /// then holds the end of its log).
+    pub async fn start_node_unless_up(&self, machine: &str) -> CloudResult<bool> {
+        let health = self
+            .provider()
+            .exec(machine, LOCAL_HEALTH, None, REVIVE_TIMEOUT)
+            .await?;
+        if health.success() {
+            return Ok(false);
+        }
+        self.start_node_on(machine).await?;
+        Ok(true)
+    }
+
+    /// Stop the node on `machine`, if one runs, and start it again.
+    async fn start_node_on(&self, machine: &str) -> CloudResult<()> {
         let restart = format!("{STOP_NODE}; {START_NODE}");
         let out = self
             .provider()
@@ -107,6 +132,12 @@ impl VmFleet {
                 stderr: out.stderr_summary(600),
             });
         }
+        Ok(())
+    }
+
+    /// Stop and start the node on `machine`, `agent`'s, and claim it.
+    async fn restart_on(&self, agent: &str, machine: &str) -> CloudResult<()> {
+        self.start_node_on(machine).await?;
         let gate = self.claim_gate(agent);
         let _one = gate.lock().await;
         tokio::time::timeout(CLAIM_TIMEOUT, self.claim(agent, &[]))
