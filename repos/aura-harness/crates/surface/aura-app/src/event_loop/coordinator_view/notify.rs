@@ -16,6 +16,7 @@ use super::queue::state_of;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::MergeEntry;
 use aura_exec_tools::todo::queue_landed_line;
+use aura_ui::notice::QUEUE_CHANGES;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -156,13 +157,19 @@ impl Notes {
 }
 
 /// The one-line chat text and the prompt of a notice carrying `lines`.
+///
+/// The prompt is what the coordinator gets, tags and instructions
+/// included. The chat draws it, once it starts a turn, through
+/// [`aura_ui::notice::readable`]: a line per change, the tags and the
+/// closing instructions left out. That happens only on display; the
+/// prompt is never changed for it.
 #[must_use]
 pub(crate) fn notice_text(lines: &[String]) -> (String, String) {
     let shown = match lines {
         [one] => format!("Merge queue: {}", one.lines().next().unwrap_or_default()),
         _ => format!("Merge queue: {} changes", lines.len()),
     };
-    let mut prompt = String::from("Merge queue changes since the last notice:\n");
+    let mut prompt = format!("{QUEUE_CHANGES}\n");
     for line in lines {
         prompt.push_str("- ");
         prompt.push_str(line);

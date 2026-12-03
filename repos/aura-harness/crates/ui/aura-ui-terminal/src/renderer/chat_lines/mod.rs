@@ -436,6 +436,8 @@ mod header_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
+mod notice_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timings;

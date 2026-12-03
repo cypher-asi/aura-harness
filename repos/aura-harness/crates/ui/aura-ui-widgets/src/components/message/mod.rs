@@ -286,6 +286,23 @@ impl Message {
         aura_ui::inbox::fold(&self.content)
     }
 
+    /// The lines the chat draws for this message when it is a notice the
+    /// harness gave the agent, which started a turn (see
+    /// [`aura_ui::notice::readable`]); `None` for any other message,
+    /// including an inbox message, which folds instead. Only how it is
+    /// drawn changes: [`Self::content`] keeps the full text.
+    #[must_use]
+    pub fn harness_notice(&self) -> Option<Vec<String>> {
+        if self.role != MessageRole::User
+            || self.shell.is_some()
+            || self.author.is_some()
+            || self.inbox_fold().is_some()
+        {
+            return None;
+        }
+        aura_ui::notice::readable(&self.content)
+    }
+
     /// Lines shown of `section` past where it is cut.
     #[must_use]
     pub const fn more_lines(&self, section: MoreSection) -> usize {
