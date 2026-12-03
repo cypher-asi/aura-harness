@@ -1089,9 +1089,14 @@ under a fold arrow, then the timeline, newest first.
   the chat on a short screen. A list with every item closed hides it;
   `/todos` brings it back with its history open.
 - **Input box**: as wide as the Chat panel, bordered like it, with a
-  `muted` `→ ` prompt and a `muted` placeholder (`Ask anything`, then
-  `Add a follow-up`) set one column past the cursor so the cursor never
-  covers its first letter. Login prompts replace the arrow. The terminal
+  `muted` `+` attach button where the prompt goes (`Icon::Add`: `+` in a
+  terminal, Carbon's `add` on the desktop) and a `muted` placeholder
+  (`Ask anything`, then `Add a follow-up`) where typing starts. The
+  button takes two cells, the icon's and the one it spills into; under
+  the pointer both take `surface_hover` and the `+` reads in `primary`,
+  as the stop button lights. A click asks for files: the desktop's
+  picker, or `Attach file: ` on the input line in a terminal or when the
+  picker fails. Login prompts replace the `+`. The terminal
   has none: its prompt follows its output (see **Terminal**). It grows to
   8 rows, then scrolls: the wheel moves the view and leaves the cursor
   where it is, and a key that moves the cursor brings the view back to
