@@ -6,7 +6,8 @@
 //!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
-//! A front end that draws icons itself paints them over the cells
+//! Each cell is a square icon-only button (`Button::square`). A front
+//! end that draws icons itself paints them over the cells
 //! [`App::dock_chrome`] gives, the way it paints the tab icons.
 
 use super::{App, ShellApp, ShellHover};
@@ -20,8 +21,9 @@ pub struct DockCell {
     /// The app the cell brings to the front; [`ShellApp::label`] names
     /// it, since the cell shows the icon alone
     pub app: ShellApp,
-    /// The cell on the footer row: the icon's two columns by one row,
-    /// the grid's square, the same for every cell
+    /// The cell on the footer row: a square icon-only button, the small
+    /// icon's two columns by one row, the grid's square, the same for
+    /// every cell; the icon is drawn at the small icon's size in it
     pub area: Rect,
     /// Whether the app is in front
     pub active: bool,

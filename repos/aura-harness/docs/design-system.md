@@ -29,6 +29,7 @@ which re-exports the rest.
 | `IconSize::Large` | 4 columns, a blank on each side; 16 px with 1 px lines, smaller in a tight box | Bars and large buttons. `IconSize::pixels` is `shapes::icon::boxed_size`. |
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
+| `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid; the desktop draws the icon at `IconSize::Small.pixels` | Icon-only buttons such as the dock's. |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -62,7 +63,10 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **`Button`** (`button.rs`): an icon, a label, both, or a mark, at
   `ButtonSize::Small` or `Large`. It has rest, hover and done styles, and
   an optional content width so a button whose content changes keeps its
-  width.
+  width. `Button::square(icon)` is the square icon-only button
+  (`ButtonSize::Square`): its text is the icon's `IconView` Small, the
+  glyph and the blank cell the desktop draws it across, with no padding,
+  and it lights with the same hover fill. The dock's icons are these.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
   reads `⧉`, then `✓`. Both states take the same columns. The app side
@@ -194,14 +198,13 @@ fold and should switch to the components above. Paths are under
 
 ### Settings, Home and Profile
 
-- `renderer/shell/page.rs`, `app/shell/page.rs` (`PageRow`),
-  `app/settings/`, `app/profile.rs`: page section headings go to
-  `ListHeading`, row actions to `Button`.
-- `renderer/shell/dock.rs`: each dock icon is a 2-column by 1-row area
-  with no hover text (RUS281), as square as the grid allows. It becomes
-  the square icon-only button: an `IconView` Small (`ICON_COLUMNS`, one
-  row) with a `Button`'s hover fill and no side padding, which the
-  desktop draws exactly square (`IconSize::Small.pixels`).
+Done (RUS287). Page headings in Profile and Settings
+(`renderer/shell/page.rs`) are `ListHeading`s with no blank row, labels
+start at `NAME_COLUMN`, and the account commands (Sign in, Sign out,
+Account details; `RowAction::is_command`) are Small `Button`s that light
+and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
+draws each icon as `Button::square`. Home has no page of its own: its
+panels are under the other sections.
 
 ### Menus and dialogs
 
