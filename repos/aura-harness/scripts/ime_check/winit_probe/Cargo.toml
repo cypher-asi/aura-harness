@@ -1,0 +1,15 @@
+# A bare winit window that logs every input method event, built outside
+# the workspace by `scripts/ime_check/run.py --winit-probe`. It runs the
+# same keys as the app, so a result that differs between the two is the
+# app's, and one they share is winit's or the input method's.
+[package]
+name = "ime-check-winit-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The version aura-desktop uses.
+winit = "=0.30.13"
+
+[workspace]

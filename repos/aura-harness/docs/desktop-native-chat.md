@@ -536,6 +536,11 @@ the reason is given.
     being composed, keys are the input method's and the window does not
     type them. A commit is typed once: a commit of exactly what the last
     key press typed (systems that send both) is dropped (`shell/ime.rs`).
+    A run with real input methods (ibus and fcitx5 with Mozc and Pinyin,
+    on Xvfb and headless sway, against the grid as baseline) and what
+    is left to verify on Windows are in
+    [`desktop-native-chat-ime.md`](desktop-native-chat-ime.md); its
+    script is `scripts/ime_check/`.
 21. **Cutover (phase 10).** With 9b landed (decision 7), the native
     chat is on by default; `AURA_DESKTOP_NATIVE_CHAT=0` (or `false`,
     `off`) brings the grid's chat back for this release, after which
