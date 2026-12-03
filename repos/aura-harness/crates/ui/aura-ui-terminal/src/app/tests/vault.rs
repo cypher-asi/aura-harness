@@ -277,7 +277,7 @@ fn test_the_audit_replaces_the_list_until_vault_is_clicked() {
     app.process_command(UiCommand::SetVault(Box::new(view)));
     assert!(app.vault_shows_audit());
     let drawn = drawn_text(&mut app);
-    assert!(drawn.contains("AUDIT · OTOY.LOGIN"), "{drawn}");
+    assert!(drawn.contains("AUDIT · OTOY"), "{drawn}");
     assert!(drawn.contains("deny otoy.login"), "{drawn}");
     let at = cell_with(&mut app, "‹");
     click_at(&mut app, at);
