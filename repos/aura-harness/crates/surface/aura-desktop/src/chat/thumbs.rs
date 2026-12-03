@@ -40,6 +40,9 @@ pub struct Thumbs {
     /// Decoded thumbnails, the least recently used first
     kept: VecDeque<(u64, Option<Thumb>)>,
     bytes: usize,
+    /// Answers taken off the worker's channel and not yet handed to the
+    /// painter
+    ready: Vec<Answer>,
 }
 
 impl Thumbs {
@@ -87,11 +90,11 @@ impl Thumbs {
     /// Take the thumbnails decoded since the last call; whether any image
     /// came.
     pub fn take_ready(&mut self) -> bool {
-        let Some((_, answers)) = &self.worker else {
-            return false;
-        };
+        if let Some((_, answers)) = &self.worker {
+            self.ready.extend(answers.try_iter());
+        }
         let mut came = false;
-        while let Ok((id, thumb)) = answers.try_recv() {
+        for (id, thumb) in self.ready.drain(..) {
             self.asked.remove(&id);
             self.bytes += thumb.as_ref().map_or(0, |t| t.rgba.len());
             // Bytes that were no image change nothing painted.
@@ -105,6 +108,22 @@ impl Thumbs {
             self.bytes -= gone.map_or(0, |t| t.rgba.len());
         }
         came
+    }
+
+    /// Block until every thumbnail asked for is decoded, leaving the
+    /// answers for the next [`Self::take_ready`], so a test chooses the
+    /// frame they land on. Returns early if the worker is gone.
+    #[cfg(test)]
+    pub fn wait_decoded(&mut self) {
+        let Some((_, answers)) = &self.worker else {
+            return;
+        };
+        while self.ready.len() < self.asked.len() {
+            let Ok(answer) = answers.recv() else {
+                return;
+            };
+            self.ready.push(answer);
+        }
     }
 
     /// Bytes of thumbnails kept.
