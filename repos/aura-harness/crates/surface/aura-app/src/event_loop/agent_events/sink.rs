@@ -63,6 +63,7 @@ impl UiCommandSink {
         let Some(view) = plan_view(&self.plan.workspace, path) else {
             return;
         };
+        let view = self.staged(view);
         let note = plan_ready_note(&view.name, path, self.plan.build);
         self.plan
             .tasks
@@ -80,6 +81,14 @@ impl UiCommandSink {
             .await;
     }
 
+    /// `view` with where the software factory stands with the agent's
+    /// work, so the plan row keeps its stage as the turn moves it on.
+    fn staged(&self, view: aura_ui::events::PlanView) -> aura_ui::events::PlanView {
+        let hub = self.plan.hub.hub();
+        let flows = hub.as_deref().map(|hub| &hub.factory_flows);
+        crate::event_loop::factory::plan_row::with_stage(flows, self.plan.agent, view)
+    }
+
     /// Mirror `todos` into the plan being built, and show it.
     async fn sync_plan(&self, todos: &[TodoItem]) {
         let Some(path) = &self.plan.building else {
@@ -89,6 +98,7 @@ impl UiCommandSink {
             Ok(false) => {}
             Ok(true) => {
                 if let Some(view) = plan_view(&self.plan.workspace, path) {
+                    let view = self.staged(view);
                     self.plan
                         .tasks
                         .show_plan(&self.plan.workspace, view.clone())

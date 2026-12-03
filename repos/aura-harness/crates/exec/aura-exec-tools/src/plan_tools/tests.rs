@@ -371,3 +371,72 @@ fn create_plan_stores_the_normalized_body() {
     assert!(text.ends_with(&format!("\n\n# Tidy\n\n{HEADER_END}\n\nStep one.\n")));
     assert_eq!(PlanFile::parse(&text).unwrap().body, "Step one.");
 }
+
+fn plan_of(todos: &[(&str, &str)]) -> PlanFile {
+    PlanFile {
+        meta: PlanMeta {
+            name: "P".into(),
+            todos: todos
+                .iter()
+                .map(|(id, content)| PlanTodo {
+                    id: (*id).to_string(),
+                    content: (*content).to_string(),
+                    status: TodoStatus::Pending,
+                    assignee: None,
+                })
+                .collect(),
+            ..PlanMeta::default()
+        },
+        body: String::new(),
+    }
+}
+
+fn item(id: &str, content: &str, status: TodoStatus) -> TodoItem {
+    TodoItem {
+        id: id.into(),
+        content: content.into(),
+        status,
+        assignee: None,
+        proof: None,
+        needs_user: None,
+        after: None,
+    }
+}
+
+#[test]
+fn a_plan_follows_its_todo_list_by_id_then_content() {
+    let mut plan = plan_of(&[("a", "first"), ("b", "second"), ("c", "third")]);
+    let list = [
+        item("a", "renamed", TodoStatus::Completed),
+        item("x", " second ", TodoStatus::InProgress),
+        item("extra", "not in the plan", TodoStatus::Completed),
+    ];
+    assert!(plan.follow_todos(&list));
+    let states: Vec<TodoStatus> = plan.meta.todos.iter().map(|t| t.status).collect();
+    assert_eq!(
+        states,
+        [
+            TodoStatus::Completed,
+            TodoStatus::InProgress,
+            TodoStatus::Pending
+        ]
+    );
+    assert_eq!(plan.meta.todos.len(), 3, "nothing is added");
+    assert!(!plan.follow_todos(&list), "unchanged the second time");
+}
+
+#[test]
+fn a_list_of_the_agents_own_ids_follows_by_position_only_when_as_long() {
+    let mut plan = plan_of(&[("a", "first"), ("b", "second")]);
+    let own = [
+        item("1", "Do the first", TodoStatus::Completed),
+        item("2", "Do the second", TodoStatus::Pending),
+    ];
+    assert!(plan.follow_todos(&own));
+    assert_eq!(plan.progress(), (1, 2));
+    let mut other = plan_of(&[("a", "first"), ("b", "second")]);
+    assert!(
+        !other.follow_todos(&own[..1]),
+        "a shorter list says nothing"
+    );
+}

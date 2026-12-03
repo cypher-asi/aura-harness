@@ -20,8 +20,12 @@ pub(crate) struct MemberStage {
     pub name: String,
     /// Where it is in the factory; `None` when not in it
     pub stage: Option<Stage>,
-    /// The plan it builds
+    /// The plan it builds, or built last
     pub plan: Option<String>,
+    /// How many of that plan's steps are done, of how many, as the hub
+    /// follows them for a cloud member; `None` leaves it to the task
+    /// building the plan
+    pub progress: Option<(usize, usize)>,
 }
 
 /// What a stage is called.
@@ -67,10 +71,10 @@ pub(crate) fn channel_tasks(tasks: &[TaskView], members: &[MemberStage], limit: 
                     task.agent_id == member.agent && task.plan.as_deref() == Some(plan)
                 })
             });
-            let progress = building.map(|task| {
-                let (done, total) = task.progress();
-                json!({"done": done, "total": total})
-            });
+            let progress = member
+                .progress
+                .or_else(|| building.map(TaskView::progress))
+                .map(|(done, total)| json!({"done": done, "total": total}));
             json!({
                 "agent": member.name,
                 "stage": stage_name(member.stage),

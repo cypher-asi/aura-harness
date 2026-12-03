@@ -2,6 +2,7 @@
 //! its files (Sandbox), its plans, and its work as PROCESSES rows.
 
 use super::*;
+use crate::event_loop::factory::plan_row;
 
 /// List `dir` of the on-screen cloud agent's machine for its Sandbox
 /// panel. A sleeping machine is not read, so looking never wakes it.
@@ -53,6 +54,8 @@ pub(in crate::event_loop) struct MachinePlans {
     hub: Arc<CloudHub>,
     shared: Arc<Shared>,
     store: Arc<dyn aura_store_record::ReadStore>,
+    /// The hub's agents, whose factory keeps the plan it builds
+    agents: Arc<AgentHub>,
     agent: AgentId,
     /// Its project folder here, whose task board links tasks to its plans
     workspace: PathBuf,
@@ -68,6 +71,7 @@ impl MachinePlans {
             hub: state.cloud.hub()?,
             shared: Arc::clone(&state.cloud.shared),
             store: Arc::clone(&state.hub.factory.store),
+            agents: Arc::clone(&state.hub),
             agent,
             workspace: lock(&state.hub.registry).project_folder(agent)?,
         })
@@ -79,7 +83,11 @@ impl MachinePlans {
     }
 
     /// Read them and show them. Its plan in the strip is the one its
-    /// copied record last wrote.
+    /// copied record last wrote, or, while the factory builds one, that
+    /// one with its stage; the plan it builds shows its steps as the hub
+    /// follows them ([`plan_row::with_progress`]).
+    ///
+    /// [`plan_row::with_progress`]: crate::event_loop::factory::plan_row::with_progress
     pub(in crate::event_loop) async fn send(&self, ui: &AgentUi) {
         let (store, agent) = (Arc::clone(&self.store), self.agent);
         let active = tokio::task::spawn_blocking(move || {
@@ -103,6 +111,7 @@ impl MachinePlans {
                     .unwrap_or_default()
             }
         };
+        let plans = plan_row::with_progress(&self.agents.factory_flows, agent, plans);
         let workspace = self.workspace.clone();
         let views = tokio::task::spawn_blocking(move || {
             crate::event_loop::plan_mode::machine_plan_views(&workspace, &plans, active.as_deref())
@@ -111,6 +120,7 @@ impl MachinePlans {
         let Ok((views, strip)) = views else {
             return;
         };
+        let strip = plan_row::staged_strip(&self.agents.factory_flows, agent, strip);
         ui.send(UiCommand::SetPlans(views)).await;
         ui.send(UiCommand::SetPlan(strip)).await;
     }
