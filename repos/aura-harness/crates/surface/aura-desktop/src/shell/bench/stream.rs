@@ -21,7 +21,6 @@ fn reply(lines: usize) -> String {
 fn streaming() -> Stage {
     let mut stage = stage();
     seed(&mut stage);
-    stage.shell.tabs.front_mut().tui.set_host_chat(true);
     stage.apply([UiCommand::StartStreaming]);
     stage
 }

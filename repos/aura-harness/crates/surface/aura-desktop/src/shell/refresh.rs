@@ -99,14 +99,7 @@ impl Shell {
         self.cursor_shown = self.cursor_on(now);
         self.drawn = now;
         let front = self.tabs.front();
-        let chat = ChatInputs {
-            selection: self.chat_selection(),
-            preedit: self.ime.preedit.as_ref(),
-            colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
-            slide: self.glide.by(),
-            caret_on: self.cursor_shown,
-            now,
-        };
+        let chat = self.chat_inputs(self.ime.preedit.as_ref());
         let view = View {
             size: self.window,
             cells: &self.cells,
@@ -117,9 +110,7 @@ impl Shell {
             panes: &self.panes,
             bands: front.tui.list_bands(),
             lists: &self.lists,
-            // The native input draws its own caret.
-            cursor: (self.cursor.filter(|_| self.cursor_shown))
-                .filter(|_| front.tui.hosted_input().is_none()),
+            cursor: self.grid_cursor(),
             metrics: self.metrics,
             palette: self.palette,
             bar: &self.bar,
@@ -145,6 +136,30 @@ impl Shell {
         self.painter.apply_motion(animation);
         let painted = started.elapsed().saturating_sub(rendered);
         self.stats.frame(rendered, painted, self.painter.built());
+    }
+
+    /// What the native chat of the frame last drawn is painted with
+    /// besides the App's view of it, `preedit` being what the input
+    /// method composes.
+    pub(super) fn chat_inputs<'a>(
+        &self,
+        preedit: Option<&'a crate::chat::input::Preedit>,
+    ) -> ChatInputs<'a> {
+        ChatInputs {
+            selection: self.chat_selection(),
+            preedit,
+            colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
+            slide: self.glide.by(),
+            caret_on: self.cursor_shown,
+            now: self.drawn,
+        }
+    }
+
+    /// The grid's cursor while it shows; the native input draws its own
+    /// caret.
+    pub(super) fn grid_cursor(&self) -> Option<ratatui::layout::Position> {
+        (self.cursor.filter(|_| self.cursor_shown))
+            .filter(|_| self.tabs.front().tui.hosted_input().is_none())
     }
 
     /// Open the editors the tabs asked for.
@@ -265,7 +280,7 @@ pub(super) fn canvas_of<'a>(
 
 /// What the native chat is painted with besides the App's view of it.
 #[derive(Clone, Copy)]
-struct ChatInputs<'a> {
+pub(super) struct ChatInputs<'a> {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
     preedit: Option<&'a crate::chat::input::Preedit>,
     colors: crate::chat::ChatColors,
@@ -275,7 +290,10 @@ struct ChatInputs<'a> {
 }
 
 /// The chat the window draws in `front`, its input included, if any.
-fn chat_of<'a>(front: &'a Tab, with: ChatInputs<'a>) -> Option<crate::chat::ChatCanvas<'a>> {
+pub(super) fn chat_of<'a>(
+    front: &'a Tab,
+    with: ChatInputs<'a>,
+) -> Option<crate::chat::ChatCanvas<'a>> {
     let tui = &front.tui;
     let input = tui
         .hosted_input()

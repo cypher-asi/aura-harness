@@ -4,8 +4,6 @@
 
 - The desktop's chat is now drawn natively by default: text in pixels,
   selection and copy, the input box with input methods, thumbnails.
-  `AURA_DESKTOP_NATIVE_CHAT=0` brings back the grid's chat for this
-  release.
 
 ##### Fixed
 
