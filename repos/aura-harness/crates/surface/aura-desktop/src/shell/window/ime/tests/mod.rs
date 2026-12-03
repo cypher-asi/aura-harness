@@ -19,7 +19,6 @@ mod wrap;
 fn native() -> Stage {
     let mut stage = stage();
     stage.seed(false);
-    stage.shell.tabs.front_mut().tui.set_host_chat(true);
     let said = |role, text: &str| UiCommand::ShowMessage(MessageData::new(role, text));
     stage.shell.commands([
         said(MessageRole::User, "say hello in Japanese"),

@@ -20,7 +20,6 @@ pub(super) fn native() -> Stage {
 fn unpainted() -> Stage {
     let mut stage = stage();
     stage.seed(false);
-    stage.shell.tabs.front_mut().tui.set_host_chat(true);
     let mut sent = MessageData::new(MessageRole::User, "see [image 1] and [file 1]");
     sent.attachments = vec![
         view(AttachmentKind::Image, "shot.png", Some(png())),
@@ -165,7 +164,6 @@ fn a_url_in_a_warning_is_a_link_alone_or_after_another_notice() {
     for before in [None, Some(UiCommand::ShowSuccess("saved".to_string()))] {
         let mut stage = stage();
         stage.seed(false);
-        stage.shell.tabs.front_mut().tui.set_host_chat(true);
         let warning = UiCommand::ShowWarning(format!("rate limited, see {URL}."));
         stage.shell.commands(before.into_iter().chain([warning]));
         stage.draw();
