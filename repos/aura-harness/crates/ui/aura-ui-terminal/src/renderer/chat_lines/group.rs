@@ -6,8 +6,8 @@ use super::{StepLines, TurnPlace};
 use crate::app::{ToggleRow, ToggleTarget};
 use crate::components::{truncate_line, Activity, Message};
 use crate::renderer::activity::{
-    activity_lines, collapsed_steps, group_header_of, records_link, GroupView, Shown, StepNumber,
-    Tally,
+    activity_lines, collapsed_steps, group_header_of, records_link, GroupView, Marks, Shown,
+    StepNumber, Tally,
 };
 use crate::renderer::boot::boot_fold_rows;
 use crate::renderer::text::{display_width, Measure};
@@ -62,10 +62,10 @@ pub(super) fn group_lines(
     members: &[&Message],
     (view, live): (GroupView, bool),
     place: &TurnPlace<'_>,
-    look: (usize, &Theme, &str),
+    look: (usize, &Theme, Marks<'_>),
     mut kept: Option<KeptSteps>,
 ) -> (Vec<Line<'static>>, Vec<ToggleRow>, KeptSteps) {
-    let (width, theme, spinner) = look;
+    let (width, theme, marks) = look;
     let steps: Vec<(&Message, &Activity)> = members
         .iter()
         .filter_map(|member| member.activity_step().map(|step| (*member, step)))
@@ -90,7 +90,7 @@ pub(super) fn group_lines(
     }];
     let tally = Tally::of(drawn.iter().map(|step| &step.tally));
     lines.push(group_header_of(
-        &tally, view, live, &progress, spinner, width, theme,
+        &tally, view, live, &progress, marks, width, theme,
     ));
     if view == GroupView::Collapsed {
         // A running group's summary counts its steps already.
@@ -135,7 +135,7 @@ fn push_steps(
     (lines, toggles): (&mut Vec<Line<'static>>, &mut Vec<ToggleRow>),
     (steps, drawn): (&[(&Message, &Activity)], &mut [StepLines]),
     (place, keeping): (&TurnPlace<'_>, bool),
-    (width, theme, spinner): (usize, &Theme, &str),
+    (width, theme, marks): (usize, &Theme, Marks<'_>),
 ) {
     let last = place.first_step + steps.len().saturating_sub(1);
     for (number, (&(member, step), kept)) in (place.first_step..).zip(steps.iter().zip(drawn)) {
@@ -149,7 +149,7 @@ fn push_steps(
             (member, step),
             Some(step_number),
             keeping,
-            (width, theme, spinner),
+            (width, theme, marks),
         );
         toggles.extend(more_toggles(member, more, lines.len()));
         lines.extend(step_lines);
@@ -221,14 +221,18 @@ pub(super) fn single_lines(
         target: ToggleTarget::Step(message.version().0),
         open: message.is_expanded(),
     }];
+    let marks = Marks {
+        spinner,
+        hosted: measure.icons(),
+    };
     let (mut lines, more) = match kept {
         Some(kept) => {
             let mut drawn = StepLines::take(Some(kept), message, step);
-            let lines = drawn.draw((message, step), None, true, (width, theme, spinner));
+            let lines = drawn.draw((message, step), None, true, (width, theme, marks));
             kept.insert(message.version().0, drawn);
             lines
         }
-        None => activity_lines(step, Shown::of(message), None, spinner, width, theme),
+        None => activity_lines(step, Shown::of(message), None, marks, width, theme),
     };
     toggles.extend(more_toggles(message, more, 0));
     push_records_link(

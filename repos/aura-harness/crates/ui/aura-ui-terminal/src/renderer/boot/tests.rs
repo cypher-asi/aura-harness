@@ -64,7 +64,10 @@ fn the_copy_button_is_drawn_where_its_click_lands() {
     for width in [40, 80, 120] {
         let (lines, _) = super::boot_lines(&console, false, "⠋", (width, false), &theme);
         let header: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(header.ends_with(&crate::components::copy_button(false)), "{header}");
+        assert!(
+            header.ends_with(&crate::components::copy_button(false)),
+            "{header}"
+        );
         assert_eq!(display_width(&header), width);
         let hit = boot_copy(&console, width).expect("room for it");
         assert_eq!(

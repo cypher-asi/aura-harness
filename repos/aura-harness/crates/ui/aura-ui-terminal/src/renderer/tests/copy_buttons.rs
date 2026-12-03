@@ -118,7 +118,11 @@ fn a_code_blocks_copy_button_shows_copied_at_once_and_reverts_in_place() {
     assert_eq!(shown(&buffer, area), " ✓ Copied ", "the check, at once");
     let (_, style) = find_cell(&buffer, row, "✓ Copied").unwrap();
     assert_eq!(style.fg, Some(test_theme().colors.success));
-    assert_eq!(buffer[(start + width, row)].symbol(), "─", "the border did not move");
+    assert_eq!(
+        buffer[(start + width, row)].symbol(),
+        "─",
+        "the border did not move"
+    );
     assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("ls"));
     // Still showing it copied, the button takes another click.
     app.drop_covered_code_copies(&buffer);

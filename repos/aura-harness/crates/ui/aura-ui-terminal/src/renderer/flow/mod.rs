@@ -28,7 +28,7 @@ use super::side_list::render_empty;
 use super::text::display_width;
 use crate::app::flow::layout::{FlowLayout, Wire, CARD_WIDTH};
 use crate::app::flow::{FlowMode, FlowState, FlowView};
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, IconView};
 use crate::{App, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
@@ -118,6 +118,7 @@ fn render_canvas(frame: &mut Frame, inner: Rect, app: &mut App, theme: &Theme) -
             layout: flow.layout(),
             area: inner,
             first,
+            hosted: app.host_icons(),
         }
         .draw();
     }
@@ -153,6 +154,8 @@ struct Canvas<'a> {
     area: Rect,
     /// Canvas cell at the top left of `area`, which may be off the canvas
     first: (i64, i64),
+    /// Whether the front end draws icons, so chevrons are its own
+    hosted: bool,
 }
 
 impl Canvas<'_> {
@@ -266,12 +269,9 @@ impl Canvas<'_> {
             let y = self.layout.bands[span.band].y;
             let start = FlowLayout::column_x(span.first);
             let end = FlowLayout::column_x(span.last) + CARD_WIDTH;
-            let marker = if self.flow.lane_is_folded(span.lane) {
-                "▸"
-            } else {
-                "▾"
-            };
-            let name = format!("{marker} {}", self.flow.lanes()[span.lane].name);
+            let open = !self.flow.lane_is_folded(span.lane);
+            let marker = IconView::chevron(open, self.theme.colors.secondary).text(self.hosted);
+            let name = format!("{marker}{}", self.flow.lanes()[span.lane].name);
             let name = truncate_record_info(&name, end - start);
             let width = display_width(&name);
             let x = whole(self.first.0 + 1).clamp(start, end - width);
