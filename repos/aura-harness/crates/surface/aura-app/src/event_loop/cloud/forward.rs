@@ -3,6 +3,7 @@
 //! again, or a turn followed after Aura restarted) has the chat rebuilt
 //! from the record as the hub copies it.
 
+use super::tool_view::{failure_hint, show_tool};
 pub(super) use super::turn_marks::WaitingMark;
 use super::turn_marks::{console_kind, follows_todos, shows_plan_fallback, wakes};
 use super::*;
@@ -52,17 +53,24 @@ impl Titles {
     }
 }
 
-/// Shows a cloud chat as its copied record has it now.
-pub(super) type ChatReload = Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+/// Shows a cloud chat as its copied record has it now: when the record
+/// grew past the chat last shown, or, forced, whatever was shown since.
+pub(super) type ChatReload = Box<dyn Fn(bool) -> BoxFuture<'static, ()> + Send + Sync>;
 
-/// Shows `agent`'s chat in `ui` as its record has it, when the record
-/// grew past the chat last shown.
+/// Shows `agent`'s chat in `ui` as its record has it: when the record
+/// grew past the chat last shown, or always when `force` is passed.
 pub(super) fn chat_reload(agents: Arc<AgentHub>, ui: AgentUi, agent: AgentId) -> ChatReload {
-    Box::new(move || {
+    Box::new(move |force| {
         let agents = Arc::clone(&agents);
         let ui = ui.clone();
         Box::pin(async move {
-            let read = move || crate::event_loop::agents::newer_chat(&agents, agent);
+            let read = move || {
+                if force {
+                    crate::event_loop::agents::current_chat(&agents, agent)
+                } else {
+                    crate::event_loop::agents::newer_chat(&agents, agent)
+                }
+            };
             if let Some(chat) = tokio::task::spawn_blocking(read).await.ok().flatten() {
                 ui.send(UiCommand::LoadConversation(chat)).await;
             }
@@ -132,7 +140,19 @@ impl TurnExtras {
     pub(super) async fn show_record(&mut self) {
         self.from_record = true;
         if let Some(reload) = &self.reload {
-            reload().await;
+            reload(false).await;
+        }
+    }
+
+    /// The turn's stream caught up on what its machine did and goes live
+    /// ([`RemoteEvent::CaughtUp`]): show the chat as the record has it,
+    /// whether or not it grew, so what the stream showed before it
+    /// dropped is replaced; the stream's events add to it from here. The
+    /// chat is rebuilt from the record once more when the turn ends.
+    pub(super) async fn catch_up(&mut self) {
+        self.from_record = true;
+        if let Some(reload) = &self.reload {
+            reload(true).await;
         }
     }
 }
@@ -149,6 +169,21 @@ pub(in crate::event_loop) async fn forward_marking_waits(
 ) {
     let mut extras = TurnExtras {
         waiting: Some(WaitingMark { hub, agent }),
+        ..TurnExtras::default()
+    };
+    forward(ui, rx, &mut extras, &CancellationToken::new()).await;
+}
+
+/// [`forward`] a turn followed after Aura restarted from `rx` to `ui`, its
+/// chat shown from the record as a followed turn's is: for tests outside
+/// the event loop.
+#[cfg(test)]
+pub(crate) async fn forward_followed(
+    ui: &AgentUi,
+    rx: &mut tokio::sync::mpsc::Receiver<RemoteEvent>,
+) {
+    let mut extras = TurnExtras {
+        from_record: true,
         ..TurnExtras::default()
     };
     forward(ui, rx, &mut extras, &CancellationToken::new()).await;
@@ -220,13 +255,7 @@ pub(super) async fn forward(
             chat.end_wake(&event).await;
         }
         chat.close_open(&event).await;
-        // A failed turn's copy is tried before its failure is sent.
-        if let RemoteEvent::CopyFailed(why) = event {
-            extras.copy_failed = Some(why);
-            continue;
-        }
-        if matches!(event, RemoteEvent::Copied) {
-            extras.show_record().await;
+        if takes_record_event(extras, &event).await {
             continue;
         }
         note_said(&mut extras.said, &event);
@@ -240,6 +269,19 @@ pub(super) async fn forward(
     }
     chat.finish(extras).await;
     end
+}
+
+/// Take `event` when it tells of the turn's record rather than its
+/// stream; returns whether it did.
+async fn takes_record_event(extras: &mut TurnExtras, event: &RemoteEvent) -> bool {
+    match event {
+        // A failed turn's copy is tried before its failure is sent.
+        RemoteEvent::CopyFailed(why) => extras.copy_failed = Some(why.clone()),
+        RemoteEvent::Copied => extras.show_record().await,
+        RemoteEvent::CaughtUp => extras.catch_up().await,
+        _ => return false,
+    }
+    true
 }
 
 /// Keep in `said` the reply text `event` adds: a tool call starts the
@@ -360,6 +402,7 @@ impl<'a> TurnChat<'a> {
             RemoteEvent::Boot(_)
             | RemoteEvent::Title(_)
             | RemoteEvent::Copied
+            | RemoteEvent::CaughtUp
             | RemoteEvent::PlanFallback(_)
             | RemoteEvent::Todos(_)
             | RemoteEvent::CopyFailed(_) => {}
@@ -444,52 +487,5 @@ impl<'a> TurnChat<'a> {
         // put it, so the working line would keep saying Thinking after the
         // turn is over.
         self.ui.send(UiCommand::Complete).await;
-    }
-}
-
-/// Show a tool call's start, input or result.
-async fn show_tool(ui: &AgentUi, event: RemoteEvent) {
-    match event {
-        RemoteEvent::ToolStart { id, name } => {
-            ui.send(UiCommand::ShowTool(ToolData {
-                id,
-                name,
-                args: String::new(),
-            }))
-            .await;
-        }
-        RemoteEvent::ToolInput { id, input } => {
-            ui.send(UiCommand::UpdateToolArgs { id, args: input }).await;
-        }
-        RemoteEvent::ToolOutput { id, chunk } => {
-            ui.send(UiCommand::ToolOutput { id, chunk }).await;
-        }
-        RemoteEvent::ToolResult {
-            id,
-            result,
-            is_error,
-        } => {
-            ui.send(UiCommand::CompleteTool {
-                id,
-                result,
-                success: !is_error,
-            })
-            .await;
-        }
-        _ => {}
-    }
-}
-
-/// What to add to a failed turn's error: a refused plan token needs a
-/// new sign-in here, and a spent limit another model or a wait.
-fn failure_hint(err: &str) -> &'static str {
-    let lower = err.to_ascii_lowercase();
-    if lower.contains("401") || lower.contains("unauthorized") {
-        " The plan refused the machine's token: check the plan is linked here \
-         (`/login <plan>`); the machine picks up a new sign-in within two minutes."
-    } else if crate::event_loop::recover::names_a_spent_limit(&lower) {
-        " Pick another model with /model, or wait for the limit to reset."
-    } else {
-        ""
     }
 }

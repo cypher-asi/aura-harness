@@ -255,6 +255,7 @@ mod rebuilt_build;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;
+mod reopen;
 mod seeding;
 mod spawns;
 mod task_branches;
