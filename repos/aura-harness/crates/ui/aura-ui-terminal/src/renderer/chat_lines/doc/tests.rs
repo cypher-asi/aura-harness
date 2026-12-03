@@ -390,3 +390,64 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
         .last()
         .is_some_and(|meta| meta.starts_with("meta claude-sonnet")));
 }
+
+/// The rows of the first block of `doc`, one that keeps them.
+fn rows(doc: &ChatDoc) -> &[Line<'static>] {
+    match doc.blocks[0].elements.as_slice() {
+        [Element::Mono(rows)] => rows,
+        other => panic!("one element of rows: {other:?}"),
+    }
+}
+
+#[test]
+fn a_running_console_is_built_again_as_its_clock_moves() {
+    use crate::components::BootConsole;
+    use crate::events::BootUpdate;
+    let theme = Theme::default();
+    let open = HashMap::new();
+    let groups = GroupState {
+        open: &open,
+        expand_all: false,
+        turn_live: false,
+    };
+    let console = BootConsole::new("boot-1", "Moving to the cloud");
+    let mut chat = VecDeque::from([Message::boot(console)]);
+    let mut cache = ChatLineCache::default();
+    let mut builder = DocBuilder::default();
+    let mut frame = |chat: &VecDeque<Message>| {
+        cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
+        cache.chat_doc((chat, &[]), &mut builder, &theme)
+    };
+
+    let first = frame(&chat);
+    let mut later = frame(&chat);
+    for _ in 0..1000 {
+        if rows(&later) != rows(&first) {
+            break;
+        }
+        assert!(
+            Arc::ptr_eq(&first.blocks[0], &later.blocks[0]),
+            "kept while it shows the same"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        later = frame(&chat);
+    }
+    assert_ne!(rows(&later), rows(&first), "its clock moved");
+    assert!(
+        !Arc::ptr_eq(&first.blocks[0], &later.blocks[0]),
+        "built again with the clock as it reads now"
+    );
+
+    chat[0].update_boot(|console| {
+        console.apply(BootUpdate::End {
+            ok: true,
+            summary: "Now running in the cloud.".into(),
+        });
+    });
+    let ended = frame(&chat);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(
+        Arc::ptr_eq(&ended.blocks[0], &frame(&chat).blocks[0]),
+        "an ended console is kept"
+    );
+}

@@ -6,7 +6,7 @@ use crate::exec_errors::is_not_up_yet;
 use crate::machine_up::await_up;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aura_core_protocol::cloud::{SnapshotOrigin, NODE_PROTOCOL};
 use aura_core_types::{VmEvent, VmPayload};
@@ -50,6 +50,19 @@ pub(super) enum Step {
         /// The local file the installed binary was uploaded from.
         source: PathBuf,
     },
+}
+
+impl Step {
+    /// What the step does, for the log.
+    fn what(&self) -> String {
+        match self {
+            Self::Upload { path, bytes } => {
+                format!("upload {path} ({})", human_bytes(bytes.len() as u64))
+            }
+            Self::Run { command, .. } | Self::Build { command, .. } => shown_command(command),
+            Self::CheckBinary { .. } => "check the uploaded aura starts".into(),
+        }
+    }
 }
 
 /// One snapshot to build: what its builder is made from, what runs on
@@ -220,7 +233,12 @@ impl SnapshotBuilder {
         let mut crates = 0;
         for (done, step) in (0..).zip(all) {
             boot.progress(BootStage::Snapshot, done, total);
-            crates += self.run_step(builder, step, boot).await?;
+            let what = step.what();
+            tracing::info!(snapshot, builder, step = done + 1, of = total, %what, "snapshot build step started");
+            let started = Instant::now();
+            let ran = self.run_step(builder, step, boot).await;
+            log_step_end((snapshot, builder, done + 1), started, &ran);
+            crates += ran?;
         }
         boot.progress(BootStage::Snapshot, total, total);
         let version = self.save(builder, snapshot, boot).await?;
@@ -434,6 +452,32 @@ impl SnapshotBuilder {
             needs: NODE_PROTOCOL,
             install_to: cloud_binary_path(&self.home),
         })
+    }
+}
+
+/// Log how `step` of `snapshot`'s build on `builder`, begun at `started`,
+/// ended: with the crates it compiled, when it compiled any.
+fn log_step_end(
+    (snapshot, builder, step): (&str, &str, u64),
+    started: Instant,
+    ran: &CloudResult<u64>,
+) {
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match ran {
+        Ok(0) => tracing::info!(snapshot, builder, step, ms, "snapshot build step done"),
+        Ok(crates) => {
+            tracing::info!(
+                snapshot,
+                builder,
+                step,
+                ms,
+                crates,
+                "snapshot build step done"
+            );
+        }
+        Err(err) => {
+            tracing::warn!(snapshot, builder, step, ms, error = %err, "snapshot build step failed");
+        }
     }
 }
 

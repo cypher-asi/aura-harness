@@ -164,7 +164,7 @@ impl Layout<'_> {
             links,
         } = laid;
         BlockLines {
-            revision: block.revision,
+            revision: revision_of(block, &lines),
             plain,
             user,
             lines,
@@ -362,6 +362,20 @@ impl Body {
             steps: KeptSteps::new(),
         }
     }
+}
+
+/// The revision of `block` laid out as `lines`. A live block's clocks
+/// move with no message changing, so its revision covers its lines too,
+/// or the doc and the desktop would keep showing it as it first was. A
+/// settled block's stays what it was drawn from, which is what the line
+/// cache checks to keep it.
+fn revision_of(block: &Stale<'_>, lines: &[Line<'static>]) -> u64 {
+    if !block.live {
+        return block.revision;
+    }
+    let mut hasher = std::hash::DefaultHasher::new();
+    (block.revision, lines).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The threads chat blocks are laid out on, or `None` with one core.

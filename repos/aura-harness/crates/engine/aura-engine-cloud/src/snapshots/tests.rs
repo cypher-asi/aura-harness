@@ -358,16 +358,16 @@ async fn a_failed_step_destroys_the_builder_and_records_the_error() {
 
 /// What a build showed on its boot console.
 #[derive(Default)]
-struct Shown {
-    lines: Vec<String>,
-    facts: Vec<(String, String)>,
-    waits: Vec<Option<String>>,
-    progressed: bool,
+pub(super) struct Shown {
+    pub(super) lines: Vec<String>,
+    pub(super) facts: Vec<(String, String)>,
+    pub(super) waits: Vec<Option<String>>,
+    pub(super) progressed: bool,
 }
 
 impl Shown {
     /// Everything `rx` has received so far.
-    fn drain(rx: &mut tokio::sync::mpsc::UnboundedReceiver<BootEvent>) -> Self {
+    pub(super) fn drain(rx: &mut tokio::sync::mpsc::UnboundedReceiver<BootEvent>) -> Self {
         let mut shown = Self::default();
         while let Ok(event) = rx.try_recv() {
             match event {

@@ -111,7 +111,7 @@ impl SnapshotBuilder {
                 Err(err) => Err(err),
             };
             let gate = this.gate(&project);
-            let _held = gate.lock().await;
+            let _held = gate.lock.lock().await;
             let built = (wanted.fingerprint.as_str(), wanted.from.commit.as_str());
             this.remember_build(&project, built, &outcome);
             let stored = match outcome {

@@ -172,8 +172,11 @@ revision like `BlockLines`, and each a list of elements:
 The builder uses the parsers the line renderer already uses
 (`parse_content_segments`, the inline markdown parser, the activity
 summaries and `StepTally`), and keeps a block's elements until its
-revision moves. A streaming reply rebuilds only its open tail, as
-`stream/` does for lines. The terminal's wrapping code is not touched.
+revision moves. A live block's revision also covers the rows it was
+laid out in (`layout.rs`, `revision_of`), since a running boot
+console's or step's clocks move with no message changing. A streaming
+reply rebuilds only its open tail, as `stream/` does for lines. The
+terminal's wrapping code is not touched.
 
 **The host switch.** `App::set_host_chat(true)` makes the chat panel
 leave the conversation body blank and skipped, and publish:

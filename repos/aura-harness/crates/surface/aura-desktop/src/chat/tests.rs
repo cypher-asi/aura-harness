@@ -187,3 +187,39 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         "the new theme's text color"
     );
 }
+
+#[test]
+fn a_running_console_is_painted_again_as_its_clock_moves() {
+    use aura_ui::events::{BootUpdate, UiCommand};
+    let boot = |update| UiCommand::Boot {
+        id: "boot-1".to_string(),
+        update,
+    };
+    let mut app = App::new();
+    app.process_command(boot(BootUpdate::Begin {
+        title: "Moving to the cloud".into(),
+    }));
+    hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    assert_eq!(painter.laid(), 1);
+
+    let repainted = (0..1000).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        hosted(&mut app);
+        paint(&app, &mut painter);
+        painter.laid() == 1
+    });
+    assert!(repainted, "painted again as its clock moves");
+
+    app.process_command(boot(BootUpdate::End {
+        ok: true,
+        summary: "Now running in the cloud.".into(),
+    }));
+    hosted(&mut app);
+    paint(&app, &mut painter);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    hosted(&mut app);
+    paint(&app, &mut painter);
+    assert_eq!(painter.laid(), 0, "an ended console is kept");
+}

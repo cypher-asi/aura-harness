@@ -7,7 +7,10 @@
 //! holds the snapshot's gate until the build ends; every start that needs
 //! it waits on the gate, then reuses what was built. No start owns the
 //! build: one that stops waiting (its time ran out, it was stopped) leaves
-//! it running.
+//! it running. Every start waiting on the gate is shown the build as it
+//! runs, the one that began it included, with what it missed when it
+//! comes late ([`super::feed`]); the task passes the build's events on,
+//! so they outlive the start that began it.
 
 use std::future::Future;
 use std::path::Path;
@@ -15,17 +18,20 @@ use std::sync::Arc;
 
 use aura_core_protocol::cloud::SnapshotOrigin;
 use aura_core_types::time::now_ms;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::OwnedMutexGuard;
+use tokio::task::{JoinError, JoinHandle};
 
 use super::binary::LocalBinary;
 use super::build::{Build, Step};
+use super::feed::{BuildFeed, Gate};
 use super::project::Wanted;
 use super::source::fingerprint_at;
 use super::{
     base_fingerprint, base_packages, default_build_command, AuraBinary, SnapshotBuilder,
     SnapshotRecord, SHORT_STEP_TIMEOUT,
 };
-use crate::boot::BootReporter;
+use crate::boot::{BootEvent, BootReporter};
 use crate::error::{CloudError, CloudResult};
 use crate::names::{self, BASE_SNAPSHOT};
 use crate::provider::MachineOrigin;
@@ -343,54 +349,80 @@ pub(super) fn base_key(aura_version: &str, protocol: u32) -> String {
     format!("{aura_version}+protocol{protocol}")
 }
 
-/// Hold `gate`, the one of `snapshot`, saying on `boot` when it is being
-/// built: this start then reuses what was built.
-async fn wait_for(
-    gate: Arc<Mutex<()>>,
-    snapshot: &str,
-    boot: &BootReporter,
-) -> OwnedMutexGuard<()> {
-    if let Ok(held) = Arc::clone(&gate).try_lock_owned() {
-        return held;
+/// A snapshot's gate, held, and the feed of its builds.
+struct Held {
+    lock: OwnedMutexGuard<()>,
+    feed: BuildFeed,
+}
+
+/// Hold `gate`, the one of `snapshot`. While another start holds it,
+/// this start says so on `boot` and is shown the build that start runs,
+/// if any ([`BuildFeed::join`]): it then reuses what was built.
+async fn wait_for(gate: Gate, snapshot: &str, boot: &BootReporter) -> Held {
+    let Gate { lock, feed } = gate;
+    if let Ok(lock) = Arc::clone(&lock).try_lock_owned() {
+        return Held { lock, feed };
     }
+    tracing::info!(snapshot, "a start waits on the snapshot's gate");
     boot.fact(
         "snapshot",
-        format!("{snapshot}: already being built; waiting to reuse it"),
+        format!("{snapshot}: in use by another start; waiting for it"),
     );
-    gate.lock_owned().await
+    let watching = feed.join(boot);
+    let lock = lock.lock_owned().await;
+    watching.waited();
+    Held { lock, feed }
 }
 
 /// What `build` returns, run with a reporter of its own in a task that
-/// holds `gate` until it ends; what it shows goes on `boot` while this
-/// start waits on it. Dropping this future leaves the build running.
+/// holds `gate` until it ends. What it shows goes to every start waiting
+/// on the gate, and on `boot` while this start waits for it. Dropping
+/// this future leaves the build running, shown to the starts still
+/// waiting.
 async fn detached<F>(
-    gate: OwnedMutexGuard<()>,
+    gate: Held,
     boot: &BootReporter,
     build: impl FnOnce(BootReporter) -> F,
 ) -> CloudResult<SnapshotRecord>
 where
     F: Future<Output = CloudResult<SnapshotRecord>> + Send + 'static,
 {
-    let (shown, mut events) = BootReporter::channel();
-    let work = build(shown);
-    let mut task = tokio::spawn(async move {
-        let _gate = gate;
-        work.await
-    });
-    loop {
+    let _watching = gate.feed.begin(boot);
+    let (shown, events) = BootReporter::channel();
+    let work = tokio::spawn(build(shown));
+    tokio::spawn(relayed(gate, work, events))
+        .await
+        .map_err(build_lost)?
+}
+
+/// The outcome of the build `work`, its `events` passed on to the gate's
+/// feed until it ends, from a task of their own so a step blocking its
+/// thread doesn't hold them up. The feed ends before the gate is let go,
+/// so a start waiting on whichever start holds the gate next isn't shown
+/// a build that is over.
+async fn relayed(
+    gate: Held,
+    mut work: JoinHandle<CloudResult<SnapshotRecord>>,
+    mut events: UnboundedReceiver<BootEvent>,
+) -> CloudResult<SnapshotRecord> {
+    let ended = loop {
         tokio::select! {
             biased;
-            Some(event) = events.recv() => boot.send(event),
-            ended = &mut task => {
-                while let Ok(event) = events.try_recv() {
-                    boot.send(event);
-                }
-                return ended.map_err(|err| {
-                    CloudError::io("build a snapshot", std::io::Error::other(err))
-                })?;
-            }
+            Some(event) = events.recv() => gate.feed.send(&event),
+            ended = &mut work => break ended,
         }
+    };
+    while let Ok(event) = events.try_recv() {
+        gate.feed.send(&event);
     }
+    gate.feed.end();
+    drop(gate.lock);
+    ended.map_err(build_lost)?
+}
+
+/// A snapshot build's task that panicked or was cancelled, as an error.
+fn build_lost(err: JoinError) -> CloudError {
+    CloudError::io("build a snapshot", std::io::Error::other(err))
 }
 
 /// Why a snapshot is built now rather than reused.

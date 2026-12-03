@@ -41,6 +41,7 @@ mod build;
 mod build_watch;
 mod cloud_build;
 mod ensure;
+mod feed;
 mod fingerprint;
 mod index;
 mod project;
@@ -173,9 +174,10 @@ pub struct SnapshotBuilder {
     index: Mutex<Option<SnapshotIndex>>,
     /// One gate per snapshot (the base, each project), held by its build
     /// for as long as that runs (`ensure.rs`): a start that needs a
-    /// snapshot being built waits for that build and reuses it, so agents
-    /// launched together trigger one build.
-    gates: parking_lot::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// snapshot being built waits for that build, shown it as it runs
+    /// ([`feed`]), and reuses it, so agents launched together trigger one
+    /// build.
+    gates: parking_lot::Mutex<HashMap<String, feed::Gate>>,
     /// Each project's last build that failed for the code, refused again
     /// at the same commit ([`source`]).
     failed: parking_lot::Mutex<HashMap<String, source::FailedBuild>>,
@@ -245,8 +247,12 @@ impl SnapshotBuilder {
     }
 
     /// The gate of snapshot `key` ([`Self::gates`]).
-    fn gate(&self, key: &str) -> Arc<Mutex<()>> {
-        Arc::clone(self.gates.lock().entry(key.to_string()).or_default())
+    fn gate(&self, key: &str) -> feed::Gate {
+        self.gates
+            .lock()
+            .entry(key.to_string())
+            .or_default()
+            .clone()
     }
 
     /// Delete a project's snapshot and forget it.
