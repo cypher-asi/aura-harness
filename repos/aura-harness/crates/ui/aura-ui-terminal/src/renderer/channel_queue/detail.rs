@@ -153,7 +153,8 @@ fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
     marks.links.push((line, format!("{AGENT_LINK_SCHEME}{id}")));
 }
 
-/// An entry's facts under its branch: who pushed it, when it was queued,
+/// An entry's facts under its branch: who pushed it, where it was found,
+/// the commit it merges, when it was queued,
 /// started and finished, its attempts when it ran more than once, what
 /// the target moved to, the other work that changes the same files, and
 /// what happened. None of it is colored.
@@ -163,6 +164,9 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
     }
     if entry.found_on_github {
         info.fact("Found", "on GitHub", Value::Quiet);
+    }
+    if !entry.head.trim().is_empty() {
+        info.fact("Commit", entry.head.trim(), Value::Quiet);
     }
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(started) = entry.started_at.as_deref() {

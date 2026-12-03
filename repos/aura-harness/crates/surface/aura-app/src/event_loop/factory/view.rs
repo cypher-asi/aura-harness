@@ -63,6 +63,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         pr: entry.pr.as_ref().map(|pr| pr.url.clone()),
         parked: entry.parked_at.is_some(),
         found_on_github: entry.origin.found_on_github,
+        waiting: None,
     }
 }
 

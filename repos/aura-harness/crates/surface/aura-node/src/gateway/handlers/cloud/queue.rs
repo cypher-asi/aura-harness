@@ -8,8 +8,9 @@
 use super::*;
 use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge};
 use aura_exec_merge_queue::lease::LeaseTimes;
-use aura_exec_merge_queue::runner::{FilesRecord, Handoff, QueueRunner, RunnerSpec};
-use aura_exec_merge_queue::MergeRequest;
+use aura_exec_merge_queue::runner::{
+    EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerSpec,
+};
 
 /// Most finished entries one page shows.
 const MAX_FINISHED: usize = 500;
@@ -63,14 +64,15 @@ pub(in crate::gateway) async fn queue_start_handler(
     Ok(Json(page))
 }
 
-/// `POST /v1/queue/entries`: queue a push.
+/// `POST /v1/queue/entries`: queue a push, under the hub's id when it
+/// names one.
 pub(in crate::gateway) async fn queue_enqueue_handler(
     State(state): State<RouterState>,
-    Json(request): Json<MergeRequest>,
+    Json(request): Json<EnqueueRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let runner = runner(&state).await?;
     let answer = runner
-        .enqueue(request)
+        .enqueue_as(request)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(answer))

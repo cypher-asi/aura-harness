@@ -19,6 +19,7 @@ mod runner;
 mod runner_hold;
 mod runner_hub;
 mod runner_link;
+mod runner_mirror;
 mod scan;
 mod support;
 mod target_and_worktree;

@@ -98,9 +98,10 @@ pub(crate) fn entry_json(entry: &MergeEntry, now: DateTime<Utc>) -> Value {
 }
 
 /// The queue of `target` in the repo folder `repo` as `page` holds it,
-/// filtered and cut by `query`: newest first, with the entries under
-/// test and how long they have been, the broken target and the recent
-/// landings, at `now`.
+/// filtered and cut by `query`: newest first, each open entry with what
+/// it waits for (`waiting_for`), with the entries under test and how
+/// long they have been, the broken target and the recent landings, at
+/// `now`.
 #[must_use]
 pub(crate) fn queue_status(
     target: &str,
@@ -123,6 +124,7 @@ pub(crate) fn queue_status(
         })
         .collect();
     let limit = query.limit.clamp(1, MAX_LIMIT);
+    let waits = aura_exec_merge_queue::waits(page, target, now);
     let recent: Vec<Value> = newest
         .iter()
         .filter(|entry| entry.status == MergeStatus::Merged)
@@ -148,7 +150,11 @@ pub(crate) fn queue_status(
             "since": paused.since.to_rfc3339(),
         })),
         "testing": testing_json(page, now),
-        "entries": matching.iter().take(limit).map(|entry| entry_json(entry, now)).collect::<Vec<_>>(),
+        "entries": matching.iter().take(limit).map(|entry| {
+            let mut listed = entry_json(entry, now);
+            listed["waiting_for"] = json!(waits.get(&entry.id));
+            listed
+        }).collect::<Vec<_>>(),
         "more": matching.len().saturating_sub(limit),
         "older_archived": page.older,
         "recent_landings": recent,
