@@ -59,8 +59,14 @@ fn an_unanswered_escape_on_x11_ends_the_composition_shown() {
     assert_eq!(painted(&mut stage, 0), "hi", "the old text is gone");
     assert_eq!(input(&stage), "hi");
     assert!(sent(&mut stage).is_empty());
+    assert!(
+        stage.shell.take_ime_restart(),
+        "the window starts it afresh"
+    );
+    assert!(!stage.shell.take_ime_restart(), "once");
 
-    // Enter then sends what was there before.
+    // Enter, should winit still take it as a commit, sends what was
+    // there before.
     stuck_enter(&mut stage);
     assert_eq!(sent(&mut stage), vec!["hi".to_string()]);
     assert_eq!(input(&stage), "");
@@ -90,14 +96,69 @@ fn an_answer_after_escape_keeps_the_composition() {
     preedit(&mut stage, NIHON, Some(9));
     wait(&mut stage, CANCEL_GRACE * 2);
     assert_eq!(painted(&mut stage, 0), NIHON, "still composing");
+    assert!(!stage.shell.take_ime_restart());
     // fcitx5 ends it itself.
     raw_escape(&mut stage, &state);
     ime(&mut stage, Ime::Preedit(String::new(), None));
-    assert!(stage.shell.ime_cancel_due().is_none(), "nothing waits");
     wait(&mut stage, CANCEL_GRACE * 2);
+    assert!(stage.shell.ime_cancel_due().is_none(), "nothing waits");
     assert_eq!(input(&stage), "");
     commit(&mut stage, NIHON);
     assert_eq!(input(&stage), NIHON);
+    assert!(!stage.shell.take_ime_restart(), "it said so each time");
+}
+
+#[test]
+fn enter_within_the_grace_sends_and_restarts_the_input_method() {
+    let mut stage = native();
+    typed(&mut stage, "hi");
+    preedit(&mut stage, KANA, Some(6));
+    raw_escape(&mut stage, &x11());
+    // Faster than the grace: winit, still composing, commits the Enter.
+    stuck_enter(&mut stage);
+    assert_eq!(sent(&mut stage), vec!["hi".to_string()]);
+    assert!(stage.shell.take_ime_restart(), "it never said it cancelled");
+    wait(&mut stage, CANCEL_GRACE * 2);
+    assert!(!stage.shell.take_ime_restart());
+}
+
+#[test]
+fn the_window_hears_of_each_commit_once() {
+    let mut stage = native();
+    assert!(!stage.shell.take_ime_committed());
+    preedit(&mut stage, KANA, Some(6));
+    commit(&mut stage, KANA);
+    assert!(stage.shell.take_ime_committed(), "ibus is started afresh");
+    assert!(!stage.shell.take_ime_committed());
+    assert!(!stage.shell.take_ime_restart(), "nothing else asks it");
+}
+
+#[test]
+fn ibus_is_told_apart_by_x11_s_modifiers() {
+    use super::super::xim_is_ibus;
+    for (modifiers, ibus) in [
+        (Some("@im=ibus"), true),
+        (Some("@im=fcitx"), false),
+        (Some("@im=ibusx"), false),
+        (Some("@foo=bar@im=ibus"), true),
+        (Some(""), false),
+        (None, false),
+    ] {
+        assert_eq!(xim_is_ibus(modifiers), ibus, "{modifiers:?}");
+    }
+}
+
+#[test]
+fn a_restart_allows_the_input_method_again_and_says_where() {
+    let mut state = x11();
+    let at = (Point::new(10.0, 20.0), Size::new(1.0, 18.0));
+    assert_eq!(state.requests(true, Some(at), true).allow, Some(true));
+    assert!(state.restarted(), "stop allowing it");
+    let asked = state.requests(true, Some(at), true);
+    assert_eq!(asked.allow, Some(true), "then allow it again");
+    assert!(asked.area.is_some(), "and say where again");
+    let mut idle = ImeState::default();
+    assert!(!idle.restarted(), "nothing allowed, nothing to restart");
 }
 
 #[test]

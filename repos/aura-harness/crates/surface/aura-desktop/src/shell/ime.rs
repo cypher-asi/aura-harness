@@ -20,7 +20,13 @@
 //! its text: Enter as `"\r"`. So a commit's control characters act as
 //! their keys, and an Escape the window saw (raw, since the input method
 //! took it) that the input method doesn't answer within
-//! [`CANCEL_GRACE`] ends the composition shown.
+//! [`CANCEL_GRACE`] ends the composition shown. ibus then draws no
+//! composition in the window again, and winit stays stuck composing, so
+//! the window starts the input method afresh ([`Shell::take_ime_restart`]).
+//! ibus never says a composition ended at all, and winit, which ends it
+//! on a commit, drops what ibus draws of the next one; so with ibus the
+//! window starts it afresh after each commit too
+//! ([`Shell::take_ime_committed`]).
 
 use super::keys::{key_events, typed, Press};
 use super::{Effect, Shell};
@@ -46,6 +52,11 @@ pub struct Ime {
     /// When an Escape was pressed while composing, with no word from the
     /// input method since
     escaped: Option<Instant>,
+    /// Whether the input method ended a composition without saying so,
+    /// so the window starts it afresh
+    restart: bool,
+    /// Whether text was committed since the window last asked
+    committed: bool,
 }
 
 /// The key a control character committed by an input method stands for;
@@ -77,11 +88,13 @@ impl Shell {
     /// The input method is composing `text`, its caret `cursor` bytes in;
     /// empty text ends the composing.
     pub fn ime_preedit(&mut self, text: String, cursor: Option<usize>) {
-        self.ime.escaped = None;
         let preedit = (!text.is_empty()).then_some(Preedit { text, cursor });
         if preedit.is_some() {
             // What it commits was composed, not typed by the last key.
             self.ime.typed.clear();
+            // It answered an Escape. An empty one may be winit's own,
+            // just before the commit of a key it took as composed.
+            self.ime.escaped = None;
         }
         if preedit != self.ime.preedit {
             self.ime.preedit = preedit;
@@ -95,7 +108,9 @@ impl Shell {
     pub fn ime_commit(&mut self, text: &str, now: Instant) {
         let started = Instant::now();
         self.ime.preedit = None;
-        self.ime.escaped = None;
+        // An Escape it never answered, then this: it cancelled unsaid.
+        self.ime.restart |= self.ime.escaped.take().is_some();
+        self.ime.committed = true;
         let already = std::mem::take(&mut self.ime.typed);
         self.dirty = true;
         if text.is_empty() || already.ends_with(text) {
@@ -151,8 +166,25 @@ impl Shell {
     /// `now`.
     pub(super) fn ime_cancel_if_due(&mut self, now: Instant) {
         if self.ime_cancel_due().is_some_and(|due| due <= now) {
-            self.ime_reset();
+            self.ime.escaped = None;
+            // Ended by the input method (fcitx5), nothing to undo.
+            if self.ime.preedit.is_some() {
+                self.ime_reset();
+                self.ime.restart = true;
+            }
         }
+    }
+
+    /// Whether the input method ended a composition without saying so
+    /// since last asked: the window starts it afresh, so it and winit
+    /// forget the composition too.
+    pub fn take_ime_restart(&mut self) -> bool {
+        std::mem::take(&mut self.ime.restart)
+    }
+
+    /// Whether the input method committed text since last asked.
+    pub fn take_ime_committed(&mut self) -> bool {
+        std::mem::take(&mut self.ime.committed)
     }
 
     /// Whether `press` is the input method's, so the window leaves it:

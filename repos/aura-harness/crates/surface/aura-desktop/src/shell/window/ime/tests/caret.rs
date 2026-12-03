@@ -228,6 +228,40 @@ fn x11_s_spot_keeps_the_input_methods_windows_off_the_text_row() {
 }
 
 #[test]
+fn x11_is_given_the_caret_s_top_where_the_screen_is_cramped_under_it() {
+    let caret = (Point::new(10.0, 20.0), Size::new(1.0, 18.0));
+    let bottom = (Point::new(10.0, 38.0), caret.1);
+    for (room, spot) in [
+        (None, bottom),
+        (Some(500.0), bottom),
+        (Some(18.0 * super::super::CRAMPED_ROWS), bottom),
+        (Some(52.0), bottom),
+        (Some(30.0), caret),
+        (Some(0.0), caret),
+    ] {
+        let mut state = ImeState {
+            room_below: Some((caret, room)),
+            ..ImeState::default()
+        };
+        let asked = state.requests(true, Some(caret), true).area;
+        assert_eq!(asked, Some(spot), "with {room:?} under it");
+        // Others place their window themselves, from the caret's own.
+        let mut state = ImeState {
+            room_below: Some((caret, room)),
+            ..ImeState::default()
+        };
+        assert_eq!(state.requests(true, Some(caret), false).area, Some(caret));
+    }
+    // Room measured under another caret says nothing of this one.
+    let elsewhere = (Point::new(10.0, 900.0), caret.1);
+    let mut state = ImeState {
+        room_below: Some((elsewhere, Some(0.0))),
+        ..ImeState::default()
+    };
+    assert_eq!(state.requests(true, Some(caret), true).area, Some(bottom));
+}
+
+#[test]
 fn the_window_wants_an_input_method_only_for_the_native_input() {
     let mut stage = native();
     let mut state = ImeState::default();
