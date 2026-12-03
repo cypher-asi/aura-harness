@@ -379,6 +379,7 @@ async fn ensure_hub(
     if let Some(integrations) = crate::integrations::get() {
         integrations.attach_cloud_hub(&hub);
     }
+    follow::bring_back_archived(state, &hub).await;
     let keep: HashSet<String> = lock(&state.hub.registry)
         .agents()
         .iter()

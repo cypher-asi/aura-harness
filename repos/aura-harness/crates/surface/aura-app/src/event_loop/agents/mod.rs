@@ -52,6 +52,9 @@ mod handlers;
 mod kernel;
 mod worktrees;
 pub(crate) use activate::*;
+#[cfg(test)]
+pub(crate) use archive::BACK_FOR_WORK;
+pub(crate) use archive::{bring_back_for_work, restore_archived};
 pub(crate) use coordinated::handle_member_ask;
 pub(crate) use finished::archive_finished;
 #[cfg(test)]

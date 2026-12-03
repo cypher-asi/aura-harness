@@ -101,6 +101,105 @@ async fn a_member_whose_task_is_done_moves_to_the_channels_archive() {
 }
 
 #[tokio::test]
+async fn an_archived_member_that_work_comes_for_is_back_before_it_runs() {
+    let (fixture, mut commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    let allowed = Permissions::new(PermissionMode::Agent, ApprovalLevel::Yolo);
+    state.hub.set_permissions(member, allowed);
+    owed::restore_saved(&mut state).await;
+    // Archived once its push went to the merge queue, which then found it
+    // conflicts with main.
+    lock(&state.hub.registry).archive(member).unwrap();
+    let conflict = notices::Notice {
+        to: member,
+        shown: "q806 would conflict with main".into(),
+        prompt: "Your branch conflicts with main: rebase it and push again.".into(),
+        inbox: None,
+        topic: Some("merge-queue:aura/member".into()),
+        urgent: false,
+    };
+    notices::handle_notice(&mut state, conflict).await;
+
+    assert!(
+        !lock(&state.hub.registry).find(member).unwrap().archived,
+        "it is back from the Archive"
+    );
+    assert!(state.hub.is_running(member), "and its work runs");
+    run_out(&mut state, &mut done, member).await;
+    let summaries = crate::event_loop::channels::channel_summaries(&state.hub)
+        .await
+        .unwrap();
+    assert!(summaries[0]
+        .members
+        .iter()
+        .any(|row| row.id == member.to_hex()));
+    let shown = drain(&mut commands);
+    assert!(shown.iter().any(|(_, c)| matches!(
+        c,
+        UiCommand::ShowMessage(m) if m.content == crate::event_loop::agents::BACK_FOR_WORK
+    )));
+}
+
+#[tokio::test]
+async fn an_archived_member_whose_machine_has_a_turn_under_way_is_back_before_the_hub_starts() {
+    use crate::cloud::hub::{PlacedAgent, TurnMark};
+    use aura_engine_cloud::hub::test_support as hooks;
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let state = loop_state(&fixture, &mut b);
+    lock(&state.hub.registry).archive(member).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn aura_store_db::Store> =
+        Arc::new(RocksStore::open(dir.path().join("db"), false).unwrap());
+    let hub = crate::cloud::CloudHub::new(
+        aura_config::CloudConfig::defaults(),
+        store,
+        dir.path().join("cloud"),
+        Arc::new(aura_engine_cloud::FakeProvider::new()),
+        aura_engine_cloud::snapshots::AuraBinary::Installed,
+    )
+    .unwrap();
+    let mark = TurnMark {
+        run_id: "run-1".into(),
+        started_ms: 1,
+        head: 0,
+        label: "Resolve the conflict with main".into(),
+        model: None,
+        titled: false,
+    };
+    let placed = PlacedAgent {
+        zns: "0://member".into(),
+        name: "eng".into(),
+        code: None,
+        project: "p1".into(),
+        project_dir: dir.path().join("project"),
+        machine: "aura-rus263-efda".into(),
+        owner: None,
+        owner_name: None,
+        branch: None,
+        repo: None,
+        fetched_tip: None,
+        children: Vec::new(),
+        turn: Some(mark),
+        slept_ms: None,
+    };
+    hooks::insert_placement(&hub, member.to_hex(), placed);
+
+    crate::event_loop::cloud::follow::bring_back_archived(&state, &hub).await;
+
+    assert!(
+        !lock(&state.hub.registry).find(member).unwrap().archived,
+        "back, so the hub's start keeps its machine"
+    );
+}
+
+#[tokio::test]
 async fn a_member_whose_task_is_open_or_was_typed_is_not_archived() {
     use crate::event_loop::agents::archive_finished;
     use crate::event_loop::factory::flow::TurnEnd;
