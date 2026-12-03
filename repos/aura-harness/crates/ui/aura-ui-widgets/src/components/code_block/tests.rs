@@ -233,7 +233,10 @@ fn a_hosted_copy_button_takes_the_same_columns_with_the_icons_codepoint() {
     assert_eq!(at, hosted_at);
     let button = hosted_at.expect("the button fits");
     let drawn = columns(&hosted[0], button);
-    assert_eq!(drawn, format!("  {} Copy  ", Icon::Copy.hosted()));
+    assert_eq!(
+        drawn,
+        format!("  {} Copy  ", aura_ui::icon::Icon::Copy.hosted())
+    );
     assert_eq!(
         display_width(&text_of(&plain[0])),
         display_width(&text_of(&hosted[0]))

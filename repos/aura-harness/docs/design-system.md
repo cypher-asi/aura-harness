@@ -110,10 +110,52 @@ These were open questions, settled here. Change them here first.
   QUEUE and HISTORY keep their blank row (`HeadingGap`,
   `DAY_HEADING_ROWS = 2`) until the merge-queue panel work lands. They
   are first in the rollout.
-- Code-block copy buttons (terminal `components/code_block`, desktop
-  `chat/code.rs`) keep their look until the rollout. Their hit check
-  (`drop_covered_code_copies`) compares the drawn text, so it moves with
-  them.
+- Code-block and boot-log copy buttons are `components::CODE_COPY`, a
+  labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
+  `✓ Copied` takes). The chat's cached lines hold it at rest; its hover
+  and copied states are painted over its cells each frame
+  (`renderer/chat_panel/copies.rs`), keyed in the copy-button registry
+  by the chat line it sits on (`CopyKey::ChatCode`), so a click shows
+  `✓ Copied` at once without laying the block out again. The chat keeps
+  its own hit list for the click (`CodeCopyHit`), as the code a button
+  copies is not cloned every frame. `drop_covered_code_copies` compares
+  the drawn text with the state it painted.
+- The desktop native chat's code copy button stays an icon. A click
+  covers it with the code box's shade and `✓` in the accent until
+  `COPIED_FLASH` passes (`HostedChat::copied`, `CopyKey::NativeCode`).
+- Every fold chevron in the chat column is `IconView::chevron`, the
+  front end's Carbon chevron where it draws icons: step groups and steps,
+  boot consoles, the LOG tab's rows, the flow canvas and timeline, the
+  graph, the to-do drawer's rows.
+- Step-group summaries (`Explored 4 files`) and the live tail stay in
+  sentence case: they read as items, not headings.
+- The list drawers' header row is a foldable `ListHeading` named TO-DO
+  or QUEUE, its counts after the name (`ListHeading::with_detail`), and
+  `+N more`, maximize and the fold toggle as small `Button`s at its right
+  end (`ListHeading::with_actions`, placed by `action_columns`). Those
+  two builders are the only additions to `ListHeading`.
+- A queued message's actions are small `Button`s; Send Now reads
+  `→ Send Now`, icon first, as every icon-and-label button does.
+- The benchmark panel keeps its tab strip, which is the tabs
+  component's (and keeps each picked tab's `✕`); only its fold toggle
+  is a `Button`. The plan bar is an item row with no heading, so it is
+  unchanged.
+- The header and chrome buttons are small, not large: a bar's cells
+  (`close_cell`, `expand_cell`, the padded `bar_end` cell) are three
+  columns, a small icon button, and a large one would take two more
+  columns per button from the tabs. The close and expand buttons beside
+  each other read `⤢  ✕`, each with its own padding. The bars the
+  terminal draws only appear where the front end draws none, so they
+  show the plain glyphs.
+- The app header's side toggle, the attach `+` and Stop keep their
+  glyphs in the columns they had; the button's padding takes the blank
+  that used to sit beside them, so each hit area grew by its padding
+  (the attach button is three columns, Stop eight). A front end that
+  draws icons still draws the `+` across its cell and the next.
+- The chat panel's view header titles (`renderer/detail/`: a process's
+  kind, a status in capitals) are a bar's title and status in the
+  status's color, not list headings, so they keep their colors.
+  `renderer/plan_doc/` draws no hand-made headings or chevrons.
 
 ## Rollout inventory
 
@@ -163,34 +205,18 @@ fold and should switch to the components above. Paths are under
 
 ### Chat column
 
-- `renderer/chat_panel/rows.rs` (`highlight_copy_button`),
-  `renderer/segments.rs`, `renderer/chat_lines/codes.rs`,
-  `ui/aura-ui-widgets/src/components/code_block/` (`copy_button`),
-  `app/chat_hits.rs` and `renderer/boot/`: code and boot-log copy
-  buttons go to `CopyButton` with the copy-button registry.
-- `renderer/activity/` (`group.rs`, `mod.rs`),
-  `renderer/chat_lines/group.rs`: step groups' hand-drawn chevrons and
-  their capitals.
-- `renderer/queue_panel/`, `renderer/todo_drawer/` (`mod.rs`,
-  `rows.rs`), `renderer/list_drawer/`, `renderer/plan_bar/`,
-  `renderer/bench_panel/`: drawer headers go to `ListHeading`, their `—`,
-  `+`, maximize, edit and close glyphs to `Button`.
-- `renderer/input/draw.rs` (attach and stop buttons): `Button` or
-  `IconView` Large.
-- `renderer/run_log/rows.rs`, `renderer/flow/` (`card.rs`, `mod.rs`),
-  `renderer/flow_timeline.rs`, `renderer/graph.rs`, `renderer/detail/`,
-  `renderer/plan_doc/`, `renderer/chat_panel/live_tail.rs`: hand-drawn
-  chevrons and headers in capitals.
-- `app/chat_tabs/`: already on the tabs component.
+Done: the copy buttons, chevrons, drawer headers and their buttons, and
+the input's attach and Stop buttons are on the components above, in the
+terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
+was already on the tabs component.
 
 ### Header and chrome
 
-- `renderer/app_header.rs`, `renderer/header/` (expand, close and scope
-  buttons), `renderer/chrome.rs`,
-  `ui/aura-ui-widgets/src/components/header.rs`: `Button` and `IconView`
-  Large.
-- `renderer/todo_drawer/mod.rs` (`maximize_button`),
-  `renderer/chat_panel/mod.rs` (`expand_button`): `Button`.
+Done: the panel header's expand, restore, close and scope buttons, the
+chat bar's expand button, the to-do drawer's maximize, the app header's
+side-panel toggle and the input's attach and Stop buttons are `Button`s
+(see Decisions). `renderer/chrome.rs` and aura-ui-widgets'
+`components/header.rs` draw no icon buttons, so they are unchanged.
 
 ### Settings, Home and Profile
 
@@ -216,9 +242,8 @@ fold and should switch to the components above. Paths are under
 
 ### Desktop
 
-- `surface/aura-desktop/src/chat/code.rs`: the native chat's copy button
-  should take `CopyButton`'s behavior (immediate check, revert after
-  `COPIED_FLASH`).
+- `surface/aura-desktop/src/chat/code.rs`: done, the native chat's copy
+  button shows `✓` at once and reverts after `COPIED_FLASH`.
 - `surface/aura-desktop/src/chrome/tabs/`, `tab_bar.rs`: the tab swipe
   should use the design motion.
 - `surface/aura-desktop/src/chat/fold.rs`: already on `FOLD` and

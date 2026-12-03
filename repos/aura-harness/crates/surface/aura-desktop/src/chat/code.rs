@@ -10,8 +10,8 @@ use crate::geom::{Point, Rectangle, Size};
 use crate::scene::{Layers, Quad};
 use crate::text::{Face, Family};
 use aura_ui::icon::Icon;
-use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
 use aura_ui_terminal::components::COPIED_MARK;
+use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color as TermColor, Style};
@@ -93,6 +93,19 @@ impl Cursor<'_, '_> {
     }
 }
 
+/// Mark the copy button of the code block that just copied, when it is
+/// on screen: see [`copied_spot`] and [`paint_copied`].
+pub(super) fn mark_copied(
+    copied: Option<(u64, usize)>,
+    (blocks, placed): (&FxHashMap<u64, Kept>, &[(u64, f32)]),
+    pen: &mut Pen<'_>,
+    out: &mut Layers,
+) {
+    if let Some(rect) = copied_spot(copied, blocks, placed) {
+        paint_copied(pen, rect, out);
+    }
+}
+
 /// Where the copy button of the code block that just copied (`copied`:
 /// its block and element) is on screen, as kept in `blocks` and placed
 /// at `placed`: left, top, right and bottom in the window.
@@ -114,10 +127,16 @@ pub(super) fn copied_spot(
 /// `CopyButton` shows it copied, until `design::COPIED_FLASH` passes.
 pub(super) fn paint_copied(pen: &mut Pen<'_>, rect: [f32; 4], out: &mut Layers) {
     let [x0, y0, x1, y1] = rect;
-    out.over.extend(Quad::solid(x0, y0, x1, y1, pen.colors.surface));
+    out.over
+        .extend(Quad::solid(x0, y0, x1, y1, pen.colors.surface));
     let [r, g, b, _] = pen.colors.accent;
     let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
-    buffer.set_string(0, 0, COPIED_MARK, Style::default().fg(TermColor::Rgb(r, g, b)));
+    buffer.set_string(
+        0,
+        0,
+        COPIED_MARK,
+        Style::default().fg(TermColor::Rgb(r, g, b)),
+    );
     let mut mark = Layers::default();
     let left = x0 + ((x1 - x0) - pen.space.cell_w) / 2.0;
     let style = (pen.metrics, pen.palette);

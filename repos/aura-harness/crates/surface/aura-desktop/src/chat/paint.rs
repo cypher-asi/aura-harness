@@ -166,14 +166,11 @@ impl ChatPainter {
             folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
         let end = draw_placed(
-            (&self.blocks, &self.folds),
+            (&self.blocks, &self.folds, canvas.view.copied),
             (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
         );
-        if let Some(rect) = super::code::copied_spot(canvas.view.copied, &self.blocks, &placed) {
-            super::code::paint_copied(&mut pen, rect, &mut drawn);
-        }
         let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         self.flash(canvas, &placed, &mut drawn);
@@ -374,7 +371,7 @@ impl ChatPainter {
 /// and bottom into `drawn`, as `kept` holds them, one folding part way.
 /// Returns where the last of them ends.
 fn draw_placed(
-    (kept, folds): (&FxHashMap<u64, Kept>, &Folds),
+    (kept, folds, copied): (&FxHashMap<u64, Kept>, &Folds, Option<(u64, usize)>),
     (placed, body): (&[(u64, f32)], (f32, f32)),
     (pen, now): (&mut Pen<'_>, Instant),
     drawn: &mut Layers,
@@ -391,5 +388,6 @@ fn draw_placed(
         }
         end = Some(top + folds.height(id, painted.height, now));
     }
+    super::code::mark_copied(copied, (kept, placed), pen, drawn);
     end
 }

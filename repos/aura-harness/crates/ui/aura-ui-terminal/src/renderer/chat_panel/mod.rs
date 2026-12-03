@@ -102,7 +102,8 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
     }
 }
 
-/// The chat bar's expand button in `cell`.
+/// The chat bar's expand button in `cell`, drawn as the header's small
+/// [`crate::components::Button`] ([`header::ExpandButton::button`]).
 fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
     header::ExpandButton {
         expanded: app.chat_expanded(),
@@ -116,7 +117,7 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// button that goes back to the channel's chat. `None` elsewhere.
 ///
 /// ```text
-/// │ CHAT │ TERMINAL │ REVIEWER    RE36 · agent · #zode ⤢ ✕ │
+/// │ CHAT │ TERMINAL │ REVIEWER    RE36 · agent · #zode │ ⤢  ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
     let (name, about) = app.member_chat_title()?;
@@ -193,14 +194,15 @@ fn render_member_bar(
 }
 
 /// Columns the member chat's tabs take. The close button and the expand
-/// button beside it, with the divider before them, sit at the bar's end.
+/// button beside it, with the divider before them, sit at the bar's end:
+/// the tabs end on that divider, the column before the first button.
 fn member_tabs_width(bar: Rect) -> u16 {
-    let reserved = match (header::expand_cell(bar, true), header::close_cell(bar)) {
-        (Some(_), Some(_)) => 6,
-        (Some(_), None) | (None, Some(_)) => 4,
-        (None, None) => 0,
-    };
-    bar.width.saturating_sub(reserved)
+    [header::expand_cell(bar, true), header::close_cell(bar)]
+        .into_iter()
+        .flatten()
+        .map(|cell| cell.x.saturating_sub(bar.x))
+        .min()
+        .unwrap_or(bar.width)
 }
 
 /// The CHAT | TERMINAL | GRAPH tab bar, titled with the name of what the

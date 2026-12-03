@@ -421,12 +421,12 @@ fn action_rects(
             width: SEND_WIDTH,
             ..row
         }),
-        (show_actions && editable).then(|| Rect {
+        (show_actions && editable).then_some(Rect {
             x: edit,
             width: ICON_ACTION_WIDTH,
             ..row
         }),
-        show_actions.then(|| Rect {
+        show_actions.then_some(Rect {
             x: remove,
             width: ICON_ACTION_WIDTH,
             ..row

@@ -393,6 +393,9 @@ fn a_narrow_heading_cuts_its_detail_before_its_label_and_drops_actions_that_do_n
 fn a_heading_without_detail_or_actions_draws_as_before() {
     let theme = Theme::cyber();
     let plain = ListHeading::foldable("active", true).with_count(3);
-    let with_none = plain.clone().with_detail(Vec::new()).with_actions(Vec::new());
+    let with_none = plain
+        .clone()
+        .with_detail(Vec::new())
+        .with_actions(Vec::new());
     assert_eq!(plain.title(30, &theme), with_none.title(30, &theme));
 }
