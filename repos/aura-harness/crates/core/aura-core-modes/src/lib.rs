@@ -61,3 +61,9 @@ pub use modes::{AgentMode, AgentRole, KernelMode, ReplayMode, SandboxMode, Spawn
 pub use profile::ModeProfile;
 pub use resolution::{resolve_session_mode, AgentModeInputs};
 pub use violation::ModeViolation;
+
+// `workspace-hack` is here only to unify dependency features
+// (cargo-hakari); no code names it. This crate has no other workspace
+// dependency that would resolve it, so without this import cargo's
+// `unused_dependencies` lint warns about it.
+use workspace_hack as _;
