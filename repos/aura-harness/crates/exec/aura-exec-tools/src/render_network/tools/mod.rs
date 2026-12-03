@@ -2,11 +2,12 @@
 //! [`RenderSession`] (the backend, the ledger, the limits, the token and
 //! who is calling).
 
-mod args;
+pub(crate) mod args;
+pub(crate) mod node_steps;
 mod read;
 mod schemas;
 mod spend;
-mod transfer;
+pub(crate) mod transfer;
 
 use super::api::{ApiCall, RenderApi};
 use super::ledger::SpendLedger;
@@ -196,6 +197,11 @@ impl RenderSession {
             let call = call.map_or("transfer", |call| call.name());
             return Err(RenderError::NotPublished { call });
         }
+        if let Some(answer) = self.transfer_step(op, args).await {
+            // A machine's step, not the model's answer: not cut, but
+            // checked against what a machine can be sent.
+            return answer;
+        }
         let answer = match op {
             RenderOp::Account => read::account(self).await,
             RenderOp::ListScenes => read::list_scenes(self, args).await,
@@ -210,6 +216,36 @@ impl RenderSession {
             RenderOp::ApproveFrames => spend::approve_frames(self, args).await,
         }?;
         Ok(crate::runpod::bounded(answer))
+    }
+
+    /// A transfer call that isn't a plain local one (phase R4): a cloud
+    /// machine's step, a cloud call without one, or a step from a local
+    /// caller. `None` for every other call.
+    async fn transfer_step(
+        &self,
+        op: RenderOp,
+        args: &Value,
+    ) -> Option<Result<Value, RenderError>> {
+        let is_transfer = matches!(
+            op,
+            RenderOp::UploadScene | RenderOp::DownloadOutputs | RenderOp::TransferStatus
+        );
+        if !is_transfer || (!self.from_cloud && !node_steps::has_step(args)) {
+            return None;
+        }
+        let tool = Self::tool(op);
+        Some(match (op, self.from_cloud) {
+            (_, false) => Err(RenderError::invalid(
+                &tool,
+                "transfer steps come only from cloud machines",
+            )),
+            (RenderOp::UploadScene, true) => node_steps::upload(self, args).await,
+            (RenderOp::DownloadOutputs, true) => node_steps::download(self, args).await,
+            (_, true) => Err(RenderError::invalid(
+                &tool,
+                "a cloud machine keeps its own transfers; this runs on the machine",
+            )),
+        })
     }
 
     /// The name the model calls `op` by, for errors.

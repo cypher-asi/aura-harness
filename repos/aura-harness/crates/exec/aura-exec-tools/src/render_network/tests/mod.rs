@@ -3,6 +3,7 @@
 
 mod ledger;
 mod limits;
+mod node;
 mod read;
 mod rig;
 mod spend;
