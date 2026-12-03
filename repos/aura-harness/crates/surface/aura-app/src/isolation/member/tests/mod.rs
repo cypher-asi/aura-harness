@@ -328,3 +328,5 @@ fn a_member_worktree_root_is_its_first_folder_under_worktrees() {
     let other = member_worktree_root(data, Path::new("/elsewhere/app"));
     assert_eq!(other, Path::new("/elsewhere/app"));
 }
+
+mod misplaced;

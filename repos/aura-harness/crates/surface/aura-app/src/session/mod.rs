@@ -212,6 +212,7 @@ async fn open_workspace(
     let agents = aura_store_db::AgentStore::for_store(&store);
     let mut registry =
         AgentRegistry::open(agents, &data_dir, &root).context("loading agent registry")?;
+    opening::anchor_relative_folders(&mut registry, &root);
     let definitions =
         AgentDefinitions::load_or_seed(&data_dir).context("loading permanent agents")?;
     // A spawn the app closed or was killed on before its turn recorded
@@ -492,6 +493,6 @@ async fn show_opening(
     let _ = commands.try_send(UiCommand::SetAgentDefinitions(hub.definition_summaries()));
 }
 
-mod opening;
+pub(crate) mod opening;
 #[cfg(test)]
 mod tests;
