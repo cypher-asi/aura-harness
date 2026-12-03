@@ -49,6 +49,7 @@ fn fake(id: &str, slow: bool) -> Arc<Fake> {
         input_schema: serde_json::json!({"type": "object"}),
         effect: ToolEffect::Read,
         timeout: None,
+        on_node: None,
     }];
     Arc::new(Fake {
         manifest,

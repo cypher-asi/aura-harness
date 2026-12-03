@@ -14,7 +14,16 @@ use crate::integration::Status;
 use crate::manifest::CloudTools;
 use crate::secret::{Reader, Refusal, SecretStore};
 use crate::tools::IntegrationTool;
+use std::path::Path;
 use std::sync::Arc;
+
+/// Who a call is for: the agent, its channel and its workspace.
+#[derive(Clone, Copy)]
+struct Caller<'a> {
+    agent: &'a str,
+    channel: Option<&'a str>,
+    workspace: Option<&'a Path>,
+}
 
 impl Registry {
     /// The tools agent `agent` (hex id), a member of `channel` if any,
@@ -85,11 +94,32 @@ impl Registry {
         args: serde_json::Value,
         (agent, channel): (&str, Option<&str>),
     ) -> Result<serde_json::Value, IntegrationError> {
+        self.call_at(id, tool, args, (agent, channel), None).await
+    }
+
+    /// [`Self::call`] for an agent working in `workspace`, which the
+    /// integration may read and write (Render Network's transfers).
+    ///
+    /// # Errors
+    /// As [`Self::call`].
+    pub async fn call_at(
+        &self,
+        id: &str,
+        tool: &str,
+        args: serde_json::Value,
+        (agent, channel): (&str, Option<&str>),
+        workspace: Option<&Path>,
+    ) -> Result<serde_json::Value, IntegrationError> {
         let reader = Reader::Agent {
             agent: agent.to_string(),
             channel: channel.map(str::to_string),
         };
-        self.call_as(id, tool, args, (agent, channel), reader).await
+        let caller = Caller {
+            agent,
+            channel,
+            workspace,
+        };
+        self.call_as(id, tool, args, caller, reader).await
     }
 
     /// Run `id`'s tool `tool` for cloud agent `agent` (hex id), whose
@@ -118,7 +148,12 @@ impl Registry {
                 id: manifest.id.clone(),
             });
         }
-        self.call_as(id, tool, args, (agent, None), reader).await
+        let caller = Caller {
+            agent,
+            channel: None,
+            workspace: None,
+        };
+        self.call_as(id, tool, args, caller, reader).await
     }
 
     /// [`Self::call`], with the credential read for `reader`.
@@ -127,9 +162,14 @@ impl Registry {
         id: &str,
         tool: &str,
         args: serde_json::Value,
-        (agent, channel): (&str, Option<&str>),
+        caller: Caller<'_>,
         reader: Reader,
     ) -> Result<serde_json::Value, IntegrationError> {
+        let Caller {
+            agent,
+            channel,
+            workspace,
+        } = caller;
         let integration = self.find(id)?;
         let manifest = integration.manifest();
         let spec = manifest
@@ -153,11 +193,18 @@ impl Registry {
                 hint,
             });
         }
+        let from_cloud = matches!(reader, Reader::CloudAgent { .. });
         let ctx = self.context_for(id, reader).await?;
-        let ctx = ctx
+        let mut ctx = ctx
             .clone()
             .with_timeout(spec.timeout.unwrap_or(ctx.timeout()))
             .with_caller(agent);
+        if let Some(workspace) = workspace {
+            ctx = ctx.with_workspace(workspace);
+        }
+        if from_cloud {
+            ctx = ctx.with_from_cloud();
+        }
         ctx.timed(integration.call_tool(&ctx, tool, args)).await
     }
 

@@ -37,6 +37,7 @@ fn footer_for_new_reviewer() -> AssignArgs {
         withdraw: false,
         fresh: None,
         placement: None,
+        delivery: None,
     }
 }
 

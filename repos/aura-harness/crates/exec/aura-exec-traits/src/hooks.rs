@@ -5,6 +5,7 @@
 //! implement them. Keeping them here lets an implementor depend on the
 //! seam without depending on the tool catalog.
 
+use crate::DeliveryMode;
 use async_trait::async_trait;
 use aura_core_types::{ActionId, AgentId, ProcessId, SubagentDispatchRequest, SubagentResult};
 use std::path::{Path, PathBuf};
@@ -28,6 +29,10 @@ pub struct AgentMessage<'a> {
     /// fails with "model name must not be empty". `None` preserves the
     /// legacy null-model wire value for callers without a known model.
     pub model: Option<&'a str>,
+    /// How the message reaches a target whose turn is running; `None`
+    /// leaves it to the target's host ([`DeliveryMode`]). Hooks that leave
+    /// this process ignore it.
+    pub delivery: Option<DeliveryMode>,
 }
 
 impl<'a> AgentMessage<'a> {
@@ -43,6 +48,7 @@ impl<'a> AgentMessage<'a> {
             content,
             attachments: None,
             model: None,
+            delivery: None,
         }
     }
 }

@@ -30,4 +30,4 @@ When the project has the RunPod integration connected and the user wants a GPU r
 - Stop the pod (`runpod_pod_action` stop) as soon as the frames are back, and terminate it when the user is done with it. A running pod bills by the hour.
 
 ## Render Network
-For Cycles, Octane and Redshift on Render Network, and assisted mode while its API isn't open, follow `references/render-network.md`: pack, test a frame from the package, estimate, say it, stay within the limits, approve, download.
+For Cycles, Octane and Redshift on Render Network, and assisted mode while its API isn't open, follow `references/render-network.md`: pack, test a frame from the package, upload, estimate, say it, stay within the limits, approve, download.

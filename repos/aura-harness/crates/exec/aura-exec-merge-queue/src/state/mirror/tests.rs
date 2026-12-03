@@ -1,0 +1,222 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use super::*;
+use crate::entry::{MergeRequest, Origin, QueuedPush};
+use crate::state::RunOutcome;
+use chrono::Duration;
+
+const OWNER: &str = "runner:m1";
+
+fn push(branch: &str, head: &str) -> MergeRequest {
+    MergeRequest {
+        push: QueuedPush {
+            branch: branch.to_string(),
+            head: head.to_string(),
+            remote: Some("origin".to_string()),
+        },
+        origin: Origin::default(),
+    }
+}
+
+fn by_branch<'a>(state: &'a QueueState, branch: &str) -> Vec<&'a MergeEntry> {
+    state
+        .entries
+        .iter()
+        .filter(|entry| entry.branch == branch)
+        .collect()
+}
+
+/// A hub and a runner that both took `a` and `b`, the runner first taking
+/// an entry of its own so their ids differ.
+fn hub_and_runner(now: DateTime<Utc>) -> (QueueState, QueueState) {
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    runner.enqueue(push("own", "o1"), now);
+    for branch in ["a", "b"] {
+        hub.enqueue(push(branch, &format!("{branch}1")), now);
+        runner.enqueue(push(branch, &format!("{branch}1")), now);
+    }
+    (hub, runner)
+}
+
+#[test]
+fn the_runners_run_shows_as_testing_under_the_hubs_id() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = hub_and_runner(now);
+    runner.claim_next(now);
+    let started = now + Duration::minutes(1);
+    let a = runner.claim_next(started);
+    assert!(a.is_none(), "one run at a time");
+    runner.finish(
+        &EntryId::from_seq(1),
+        RunOutcome::Merged {
+            merged: "m0".to_string(),
+            note: String::new(),
+            pr: None,
+        },
+        started,
+    );
+    let a = runner.claim_next(started).unwrap();
+    assert_eq!(a.id.as_str(), "q2", "the runner's own id");
+
+    let imported = hub.mirror(runner.entries.clone(), OWNER, started);
+
+    let mirrored = by_branch(&hub, "a")[0];
+    assert_eq!(mirrored.id.as_str(), "q1", "the hub's id");
+    assert_eq!(mirrored.status, MergeStatus::Running);
+    assert_eq!(mirrored.started_at, Some(started));
+    assert_eq!(mirrored.tested_by.as_deref(), Some(OWNER));
+    assert_eq!(imported.added.len(), 1, "the runner's own entry");
+    assert_eq!(
+        hub.mirror(runner.entries.clone(), OWNER, started).changed,
+        0,
+        "no news, no change"
+    );
+
+    // The runner lands it: the finish arrives, and the hub no longer
+    // marks it tested elsewhere.
+    runner.finish(
+        &a.id,
+        RunOutcome::Merged {
+            merged: "m1".to_string(),
+            note: "landed".to_string(),
+            pr: None,
+        },
+        started,
+    );
+    let imported = hub.mirror(runner.entries.clone(), OWNER, started);
+    assert_eq!(imported.finished.len(), 1);
+    let landed = by_branch(&hub, "a")[0];
+    assert_eq!(
+        (landed.id.as_str(), landed.status),
+        ("q1", MergeStatus::Merged)
+    );
+    assert_eq!(landed.tested_by, None);
+}
+
+#[test]
+fn an_entry_the_hub_lacks_keeps_the_runners_id_only_when_the_hub_never_gave_it() {
+    let now = Utc::now();
+    let mut hub = QueueState::default();
+    hub.enqueue(push("a", "a1"), now);
+    let mut runner = QueueState::default();
+    runner.enqueue(push("x", "x1"), now);
+    runner.next_seq = 5;
+    runner.enqueue(push("y", "y1"), now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    let id_of = |branch: &str| by_branch(&hub, branch)[0].id.as_str().to_string();
+    assert_eq!(id_of("x"), "q2", "q1 is the hub's a");
+    assert_eq!(id_of("y"), "q5", "never given here");
+    assert_eq!(hub.next_seq, 6);
+}
+
+#[test]
+fn a_branch_waiting_twice_keeps_only_its_newest_push() {
+    let now = Utc::now();
+    let mut hub = QueueState::default();
+    hub.enqueue(push("dup", "h1"), now);
+    // As an older mirror left it: a second waiting entry of the branch.
+    let mut copy = hub.entries[0].clone();
+    copy.id = EntryId::from_seq(2);
+    copy.head = "h2".to_string();
+    copy.updated_at = Some(now + Duration::seconds(5));
+    hub.entries.push(copy);
+    hub.next_seq = 3;
+
+    let imported = hub.mirror(Vec::new(), OWNER, now + Duration::minutes(1));
+
+    assert!(imported.finished.is_empty(), "no notice for a retired copy");
+    let old = &hub.entries[0];
+    assert_eq!(old.status, MergeStatus::Failed);
+    assert_eq!(old.superseded_by.as_ref().map(EntryId::as_str), Some("q2"));
+    assert!(!old.is_open_failure(), "superseded, nothing to fix");
+    assert_eq!(hub.entries[1].status, MergeStatus::Queued);
+}
+
+#[test]
+fn a_push_while_the_runner_tests_its_branch_is_one_new_entry() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    hub.enqueue(push("a", "a1"), now);
+    runner.enqueue(push("a", "a1"), now);
+    runner.claim_next(now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    // The agent pushes again while `a1` is under test, on both sides.
+    let later = now + Duration::minutes(1);
+    assert!(matches!(
+        hub.enqueue(push("a", "a2"), later),
+        crate::Enqueued::Added(_)
+    ));
+    runner.enqueue(push("a", "a2"), later);
+    hub.mirror(runner.entries.clone(), OWNER, later);
+    let entries = by_branch(&hub, "a");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].status, MergeStatus::Running);
+    assert_eq!(entries[1].status, MergeStatus::Queued);
+    // A further push updates the waiting one.
+    assert!(matches!(
+        hub.enqueue(push("a", "a3"), later),
+        crate::Enqueued::Updated(_)
+    ));
+}
+
+#[test]
+fn a_newer_push_on_the_hub_is_kept_for_the_runner_to_get() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    runner.enqueue(push("a", "a1"), now);
+    hub.enqueue(push("a", "a1"), now);
+    hub.enqueue(push("a", "a2"), now + Duration::seconds(30));
+    hub.mirror(runner.entries.clone(), OWNER, now + Duration::minutes(1));
+    let entries = by_branch(&hub, "a");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].head, "a2");
+}
+
+#[test]
+fn a_run_the_runner_dropped_waits_again_and_files_survive() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    let id = hub.enqueue(push("a", "a1"), now).id().clone();
+    hub.record_files(&id, "a1", vec!["src/a.rs".to_string()]);
+    runner.enqueue(push("a", "a1"), now);
+    runner.claim_next(now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(hub.entries[0].files, ["src/a.rs"], "kept from the hub");
+
+    // A runner on a new machine: an empty queue.
+    hub.mirror(Vec::new(), OWNER, now);
+    let entry = &hub.entries[0];
+    assert_eq!(entry.status, MergeStatus::Queued);
+    assert_eq!((entry.tested_by.as_deref(), entry.attempts), (None, 0));
+}
+
+#[test]
+fn the_hub_never_recovers_a_mirrored_run_and_takes_it_back_when_it_lands() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    hub.enqueue(push("a", "a1"), now);
+    runner.enqueue(push("a", "a1"), now);
+    runner.claim_next(now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+
+    assert!(hub.recover(now, 0).is_empty(), "not the hub's run to fail");
+    assert_eq!(hub.entries[0].status, MergeStatus::Running);
+
+    // The hub lands now (fallback, or the runner stopped).
+    let claimed = hub.claim_next(now).unwrap();
+    assert_eq!(claimed.id.as_str(), "q1");
+    assert_eq!((claimed.tested_by.as_deref(), claimed.attempts), (None, 1));
+}
+
+#[test]
+fn a_finish_on_the_hub_is_never_undone() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    let id = hub.enqueue(push("a", "a1"), now).id().clone();
+    runner.enqueue(push("a", "a1"), now);
+    hub.act(&crate::QueueAction::Cancel { id }, "user", now)
+        .unwrap();
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(hub.entries.len(), 1);
+    assert_eq!(hub.entries[0].status, MergeStatus::Failed);
+}

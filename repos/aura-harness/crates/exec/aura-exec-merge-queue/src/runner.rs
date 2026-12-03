@@ -30,6 +30,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+mod act;
 mod link;
 mod scan;
 
@@ -71,6 +72,26 @@ pub struct RunnerPage {
     /// its own ([`RunnerLink::poll`]); an older runner sends none
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<crate::state::Paused>,
+}
+
+/// A push the hub sends its runner: `POST /v1/queue/entries`. On the
+/// wire it is the [`MergeRequest`] with the hub's id beside it, so an
+/// older runner reads it as the request alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnqueueRequest {
+    /// The push
+    #[serde(flatten)]
+    pub request: MergeRequest,
+    /// The hub's id of the entry, which the runner's copy takes when it
+    /// can, so both name it alike
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<EntryId>,
+}
+
+impl From<MergeRequest> for EnqueueRequest {
+    fn from(request: MergeRequest) -> Self {
+        Self { request, id: None }
+    }
 }
 
 /// What queueing a push did: `POST /v1/queue/entries`.
@@ -125,8 +146,8 @@ pub struct RunnerError(pub String);
 pub trait RunnerApi: Send + Sync {
     /// Start the runner `spec` says (the one running when the same).
     async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError>;
-    /// Queue a push.
-    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError>;
+    /// Queue a push, under the hub's id when it names one.
+    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError>;
     /// The queue with its newest `finished` finished entries.
     async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError>;
     /// Take in the entries another queue ran; how many changed.
@@ -172,8 +193,8 @@ impl RunnerApi for QueueRunner {
         Ok(self.page(0).await)
     }
 
-    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
-        Self::enqueue(self, request.clone())
+    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
+        Self::enqueue_as(self, request.clone())
             .await
             .map_err(|e| RunnerError(e.to_string()))
     }
@@ -183,27 +204,7 @@ impl RunnerApi for QueueRunner {
     }
 
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
-        let mut action = request.action.clone();
-        if let Some((branch, head)) = &request.entry {
-            let entries = self.queue.entries().await;
-            let found = entries
-                .iter()
-                .rev()
-                .find(|entry| &entry.branch == branch && &entry.head == head);
-            match found {
-                Some(entry) => action = action.on(entry.id.clone()),
-                None => {
-                    return Ok(Err(crate::Refused(format!(
-                        "the runner has no entry for {branch} at {}",
-                        crate::short_sha(head)
-                    ))))
-                }
-            }
-        }
-        self.queue
-            .act(action, &request.by)
-            .await
-            .map_err(|e| RunnerError(e.to_string()))
+        self.act_for_hub(request).await
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
@@ -309,7 +310,16 @@ impl QueueRunner {
     /// # Errors
     /// The queue can't be saved.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<EnqueueAnswer, QueueError> {
-        let enqueued = self.queue.enqueue(request).await?;
+        self.enqueue_as(request.into()).await
+    }
+
+    /// Queue `request`, under the hub's id when it names one
+    /// ([`crate::QueueState::enqueue_as`]).
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn enqueue_as(&self, request: EnqueueRequest) -> Result<EnqueueAnswer, QueueError> {
+        let enqueued = self.queue.enqueue_as(request.request, request.id).await?;
         Ok(EnqueueAnswer::from(&enqueued))
     }
 

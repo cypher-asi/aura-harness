@@ -4,15 +4,12 @@
 use super::*;
 
 /// Send `text` of `kind` from the agent of `circle` to `to`, about
-/// `subject`, for the sender's todo `todo`: post it to the INBOX tab and
-/// hand it to the event loop. Returns the subject. Without a subject, an
-/// assignment is about its text's first line, being new work; another
-/// message goes on with the subject the two last wrote about, if any.
+/// `subject`, for the sender's todo `todo`, to wait in `to`'s queue or
+/// not as [`super::follow_up`] decides ([`send_letter`]). Returns the
+/// subject.
 ///
 /// # Errors
-/// What the sender is told instead when the thread has carried
-/// [`THREAD_REQUESTS`] requests already, or the terminal is shutting
-/// down.
+/// As [`send_letter`].
 pub(super) fn send(
     hub: &AgentHub,
     circle: &Circle,
@@ -22,19 +19,79 @@ pub(super) fn send(
     text: &str,
     todo: Option<&str>,
 ) -> Result<String, String> {
+    let letter = Letter {
+        subject,
+        todo,
+        ..Letter::new(kind, text)
+    };
+    send_letter(hub, circle, to, letter).map(|sent| sent.subject)
+}
+
+/// A message to send: what it is, says and is about, and how it reaches
+/// a busy recipient.
+#[derive(Clone, Copy)]
+pub(super) struct Letter<'a> {
+    pub kind: InboxKind,
+    pub text: &'a str,
+    /// What it is about; `None` decides as [`send_letter`] says
+    pub subject: Option<&'a str>,
+    /// The sender's todo it is for
+    pub todo: Option<&'a str>,
+    /// How the sender asked it to reach a busy recipient; `None` for the
+    /// default ([`super::follow_up::default_mode`])
+    pub delivery: Option<DeliveryMode>,
+    /// Whether it is an assignment that starts a fresh conversation
+    pub fresh: bool,
+}
+
+impl<'a> Letter<'a> {
+    pub(super) const fn new(kind: InboxKind, text: &'a str) -> Self {
+        Self {
+            kind,
+            text,
+            subject: None,
+            todo: None,
+            delivery: None,
+            fresh: false,
+        }
+    }
+}
+
+/// What [`send_letter`] sent: its subject, and how it reaches its
+/// recipient if that is busy.
+pub(super) struct Sent {
+    pub subject: String,
+    pub mode: DeliveryMode,
+}
+
+/// Send `letter` from the agent of `circle` to `to`: post it to the INBOX
+/// tab and hand it to the event loop. Without a subject, an assignment is
+/// about its text's first line, being new work; another message goes on
+/// with the subject the two last wrote about, if any.
+///
+/// # Errors
+/// What the sender is told instead when the thread has carried
+/// [`THREAD_REQUESTS`] requests already, or the terminal is shutting
+/// down.
+pub(super) fn send_letter(
+    hub: &AgentHub,
+    circle: &Circle,
+    to: &Peer,
+    letter: Letter<'_>,
+) -> Result<Sent, String> {
     let envelope = Envelope {
-        kind,
+        kind: letter.kind,
         id: new_id(),
         from: &circle.me,
         to: &to.agent,
-        urgent: kind == InboxKind::Request && circle.coordinates(),
+        urgent: letter.kind == InboxKind::Request && circle.coordinates(),
     };
-    let filed = envelope.file(&mut lock(&hub.inbox.state), subject, text, todo);
-    let Some((subject, thread)) = filed else {
+    let filed = envelope.file(&mut lock(&hub.inbox.state), &letter);
+    let Some((sent, thread)) = filed else {
         return Err(thread_full(circle, to));
     };
-    envelope.post(hub, &subject, &thread, text)?;
-    Ok(subject)
+    envelope.post(hub, &sent.subject, &thread, letter.text)?;
+    Ok(sent)
 }
 
 /// What a message is and who it goes between.
@@ -49,21 +106,16 @@ struct Envelope<'a> {
 }
 
 impl Envelope<'_> {
-    /// Under the inbox's lock, `state`: settle what the message `text` is
-    /// about ([`send`]) and its thread, count it against the thread when
-    /// it is a request, and when the recipient answers on its own, have it
-    /// owe an answer, for the sender's todo `todo`. Returns the subject
-    /// and the thread; `None` when the thread has carried
-    /// [`THREAD_REQUESTS`] requests already.
-    fn file(
-        &self,
-        state: &mut State,
-        subject: Option<&str>,
-        text: &str,
-        todo: Option<&str>,
-    ) -> Option<(String, String)> {
+    /// Under the inbox's lock, `state`: settle what `letter` is about
+    /// ([`send_letter`]) and its thread, count it against the thread when
+    /// it is a request, settle how it reaches its recipient if that is busy
+    /// ([`super::follow_up`]), and when the recipient answers on its own,
+    /// have it owe an answer. Returns what was sent and the thread; `None`
+    /// when the thread has carried [`THREAD_REQUESTS`] requests already.
+    fn file(&self, state: &mut State, letter: &Letter<'_>) -> Option<(Sent, String)> {
         let pair = pair(self.from.agent_id, self.to.agent_id);
-        let subject = subject
+        let subject = letter
+            .subject
             .map(str::trim)
             .filter(|subject| !subject.is_empty())
             .map(str::to_string)
@@ -72,7 +124,7 @@ impl Envelope<'_> {
                     .then(|| state.subjects.get(&pair).cloned())
                     .flatten()
             })
-            .unwrap_or_else(|| subject_of(text));
+            .unwrap_or_else(|| subject_of(letter.text));
         let thread = thread_id(self.from.agent_id, self.to.agent_id, &subject);
         if self.kind == InboxKind::Request {
             let carried = state.requests.entry(thread.clone()).or_default();
@@ -82,6 +134,18 @@ impl Envelope<'_> {
             *carried += 1;
         }
         state.subjects.insert(pair, subject.clone());
+        let mode = super::follow_up::settle_mode(state, self.to.agent_id, &self.id, |owed| {
+            letter.delivery.unwrap_or_else(|| {
+                let about = (thread.as_str(), letter.todo);
+                super::follow_up::default_mode(
+                    owed,
+                    self.from.agent_id,
+                    self.kind,
+                    about,
+                    letter.fresh,
+                )
+            })
+        });
         if self.to.answers() {
             state.owed.entry(self.to.agent_id).or_default().push(Owed {
                 id: self.id.clone(),
@@ -89,14 +153,15 @@ impl Envelope<'_> {
                 from: self.from.agent_id,
                 thread: thread.clone(),
                 subject: subject.clone(),
-                todo: todo.map(str::to_string),
+                todo: letter.todo.map(str::to_string),
                 withdrawn: false,
                 fresh: false,
                 taken: false,
+                follow_up: mode != DeliveryMode::Queue,
                 pushes: Some(Vec::new()),
             });
         }
-        Some((subject, thread))
+        Some((Sent { subject, mode }, thread))
     }
 
     /// Post the message `text`, about `subject` in `thread`, to the INBOX
@@ -216,14 +281,14 @@ pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-/// Give the inbox message `notice` of `kind` to its agent. An assignment
-/// is a new task; any other message starts a turn that carries on with
-/// the agent's latest task. Either waits in the agent's queue while it
-/// is busy, an urgent one ahead of the others: a message never goes into
-/// a running turn, which would make the turn carry on past the reply it
-/// was writing, and never stops one. A new member of a channel whose
-/// agents run in the cloud first starts moving to a machine of its own,
-/// and the message waits for the move.
+/// Give the inbox message `notice` of `kind` to its agent. To a busy
+/// agent, a follow-up goes into its running turn or stops it, as its
+/// sender settled ([`super::follow_up`]). Otherwise an assignment is a new
+/// task, and any other message starts a turn that carries on with the
+/// agent's latest task; either waits in the agent's queue while it is
+/// busy, an urgent one ahead of the others. A new member of a channel
+/// whose agents run in the cloud first starts moving to a machine of its
+/// own, and the message waits for the move.
 pub(in crate::event_loop) async fn deliver(
     state: &mut LoopState<'_>,
     notice: Notice,
@@ -236,8 +301,12 @@ pub(in crate::event_loop) async fn deliver(
         urgent,
         ..
     } = notice;
-    super::saved::delivered(&state.hub, to, &prompt);
     info!(agent = %to, %shown, "Delivering an inbox message");
+    let mode = super::follow_up::take_mode(&state.hub, &prompt);
+    if super::follow_up::deliver_busy(state, to, mode, &prompt, &shown).await {
+        return;
+    }
+    super::saved::delivered(&state.hub, to, &prompt);
     if kind == InboxKind::Assignment {
         crate::event_loop::factory::hooks::on_assignment(state, to);
         // A member may have joined: every placed member reaches it now.

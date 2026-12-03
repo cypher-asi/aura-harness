@@ -58,6 +58,7 @@ fn new_reviewer(placement: Option<ChannelPlacement>) -> AssignArgs {
         withdraw: false,
         fresh: None,
         placement,
+        delivery: None,
     }
 }
 

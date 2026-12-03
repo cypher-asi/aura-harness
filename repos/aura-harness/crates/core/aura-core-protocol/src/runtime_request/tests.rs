@@ -143,6 +143,7 @@ fn hub_tools_are_sent_only_when_there_are_some() {
             input_schema: serde_json::json!({"type": "object"}),
             read_only: true,
             timeout_ms: 45_000,
+            node_transfer: None,
         }],
         ..AgentCapabilities::default()
     };

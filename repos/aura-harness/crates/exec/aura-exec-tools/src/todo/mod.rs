@@ -13,8 +13,10 @@ use crate::agents::task::TASK_TOOL_NAME;
 use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
 
+mod assigned;
 mod reports;
 mod waits;
+pub use assigned::{assigned_member, name_assignee, ASSIGNED_TO};
 pub use reports::{
     apply_reports, land_branch, prove_marked, queue_landed_line, queue_landings, report_task,
     reported_pushes, task_report_line, task_reports, TaskReport,

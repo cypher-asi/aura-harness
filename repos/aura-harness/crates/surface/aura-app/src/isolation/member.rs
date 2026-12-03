@@ -12,10 +12,21 @@
 //! ([`remove_member_worktree`]). Restoring it adds the worktree back on
 //! its branch.
 //!
+//! ## Invariant: a member folder is a worktree or nothing
+//!
+//! A folder under `worktrees/` without a `.git` of its own is no checkout:
+//! git run there walks up and finds whatever repository holds the data
+//! dir, which is the user's own checkout when the app runs from it. So
+//! [`provision_member_worktree`] repairs such a folder before handing it
+//! out: an empty one is removed, one with files is moved aside to
+//! `<hex>.stray-<unix secs>` (nothing is deleted), stale worktree
+//! registrations are pruned, the worktree is added again on its branch,
+//! and git must then find the worktree itself as its top, or it fails.
+//!
 //! The git commands here are local only (`rev-parse`, `worktree add`,
-//! `worktree remove`, `status`) and blocking: callers run them on a
-//! blocking thread or where the registry's own synchronous writes run.
-//! This file is a declared §1 exception (docs/invariants.md).
+//! `worktree prune`, `worktree remove`, `status`) and blocking: callers
+//! run them on a blocking thread or where the registry's own synchronous
+//! writes run. This file is a declared §1 exception (docs/invariants.md).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +37,18 @@ use super::IsolationError;
 #[must_use]
 pub(crate) fn member_worktree_path(data_dir: &Path, agent_hex: &str) -> PathBuf {
     data_dir.join("worktrees").join(agent_hex)
+}
+
+/// The member worktree `folder` is in: its first path part under
+/// `data_dir`'s worktrees (`folder` itself when it is not under them).
+#[must_use]
+pub(crate) fn member_worktree_root(data_dir: &Path, folder: &Path) -> PathBuf {
+    let base = data_dir.join("worktrees");
+    folder
+        .strip_prefix(&base)
+        .ok()
+        .and_then(|rest| rest.components().next())
+        .map_or_else(|| folder.to_path_buf(), |first| base.join(first))
 }
 
 /// The branch a member works on: `aura/<definition>-<hex8>`.
@@ -52,43 +75,60 @@ pub(crate) fn is_member_worktree(data_dir: &Path, path: &Path) -> bool {
     path.starts_with(data_dir.join("worktrees"))
 }
 
+/// The checkouts `folders` (project folders) are in: for each, the
+/// nearest folder at or above it holding a `.git`, canonical when it can
+/// be. These are the user's own checkouts, which no channel agent
+/// commits in (`aura_exec_tools::git_tool::CheckoutGuard`).
+#[must_use]
+pub(crate) fn shared_checkouts<'a>(folders: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
+    let mut tops: Vec<PathBuf> = folders
+        .into_iter()
+        .filter_map(|folder| folder.ancestors().find(|dir| dir.join(".git").exists()))
+        .map(|top| top.canonicalize().unwrap_or_else(|_| top.to_path_buf()))
+        .collect();
+    tops.sort();
+    tops.dedup();
+    tops
+}
+
 /// The folder a new local channel member `agent_hex` (an instance of
 /// `definition`) works in: its own worktree of the repository `shared`
-/// is in. `None` (it works in `shared`, as before) when `shared` is in
-/// no repository or the worktree can't be made; that is logged.
-#[must_use]
+/// is in. `Ok(None)` (it works in `shared`) when `shared` is in no
+/// repository, or one without a commit yet.
+///
+/// # Errors
+/// The worktree can't be made; the caller decides whether the member
+/// may share `shared` instead.
 pub(crate) fn member_folder(
     data_dir: &Path,
     shared: Option<&Path>,
     definition: Option<&str>,
     agent_hex: &str,
-) -> Option<PathBuf> {
-    let shared = shared?;
+) -> Result<Option<PathBuf>, IsolationError> {
+    let Some(shared) = shared else {
+        return Ok(None);
+    };
     let worktree = member_worktree_path(data_dir, agent_hex);
     let branch = member_branch(definition, agent_hex);
-    match provision_member_worktree(shared, &worktree, &branch) {
-        Ok(folder) => {
-            if let Some(folder) = &folder {
-                tracing::info!(agent = %agent_hex, %branch, folder = %folder.display(), "Channel member works in its own worktree");
-            }
-            folder
-        }
-        Err(err) => {
-            tracing::warn!(agent = %agent_hex, error = %err, "Could not give a channel member its own worktree; it shares the project folder");
-            None
-        }
+    let folder = provision_member_worktree(shared, &worktree, &branch)?;
+    if let Some(folder) = &folder {
+        tracing::info!(agent = %agent_hex, %branch, folder = %folder.display(), "Channel member works in its own worktree");
     }
+    Ok(folder)
 }
 
 /// Make `worktree` a worktree of the repository `folder` is in, on
 /// `branch` (made at `origin`'s merge queue target when new, else at the
-/// repository's HEAD), and return the
-/// folder the member works in: `folder`'s place inside it. `None` when
+/// repository's HEAD), and return the folder the member works in:
+/// `folder`'s place inside it. A `worktree` folder without a `.git` of
+/// its own is repaired first (see the module's invariant). `None` when
 /// `folder` is in no repository, or one without a commit yet: the member
 /// works in `folder` then.
 ///
 /// # Errors
-/// [`IsolationError::Git`] when git fails to add the worktree.
+/// [`IsolationError::Git`] when git fails to add the worktree, or the
+/// added worktree isn't a checkout of its own; [`IsolationError::Io`]
+/// when a stray folder can't be moved aside.
 pub(crate) fn provision_member_worktree(
     folder: &Path,
     worktree: &Path,
@@ -107,38 +147,96 @@ pub(crate) fn provision_member_worktree(
         .and_then(|(folder, top)| folder.strip_prefix(&top).ok().map(Path::to_path_buf))
         .unwrap_or_default();
     if !worktree.join(".git").exists() {
-        if let Some(parent) = worktree.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let target = worktree.to_string_lossy().into_owned();
-        let exists = git_out(
-            &top,
-            &[
-                "rev-parse",
-                "--verify",
-                "-q",
-                &format!("refs/heads/{branch}"),
-            ],
-        )
-        .is_some();
-        let start = start_point(&top);
-        let args: Vec<&str> = if exists {
-            vec!["worktree", "add", "-q", &target, branch]
-        } else {
-            vec![
-                "worktree",
-                "add",
-                "-q",
-                "--no-track",
-                "-b",
-                branch,
-                &target,
-                &start,
-            ]
-        };
-        git_ok(&top, &args)?;
+        add_worktree(&top, worktree, branch)?;
     }
     Ok(Some(worktree.join(inside)))
+}
+
+/// Add `worktree`, which has no `.git`, as a worktree of the repository
+/// at `top` on `branch`, then check git sees it as a checkout of its own.
+fn add_worktree(top: &Path, worktree: &Path, branch: &str) -> Result<(), IsolationError> {
+    clear_stray(worktree)?;
+    if let Some(parent) = worktree.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // A worktree whose folder went (or was moved aside) stays registered,
+    // its branch checked out there, until pruned; git then refuses to add
+    // the path or the branch again.
+    git_ok(top, &["worktree", "prune"])?;
+    let target = worktree.to_string_lossy().into_owned();
+    let exists = git_out(
+        top,
+        &[
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("refs/heads/{branch}"),
+        ],
+    )
+    .is_some();
+    let start = start_point(top);
+    let args: Vec<&str> = if exists {
+        vec!["worktree", "add", "-q", &target, branch]
+    } else {
+        vec![
+            "worktree",
+            "add",
+            "-q",
+            "--no-track",
+            "-b",
+            branch,
+            &target,
+            &start,
+        ]
+    };
+    git_ok(top, &args)?;
+    check_own_top(worktree)
+}
+
+/// Make room for a worktree at `worktree`, a folder without a `.git`:
+/// remove it when empty, else move it aside, files and all, to
+/// `<name>.stray-<unix secs>` next to it.
+fn clear_stray(worktree: &Path) -> Result<(), IsolationError> {
+    if !worktree.exists() {
+        return Ok(());
+    }
+    if std::fs::read_dir(worktree)?.next().is_none() {
+        std::fs::remove_dir(worktree)?;
+        return Ok(());
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let name = worktree
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let aside = worktree.with_file_name(format!("{name}.stray-{secs}"));
+    std::fs::rename(worktree, &aside)?;
+    tracing::warn!(
+        worktree = %worktree.display(),
+        aside = %aside.display(),
+        "A member worktree had lost its .git; its files were moved aside and the worktree made again"
+    );
+    Ok(())
+}
+
+/// Fail unless git, run in `worktree`, finds `worktree` as its top: a
+/// checkout of its own, not one around it.
+fn check_own_top(worktree: &Path) -> Result<(), IsolationError> {
+    let found = git_out(worktree, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    match found {
+        Some(top) if canonical(&top) == canonical(worktree) => Ok(()),
+        other => Err(IsolationError::Git(format!(
+            "{} is no checkout of its own: git finds {}",
+            worktree.display(),
+            other.map_or_else(
+                || "no repository".to_string(),
+                |top| top.display().to_string()
+            )
+        ))),
+    }
 }
 
 /// Where a new member branch of the repository at `top` starts: what is
