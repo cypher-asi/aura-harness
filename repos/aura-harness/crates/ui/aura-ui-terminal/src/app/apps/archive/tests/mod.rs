@@ -348,7 +348,7 @@ fn the_marker_folds_and_the_rest_of_the_row_opens_the_chat() {
         .iter()
         .any(|row| row.contains("▸") && row.contains("DD")));
     assert!(!rows.iter().any(|row| row.contains("EE")));
-    // DD's own marker: the folded section headings have a ▸ too.
+    // DD's own marker.
     click(&mut app, marker_of(&rows, "DD"));
     assert!(rx.try_recv().is_err(), "the marker opens no chat");
     let rows = screen(&mut app, 100);

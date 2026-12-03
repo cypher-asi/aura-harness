@@ -118,20 +118,18 @@ fn test_default_layout_shows_agents_column() {
     assert!(!screen.contains("┌ AGENTS"));
     assert!(screen.contains("CHAT"));
     assert!(screen.contains("KERNEL"));
-    // The agents panel's lists are sections under its HOME title.
-    assert!(rows.iter().any(|r| r.contains("▾  PROJECTS")));
-    assert!(rows.iter().any(|r| r.contains("▸  AGENTS")));
+    // The agents panel's lists are its tabs: no section heading in its
+    // body.
+    assert!(!rows.iter().any(|r| r.contains("▾  PROJECTS")));
+    assert!(!rows.iter().any(|r| r.contains("▸  AGENTS")));
     assert!(!screen.contains("←→"));
     let _ = layout_rows(&rows);
     assert!(!screen.contains("12│"));
     let above_footer = rows[..rows.len() - 1].join("\n");
     assert!(!above_footer.contains("# ") && !above_footer.contains("@ "));
     assert!(!screen.contains('↳'));
-    // A ▸ marks only the folded section headings.
-    assert!(rows
-        .iter()
-        .filter(|r| r.contains('▸'))
-        .all(|r| r.contains("▸  ") && r.contains(|c: char| c.is_ascii_uppercase())));
+    // Nothing is folded: no ▸ anywhere.
+    assert!(!screen.contains('▸'));
     assert!(!screen.contains("space fold") && !screen.contains("^N new"));
     assert!(!screen.contains("Reviews"));
 }
@@ -155,7 +153,7 @@ fn test_default_layout_project_rows_show_their_agents() {
     assert!(rows[r.researcher_project].contains("🗁  RESEARCHER"));
     // Only Researcher has a spawn, and it is thinking: its ring stands in
     // for the open marker.
-    assert_eq!(rows_with(&rows, "▾"), rows_with(&rows, "▾  PROJECTS"));
+    assert!(rows_with(&rows, "▾").is_empty());
     assert!(!rows[r.researcher_agent].contains('▾'));
 
     // A thinking agent shows the chat's braille spinner in the icon column.
@@ -198,10 +196,10 @@ fn test_default_layout_lines_up_icons_and_names() {
 fn test_default_layout_puts_new_project_on_the_panels_last_row() {
     let (_app, rows) = drawn_layout();
     let new_project = layout_rows(&rows).new_project;
-    // "+ New project" takes the open section's bottom row, right above
-    // the headings of the sections after it.
+    // "+ New project" takes the panel's last row, right above its
+    // bottom border.
     assert!(
-        rows[new_project + 1].contains("▸  AGENTS"),
+        rows[new_project + 1].contains('└'),
         "New project should sit on the panel's last row: {:?}",
         &rows[new_project..=new_project + 1]
     );
@@ -267,11 +265,11 @@ fn test_default_layout_roster_tab_lists_definitions_and_new_agent() {
     assert_eq!(column_of("reviewer"), column_of("New agent"));
     assert!(!screen.contains("spawn") && !screen.contains(" del"));
     assert!(!screen.contains("Researcher"));
-    // "+ New agent" takes the open section's bottom row, like "+ New
-    // project", above the next section's heading.
+    // "+ New agent" takes the panel's last row, like "+ New project",
+    // right above its bottom border.
     let new_agent = rows.iter().position(|r| r.contains("New agent")).unwrap();
     assert!(
-        rows[new_agent + 1].contains("▸  WORKFLOWS"),
+        rows[new_agent + 1].contains('└'),
         "New agent should sit on the panel's last row: {:?}",
         &rows[new_agent..=new_agent + 1]
     );

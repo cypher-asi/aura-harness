@@ -47,7 +47,6 @@ pub(crate) mod integrations;
 mod projects;
 mod remembered;
 mod roster;
-mod sections;
 pub(crate) mod vault;
 pub(crate) mod workflows;
 
@@ -122,14 +121,8 @@ impl App {
         self.areas.agent_icons = areas;
     }
 
-    /// Record where each section's heading row was drawn this frame, in
-    /// [`AgentsTab::SECTIONS`]' order; `None` for one not drawn.
-    pub fn set_section_headings(&mut self, headings: [Option<Rect>; AgentsTab::SECTIONS.len()]) {
-        self.areas.agent_sections = headings;
-    }
-
-    /// Whether a screen cell is on the agents panel's header bar (its
-    /// labelled tabs or an icon) or on a section's heading.
+    /// Whether a screen cell is on the agents panel's header bar: its
+    /// labelled tabs or an icon.
     pub(super) fn on_agent_tabs(&self, column: u16, row: u16) -> bool {
         contains(self.areas.agent_tabs, column, row) || self.agent_tab_at(column, row).is_some()
     }
@@ -143,26 +136,14 @@ impl App {
             .map(|(tab, _)| tab)
     }
 
-    /// The section whose heading is at a screen cell.
-    fn agent_section_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
-        AgentsTab::SECTIONS
-            .into_iter()
-            .zip(self.areas.agent_sections)
-            .find(|&(_, area)| contains(area, column, row))
-            .map(|(tab, _)| tab)
-    }
-
-    /// The tab whose label or icon, or the section whose heading, is at a
-    /// screen cell: both open the same list.
+    /// The tab whose label or icon is at a screen cell.
     pub(super) fn agent_tab_at(&self, column: u16, row: u16) -> Option<AgentsTab> {
-        self.agent_section_at(column, row)
-            .or_else(|| self.agent_icon_at(column, row))
+        self.agent_icon_at(column, row)
             .or_else(|| tab_at(self.areas.agent_tabs, column, row, AgentsTab::layout))
     }
 
-    /// Clicking a tab or a section's heading opens that section; clicking
-    /// a row acts on the open section's list. What a press on the agents panel does, once
-    /// the hit is known.
+    /// Clicking a tab opens its list; clicking a row acts on the shown
+    /// list. What a press on the agents panel does, once the hit is known.
     pub(super) fn act_agents(&mut self, column: u16, row: u16) {
         if self.on_agent_tabs(column, row) {
             if let Some(tab) = self.agent_tab_at(column, row) {
