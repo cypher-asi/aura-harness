@@ -268,7 +268,10 @@ fn the_window_wants_an_input_method_only_for_the_native_input() {
     let asked = state.requests(stage.shell.wants_ime(), stage.shell.ime_area(), false);
     assert_eq!(asked.allow, Some(true));
     assert!(asked.area.is_some(), "the caret of the empty input");
-    stage.shell.tabs.front_mut().tui.set_host_chat(false);
+    // The chat emptied: no conversation, so no input drawn natively.
+    stage
+        .shell
+        .commands([UiCommand::LoadConversation(Vec::new())]);
     stage.shell.dirty = true;
     draw(&mut stage);
     let asked = state.requests(stage.shell.wants_ime(), stage.shell.ime_area(), false);

@@ -1,9 +1,10 @@
 # Native chat IME: manual checklist
 
 The desktop draws its chat input itself (decision 20 of
-[`desktop-native-chat.md`](desktop-native-chat.md)), so typing through
-an input method has to be checked on real machines before the grid's
-chat (`AURA_DESKTOP_NATIVE_CHAT=0`) can go. Everything that can be
+[`desktop-native-chat.md`](desktop-native-chat.md)), and the grid's
+chat, which took plain keys only, is gone (decision 25): an input
+method has nothing else to fall back to. So typing through one has to
+be checked on real machines. Everything that can be
 checked without a real input method is covered by tests (see the end of
 this page). This page covers what is left: the system's input method,
 its candidate window and the window manager. Each platform takes about
@@ -11,8 +12,9 @@ five minutes.
 
 ## Before you start
 
-- Build or install the desktop and open a chat with any agent. Leave the
-  native chat on (the default): don't set `AURA_DESKTOP_NATIVE_CHAT`.
+- Build or install the desktop and open a chat with any agent. Send
+  it one message first: the input is drawn natively only once the
+  chat has a conversation (decision 25).
 - Set up one Japanese input method (and Korean on Windows if you can),
   as listed under each platform.
 - "Composing" below means the underlined text the input method shows
@@ -110,8 +112,8 @@ For each platform, say which of steps 1 to 9 passed, plus the platform's
 own checks. Name the input method and its version. Name the compositor
 too on Wayland. For a failure, say what you typed, what showed and what
 you expected, with a screenshot of the candidate window if it's in the
-wrong place. If typing is blocked, `AURA_DESKTOP_NATIVE_CHAT=0` brings
-back the grid's chat, which takes plain keys only.
+wrong place. If typing is blocked, say so first: there is no other
+chat input to fall back to.
 
 ## What the tests already cover
 
