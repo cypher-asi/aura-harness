@@ -28,6 +28,7 @@ fn entry(seq: u64) -> MergeEntry {
         parked_at: None,
         superseded_by: None,
         tested_by: None,
+        stages: Vec::new(),
     }
 }
 

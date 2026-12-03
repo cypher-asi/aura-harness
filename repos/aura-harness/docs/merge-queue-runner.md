@@ -155,6 +155,7 @@ That's the same path cloud agents push with today.
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
 | `POST /v1/queue/release` | Stop landing and release the lease |
+| `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
@@ -199,6 +200,73 @@ With the runner on, the hub:
    holds itself, in this process. A link with a fallback (the library's
    default) instead takes the lease once the runner missed three polls in
    a row (`FALLBACK_MISSES`) and its lease expired.
+
+### Live feed and progress
+
+The QUEUE tab follows each run as it happens, the way an agent's chat
+shows its work, and shows a bar for every merge in flight. Design
+choices, each one the user can revisit:
+
+- **Four steps.** A run is `merge` (fetch the branch, merge it with the
+  target), `build`, `test` and `land` (push the tested merge to the
+  target, through its PR). The integrator says when each starts
+  (`Feed::stage`), and the run's end ends the last one, passed or failed
+  (`Feed::end`). A run that starts over because the target moved starts
+  its steps over. Each step's start and end are saved on the entry when
+  it finishes (`MergeEntry::stages`), so history keeps them.
+- **The check script narrates; nothing else changes.** While a check
+  runs, its log is followed as it grows (`live::LogTail`, a read every
+  250 ms from where the last stopped). `queue-check: <scope>: ...` and
+  `queue-check: note: ...` lines become feed lines (Postgres starting,
+  aura-db's live tests, what each project builds and tests), with cargo
+  commands said plainly; cargo's `Compiling x` becomes the status;
+  nextest's `Starting N tests` and its `PASS`/`FAIL` lines become the
+  test count, and each failure a red line. The status and count go out
+  at most once a second.
+- **Pushed, not polled.** The runner's node serves its feed on
+  `WS /v1/queue/live` (what it sent so far first, then each event; a
+  ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
+  its queue has entries waiting or running, so an idle runner can still
+  hibernate, and opens it again after 2 s, doubling to 60 s, when it
+  drops. Each event goes into the hub's own feed under the hub's id for
+  the entry. A step that begins or a run that ends wakes the hub's poll
+  at once (`RunnerLink::poll_now`), so the tab's states follow within a
+  moment; the 15 s poll stays as the fallback, and the runner's page
+  carries a running entry's steps so far, so the bars stay right without
+  the socket. Without a runner, the hub's own processor reports into the
+  same feed: everything downstream reads one source.
+- **What reaches the tab.** Lines, the status and the test count go to
+  every channel on the repo as `ChannelCommand::MergeLive`, between whole
+  queues; a step or an end sends the whole queue again. The queue view
+  carries each waiting and running entry live (`MergeLiveView`): its
+  steps with their usual times, its last 200 feed lines (each under the
+  step it came in), its place in line and when it should start. The feed
+  is memory only (the last 300 step and line events, and each entry's
+  latest status and count); a tab opened mid-run gets that backlog.
+- **The estimate.** A step's usual time is the median of the times it
+  took in the newest 10 landed entries that recorded it
+  (`estimate::expected`), so one cold build or one docs-only change
+  barely moves it. A running bar weighs each step by its usual time: a
+  step done counts whole, the step under way counts its time so far
+  against its usual time, never past 95% of it, and the test step counts
+  its tests run of all when nextest reports them (`progress_at`). Time
+  left is what the step under way has left plus the usual time of the
+  steps after it; once a step runs past its usual time the tab says
+  `longer than usual` instead of guessing. A waiting entry starts when
+  the runs under test have finished, then one usual run per free entry
+  ahead of it (`estimate::starts_at`); none is guessed while the queue
+  holds, nor for a parked entry. Without a landed entry that recorded a
+  step, the bar counts steps alike and only the time so far is shown.
+- **The tab.** `IN FLIGHT`, pinned under the list in at most a third of
+  the panel, has two rows per merge, in the app's info style: its dot,
+  title and `4 min · ~6 min left`, then a bar labeled with the step under
+  way and, in the test step, `812/2115 tests`. A waiting merge shows
+  `#2 in line` (or why it waits) and an empty bar with `starts in ~14
+  min`. The running merge's last row in the list says what it does now.
+  Its detail opens with `LIVE`: each step with its dot, how long it took
+  and what it does, the feed's lines under the step they came in, and
+  the test count and status last. While a merge runs, the tab redraws
+  every second, so the time and the bar move.
 
 ## 5. The lease
 

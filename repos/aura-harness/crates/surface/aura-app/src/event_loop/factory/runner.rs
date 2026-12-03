@@ -43,6 +43,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 mod host;
+mod live;
 mod status;
 
 pub(crate) use host::{rows, stop_all, stoppable};

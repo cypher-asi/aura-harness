@@ -1,7 +1,7 @@
 //! Commands about one channel's chat and queue, sent to the UI as
 //! [`UiCommand::Channel`](super::UiCommand::Channel).
 
-use super::{ChannelPostView, MergeQueueView};
+use super::{ChannelPostView, LiveUpdate, MergeQueueView};
 
 /// Something for one channel's tabs: its posts, their summaries, or the
 /// merge queue of its repo.
@@ -28,5 +28,13 @@ pub enum ChannelCommand {
     SetMergeQueue {
         channel_id: String,
         queue: MergeQueueView,
+    },
+    /// What one running merge of the queue just did, between whole
+    /// queues: a feed line, its status or its test count
+    MergeLive {
+        channel_id: String,
+        /// The entry (`q17`)
+        entry_id: String,
+        update: LiveUpdate,
     },
 }

@@ -63,6 +63,7 @@ pub(crate) async fn views(
                 let page = queue.page(window).await;
                 let mut view = queue_view(target, &repo, &page.entries, page.older, web.clone());
                 with_waits(&mut view, &page, target);
+                view.live = super::live::live_views(&page, queue.feed(), chrono::Utc::now());
                 view.broken = page.held;
                 view.paused = page
                     .paused

@@ -16,6 +16,7 @@
 //!   drops what still waits in the agent's queue about it.
 
 mod coordinators;
+mod feed;
 mod reports;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 
@@ -331,6 +332,9 @@ impl QueueService {
             top: repo_queue.queue.repo().top.clone(),
             quit: self.quit.child_token(),
         };
+        let following =
+            Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
+        tokio::spawn(following);
         tokio::spawn(runner.run(job));
     }
 
@@ -340,6 +344,7 @@ impl QueueService {
         let cancel = self.quit.child_token();
         tokio::spawn(async move { queue.run(cancel).await });
         tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
+        self.spawn_feed(repo_queue);
     }
 
     /// Follow `repo_queue`'s changes into the QUEUE tabs and back to the

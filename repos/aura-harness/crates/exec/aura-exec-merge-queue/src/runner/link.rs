@@ -27,6 +27,7 @@
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
 
+mod live;
 mod pause;
 
 use super::{RunnerApi, RunnerPage};
@@ -84,6 +85,8 @@ pub struct RunnerLink {
     fallback: bool,
     origins: Option<OriginFill>,
     stopped: AtomicBool,
+    /// Woken when the runner's live feed says a step began or a run ended
+    poll_now: tokio::sync::Notify,
 }
 
 impl RunnerLink {
@@ -106,6 +109,7 @@ impl RunnerLink {
             fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
+            poll_now: tokio::sync::Notify::new(),
         }
     }
 

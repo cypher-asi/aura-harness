@@ -365,4 +365,5 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         )
         .route("/v1/queue/release", post(cloud::queue_release_handler))
         .route("/v1/queue/act", post(cloud::queue_act_handler))
+        .route("/v1/queue/live", get(cloud::queue_live_handler))
 }

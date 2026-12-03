@@ -137,10 +137,15 @@ impl Processor {
         } else {
             self.planner().landed(landed);
         }
+        let feed = self.queue.feed();
+        let stages: Vec<_> = ids.iter().map(|id| feed.take_marks(id)).collect();
         let finished = self
             .queue
             .change(move |state| {
                 let now = Utc::now();
+                for (id, stages) in ids.iter().zip(stages).take(landed) {
+                    state.set_stages(id, stages);
+                }
                 let rest = ids.get(landed..).unwrap_or_default().to_vec();
                 let finished: Vec<MergeEntry> = ids
                     .iter()
@@ -180,12 +185,16 @@ impl Processor {
         Ok(held)
     }
 
-    /// Put the running entries `ids` back, uncharged, saying `why`.
+    /// Put the running entries `ids` back, uncharged, saying `why`; their
+    /// steps so far are no run's.
     async fn put_back(
         &self,
         ids: Vec<EntryId>,
         why: String,
     ) -> Result<Vec<MergeEntry>, QueueError> {
+        for id in &ids {
+            self.queue.feed().take_marks(id);
+        }
         self.queue
             .change(move |state| state.release(&ids, &why, Utc::now()))
             .await?;

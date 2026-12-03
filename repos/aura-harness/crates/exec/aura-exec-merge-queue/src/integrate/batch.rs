@@ -29,6 +29,7 @@ use crate::batch::BatchOutcome;
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, PrRequest, PrState, PullRequest};
 use crate::git;
+use crate::live::{Stage, Tone};
 use crate::state::RunOutcome;
 
 /// Where each entry's branch is fetched to: `<BATCH_REF>/<index>`.
@@ -61,8 +62,30 @@ impl GitIntegrator {
     }
 
     /// Land `entries` as one tested merge, as far as they go.
+    /// Every entry of the batch hears its steps ([`crate::live`]).
     pub(super) async fn land_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
+        self.feed.begin(entries);
+        let outcome = self.try_batch(entries).await;
+        let landed = matches!(&outcome, BatchOutcome::Landed(done) if !done.is_empty());
+        let said = if landed {
+            "the batch landed"
+        } else {
+            "the batch ended; its entries run again"
+        };
+        let tone = if landed { Tone::Good } else { Tone::Plain };
+        self.feed.line(said, tone);
+        self.feed.end(landed);
+        outcome
+    }
+
+    async fn try_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
         for _ in 0..LAND_ATTEMPTS {
+            let said = format!(
+                "merging a batch of {} with {}",
+                entries.len(),
+                self.config.target
+            );
+            self.feed.stage(Stage::Merge, said);
             match self.attempt_batch(entries).await {
                 Ok(outcome) => return outcome,
                 Err(Stop::Moved) => {
@@ -259,6 +282,10 @@ impl GitIntegrator {
             return Ok(BatchOutcome::Single);
         };
         let tip = last.merged.as_str();
+        self.feed.stage(
+            Stage::Land,
+            format!("landing the batch on {}", self.config.target),
+        );
         if let Some(forge) = forge {
             for link in chain {
                 self.push_to_branch(&link.entry, &link.merged).await?;

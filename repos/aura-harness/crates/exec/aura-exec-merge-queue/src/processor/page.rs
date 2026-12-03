@@ -21,6 +21,22 @@ pub struct QueuePage {
     pub cleared: Option<crate::state::Cleared>,
 }
 
+impl super::MergeQueue {
+    /// `page` with each running entry's steps so far, from the feed,
+    /// where the entry has none of its own (a mirrored one brings its
+    /// runner's).
+    pub(super) fn with_live_stages(&self, mut page: QueuePage) -> QueuePage {
+        let running = page
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.status == crate::MergeStatus::Running && entry.stages.is_empty());
+        for entry in running {
+            entry.stages = self.inner.feed.marks(&entry.id);
+        }
+        page
+    }
+}
+
 /// `page` with `state`'s holds: the broken target or the queue's own
 /// hold, the hold made by hand, and the line saying why it holds; and
 /// its last clear.

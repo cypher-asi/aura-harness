@@ -154,6 +154,13 @@ pub trait RunnerApi: Send + Sync {
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
     /// Stop landing and give the lease up; the queue as it ended.
     async fn release(&self) -> Result<RunnerPage, RunnerError>;
+    /// Its live feed ([`crate::live`]): what it sent so far, then each
+    /// event as it happens, until the receiver is dropped or the runner
+    /// goes. A runner that doesn't know the call refuses it.
+    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
+        Err(RunnerError("this runner has no live feed".to_string()))
+    }
+
     /// Make a change by hand ([`crate::QueueAction`]). A runner that
     /// doesn't know the call refuses it.
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
@@ -205,6 +212,10 @@ impl RunnerApi for QueueRunner {
 
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
         self.act_for_hub(request).await
+    }
+
+    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
+        Ok(crate::live::forward(self.queue.feed()))
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {

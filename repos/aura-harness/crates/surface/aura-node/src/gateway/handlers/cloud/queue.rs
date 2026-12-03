@@ -16,7 +16,7 @@ use aura_exec_merge_queue::runner::{
 const MAX_FINISHED: usize = 500;
 
 /// The runner, once started; `409` before.
-async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
+pub(super) async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
     if !state.cloud.enabled() {
         return Err(not_cloud());
     }
