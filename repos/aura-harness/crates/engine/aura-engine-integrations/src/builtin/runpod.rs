@@ -258,6 +258,7 @@ fn tool_specs() -> Vec<ToolSpec> {
                 input_schema: definition.input_schema,
                 effect: effect(op.kind()),
                 timeout: Some(timeout(op)),
+                on_node: None,
             }
         })
         .collect()

@@ -28,13 +28,18 @@
 //!   read and write only in the calling agent's workspace
 //!   ([`IntegrationContext::workspace`]) and run in the background on
 //!   the hub's [`Transfers`], which the app tells when one ends.
+//! - **Cloud agents** (phase R4): the tools run on the hub
+//!   ([`CloudTools::OnHub`]); the transfers run on the machine
+//!   ([`ToolSpec::on_node`]), which asks the hub only for presigned URLs.
 
 use super::mask_email;
 use crate::context::IntegrationContext;
 use crate::error::IntegrationError;
 use crate::id::IntegrationId;
 use crate::integration::{default_status, HealthReport, Integration, Status};
-use crate::manifest::{AuthKind, KeyAuth, Manifest, ToolEffect, ToolSpec};
+use crate::manifest::{
+    AuthKind, CloudTools, KeyAuth, Manifest, NodeTransfer, ToolEffect, ToolSpec,
+};
 use async_trait::async_trait;
 use aura_exec_tools::render_network::transfer::{TransferLimits, Transfers};
 use aura_exec_tools::render_network::{
@@ -259,6 +264,10 @@ fn manifest(api: &dyn RenderApi) -> Manifest {
     });
     manifest.config = config::config_fields();
     manifest.tools = tool_specs(api);
+    // Phase R4: cloud agents get the tools, run on the hub with its
+    // token, limits and ledger; transfers run on the machine with the
+    // presigned URLs the hub asks Render for.
+    manifest.cloud_tools = CloudTools::OnHub;
     manifest
 }
 
@@ -274,8 +283,19 @@ fn tool_specs(api: &dyn RenderApi) -> Vec<ToolSpec> {
             input_schema: op.input_schema(),
             effect: effect(op.kind()),
             timeout: Some(TOOL_TIMEOUT),
+            on_node: on_node(op),
         })
         .collect()
+}
+
+/// Which tools a cloud machine runs itself: the transfers.
+const fn on_node(op: RenderOp) -> Option<NodeTransfer> {
+    match op {
+        RenderOp::UploadScene => Some(NodeTransfer::Upload),
+        RenderOp::DownloadOutputs => Some(NodeTransfer::Download),
+        RenderOp::TransferStatus => Some(NodeTransfer::Status),
+        _ => None,
+    }
 }
 
 const fn effect(kind: ToolKind) -> ToolEffect {
@@ -286,6 +306,8 @@ const fn effect(kind: ToolKind) -> ToolEffect {
     }
 }
 
+#[cfg(test)]
+mod cloud_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

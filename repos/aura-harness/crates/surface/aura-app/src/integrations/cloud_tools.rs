@@ -8,9 +8,18 @@
 
 use super::{read, Integrations};
 use async_trait::async_trait;
-use aura_core_protocol::cloud::HubTool;
+use aura_core_protocol::cloud::{HubTool, NodeTransfer};
 use aura_engine_cloud::hub::HubIntegrations;
 use aura_engine_integrations::{tool_name, CloudTools, Manifest, ToolSpec, DEFAULT_TIMEOUT};
+
+/// The protocol's name for `transfer`, which the node runs itself.
+const fn node_transfer(transfer: aura_engine_integrations::NodeTransfer) -> NodeTransfer {
+    match transfer {
+        aura_engine_integrations::NodeTransfer::Upload => NodeTransfer::Upload,
+        aura_engine_integrations::NodeTransfer::Download => NodeTransfer::Download,
+        aura_engine_integrations::NodeTransfer::Status => NodeTransfer::Status,
+    }
+}
 use aura_exec_tools::Tool;
 use std::sync::Arc;
 
@@ -58,6 +67,7 @@ impl HubIntegrations for CloudIntegrations {
                     input_schema: definition.input_schema,
                     read_only: spec.effect.is_read(),
                     timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+                    node_transfer: spec.on_node.map(node_transfer),
                 }
             })
             .collect()
@@ -107,6 +117,8 @@ mod tests {
             input_schema: serde_json::json!({"type": "object"}),
             effect: ToolEffect::Spends,
             timeout: None,
+            // A transfer-like tool, to check it reaches the run request.
+            on_node: (id == "pods").then_some(aura_engine_integrations::NodeTransfer::Download),
         }];
         manifest.cloud_tools = cloud_tools;
         Arc::new(Svc(manifest))
@@ -164,6 +176,7 @@ mod tests {
         assert_eq!(names, ["pods_say"]);
         assert!(!tools[0].read_only, "a spending tool isn't read-only");
         assert_eq!(tools[0].timeout_ms, 10_000);
+        assert_eq!(tools[0].node_transfer, Some(NodeTransfer::Download));
     }
 
     #[tokio::test]
@@ -181,6 +194,33 @@ mod tests {
             .into_iter()
             .any(|event| event.action == AuditAction::Use && event.principal == principal);
         assert!(audited);
+    }
+
+    #[test]
+    fn render_network_s_transfers_run_on_the_machine() {
+        let service = Integrations::with_registry(
+            Registry::new(Arc::new(aura_engine_integrations::MemorySecrets::default())),
+            BuiltinOptions::default(),
+        );
+        let render = service.registry.get("render-network").unwrap().manifest();
+        assert_eq!(render.cloud_tools, CloudTools::OnHub);
+        // The shipped backend backs only the estimate; map every kind.
+        for (from, to) in [
+            (
+                aura_engine_integrations::NodeTransfer::Upload,
+                NodeTransfer::Upload,
+            ),
+            (
+                aura_engine_integrations::NodeTransfer::Download,
+                NodeTransfer::Download,
+            ),
+            (
+                aura_engine_integrations::NodeTransfer::Status,
+                NodeTransfer::Status,
+            ),
+        ] {
+            assert_eq!(node_transfer(from), to);
+        }
     }
 
     #[tokio::test]

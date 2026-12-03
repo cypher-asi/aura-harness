@@ -20,6 +20,7 @@ fn tool(name: &str) -> HubTool {
         input_schema: serde_json::json!({"type": "object"}),
         read_only: true,
         timeout_ms: 45_000,
+        node_transfer: None,
     }
 }
 
