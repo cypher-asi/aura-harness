@@ -33,17 +33,18 @@
 use crate::batch::BatchOutcome;
 use crate::config::{Landing, QueueConfig};
 use crate::credentials::GitCredentials;
-use crate::entry::{short_sha, MergeEntry};
+use crate::entry::MergeEntry;
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::git;
 use crate::lease::{Ownership, RemoteLease};
+use crate::progress::Stage;
 use crate::report::{Failure, FailureKind, Hold};
-use crate::resolve::{self, conflict_reason, Settled};
 use crate::state::RunOutcome;
 use async_trait::async_trait;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::sync::watch;
 
 pub use crate::repo::RepoPaths;
 pub use access::LOGIN_EXPIRED;
@@ -53,8 +54,10 @@ mod batch;
 mod checking;
 mod diagnose;
 mod land;
+mod merging;
 mod pull_request;
 mod remote;
+mod stages;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -103,6 +106,12 @@ pub trait Integrator: Send + Sync {
     /// GitHub login ([`LOGIN_EXPIRED`]); `None` when it would work, or
     /// can't be told.
     async fn push_access(&self) -> Option<Hold> {
+        None
+    }
+
+    /// The steps of its runs as it reaches them ([`crate::progress`]),
+    /// when it says them; `None` when it doesn't.
+    fn stages(&self) -> Option<watch::Receiver<Option<Stage>>> {
         None
     }
 }
@@ -164,12 +173,14 @@ pub struct GitIntegrator {
     /// Whether the checks running now test a batch: they get
     /// [`crate::BATCH_ENV`]. One processor runs one check at a time.
     testing_batch: std::sync::atomic::AtomicBool,
+    /// The step the run in progress is on; the processor follows it
+    stage: watch::Sender<Option<Stage>>,
 }
 
 impl GitIntegrator {
     /// An integrator for `repo` with `config`.
     #[must_use]
-    pub const fn new(repo: RepoPaths, config: QueueConfig) -> Self {
+    pub fn new(repo: RepoPaths, config: QueueConfig) -> Self {
         Self {
             repo,
             config,
@@ -181,6 +192,7 @@ impl GitIntegrator {
             credentials: None,
             check_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
+            stage: watch::channel(None).0,
         }
     }
 
@@ -197,6 +209,11 @@ impl GitIntegrator {
     pub fn with_lease(mut self, lease: Arc<RemoteLease>) -> Self {
         self.lease = Some(lease);
         self
+    }
+
+    /// Say the run in progress reached `stage`.
+    pub(crate) fn mark(&self, stage: Stage) {
+        self.stage.send_replace(Some(stage));
     }
 
     /// The newest target commit known to pass the checks.
@@ -263,6 +280,7 @@ impl GitIntegrator {
 
     /// Fetch the target and the entry's branch; returns the target's tip.
     async fn fetch(&self, entry: &MergeEntry) -> Step<String> {
+        self.mark(Stage::Merging);
         let top = &self.repo.top;
         let timeout = self.config.git_timeout;
         let target = &self.config.target;
@@ -301,103 +319,6 @@ impl GitIntegrator {
         }
         Ok(tip.stdout)
     }
-
-    /// Merge the entry with `target` in the worktree. Returns the commit
-    /// to land and how it got there; `None` when it adds nothing.
-    async fn merge(&self, entry: &MergeEntry, target: &str) -> Step<Option<(String, String)>> {
-        let worktree = self.repo.worktree();
-        let timeout = self.config.git_timeout;
-        let landed = git::run(
-            &worktree,
-            &["merge-base", "--is-ancestor", &entry.head, target],
-            timeout,
-        )
-        .await?;
-        if landed.ok {
-            return Ok(None);
-        }
-        let based = git::run(
-            &worktree,
-            &["merge-base", "--is-ancestor", target, &entry.head],
-            timeout,
-        )
-        .await?;
-        if based.ok {
-            git::ok(
-                &worktree,
-                &["checkout", "--detach", "--force", &entry.head],
-                timeout,
-            )
-            .await?;
-            return Ok(Some((entry.head.clone(), "fast-forward".to_string())));
-        }
-        self.merge_commit(entry, target).await.map(Some)
-    }
-
-    /// Merge the entry into the worktree, which is at `target`, as one
-    /// merge commit. Returns it and how it got there.
-    async fn merge_commit(&self, entry: &MergeEntry, target: &str) -> Step<(String, String)> {
-        let worktree = self.repo.worktree();
-        let timeout = self.config.git_timeout;
-        let message = format!(
-            "Merge {} ({}) through the merge queue",
-            entry.branch, entry.id
-        );
-        let credit = self
-            .credit
-            .as_ref()
-            .and_then(|credit| credit(entry.origin.agent_name.as_deref()));
-        let message = credit
-            .as_ref()
-            .map_or(message.clone(), |credit| credit.message(&message));
-        let author = credit.as_ref().and_then(|credit| credit.author.as_ref());
-        let merged = git::run_as(
-            &worktree,
-            &["merge", "--no-ff", "--no-edit", "-m", &message, &entry.head],
-            timeout,
-            author,
-        )
-        .await?;
-        let mut how = format!("merged with {}", short_sha(target));
-        if !merged.ok {
-            let resolved = self.settle(&worktree, target, &merged.stderr).await?;
-            how.push_str(&format!("; resolved {} mechanically", resolved.join(", ")));
-        }
-        crate::moved_roots::after_merge(&worktree, timeout, &mut how).await?;
-        let landing = git::ok(&worktree, &["rev-parse", "HEAD"], timeout).await?;
-        Ok((landing, how))
-    }
-
-    /// Settle the conflicted merge in `worktree` ([`resolve::settle`]):
-    /// the generated files it resolved, or the entry fails with the
-    /// conflicted files after the merge is aborted.
-    async fn settle(&self, worktree: &Path, target: &str, stderr: &str) -> Step<Vec<String>> {
-        let timeout = self.config.git_timeout;
-        let listed = git::run(
-            worktree,
-            &["diff", "--name-only", "--diff-filter=U"],
-            timeout,
-        )
-        .await?;
-        let conflicted: Vec<String> = listed
-            .stdout
-            .lines()
-            .filter(|line| !line.is_empty())
-            .map(str::to_string)
-            .collect();
-        let settled = resolve::settle(worktree, &conflicted, &self.config).await;
-        let (real, generated) = match settled {
-            Ok(Settled::Resolved(files)) => return Ok(files),
-            Ok(Settled::Conflict { real, generated }) => (real, generated),
-            Err(error) => (vec![error.to_string()], Vec::new()),
-        };
-        git::run(worktree, &["merge", "--abort"], timeout).await?;
-        let reason = conflict_reason(&self.config.target, target, &real, &generated, stderr);
-        Err(Stop::Fail(Box::new(Failure {
-            files: real,
-            ..Failure::new(FailureKind::Conflict, reason)
-        })))
-    }
 }
 
 #[async_trait]
@@ -426,6 +347,10 @@ impl Integrator for GitIntegrator {
 
     async fn push_access(&self) -> Option<Hold> {
         self.check_push_access().await
+    }
+
+    fn stages(&self) -> Option<watch::Receiver<Option<Stage>>> {
+        Some(self.stage.subscribe())
     }
 
     async fn own_landing(&self) -> Ownership {

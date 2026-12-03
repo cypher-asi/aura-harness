@@ -514,6 +514,64 @@ app, which draws the same tabs.
 Code: `crates/ui/aura-ui-terminal/src/renderer/channel_queue.rs`, with
 views in `aura_ui::events::{MergeQueueView, MergeEntryView}`.
 
+### Live progress
+
+The QUEUE tab shows the merge under test as it goes, and the waiting
+ones with their place in line, with no refresh by hand.
+
+- **Steps.** A run goes through merging with the target, building,
+  running tests, aura-db's Postgres live tests (only for an entry that
+  runs them) and landing (`aura_exec_merge_queue::Stage`). The
+  integrator marks the steps it runs itself. A check can name a finer
+  step by printing `queue-check: stage: <key>` on a line of its own: the
+  queue reads the check's log every second while it runs. Only known keys
+  count. `.aura/queue-check.sh` prints `queue-check: stage: postgres`
+  right before aura-db's own tests, when their Postgres came up.
+- **Saved as they come.** The processor saves each step on the running
+  entry (`stage`, with when it started) and announces the change, so the
+  tab follows at once. A run that lands or fails keeps how long each step
+  took (`stages`); one put back (a hold, a crash, a batch that didn't get
+  to it) forgets them and starts over.
+- **Estimate.** The median of the 20 newest landings that have a start
+  and a finish (`RunTimes::of_recent`), per step where the runs recorded
+  steps, with each step's share of runs (Postgres runs for some entries
+  only). With history from before steps were kept, the default step
+  times are scaled to the measured run. With no landing at all, the
+  defaults: merging 30 s, building 4 min, tests 5 min, Postgres 2 min (in
+  no run), landing 30 s.
+- **Running row.** Row 3 says the step and how long the run has gone:
+  `running tests · 4 min` (`batch of 3 · building · 4 min` in a batch).
+  Row 4 starts with the progress bar: `█████░░░░░ 45% · ~5 min left ·
+  PR #244`. The time left is what the current step has left (never under
+  15 s or a tenth of the step while it runs) plus the average of each
+  later step; the bar stops at 99% until it lands. In a narrow panel the
+  PR goes first (the detail keeps it), then the bar shrinks to 6 cells,
+  then the time left goes.
+- **Waiting rows.** Row 3 starts with the place in line, in the order the
+  queue claims entries: `#2 in line · ~12 min wait · queued 3 minutes
+  ago`, or `next` when it is first and nothing runs. The wait is the time
+  the running merge has left plus one median run per merge ahead. A
+  parked entry has no place: it waits for the target.
+- **Detail.** An entry's detail adds `Step`, `Progress` and `In line`.
+- **Live.** Step changes arrive as queue changes. Between them the rows
+  redraw at least every 5 s while they show progress or a wait.
+- **Cloud runner.** The hub shows the runner's running entry as running,
+  with its step, from each 15 s poll (see
+  `repos/aura-harness/docs/merge-queue-runner.md` §4).
+- **Coordinator.** `queue_status` adds `step` and `step_since` for the
+  entry under test.
+
+Decisions (change them here if they should go otherwise):
+
+| Question | Decision |
+|---|---|
+| Where do steps come from? | The queue's own steps from the integrator; finer ones from a check's `queue-check: stage: <key>` lines, known keys only. Only Postgres uses a line today. |
+| When does the Postgres step start? | Right before aura-db's own tests, so steps never go backwards; Postgres coming up earlier counts as running tests. |
+| How is a run estimated? | Median of the 20 newest landings, per step when recorded. Below 3 measured landings the bar runs on the defaults and no time left or wait is said. |
+| How rough is a wait? | Time left of the running merge plus one median run per merge ahead. Batches and failures are not modelled. No wait is said while the queue is held or the target is broken. |
+| How does the hub show the runner's run? | An in-memory overlay on `MergeQueue::page` from each poll, never written to the hub's queue file, dropped 2 minutes after the last poll and when the runner is stopped. |
+| Does it poll GitHub? | No. Actions are off and the merge queue is the only gate: progress comes from the queue alone. |
+
 ## 6. A new cloud machine starts on the latest code
 
 A machine starts from its project's snapshot plus the hub's HEAD, or, for

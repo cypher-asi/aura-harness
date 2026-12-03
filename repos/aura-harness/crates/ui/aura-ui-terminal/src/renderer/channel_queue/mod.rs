@@ -60,6 +60,7 @@ mod agents;
 mod detail;
 mod history;
 mod list;
+mod progress;
 mod rows;
 mod timing;
 

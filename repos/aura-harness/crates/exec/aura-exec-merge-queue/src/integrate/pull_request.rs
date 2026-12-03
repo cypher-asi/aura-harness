@@ -105,6 +105,7 @@ impl GitIntegrator {
         // branch moves to, and what the target moves to, unchanged.
         let (landing, how) = self.merge_commit(&tested, target).await?;
         let checked = self.check(target).await?;
+        self.mark(crate::progress::Stage::Landing);
         self.push_to_branch(entry, &landing).await?;
         self.target_unchanged(entry, target).await?;
         status(forge, &landing, CheckState::Success, &checked).await;

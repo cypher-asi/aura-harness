@@ -51,6 +51,7 @@ impl QueueState {
             }
             entry.status = MergeStatus::Queued;
             entry.started_at = None;
+            super::stage::clear_stages(entry);
             entry.updated_at = Some(now);
             entry.attempts = entry.attempts.saturating_sub(1);
             entry.detail = Some(why.to_string());

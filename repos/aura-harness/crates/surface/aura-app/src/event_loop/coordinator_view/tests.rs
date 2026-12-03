@@ -146,8 +146,9 @@ fn queue_status_has_what_the_queue_tab_shows() {
 }
 
 #[test]
-fn queue_status_says_how_long_an_entry_has_been_testing() {
-    let state = queue();
+fn queue_status_says_how_long_an_entry_has_been_testing_and_its_step() {
+    let mut state = queue();
+    state.mark_stage(aura_exec_merge_queue::Stage::Postgres, at(90));
     // The entry under test started at `at(50)`.
     let now = at(50 + 400 * 60);
     let status = queue_status("main", "r", &page(&state), &query(30), now);
@@ -161,12 +162,15 @@ fn queue_status_says_how_long_an_entry_has_been_testing() {
         .unwrap_or_default();
     assert_eq!(testing["testing_since"], at(50).to_rfc3339());
     assert_eq!(testing["testing_minutes"], 400);
+    assert_eq!(testing["step"], "postgres");
+    assert_eq!(testing["step_since"], at(90).to_rfc3339());
     let waiting = listed
         .iter()
         .find(|e| e["state"] == "queued")
         .cloned()
         .unwrap_or_default();
     assert!(waiting["testing_minutes"].is_null());
+    assert!(waiting["step"].is_null());
 }
 
 #[test]

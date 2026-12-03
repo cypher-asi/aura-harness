@@ -256,6 +256,13 @@ pub struct MergeEntry {
     /// [`crate::QueueState::finish`]; the entry stays `Failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<EntryId>,
+    /// The step of its run it is on now, while it runs
+    /// ([`crate::QueueState::mark_stage`])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<crate::progress::StageMark>,
+    /// How long each step of its last run took, in the order they came
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<crate::progress::StageTime>,
 }
 
 impl MergeEntry {
@@ -393,6 +400,14 @@ mod tests {
             }),
             parked_at: Some("feedc0de".to_string()),
             superseded_by: Some(EntryId::from_seq(9)),
+            stage: Some(crate::progress::StageMark {
+                stage: crate::progress::Stage::Postgres,
+                since: DateTime::from_timestamp(1_700_000_100, 0).unwrap_or_default(),
+            }),
+            stages: vec![crate::progress::StageTime {
+                stage: crate::progress::Stage::Building,
+                secs: 240,
+            }],
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);

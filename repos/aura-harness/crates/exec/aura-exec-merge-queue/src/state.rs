@@ -227,6 +227,7 @@ impl QueueState {
             .find(|entry| &entry.id == id && entry.status == MergeStatus::Running)?;
         entry.finished_at = Some(now);
         entry.updated_at = Some(now);
+        stage::close_stage(entry, now);
         match outcome {
             RunOutcome::Merged { merged, note, pr } => {
                 entry.status = MergeStatus::Merged;
@@ -246,6 +247,7 @@ impl QueueState {
             RunOutcome::Held(hold) => {
                 entry.status = MergeStatus::Queued;
                 entry.finished_at = None;
+                stage::clear_stages(entry);
                 entry.attempts = entry.attempts.saturating_sub(1);
                 entry.detail = Some(format!("waiting: {}", hold.reason));
                 let parked = hold.kind == HoldKind::TargetBroken;
@@ -288,6 +290,7 @@ impl QueueState {
             }
             entry.updated_at = Some(now);
             if entry.attempts >= max_attempts {
+                stage::close_stage(entry, now);
                 entry.status = MergeStatus::Failed;
                 entry.finished_at = Some(now);
                 entry.detail = Some(format!(
@@ -297,6 +300,7 @@ impl QueueState {
                 failed.push(entry.clone());
             } else {
                 entry.status = MergeStatus::Queued;
+                stage::clear_stages(entry);
                 entry.detail = Some("interrupted; queued again".to_string());
             }
         }
@@ -431,6 +435,8 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         failure: None,
         parked_at: None,
         superseded_by: None,
+        stage: None,
+        stages: Vec::new(),
     }
 }
 
@@ -441,12 +447,14 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.updated_at = Some(now);
     entry.attempts += 1;
     entry.detail = None;
+    stage::clear_stages(entry);
 }
 
 mod actions;
 mod batch;
 mod clear;
 mod import;
+mod stage;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;

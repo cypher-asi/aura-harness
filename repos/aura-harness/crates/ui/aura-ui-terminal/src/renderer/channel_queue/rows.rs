@@ -137,12 +137,18 @@ pub(super) fn entry_rows(
     let mut links = Vec::new();
     let title = title_row(ctx, (index, entry), state, &mut links);
     let branch = branch_row(ctx, (index, entry), state, &mut links);
-    let (said, due) = super::timing::state_text(entry, ctx.running, &ctx.look.now);
+    let (said, due) =
+        super::timing::state_text(ctx.queue, entry, (ctx.running, room(ctx)), &ctx.look.now);
     let timing = detail_row(ctx.width, "", &said, muted(ctx.theme, state), ctx.theme);
     let last = last_row(ctx, (index, entry), state, &mut links);
     let lines = vec![title, branch, timing, last];
     debug_assert_eq!(lines.len(), QUEUE_ROWS);
     EntryRows { lines, links, due }
+}
+
+/// Columns of the text of rows 2 to 4.
+const fn room(ctx: &RowCtx<'_>) -> usize {
+    ctx.width.saturating_sub(LEAD + ROW_INSET)
 }
 
 /// The fill and muted text of rows 2 to 4, lit as `state` says.
@@ -390,7 +396,8 @@ fn stop_reason(ctx: &RowCtx<'_>, entry: &MergeEntryView) -> Option<String> {
     }
 }
 
-/// Row 4: why the entry stopped ([`stop_reason`]); else its PR, a link
+/// Row 4: why the entry stopped ([`stop_reason`]); else, after a running
+/// entry's progress ([`super::progress::progress_text`]), its PR, a link
 /// underlined under the pointer, `on GitHub` for one the scan found and
 /// how many entries it overlaps; else its sha.
 fn last_row(
@@ -416,24 +423,28 @@ fn last_row(
     if !entry.overlaps.is_empty() {
         parts.push(format!("overlaps {}", entry.overlaps.len()));
     }
+    let (lead, mut parts) =
+        super::progress::after_progress((ctx.queue, entry), &ctx.look.now, room(ctx), parts);
     if parts.is_empty() {
         parts.push(entry.head.trim().to_string());
     }
     let mut line = detail_row(ctx.width, "", &parts.join(" · "), (bg, style), ctx.theme);
-    if let (Some(pr), Some(text)) = (pr, pr_text) {
+    let pr_shown = lead == 0 || parts.len() > 1;
+    if let (Some(pr), Some(text), true) = (pr, pr_text, pr_shown) {
         let key = QueueLink::Entry(index, 2);
         let width = line
             .spans
             .get(1)
             .map_or(0, Span::width)
+            .saturating_sub(lead)
             .min(display_width(&text));
         if ctx.look.hovered_link == Some(key) {
-            underline_start(&mut line, width);
+            underline_range(&mut line, lead, width);
         }
         links.push(RowLink {
             key,
             line: 3,
-            x: LEAD,
+            x: LEAD + lead,
             width,
             url: pr.to_string(),
         });
@@ -441,22 +452,32 @@ fn last_row(
     line
 }
 
-/// Underline the first `width` columns of a detail row's text.
-fn underline_start(line: &mut Line<'static>, width: usize) {
+/// Underline `width` columns of a detail row's text from column `from`.
+fn underline_range(line: &mut Line<'static>, from: usize, width: usize) {
     let Some(text) = line.spans.get(1).cloned() else {
         return;
     };
-    let mut used = 0;
-    let split = text
-        .content
-        .char_indices()
-        .find(|(_, c)| {
-            used += display_width(c.encode_utf8(&mut [0; 4]));
-            used > width
-        })
-        .map_or(text.content.len(), |(at, _)| at);
-    let (head, rest) = text.content.split_at(split);
-    let head = Span::styled(head.to_string(), underlined(text.style, true));
-    let rest = Span::styled(rest.to_string(), text.style);
-    line.spans.splice(1..2, [head, rest]);
+    let byte_at = |columns: usize| {
+        let mut used = 0;
+        text.content
+            .char_indices()
+            .find(|(_, c)| {
+                used += display_width(c.encode_utf8(&mut [0; 4]));
+                used > columns
+            })
+            .map_or(text.content.len(), |(at, _)| at)
+    };
+    let (start, end) = (byte_at(from), byte_at(from + width));
+    let piece = |range: std::ops::Range<usize>, style: Style| {
+        Span::styled(
+            text.content.get(range).unwrap_or_default().to_string(),
+            style,
+        )
+    };
+    let spans = [
+        piece(0..start, text.style),
+        piece(start..end, underlined(text.style, true)),
+        piece(end..text.content.len(), text.style),
+    ];
+    line.spans.splice(1..2, spans);
 }

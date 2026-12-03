@@ -5,6 +5,7 @@ use super::{GitIntegrator, Step, Stop};
 use crate::checks::{run_check_on, BASE_ENV, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::git;
+use crate::progress::Stage;
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
@@ -58,27 +59,21 @@ impl GitIntegrator {
         let mut passed = Vec::new();
         let mut flaky = None;
         let mut notes = Vec::new();
-        for (name, command) in [("build", &config.build), ("test", &config.test)] {
+        for (stage, command) in [
+            (Stage::Building, &config.build),
+            (Stage::Testing, &config.test),
+        ] {
             let Some(command) = command.as_deref() else {
                 continue;
             };
-            if let Err(failure) = run_check_on(
-                &worktree,
-                command,
-                config.check_timeout,
-                &log,
-                &self.check_env(target),
-            )
-            .await
-            {
-                let stop = check_failed(name, &failure);
-                // A hung check is not run again: a rerun would only hang
-                // too, and one cut off on the target would read as a
-                // broken target.
-                if name != "test" || failure.timed_out {
-                    return Err(stop);
-                }
-                flaky = Some(self.diagnose(command, &config, target, stop).await?);
+            self.mark(stage);
+            let name = if stage == Stage::Building {
+                "build"
+            } else {
+                "test"
+            };
+            if let Some(said) = self.run_one_check(name, command, (&config, target)).await? {
+                flaky = Some(said);
             }
             notes.extend(check_notes(&log).await);
             passed.push(name);
@@ -95,6 +90,31 @@ impl GitIntegrator {
             said.push_str(&format!("; {note}"));
         }
         Ok(said)
+    }
+
+    /// Run check `name`, `command`, of `config` on a merge onto `target`,
+    /// following its log for the steps it names; what its flaky tests
+    /// say when it passed only on a rerun.
+    async fn run_one_check(
+        &self,
+        name: &str,
+        command: &str,
+        (config, target): (&QueueConfig, &str),
+    ) -> Step<Option<String>> {
+        let worktree = self.repo.worktree();
+        let log = self.repo.check_log();
+        let env = self.check_env(target);
+        let ran = run_check_on(&worktree, command, config.check_timeout, &log, &env);
+        let Err(failure) = self.following(&log, ran).await else {
+            return Ok(None);
+        };
+        let stop = check_failed(name, &failure);
+        // A hung check is not run again: a rerun would only hang too,
+        // and one cut off on the target would read as a broken target.
+        if name != "test" || failure.timed_out {
+            return Err(stop);
+        }
+        Ok(Some(self.diagnose(command, config, target, stop).await?))
     }
 
     /// The config with the checks of the target commit `target`'s config

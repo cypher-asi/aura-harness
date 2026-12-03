@@ -174,6 +174,19 @@ With the runner on, the hub:
    finish beats a wait). The Queue tab, the agent
    notices and the overlap warnings read that copy, so they behave the
    same whether the runner or the hub lands.
+
+   The import never takes a `running` record: a running entry in the
+   hub's file would read as the hub's own run to recovery, to the
+   hand-back and to the queue's busy check. So the runner's running
+   entries are kept apart, in memory (`MergeQueue::mirror`), and
+   `MergeQueue::page` shows the hub's waiting entry of the same branch
+   and head running, with the runner's start, attempts and step, under
+   the hub's id. A change of what runs, or of its step, is announced, so
+   the QUEUE tab's live progress follows the runner within one poll
+   (`docs/software-factory.md` §5, Live progress). The overlay is dropped
+   2 minutes after the last poll, and at once when the runner is stopped
+   (`MergeQueue::forget_mirrored_runs`); `entries()` and the file never
+   see it.
 3. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no

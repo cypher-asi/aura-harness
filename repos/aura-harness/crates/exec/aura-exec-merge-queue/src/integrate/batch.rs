@@ -112,6 +112,7 @@ impl GitIntegrator {
     /// Fetch the target and every entry's branch; returns the target's
     /// tip. Without a remote, the local target's tip.
     async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
+        self.mark(crate::progress::Stage::Merging);
         let target = &self.config.target;
         let (reference, remote) = match entries.first().and_then(|e| e.remote.as_deref()) {
             Some(remote) => (TARGET_REF.to_string(), remote),
@@ -259,6 +260,7 @@ impl GitIntegrator {
             return Ok(BatchOutcome::Single);
         };
         let tip = last.merged.as_str();
+        self.mark(crate::progress::Stage::Landing);
         if let Some(forge) = forge {
             for link in chain {
                 self.push_to_branch(&link.entry, &link.merged).await?;

@@ -41,6 +41,7 @@ mod channel_queue_clear;
 mod channel_queue_days;
 mod channel_queue_links;
 mod channel_queue_paging;
+mod channel_queue_progress;
 mod channel_queue_rows;
 mod channel_side_toggle;
 mod channel_tasks;

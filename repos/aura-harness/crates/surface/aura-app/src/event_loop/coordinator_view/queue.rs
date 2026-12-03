@@ -91,6 +91,8 @@ pub(crate) fn entry_json(entry: &MergeEntry, now: DateTime<Utc>) -> Value {
         "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
         "testing_since": testing.map(|(since, _)| since.to_rfc3339()),
         "testing_minutes": testing.map(|(_, minutes)| minutes),
+        "step": testing.and(entry.stage).map(|mark| mark.stage.key()),
+        "step_since": testing.and(entry.stage).map(|mark| mark.since.to_rfc3339()),
         "merged": entry.merged.as_deref().map(short),
         "detail": entry.detail,
         "failure": failure,

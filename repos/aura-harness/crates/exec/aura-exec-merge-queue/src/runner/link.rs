@@ -299,6 +299,8 @@ impl RunnerLink {
                 .map(|_| ()),
             Err(_) => Ok(()),
         };
+        // The runner runs nothing for the hub any more.
+        self.local.forget_mirrored_runs();
         self.gate.store(true, Ordering::SeqCst);
         released.map_err(StopError::Runner)?;
         imported.map_err(StopError::Queue)

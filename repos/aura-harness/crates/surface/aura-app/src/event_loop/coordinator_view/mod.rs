@@ -64,7 +64,8 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
             QUEUE_STATUS_TOOL_NAME,
             "Read your channel's merge queue as its QUEUE tab shows it: each entry's id, PR, \
              branch, owner, state (queued, testing, landed, failed, parked), times, merge commit \
-             and why it failed; what is under test and for how many minutes; whether main is broken; recent landings. \
+             and why it failed; what is under test, its step (merging, building, testing, postgres, \
+             landing) and for how many minutes; whether main is broken; recent landings. \
              Read-only.",
             serde_json::json!({
                 "type": "object",

@@ -9,6 +9,7 @@ pub(super) mod channels;
 pub(super) mod hud;
 pub(super) mod integrations;
 pub(super) mod mail;
+pub(super) mod merge_progress;
 pub(super) mod merge_queue;
 pub(super) mod messages;
 pub(super) mod plans;

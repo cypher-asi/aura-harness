@@ -29,6 +29,7 @@ fn lease_lost() -> Hold {
 impl GitIntegrator {
     /// Move the target branch from `target` to `landing`.
     pub(super) async fn land(&self, entry: &MergeEntry, landing: &str, target: &str) -> Step<()> {
+        self.mark(crate::progress::Stage::Landing);
         let branch = format!("refs/heads/{}", self.config.target);
         let Some(remote) = entry.remote.as_deref() else {
             return self.land_local(&branch, landing, target).await;

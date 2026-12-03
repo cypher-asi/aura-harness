@@ -20,6 +20,7 @@ mod runner_hold;
 mod runner_hub;
 mod runner_link;
 mod scan;
+mod stages;
 mod support;
 mod target_and_worktree;
 mod union_conflicts;

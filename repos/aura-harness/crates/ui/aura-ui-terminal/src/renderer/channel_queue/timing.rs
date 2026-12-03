@@ -1,13 +1,16 @@
 //! The third row of a QUEUE entry: its state and when, as people say
-//! it (`components::relative_time`): `queued 3 minutes ago`, `parked ·
-//! queued 3 minutes ago`, `testing · 2 min` (from when it last started,
-//! else when it was queued), `testing in batch of 3 · 2 min` while more
-//! entries run with it, `landed 5 minutes ago · merge b9905703`, `failed
-//! 5 minutes ago · attempt 2`. Each says how long until it reads
-//! differently, so the tab redraws then.
+//! it (`components::relative_time`): `queued 3 minutes ago`, `#2 in line
+//! · ~12 min wait · queued 3 minutes ago` ([`super::progress`]), `parked
+//! · queued 3 minutes ago`, `testing · 2 min` (from when it last started,
+//! else when it was queued), `running tests · 2 min` once the queue says
+//! its step, `testing in batch of 3 · 2 min` or `batch of 3 · building ·
+//! 2 min` while more entries run with it, `landed 5 minutes ago · merge
+//! b9905703`, `failed 5 minutes ago · attempt 2`. Each says how long
+//! until it reads differently, so the tab redraws then.
 
+use super::progress::{fit, line_text, LIVE_DUE};
 use crate::components::{parse_time, relative_time, relative_time_changes};
-use crate::events::{MergeEntryView, MergeStateView};
+use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
 use chrono::{DateTime, Local};
 use std::time::Duration;
 
@@ -51,11 +54,66 @@ fn with(word: &str, said: Option<String>) -> String {
     said.map_or_else(|| word.to_string(), |said| format!("{word} {said}"))
 }
 
-/// Row 3 of `entry`: its state and timing, `running` entries running
-/// now (more than one a batch), and how long until it reads differently.
+/// Keep `next` in `due` if it comes before the soonest time so far.
+fn due_in(due: &mut Option<Duration>, next: Duration) {
+    *due = Some(due.map_or(next, |soonest| soonest.min(next)));
+}
+
+/// What a running entry is doing: its step when the queue said it, in a
+/// batch when `running` (more than one) run together.
+fn doing(entry: &MergeEntryView, running: usize) -> String {
+    let step = entry
+        .step
+        .as_ref()
+        .map(|step| step.label.trim())
+        .filter(|label| !label.is_empty());
+    match (step, running > 1) {
+        (Some(step), true) => format!("batch of {running} · {step}"),
+        (Some(step), false) => step.to_string(),
+        (None, true) => format!("testing in batch of {running}"),
+        (None, false) => "testing".to_string(),
+    }
+}
+
+/// Row 3 of running `entry` of `queue`: what it does and for how long,
+/// in `room` columns, `running` running together. A step in a batch
+/// gives the batch up first; without a step it reads as it always did.
+fn running_text(
+    (queue, entry): (&MergeQueueView, &MergeEntryView),
+    (running, room): (usize, usize),
+    now: &DateTime<Local>,
+    due: &mut Option<Duration>,
+) -> String {
+    let since = entry
+        .started_at
+        .as_deref()
+        .or(Some(entry.queued_at.as_str()));
+    let batch = doing(entry, running);
+    if queue.estimate.is_some() {
+        // Its progress bar moves on row 4.
+        due_in(due, LIVE_DUE);
+    }
+    match running_for(since, now, due) {
+        Some(ran) if entry.step.is_some() => {
+            let alone = doing(entry, 1);
+            fit(
+                room,
+                vec![format!("{batch} · {ran}"), format!("{alone} · {ran}")],
+            )
+        }
+        Some(ran) => format!("{batch} · {ran}"),
+        None => batch,
+    }
+}
+
+/// Row 3 of `entry` of `queue`, in `room` columns: its state and timing,
+/// `running` entries running now (more than one a batch), and how long
+/// until it reads differently. A place in line, or a step in a batch,
+/// leaves out what doesn't fit (when it was queued, the batch) first.
 pub(super) fn state_text(
+    queue: &MergeQueueView,
     entry: &MergeEntryView,
-    running: usize,
+    (running, room): (usize, usize),
     now: &DateTime<Local>,
 ) -> (String, Option<Duration>) {
     let mut due = None;
@@ -66,20 +124,16 @@ pub(super) fn state_text(
             let queued = with("queued", said_at(queued(), now, &mut due));
             if entry.parked {
                 format!("parked · {queued}")
+            } else if let Some((line, moves)) = line_text(queue, entry, now) {
+                if moves {
+                    due_in(&mut due, LIVE_DUE);
+                }
+                fit(room, vec![format!("{line} · {queued}"), line])
             } else {
                 queued
             }
         }
-        MergeStateView::Running => {
-            let since = entry.started_at.as_deref().or_else(queued);
-            let batch = if running > 1 {
-                format!("testing in batch of {running}")
-            } else {
-                "testing".to_string()
-            };
-            let ran = running_for(since, now, &mut due);
-            ran.map_or_else(|| batch.clone(), |ran| format!("{batch} · {ran}"))
-        }
+        MergeStateView::Running => running_text((queue, entry), (running, room), now, &mut due),
         MergeStateView::Merged => {
             let landed = with("landed", said_at(finished, now, &mut due));
             match entry.merged.as_deref().filter(|sha| !sha.trim().is_empty()) {

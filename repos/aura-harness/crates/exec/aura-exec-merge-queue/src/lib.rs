@@ -39,6 +39,7 @@
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
 //!   asks for it, and narrowing down a failed one.
+//! - [`progress`]: the step a running entry is on, and how long runs take.
 
 mod batch;
 pub mod changelog;
@@ -69,6 +70,7 @@ pub mod lease;
 mod lock;
 pub mod overlap;
 mod processor;
+mod progress;
 mod repo;
 mod report;
 mod resolve;
@@ -89,6 +91,10 @@ pub use error::QueueError;
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
+pub use progress::{
+    stage_in_line, RunTimes, Stage, StageEstimate, StageMark, StageTime, MEASURED_RUNS,
+    RECENT_RUNS, STAGE_PREFIX,
+};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use state::{
     Acted, Cleared, Enqueued, HistoryMark, Paused, QueueAction, QueueState, Refused, RunOutcome,

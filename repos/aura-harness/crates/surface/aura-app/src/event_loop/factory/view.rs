@@ -6,7 +6,9 @@ use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView};
 /// The view of `entries` (oldest first) of the queue of the repo at
 /// `repo`, merging into `target`, with `older` finished merges not in
 /// them and the repo's page on GitHub, `web`: newest first, each open
-/// entry with the work it overlaps ([`super::overlap::entry_overlaps`]).
+/// entry with the work it overlaps ([`super::overlap::entry_overlaps`]),
+/// each running one with its step and each waiting one with its place in
+/// line, and how long runs take ([`super::live_view`]).
 pub(crate) fn queue_view(
     target: &str,
     repo: &str,
@@ -15,12 +17,16 @@ pub(crate) fn queue_view(
     web: Option<String>,
 ) -> MergeQueueView {
     let mut overlaps = super::overlap::entry_overlaps(entries, repo);
+    let positions = super::live_view::positions(entries);
+    let estimate = super::live_view::estimate_view(entries);
     let entries = entries
         .iter()
         .rev()
         .map(|entry| {
             let mut view = entry_view(entry);
             view.overlaps = overlaps.remove(&entry.id).unwrap_or_default();
+            view.step = super::live_view::step_view(entry, target);
+            view.position = positions.get(&entry.id).copied();
             view
         })
         .collect();
@@ -34,6 +40,7 @@ pub(crate) fn queue_view(
         paused: None,
         cleared: None,
         runner: None,
+        estimate: Some(estimate),
     }
 }
 
@@ -63,6 +70,8 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         pr: entry.pr.as_ref().map(|pr| pr.url.clone()),
         parked: entry.parked_at.is_some(),
         found_on_github: entry.origin.found_on_github,
+        step: None,
+        position: None,
     }
 }
 
@@ -186,11 +195,20 @@ mod tests {
         );
         let view = queue_view("main", "/repo", &state.entries, 0, None);
         assert_eq!(view.entries[0].started_at, None, "not run yet");
+        assert_eq!(view.entries[0].position, Some(1), "next in line");
+        assert_eq!(view.estimate.as_ref().map(|e| e.samples), Some(0));
         let started = chrono::Utc::now();
         let claimed = state.claim_next(started).unwrap();
         assert_eq!(claimed.started_at, Some(started));
+        state.mark_stage(aura_exec_merge_queue::Stage::Merging, started);
         let view = queue_view("main", "/repo", &state.entries, 0, None);
         assert_eq!(view.entries[0].state, MergeStateView::Running);
+        assert_eq!(view.entries[0].position, None, "out of line once it runs");
+        let step = view.entries[0]
+            .step
+            .as_ref()
+            .map(|step| step.label.as_str());
+        assert_eq!(step, Some("merging with main"));
         assert_eq!(
             view.entries[0].started_at.as_deref(),
             Some(started.to_rfc3339().as_str())

@@ -22,10 +22,12 @@
 //! `← QUEUE` goes back to the list, as Esc does. A broken target's
 //! `BROKEN` comes first, then the entry: its state and sha, its branch
 //! (a link to it on GitHub when the repo is there), the tests that failed
-//! it and their output right under its branch, then its facts and what
+//! it and their output right under its branch, a running one's step and
+//! progress and a waiting one's place in line, then its facts and what
 //! can be done to it, each action a link. The pointer on a time shows it
 //! in full; on the agent it is the chat's agent link.
 
+use super::progress::{line_text, progress_text, LIVE_DUE};
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{entry_actions, QUEUE_BACK_LINK};
@@ -102,6 +104,7 @@ fn entry_lines(
         None => {}
     }
     failure_first(info, entry, theme);
+    live_facts(info, queue, entry, marks);
     entry_facts(info, entry, marks);
     action_lines(info, entry, marks);
 }
@@ -138,6 +141,36 @@ fn failure_first(info: &mut Info<'_>, entry: &MergeEntryView, theme: &Theme) {
             .take(EXCERPT_LINES)
             .map(|line| Line::styled(truncate_line(line, room), style));
         info.indented(lines);
+    }
+}
+
+/// A running entry's step and progress, a waiting one's place in line
+/// ([`super::progress`]); the document redraws while they move.
+fn live_facts(
+    info: &mut Info<'_>,
+    queue: Option<&MergeQueueView>,
+    entry: &MergeEntryView,
+    marks: &mut Marks<'_>,
+) {
+    let step = entry.step.as_ref().map(|step| step.label.trim());
+    if let Some(step) =
+        step.filter(|step| entry.state == MergeStateView::Running && !step.is_empty())
+    {
+        info.fact("Step", step, Value::Plain);
+    }
+    let Some(queue) = queue else {
+        return;
+    };
+    let now = marks.look.now;
+    if let Some(progress) = progress_text(queue, entry, &now, usize::MAX) {
+        info.fact("Progress", &progress, Value::Plain);
+        marks.due_in(LIVE_DUE);
+    }
+    if let Some((line, moves)) = line_text(queue, entry, &now) {
+        info.fact("In line", &line, Value::Plain);
+        if moves {
+            marks.due_in(LIVE_DUE);
+        }
     }
 }
 

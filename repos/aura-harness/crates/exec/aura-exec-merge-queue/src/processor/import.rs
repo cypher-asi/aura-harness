@@ -1,6 +1,7 @@
 //! Taking in another queue's entries at a hand-off, and mirroring the
 //! queue a runner lands (`docs/merge-queue-runner.md` §4).
 
+use super::page::MirroredRuns;
 use super::{MergeQueue, QueueEvent};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::error::QueueError;
@@ -28,7 +29,10 @@ impl MergeQueue {
     /// [`QueueEvent::Finished`], and its `hold`, when new, as
     /// [`QueueEvent::Held`] for the entries it holds, so this process's
     /// notices and broken-target reports go on as if it had landed them.
-    /// Returns the entries this queue lacked.
+    /// Its running entries are kept apart, not saved: [`Self::page`]
+    /// shows them running, with their step, and a change of what runs or
+    /// of its step is announced as [`QueueEvent::Changed`]. Returns the
+    /// entries this queue lacked.
     ///
     /// # Errors
     /// The queue can't be saved.
@@ -37,6 +41,12 @@ impl MergeQueue {
         entries: Vec<MergeEntry>,
         hold: Option<Hold>,
     ) -> Result<Vec<EntryId>, QueueError> {
+        let running: Vec<MergeEntry> = entries
+            .iter()
+            .filter(|entry| entry.status == MergeStatus::Running)
+            .cloned()
+            .collect();
+        self.mirror_runs(running);
         let imported = self.take_in(entries).await?;
         self.announce_finished(imported.finished);
         if let Some(hold) = self.new_hold(hold) {
@@ -48,6 +58,33 @@ impl MergeQueue {
             }
         }
         Ok(imported.added)
+    }
+
+    /// Stop showing what the mirrored queue runs (its runner stopped):
+    /// the entries show as this queue's file has them.
+    pub fn forget_mirrored_runs(&self) {
+        let forgotten = std::mem::take(&mut *self.mirrored_runs());
+        if !forgotten.entries.is_empty() {
+            self.announce(QueueEvent::Changed);
+        }
+    }
+
+    /// Keep `running`, what the mirrored queue runs now; announce it when
+    /// what it shows changed.
+    fn mirror_runs(&self, running: Vec<MergeEntry>) {
+        let fresh = MirroredRuns {
+            at: Some(Utc::now()),
+            entries: running,
+        };
+        let changed = {
+            let mut runs = self.mirrored_runs();
+            let changed = runs.shown() != fresh.shown();
+            *runs = fresh;
+            changed
+        };
+        if changed {
+            self.announce(QueueEvent::Changed);
+        }
     }
 
     async fn take_in(&self, entries: Vec<MergeEntry>) -> Result<Imported, QueueError> {

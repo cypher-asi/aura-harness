@@ -17,6 +17,7 @@
 mod conflicts;
 pub(crate) mod flow;
 pub(crate) mod hooks;
+mod live_view;
 pub(crate) mod notes;
 pub(crate) mod observe;
 pub(crate) mod overlap;

@@ -98,7 +98,7 @@ impl Processor {
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         tracing::info!(entries = %ids.join(", "), "Merging a batch");
         let limit = queue.inner.limits.entry_timeout;
-        let integrating = queue.inner.integrator.integrate_batch(&entries);
+        let integrating = self.marking_stages(queue.inner.integrator.integrate_batch(&entries));
         let outcome = match tokio::time::timeout(limit, integrating).await {
             Ok(outcome) => outcome,
             Err(_) => {

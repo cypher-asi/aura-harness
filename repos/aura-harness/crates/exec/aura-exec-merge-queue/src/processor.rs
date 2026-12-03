@@ -106,6 +106,9 @@ struct Inner {
     /// The hold last mirrored from another queue, announced once
     /// ([`MergeQueue::mirror`])
     mirrored_hold: std::sync::Mutex<Option<Hold>>,
+    /// The entries another queue (the cloud runner) runs, as its last
+    /// mirror had them: [`MergeQueue::page`] shows them running
+    mirrored_runs: std::sync::Mutex<page::MirroredRuns>,
 }
 
 impl MergeQueue {
@@ -132,6 +135,7 @@ impl MergeQueue {
             integrator,
             limits,
             mirrored_hold: std::sync::Mutex::new(None),
+            mirrored_runs: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -191,8 +195,17 @@ impl MergeQueue {
     /// The live entries and the newest `finished` finished ones, oldest
     /// first, from the queue file and then its history; and how many
     /// finished entries are older still. What this process saw last when
-    /// the files can't be read (logged).
+    /// the files can't be read (logged). An entry the runner this queue
+    /// mirrors runs shows running there, with its step
+    /// ([`page::with_mirrored_runs`]); the file keeps it waiting.
     pub async fn page(&self, finished: usize) -> QueuePage {
+        let page = self.file_page(finished).await;
+        let runs = self.mirrored_runs().clone();
+        page::with_mirrored_runs(page, &runs, Utc::now())
+    }
+
+    /// [`Self::page`] as the files have it.
+    async fn file_page(&self, finished: usize) -> QueuePage {
         let store = self.inner.store.clone();
         let read = blocking(move || {
             let (state, _) = store.load()?;
@@ -261,6 +274,13 @@ impl MergeQueue {
         Ok(result)
     }
 
+    fn mirrored_runs(&self) -> std::sync::MutexGuard<'_, page::MirroredRuns> {
+        self.inner
+            .mirrored_runs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn announce(&self, event: QueueEvent) {
         // `send` fails only with no one listening, which is fine: the
         // file has the change, and a listener reads it when it comes.
@@ -319,11 +339,11 @@ impl Processor {
         queue.announce(QueueEvent::Changed);
         tracing::info!(entry = %entry.id, branch = %entry.branch, head = %entry.short_head(), "Merging");
         let limit = queue.inner.limits.entry_timeout;
-        let outcome =
-            match tokio::time::timeout(limit, queue.inner.integrator.integrate(&entry)).await {
-                Ok(outcome) => outcome,
-                Err(_) => self.timed_out(&entry, limit).await,
-            };
+        let integrating = self.marking_stages(queue.inner.integrator.integrate(&entry));
+        let outcome = match tokio::time::timeout(limit, integrating).await {
+            Ok(outcome) => outcome,
+            Err(_) => self.timed_out(&entry, limit).await,
+        };
         let id = entry.id.clone();
         let held = match &outcome {
             RunOutcome::Held(hold) => Some(hold.clone()),
@@ -423,9 +443,12 @@ mod actions;
 mod batch;
 mod import;
 mod lease;
+#[cfg(test)]
+mod mirror_tests;
 mod page;
 #[cfg(test)]
 mod recovery_tests;
+mod stages;
 mod supervise;
 #[cfg(test)]
 mod tests;

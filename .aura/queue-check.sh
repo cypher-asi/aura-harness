@@ -65,6 +65,12 @@
 # or podman they skip, with a note in the queue's result; a build needs
 # no database.
 #
+# Before aura-db's own tests, when that Postgres came up, the test check
+# prints `queue-check: stage: postgres` on a line of its own: the queue
+# follows the check's log for such lines and shows the step in the
+# QUEUE tab ("Postgres live tests"). Only known keys count; the queue's
+# own steps (merging, building, testing, landing) need no line.
+#
 # Run from anywhere; exits with the first failing check's status.
 
 set -euo pipefail
@@ -459,6 +465,9 @@ if $db; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
         echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
+        if [[ "$check" == test && -n "${AURA_DB_TEST_URL:-}" ]]; then
+            echo "queue-check: stage: postgres"
+        fi
         if [[ "$check" == build ]]; then
             cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
         else

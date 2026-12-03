@@ -53,6 +53,7 @@ impl QueueState {
                     if entry.status == MergeStatus::Running {
                         entry.status = MergeStatus::Queued;
                         entry.started_at = None;
+                        super::stage::clear_stages(&mut entry);
                     }
                     entry.updated_at = Some(now);
                     imported.added.push(entry.id.clone());
