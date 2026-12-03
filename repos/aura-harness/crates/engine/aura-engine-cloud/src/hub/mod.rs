@@ -79,6 +79,7 @@ mod outbound;
 mod outcomes;
 mod persist;
 mod place;
+mod place_snapshot;
 pub mod plans;
 mod previews;
 mod pull;
