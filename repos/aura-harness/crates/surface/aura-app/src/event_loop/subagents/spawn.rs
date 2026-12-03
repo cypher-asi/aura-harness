@@ -297,19 +297,22 @@ impl AgentHub {
         request: &SubagentDispatchRequest,
         definition: &AgentDefinition,
     ) -> Result<(RegisteredAgent, AgentSession), String> {
-        let (instance, folder) = {
+        let instance = {
             let mut registry = lock(&self.registry);
             let parent = registry
                 .find(request.parent_agent_id)
                 .map(|a| a.zns_id.clone());
-            let instance = registry
+            registry
                 .create_instance(&definition.name, parent)
                 .map_err(anyhow::Error::from)
-                .map_err(|e| format!("registering {} instance: {e:#}", definition.name))?;
-            let folder = registry.project_folder(instance.agent_id());
-            (instance, folder)
+                .map_err(|e| format!("registering {} instance: {e:#}", definition.name))?
         };
         crate::event_loop::channels::join_or_warn(self, &instance);
+        // Read only now: joining a local channel gives a new member a
+        // worktree of its own, and its first session must run there, not
+        // in the folder of the agent that spawned it.
+        let folder = crate::event_loop::agents::session_folder(self, instance.agent_id())
+            .map_err(|e| format!("opening {}: {e}", instance.name))?;
         let session = self
             .factory
             .open(&instance, request.parent_chain.clone(), folder)

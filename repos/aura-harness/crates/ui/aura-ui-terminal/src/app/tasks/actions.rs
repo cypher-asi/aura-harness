@@ -47,11 +47,17 @@ impl App {
     }
 
     /// Show agent `agent_id`, called `name`, in the chat. A member of the
-    /// open channel opens as its MEMBERS row does, as a member's chat in
-    /// the channel; any other agent takes the agent app to it. An empty
-    /// id opens nothing.
+    /// open channel, archived or not, opens as a click on its MEMBERS row
+    /// does ([`Self::open_channel_member`]): its row is highlighted and
+    /// its chat shows in the channel, with nothing to ask when it is on
+    /// screen already. Any other agent takes the agent app to it, or says
+    /// it is already open. An empty id opens nothing.
     pub(in crate::app) fn open_assigned_agent(&mut self, agent_id: &str, name: &str) {
         if agent_id.is_empty() {
+            return;
+        }
+        if let Some(index) = self.channel_member_index(agent_id) {
+            self.open_channel_member(index);
             return;
         }
         if agent_id == self.active_agent_id {
@@ -61,13 +67,7 @@ impl App {
             )));
             return;
         }
-        let member = self
-            .open_channel()
-            .and_then(|channel| channel.members.iter().position(|m| m.id == agent_id));
-        match member {
-            Some(index) => self.open_channel_member(index),
-            None => self.request_agent_switch(agent_id.to_string()),
-        }
+        self.request_agent_switch(agent_id.to_string());
     }
 
     /// The agent doing todo `todo` of plan `plan`, as `(id, name)`: the

@@ -6,6 +6,7 @@ use aura_core_types::{ToolDefinition, ToolResult};
 use tracing::{info, warn};
 
 use super::branches::{agent_code, start_task_branch, task_branch};
+use super::checkout::{check_tool, Act};
 use super::push::current_branch;
 use super::sandbox::{opt_str, push_branch_for, str_arg, workspace_timeout};
 use crate::error::ToolError;
@@ -57,8 +58,9 @@ impl Tool for GitStartTaskTool {
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
-        let workspace = ctx.sandbox.root().to_path_buf();
         let task = str_arg(&args, "task").map_err(ToolError::from)?;
+        check_tool(ctx, Act::Other).await?;
+        let workspace = ctx.sandbox.root().to_path_buf();
         let target = match opt_str(&args, "target") {
             Some(target) => target.to_string(),
             None => aura_exec_merge_queue::resolve_target(&workspace).await,

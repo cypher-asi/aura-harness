@@ -150,7 +150,7 @@ That's the same path cloud agents push with today.
 | Route | What it does |
 |---|---|
 | `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
-| `POST /v1/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head |
+| `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
@@ -169,12 +169,25 @@ With the runner on, the hub:
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
    second entry.
-2. **Mirrors the runner.** It polls `page` and imports what it reads into
-   its local copy (`QueueState::import`: the record changed last wins, a
-   finish beats a wait). The Queue tab, the agent
-   notices and the overlap warnings read that copy, so they behave the
-   same whether the runner or the hub lands.
-3. **Doesn't land.** Its local processor's lease is gated
+2. **Mirrors the runner.** It polls `page` and mirrors what it reads
+   into its local copy (`QueueState::mirror`): the runner's state wins,
+   so the entry it tests shows as testing, with its start time, marked
+   `tested_by` the runner's lease owner. The hub never recovers such a
+   run as its own; it puts it back to wait only once it lands itself.
+   A branch left waiting twice keeps its newest push; the older entry
+   fails as superseded by it. The Queue tab, the agent notices and the
+   overlap warnings read that copy, so they behave the same whether the
+   runner or the hub lands, and each open entry says what it waits for
+   (`waits`): `being built and tested on the cloud runner`, `next, after
+   q15 finishes testing`, `waits behind q16 and 2 more`.
+3. **Names the entries.** Every push it sends carries the hub's id, and
+   the runner's copy takes it; an entry queued before (or one whose id
+   the runner had given to another) gets the hub's id on the next poll
+   (`RunnerLink::match_ids`, through `handoff`), unless it is already
+   under test, whose id can't change mid-run: a change by hand on it is
+   answered in the hub's id. So `q808` is `q808` in the tab, in
+   `queue_status` and in the runner's answers.
+4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
    fallback (`RunnerLink::without_fallback`): a runner that misses polls
@@ -223,6 +236,24 @@ that could leak from a public repo.
   lease. Clocks only decide when a lease may be taken over.
 - **Release.** The holder pushes a lease commit with `expires_at` in the
   past, again as a compare and swap.
+- **Never held for good.** A holder that stops renewing without
+  releasing (a crash, a machine gone, a hub closed) loses the lease at
+  `expires_at` plus the skew: the next claim of any other owner that may
+  take leases (a runner, or a hub whose gate is open) takes it at
+  `epoch + 1`. This was checked against the code and is tested
+  (`tests/it/lease.rs`). The one way it could be held for good was a
+  lease commit whose message isn't a lease record (written by hand, or
+  by another version): every claim failed to read it. Such a lease is now
+  held by `unreadable` until 10 minutes (the ttl) after its commit's
+  committer time, then taken like any expired lease
+  (`lease::UNREADABLE_OWNER`).
+- **One hub queue per repo.** A hub opens one queue, and so one
+  `RunnerHook` and one lease owner, per repo: separate clones of the repo
+  share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
+  "One queue per repo"). A
+  second hub queue of the same repo started the runner again every two
+  minutes, each start replacing the runner's token, which knocked out
+  the other queue's and filled the log with `401 Unauthorized`.
 
 A repo with no remote (a local target) has no runner and no lease; its
 local `ProcessorLock` is enough, as today.
