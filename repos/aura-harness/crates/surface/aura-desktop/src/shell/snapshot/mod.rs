@@ -10,6 +10,7 @@
 //! each screen with [`crate::gpu`] as well, and check it against the CPU
 //! rasterizer's picture of the same quads.
 
+mod agents_tabs;
 mod fixtures;
 mod flows;
 mod gaps;
