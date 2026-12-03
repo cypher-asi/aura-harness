@@ -79,6 +79,7 @@ mod reply_footer;
 mod roster;
 mod running_group_fold;
 mod section_headings;
+mod sent_to_top;
 mod side_panel;
 mod side_panel_tabs;
 mod sign_ins;

@@ -910,12 +910,27 @@ under a fold arrow, then the timeline, newest first.
   Before any call has been counted, USED is the loop's estimate, and it
   says so. `/context text` writes the old report into the chat.
 
-- The conversation is inset two columns, starts a row below the border
-  and runs at most 110 columns wide.
-- **Room below**: once the conversation reaches the bottom, a quarter of
-  the chat's rows stay blank under its last line, so new text scrolls up
-  with space below it instead of running into the border. The terminal
+- **Side padding** (`renderer/chat_panel/text_area.rs`): the
+  conversation's text column is the body less two columns a side (one
+  below 40 columns), at most 110 columns wide, then 17% narrower
+  (rounded to a column) and centered, so the blank space on either side
+  matches. It starts a row below the border. Inside the column: a sent
+  message's frame sits two columns outside it on each side with its
+  text on the column's first cell; prose, list markers and a code box's
+  left border sit on the column's first cell, and the code's text two
+  cells in; a group of steps' arrow sits two cells in.
+- **Room below**: once the conversation reaches it, a quarter of the
+  chat's rows (rounded down) stays blank under its last line, so new
+  text scrolls up with space below it instead of running into the
+  border. It has been a quarter since the rule began. The terminal
   pane's output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat so the message sits
+  at the top, under its frame's border, even when the chat was scrolled
+  up. The reply streams in below it and the view holds still. Once the
+  reply's last line reaches the blank room below, the chat follows the
+  end with that room kept blank, and the sent message scrolls up off
+  the top. Nothing jumps where one gives way to the other. A chat with
+  nothing sent yet starts at its first message.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1422,6 +1437,19 @@ The words of a row's badge (plan mode's `(P)`, another user's name,
 so they follow the name as it is set instead of keeping the columns
 after its cells; a shape, such as BENCH's fold chevron, keeps to its
 cells.
+
+The native chat (`docs/desktop-native-chat.md`) sets its text in the
+chat's column as the grid lays it out (`HostedChat::text`): the same
+side padding, width limit and centering, so its lines wrap where the
+grid's do: in pixels, the column's left edge is its first cell's
+(column times the cell width) and its right edge its last cell's. A
+sent message's band reaches two cells past the column on each side, as
+the grid's frame does; a code box spans the column with its text and
+copy button two cells in; a step's row is painted from the column's
+first cell, as the grid's. It keeps the same blank room below
+(`HostedChat::room`, a quarter of the chat's rows) when it sits on the
+end, while a reply streams and after the window is resized, and follows
+the **Sending** rule above.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen

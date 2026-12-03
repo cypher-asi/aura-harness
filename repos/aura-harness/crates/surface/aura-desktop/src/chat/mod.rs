@@ -16,6 +16,7 @@ pub mod input;
 pub mod layout;
 mod look;
 mod paint;
+mod pixels;
 mod scroll;
 pub mod select;
 #[cfg(test)]

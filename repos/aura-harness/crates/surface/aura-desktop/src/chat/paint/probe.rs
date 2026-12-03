@@ -47,6 +47,11 @@ impl ChatPainter {
         (self.shown.iter()).find_map(|(shown, top)| (*shown == id).then_some(*top))
     }
 
+    /// The bottom of block `id` as last painted, in the window.
+    pub fn bottom_of(&self, id: u64) -> Option<f32> {
+        Some(self.top_of(id)? + self.blocks.get(&id)?.painted.height)
+    }
+
     /// A point of the window where `want` is under the pointer, scanning
     /// what was painted two pixels at a time.
     pub fn find(&self, want: impl Fn(&ChatHit) -> bool) -> Option<Point> {

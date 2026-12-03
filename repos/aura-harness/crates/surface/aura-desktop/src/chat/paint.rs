@@ -14,6 +14,7 @@ use super::hits::{mark_in, ChatHit};
 use super::input::{InputCanvas, InputPainted, InputPen};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
+use super::pixels::{clip_into, pixels_of};
 use super::scroll::{place, Scroll};
 use super::select::{light, Mark};
 use super::thumbs::Thumbs;
@@ -134,7 +135,10 @@ impl ChatPainter {
         }
         self.start_fold(canvas);
         let space = Spacing::of(&metrics);
-        let [left, top, right, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
+        let [_, top, _, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
+        // The text keeps to the grid's column: the chat's side padding,
+        // width limit and centering.
+        let [left, _, right, _] = pixels_of(canvas.view.text, (origin, &metrics));
         let mut pen = Pen {
             text,
             layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
@@ -142,15 +146,18 @@ impl ChatPainter {
             palette,
             colors: canvas.colors,
             space,
-            left: left + space.pad,
-            width: (right - left - space.pad * 2.0).max(space.cell_w * 8.0),
+            left,
+            width: (right - left).max(space.cell_w * 8.0),
             thumbs: &mut self.thumbs,
         };
         let mut drawn = Layers::default();
         let tail = pen.mono(&canvas.view.tail, 0.0, &mut Layers::default());
+        // The working line comes a gap under the last block.
+        let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
         let scroll = Scroll {
             top,
-            bottom: bottom - tail,
+            bottom: bottom - under,
+            room: f32::from(canvas.view.room) * space.cell_h,
             slide: canvas.slide,
         };
         let (blocks, laid, folds, now) =
@@ -408,31 +415,4 @@ fn draw_placed(
         end = Some(top + folds.height(id, painted.height, now));
     }
     end
-}
-
-/// The pixels of `cells`, the grid's top left at `origin`: left, top,
-/// right and bottom.
-pub(super) fn pixels_of(cells: Rect, (origin, metrics): (Point, &Metrics)) -> [f32; 4] {
-    let (w, h) = (metrics.cell.width, metrics.cell.height);
-    let edge = |at: f32, cells: u16, size: f32| (at + f32::from(cells) * size).round();
-    [
-        edge(origin.x, cells.x, w),
-        edge(origin.y, cells.y, h),
-        edge(origin.x, cells.right(), w),
-        edge(origin.y, cells.bottom(), h),
-    ]
-}
-
-/// `drawn` cut to the pixels of `open`, into `out`.
-pub(super) fn clip_into(drawn: &Layers, open: &[[i32; 4]], out: &mut Layers) {
-    let cut = |quads: &[Quad], into: &mut Vec<Quad>| {
-        for quad in quads {
-            into.extend(
-                open.iter()
-                    .filter_map(|rect| crate::canvas::clipped(quad, *rect)),
-            );
-        }
-    };
-    cut(&drawn.under, &mut out.under);
-    cut(&drawn.over, &mut out.over);
 }

@@ -20,6 +20,7 @@ mod list_folds;
 mod lists;
 mod menus;
 mod native_chat;
+mod native_follow;
 mod native_input;
 mod support;
 mod taller_rows;
