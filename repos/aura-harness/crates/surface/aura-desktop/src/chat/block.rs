@@ -36,7 +36,7 @@ pub struct Pen<'a> {
 }
 
 /// A block painted, its top at 0.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Painted {
     pub layers: Layers,
     pub height: f32,

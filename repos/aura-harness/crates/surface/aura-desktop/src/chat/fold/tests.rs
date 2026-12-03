@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat::hits::SpotKind;
 use aura_ui_terminal::view::chat::BlockRole;
 use std::time::Duration;
 
@@ -147,4 +148,114 @@ fn a_request_is_taken_once_and_a_fold_over_is_dropped() {
     folds.start(&steps(7, "  ▾ Explored a.rs"), painted(10.0), t0);
     folds.take_request(t0 + TURN);
     assert!(folds.running.is_none());
+}
+
+/// Rows `0..n` painted, 10 pixels each, row `i` reached as attachment
+/// `first + i`.
+fn spotted(n: usize, first: usize) -> Painted {
+    let spots = (0..n)
+        .map(|row| {
+            #[allow(clippy::cast_precision_loss)]
+            let y = row as f32 * 10.0;
+            Spot {
+                rect: [0.0, y, 100.0, y + 10.0],
+                kind: SpotKind::Attachment { index: first + row },
+            }
+        })
+        .collect();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    let layers = rows(n as i32);
+    #[allow(clippy::cast_precision_loss)]
+    let height = n as f32 * 10.0;
+    Painted {
+        layers,
+        height,
+        spots,
+    }
+}
+
+/// The row of block 7, painted as `painted` with its top at 100, that a
+/// click `y` below its top reaches at `now`.
+fn row_hit(folds: &Folds, painted: &Painted, y: f32, now: Instant) -> Option<usize> {
+    let at = Point::new(50.0, 100.0 + y);
+    match folds.hit((7, painted, 100.0), at, now)? {
+        ChatHit::Attachment { block: 7, index } => Some(index),
+        hit => panic!("not a row: {hit:?}"),
+    }
+}
+
+#[test]
+fn a_click_on_a_block_opening_reaches_only_the_rows_drawn_so_far() {
+    let t0 = Instant::now();
+    let mut folds = Folds::default();
+    folds.start(&steps(7, "  ▾ Explored a.rs"), spotted(1, 100), t0);
+    let open = spotted(4, 0);
+    let part = t0 + TURN / 5;
+    let cut = folds.height(7, open.height, part).round();
+    assert!(cut > 20.0 && cut < 30.0, "{cut}");
+    assert_eq!(row_hit(&folds, &open, 5.0, part), Some(0));
+    assert_eq!(row_hit(&folds, &open, cut - 0.5, part), Some(2));
+    assert_eq!(
+        row_hit(&folds, &open, cut + 0.5, part),
+        None,
+        "not drawn yet"
+    );
+    let done = t0 + TURN;
+    assert_eq!(
+        row_hit(&folds, &open, cut + 0.5, done),
+        Some(2),
+        "drawn now"
+    );
+}
+
+#[test]
+fn a_click_on_a_block_closing_reaches_the_row_sliding_away_there() {
+    let t0 = Instant::now();
+    let mut folds = Folds::default();
+    folds.start(&steps(7, "  ▸ Explored a.rs"), spotted(4, 100), t0);
+    let shut = spotted(1, 0);
+    let part = t0 + TURN / 5;
+    let cut = folds.height(7, shut.height, part).round();
+    assert!(cut > 20.0 && cut < 30.0, "{cut}");
+    assert_eq!(
+        row_hit(&folds, &shut, 5.0, part),
+        Some(0),
+        "the row that stays"
+    );
+    assert_eq!(row_hit(&folds, &shut, 15.0, part), Some(101), "a row going");
+    assert_eq!(row_hit(&folds, &shut, cut - 0.5, part), Some(102));
+    assert_eq!(row_hit(&folds, &shut, cut + 0.5, part), None, "cut away");
+    let done = t0 + TURN;
+    assert_eq!(row_hit(&folds, &shut, 15.0, done), None, "shut");
+    assert_eq!(row_hit(&folds, &shut, 5.0, done), Some(0));
+}
+
+#[test]
+fn a_click_on_a_fold_turned_back_midway_reaches_the_rows_drawn_there() {
+    let t0 = Instant::now();
+    let mut folds = Folds::default();
+    folds.start(&steps(7, "  ▾ Explored a.rs"), spotted(1, 100), t0);
+    let part = t0 + TURN / 5;
+    let reached = folds.height(7, 40.0, part).round();
+    // Closed again before it was open: it was painted open.
+    folds.start(&steps(7, "  ▸ Explored a.rs"), spotted(4, 200), part);
+    let shut = spotted(1, 0);
+    assert_eq!(folds.height(7, shut.height, part).round(), reached);
+    assert_eq!(row_hit(&folds, &shut, 5.0, part), Some(0));
+    assert_eq!(
+        row_hit(&folds, &shut, 15.0, part),
+        Some(201),
+        "the open row"
+    );
+    assert_eq!(row_hit(&folds, &shut, reached + 0.5, part), None);
+    assert_eq!(row_hit(&folds, &shut, 15.0, part + TURN), None, "shut");
+}
+
+#[test]
+fn a_click_on_a_block_not_folding_reaches_its_own_rows() {
+    let t0 = Instant::now();
+    let mut folds = Folds::default();
+    folds.start(&steps(8, "  ▸ Explored a.rs"), spotted(4, 100), t0);
+    let other = spotted(3, 0);
+    assert_eq!(row_hit(&folds, &other, 25.0, t0 + TURN / 2), Some(2));
 }
