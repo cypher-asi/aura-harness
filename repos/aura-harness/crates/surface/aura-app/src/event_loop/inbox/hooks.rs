@@ -124,17 +124,21 @@ impl PeerHooks {
         Some((hub, circle))
     }
 
-    /// Send `text` to the peer `target` names, about `subject`. `None`
-    /// when `target` names no peer.
+    /// Send `message` to the peer it names, about `subject`. `None` when
+    /// it names no peer.
     async fn send_to_peer(
         &self,
-        target: &str,
-        text: &str,
+        message: &AgentMessage<'_>,
         subject: Option<&str>,
     ) -> Option<Result<(), String>> {
         let (hub, circle) = self.circle().await?;
-        let peer = circle.find(target)?;
-        let sent = send(&hub, &circle, InboxKind::Request, peer, subject, text, None).map(|_| ());
+        let peer = circle.find(message.target_agent_id)?;
+        let letter = Letter {
+            subject,
+            delivery: message.delivery,
+            ..Letter::new(InboxKind::Request, message.content)
+        };
+        let sent = send_letter(&hub, &circle, peer, letter).map(|_| ());
         // The sender is told it went once it is on disk.
         if sent.is_ok() {
             super::saved::persist(&hub).await;
@@ -168,10 +172,7 @@ impl AgentControlHook for PeerHooks {
         subject: Option<&str>,
     ) -> Result<(), String> {
         let target_agent_id = message.target_agent_id;
-        if let Some(sent) = self
-            .send_to_peer(target_agent_id, message.content, subject)
-            .await
-        {
+        if let Some(sent) = self.send_to_peer(&message, subject).await {
             return sent;
         }
         let sent = match self.host.as_deref() {
@@ -214,7 +215,8 @@ impl AgentControlHook for PeerHooks {
             Some(context) => format!("{task}\n\nContext: {context}"),
             None => task.to_string(),
         };
-        if let Some(sent) = self.send_to_peer(target_agent_id, &text, None).await {
+        let message = AgentMessage::new(target_agent_id, &text);
+        if let Some(sent) = self.send_to_peer(&message, None).await {
             return sent;
         }
         self.host(target_agent_id)?

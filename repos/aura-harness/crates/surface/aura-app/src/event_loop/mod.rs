@@ -274,6 +274,11 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
         link_tx,
         quit,
     };
+    if let Some(integrations) = crate::integrations::get() {
+        // Render Network transfers end off the loop: their agents hear
+        // of it as notices.
+        integrations.set_transfer_notices(state.hub.notices.clone());
+    }
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
     local_git::start(&state.hub, commands.clone(), inbox.quit.clone());
     state.hub.name_agents();

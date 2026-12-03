@@ -296,6 +296,9 @@ async fn storing_before_the_index_was_read_keeps_the_other_records() {
 fn a_commit_only_origin_has_is_fetched() {
     let origin = tempfile::tempdir().expect("origin");
     git(origin.path(), &["init", "-q", "--bare"]);
+    // The clone below checks out origin's HEAD: point it at the branch
+    // pushed, whatever this machine's `init.defaultBranch` is.
+    git(origin.path(), &["symbolic-ref", "HEAD", "refs/heads/main"]);
     let hub = project();
     let url = origin.path().to_string_lossy().to_string();
     git(hub.path(), &["remote", "add", "origin", &url]);

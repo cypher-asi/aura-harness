@@ -19,49 +19,71 @@ pub struct Imported {
 impl QueueState {
     /// Take in `entries` from another queue of the same repo at `now`; an
     /// entry is the same as one here when its branch and head are. One
-    /// this queue lacks joins the end under a new id of this queue (a
-    /// running one queued again, as recovery would); one both have keeps
-    /// the record changed last, so a finish on either side wins over a
-    /// wait. Entries never change order. A finished entry this queue
-    /// lacks that finished before its last clear stays out
-    /// ([`QueueState::cleared_away`]).
+    /// this queue lacks joins the end, under its own id when no entry
+    /// here has it, else under a new id of this queue (a running one
+    /// queued again, as recovery would); one both have keeps the record
+    /// changed last, so a finish on either side wins over a wait, and a
+    /// waiting one takes the other queue's id ([`QueueState::adopt_id`]):
+    /// the hub names entries. Entries never change order. A finished
+    /// entry this queue lacks that finished before its last clear stays
+    /// out ([`QueueState::cleared_away`]).
     pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> Imported {
         let mut imported = Imported::default();
         for incoming in entries {
-            let away = self.cleared_away(&incoming);
             let known = self
                 .entries
-                .iter_mut()
-                .find(|entry| entry.branch == incoming.branch && entry.head == incoming.head);
+                .iter()
+                .position(|entry| entry.branch == incoming.branch && entry.head == incoming.head);
             match known {
-                Some(entry) => {
-                    if takes_over(entry, &incoming) {
-                        let id = entry.id.clone();
-                        let was_finished = entry.status.is_finished();
-                        *entry = MergeEntry { id, ..incoming };
-                        if !was_finished && entry.status.is_finished() {
-                            imported.finished.push(entry.clone());
-                        }
-                        imported.changed += 1;
-                    }
-                }
-                None if away => {}
-                None => {
-                    let mut entry = incoming;
-                    entry.id = EntryId::from_seq(self.next_seq);
-                    self.next_seq += 1;
-                    if entry.status == MergeStatus::Running {
-                        entry.status = MergeStatus::Queued;
-                        entry.started_at = None;
-                    }
-                    entry.updated_at = Some(now);
-                    imported.added.push(entry.id.clone());
-                    self.entries.push(entry);
-                    imported.changed += 1;
-                }
+                Some(at) => self.take_known(at, incoming, &mut imported),
+                None if self.cleared_away(&incoming) => {}
+                None => self.add_imported(incoming, now, &mut imported),
             }
         }
         imported
+    }
+
+    /// Take in `incoming`, the push the entry at `at` is.
+    fn take_known(&mut self, at: usize, incoming: MergeEntry, imported: &mut Imported) {
+        let Some(entry) = self.entries.get_mut(at) else {
+            return;
+        };
+        let (id, theirs) = (entry.id.clone(), incoming.id.clone());
+        if takes_over(entry, &incoming) {
+            let was_finished = entry.status.is_finished();
+            *entry = MergeEntry {
+                id: id.clone(),
+                tested_by: None,
+                ..incoming
+            };
+            if !was_finished && entry.status.is_finished() {
+                imported.finished.push(entry.clone());
+            }
+            imported.changed += 1;
+        }
+        if id != theirs && self.adopt_id(&id, &theirs) {
+            imported.changed += 1;
+        }
+    }
+
+    /// Add `incoming`, a push this queue lacks, at the end.
+    fn add_imported(&mut self, mut entry: MergeEntry, now: DateTime<Utc>, imported: &mut Imported) {
+        match entry.id.seq().filter(|_| !self.has_id(&entry.id)) {
+            Some(seq) => self.next_seq = self.next_seq.max(seq + 1),
+            None => {
+                entry.id = EntryId::from_seq(self.next_seq);
+                self.next_seq += 1;
+            }
+        }
+        if entry.status == MergeStatus::Running {
+            entry.status = MergeStatus::Queued;
+            entry.started_at = None;
+        }
+        entry.tested_by = None;
+        entry.updated_at = Some(now);
+        imported.added.push(entry.id.clone());
+        self.entries.push(entry);
+        imported.changed += 1;
     }
 }
 

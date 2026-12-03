@@ -23,8 +23,9 @@ impl MergeQueue {
         Ok(imported.changed)
     }
 
-    /// Mirror the queue another process lands (the cloud runner): take in
-    /// its `entries`, announce each that finished there as
+    /// Mirror the queue another process lands (the cloud runner, holding
+    /// the lease as `owner`): take in its `entries` as it has them
+    /// ([`crate::QueueState::mirror`]), announce each that finished there as
     /// [`QueueEvent::Finished`], and its `hold`, when new, as
     /// [`QueueEvent::Held`] for the entries it holds, so this process's
     /// notices and broken-target reports go on as if it had landed them.
@@ -35,9 +36,16 @@ impl MergeQueue {
     pub async fn mirror(
         &self,
         entries: Vec<MergeEntry>,
+        owner: &str,
         hold: Option<Hold>,
     ) -> Result<Vec<EntryId>, QueueError> {
-        let imported = self.take_in(entries).await?;
+        let owner = owner.to_string();
+        let imported = self
+            .change(move |state| state.mirror(entries, &owner, Utc::now()))
+            .await?;
+        if imported.changed > 0 {
+            self.announce(QueueEvent::Changed);
+        }
         self.announce_finished(imported.finished);
         if let Some(hold) = self.new_hold(hold) {
             for entry in held_by(&self.entries().await, &hold) {
@@ -154,14 +162,17 @@ mod tests {
         let mut events = queue.subscribe();
 
         queue
-            .mirror(parked.clone(), Some(broken("t1")))
+            .mirror(parked.clone(), "runner:r1", Some(broken("t1")))
             .await
             .unwrap();
         queue
-            .mirror(parked.clone(), Some(broken("t1")))
+            .mirror(parked.clone(), "runner:r1", Some(broken("t1")))
             .await
             .unwrap();
-        queue.mirror(parked, Some(broken("t2"))).await.unwrap();
+        queue
+            .mirror(parked, "runner:r1", Some(broken("t2")))
+            .await
+            .unwrap();
 
         let held: Vec<Option<String>> = std::iter::from_fn(|| events.try_recv().ok())
             .filter_map(|event| match event {

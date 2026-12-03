@@ -1,6 +1,8 @@
 //! The shipped backend: it makes no call, so nothing reaches Render.
 
 use super::support::*;
+use crate::render_network::transfer::{ArchiveKind, UploadRequest};
+use crate::render_network::Renderer;
 use crate::render_network::{
     AccessToken, ApiCall, FrameRange, FrameSelection, JobRequest, RenderApi, RenderError, RenderOp,
     SpendLedger, Tier, UnpublishedApi,
@@ -23,6 +25,12 @@ async fn every_call_is_not_published() {
         min_vram_gb: None,
         auto_approve: false,
     };
+    let upload = UploadRequest {
+        name: "shot.zip".to_string(),
+        size: 1,
+        renderer: Renderer::Cycles,
+        kind: ArchiveKind::Zip,
+    };
     let errors = [
         api.account(&token).await.err(),
         api.list_scenes(&token).await.err(),
@@ -34,6 +42,9 @@ async fn every_call_is_not_published() {
             .await
             .err(),
         api.cancel_job(&token, "j").await.err(),
+        api.start_upload(&token, &upload).await.err(),
+        api.finish_upload(&token, "u", &[]).await.err(),
+        api.job_outputs(&token, "j").await.err(),
     ];
     for (call, error) in ApiCall::ALL.into_iter().zip(errors) {
         assert!(!api.supports(call));

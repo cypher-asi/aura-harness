@@ -3,7 +3,7 @@
 
 use super::start_work::start_work;
 use super::steering::SteerSource;
-use super::turns::{Prompt, Work};
+use super::turns::{Prompt, Request, Work};
 use super::{attachments, cloud, gather, hud, LoopState};
 use aura_core_types::AgentId;
 use aura_ui::events::Attachment;
@@ -45,7 +45,7 @@ pub(crate) async fn deliver_with_attachments(
     // A user's message waits its turn in the queue, and the user can send
     // it now (`UiEvent::SendQueuedNow`). Harness notices still go straight
     // into the running turn.
-    if source == SteerSource::Harness && steered(state, agent_id, &text).await {
+    if source == SteerSource::Harness && steer(state, agent_id, source, &text).await {
         return;
     }
     submit(state, agent_id, prompt_work(source, text, shown)).await;
@@ -61,7 +61,7 @@ pub(super) async fn deliver_notice(
     topic: Option<String>,
     urgent: bool,
 ) {
-    if steered(state, agent_id, text).await {
+    if steer(state, agent_id, SteerSource::Harness, text).await {
         return;
     }
     let prompt = Prompt {
@@ -76,18 +76,23 @@ pub(super) async fn deliver_notice(
     submit(state, agent_id, work).await;
 }
 
-/// Whether the harness notice `text` went into `agent_id`'s running
-/// turn, which still takes input: one here, or a cloud turn whose node
-/// takes input mid-turn ([`cloud::steer`]).
-async fn steered(state: &LoopState<'_>, agent_id: AgentId, text: &str) -> bool {
+/// Whether `text` from `source` went into `agent_id`'s running turn,
+/// which still takes input: one here, or a cloud turn whose node takes
+/// input mid-turn ([`cloud::steer`]). The turn adds it to its
+/// conversation before its next model call.
+pub(super) async fn steer(
+    state: &LoopState<'_>,
+    agent_id: AgentId,
+    source: SteerSource,
+    text: &str,
+) -> bool {
     let Some(steering) = state.hub.steering(agent_id) else {
-        return cloud::steer::steered(state, agent_id, text);
+        return cloud::steer::steered(state, agent_id, source, text);
     };
-    let source = SteerSource::Harness;
     let body = steered_body(state, agent_id, source, text).await;
     let sent = steering.send(source, text.to_string(), body).await;
     if sent {
-        info!(%agent_id, ?source, "Sent notice into the running turn");
+        info!(%agent_id, ?source, "Sent a message into the running turn");
     }
     sent
 }
@@ -123,6 +128,15 @@ pub(super) fn prompt_work(source: SteerSource, text: String, shown: bool) -> Wor
         },
         SteerSource::Harness => Work::Prompt {
             prompt: notice_prompt(&text),
+            shown: false,
+        },
+        // Inbox mail its turn never took: it carries on the agent's work,
+        // ahead of what waits.
+        SteerSource::Inbox => Work::Prompt {
+            prompt: Prompt {
+                urgent: true,
+                ..Prompt::inbox(text, Request::Resume)
+            },
             shown: false,
         },
     }
@@ -184,22 +198,35 @@ pub(super) async fn send_queued_now(state: &mut LoopState<'_>, agent_id: AgentId
     if state.queued.len(agent_id) == 0 {
         return;
     }
+    if !stop_turn(state, agent_id).await && !state.hub.is_running(agent_id) {
+        start_next(state, agent_id).await;
+    }
+}
+
+/// Stop `agent_id`'s running turn, here or in the cloud, to carry on with
+/// the front of its queue, not to give up: what the turn owes through its
+/// inbox waits for its next turn that ends well, and its software factory
+/// flow stays where it was. `handle_work_done` (or the cloud's
+/// `handle_ended`) then starts the front of the queue. Returns whether a
+/// turn was stopped.
+pub(super) async fn stop_turn(state: &mut LoopState<'_>, agent_id: AgentId) -> bool {
     if state.cloud.cancel(agent_id) {
-        info!(%agent_id, "Sending queued work now; stopping the cloud turn");
+        info!(%agent_id, "Stopping the cloud turn to run queued work now");
         state.hub.inbox.interrupt(agent_id);
-        return;
+        return true;
     }
     if !state.hub.is_running(agent_id) {
-        start_next(state, agent_id).await;
-        return;
+        return false;
     }
-    info!(%agent_id, "Sending queued work now; cancelling the running turn");
+    info!(%agent_id, "Cancelling the running turn to run queued work now");
     // A call waiting for an answer holds the turn; deny it so the turn
     // sees the cancellation.
     state.approvals.cancel_agent(agent_id).await;
-    if state.hub.cancel(agent_id) {
+    let cancelled = state.hub.cancel(agent_id);
+    if cancelled {
         state.hub.inbox.interrupt(agent_id);
     }
+    cancelled
 }
 
 /// Start the oldest work waiting for `agent_id`, if any, where it runs

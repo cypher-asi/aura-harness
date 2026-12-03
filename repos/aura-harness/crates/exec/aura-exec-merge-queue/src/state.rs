@@ -199,8 +199,10 @@ impl QueueState {
     }
 
     /// Whether an entry may start at `now`: none runs, and no hold waits
-    /// (a hold whose time came ends here).
+    /// (a hold whose time came ends here). Only a queue that lands asks,
+    /// so a run it only mirrored goes back to wait first.
     fn may_start(&mut self, now: DateTime<Utc>) -> bool {
+        self.take_back_mirrored_runs(now);
         if self.running().is_some() || self.paused.is_some() {
             return false;
         }
@@ -283,7 +285,8 @@ impl QueueState {
     pub fn recover(&mut self, now: DateTime<Utc>, max_attempts: u32) -> Vec<MergeEntry> {
         let mut failed = Vec::new();
         for entry in &mut self.entries {
-            if entry.status != MergeStatus::Running {
+            // A run another queue tests isn't this queue's to recover.
+            if entry.status != MergeStatus::Running || entry.tested_by.is_some() {
                 continue;
             }
             entry.updated_at = Some(now);
@@ -431,6 +434,7 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         failure: None,
         parked_at: None,
         superseded_by: None,
+        tested_by: None,
     }
 }
 
@@ -447,6 +451,8 @@ mod actions;
 mod batch;
 mod clear;
 mod import;
+mod mirror;
+mod naming;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;

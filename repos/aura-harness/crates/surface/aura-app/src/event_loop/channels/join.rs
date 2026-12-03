@@ -86,21 +86,35 @@ fn parent_channel(
 }
 
 /// Have `draft`, a new member of a local channel and an instance of
-/// `definition`, work in a worktree of its own, when one can be made.
-fn give_own_folder(registry: &AgentRegistry, draft: &mut RegisteredAgent, definition: &str) {
+/// `definition`, work in a worktree of its own when its folder is in a
+/// repository.
+///
+/// # Errors
+/// The worktree can't be made: the member is not added rather than
+/// quietly sharing the user's checkout.
+fn give_own_folder(
+    registry: &AgentRegistry,
+    draft: &mut RegisteredAgent,
+    definition: &str,
+) -> anyhow::Result<()> {
     let own = crate::isolation::member::member_folder(
         registry.data_dir(),
         draft.folder.as_deref(),
         Some(definition),
         &draft.agent_id().to_hex(),
-    );
+    )
+    .map_err(|err| anyhow::anyhow!("could not give the new member a worktree of its own: {err}"))?;
     if own.is_some() {
         draft.folder = own;
     }
+    Ok(())
 }
 
 /// The worktree folder of its own new local member `agent` works in,
 /// made from the folder it would share ([`crate::isolation::member`]).
+/// `None` when that folder is in no repository, or the worktree can't be
+/// made (logged): the member shares the folder then, and the git tools'
+/// checkout guard keeps its commits out of it.
 fn own_folder(registry: &AgentRegistry, agent: AgentId) -> Option<std::path::PathBuf> {
     let found = registry.find(agent)?;
     crate::isolation::member::member_folder(
@@ -109,6 +123,11 @@ fn own_folder(registry: &AgentRegistry, agent: AgentId) -> Option<std::path::Pat
         found.definition.as_deref(),
         &agent.to_hex(),
     )
+    .inspect_err(|err| {
+        warn!(agent = %agent.to_hex(), error = %err, "Could not give a channel member its own worktree; it shares the project folder and can't commit there");
+    })
+    .ok()
+    .flatten()
 }
 
 /// Write the agent row of `member` and its member row of `channel_id` in
@@ -201,7 +220,7 @@ pub(crate) fn add_agent_placed(
     }
     let mut draft = registry.member_draft(definition, coordinator);
     if placement != ChannelPlacement::Cloud {
-        give_own_folder(&registry, &mut draft, definition);
+        give_own_folder(&registry, &mut draft, definition)?;
     }
     let member = MemberRecord {
         agent_id: draft.agent_id(),

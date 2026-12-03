@@ -256,6 +256,21 @@ pub struct ToolSpec {
     pub effect: ToolEffect,
     /// Its own time limit, when longer or shorter than the registry's
     pub timeout: Option<Duration>,
+    /// For cloud agents, whether the machine runs it itself and asks the
+    /// hub only for the steps that need the credential (Render Network's
+    /// transfers, phase R4); `None` runs it on the hub
+    pub on_node: Option<NodeTransfer>,
+}
+
+/// A transfer a cloud machine runs itself, since the bytes live there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeTransfer {
+    /// Upload an archive from the machine's workspace
+    Upload,
+    /// Download a job's files into the machine's workspace
+    Download,
+    /// The machine's own transfers
+    Status,
 }
 
 /// What a tool does to the service.

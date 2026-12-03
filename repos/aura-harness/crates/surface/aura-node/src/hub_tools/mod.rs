@@ -22,6 +22,9 @@
 #[cfg(test)]
 mod tests;
 mod tool;
+mod transfer;
+#[cfg(test)]
+mod transfer_tests;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,6 +37,10 @@ use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub(crate) use tool::{mode_class, HubIntegrationTool};
+pub(crate) use transfer::NodeTransferTool;
+
+use aura_exec_tools::render_network::transfer::Transfers;
+use std::sync::Arc;
 
 /// How long a call waits for a hub socket that has said hello.
 pub(crate) const LINK_WAIT: Duration = Duration::from_secs(10);
@@ -71,6 +78,8 @@ pub struct HubCalls {
     link: watch::Sender<LinkState>,
     next_id: AtomicU64,
     pending: Mutex<HashMap<u64, oneshot::Sender<IntegrationResult>>>,
+    /// Transfers this machine runs itself (Render Network, phase R4)
+    transfers: Arc<Transfers>,
 }
 
 impl Default for HubCalls {
@@ -83,11 +92,24 @@ impl HubCalls {
     /// No socket yet, no calls.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_transfers(Arc::new(Transfers::new(reqwest::Client::new())))
+    }
+
+    /// No socket yet, no calls, transfers run on `transfers`.
+    #[must_use]
+    pub fn with_transfers(transfers: Arc<Transfers>) -> Self {
         Self {
             link: watch::Sender::new(LinkState::default()),
             next_id: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
+            transfers,
         }
+    }
+
+    /// The transfers this machine runs itself.
+    #[must_use]
+    pub fn transfers(&self) -> &Arc<Transfers> {
+        &self.transfers
     }
 
     /// A hub socket opened with outbox `tx`; calls wait for its hello.

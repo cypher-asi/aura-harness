@@ -1,6 +1,9 @@
 //! The session, fake and helpers shared by the tests.
 
 use crate::render_network::fake::FakeRender;
+use crate::render_network::transfer::{
+    FixedSpace, MemoryMover, TransferCaps, TransferLimits, TransferParts, TransferTimes, Transfers,
+};
 use crate::render_network::{
     AccessToken, FixedClock, Job, JobState, RenderApi, RenderOp, RenderSession, SpendLedger,
     SpendLimits,
@@ -8,6 +11,7 @@ use crate::render_network::{
 use chrono::{TimeZone, Utc};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The token the fake expects; tests check it never leaks.
 pub(super) const TOKEN: &str = "rndr_test_token_0123456789abcdef";
@@ -44,7 +48,33 @@ pub(super) fn session_with(
         limits,
         token: AccessToken::new(TOKEN).unwrap(),
         agent: AGENT.to_string(),
+        workspace: None,
+        from_cloud: false,
+        transfers: transfers(Arc::new(MemoryMover::new()), None),
+        transfer_limits: TransferLimits::default(),
     }
+}
+
+/// Times short enough for tests: retries wait a millisecond.
+pub(super) fn fast_times() -> TransferTimes {
+    TransferTimes {
+        chunk: Duration::from_secs(5),
+        retries: 3,
+        backoff: Duration::from_millis(1),
+        file: Duration::from_secs(5),
+        stall: Duration::from_millis(300),
+    }
+}
+
+/// Transfers through `mover`, with `free` bytes on disk (`None`:
+/// unknown) and the default caps.
+pub(super) fn transfers(mover: Arc<MemoryMover>, free: Option<u64>) -> Arc<Transfers> {
+    Arc::new(Transfers::with_parts(TransferParts {
+        mover,
+        disk: Arc::new(FixedSpace(free)),
+        times: fast_times(),
+        caps: TransferCaps::default(),
+    }))
 }
 
 /// A session on `fake` with [`limits`] and an empty ledger in memory.

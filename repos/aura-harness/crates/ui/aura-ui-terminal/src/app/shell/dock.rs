@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! └──────────────┘ └──────────────────────────────────────┘
-//!  ▓⌂▓  ☺   ⚙       qwen3:4b · auto thinking        ● Ready
+//!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
 //! A front end that draws icons itself paints them over the cells
@@ -20,8 +20,8 @@ pub struct DockCell {
     /// The app the cell brings to the front; [`ShellApp::label`] names
     /// it, since the cell shows the icon alone
     pub app: ShellApp,
-    /// The cell's four columns on the footer row: a blank column, the
-    /// icon's two and a blank one
+    /// The cell on the footer row: the icon's two columns by one row,
+    /// the grid's square, the same for every cell
     pub area: Rect,
     /// Whether the app is in front
     pub active: bool,

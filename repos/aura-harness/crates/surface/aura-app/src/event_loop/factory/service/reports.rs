@@ -87,7 +87,7 @@ impl QueueService {
         let shown = format!("Merge queue: {target} is broken; {}", hold.reason);
         let topic = format!("broken-target:{common}:{target}");
         warn!(%target, %tip, "The merge queue found the target broken");
-        let coordinators = coordinators_on(&self.hub, &repo_queue.queue.repo().common).await;
+        let coordinators = coordinators_on(&self.hub, repo_queue.key()).await;
         let suspects = origins
             .iter()
             .flatten()

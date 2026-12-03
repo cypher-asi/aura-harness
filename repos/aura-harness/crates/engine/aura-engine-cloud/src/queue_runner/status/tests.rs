@@ -5,11 +5,9 @@ use crate::fake::FakeProvider;
 use crate::provider::{MachineOrigin, MachineStatus, NewMachine};
 use aura_exec_merge_queue::lease::{LeaseTimes, RemoteLease};
 use aura_exec_merge_queue::runner::{
-    EnqueueAnswer, LinkState, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
+    EnqueueAnswer, EnqueueRequest, LinkState, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
 };
-use aura_exec_merge_queue::{
-    Integrator, Limits, MergeEntry, MergeQueue, MergeRequest, RepoPaths, RunOutcome,
-};
+use aura_exec_merge_queue::{Integrator, Limits, MergeEntry, MergeQueue, RepoPaths, RunOutcome};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -24,7 +22,7 @@ impl RunnerApi for Released {
     async fn start(&self, _spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
         Ok(RunnerPage::default())
     }
-    async fn enqueue(&self, _request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
+    async fn enqueue(&self, _request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         Err(RunnerError("stopped".to_string()))
     }
     async fn page(&self, _finished: usize) -> Result<RunnerPage, RunnerError> {

@@ -34,29 +34,7 @@ fn an_upload_says_how_far_it_has_got() {
     );
     assert!(uploading("/tmp/aura", 140 << 20, 140 << 20, "b1").contains("sent, waiting"));
 }
-use std::process::Command;
-
-pub(super) fn git(dir: &Path, args: &[&str]) {
-    assert!(Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .status()
-        .expect("git")
-        .success());
-}
-
-pub(super) fn project() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    git(dir.path(), &["init", "-q"]);
-    git(dir.path(), &["config", "user.email", "t@t"]);
-    git(dir.path(), &["config", "user.name", "t"]);
-    std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname='x'\n").expect("write");
-    std::fs::write(dir.path().join("Cargo.lock"), "v1").expect("write");
-    git(dir.path(), &["add", "-A"]);
-    git(dir.path(), &["commit", "-q", "-m", "init"]);
-    dir
-}
+pub(super) use super::test_git::{git, project};
 
 pub(super) fn builder(
     fake: &FakeProvider,

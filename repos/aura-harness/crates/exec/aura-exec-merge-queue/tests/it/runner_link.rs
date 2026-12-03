@@ -10,8 +10,8 @@ use crate::support;
 
 use aura_exec_merge_queue::lease::{Clock, LeaseTimes, Ownership, RemoteLease};
 use aura_exec_merge_queue::runner::{
-    EnqueueAnswer, LinkState, QueueRunner, RunnerApi, RunnerError, RunnerLink, RunnerPage,
-    RunnerSpec,
+    EnqueueAnswer, EnqueueRequest, LinkState, QueueRunner, RunnerApi, RunnerError, RunnerLink,
+    RunnerPage, RunnerSpec,
 };
 use aura_exec_merge_queue::{Integrator, MergeEntry};
 use chrono::{Duration, Utc};
@@ -40,7 +40,7 @@ impl RunnerApi for Remote {
         self.up()?;
         RunnerApi::start(self.runner.read().await.as_ref(), spec).await
     }
-    async fn enqueue(&self, request: &MergeRequest) -> Result<EnqueueAnswer, RunnerError> {
+    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         self.up()?;
         RunnerApi::enqueue(self.runner.read().await.as_ref(), request).await
     }
@@ -367,7 +367,8 @@ async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_
     let hub = hub(&world, Arc::clone(&remote)).await;
     let hub_id = queue_b_behind_an_entry_only_the_runner_has(&world, &runner, &hub).await;
     let cancel = aura_exec_merge_queue::QueueAction::Cancel { id: hub_id.clone() };
-    hub.link.act(cancel.clone(), "user").await.unwrap().unwrap();
+    let done = hub.link.act(cancel.clone(), "user").await.unwrap().unwrap();
+    assert_eq!(done.said, format!("{hub_id} cancelled"), "in the hub's id");
     let on_runner = runner.queue().entries().await;
     assert_eq!(
         status_in(&on_runner, "aura/b").await,
