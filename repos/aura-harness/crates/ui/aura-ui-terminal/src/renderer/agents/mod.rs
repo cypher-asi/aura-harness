@@ -1,5 +1,8 @@
-//! The agents panel: a HOME title bar over a section per list, the open
-//! one showing the list of the app in front, one module per app.
+//! The agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS header
+//! bar ending in ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench,
+//! over a section per list, the open one showing the list of the app in
+//! front, one module per app. A tab and its section's heading open the
+//! same list.
 //!
 //! Every app lays its rows out alike, so names line up from one app to
 //! the next (drawn here without the row's inset):
@@ -39,19 +42,20 @@ pub(super) mod roster;
 
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
-use super::tabs::Tabs;
+use super::tabs::{IconTab, Tabs};
 use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
 use crate::{
-    app::{AgentsTab, Pane},
+    app::{AgentsTab, HoverTarget, Pane},
     host::PlacementView,
     App, Theme,
 };
 use ratatui::{layout::Rect, Frame};
 
-/// Render the agents panel: a HOME title bar over its sections, the
-/// channels, the live agents, the roster of permanent agents, the
-/// workflows, the integrations, the benchmarks and the archived agents,
-/// one open at a time (see [`sections`]).
+/// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
+/// header bar ending in the icon tabs, over its sections, the channels,
+/// the live agents, the roster of permanent agents, the workflows, the
+/// integrations, the benchmarks and the archived agents, one open at a
+/// time (see [`sections`]): the shown tab's.
 pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let panel = area;
     let (bar, area) = header::split(area, app.host_chrome());
@@ -79,18 +83,69 @@ pub(super) fn render_agents_panel(frame: &mut Frame, area: Rect, app: &mut App, 
     }
 }
 
-/// The agents panel's header: the Home app's name. Its lists are
-/// sections in the body now, not tabs.
-fn agents_header(app: &App, bar: Rect) -> PanelHeader<'static, ()> {
+/// The agents panel's header in `bar`: the labelled tabs, then the icon
+/// tabs, ARCHIVE's box, INTEGRATIONS' plug and BENCH's wrench, each in a
+/// cell of its own at the right end. Where they fell is recorded for the
+/// pointer.
+fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
+    let hosted = app.host_chrome();
+    let glyph = |tab: AgentsTab| tab.icon().map(|icon| app.icon(icon));
+    let [leads @ .., last] = AgentsTab::ICON_TABS;
+    let lead_glyphs: Vec<&str> = leads.iter().filter_map(|&tab| glyph(tab)).collect();
+    let last_glyph = glyph(last);
+    let end = header::bar_end_led(
+        bar,
+        &lead_glyphs,
+        (last_glyph, false, false),
+        AgentsTab::layout,
+    );
+    let cells = icon_cells(&end);
+    let icon_tabs: Vec<IconTab<AgentsTab>> = AgentsTab::ICON_TABS
+        .into_iter()
+        .zip(cells)
+        .filter_map(|(tab, cell)| glyph(tab).map(|icon| IconTab { tab, icon, cell }))
+        .collect();
+    if !hosted {
+        app.set_agent_tabs_area(Rect {
+            width: end.tabs,
+            ..bar
+        });
+        app.set_agent_icon_areas(cells);
+    }
+    let hovered = match app.hover() {
+        Some(HoverTarget::AgentTab(tab)) => Some(tab),
+        _ => None,
+    };
+    let (lead_icons, icon_tab) = match icon_tabs.split_last() {
+        Some((&last, leads)) => (leads.to_vec(), Some(last)),
+        None => (Vec::new(), None),
+    };
     PanelHeader {
-        tabs: Tabs::untabbed(bar.width),
-        title: Some(header::Title::Name(crate::ShellApp::Home.label())),
+        tabs: Tabs {
+            lead_icons,
+            icon_tab,
+            ..Tabs::new(AgentsTab::layout(end.tabs), Some(app.agents_tab()), hovered)
+        },
+        title: None,
         info: None,
         close: None,
         expand: None,
         scope: None,
-        hosted: app.host_chrome(),
+        hosted,
     }
+}
+
+/// Where each of [`AgentsTab::ICON_TABS`] fell at the bar's end, in its
+/// order: the leads, then the last icon's cell; `None` for one not drawn.
+fn icon_cells(end: &header::BarEnd) -> [Option<Rect>; AgentsTab::ICON_TABS.len()] {
+    let mut cells = [None; AgentsTab::ICON_TABS.len()];
+    for (slot, &cell) in cells.iter_mut().zip(&end.leads) {
+        *slot = Some(cell);
+    }
+    if let Some(slot) = cells.last_mut() {
+        *slot = end.icon;
+    }
+    cells
 }
 
 /// `body`, inside the panel bordered by `area`, split into a list's rows

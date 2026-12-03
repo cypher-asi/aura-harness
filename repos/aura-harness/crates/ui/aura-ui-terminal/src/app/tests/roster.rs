@@ -280,6 +280,40 @@ fn test_the_coordinator_opens_its_latest_and_offers_no_start() {
     assert!(!app.app_empty());
 }
 
+#[test]
+fn test_clicking_tab_bar_switches_tabs() {
+    let (mut app, _rx) = app_with_agents();
+    app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
+    app.set_agent_tabs_area(Rect::new(0, 0, 24, 3));
+    let start = |tab: AgentsTab| {
+        AgentsTab::layout(24)
+            .cells
+            .into_iter()
+            .find(|cell| cell.tab == tab)
+            .unwrap()
+            .start
+    };
+
+    app.handle_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        start(AgentsTab::Roster),
+        0,
+    ));
+    assert_eq!(app.agents_tab(), AgentsTab::Roster);
+
+    let divider = start(AgentsTab::Roster) - 1;
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), divider, 1));
+    assert_eq!(app.agents_tab(), AgentsTab::Roster);
+
+    let projects = start(AgentsTab::Projects);
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), projects, 2));
+    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+
+    let channels = start(AgentsTab::Channels);
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), channels, 1));
+    assert_eq!(app.agents_tab(), AgentsTab::Channels);
+}
+
 /// Section headings on rows `rows`, one per section in order, across
 /// columns 0 to 24.
 fn headings_on(app: &mut App, rows: [u16; 7]) {
