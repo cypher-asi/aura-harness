@@ -148,14 +148,7 @@ fn a_group_of_steps_opens_and_closes_from_its_row() {
 #[test]
 fn a_sent_images_thumbnail_is_decoded_and_painted() {
     let mut stage = native();
-    for _ in 0..500 {
-        if !stage.shell.painter.chat().waiting() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        stage.shell.dirty = true;
-        stage.draw();
-    }
+    stage.land_thumbnails();
     stage.shell.dirty = true;
     let scene = stage.shell.frame(stage.now).clone();
     let images = scene

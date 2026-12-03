@@ -105,6 +105,15 @@ impl Stage {
         self.now += time;
         self.shell.advance(self.now);
     }
+
+    /// Block until the thumbnails asked for are decoded and draw the
+    /// frame that takes them, so a test sees them painted without sleeping.
+    pub fn land_thumbnails(&mut self) {
+        self.shell.painter.chat_mut().wait_for_thumbnails();
+        self.shell.dirty = true;
+        self.shell.frame(self.now);
+        assert!(!self.shell.painter.chat().waiting(), "none asked again");
+    }
 }
 
 #[test]
