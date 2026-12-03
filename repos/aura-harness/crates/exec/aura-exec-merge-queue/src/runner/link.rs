@@ -21,7 +21,10 @@
 //!   knows by another ([`RunnerLink::match_ids`]).
 //! - The runner's run shows as testing on the hub, marked `tested_by`
 //!   ([`crate::QueueState::mirror`]), and is never recovered or counted
-//!   as the hub's own run.
+//!   as the hub's own run. One whose head the target holds, still
+//!   reported running a poll later, the hub finishes as merged
+//!   ([`MergeQueue::settle_landed_runs`]): a runner that landed it and
+//!   stopped never holds the queue up.
 //! - One hold by hand: the hub's queue file is its record. A hold or a
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
@@ -234,10 +237,12 @@ impl RunnerLink {
         let page = match self.api.page(finished).await {
             Ok(page) => page,
             Err(error) => {
+                let state = self.missed(&error);
+                self.settle_landed().await;
                 return Poll {
-                    state: self.missed(&error),
+                    state,
                     added: Vec::new(),
-                }
+                };
             }
         };
         self.misses.store(0, Ordering::SeqCst);
@@ -264,9 +269,19 @@ impl RunnerLink {
         self.match_pause(&page).await;
         self.resend(&page).await;
         self.match_ids(&page).await;
+        self.settle_landed().await;
         Poll {
             state: LinkState::Runner,
             added,
+        }
+    }
+
+    /// Finish each run the hub only mirrors that landed without the
+    /// runner saying so ([`MergeQueue::settle_landed_runs`], which logs
+    /// each one).
+    async fn settle_landed(&self) {
+        if let Err(error) = self.local.settle_landed_runs().await {
+            tracing::warn!(%error, "Could not settle the runner's landed runs; tried again next poll");
         }
     }
 

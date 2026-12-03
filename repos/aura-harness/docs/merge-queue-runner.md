@@ -174,6 +174,15 @@ With the runner on, the hub:
    so the entry it tests shows as testing, with its start time, marked
    `tested_by` the runner's lease owner. The hub never recovers such a
    run as its own; it puts it back to wait only once it lands itself.
+   One exception: a run whose head the target holds, which the runner
+   still reports as running on the next poll, the hub finishes as merged
+   itself (`MergeQueue::settle_landed_runs`), recorded with the commit
+   that brought the head onto the target and announced like any finish.
+   A runner that pushed its landing and then stopped before saving it
+   would otherwise leave the run testing on the hub for good, and every
+   entry behind it waiting (q824 on 2026-12-03). The check costs one
+   `ls-remote` per poll while a run is under test, and a fetch only when
+   the target moved.
    A branch left waiting twice keeps its newest push; the older entry
    fails as superseded by it. The Queue tab, the agent notices and the
    overlap warnings read that copy, so they behave the same whether the
@@ -282,6 +291,7 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
 | Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left, the app's heal sees merges waiting with none running, starts the runner again after 5 minutes and hands the queue back to the hub 10 minutes after that if it still lands nothing. |
 
 The one stale case: the runner failed an entry after the hub's last
 mirror, then became unreachable. The hub still has the entry as queued,

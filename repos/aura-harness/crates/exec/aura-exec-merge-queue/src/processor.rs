@@ -106,6 +106,9 @@ struct Inner {
     /// The hold last mirrored from another queue, announced once
     /// ([`MergeQueue::mirror`])
     mirrored_hold: std::sync::Mutex<Option<Hold>>,
+    /// What the last checks of mirrored runs against the target found
+    /// ([`MergeQueue::settle_landed_runs`])
+    landed: std::sync::Mutex<landed::LandedMemo>,
 }
 
 impl MergeQueue {
@@ -132,6 +135,7 @@ impl MergeQueue {
             integrator,
             limits,
             mirrored_hold: std::sync::Mutex::new(None),
+            landed: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -435,6 +439,7 @@ mod access;
 mod actions;
 mod batch;
 mod import;
+mod landed;
 mod lease;
 mod page;
 #[cfg(test)]
