@@ -160,8 +160,11 @@ async fn without_a_token_git_cant_sign_in_and_the_queue_holds_saying_so() {
     let server = refusing_server();
     let integrator = integrator_on(&world, &server, None).await;
     // No token: git is left to its own config; with no helper it can't
-    // ask anyone, exactly as in the failed landings.
-    git(&world.hub, &["config", "--unset", "credential.helper"]);
+    // ask anyone, exactly as in the failed landings. An empty helper
+    // clears every helper git collected before it, the machine's global
+    // and system ones too: one there that never answers (a keyring, a
+    // GUI prompt) held git until its 5-minute timeout (q853).
+    git(&world.hub, &["config", "credential.helper", ""]);
 
     let hold = integrator
         .push_access()

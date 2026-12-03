@@ -180,6 +180,10 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Empty, so git runs no askpass program either (it would before
+        // `core.askPass` and `SSH_ASKPASS`): one from the user's session
+        // that never answers held a push until its timeout.
+        .env("GIT_ASKPASS", "")
         .env("GIT_COMMITTER_NAME", COMMITTER_NAME)
         .env("GIT_COMMITTER_EMAIL", COMMITTER_EMAIL)
         .env(

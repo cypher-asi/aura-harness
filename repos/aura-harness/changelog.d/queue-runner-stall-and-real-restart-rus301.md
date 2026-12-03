@@ -16,3 +16,7 @@
   that keeps the lease and recovers the run it left running; the heal
   uses it, and starts the runner as before on a node without it. A
   runner's stop and release no longer wait forever on a stuck processor.
+- The queue's git runs no askpass program (`GIT_ASKPASS` is empty), so
+  a push without a login fails at once instead of waiting 5 minutes on
+  a prompt nobody answers. Its push login test clears the machine's
+  own credential helpers, so it no longer hangs on one.
