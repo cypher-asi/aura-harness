@@ -74,10 +74,12 @@ fn native_chat_stream_timings() {
             &format!("native chat, {lines} lines in {chunk}-character chunks, chunk to frame"),
             &mut times,
         );
-        let p50 = times[times.len() / 2];
+        // `report` sorted the samples.
+        let percentile = |share: usize| times[(times.len() * share / 100).min(times.len() - 1)];
         println!(
-            "  p50 {:.3} ms; {} layouts over {} frames",
-            p50.as_secs_f64() * 1e3,
+            "  p50 {:.3} ms, p95 {:.3} ms; {} layouts over {} frames",
+            percentile(50).as_secs_f64() * 1e3,
+            percentile(95).as_secs_f64() * 1e3,
             made.iter().sum::<usize>(),
             made.len(),
         );

@@ -37,6 +37,7 @@ fn painted(height: f32) -> Painted {
         layers: Layers::default(),
         height,
         spots: Vec::new(),
+        starts: Vec::new(),
     }
 }
 

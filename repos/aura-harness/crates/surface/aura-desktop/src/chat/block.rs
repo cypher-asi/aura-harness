@@ -42,6 +42,56 @@ pub struct Painted {
     pub height: f32,
     /// What the pointer can reach in it
     pub spots: Vec<Spot>,
+    /// Where each element's quads and spots begin, and one past the last
+    pub starts: Vec<ElementStart>,
+}
+
+/// Where an element begins in its block's [`Painted`]: the quads and
+/// spots painted before it, and its top.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ElementStart {
+    pub(super) under: usize,
+    pub(super) over: usize,
+    pub(super) spots: usize,
+    pub(super) y: f32,
+}
+
+impl Painted {
+    /// Add the quads of the elements that reach between `body`'s top and
+    /// bottom, `top` pixels lower, the block's top at `top` in the body.
+    /// All of them when it is not known where each element begins (a
+    /// user's band goes before the first).
+    pub fn lowered_into(&self, top: i32, (above, below): (f32, f32), out: &mut Layers) {
+        let (under, over) = (&self.layers.under, &self.layers.over);
+        let whole = self
+            .starts
+            .last()
+            .is_none_or(|end| (end.under, end.over) != (under.len(), over.len()));
+        #[allow(clippy::cast_precision_loss)]
+        let (from, to) = (above - top as f32, below - top as f32);
+        // An element ends where the next begins; one more each side for
+        // what it draws past its edges.
+        let first = self.starts.partition_point(|start| start.y <= from);
+        let last = self.starts.partition_point(|start| start.y < to) + 1;
+        let starts = (self.starts.get(first.saturating_sub(2)))
+            .zip(
+                self.starts
+                    .get(last.min(self.starts.len().saturating_sub(1))),
+            )
+            .filter(|_| !whole);
+        let lowered = |quad: &Quad| quad.lowered(top);
+        match starts {
+            Some((first, last)) => {
+                let (under, over) = (
+                    under.get(first.under..last.under).unwrap_or_default(),
+                    over.get(first.over..last.over).unwrap_or_default(),
+                );
+                out.under.extend(under.iter().map(lowered));
+                out.over.extend(over.iter().map(lowered));
+            }
+            None => out.extend_lowered(&self.layers, top),
+        }
+    }
 }
 
 /// Paints the elements of one block one under the other.
@@ -57,47 +107,61 @@ pub(super) struct Cursor<'p, 'a> {
 }
 
 impl Pen<'_> {
-    /// `block` painted.
-    pub fn block(&mut self, block: &ChatBlock) -> Painted {
+    /// `block` painted, keeping what `before` painted of an earlier
+    /// revision for the elements the two share from the start, and how
+    /// many elements were painted anew. An element's quads depend on
+    /// itself and on where the ones before it end, so only the elements
+    /// from the first that differs are painted again: while a reply
+    /// streams, its open end (phase 8 of `docs/desktop-native-chat.md`).
+    /// A user's block is painted whole, as its band is sized to it.
+    pub fn block(
+        &mut self,
+        block: &ChatBlock,
+        before: Option<(Arc<ChatBlock>, Painted)>,
+    ) -> (Painted, usize) {
         let user = block.role == BlockRole::User;
         let inset = if user { self.space.pad } else { 0.0 };
+        let kept = (before.filter(|(old, _)| !user && old.role == block.role))
+            .and_then(|(old, painted)| kept_part(&old, painted, block));
+        let (first, y, mut painted) = kept.unwrap_or((0, inset / 2.0, Painted::default()));
         let mut cursor = Cursor {
             pen: self,
             block,
-            out: Layers::default(),
-            y: inset / 2.0,
-            index: 0,
-            spots: Vec::new(),
+            out: std::mem::take(&mut painted.layers),
+            y,
+            index: first,
+            spots: std::mem::take(&mut painted.spots),
         };
-        if user {
-            cursor.pen.left += inset;
-            cursor.pen.width -= inset * 2.0;
-        }
-        for (index, element) in block.elements.iter().enumerate() {
+        cursor.pen.left += inset;
+        cursor.pen.width -= inset * 2.0;
+        let mut starts = painted.starts;
+        for (index, element) in block.elements.iter().enumerate().skip(first) {
+            starts.push(cursor.start());
             cursor.element(index, element);
         }
+        starts.push(cursor.start());
         let height = (cursor.y + inset / 2.0).ceil();
-        let spots = cursor.spots;
-        let mut out = cursor.out;
+        let (spots, mut layers) = (cursor.spots, cursor.out);
+        self.left -= inset;
+        self.width += inset * 2.0;
         if user {
-            self.left -= inset;
-            self.width += inset * 2.0;
-            let band = Quad::solid(
-                self.left,
-                0.0,
-                self.left + self.width,
-                height,
-                self.colors.surface,
-            );
-            if let Some(band) = band {
-                out.under.insert(0, band.rounded(6));
-            }
+            layers.under.splice(0..0, self.band(height));
         }
-        Painted {
-            layers: out,
+        let anew = block.elements.len().saturating_sub(first);
+        let painted = Painted {
+            layers,
             height,
             spots,
-        }
+            starts,
+        };
+        (painted, anew)
+    }
+
+    /// The band under a user's block `height` pixels tall.
+    fn band(&self, height: f32) -> Option<Quad> {
+        let (left, right) = (self.left, self.left + self.width);
+        let band = Quad::solid(left, 0.0, right, height, self.colors.surface);
+        band.map(|band| band.rounded(6))
     }
 
     /// Rows laid out in cells, painted with the grid's brush from `y`.
@@ -127,6 +191,16 @@ impl Pen<'_> {
 }
 
 impl Cursor<'_, '_> {
+    /// Where the next element begins.
+    fn start(&self) -> ElementStart {
+        ElementStart {
+            under: self.out.under.len(),
+            over: self.out.over.len(),
+            spots: self.spots.len(),
+            y: self.y,
+        }
+    }
+
     fn element(&mut self, index: usize, element: &Element) {
         self.index = index;
         let colors = self.pen.colors;
@@ -337,6 +411,30 @@ impl Cursor<'_, '_> {
         rich.extend(rich_spans(spans, color));
         self.prose(0, &rich, 0.0);
     }
+}
+
+/// What `painted`, of `old`, holds of the elements `old` and `block`
+/// share from the start: the first element to paint again, its top, and
+/// the quads, spots and starts before it. `None` when `painted` does not
+/// say where `old`'s elements begin.
+fn kept_part(
+    old: &ChatBlock,
+    mut painted: Painted,
+    block: &ChatBlock,
+) -> Option<(usize, f32, Painted)> {
+    if painted.starts.len() != old.elements.len() + 1 {
+        return None;
+    }
+    let same = (old.elements.iter())
+        .zip(&block.elements)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let start = *painted.starts.get(same)?;
+    painted.layers.under.truncate(start.under);
+    painted.layers.over.truncate(start.over);
+    painted.spots.truncate(start.spots);
+    painted.starts.truncate(same);
+    Some((same, start.y, painted))
 }
 
 /// What leads a notice's line, and an error's.

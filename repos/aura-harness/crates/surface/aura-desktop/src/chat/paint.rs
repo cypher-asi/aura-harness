@@ -8,10 +8,11 @@
 //! the top, as far into it as the grid's rows say, and blocks are taken
 //! downward.
 
-use super::block::{Painted, Pen};
+use super::block::Pen;
 use super::fold::Folds;
 use super::hits::{hit_in, mark_in, ChatHit};
 use super::input::{InputCanvas, InputPainted, InputPen};
+use super::kept::{painted, Kept, Laid};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::scroll::{place, Scroll};
@@ -51,14 +52,6 @@ const FLASH_ALPHA: u8 = 48;
 /// How opaque the shade under selected text is.
 const SELECTION_ALPHA: u8 = 80;
 
-/// A block as painted, and what it was painted for.
-struct Kept {
-    revision: u64,
-    /// Left edge and width it was painted at, as bits
-    frame: (u32, u32),
-    painted: Painted,
-}
-
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]
 pub struct ChatPainter {
@@ -66,8 +59,8 @@ pub struct ChatPainter {
     blocks: FxHashMap<u64, Kept>,
     /// What the kept blocks were painted with
     basis: Option<(Metrics, ChatColors, u64)>,
-    /// Blocks painted anew in the last frame
-    laid: usize,
+    /// Blocks and elements painted anew in the last frame
+    laid: Laid,
     thumbs: Thumbs,
     /// Each block on screen last frame and its top, for the pointer
     shown: Vec<(u64, f32)>,
@@ -103,7 +96,14 @@ impl ChatPainter {
     /// Blocks painted anew in the last frame.
     #[cfg(test)]
     pub const fn laid(&self) -> usize {
-        self.laid
+        self.laid.blocks
+    }
+
+    /// Elements painted anew in the last frame, not kept from the
+    /// revision of their block painted before.
+    #[cfg(test)]
+    pub const fn elements_laid(&self) -> usize {
+        self.laid.elements
     }
 
     /// Text layouts made since the theme last changed, not taken from
@@ -121,7 +121,7 @@ impl ChatPainter {
         origin: Point,
         out: &mut Layers,
     ) {
-        self.laid = 0;
+        self.laid = Laid::default();
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
         if self.thumbs.take_ready() {
             // Blocks painted with a placeholder get their thumbnail.
@@ -155,7 +155,7 @@ impl ChatPainter {
         });
         let end = draw_placed(
             (&self.blocks, &self.folds),
-            &placed,
+            (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
         );
@@ -405,7 +405,7 @@ impl ChatPainter {
         if self
             .blocks
             .get(&id)
-            .is_some_and(|kept| kept.revision != block.revision)
+            .is_some_and(|kept| kept.block.revision != block.revision)
         {
             if let Some(old) = self.blocks.remove(&id) {
                 self.folds.start(block, old.painted, canvas.now);
@@ -422,38 +422,12 @@ impl ChatPainter {
     }
 }
 
-/// The height of `block`, painting it unless it was painted as it is.
-fn painted(
-    kept: &mut FxHashMap<u64, Kept>,
-    laid: &mut usize,
-    pen: &mut Pen<'_>,
-    block: &ChatBlock,
-) -> f32 {
-    let frame = (pen.left.to_bits(), pen.width.to_bits());
-    if let Some(kept) = kept.get(&block.id) {
-        if kept.revision == block.revision && kept.frame == frame {
-            return kept.painted.height;
-        }
-    }
-    *laid += 1;
-    let painted = pen.block(block);
-    let height = painted.height;
-    kept.insert(
-        block.id,
-        Kept {
-            revision: block.revision,
-            frame,
-            painted,
-        },
-    );
-    height
-}
-
-/// Draw the blocks `placed` into `drawn` as `kept` holds them, one
-/// folding part way. Returns where the last of them ends.
+/// Draw what of the blocks `placed` shows in the body between its top
+/// and bottom into `drawn`, as `kept` holds them, one folding part way.
+/// Returns where the last of them ends.
 fn draw_placed(
     (kept, folds): (&FxHashMap<u64, Kept>, &Folds),
-    placed: &[(u64, f32)],
+    (placed, body): (&[(u64, f32)], (f32, f32)),
     (pen, now): (&mut Pen<'_>, Instant),
     drawn: &mut Layers,
 ) -> Option<f32> {
@@ -465,7 +439,7 @@ fn draw_placed(
         let painted = &kept.painted;
         if !folds.draw((id, painted, top), (pen, now), drawn) {
             #[allow(clippy::cast_possible_truncation)]
-            drawn.extend_lowered(&painted.layers, top.round() as i32);
+            painted.lowered_into(top.round() as i32, body, drawn);
         }
         end = Some(top + folds.height(id, painted.height, now));
     }
