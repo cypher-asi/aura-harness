@@ -82,6 +82,7 @@ impl App {
             PageRow::heading("zOS"),
             PageRow::info("Signed in as", user.unwrap_or("nobody: local models only")),
         ];
+        rows.extend(self.identity_rows());
         rows.push(if user.is_some() {
             PageRow::control("Sign out", "", RowAction::SignOut)
         } else {
@@ -89,7 +90,7 @@ impl App {
         });
         rows.push(PageRow::control(
             "Account details",
-            "zID, user id, linked plans",
+            "linked plans and usage",
             RowAction::AccountDetails,
         ));
         rows.push(PageRow::heading("Linked plans"));

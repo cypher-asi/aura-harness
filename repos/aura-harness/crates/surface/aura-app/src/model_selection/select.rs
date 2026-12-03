@@ -55,6 +55,7 @@ impl ModelSelection {
                 .is_gate()
                 .then(|| model_catalog::route_label(&self.turn_model())),
             user: self.auth.zos_user.clone(),
+            account: self.auth.zos_account.as_ref().map(account_view),
             plans: self.auth.plan_names.clone(),
             thinking: self
                 .thinking
@@ -264,5 +265,15 @@ impl ModelSelection {
         if let Err(e) = result {
             warn!(error = %e, path = %path.display(), "Failed to persist model selection");
         }
+    }
+}
+
+/// What Profile shows of the zOS account: copied field by field, so no
+/// token can ride along.
+fn account_view(account: &aura_auth::ZosAccount) -> aura_ui::events::ZosAccountView {
+    aura_ui::events::ZosAccountView {
+        zid: account.zid.clone(),
+        user_id: account.user_id.clone(),
+        signed_in_at_ms: account.signed_in_at.timestamp_millis(),
     }
 }

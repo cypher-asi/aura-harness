@@ -1,7 +1,7 @@
 //! [`AuthManager`]: composes identity and subscription providers with the vault.
 
 use crate::error::AuthError;
-use crate::identity::Identity;
+use crate::identity::{Identity, ZosAccount};
 use crate::vault::Vault;
 use aura_auth_kit::LoopbackListener;
 use aura_core_auth::{
@@ -77,6 +77,10 @@ pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
 pub struct AuthSummary {
     /// zOS display name when signed in.
     pub zos_user: Option<String>,
+    /// The zOS session's zID, user id and sign-in time. `None` when
+    /// signed out, and when a sign-in has no stored session (a router
+    /// token from the environment).
+    pub zos_account: Option<ZosAccount>,
     /// Subscription providers with a usable link, each once.
     pub subscriptions: Vec<ProviderKind>,
     /// Display names of those providers' plans, e.g. `Claude Max 20x`,
@@ -292,6 +296,7 @@ impl AuthManager {
             .collect();
         AuthSummary {
             zos_user: identity.display_name().map(str::to_owned),
+            zos_account: identity.zos_account(),
             subscriptions,
             plan_names,
             accounts,

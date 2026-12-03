@@ -34,6 +34,7 @@ fn bench_by_difficulty_app() -> crate::App {
         current: "gate".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -141,6 +142,7 @@ fn model_selector_app(count: usize) -> crate::App {
         current: "local/m00".to_string(),
         route: None,
         user: None,
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });

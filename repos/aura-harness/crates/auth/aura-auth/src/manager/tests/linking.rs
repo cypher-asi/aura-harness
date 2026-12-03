@@ -54,6 +54,22 @@ async fn browser_link_uses_loopback_callback() {
 }
 
 #[tokio::test]
+async fn the_summary_carries_the_zos_account_while_signed_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, _) = manager(dir.path(), FakeSub::default());
+    assert_eq!(manager.summary().zos_account, None, "a guest has none");
+
+    let session = manager.login_zos("alice", "pw").await.unwrap();
+    let account = manager.summary().zos_account.expect("signed in");
+    assert_eq!(account.zid, "0://alice");
+    assert_eq!(account.user_id, "user-alice");
+    assert_eq!(account.signed_in_at, session.created_at);
+
+    manager.logout_zos().await.unwrap();
+    assert_eq!(manager.summary().zos_account, None, "gone at logout");
+}
+
+#[tokio::test]
 async fn zos_login_scopes_links_and_move_reassigns() {
     let dir = tempfile::tempdir().unwrap();
     let (manager, _) = manager(

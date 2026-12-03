@@ -60,3 +60,42 @@ fn options_include_unlisted_current_model() {
     assert!(entry.local);
     assert!(!entry.installed);
 }
+
+#[test]
+fn the_ui_gets_the_zos_account_of_the_session() {
+    let signed_in_at = chrono::DateTime::from_timestamp_millis(1_750_000_000_000).unwrap();
+    let auth = AuthSummary {
+        zos_account: Some(aura_auth::ZosAccount {
+            zid: "0://alice".to_string(),
+            user_id: "user-1".to_string(),
+            signed_in_at,
+        }),
+        ..signed_in(Some("alice"), &[])
+    };
+    let (selection, _) = selection_on(auth, LOCAL);
+    let aura_ui::UiCommand::SetModels { user, account, .. } = selection.ui_command() else {
+        panic!("expected SetModels");
+    };
+    assert_eq!(user.as_deref(), Some("alice"));
+    assert_eq!(
+        account,
+        Some(aura_ui::events::ZosAccountView {
+            zid: "0://alice".to_string(),
+            user_id: "user-1".to_string(),
+            signed_in_at_ms: 1_750_000_000_000,
+        })
+    );
+}
+
+#[test]
+fn a_sign_in_without_a_session_sends_no_account() {
+    // A guest, and a router token from the environment, which names a
+    // user but has no session behind it.
+    for user in [None, Some("AURA_GATEWAY_JWT")] {
+        let (selection, _) = selection(user);
+        let aura_ui::UiCommand::SetModels { account, .. } = selection.ui_command() else {
+            panic!("expected SetModels");
+        };
+        assert_eq!(account, None, "{user:?}");
+    }
+}

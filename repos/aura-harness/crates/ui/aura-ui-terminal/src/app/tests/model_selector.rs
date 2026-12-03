@@ -25,6 +25,7 @@ fn test_unlinked_plan_pick_starts_link_then_selects() {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: Some("alice".to_string()),
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -51,6 +52,7 @@ fn test_failed_link_drops_pending_model() {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: Some("alice".to_string()),
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -151,6 +153,7 @@ fn test_guest_cloud_pick_starts_login_then_selects() {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: Some("alice".to_string()),
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });
@@ -172,6 +175,7 @@ fn test_cancelled_login_drops_pending_model() {
         current: "local/qwen3:4b".to_string(),
         route: None,
         user: Some("alice".to_string()),
+        account: None,
         plans: Vec::new(),
         thinking: None,
     });

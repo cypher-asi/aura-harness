@@ -5,7 +5,7 @@ use crate::shell::keys::Press;
 use crate::shell::tests::Stage;
 use aura_ui::events::{
     AgentDefinitionSummary, AgentSummary, CallUsage, MessageData, MessageRole, ModelOptionView,
-    ProcessKind, ProcessStatus, ProcessSummary, SourceUsage, ToolData, UiCommand,
+    ProcessKind, ProcessStatus, ProcessSummary, SourceUsage, ToolData, UiCommand, ZosAccountView,
 };
 use winit::keyboard::NamedKey;
 
@@ -128,6 +128,11 @@ fn models() -> UiCommand {
         current: "local/qwen3-coder".into(),
         route: None,
         user: Some("demo@aura.dev".into()),
+        account: Some(ZosAccountView {
+            zid: "0://demo".into(),
+            user_id: "demo-user".into(),
+            signed_in_at_ms: 1_750_000_000_000,
+        }),
         plans: vec![],
         thinking: None,
     }
