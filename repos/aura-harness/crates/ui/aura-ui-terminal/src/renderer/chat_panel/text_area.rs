@@ -41,16 +41,17 @@ fn narrowed(width: u16) -> u16 {
     u16::try_from(kept).unwrap_or(width)
 }
 
-/// Share of the chat's height, in percent, kept blank below the
-/// conversation once it reaches the bottom.
-const CHAT_ROOM_PERCENT: usize = 25;
+/// The chat's height is divided by this for the rows kept blank below
+/// the conversation once it reaches them: the bottom third.
+const CHAT_ROOM_DIVISOR: usize = 3;
 
 /// Blank rows kept below the conversation's last line in a chat `height`
-/// rows tall: [`CHAT_ROOM_PERCENT`] of them, rounded down, so the newest
-/// text stops short of the bottom border and the input box below it, and
-/// a short panel keeps its few rows for text.
+/// rows tall: the bottom third of them, rounded down, so the newest text
+/// stops well short of the bottom border and the input box below it, and
+/// a short panel keeps its few rows for text. The native chat keeps the
+/// same rows blank (`HostedChat::room`).
 pub(in crate::renderer) const fn breathing_room(height: usize) -> usize {
-    height * CHAT_ROOM_PERCENT / 100
+    height / CHAT_ROOM_DIVISOR
 }
 
 /// Columns of blank space on each side of the chat: two, or one on narrow

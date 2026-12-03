@@ -14,9 +14,14 @@ pub(super) const CODE: &str = "Here is **the** plan:\n\n- read `main.rs`\n- [x] 
 
 /// `app` drawn with the chat hosted, 120 by 40 cells.
 pub(super) fn hosted(app: &mut App) {
+    hosted_at(app, 120);
+}
+
+/// `app` drawn with the chat hosted, `width` by 40 cells.
+fn hosted_at(app: &mut App, width: u16) {
     app.set_host_chat(true);
     let theme = Theme::by_name("cyber");
-    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
     terminal
         .draw(|frame| aura_ui_terminal::render(frame, app, &theme))
         .unwrap();
@@ -123,6 +128,12 @@ fn a_long_chat_paints_only_the_blocks_on_screen() {
     }
     hosted(&mut app);
     let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    // Following, the last message sent heads the view, its reply below.
+    assert_eq!(painter.laid(), 2, "the last exchange alone");
+
+    app.scroll_up(30);
+    hosted(&mut app);
     let (out, body) = paint(&app, &mut painter);
     assert!(
         painter.laid() > 3 && painter.laid() < 40,
@@ -131,6 +142,38 @@ fn a_long_chat_paints_only_the_blocks_on_screen() {
     );
     assert!(!out.over.is_empty());
     assert!(out.over.iter().all(|quad| inside(quad, body)));
+}
+
+#[test]
+fn the_agents_text_keeps_to_the_grids_column() {
+    let words = ["a reply long enough to wrap"; 30].join(" ");
+    for width in [120, 70] {
+        let mut app = App::new();
+        app.add_message(Message::new(MessageRole::Assistant, &words));
+        hosted_at(&mut app, width);
+        let (out, _) = paint(&app, &mut ChatPainter::default());
+        let view = app.chat_view().unwrap();
+        let cell = Metrics::new(14.0).cell;
+        #[allow(clippy::cast_possible_truncation)]
+        let edge = |cells: u16| (f32::from(cells) * cell.width).round() as i32;
+        let (left, right) = (edge(view.text.x), edge(view.text.right()));
+        assert!(view.text.x > view.body.x, "side padding at {width}");
+        let glyphs = out.over.iter().filter(|quad| quad.w > 0);
+        let x0 = glyphs.clone().map(|quad| quad.x).min().unwrap();
+        let x1 = glyphs
+            .map(|quad| quad.x + i32::try_from(quad.w).unwrap())
+            .max()
+            .unwrap();
+        assert!(
+            x0 >= left && x0 < left + edge(1),
+            "{x0} from {left} at {width}"
+        );
+        assert!(x1 <= right, "{x1} past {right} at {width}");
+        assert!(
+            x1 > right - edge(8),
+            "wraps near the column's end: {x1} {right}"
+        );
+    }
 }
 
 #[test]

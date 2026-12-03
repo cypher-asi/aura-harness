@@ -40,6 +40,20 @@ pub(crate) struct HostChat {
     input_clip: Vec<Rect>,
 }
 
+/// Where the grid laid the conversation out this frame, for
+/// [`App::hand_over_chat`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HandOver {
+    /// The body's cells
+    pub(crate) body: Rect,
+    /// The text column inside it
+    pub(crate) text: Rect,
+    /// Rows kept blank under the end while following
+    pub(crate) room: u16,
+    /// The chat row at the top of the body
+    pub(crate) first: usize,
+}
+
 impl App {
     /// Leave the chat's conversation to the front end (see the module
     /// docs). Off by default.
@@ -71,14 +85,13 @@ impl App {
         &self.host.chat.clip
     }
 
-    /// Hand the conversation drawn into `body` to the front end: build
+    /// Hand the conversation drawn at `place` to the front end: build
     /// its doc, note where it is scrolled to and leave its cells blank.
-    /// `first` is the chat row at the top of the body, `tail` the rows
-    /// under the last block.
+    /// `tail` is the rows under the last block.
     pub(crate) fn hand_over_chat(
         &mut self,
         buffer: &mut Buffer,
-        (body, first): (Rect, usize),
+        place: HandOver,
         tail: &[Line<'static>],
         theme: &Theme,
     ) {
@@ -86,13 +99,15 @@ impl App {
         let anchor = self
             .chat
             .chat_lines
-            .block_at_row(first)
+            .block_at_row(place.first)
             .map(|(block, rows, of)| ChatAnchor { block, rows, of });
-        blank(buffer, body);
+        blank(buffer, place.body);
         self.set_prose_rows(Vec::new());
         self.host.chat.view = Some(HostedChat {
             doc,
-            body,
+            body: place.body,
+            text: place.text,
+            room: place.room,
             input: None,
             anchor,
             following: self.scroll_offset == 0,
@@ -118,11 +133,14 @@ impl App {
             return;
         };
         view.input = input;
-        self.host.chat.clip = take_marks(buffer, view.body);
+        let body = view.body;
+        // The strip's thumbnails lie over the body: their cells go to the
+        // input first, so the chat is not painted over them.
         let handed = (self.host.chat.input.iter().map(|input| input.text))
             .chain(self.host.chat.thumbs.iter().map(|thumb| thumb.cells));
         let clip = handed.flat_map(|area| take_marks(buffer, area)).collect();
         self.host.chat.input_clip = clip;
+        self.host.chat.clip = take_marks(buffer, body);
     }
 
     /// The chat as a doc, from the blocks the line cache laid out.

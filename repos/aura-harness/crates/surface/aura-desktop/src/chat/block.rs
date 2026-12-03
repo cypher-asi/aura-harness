@@ -57,7 +57,10 @@ pub(super) struct Cursor<'p, 'a> {
 }
 
 impl Pen<'_> {
-    /// `block` painted.
+    /// `block` painted. The user's text keeps the column's width, so it
+    /// wraps where the grid's rows do, and its band reaches `space.pad`
+    /// out past the column on each side, as the grid's frame reaches two
+    /// cells out from the text.
     pub fn block(&mut self, block: &ChatBlock) -> Painted {
         let user = block.role == BlockRole::User;
         let inset = if user { self.space.pad } else { 0.0 };
@@ -69,10 +72,6 @@ impl Pen<'_> {
             index: 0,
             spots: Vec::new(),
         };
-        if user {
-            cursor.pen.left += inset;
-            cursor.pen.width -= inset * 2.0;
-        }
         for (index, element) in block.elements.iter().enumerate() {
             cursor.element(index, element);
         }
@@ -80,12 +79,10 @@ impl Pen<'_> {
         let spots = cursor.spots;
         let mut out = cursor.out;
         if user {
-            self.left -= inset;
-            self.width += inset * 2.0;
             let band = Quad::solid(
-                self.left,
+                self.left - inset,
                 0.0,
-                self.left + self.width,
+                self.left + self.width + inset,
                 height,
                 self.colors.surface,
             );

@@ -861,10 +861,17 @@ under a fold arrow, then the timeline, newest first.
 
 - The conversation is inset two columns, starts a row below the border
   and runs at most 110 columns wide.
-- **Room below**: once the conversation reaches the bottom, a quarter of
-  the chat's rows stay blank under its last line, so new text scrolls up
+- **Room below**: once the conversation reaches it, the bottom third of
+  the chat's rows stays blank under its last line, so new text scrolls up
   with space below it instead of running into the border. The terminal
   pane's output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat so the message sits
+  at the top, under its frame's border, even when the chat was scrolled
+  up. The reply streams in below it and the view holds still. Once the
+  reply's last line reaches the blank bottom third, the chat follows the
+  end with that third kept blank, and the sent message scrolls up off
+  the top. Nothing jumps where one gives way to the other. A chat with
+  nothing sent yet starts at its first message.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1368,6 +1375,12 @@ so they follow the name as it is set instead of keeping the columns
 after its cells; a shape, such as BENCH's fold chevron, keeps to its
 cells.
 
+The native chat (`docs/desktop-native-chat.md`) sets its text in the
+chat's column as the grid lays it out (`HostedChat::text`): the same
+side padding, width limit and centering, so its lines wrap where the
+grid's do. A sent message's band reaches two cells past the column on
+each side, as the grid's frame does. It keeps the same blank bottom
+third (`HostedChat::room`) and follows the **Sending** rule above.
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen
 and draws it through `Body::draw_list` (or `Body::draw_rows`, when a
