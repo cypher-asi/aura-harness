@@ -146,6 +146,7 @@ pub(super) async fn run_loop(
         };
         if matches!(arrived, Arrived::Startup) {
             let started = Instant::now();
+            crate::app_log::swarm::loop_began("startup step");
             startup.run_next(state).await;
             hub.loop_work
                 .timings
@@ -155,6 +156,7 @@ pub(super) async fn run_loop(
         let kind = arrived.kind();
         let saves = !matches!(arrived, Arrived::SaveDue);
         let started = Instant::now();
+        crate::app_log::swarm::loop_began(kind);
         let end = handle(state, inbox, arrived).await;
         hub.loop_work.timings.record(kind, started.elapsed());
         if let Some(end) = end {
@@ -164,6 +166,7 @@ pub(super) async fn run_loop(
         // make the next one due.
         if saves {
             let started = Instant::now();
+            crate::app_log::swarm::loop_began("inbox save");
             inbox::save_paced(state).await;
             hub.loop_work
                 .timings

@@ -42,10 +42,12 @@ pub(crate) async fn channel_act(
     by_agent: Option<AgentId>,
 ) -> Option<Result<ActAnswer, QueueError>> {
     let (service, repo_queue) = repo_queue_of(channel_id).await?;
+    let asked = action.clone();
     let done = match &repo_queue.runner {
         Some(runner) => runner.act(&repo_queue.queue, action, by).await,
         None => repo_queue.queue.act(action, by).await,
     };
+    super::journal::acted(&repo_queue, &asked, by, &done);
     if let Ok(Ok(acted)) = &done {
         service.publish(&repo_queue).await;
         service.tell_owner(acted, by, by_agent);

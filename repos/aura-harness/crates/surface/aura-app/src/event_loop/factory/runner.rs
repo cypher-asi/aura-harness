@@ -13,9 +13,12 @@
 //!   broken-target reports read the hub's queue as always.
 //! - A runner that can't be reached or can't start keeps merges waiting,
 //!   as its HOST row and the QUEUE tab say, and is started again every
-//!   [`RESTART_AFTER`]. Only the user's stop (the HOST tab's Stop,
-//!   `/cloud stop-runner`) opens the gate: the hub then lands once the
-//!   runner's lease is gone. One landing owner at a time, always.
+//!   [`RESTART_AFTER`]. A stop opens the gate: the hub then lands once
+//!   the runner's lease is gone. One landing owner at a time, always.
+//! - The user stops a runner for good (the HOST tab's Stop,
+//!   `/cloud stop-runner`). The app stops one whose queue lands nothing
+//!   while merges wait, after starting it again once ([`heal`]), and
+//!   tries it again an hour later once this computer lands nothing.
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -42,6 +45,7 @@ use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+mod heal;
 mod host;
 mod status;
 
@@ -51,6 +55,8 @@ pub(crate) use host::{rows, stop_all, stoppable};
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
 /// How long a failed start waits before it is tried again.
 const RESTART_AFTER: Duration = Duration::from_secs(2 * 60);
+/// Why the app stopped a runner, on its HOST row and QUEUE line.
+const HANDED_BACK: &str = "it landed nothing for 15 minutes while merges waited";
 /// Finished entries each poll mirrors.
 const POLL_PAGE: usize = 100;
 
@@ -216,13 +222,25 @@ impl RunnerHook {
         self.lease.holds().await
     }
 
-    /// Start the runner and poll it until `job.quit`.
+    /// Start the runner and poll it until `job.quit`, or until the user
+    /// stops it. One the app stopped ([`heal`]) is tried again later.
     pub(super) async fn run(self: Arc<Self>, job: PollJob) {
         let mut tried: Option<Instant> = None;
         let opened = Instant::now();
+        let mut heal = heal::Heal::default();
+        let mut handed_back = Instant::now();
         loop {
             if lock(&self.status).is_stopped() {
-                return;
+                if !lock(&self.status).stopped_by_app() {
+                    return;
+                }
+                if !self.may_return(handed_back, &job.queue).await {
+                    tokio::select! {
+                        () = job.quit.cancelled() => return,
+                        () = tokio::time::sleep(BUSY_POLL * 4) => continue,
+                    }
+                }
+                tried = None;
             }
             let link = self.link.read().await.clone();
             let state = match link {
@@ -231,20 +249,15 @@ impl RunnerHook {
             };
             let healthy = state == Some(LinkState::Runner);
             self.note(state, &job.queue).await;
-            if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) {
-                // Without the cloud hub nothing is tried yet: attaching
-                // it wakes this loop ([`attach_cloud`]). One that is
-                // long in coming may never come, so the user is told.
-                match cloud() {
-                    Some(cloud) => {
-                        tried = Some(Instant::now());
-                        self.connect(&cloud, &job).await;
-                    }
-                    None if opened.elapsed() >= RESTART_AFTER => {
-                        self.show(status::Shown::start_failed);
-                    }
-                    None => {}
-                }
+            let step = self.heal_step(&mut heal, state, &job.queue).await;
+            if step == heal::Step::HandBack {
+                handed_back = Instant::now();
+                self.stop_because(Some(HANDED_BACK)).await;
+                continue;
+            }
+            let restart = step == heal::Step::Restart && healthy;
+            if restart || (!healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER)) {
+                self.try_start(&job, &mut tried, opened).await;
             }
             let pause = self.pause(&job.queue).await;
             tokio::select! {
@@ -255,9 +268,25 @@ impl RunnerHook {
         }
     }
 
+    /// Start the runner on the cloud hub, `tried` now. Without the hub
+    /// nothing is tried yet: attaching it wakes the poll ([`attach_cloud`]).
+    /// One long in coming since the queue `opened` may never come, so the
+    /// user is told.
+    async fn try_start(&self, job: &PollJob, tried: &mut Option<Instant>, opened: Instant) {
+        match cloud() {
+            Some(cloud) => {
+                *tried = Some(Instant::now());
+                self.connect(&cloud, job).await;
+            }
+            None if opened.elapsed() >= RESTART_AFTER => self.show(status::Shown::start_failed),
+            None => {}
+        }
+    }
+
     /// One poll of `link`; who lands now.
     async fn poll(&self, link: &RunnerLink, job: &PollJob) -> LinkState {
         let poll = link.poll(POLL_PAGE).await;
+        self.show(|shown| shown.heard(link.last_error()));
         for id in &poll.added {
             super::overlap::scan(&job.agents, &job.queue, &job.target, id).await;
         }
@@ -299,7 +328,7 @@ impl RunnerHook {
             Ok(started) => self.link_to(cloud, started, job).await,
             Err(error) => {
                 warn!(%error, "Could not start the merge queue runner; merges wait for the next try");
-                self.show(status::Shown::start_failed);
+                self.show(|shown| shown.failed_start(&error.to_string()));
             }
         }
     }
@@ -351,9 +380,14 @@ impl RunnerHook {
     /// hibernate its machine; merges land on this computer from then on.
     /// Says how it went.
     pub(super) async fn stop(&self) -> String {
+        self.stop_because(None).await
+    }
+
+    /// [`Self::stop`], by the user or (`why`) by the app.
+    async fn stop_because(&self, why: Option<&str>) -> String {
         let link = {
             let mut slot = self.link.write().await;
-            self.show(status::Shown::stopped);
+            self.show(|shown| shown.stopped(why));
             slot.take()
         };
         self.wake.notify_one();
@@ -361,8 +395,7 @@ impl RunnerHook {
         let (Some(link), Some(machine), Some(cloud)) = (link, machine, cloud()) else {
             // No runner was linked: nothing holds the queue back now.
             self.gate.store(true, Ordering::SeqCst);
-            return "The merge queue runner never started; merges land on this computer."
-                .to_string();
+            return "No merge queue runner runs now; merges land on this computer.".to_string();
         };
         host::stop_runner(&cloud, &link, &machine).await
     }
@@ -433,61 +466,4 @@ fn hub_owner(repo: &RepoPaths) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hook() -> (RunnerHook, RepoPaths) {
-        let dir = std::env::temp_dir();
-        let repo = RepoPaths::new(dir.clone(), dir.join(".git"), &dir.join("w"));
-        let config = QueueRunnerConfig {
-            enabled: true,
-            ..QueueRunnerConfig::default()
-        };
-        (RunnerHook::new(config, &repo, None), repo)
-    }
-
-    #[test]
-    fn an_idle_runner_is_polled_less_often_than_it_takes_to_fall_asleep() {
-        let config = QueueRunnerConfig {
-            enabled: true,
-            ..QueueRunnerConfig::default()
-        };
-        assert_eq!(idle_pause(true, &config), BUSY_POLL);
-        assert!(idle_pause(false, &config) > Duration::from_secs(config.idle_secs));
-        let awake = QueueRunnerConfig {
-            idle: RunnerIdle::Awake,
-            ..config
-        };
-        assert_eq!(idle_pause(false, &awake), Duration::from_secs(60));
-    }
-
-    #[test]
-    fn merges_wait_for_the_runner_from_the_start() {
-        let (hook, repo) = hook();
-        assert!(
-            !hook.gate.load(Ordering::SeqCst),
-            "this computer lands nothing while the runner is on"
-        );
-        assert_eq!(hook.lease.owner(), hub_owner(&repo));
-    }
-
-    #[tokio::test]
-    async fn a_stop_before_the_runner_started_lets_the_hub_land() {
-        let (hook, _) = hook();
-        let said = hook.stop().await;
-        assert!(said.contains("merges land on this computer"), "{said}");
-        assert!(hook.gate.load(Ordering::SeqCst));
-        assert!(hook.line().contains("stopped"));
-    }
-
-    #[tokio::test]
-    async fn the_queue_tab_hears_of_a_change_of_its_line_only() {
-        let (hook, _) = hook();
-        let heard = || tokio::time::timeout(Duration::from_millis(50), hook.changed());
-        hook.show(|shown| shown.observe(status::state_of(None, true, false)));
-        assert!(heard().await.is_err(), "still starting: nothing to tell");
-        hook.show(status::Shown::start_failed);
-        assert!(heard().await.is_ok());
-        assert!(hook.line().contains("can't start"));
-    }
-}
+mod tests;

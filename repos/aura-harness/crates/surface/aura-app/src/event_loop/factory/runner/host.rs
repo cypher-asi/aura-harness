@@ -28,11 +28,13 @@ pub(crate) fn rows() -> Vec<aura_ui::host::RunnerRow> {
         .collect()
 }
 
-/// Whether a runner may be stopped now (the HOST tab's Stop button).
+/// Whether a runner may be stopped now (the HOST tab's Stop button): one
+/// the app stopped may be, so it isn't tried again.
 pub(crate) fn stoppable() -> bool {
-    live_hooks()
-        .iter()
-        .any(|hook| !lock(&hook.status).is_stopped())
+    live_hooks().iter().any(|hook| {
+        let shown = lock(&hook.status);
+        !shown.is_stopped() || shown.stopped_by_app()
+    })
 }
 
 /// Stop every runner (the Stop button); what to tell the user.

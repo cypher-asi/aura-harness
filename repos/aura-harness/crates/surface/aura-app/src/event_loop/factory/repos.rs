@@ -4,21 +4,42 @@
 use crate::event_loop::subagents::AgentHub;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::credentials::GitCredentials;
-use aura_exec_merge_queue::forge::{Forge, GhForge};
+use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge, RepoSlug};
 use aura_exec_merge_queue::{GitIntegrator, RepoPaths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::info;
 
-/// The forge the PRs of the repo at `top` live on: GitHub through `gh`
-/// (its own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`) when `origin` is on
-/// github.com; `None` lands entries by push. It is also the queue's git
-/// login: pushes sign in with the token its `gh` uses.
-pub(super) async fn forge_of(top: &Path) -> Option<Arc<GhForge>> {
-    let slug = aura_exec_merge_queue::forge::origin_slug(top).await?;
+/// The forge the PRs of the GitHub repo `slug` (its `origin`'s) live on:
+/// GitHub through `gh` (its own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`).
+/// A repo not on github.com has none and lands entries by push. It is
+/// also the queue's git login: pushes sign in with the token its `gh`
+/// uses.
+pub(super) fn forge_of(slug: &RepoSlug) -> Arc<GhForge> {
     info!(repo = %slug, "The merge queue lands this repo through its pull requests");
-    let forge = GhForge::new(slug).with_token_source(Arc::new(github_token));
-    Some(Arc::new(forge))
+    let forge = GhForge::new(slug.clone()).with_token_source(Arc::new(github_token));
+    Arc::new(forge)
+}
+
+/// The repo of a channel's project that `repo` is a separate clone of: a
+/// different common git dir whose `origin` is the same GitHub repo.
+/// `None` when `repo` is a project's repo itself, or no project's repo
+/// is on its GitHub repo.
+pub(crate) async fn project_clone_of(hub: &AgentHub, repo: &RepoPaths) -> Option<RepoPaths> {
+    let slug = origin_slug(&repo.top).await?;
+    let mut found = None;
+    for folder in project_folders(hub).await {
+        let Ok(project) = RepoPaths::of(&folder).await else {
+            continue;
+        };
+        if project.common == repo.common {
+            return None;
+        }
+        if found.is_none() && origin_slug(&project.top).await.as_ref() == Some(&slug) {
+            found = Some(project);
+        }
+    }
+    found
 }
 
 /// `integrator` landing through `gh`'s PRs, and signing its git in with

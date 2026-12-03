@@ -181,7 +181,20 @@ async fn held(
     state
         .processes
         .finish(&processes::turn_id(agent_id), ProcessStatus::Failed);
+    let why = health.llm_error.as_deref();
+    super::swarm_log::turn_ended(&state.hub, agent_id, "held", why);
     true
+}
+
+/// How the Processes tab shows a turn that `failed` or was `cancelled`.
+const fn turn_status(failed: bool, cancelled: bool) -> ProcessStatus {
+    if failed {
+        ProcessStatus::Failed
+    } else if cancelled {
+        ProcessStatus::Killed
+    } else {
+        ProcessStatus::Exited
+    }
 }
 
 /// Mark the turn of `agent_id`, which ended with `failure` if any, ended
@@ -213,17 +226,13 @@ async fn finish_turn(
             .status
             .fail(agent_id, &format!("Its turn failed: {why}"));
     }
-    let status = if failed {
-        ProcessStatus::Failed
-    } else if cancelled {
-        ProcessStatus::Killed
-    } else {
-        ProcessStatus::Exited
-    };
-    state
-        .processes
-        .finish(&processes::turn_id(agent_id), status);
+    state.processes.finish(
+        &processes::turn_id(agent_id),
+        turn_status(failed, cancelled),
+    );
     let ok = !failed && !cancelled;
+    let outcome = super::swarm_log::outcome(failed, interrupted, cancelled);
+    super::swarm_log::turn_ended(&state.hub, agent_id, outcome, failure);
     // A plan turn's answer waits for the build the factory starts next.
     let how = super::factory::hooks::TurnState {
         ok,

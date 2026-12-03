@@ -102,7 +102,9 @@ pub(crate) use open_todos::{members_on_todos, open_todos_block};
 pub(crate) use plan::{is_coordinator_agent, start_planner};
 #[cfg(test)]
 pub(crate) use plan::{PLANNER_DEFINITION, PLANNER_WAITS, PLANS_HERE};
-pub(crate) use prompt::{channel_prompt, is_channel_agent, is_coordinator, members_now};
+pub(crate) use prompt::{
+    channel_prompt, code_or_name, is_channel_agent, is_coordinator, members_now, state_word,
+};
 pub(crate) use update::{archive_channel, update_channel, ChannelEdit, CoordinatorBusy};
 
 /// The channel placement the UI's `placement` stands for.

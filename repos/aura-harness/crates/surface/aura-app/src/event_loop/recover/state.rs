@@ -6,17 +6,24 @@
 //! - An agent is held at most once: for a sign-in, a turn retry, or a
 //!   cloud start retry ([`Hold`]).
 //! - Every retry is capped ([`MAX_TURN_RETRIES`], [`MAX_START_RETRIES`],
-//!   [`MAX_BLOCKED_START_RETRIES`]); past the cap the caller fails the
-//!   agent as before. A start the cloud build failed isn't tried at all
-//!   until that build changes, so it waits without a cap.
-//! - A sign-in pause ends only once it is cleared (a model call worked,
-//!   or the user signed in) and its cooldown is over. The cooldown is
-//!   0 for an agent's first pause, then 2 minutes doubling up to 30 for
-//!   each pause straight after a resume, so a token that stays revoked
-//!   costs one call per cooldown.
+//!   [`MAX_BLOCKED_START_RETRIES`] quick ones, then [`SLOW_RETRIES`] each
+//!   [`SLOW_RETRY_MS`] apart, so an outage of a night is waited out);
+//!   past the cap the caller fails the agent as before. A start the cloud
+//!   build failed isn't tried at all until that build changes, so it
+//!   waits without a cap.
+//! - A sign-in pause ends once it is cleared (a model call worked, or the
+//!   user signed in) and its cooldown is over. The cooldown is 0 for an
+//!   agent's first pause, then 2 minutes doubling up to 30 for each pause
+//!   straight after a resume, so a token that stays revoked costs one
+//!   call per cooldown. With every agent paused no call would clear it,
+//!   so it is also probed: let go after [`SIGN_IN_PROBE_MS`] or its
+//!   cooldown, whichever is longer.
 //! - A plan hold whose error names its reset ends then, or on a sign-in:
 //!   another agent's call working says nothing of this agent's account.
-//!   One naming none ends once any model call works, or on a sign-in.
+//!   One naming none ends once any model call works, or on a sign-in, or
+//!   is probed after [`PLAN_PROBE_MS`].
+//! - [`Recovery::take_due`] lets go of at most one probe at a time: one
+//!   call that works clears every other pause.
 
 use aura_core_types::AgentId;
 use std::collections::HashMap;
@@ -39,6 +46,14 @@ pub(crate) const BLOCKED_RETRY_MS: u64 = 10 * MINUTE_MS;
 /// how long a cloud machine takes to pick up a new sign-in.
 const SIGN_IN_COOLDOWN_MS: u64 = 2 * MINUTE_MS;
 const MAX_SIGN_IN_COOLDOWN_MS: u64 = 30 * MINUTE_MS;
+/// Slow retries of a turn or a cloud start after its quick ones.
+pub(crate) const SLOW_RETRIES: u32 = 12;
+/// Between slow retries.
+pub(crate) const SLOW_RETRY_MS: u64 = 30 * MINUTE_MS;
+/// The shortest wait before a sign-in pause no call cleared is probed.
+pub(crate) const SIGN_IN_PROBE_MS: u64 = 15 * MINUTE_MS;
+/// The wait before a plan hold naming no reset is probed.
+pub(crate) const PLAN_PROBE_MS: u64 = 30 * MINUTE_MS;
 
 /// Why an agent is held, and when it goes on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,15 +67,19 @@ pub(crate) enum Hold {
         cooldown: u64,
         /// A model call worked, or the user signed in, since it paused
         cleared: bool,
+        /// When it is tried anyway, uncleared
+        probe_at: u64,
     },
     /// Its turn failed on transient trouble; retry `attempt` is due at `due`
     Turn { why: String, attempt: u32, due: u64 },
     /// A plan or credit limit ran out. It goes on at `until`, when its
-    /// error named the reset, or once `cleared`
+    /// error named the reset, or once `cleared`, or is tried at
+    /// `probe_at` when it named none
     PlanLimit {
         why: String,
         until: Option<u64>,
         cleared: bool,
+        probe_at: Option<u64>,
     },
     /// Its cloud start failed; retry `attempt` is due at `due`
     Start {
@@ -90,6 +109,42 @@ impl Hold {
             Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
             Self::CloudBinary { changed, .. } => *changed,
         }
+    }
+
+    /// When it is probed, if it is a pause nothing has ended by `now` and
+    /// its probe is due.
+    fn probe_due(&self, now: u64) -> Option<u64> {
+        let at = match self {
+            Self::SignIn { probe_at, .. } => Some(*probe_at),
+            Self::PlanLimit { probe_at, .. } => *probe_at,
+            _ => None,
+        }?;
+        (!self.is_due(now) && now >= at).then_some(at)
+    }
+
+    /// Whether it is let go as a probe: a pause nothing cleared.
+    pub(crate) const fn is_probe(&self) -> bool {
+        matches!(
+            self,
+            Self::SignIn { cleared: false, .. }
+                | Self::PlanLimit {
+                    cleared: false,
+                    until: None,
+                    ..
+                }
+        )
+    }
+}
+
+/// Retry `attempt`'s wait, its first `quick` ones `quick_wait`, the
+/// [`SLOW_RETRIES`] after them [`SLOW_RETRY_MS`]; `None` past those.
+fn retry_wait(attempt: u32, quick: u32, quick_wait: u64) -> Option<u64> {
+    if attempt <= quick {
+        Some(quick_wait)
+    } else if attempt <= quick + SLOW_RETRIES {
+        Some(SLOW_RETRY_MS)
+    } else {
+        None
     }
 }
 
@@ -137,22 +192,21 @@ impl Recovery {
                 not_before: now.saturating_add(cooldown),
                 cooldown,
                 cleared: false,
+                probe_at: now.saturating_add(cooldown.max(SIGN_IN_PROBE_MS)),
             },
         );
     }
 
     /// Hold `agent`, whose turn failed on transient trouble `why`, for a
     /// retry. The attempt it is and the wait before it, or `None` past
-    /// [`MAX_TURN_RETRIES`]: then it fails, and so does its next such turn,
-    /// until one of its turns works ([`Self::worked`]).
+    /// [`MAX_TURN_RETRIES`] and the [`SLOW_RETRIES`]: then it fails, and
+    /// so does its next such turn, until one of its turns works
+    /// ([`Self::worked`]).
     pub(crate) fn hold_turn(&self, agent: AgentId, why: &str, now: u64) -> Option<(u32, u64)> {
         let mut state = self.state();
         let used = state.turn_retries.get(&agent).copied().unwrap_or(0);
-        if used >= MAX_TURN_RETRIES {
-            return None;
-        }
         let attempt = used + 1;
-        let wait = backoff(attempt);
+        let wait = retry_wait(attempt, MAX_TURN_RETRIES, backoff(attempt))?;
         state.turn_retries.insert(agent, attempt);
         let due = now.saturating_add(wait);
         state.held.insert(
@@ -167,23 +221,26 @@ impl Recovery {
     }
 
     /// Hold `agent`, whose plan or credits ran out (`why`) at `now`, until
-    /// the reset `why` names, else until a model call works again. Never
-    /// sooner: probing would spend the same limit.
+    /// the reset `why` names, never sooner. One naming none waits until a
+    /// model call works again, or is probed after [`PLAN_PROBE_MS`].
     pub(crate) fn pause_for_plan(&self, agent: AgentId, why: &str, now: u64) {
+        let until = reset_in(why).map(|wait| now.saturating_add(wait));
         self.state().held.insert(
             agent,
             Hold::PlanLimit {
                 why: why.to_string(),
-                until: reset_in(why).map(|wait| now.saturating_add(wait)),
+                until,
                 cleared: false,
+                probe_at: until.is_none().then(|| now.saturating_add(PLAN_PROBE_MS)),
             },
         );
     }
 
     /// Hold `agent`, whose cloud start failed because of `why` (its
     /// project's doing when `blocked`), for a retry. The attempt and the
-    /// wait before it, or `None` past the cap: then it fails, and so does
-    /// each start after, as before, until one works ([`Self::started`]).
+    /// wait before it, or `None` past the cap and the [`SLOW_RETRIES`]:
+    /// then it fails, and so does each start after, as before, until one
+    /// works ([`Self::started`]).
     pub(crate) fn hold_start(
         &self,
         agent: AgentId,
@@ -192,21 +249,13 @@ impl Recovery {
         now: u64,
     ) -> Option<(u32, u64)> {
         let mut state = self.state();
-        let cap = if blocked {
-            MAX_BLOCKED_START_RETRIES
-        } else {
-            MAX_START_RETRIES
-        };
         let used = state.start_retries.get(&agent).copied().unwrap_or(0);
-        if used >= cap {
-            return None;
-        }
         let attempt = used + 1;
         let wait = if blocked {
-            BLOCKED_RETRY_MS
+            retry_wait(attempt, MAX_BLOCKED_START_RETRIES, BLOCKED_RETRY_MS)
         } else {
-            backoff(attempt)
-        };
+            retry_wait(attempt, MAX_START_RETRIES, backoff(attempt))
+        }?;
         state.start_retries.insert(agent, attempt);
         state.held.insert(
             agent,
@@ -289,16 +338,23 @@ impl Recovery {
         self.state().start_retries.get(&agent).copied().unwrap_or(0)
     }
 
-    /// Take the holds due at `now`, in no particular order. A sign-in
-    /// pause taken leaves its cooldown for the next one.
+    /// Take the holds due at `now`, in no particular order, and the pause
+    /// whose probe has been due longest, if any. A sign-in pause taken
+    /// leaves its cooldown for the next one.
     pub(crate) fn take_due(&self, now: u64) -> Vec<(AgentId, Hold)> {
         let mut state = self.state();
-        let due: Vec<AgentId> = state
+        let mut due: Vec<AgentId> = state
             .held
             .iter()
             .filter(|(_, hold)| hold.is_due(now))
             .map(|(agent, _)| *agent)
             .collect();
+        let probe = state
+            .held
+            .iter()
+            .filter_map(|(agent, hold)| Some((hold.probe_due(now)?, *agent)))
+            .min_by_key(|(at, agent)| (*at, agent.to_hex()));
+        due.extend(probe.map(|(_, agent)| agent));
         let mut taken = Vec::with_capacity(due.len());
         for agent in due {
             if let Some(hold) = state.held.remove(&agent) {
@@ -342,9 +398,10 @@ impl Recovery {
     /// tests of what happens past them.
     #[cfg(test)]
     pub(crate) fn exhaust_start_retries(&self, agent: AgentId) {
-        self.state()
-            .start_retries
-            .insert(agent, MAX_BLOCKED_START_RETRIES.max(MAX_START_RETRIES));
+        self.state().start_retries.insert(
+            agent,
+            MAX_BLOCKED_START_RETRIES.max(MAX_START_RETRIES) + SLOW_RETRIES,
+        );
     }
 
     /// The agents waiting for a sign-in.

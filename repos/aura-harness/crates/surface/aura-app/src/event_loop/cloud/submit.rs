@@ -8,7 +8,7 @@ use aura_agent::checkpoint::{Checkpoints, SessionCheckpoint};
 use tokio::sync::mpsc;
 
 /// Why a cloud turn that was cancelled ended: not a failure of its own.
-pub(super) const STOPPED: &str = "it was stopped";
+pub(in crate::event_loop) const STOPPED: &str = "it was stopped";
 
 /// Prompts and commands for a cloud agent, or for one being moved.
 /// Returns the work when it is for the local kernel after all. Work for
@@ -221,6 +221,7 @@ async fn run_prompt(
     };
     crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
     state.hub.factory_flows.note_prompt(agent, &prompt.text);
+    crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
     let attachments = node_attachments(state, agent, &prompt).await;
     let ask = TurnAsk {
         attachments,

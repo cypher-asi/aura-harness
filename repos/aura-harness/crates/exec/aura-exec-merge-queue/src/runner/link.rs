@@ -74,6 +74,8 @@ pub struct RunnerLink {
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     misses: AtomicU32,
+    /// Why the last poll missed, until one answers
+    last_error: std::sync::Mutex<Option<String>>,
     /// Whether missed polls open the gate ([`FALLBACK_MISSES`])
     fallback: bool,
     origins: Option<OriginFill>,
@@ -97,6 +99,7 @@ impl RunnerLink {
             lease,
             gate,
             misses: AtomicU32::new(0),
+            last_error: std::sync::Mutex::new(None),
             fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
@@ -228,6 +231,7 @@ impl RunnerLink {
             }
         };
         self.misses.store(0, Ordering::SeqCst);
+        *self.error_slot() = None;
         if self.lease.holds().await {
             return Poll {
                 state: self.hand_back(&page).await,
@@ -269,6 +273,7 @@ impl RunnerLink {
     fn missed(&self, error: &super::RunnerError) -> LinkState {
         let misses = self.misses.fetch_add(1, Ordering::SeqCst) + 1;
         tracing::warn!(%error, misses, "The merge queue runner can't be reached");
+        *self.error_slot() = Some(error.to_string());
         if misses < FALLBACK_MISSES || !self.fallback {
             return LinkState::Unreachable { misses };
         }
@@ -302,6 +307,18 @@ impl RunnerLink {
         self.gate.store(true, Ordering::SeqCst);
         released.map_err(StopError::Runner)?;
         imported.map_err(StopError::Queue)
+    }
+
+    /// Why the last poll couldn't reach the runner; `None` once one did.
+    #[must_use]
+    pub fn last_error(&self) -> Option<String> {
+        self.error_slot().clone()
+    }
+
+    fn error_slot(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Whether the runner was stopped.

@@ -33,6 +33,7 @@ mod channel_plan;
 mod channel_queue_open;
 mod channels_projects;
 mod channels_projects_zode;
+mod clone_shares_queue;
 mod cloud_members;
 mod cloud_reconnect;
 mod cloud_steer;

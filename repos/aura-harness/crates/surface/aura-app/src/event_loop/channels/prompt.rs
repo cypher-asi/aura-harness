@@ -123,7 +123,7 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
 
 /// What [`members_now`] says of `agent` when it isn't free: `working`,
 /// or a word or two for what keeps it from the work it has.
-fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str> {
+pub(crate) fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str> {
     if hub.is_working(agent) {
         return Some(WORKING);
     }
@@ -380,7 +380,7 @@ fn label(registry: &AgentRegistry, agent_id: AgentId) -> String {
 }
 
 /// An agent's code, or its name when it has none.
-pub(super) fn code_or_name(registry: &AgentRegistry, agent_id: AgentId) -> String {
+pub(crate) fn code_or_name(registry: &AgentRegistry, agent_id: AgentId) -> String {
     registry.find(agent_id).map_or_else(
         || agent_id.to_hex(),
         |agent| agent.code.clone().unwrap_or_else(|| agent.name.clone()),

@@ -156,6 +156,7 @@ async fn turn_task(
     if let Some(why) = unstartable(state, ui, agent_id).await {
         return Err(why);
     }
+    super::swarm_log::turn_started(&state.hub, agent_id, &prompt, false);
     // What it owes waits on this turn now, not on the user.
     state.hub.inbox.unpark(agent_id);
     state.hub.standing.started(agent_id);

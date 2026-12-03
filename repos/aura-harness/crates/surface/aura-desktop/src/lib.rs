@@ -26,6 +26,7 @@ mod router;
 mod scene;
 mod shapes;
 mod shell;
+pub mod supervise;
 mod tab;
 mod tab_bar;
 mod text;
