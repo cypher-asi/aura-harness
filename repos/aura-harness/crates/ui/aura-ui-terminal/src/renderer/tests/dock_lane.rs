@@ -127,22 +127,33 @@ fn the_dock_shows_its_icons_with_no_labels_or_frame() {
 }
 
 #[test]
-fn hovering_an_icon_names_its_app_and_fills_its_cell() {
-    let mut app = app(false);
-    render_buffer(&mut app, WIDTH);
-    let cell = app.dock_chrome()[ShellApp::Settings.index()].area;
-    mouse_at(&mut app, MouseEventKind::Moved, (cell.x + 1, cell.y));
-    let buffer = render_buffer(&mut app, WIDTH);
+fn hovering_an_icon_fills_its_square_cell_and_writes_no_name() {
     let hover = test_theme().colors.surface_hover;
-    assert_eq!(buffer[(cell.x, cell.y)].bg, hover);
-    let shown = lane(&buffer);
-    let name = shown.find("SETTINGS").expect("the name under the pointer");
+    for hosted in [false, true] {
+        let mut app = app(hosted);
+        render_buffer(&mut app, WIDTH);
+        for target in ShellApp::ALL {
+            let cell = app.dock_chrome()[target.index()].area;
+            assert_eq!((cell.width, cell.height), (2, 1), "{target:?}: {cell:?}");
+            // Either column of the cell is over it.
+            mouse_at(&mut app, MouseEventKind::Moved, (cell.right() - 1, cell.y));
+            let buffer = render_buffer(&mut app, WIDTH);
+            let shown = lane(&buffer);
+            for column in cell.left()..cell.right() {
+                assert_eq!(buffer[(column, cell.y)].bg, hover, "{target:?} {hosted}");
+            }
+            for column in [cell.left() - 1, cell.right()] {
+                assert_ne!(buffer[(column, cell.y)].bg, hover, "{target:?} {hosted}");
+            }
+            for app in ShellApp::ALL {
+                assert!(!shown.contains(app.label()), "{hosted}: {shown:?}");
+            }
+            assert_eq!(shown, lane(&render_buffer(&mut self::app(hosted), WIDTH)));
 
-    // Off the icons, on the name itself, the fill and the name go.
-    let left = left_columns(&buffer).start;
-    let name = left + u16::try_from(shown[..name].chars().count()).unwrap();
-    mouse_at(&mut app, MouseEventKind::Moved, (name, cell.y));
-    let buffer = render_buffer(&mut app, WIDTH);
-    assert_ne!(buffer[(cell.x, cell.y)].bg, hover);
-    assert!(!lane(&buffer).contains("SETTINGS"));
+            // Off the icon, in the gap after it, the fill goes.
+            mouse_at(&mut app, MouseEventKind::Moved, (cell.right(), cell.y));
+            let buffer = render_buffer(&mut app, WIDTH);
+            assert_ne!(buffer[(cell.x, cell.y)].bg, hover);
+        }
+    }
 }
