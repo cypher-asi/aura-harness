@@ -197,7 +197,11 @@ fold and should switch to the components above. Paths are under
 - `renderer/shell/page.rs`, `app/shell/page.rs` (`PageRow`),
   `app/settings/`, `app/profile.rs`: page section headings go to
   `ListHeading`, row actions to `Button`.
-- `renderer/shell/dock.rs`: dock icons go to `IconView` Large.
+- `renderer/shell/dock.rs`: each dock icon is a 2-column by 1-row area
+  with no hover text (RUS281), as square as the grid allows. It becomes
+  the square icon-only button: an `IconView` Small (`ICON_COLUMNS`, one
+  row) with a `Button`'s hover fill and no side padding, which the
+  desktop draws exactly square (`IconSize::Small.pixels`).
 
 ### Menus and dialogs
 
