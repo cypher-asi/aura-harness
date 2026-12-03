@@ -1,6 +1,7 @@
 use super::*;
 use aura_store_db::agents::derive_agent_id;
 use aura_store_db::{AgentRecord, AgentStore, NewChannel};
+use std::path::Path;
 
 /// A registry with three agents in a fresh store, and its store.
 fn registry() -> (tempfile::TempDir, RocksStore, AgentRegistry, Vec<AgentId>) {
@@ -80,4 +81,35 @@ fn it_opens_on_the_coordinator_of_the_channel_the_ui_was_last_in() {
         agent_to_open(&mut registry, &store, Some(&gone)).agent_id(),
         ids[0]
     );
+}
+
+#[test]
+fn a_relative_data_dir_is_made_absolute_in_the_working_directory() {
+    let options = crate::session::SessionOptions {
+        dir: Some(PathBuf::from("./aura_data")),
+        ..Default::default()
+    };
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(data_dir(&options), cwd.join("aura_data"));
+}
+
+#[test]
+fn relative_folders_are_anchored_to_the_launch_directory() {
+    let (_dir, _store, mut registry, ids) = registry();
+    registry
+        .set_folder(ids[1], PathBuf::from("./aura_data/worktrees/ab12"))
+        .unwrap();
+    registry
+        .set_folder(ids[2], PathBuf::from("/elsewhere/project"))
+        .unwrap();
+
+    anchor_relative_folders(&mut registry, Path::new("/launch/dir"));
+
+    let folder = |id: AgentId| registry.find(id).unwrap().folder.clone();
+    assert_eq!(
+        folder(ids[1]),
+        Some(PathBuf::from("/launch/dir/aura_data/worktrees/ab12"))
+    );
+    assert_eq!(folder(ids[2]), Some(PathBuf::from("/elsewhere/project")));
+    assert_eq!(folder(ids[0]), None, "an agent without a folder keeps none");
 }

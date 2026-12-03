@@ -216,3 +216,62 @@ async fn a_spawned_members_first_session_runs_in_its_own_worktree() {
     assert_eq!(workspace, own);
     assert_ne!(workspace, project_folder);
 }
+
+/// A member an older build gave a relative folder, whose worktree git
+/// made in another folder (from the repository's top): once the folder
+/// is anchored as the app opens, its session moves the worktree back to
+/// it, work and all, instead of failing on the worktree git still has.
+#[tokio::test]
+async fn a_mispathed_members_session_moves_its_worktree_back() {
+    if !has_git() {
+        return;
+    }
+    let fixture = fixture("unused");
+    let root = tempfile::tempdir().unwrap();
+    let (repo, _origin, _shipped) = shared_checkout_mid_task(root.path());
+    let (project_id, _) = open_project(&fixture.hub, &repo);
+    let channel = create_channel(&fixture.hub, new_channel_in("deck", &project_id))
+        .await
+        .unwrap();
+    let member = add_member(&fixture, channel.coordinator, "reviewer");
+    let folder = lock(&fixture.hub.registry).project_folder(member).unwrap();
+    let branch = git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    std::fs::write(folder.join("wip.md"), "unsaved\n").unwrap();
+
+    // Where the older build's git made it, and what the app stored.
+    let misplaced = repo
+        .join("aura_data/worktrees")
+        .join(folder.file_name().unwrap());
+    std::fs::create_dir_all(misplaced.parent().unwrap()).unwrap();
+    git(
+        &repo,
+        &[
+            "worktree",
+            "move",
+            folder.to_str().unwrap(),
+            misplaced.to_str().unwrap(),
+        ],
+    );
+    std::fs::create_dir_all(&folder).unwrap();
+    let launch = lock(&fixture.hub.registry)
+        .data_dir()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let relative = Path::new(".").join(folder.strip_prefix(&launch).unwrap());
+    {
+        let mut registry = lock(&fixture.hub.registry);
+        registry.set_folder(member, relative).unwrap();
+        crate::session::opening::anchor_relative_folders(&mut registry, &launch);
+    }
+
+    let opened = crate::event_loop::agents::session_folder(&fixture.hub, member).unwrap();
+    assert_eq!(opened.as_deref(), Some(folder.as_path()));
+    assert!(!misplaced.exists());
+    assert_eq!(git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"]), branch);
+    assert_eq!(
+        Path::new(&git(&folder, &["rev-parse", "--show-toplevel"])),
+        folder.canonicalize().unwrap()
+    );
+    assert_eq!(git(&folder, &["status", "--porcelain"]), "?? wip.md");
+}
