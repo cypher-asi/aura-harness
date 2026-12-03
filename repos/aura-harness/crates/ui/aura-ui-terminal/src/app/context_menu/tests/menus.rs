@@ -233,8 +233,7 @@ fn esc_or_a_click_elsewhere_closes_the_menu() {
 #[test]
 fn the_menu_stays_on_screen_near_the_bottom() {
     let (mut app, _rx) = app();
-    // Just tall enough for the projects list's three rows under the
-    // folded section headings.
+    // A short screen, with the projects list's rows near its bottom.
     let rows = screen(&mut app, 17);
     let at = cell_of(&rows, "BB");
     press(&mut app, MouseButton::Right, at);

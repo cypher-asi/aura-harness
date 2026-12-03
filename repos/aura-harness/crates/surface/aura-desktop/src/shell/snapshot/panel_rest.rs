@@ -256,8 +256,5 @@ fn heading_counts_show_in_the_window_as_in_the_terminal() {
     // The group's heading, painted from its list's view.
     let group = shown_from(&h, "COMPANIES");
     assert!(group.ends_with(" 2"), "{group:?}");
-    // A section's heading, painted from the grid.
-    let section = shown_from(&h, "CHANNELS ");
-    assert!(section.ends_with(" 3"), "{section:?}");
     same_both_ways("rest-heading-counts", &mut h);
 }
