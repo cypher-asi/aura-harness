@@ -100,12 +100,17 @@ pub fn prompt_key(text: &str) -> u64 {
 }
 
 /// Whether `text`, a user message of a coordinator's conversation (not a
-/// shell command or an agent step), is one the user typed: not empty, and
-/// not mail another agent sent it through the inbox, which also arrives
-/// as a user message.
+/// shell command or an agent step), is one the user typed: not empty, not
+/// mail another agent sent it through the inbox, and not a notice the
+/// harness gave it ([`crate::notice::readable`]); both of those also
+/// arrive as user messages. A turn that folded several of them opens with
+/// one of the two, as the user's own messages never fold, so it is left
+/// out too.
 #[must_use]
 pub fn is_typed_prompt(text: &str) -> bool {
-    !text.trim().is_empty() && crate::inbox::fold(text).is_none()
+    !text.trim().is_empty()
+        && crate::inbox::fold(text).is_none()
+        && crate::notice::readable(text).is_none()
 }
 
 /// One post in a channel.

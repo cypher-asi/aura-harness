@@ -3,8 +3,9 @@
 //! A message that mentions no member stays in the coordinator's
 //! conversation and never becomes a post, so HISTORY reads those from the
 //! coordinator's chat (on screen, or held while a member's chat is): its
-//! user messages, less shell commands, agent steps and mail other agents
-//! sent through the inbox. Each is keyed by [`prompt_key`], under which
+//! user messages, less shell commands, agent steps, mail other agents
+//! sent through the inbox and the harness's notices, alone or folded into
+//! one turn ([`is_typed_prompt`]). Each is keyed by [`prompt_key`], under which
 //! the session sends its summary, and jumps the chat to its block.
 //!
 //! A message that mentions members and the coordinator is a post and a

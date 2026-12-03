@@ -12,6 +12,23 @@ use crate::cloud::hub::TurnMark;
 const FOLLOWED: &str = "This turn kept running on its cloud machine while Aura was closed. \
                         Its chat fills in as the machine's work is copied here.";
 
+/// Bring back from the Archive each agent whose machine was asked for a
+/// turn no hub saw end, before `hub` starts: the turn may still run
+/// there, and the start destroys the machines of agents in the Archive.
+pub(in crate::event_loop) async fn bring_back_archived(state: &LoopState<'_>, hub: &CloudHub) {
+    for (agent, mark) in hub.unfinished_turns() {
+        match crate::event_loop::agents::restore_archived(&state.hub, agent).await {
+            Ok(true) => {
+                info!(%agent, run = %mark.run_id, "Brought an archived agent back: its machine has a turn under way");
+            }
+            Ok(false) => {}
+            Err(error) => {
+                warn!(%agent, %error, "Could not bring back an archived agent whose machine has a turn under way");
+            }
+        }
+    }
+}
+
 /// Follow each turn `hub`'s machines were asked for that no hub saw end,
 /// the one of the agent on screen first. Each is picked up in the
 /// background: its machine is reconnected to, never woken

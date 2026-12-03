@@ -36,6 +36,11 @@ pub struct SnapshotRecord {
     /// next one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crates: Option<u64>,
+    /// What [`Self::fingerprint`] was made of (the aura version, each
+    /// lockfile's hash, ...), so a rebuild can say what changed. `None`
+    /// on records saved before they were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<std::collections::BTreeMap<String, String>>,
 }
 
 const fn is_zero(n: &u32) -> bool {
@@ -91,18 +96,33 @@ impl SnapshotIndex {
 impl SnapshotBuilder {
     pub(super) async fn record(&self, key: &str) -> Option<SnapshotRecord> {
         let mut guard = self.index.lock().await;
+        self.loaded(&mut guard).await.records.get(key).cloned()
+    }
+
+    /// Remember `record` under `key`, keeping every other record the
+    /// index file holds.
+    pub(super) async fn store(&self, key: &str, record: SnapshotRecord) -> CloudResult<()> {
+        let mut guard = self.index.lock().await;
+        let index = self.loaded(&mut guard).await;
+        index.records.insert(key.to_string(), record);
+        index.save(&self.index_path).await
+    }
+
+    /// Forget the record under `key`, keeping every other one.
+    pub(super) async fn forget(&self, key: &str) -> CloudResult<()> {
+        let mut guard = self.index.lock().await;
+        let index = self.loaded(&mut guard).await;
+        index.records.remove(key);
+        index.save(&self.index_path).await
+    }
+
+    /// The index in `guard`, read from its file first when it hasn't
+    /// been: a change written to an index never read would drop every
+    /// record the file holds.
+    async fn loaded<'a>(&self, guard: &'a mut Option<SnapshotIndex>) -> &'a mut SnapshotIndex {
         if guard.is_none() {
             *guard = Some(SnapshotIndex::load(&self.index_path).await);
         }
-        guard
-            .as_ref()
-            .and_then(|index| index.records.get(key).cloned())
-    }
-
-    pub(super) async fn store(&self, key: &str, record: SnapshotRecord) -> CloudResult<()> {
-        let mut guard = self.index.lock().await;
-        let index = guard.get_or_insert_with(SnapshotIndex::default);
-        index.records.insert(key.to_string(), record);
-        index.save(&self.index_path).await
+        guard.get_or_insert_with(SnapshotIndex::default)
     }
 }

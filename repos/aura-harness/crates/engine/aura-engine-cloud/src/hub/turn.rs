@@ -5,9 +5,7 @@ use std::sync::Arc;
 use crate::fleet::WorkGuard;
 use crate::{BootEvent, BootReporter, CloudError, CloudResult};
 use aura_config::BoxdToken;
-use aura_core_protocol::{
-    InboundMessage, OutboundMessage, RuntimeRequest, SessionUsage, UserMessage,
-};
+use aura_core_protocol::{InboundMessage, RuntimeRequest, SessionUsage, UserMessage};
 use aura_core_types::AgentId;
 use futures_util::SinkExt;
 use tokio::sync::mpsc;
@@ -72,6 +70,11 @@ pub enum RemoteEvent {
     /// asked for, shows no more than how it ends: its chat shows the
     /// turn from the record instead.
     Copied,
+    /// A socket attached to the turn again finished replaying what the
+    /// run sent before, and the record was copied up to now: the chat is
+    /// shown from the record as it stands, and the turn's events stream
+    /// live from here on, starting with those of the step under way.
+    CaughtUp,
     /// The turn ended, with the session's usage and context so far
     /// (empty for a turn that ended while no hub watched).
     Done(Box<SessionUsage>),
@@ -86,6 +89,8 @@ pub enum RemoteEvent {
     /// A `claude/*` call of the turn ran on its zOS twin because the
     /// plan's limit was reached, or went back to the plan.
     PlanFallback(aura_agent::PlanFallbackNotice),
+    /// The agent's whole todo list, after a change to it.
+    Todos(Vec<aura_exec_tools::todo::TodoItem>),
 }
 
 impl CloudHub {
@@ -425,9 +430,11 @@ async fn start_run(
 }
 
 /// Open the event stream of chat run `run_id` on `node`: its history
-/// first, then what it sends from now on.
+/// first, then the [`aura_core_protocol::PROGRESS_REPLAYED`] marker from
+/// a node that sends it, then what it sends from now on.
 pub(super) async fn connect_run(node: &NodeClient, run_id: &str) -> CloudResult<NodeSocket> {
-    let url = ws_url(node.base(), &format!("/stream/{run_id}"));
+    let marker = aura_core_protocol::MARK_REPLAY_QUERY;
+    let url = ws_url(node.base(), &format!("/stream/{run_id}?{marker}=true"));
     let connect = tokio_tungstenite::connect_async(ws_request(&url, node.token())?);
     match tokio::time::timeout(NODE_TIMEOUT, connect).await {
         Ok(Ok((socket, _))) => Ok(socket),
@@ -440,58 +447,4 @@ pub(super) async fn connect_run(node: &NodeClient, run_id: &str) -> CloudResult<
             after: NODE_TIMEOUT,
         }),
     }
-}
-
-/// What a node's stream frame shows, if anything.
-#[must_use]
-pub fn map_outbound(message: OutboundMessage) -> Option<RemoteEvent> {
-    Some(match message {
-        OutboundMessage::TextDelta(delta) => RemoteEvent::Text(delta.text),
-        OutboundMessage::ThinkingDelta(delta) => RemoteEvent::Thinking(delta.thinking),
-        OutboundMessage::ToolUseStart(start) => RemoteEvent::ToolStart {
-            id: start.id,
-            name: start.name,
-        },
-        OutboundMessage::ToolCallSnapshot(snapshot) => RemoteEvent::ToolInput {
-            id: snapshot.id,
-            input: snapshot.input.to_string(),
-        },
-        OutboundMessage::ToolOutput(output) => RemoteEvent::ToolOutput {
-            id: output.id,
-            chunk: output.chunk,
-        },
-        OutboundMessage::ToolResult(result) => RemoteEvent::ToolResult {
-            id: result.tool_use_id.unwrap_or_default(),
-            result: result.result,
-            is_error: result.is_error,
-        },
-        OutboundMessage::AssistantMessageEnd(end) => RemoteEvent::Done(Box::new(end.usage)),
-        OutboundMessage::ChatTitle(title) => RemoteEvent::Title(title.title),
-        OutboundMessage::IterationComplete(_) => RemoteEvent::ModelCallEnd,
-        OutboundMessage::Error(err) if !err.recoverable => RemoteEvent::Failed(err.message),
-        OutboundMessage::Error(err) => RemoteEvent::Warning(err.message),
-        // What the model's provider waits out before it tries again.
-        OutboundMessage::Progress(progress) if progress.stage == "model_retrying" => {
-            RemoteEvent::Status(progress.message?)
-        }
-        OutboundMessage::Progress(progress)
-            if progress.stage == aura_agent::PROGRESS_PLAN_FALLBACK =>
-        {
-            RemoteEvent::PlanFallback(serde_json::from_str(&progress.message?).ok()?)
-        }
-        // A call another of the plan's accounts served.
-        OutboundMessage::Progress(progress)
-            if progress.stage == aura_agent::PROGRESS_PLAN_SWITCH =>
-        {
-            let notice: aura_agent::PlanSwitchNotice =
-                serde_json::from_str(&progress.message?).ok()?;
-            let text = notice.chat_text(aura_core_types::time::now_ms() / 1000);
-            if notice.warns() {
-                RemoteEvent::Warning(text)
-            } else {
-                RemoteEvent::Status(text)
-            }
-        }
-        _ => return None,
-    })
 }

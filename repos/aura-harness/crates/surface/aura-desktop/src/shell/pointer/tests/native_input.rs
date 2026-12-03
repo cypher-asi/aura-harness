@@ -72,7 +72,7 @@ fn composed_text_shows_and_is_typed_once_committed() {
     typed_from_window(&mut stage, "n");
     assert_eq!(stage.shell.tabs.front().tui.input(), "");
     stage.shell.ime_preedit(String::new(), None);
-    stage.shell.ime_commit("\u{65e5}\u{672c}");
+    stage.shell.ime_commit("\u{65e5}\u{672c}", stage.now);
     assert_eq!(stage.shell.tabs.front().tui.input(), "\u{65e5}\u{672c}");
 }
 
@@ -80,9 +80,9 @@ fn composed_text_shows_and_is_typed_once_committed() {
 fn a_commit_of_what_a_key_just_typed_is_not_typed_again() {
     let mut stage = native();
     typed_from_window(&mut stage, "a");
-    stage.shell.ime_commit("a");
+    stage.shell.ime_commit("a", stage.now);
     typed_from_window(&mut stage, "b");
-    stage.shell.ime_commit("c");
+    stage.shell.ime_commit("c", stage.now);
     assert_eq!(stage.shell.tabs.front().tui.input(), "abc");
     stage.key(NONE, Press::of(NamedKey::Backspace));
     assert_eq!(stage.shell.tabs.front().tui.input(), "ab");

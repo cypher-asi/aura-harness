@@ -24,6 +24,21 @@
 //! While an entry is dragged it stays lit and a rail marks where it
 //! lands, down both rows.
 //!
+//! A click on `+N more` expands the panel to [`EXPANDED_ENTRIES`] entries,
+//! with the to-do drawer's `Show less` row (`list_drawer::show_less_line`)
+//! under the last; it takes the panel back to its first view. Expanded,
+//! `+N more` and the wheel show the next entries.
+//!
+//! ```text
+//! │ ▾  10 queued                         +1 more  —  │
+//! │ ●  m1                                            │
+//! │    your message                                  │
+//! │    …                                             │
+//! │ ●  m9                                            │
+//! │    your message                                  │
+//! │    Show less                                     │
+//! ```
+//!
 //! The panel records where it drew its header, entries and actions on
 //! the [`App`] for the mouse.
 
@@ -65,7 +80,7 @@ const MIN_TEXT_WIDTH: u16 = 8;
 
 /// Rows the panel wants: none for an empty queue, the header alone when
 /// folded, else the header and two rows per entry on screen (the header
-/// counts the rest).
+/// counts the rest), and `Show less` under them while expanded.
 #[must_use]
 pub(super) fn height(app: &App) -> u16 {
     let len = app.queue().len();
@@ -76,10 +91,29 @@ pub(super) fn height(app: &App) -> u16 {
     if app.queue_collapsed() {
         return BORDER_ROWS + 1;
     }
-    let shown = len.min(MAX_VISIBLE_ROWS);
-    u16::try_from(shown * ITEM_ROWS)
+    let shown = len.min(max_shown(app));
+    u16::try_from(shown * ITEM_ROWS + usize::from(expanded(app)))
         .unwrap_or(u16::MAX)
         .saturating_add(BORDER_ROWS + 1)
+}
+
+/// Entries an expanded panel shows at most: as many as fit in the rows
+/// any list drawer takes expanded, `Show less` under them.
+const EXPANDED_ENTRIES: usize = (list_drawer::MAX_LOADED_ROWS - 1) / ITEM_ROWS;
+
+/// Whether the panel is open and expanded, with a `Show less` row.
+fn expanded(app: &App) -> bool {
+    app.queue_expanded() && !app.queue_collapsed()
+}
+
+/// Entries the panel shows at most: [`MAX_VISIBLE_ROWS`] in its first
+/// view, [`EXPANDED_ENTRIES`] once `+N more` expanded it.
+fn max_shown(app: &App) -> usize {
+    if expanded(app) {
+        EXPANDED_ENTRIES
+    } else {
+        MAX_VISIBLE_ROWS
+    }
 }
 
 /// How the entry at one row is drawn.
@@ -108,11 +142,13 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     join_divider(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
-    let room = usize::from(inner.height.saturating_sub(1)) / ITEM_ROWS;
+    // While expanded, a row under the entries is kept for `Show less`.
+    let less_rows = u16::from(expanded(app));
+    let room = usize::from(inner.height.saturating_sub(1 + less_rows)) / ITEM_ROWS;
     let shown = if app.queue_collapsed() {
         0
     } else {
-        len.min(MAX_VISIBLE_ROWS).min(room.max(1))
+        len.min(max_shown(app)).min(room.max(1))
     };
     let hidden = if app.queue_collapsed() {
         0
@@ -121,12 +157,47 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     };
     let (line, cells) = header_line(app, inner.width, hidden, theme);
     frame.render_widget(Paragraph::new(line), header);
+    let entries_bottom = inner
+        .bottom()
+        .saturating_sub(less_rows)
+        .max(header.bottom());
+    let rows = render_entries(frame, app, (header, entries_bottom, shown), theme);
+    let less = render_less(frame, app, (header, &rows, inner.bottom()), theme);
     let areas = QueueAreas {
         header: Some(header),
         more: cells.more.map(|cell| list_drawer::cell_at(header, cell)),
-        rows: render_entries(frame, app, (header, inner.bottom(), shown), theme),
+        less,
+        rows,
     };
     app.set_queue_areas(areas);
+}
+
+/// Draw `Show less` straight under the last entry drawn in `rows`, above
+/// `bottom`, while the panel is expanded, and return where it went.
+fn render_less(
+    frame: &mut Frame,
+    app: &App,
+    (header, rows, bottom): (Rect, &[QueueRowArea], u16),
+    theme: &Theme,
+) -> Option<Rect> {
+    if !expanded(app) {
+        return None;
+    }
+    let y = rows
+        .last()
+        .map_or(header.bottom(), |area| area.row.bottom());
+    if y >= bottom {
+        return None;
+    }
+    let row = Rect {
+        y,
+        height: 1,
+        ..header
+    };
+    let hovered = app.queue_hover() == Some(QueueSpot::Less);
+    let line = list_drawer::show_less_line(hovered, theme);
+    frame.render_widget(Paragraph::new(line), row);
+    Some(row)
 }
 
 /// Draw the `shown` entries on screen under `header`, down to `bottom`,

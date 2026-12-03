@@ -88,9 +88,13 @@ pub(in crate::event_loop) mod steer;
 mod submit;
 #[cfg(test)]
 mod tests;
+mod tool_view;
 mod turn_marks;
 mod update_note;
 mod view;
+
+#[cfg(test)]
+pub(crate) use forward::forward_followed;
 
 pub(in crate::event_loop) use blocked_starts::StartCause;
 use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
@@ -379,6 +383,7 @@ async fn ensure_hub(
     if let Some(integrations) = crate::integrations::get() {
         integrations.attach_cloud_hub(&hub);
     }
+    follow::bring_back_archived(state, &hub).await;
     let keep: HashSet<String> = lock(&state.hub.registry)
         .agents()
         .iter()

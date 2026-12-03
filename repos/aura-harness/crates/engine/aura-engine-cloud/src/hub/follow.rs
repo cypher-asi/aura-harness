@@ -1,7 +1,7 @@
 //! Following a turn's chat run on its node to its end: on the socket the
 //! turn was asked on, on sockets attached again when one drops, and from
 //! a hub started after a crash or a quit, which finds the turn by the
-//! mark on its placement ([`CloudHub::follow_turn`]). The node runs the
+//! mark on its placement ([`CloudHub::follow_turn`], in [`super::reopen`]). The node runs the
 //! turn whether or not a socket is attached.
 //!
 //! A turn's mark goes only once its run is known to have ended: its end
@@ -12,7 +12,6 @@
 //! ([`CloudHub::unsettled_run`]), so the node is never restarted under a
 //! turn that may still run. A later turn's mark replaces it.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use aura_core_protocol::{InboundMessage, OutboundMessage};
@@ -22,18 +21,20 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::boot::{BootEvent, BootStage, StageState};
+use crate::boot::BootEvent;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
-use tracing::Instrument;
 
 use crate::{CloudError, CloudResult};
 
-use super::marks::TurnMark;
 use super::node_client::NodeClient;
-use super::turn::{connect_run, map_outbound, NodeSocket, RemoteEvent};
+use super::outbound::map_outbound;
+use super::turn::{connect_run, NodeSocket, RemoteEvent};
 use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
+use replay::Showing;
+
+mod replay;
 
 /// First wait before attaching to a run again; it doubles each time, up
 /// to [`LONGEST_RETRY`].
@@ -62,7 +63,8 @@ pub(super) enum Shown {
     Live,
     /// How it ends and its title, and [`RemoteEvent::Copied`] as its
     /// entries come in: an attached socket replays what may have been
-    /// shown already.
+    /// shown already. Live from the end of its replay, for a node that
+    /// marks it ([`replay`]).
     Quiet,
 }
 
@@ -84,72 +86,8 @@ pub(super) struct RunWatch<'a> {
 }
 
 impl CloudHub {
-    /// Follow `agent`'s turn `mark`, asked for by an earlier hub, to its
-    /// end, as [`Self::run_turn`] streams one it asks for: reconnect to
-    /// the machine ([`Self::reconnect_for_turn`]), attach to the turn's run and send how the turn ends,
-    /// with [`RemoteEvent::Copied`] each time entries of it came in. A
-    /// run that is gone ended while no hub watched; the record says
-    /// whether it replied. The record, session and runs are copied when
-    /// it ends, and the mark goes.
-    #[must_use]
-    pub fn follow_turn(
-        self: &Arc<Self>,
-        agent: AgentId,
-        mark: TurnMark,
-        cancel: CancellationToken,
-    ) -> mpsc::Receiver<RemoteEvent> {
-        let (tx, rx) = mpsc::channel(256);
-        let hub = Arc::clone(self);
-        let task = async move {
-            let hex = agent.to_hex();
-            // Its machine runs the turn: reconnect, never wake or update.
-            let node = match hub.reconnect_for_turn(&hex, &tx).await {
-                Ok(node) => node,
-                Err(err) => {
-                    // The run may well go on there: its mark stays for
-                    // a later look, and the node isn't restarted under it.
-                    tracing::info!(agent = %hex, run = %mark.run_id, error = %err, "could not reach a marked cloud turn; its mark stays");
-                    let _ = tx.send(RemoteEvent::Failed(err.to_string())).await;
-                    return;
-                }
-            };
-            let mut streamed = hub.streaming_turn(&hex, mark.run_id.clone());
-            let guard = hub.fleet.begin_work(&hex);
-            let watch = RunWatch {
-                hub: &hub,
-                node: &node,
-                agent,
-                run_id: &mark.run_id,
-                head: mark.head,
-            };
-            let attaching = Instant::now();
-            let caught_up = watch.copy(Shown::Quiet, &tx).await;
-            let ms = u64::try_from(attaching.elapsed().as_millis()).unwrap_or(u64::MAX);
-            let _ = tx
-                .send(RemoteEvent::Boot(BootEvent::Stage {
-                    stage: BootStage::Reattach,
-                    state: StageState::Done { ms },
-                }))
-                .await;
-            let end = if caught_up {
-                let deadline = deadline_from(mark.started_ms);
-                let input = &mut streamed.input;
-                watch
-                    .follow(None, input, Shown::Quiet, &tx, &cancel, deadline)
-                    .await
-            } else {
-                StreamEnd::Left
-            };
-            drop(streamed);
-            hub.finish_turn(&node, agent, Some(&mark.run_id), end, guard, &tx)
-                .await;
-        };
-        tokio::spawn(task.instrument(tracing::info_span!("follow", %agent)));
-        rx
-    }
-
     /// Whether `agent`'s record here has an agent message after `head`.
-    fn replied_since(&self, agent: AgentId, head: u64) -> bool {
+    pub(super) fn replied_since(&self, agent: AgentId, head: u64) -> bool {
         let mut from = head + 1;
         loop {
             let Ok(entries) = self.store.scan_record(agent, from, SCAN_BATCH) else {
@@ -170,7 +108,7 @@ impl CloudHub {
 }
 
 /// When a turn asked for at `started_ms` has run too long.
-fn deadline_from(started_ms: u64) -> Instant {
+pub(super) fn deadline_from(started_ms: u64) -> Instant {
     let limit = u64::try_from(TURN_TIMEOUT.as_millis()).unwrap_or(u64::MAX);
     let left = started_ms.saturating_add(limit).saturating_sub(now_ms());
     Instant::now() + Duration::from_millis(left)
@@ -332,6 +270,7 @@ impl RunWatch<'_> {
         cancel: &CancellationToken,
     ) -> Relayed {
         let (mut sink, mut stream) = socket.split();
+        let mut showing = Showing::new(shown);
         let mut mirror = tokio::time::interval(MIRROR_EVERY);
         mirror.tick().await;
         loop {
@@ -343,7 +282,7 @@ impl RunWatch<'_> {
                 }
                 () = self.hub.stop.cancelled() => return Relayed::Ended(StreamEnd::Left),
                 _ = mirror.tick() => {
-                    if !self.copy(shown, tx).await {
+                    if !self.copy(showing.shown(), tx).await {
                         return Relayed::Ended(StreamEnd::Left);
                     }
                 }
@@ -356,7 +295,7 @@ impl RunWatch<'_> {
                     None => return Relayed::Dropped(self.closed()),
                     Some(Err(err)) => return Relayed::Dropped(CloudError::Transport { endpoint: self.node.base().to_string(), message: err.to_string() }),
                     Some(Ok(frame)) => {
-                        if let Some(end) = self.take_frame(frame, shown, tx).await {
+                        if let Some(end) = self.take_frame(frame, &mut showing, tx).await {
                             return Relayed::Ended(end);
                         }
                     }
@@ -365,18 +304,22 @@ impl RunWatch<'_> {
         }
     }
 
-    /// Pass on one frame as `shown` says; `Some` once the turn is over or
-    /// no one listens.
+    /// Pass on one frame as `showing` says; `Some` once the turn is over
+    /// or no one listens. How the turn ends goes on at once, replayed or
+    /// not.
     async fn take_frame(
         &self,
         frame: Message,
-        shown: Shown,
+        showing: &mut Showing,
         tx: &mpsc::Sender<RemoteEvent>,
     ) -> Option<StreamEnd> {
         let Message::Text(text) = frame else {
             return None;
         };
         let message = serde_json::from_str::<OutboundMessage>(&text).ok()?;
+        if replay::ends_replay(&message) {
+            return self.catch_up(showing, tx).await;
+        }
         match map_outbound(message)? {
             RemoteEvent::Failed(err) => Some(StreamEnd::Seen(Err(CloudError::Node {
                 node: self.node.node().to_string(),
@@ -387,19 +330,49 @@ impl RunWatch<'_> {
                 let _ = tx.send(event).await;
                 Some(StreamEnd::Seen(Ok(())))
             }
-            event @ RemoteEvent::Title(_) => {
+            // State rather than stream: a chat shown from its record
+            // still takes its title and its todo list.
+            event @ (RemoteEvent::Title(_) | RemoteEvent::Todos(_)) => {
                 tx.send(event).await.is_err().then_some(StreamEnd::Left)
             }
-            event if shown == Shown::Live => {
+            event if showing.shown() == Shown::Live => {
                 tx.send(event).await.is_err().then_some(StreamEnd::Left)
             }
-            _ => None,
+            event => {
+                showing.keep(event);
+                None
+            }
         }
+    }
+
+    /// The socket replayed what the run sent before: copy the record, show
+    /// the chat from it, then the step under way, and the rest live. A
+    /// socket live already has nothing to catch up on.
+    async fn catch_up(
+        &self,
+        showing: &mut Showing,
+        tx: &mpsc::Sender<RemoteEvent>,
+    ) -> Option<StreamEnd> {
+        if showing.shown() == Shown::Live {
+            return None;
+        }
+        // Said once, below, whether or not entries came in.
+        if !self.copy(Shown::Live, tx).await {
+            return Some(StreamEnd::Left);
+        }
+        let under_way = showing.go_live();
+        tracing::info!(agent = %self.agent, run = self.run_id, replayed = under_way.len(), "caught up on a cloud turn; following it live");
+        for event in std::iter::once(RemoteEvent::CaughtUp).chain(under_way) {
+            if tx.send(event).await.is_err() {
+                return Some(StreamEnd::Left);
+            }
+        }
+        None
     }
 
     /// Copy what the node wrote since the last copy, saying so to a
     /// [`Shown::Quiet`] chat. Returns whether anyone still listens.
-    async fn copy(&self, shown: Shown, tx: &mpsc::Sender<RemoteEvent>) -> bool {
+    pub(super) async fn copy(&self, shown: Shown, tx: &mpsc::Sender<RemoteEvent>) -> bool {
         match self.hub.mirror_from(self.node, self.agent).await {
             Ok(copied) if copied > 0 && shown == Shown::Quiet => {
                 tx.send(RemoteEvent::Copied).await.is_ok()

@@ -1,8 +1,10 @@
+mod show_less;
+
 use crate::events::{QueuedItemView, UiCommand};
 use crate::{App, Theme};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
-fn queue_of(texts: &[&str]) -> UiCommand {
+pub(super) fn queue_of(texts: &[&str]) -> UiCommand {
     UiCommand::SetQueue(
         texts
             .iter()
@@ -17,8 +19,16 @@ fn queue_of(texts: &[&str]) -> UiCommand {
     )
 }
 
-fn rows(app: &mut App) -> Vec<String> {
-    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+/// The text of each row of a 160 by 30 screen, `app` drawn on it.
+pub(super) fn rows(app: &mut App) -> Vec<String> {
+    rows_in(app, 30)
+}
+
+/// The text of each row of a screen 160 wide and `height` tall, `app`
+/// drawn on it.
+pub(super) fn rows_in(app: &mut App, height: u16) -> Vec<String> {
+    let backend = ratatui::backend::TestBackend::new(160, height);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
         .draw(|frame| super::super::render(frame, app, &Theme::cyber()))
         .unwrap();
@@ -32,7 +42,7 @@ fn rows(app: &mut App) -> Vec<String> {
         .collect()
 }
 
-fn row_with<'a>(rows: &'a [String], needle: &str) -> Option<(usize, &'a String)> {
+pub(super) fn row_with<'a>(rows: &'a [String], needle: &str) -> Option<(usize, &'a String)> {
     rows.iter()
         .enumerate()
         .find(|(_, row)| row.contains(needle))
@@ -192,7 +202,7 @@ fn actions_are_clickable_only_while_they_are_drawn() {
 
 const REPLY: &str = "RE36 replied: Parser done\n(inbox reply 7 from RE36, Reviewer)\nAll green.";
 
-fn press(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) {
+pub(super) fn press(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) {
     app.handle_mouse(MouseEvent {
         kind,
         column,
@@ -271,7 +281,10 @@ fn a_harness_notice_says_what_it_is_about_and_whether_it_is_urgent() {
 
 /// The color of the cell where `needle` starts, on a screen of
 /// one-column characters.
-fn fg_of(buffer: &ratatui::buffer::Buffer, needle: &str) -> Option<ratatui::style::Color> {
+pub(super) fn fg_of(
+    buffer: &ratatui::buffer::Buffer,
+    needle: &str,
+) -> Option<ratatui::style::Color> {
     (0..buffer.area.height).find_map(|y| {
         let row: String = (0..buffer.area.width)
             .map(|x| buffer[(x, y)].symbol())
@@ -344,20 +357,23 @@ fn hovering_either_row_lights_the_entry_and_its_actions_work() {
 }
 
 #[test]
-fn more_in_the_header_and_the_wheel_show_the_next_entries() {
+fn more_expands_then_pages_and_the_wheel_shows_the_next_entries() {
     let mut app = App::new();
-    let texts: Vec<String> = (1..=8).map(|i| format!("m{i}")).collect();
+    let texts: Vec<String> = (1..=14).map(|i| format!("m{i}")).collect();
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     app.process_command(queue_of(&texts));
-    let _ = rows(&mut app);
+    let _ = rows_in(&mut app, 50);
+    let left = crossterm::event::MouseButton::Left;
     let more = app.queue_areas().more.expect("+N more");
-    press(
-        &mut app,
-        MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        (more.x, more.y),
-    );
-    let rows_now = rows(&mut app);
-    assert!(row_with(&rows_now, "m8 ").is_some(), "the next page");
+    press(&mut app, MouseEventKind::Down(left), (more.x, more.y));
+    let expanded = rows_in(&mut app, 50);
+    assert!(row_with(&expanded, "m9 ").is_some(), "expanded");
+    assert!(row_with(&expanded, "m10 ").is_none());
+
+    let more = app.queue_areas().more.expect("+N more, expanded");
+    press(&mut app, MouseEventKind::Down(left), (more.x, more.y));
+    let rows_now = rows_in(&mut app, 50);
+    assert!(row_with(&rows_now, "m14 ").is_some(), "the next page");
     assert!(row_with(&rows_now, "m1 ").is_none());
 
     let entries = app.queue_areas().rows[0].row;
@@ -372,8 +388,9 @@ fn more_in_the_header_and_the_wheel_show_the_next_entries() {
         MouseEventKind::ScrollUp,
         (entries.x + 4, entries.y),
     );
-    let back = rows(&mut app);
-    assert!(row_with(&back, "m2 ").is_some(), "the wheel scrolled back");
+    let back = rows_in(&mut app, 50);
+    assert!(row_with(&back, "m4 ").is_some(), "the wheel scrolled back");
+    assert!(row_with(&back, "m14 ").is_none());
 }
 
 #[test]

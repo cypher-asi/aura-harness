@@ -50,11 +50,13 @@ mod resume;
 mod reuse;
 mod save;
 mod source;
+mod why;
 
 pub use self::binary::{binary_digest, cloud_binary_path, CHECK_BINARY, CHECK_PROTOCOL};
 pub use self::build::uploading;
 pub use self::fingerprint::{
-    base_fingerprint, default_build_command, project_fingerprint, project_fingerprint_at,
+    base_fingerprint, default_build_command, default_build_command_at, project_fingerprint,
+    project_fingerprint_at,
 };
 pub use self::index::{SnapshotIndex, SnapshotRecord};
 
@@ -264,10 +266,7 @@ impl SnapshotBuilder {
         self.provider
             .delete_snapshot(&names::project_snapshot(project_id))
             .await?;
-        let mut guard = self.index.lock().await;
-        let index = guard.get_or_insert_with(SnapshotIndex::default);
-        index.records.remove(project_id);
-        index.save(&self.index_path).await
+        self.forget(project_id).await
     }
 }
 
@@ -275,6 +274,8 @@ impl SnapshotBuilder {
 mod base_key_tests;
 #[cfg(test)]
 mod build_once_tests;
+#[cfg(test)]
+mod choice_tests;
 #[cfg(test)]
 mod pending_tests;
 #[cfg(test)]

@@ -243,6 +243,42 @@ async fn the_frame_that_shows_a_key_goes_before_the_commands_waiting() {
 }
 
 #[tokio::test]
+async fn the_frame_that_shows_composing_goes_before_the_commands_waiting() {
+    let mut stage = stage();
+    let (tx, rx) = mpsc::channel(8);
+    let inbox = Arc::new(Inbox::default());
+    let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
+    let mut pacer = Pacer::new(Intake::new(inbox), PACE);
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(pacer.next(&stage.shell, now, true).1);
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+
+    // X11 and Wayland send no keys while composing: the preedit alone
+    // is the input.
+    let composing = Ime::Preedit("\u{306b}".to_string(), Some((3, 3)));
+    tx.send(UiCommand::TurnStarted {
+        prompt: Some("go".to_string()),
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(PACE).await;
+    pacer.heard(&WindowEvent::Ime(composing.clone()));
+    ime::heard(&mut stage.shell, composing, Instant::now());
+    let now = pacer.catch_up(&mut stage.shell);
+    assert!(chat(&stage).is_empty(), "the command waits");
+    assert!(
+        pacer.next(&stage.shell, now, true).1,
+        "for the preedit's frame"
+    );
+    assert!(pacer.frame(&mut stage.shell, shown()).is_some());
+    pacer.catch_up(&mut stage.shell);
+    assert_eq!(chat(&stage), ["go"]);
+
+    drop(tx);
+    pump.await.unwrap();
+}
+
+#[tokio::test]
 async fn commands_left_for_want_of_time_wake_the_loop_at_once() {
     let mut stage = stage();
     let (tx, rx) = mpsc::channel(MAX_BATCH);

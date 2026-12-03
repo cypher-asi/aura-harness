@@ -96,7 +96,21 @@ fn soft_errors_and_model_retries_reach_the_user() {
         Some(RemoteEvent::Status(retrying.into()))
     );
     assert_eq!(map_outbound(progress("model_retrying", None)), None);
-    assert_eq!(map_outbound(progress("todos_updated", Some("[]"))), None);
+    assert_eq!(
+        map_outbound(progress("todos_updated", Some("[]"))),
+        Some(RemoteEvent::Todos(Vec::new()))
+    );
+    let list = r#"[{"id":"a","content":"First","status":"completed"}]"#;
+    let Some(RemoteEvent::Todos(todos)) = map_outbound(progress("todos_updated", Some(list)))
+    else {
+        panic!("the todo list reaches the hub");
+    };
+    assert_eq!(todos[0].id, "a");
+    assert!(todos[0].status.is_closed());
+    assert_eq!(
+        map_outbound(progress("todos_updated", Some("not json"))),
+        None
+    );
     let notice = aura_agent::PlanFallbackNotice {
         model: "claude/claude-opus-4-7".into(),
         twin: "aura-claude-opus-4-7".into(),

@@ -26,7 +26,7 @@ Both records:
 | `agent` | `{id, name, code}`: the full 64-hex id, what the UI calls it, its code (`RUS253`). |
 | `project` | `{id, name}`: the agent's project and its folder's name, or `null`. |
 | `channel` | `{id, slug, title}`: the channel the agent is a member of, or `null`. |
-| `app` | `{version, git, built_at, pid, launched_at}`: the app's version, the commit it was built from (when the build said), when its executable was written, its process, and when this run of it began. Tells one build's boots from another's. |
+| `app` | `{version, git, built_at, pid, launched_at}`: the app's version, the commit it was built from (`AURA_GIT_SHA` when the build sets it, otherwise the repository's HEAD as it was built; `null` outside a git checkout), when its executable was written, its process, and when this run of it began. Tells one build's boots from another's. |
 | `begun_at` | When the boot began, RFC 3339 in UTC, to the millisecond. |
 | `in_flight` | Boots under way in this app as it began, itself included. |
 
@@ -34,7 +34,8 @@ The `end` record also has:
 
 | Field | What it holds |
 |-------|---------------|
-| `ended_at`, `ms` | When it ended, and how long it took in all. |
+| `ended_at`, `ms` | When it ended, and how long it took in all, `lead_ms` included. |
+| `lead_ms` | How long its work ran before its console began: the engine can start a stage before the app shows the boot (a turn's reconnect or wake). Every `at_ms` counts from that earlier start, so no stage begins before its boot or runs past it, and `ms` is `ended_at - begun_at` plus `lead_ms`. |
 | `ok`, `abandoned` | `true`/`false`, or `null` with `abandoned: true`. |
 | `summary` | What its console said as it ended: the error a failed boot showed the user. |
 | `most_in_flight` | Most boots under way at once while it ran, itself included. Above 1, boots competed for boxd, the snapshot builder and the link. |
@@ -45,7 +46,7 @@ The `end` record also has:
 | `waits` | Each slow call a stage waited on: `{stage, what, last, at_ms, ms, limit_ms}`. `what` is what it waited on as first said (`creating aura-x from snapshot aura-site-v4`); `last` is what it said last when that changed (its progress: `building aura-site: 212 of 640 crates`); `limit_ms` is when it would have given up. A wait whose `ms` is near its `limit_ms` was close to timing out. At most 200 are kept. |
 | `waits_dropped` | Waits past those 200, counted only. |
 | `waited_ms` | The waits' `ms` added up. Waits of a stage can overlap, and waits of different stages don't, so compare it with `ms` per stage rather than for the whole boot. |
-| `facts` | What the boot found out, last value per key: `machine` (its name), `region`, `snapshot` (`<name> v<n> (cached)`, `... building (<why>)` then `... v<n> (built)`, or `... the lockfiles changed since: starting from it while a new one builds in the background`), `builder`, `woke from`, `domain`, `commits`, `changes` and more. |
+| `facts` | What the boot found out, last value per key: `machine` (its name), `region`, `snapshot` (`<name> v<n> (cached)`, `... building (<why>)` then `... v<n> (built)`, or `... the lockfiles changed since: starting from it while a new one builds in the background`), `rebuilt because` and `base rebuilt because` (why the project or base snapshot was built rather than reused: what changed in its key, such as `repos/aura-harness/Cargo.lock changed` or `aura changed (0.1.0+protocol1 → 0.1.0+protocol2)`, or what boxd said of it), `builder`, `woke from`, `domain`, `commits`, `changes` and more. |
 | `progress` | `{stage: {done, total}}`: how far each stage with a count got (files synced, crates compiled). |
 | `output` | `{lines, stderr_lines, tail}`: how many lines the boot's commands printed, and the last 20, each as `[stage] line` or `[stage stderr] line`. A failed command's last lines are here. |
 

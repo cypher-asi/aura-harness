@@ -26,31 +26,17 @@ use tracing::Instrument;
 use super::binary::LocalBinary;
 use super::build::{Build, Step};
 use super::feed::{BuildFeed, Gate};
+use super::fingerprint::base_key_of;
 use super::project::Wanted;
-use super::source::fingerprint_at;
-use super::{
-    base_fingerprint, base_packages, default_build_command, AuraBinary, SnapshotBuilder,
-    SnapshotRecord, SHORT_STEP_TIMEOUT,
-};
+use super::source::{default_command_at, key_at};
+use super::why::{report_rebuild, Key, BASE_REBUILT_BECAUSE, FIRST_BUILD, REBUILT_BECAUSE};
+use super::{base_packages, AuraBinary, SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT};
 use crate::boot::{BootEvent, BootReporter};
 use crate::error::{CloudError, CloudResult};
 use crate::names::{self, BASE_SNAPSHOT};
 use crate::provider::MachineOrigin;
 
 impl SnapshotBuilder {
-    /// Whether `record` is current for `fingerprint` and still on boxd.
-    async fn usable(
-        &self,
-        record: Option<&SnapshotRecord>,
-        fingerprint: &str,
-        boot: &BootReporter,
-    ) -> CloudResult<bool> {
-        match record.filter(|r| r.fingerprint == fingerprint) {
-            Some(record) => self.on_boxd(record, boot).await,
-            None => Ok(false),
-        }
-    }
-
     /// The base snapshot, built when missing or stale.
     ///
     /// # Errors
@@ -83,32 +69,32 @@ impl SnapshotBuilder {
         // aura change. A new node protocol does rebuild it: an older node
         // can't be claimed to be updated.
         let version = base_key(&self.aura_version, aura_core_protocol::cloud::NODE_PROTOCOL);
-        let fingerprint = base_fingerprint(self.size, &version);
+        let key = base_key_of(self.size, &version);
         let current = self.record(BASE_SNAPSHOT).await;
-        if self.usable(current.as_ref(), &fingerprint, boot).await? {
-            if let Some(record) = current {
-                boot.fact(
-                    "base image",
-                    format!("{BASE_SNAPSHOT} v{} (cached)", record.version),
-                );
-                return Ok(record);
-            }
+        let stale = self.stale_because(current.as_ref(), &key, boot).await?;
+        if let (None, Some(record)) = (&stale, &current) {
+            boot.fact(
+                "base image",
+                format!("{BASE_SNAPSHOT} v{} (cached)", record.version),
+            );
+            return Ok(record.clone());
         }
+        let reason = stale.unwrap_or_else(|| FIRST_BUILD.into());
         let this = Arc::clone(self);
         detached(building, boot, move |boot| async move {
-            this.build_base_now((fingerprint, version), current.as_ref(), &boot)
-                .await
+            this.build_base_now(key, &version, &reason, &boot).await
         })
         .await
     }
 
-    /// Build the base for `fingerprint` (aura `version`), `current` being
-    /// the base it replaces: the binary read and checked first, and
-    /// whether the builder took it remembered.
+    /// Build the base for `key` (aura `version`) because of `reason`: the
+    /// binary read and checked first, and whether the builder took it
+    /// remembered.
     async fn build_base_now(
         &self,
-        (fingerprint, version): (String, String),
-        current: Option<&SnapshotRecord>,
+        key: Key,
+        version: &str,
+        reason: &str,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
         let local = self.local_binary().await?;
@@ -117,12 +103,10 @@ impl SnapshotBuilder {
             let steps = self.binary_steps(local, boot).await?;
             boot.fact(
                 "base image",
-                format!(
-                    "{BASE_SNAPSHOT}: building ({}, aura {version})",
-                    rebuild_reason(current, &fingerprint, false)
-                ),
+                format!("{BASE_SNAPSHOT}: building ({reason}, aura {version})"),
             );
-            self.build_base((fingerprint, built_with.clone()), steps, boot)
+            report_rebuild(boot, BASE_REBUILT_BECAUSE, BASE_SNAPSHOT, reason);
+            self.build_base((key, built_with.clone()), steps, boot)
                 .await
         }
         .await;
@@ -155,11 +139,11 @@ impl SnapshotBuilder {
         }
     }
 
-    /// Build the base snapshot for `fingerprint` from a fresh machine:
-    /// its packages, then `steps`. Remembers and returns it.
+    /// Build the base snapshot for `key` from a fresh machine: its
+    /// packages, then `steps`. Remembers and returns it.
     async fn build_base(
         &self,
-        (fingerprint, aura_build): (String, Option<String>),
+        (Key { fingerprint, parts }, aura_build): (Key, Option<String>),
         steps: Vec<Step>,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
@@ -190,6 +174,7 @@ impl SnapshotBuilder {
             aura_build,
             warm: 0,
             crates: None,
+            parts: Some(parts),
         };
         self.store(BASE_SNAPSHOT, record.clone()).await?;
         Ok(record)
@@ -236,56 +221,97 @@ impl SnapshotBuilder {
         force: bool,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
+        let force = force.then(|| "a rebuild was asked for".to_string());
+        self.ensure_project_with(project_id, project_dir, build_command, force, boot)
+            .await
+    }
+
+    /// [`Self::ensure_project_reported`], rebuilt on the base whatever the
+    /// last snapshot holds, because of `reason`, which the start shows.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::ensure_project_reported`].
+    pub async fn rebuild_project_reported(
+        self: &Arc<Self>,
+        project_id: &str,
+        project_dir: &Path,
+        build_command: Option<&str>,
+        reason: String,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
+        self.ensure_project_with(project_id, project_dir, build_command, Some(reason), boot)
+            .await
+    }
+
+    /// The project's snapshot: reused when its key holds and boxd has it,
+    /// else started from the last one or built, always rebuilt with the
+    /// reason `force` gives.
+    async fn ensure_project_with(
+        self: &Arc<Self>,
+        project_id: &str,
+        project_dir: &Path,
+        build_command: Option<&str>,
+        force: Option<String>,
+        boot: &BootReporter,
+    ) -> CloudResult<SnapshotRecord> {
         let base = self.ensure_base_reported(boot).await?;
-        let building = wait_for(
-            self.gate(project_id),
-            &names::project_snapshot(project_id),
-            boot,
-        )
-        .await;
-        let command =
-            build_command.map_or_else(|| default_build_command(project_dir), str::to_string);
+        let snapshot = names::project_snapshot(project_id);
+        let building = wait_for(self.gate(project_id), &snapshot, boot).await;
         let from = self.build_from(project_dir, boot).await?;
-        let fingerprint =
-            fingerprint_at(project_dir, &from.commit, &base.fingerprint, &command).await?;
+        let command = match build_command {
+            Some(command) => command.to_string(),
+            None => default_command_at(project_dir, &from.commit).await?,
+        };
+        let key = key_at(project_dir, &from.commit, &base.fingerprint, &command).await?;
         let current = self.record(project_id).await;
-        if !force && self.usable(current.as_ref(), &fingerprint, boot).await? {
-            if let Some(record) = current {
-                boot.fact(
-                    "snapshot",
-                    format!("{} v{} (cached)", record.name, record.version),
-                );
-                return Ok(record);
-            }
+        let stale = match &force {
+            Some(reason) => Some(reason.clone()),
+            None => self.stale_because(current.as_ref(), &key, boot).await?,
+        };
+        if let (None, Some(record)) = (&stale, &current) {
+            boot.fact(
+                "snapshot",
+                format!("{} v{} (cached)", record.name, record.version),
+            );
+            return Ok(record.clone());
         }
+        let reason = stale.unwrap_or_else(|| FIRST_BUILD.into());
         let wanted = Wanted {
             project_id: project_id.to_string(),
             project_dir: project_dir.to_path_buf(),
             base,
             command,
             default: build_command.is_none(),
-            fingerprint,
+            fingerprint: key.fingerprint,
+            parts: key.parts,
             from,
         };
-        if let Some(last) = current.as_ref().filter(|_| !force) {
+        if let Some(last) = current.as_ref().filter(|_| force.is_none()) {
             if self.fit_to_start_from(last, &wanted, boot).await? {
+                tracing::info!(%snapshot, %reason, "starting from the last snapshot while the next builds");
                 return Ok(self.start_from_last(last.clone(), wanted, boot));
             }
         }
         let this = Arc::clone(self);
+        let forced = force.is_some();
         detached(building, boot, move |boot| async move {
-            this.build_now(wanted, current.as_ref(), force, &boot).await
+            let current = current.as_ref();
+            this.build_now(wanted, current, (&reason, forced), &boot)
+                .await
         })
         .await
     }
 
     /// Build `wanted` on the base while the start waits, `current` being
-    /// the project's snapshot it replaces. Remembers and returns it.
+    /// the project's snapshot it replaces, because of `reason` (`forced`
+    /// when asked for, which tries a commit whose build failed again).
+    /// Remembers and returns it.
     async fn build_now(
         &self,
         wanted: Wanted,
         current: Option<&SnapshotRecord>,
-        force: bool,
+        (reason, forced): (&str, bool),
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
         let Wanted {
@@ -294,15 +320,10 @@ impl SnapshotBuilder {
             from,
             ..
         } = &wanted;
-        self.refuse_failed_again(project_id, fingerprint, &from.commit, force)?;
-        boot.fact(
-            "snapshot",
-            format!(
-                "{}: building ({})",
-                names::project_snapshot(project_id),
-                rebuild_reason(current, fingerprint, force)
-            ),
-        );
+        self.refuse_failed_again(project_id, fingerprint, &from.commit, forced)?;
+        let snapshot = names::project_snapshot(project_id);
+        boot.fact("snapshot", format!("{snapshot}: building ({reason})"));
+        report_rebuild(boot, REBUILT_BECAUSE, &snapshot, reason);
         boot.fact("build command", wanted.command.clone());
         let crates = current.and_then(|record| record.crates);
         let source = self.project_source(&wanted, crates, boot).await?;
@@ -437,20 +458,4 @@ async fn relayed(
 /// A snapshot build's task that panicked or was cancelled, as an error.
 fn build_lost(err: JoinError) -> CloudError {
     CloudError::io("build a snapshot", std::io::Error::other(err))
-}
-
-/// Why a snapshot is built now rather than reused.
-fn rebuild_reason(
-    current: Option<&SnapshotRecord>,
-    fingerprint: &str,
-    force: bool,
-) -> &'static str {
-    match current {
-        _ if force => "rebuild asked for",
-        None => "first build",
-        Some(record) if record.fingerprint != fingerprint => {
-            "toolchain, lockfiles or build changed"
-        }
-        Some(_) => "no longer on boxd",
-    }
 }

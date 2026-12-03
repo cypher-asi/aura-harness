@@ -238,5 +238,6 @@ pub(super) fn snapshot_info(info: proto::SnapshotInfo) -> SnapshotInfo {
         status: info.status,
         size_bytes: info.size_bytes,
         vcpu: info.vcpu,
+        failure_reason: info.failure_reason,
     }
 }

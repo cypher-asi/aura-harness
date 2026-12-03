@@ -268,13 +268,24 @@ async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage>
     let registry = lock(&hub.registry);
     members
         .into_iter()
-        .map(|agent| tasks::MemberStage {
-            agent: agent.to_hex(),
-            name: registry
-                .find(agent)
-                .map_or_else(|| agent.to_hex(), |found| found.name.clone()),
-            stage: hub.factory_flows.stage_of(agent),
-            plan: hub.factory_flows.plan_of(agent),
+        .map(|agent| {
+            let built = hub.factory_flows.progress.get(agent);
+            let plan = hub
+                .factory_flows
+                .plan_of(agent)
+                .or_else(|| built.as_ref().map(|built| built.path.clone()));
+            let progress = built
+                .filter(|built| plan.as_deref() == Some(built.path.as_str()))
+                .map(|built| built.plan.progress());
+            tasks::MemberStage {
+                agent: agent.to_hex(),
+                name: registry
+                    .find(agent)
+                    .map_or_else(|| agent.to_hex(), |found| found.name.clone()),
+                stage: hub.factory_flows.stage_of(agent),
+                plan,
+                progress,
+            }
         })
         .collect()
 }

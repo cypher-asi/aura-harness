@@ -151,7 +151,53 @@ fn resolve(project: &Path, name: &str) -> Option<String> {
 /// Fetch `target` from `origin` into `remote`, never asking for
 /// credentials and given up after [`FETCH_TIMEOUT_SECS`].
 fn fetch_target(project: &Path, target: &str, remote: &str) -> Result<(), String> {
-    let refspec = format!("+refs/heads/{target}:{remote}");
+    fetch_origin(project, &format!("+refs/heads/{target}:{remote}"))
+}
+
+/// Whether `project` has `commit`, fetched from `origin` first when it
+/// hasn't: a snapshot's commit came from `origin`, and a checkout that
+/// lost it (a fresh clone, a rebase, a `git gc`) can get it back there.
+/// Blocking.
+#[must_use]
+pub fn fetch_commit(project: &Path, commit: &str) -> bool {
+    if super::has_commit(project, commit) {
+        return true;
+    }
+    if let Err(why) = fetch_origin(project, commit) {
+        tracing::debug!(project = %project.display(), %commit, %why, "could not fetch the snapshot's commit");
+    }
+    super::has_commit(project, commit)
+}
+
+/// The folders directly under `dir` at `commit` (`repos/aura-harness`
+/// and the like), sorted; none when there is no such folder or git
+/// fails. Blocking.
+#[must_use]
+pub fn dirs_at(project: &Path, commit: &str, dir: &str) -> Vec<String> {
+    let listed = git(
+        project,
+        &[
+            "ls-tree",
+            "-d",
+            "--name-only",
+            "-z",
+            commit,
+            &format!("{dir}/"),
+        ],
+    );
+    let mut found: Vec<String> = listed
+        .unwrap_or_default()
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    found.sort();
+    found
+}
+
+/// Fetch `refspec` from `origin`, never asking for credentials and given
+/// up after [`FETCH_TIMEOUT_SECS`].
+fn fetch_origin(project: &Path, refspec: &str) -> Result<(), String> {
     let mut command = if Command::new("timeout").arg("--version").output().is_ok() {
         let mut timed = Command::new("timeout");
         timed.arg(FETCH_TIMEOUT_SECS.to_string()).arg("git");
@@ -162,7 +208,7 @@ fn fetch_target(project: &Path, target: &str, remote: &str) -> Result<(), String
     let output = command
         .arg("-C")
         .arg(project)
-        .args(["fetch", "-q", "--no-tags", "origin", &refspec])
+        .args(["fetch", "-q", "--no-tags", "origin", refspec])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env(
             "GIT_SSH_COMMAND",

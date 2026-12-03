@@ -1,6 +1,5 @@
 //! The agents panel's lists: which app is in front, how its header bar
-//! lays out their tabs, the order its sections stack in, and the order
-//! keys move through them.
+//! lays out their tabs, and the order keys move through them.
 
 use super::super::tab_bar::TabLayout;
 use crate::icon::Icon;
@@ -41,27 +40,6 @@ impl AgentsTab {
         Self::Integrations,
         Self::Workflows,
     ];
-
-    /// The agents panel's sections, from top to bottom: the lists used
-    /// most first, BENCH and ARCHIVE last.
-    pub const SECTIONS: [Self; 7] = [
-        Self::Channels,
-        Self::Projects,
-        Self::Roster,
-        Self::Workflows,
-        Self::Integrations,
-        Self::Bench,
-        Self::Archive,
-    ];
-
-    /// Its place in [`Self::SECTIONS`].
-    #[must_use]
-    pub fn section_index(self) -> usize {
-        Self::SECTIONS
-            .iter()
-            .position(|&tab| tab == self)
-            .unwrap_or(0)
-    }
 
     /// The tabs the header bar labels; the icon tabs follow them.
     pub const LABELLED: [Self; 4] = [

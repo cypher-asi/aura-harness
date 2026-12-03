@@ -482,11 +482,9 @@ into an icon keeps its key.
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```
 
-Under the bar the panel keeps a section per list, each under the shared
-list heading (see Interactive Elements):
-the shown tab's section is open, the others folded to their headings. A
-tab and its section's heading open the same list, and the pointer over
-either shades both.
+Under the bar the panel shows the shown tab's list and nothing else: no
+heading for its own list or any other tab's. The bar is the one way to
+the other lists (Alt+1 to Alt+7 aside).
 
 ### BENCH
 
@@ -1062,6 +1060,11 @@ under a fold arrow, then the timeline, newest first.
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+  A click on `+N more` expands a drawer, at most 20 rows tall
+  (`MAX_LOADED_ROWS`), and a `muted` `Show less` row under its last item,
+  where the items' text starts (`foreground` under the pointer,
+  `list_drawer::show_less_line`), takes it back to its first view with
+  `+N more` again.
 - **Plan row**: while the agent on screen works to a plan with a name,
   a bar sits straight under the Chat body, in the same column of
   borders, above the to-do drawer, the benchmark panel and the queued
@@ -1087,8 +1090,12 @@ under a fold arrow, then the timeline, newest first.
   adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
   moves the entry, and a drop rail runs down both rows. Up to five
-  entries show; `+N more` in the header, or the wheel over them, shows
-  the next ones. A click on an entry's text opens it in full: its thread
+  entries show; a click on `+N more` in the header expands the panel to
+  nine, with `Show less` under the last, which brings the five back with
+  `+N more` again. Expanded, `+N more` shows the next entries, and the
+  wheel over them scrolls whenever some are off screen. Folding the
+  panel, another agent's queue, or a queue of five or fewer also brings
+  back the first view. A click on an entry's text opens it in full: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body (under the
@@ -1309,7 +1316,7 @@ column with its panel; the agents panel stays.
   and its label where names start (MEMBERS' ACTIVE and ARCHIVED, and
   every day heading: ARCHIVE, TASKS, QUEUE, HISTORY). A heading over a
   whole list it folds away ends in how many items the list holds
-  (`ListHeading::with_count`): the left panel's sections, CHANNELS'
+  (`ListHeading::with_count`): CHANNELS'
   groups (the channels still listed) and MEMBERS' ACTIVE and ARCHIVED.
   The count sits one column in from the right border in `muted`, on the
   heading's fill, as a row's time does; a label too long is cut, never
@@ -1319,8 +1326,8 @@ column with its panel; the agents panel stays.
   columns. The chevron is
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
-  handed over as a view (`Body::draw_rows`) and the agents panel's
-  section headings follow `App::host_icons` on their own. Either may take
+  handed over as a view (`Body::draw_rows`) follows `App::host_icons`
+  on its own. A heading may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font
   draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)
